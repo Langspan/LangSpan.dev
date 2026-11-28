@@ -27,6 +27,17 @@ import driver
 import standin_agent
 import tasks
 
+
+# Issue #640: what LangSpan's hooks may add to the dry runs' sessions. These runs
+# make every session contend on shared files on purpose, so the ceiling is far
+# above the 256 bytes a typical session gets (CONTEXT_BUDGET_BYTES_PER_TURN in
+# src/hook/lifecycle.rs). Measured across the langspan arm's 18 dry runs (n 2, 5,
+# 10; three families; ignore and follow): up to 2,458 bytes per turn and 6,737 in
+# the largest turn. Lower these when the briefings shrink; never raise them to
+# make a run pass.
+DRY_RUN_BUDGET_BYTES_PER_TURN = 4096
+DRY_RUN_BUDGET_LARGEST_TURN_BYTES = 12288
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -2210,6 +2221,11 @@ class DryRun(Temporary):
             self.assertEqual((trial["status"], trial["turns"], trial["bytes"]),
                              ("reported", sum(a["turns"] for a in added), sum(a["bytes"] for a in added)))
             self.assertEqual(trial["estimated_tokens_per_turn"], -(-trial["bytes_per_turn"] // 4))
+            # Issue #640: the bytes LangSpan adds per turn stay within the budget the hooks own.
+            self.assertLessEqual(trial["bytes_per_turn"], DRY_RUN_BUDGET_BYTES_PER_TURN,
+                                 "LangSpan added more per turn than the budget allows: %s" % trial)
+            self.assertLessEqual(trial["largest_turn_bytes"], DRY_RUN_BUDGET_LARGEST_TURN_BYTES,
+                                 "LangSpan added more in one turn than the budget allows: %s" % trial)
         else:
             self.assertEqual([t["context_added"] for t in record["tasks"]], [None] * n)
             self.assertEqual(record["context_added"]["status"], "not_applicable")
