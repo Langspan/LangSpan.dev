@@ -55,9 +55,28 @@ briefing says "Your session ID is …"). It looks for the running command in its
 with hooks installed under `--state-dir`, pass the same `--state-dir`; when
 it finds no running session, the error names the directory it looked in and,
 if a LangSpan hook installed in the checkout names another one, that one.
-The MCP tool `langspan_commit_mine` does the same, and its result holds the
-same fields as `--json` (`result`, `session_id`, `commit`, `paths`, `left`,
-`refused`, `moved`, and `index` when the shared index could not be updated),
+A file a command generated while another session's command ran (a script
+writing golden files, a code generator) is no session's: two commands at once
+cannot tell whose it is. It is left uncommitted, and the output says so. Name it
+to commit it:
+
+```sh
+langspan commit --mine -m "Regenerate the golden stores" tests/golden/a.json tests/golden/b.json
+```
+
+With paths (relative to where you run it), only those files are committed,
+and in them lines no session wrote are taken as this session's and listed as
+taken (`claimed` in `--json`). A named file in which another session has
+uncommitted changes is refused instead, naming that session, so naming a file
+never takes another session's lines. A named file with no uncommitted change,
+or outside the checkout, is an error. Put `--` before a path that begins with
+`-`.
+
+The MCP tool `langspan_commit_mine` does the same (with `paths`, relative to
+the workspace root), and its result holds the
+same fields as `--json` (`result`, `session_id`, `commit`, `paths`, `claimed`
+when a named file was taken, `left`, `refused`, `moved`, and `index` when the
+shared index could not be updated),
 plus `exit_code` and `request_id`. The output lists what was left
 uncommitted and, when anything was left or refused, points to
 `langspan status --mine` for the lines still this session's. If one of your

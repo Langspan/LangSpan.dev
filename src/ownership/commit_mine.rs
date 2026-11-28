@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::{
     collections::BTreeSet,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -37,6 +37,11 @@ pub struct MineReport {
     pub commit: Option<String>,
     /// The files the commit took this session's changes of.
     pub paths: Vec<String>,
+    /// Of `paths`, those holding lines no session wrote (a command's output,
+    /// say), taken because they were named and no other session has
+    /// uncommitted changes in them (issue #685).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub claimed: Vec<String>,
     pub left: Vec<Left>,
     pub refused: Vec<Refusal>,
     /// When the commit was made but the shared index could not be brought
@@ -83,6 +88,12 @@ impl MineReport {
                 out.push("Commit them yourself with paths you name (git commit -m \"...\" -- PATH...) once you know they are yours, or ask the owner.".into());
             }
         }
+        if !self.claimed.is_empty() {
+            out.push(format!(
+                "Taken whole because you named them and no other session has uncommitted changes in them, though no session's edits wrote some of their lines: {}.",
+                self.claimed.join(", ")
+            ));
+        }
         if !self.left.is_empty() {
             let left: Vec<String> = self
                 .left
@@ -99,6 +110,9 @@ impl MineReport {
                 "Left as they are, uncommitted: {}.",
                 left.join(", ")
             ));
+            if self.left.iter().any(|left| left.sessions.is_empty()) {
+                out.push("A file no session wrote, such as one a command of this session's generated, is committed when you name it: `langspan commit --mine -m MESSAGE PATH...`.".into());
+            }
         }
         if !self.left.is_empty() || !self.refused.is_empty() {
             out.push(
@@ -138,6 +152,7 @@ pub(super) fn splits_only_whole(file: &FileDiff) -> bool {
 
 struct Planned {
     staged: Vec<(FileDiff, Choice)>,
+    claimed: Vec<String>,
     left: Vec<Left>,
     refused: Vec<Refusal>,
 }
@@ -152,6 +167,7 @@ fn plan(
     let claims = journal::by_file(entries);
     let mut planned = Planned {
         staged: Vec::new(),
+        claimed: Vec::new(),
         left: Vec::new(),
         refused: Vec::new(),
     };
@@ -175,7 +191,38 @@ fn plan(
             &crate::file_state::file_state,
             reading,
         );
-        let owners = attributed.owners;
+        let mut owners = attributed.owners;
+        let named = reading
+            .named
+            .is_some_and(|named| named.contains(&file.path));
+        if named && owners.iter().any(|owner| *owner != Owner::Own) {
+            let mut others: BTreeSet<&String> = attributed.foreign.iter().flatten().collect();
+            for owner in &owners {
+                if let Owner::Others(sessions) = owner {
+                    others.extend(sessions);
+                }
+            }
+            if !others.is_empty() {
+                let others: Vec<&str> = others.into_iter().map(String::as_str).collect();
+                planned.refused.push(Refusal {
+                    path: file.path.clone(),
+                    lines: "the lines not this session's".into(),
+                    reason: format!(
+                        "you named it, but another session ({}) has uncommitted changes in it, so lines no session's edits wrote there may be that session's; leave the file to it or ask the owner",
+                        others.join(", ")
+                    ),
+                });
+                continue;
+            }
+            if owners.contains(&Owner::Nobody) {
+                planned.claimed.push(file.path.clone());
+            }
+            for owner in &mut owners {
+                if *owner == Owner::Nobody {
+                    *owner = Owner::Own;
+                }
+            }
+        }
         let mut own = Vec::new();
         let mut others = BTreeSet::new();
         for (index, owner) in owners.iter().enumerate() {
@@ -724,18 +771,64 @@ pub(super) fn checkout_paths(
     Ok((fs::canonicalize(top)?, PathBuf::from(git_dir)))
 }
 
-/// Commit only `session_id`'s changes in the checkout at `root`.
+/// Each of `names` (relative to `base`, or absolute) as the checkout at
+/// `top` names it, or why one is not a path in it.
+fn named_paths(
+    base: &Path,
+    top: &Path,
+    names: &[String],
+) -> Result<BTreeSet<String>, crate::Error> {
+    let base = fs::canonicalize(base)?;
+    let mut out = BTreeSet::new();
+    for name in names {
+        let mut path = PathBuf::new();
+        for part in base.join(name).components() {
+            match part {
+                Component::ParentDir => {
+                    path.pop();
+                }
+                Component::CurDir => {}
+                part => path.push(part),
+            }
+        }
+        // Through a symlinked directory, as the checkout's top is named.
+        if let (Some(parent), Some(file)) = (path.parent(), path.file_name())
+            && let Ok(parent) = fs::canonicalize(parent)
+        {
+            path = parent.join(file);
+        }
+        match path.strip_prefix(top).ok().and_then(Path::to_str) {
+            Some(inside) if !inside.is_empty() => out.insert(inside.to_owned()),
+            _ => {
+                return Err(format!(
+                    "{name} is not a file in this checkout ({}); name files inside it",
+                    top.display()
+                )
+                .into());
+            }
+        };
+    }
+    Ok(out)
+}
+
+/// Commit only `session_id`'s changes in the checkout at `root`. With
+/// `names` (relative to `root`), only those files' changes, and lines no
+/// session wrote in them as this session's where no other session has
+/// uncommitted changes (issue #685).
 pub fn commit_mine(
     state_dir: &Path,
     root: &Path,
     session_id: &str,
     message: &str,
+    names: &[String],
 ) -> Result<MineReport, crate::Error> {
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
     let deadline = Instant::now() + Duration::from_secs(60);
+    let base = root;
     let (root, git_dir) = checkout_paths(root, deadline)?;
+    let named = named_paths(base, &root, names)?;
     for marker in [
         "MERGE_HEAD",
         "rebase-merge",
@@ -758,9 +851,20 @@ pub fn commit_mine(
     let (report, commit) = loop {
         let mut files = diff(&root, &[&head], &[], deadline)?;
         files.extend(untracked(&root, &root, &[], deadline)?);
+        if !named.is_empty() {
+            files.retain(|file| named.contains(&file.path));
+            let changed: BTreeSet<&String> = files.iter().map(|file| &file.path).collect();
+            if let Some(path) = named.iter().find(|path| !changed.contains(path)) {
+                return Err(format!(
+                    "{path} has no uncommitted change; name only changed files (`git status` lists them)"
+                )
+                .into());
+            }
+        }
         let reading = Reading {
             deadline,
             made: None,
+            named: Some(&named),
         };
         let planned = plan(session_id, &root, files, &entries, reading);
         let mut report = MineReport {
@@ -768,6 +872,7 @@ pub fn commit_mine(
             session_id: session_id.into(),
             commit: None,
             paths: planned.staged.iter().map(|(f, _)| f.path.clone()).collect(),
+            claimed: planned.claimed,
             left: planned.left,
             refused: planned.refused,
             index: None,
@@ -775,6 +880,7 @@ pub fn commit_mine(
         };
         if !report.refused.is_empty() {
             report.paths.clear();
+            report.claimed.clear();
             return Ok(report);
         }
         if planned.staged.is_empty() {
@@ -813,6 +919,7 @@ pub fn commit_mine(
     let reading = Reading {
         deadline,
         made: Some(&commit),
+        named: Some(&named),
     };
     if let Err(error) =
         update_shared_index(&root, &git_dir, session_id, &committed, &entries, reading)
@@ -859,4 +966,37 @@ fn update_shared_index(
         ));
     }
     stage(root, git_dir, &planned.staged, None, deadline)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Named paths resolve against where the command runs, through `.`,
+    /// `..` and a symlinked directory, and stay within the checkout.
+    #[test]
+    fn named_paths_are_relative_to_the_command_and_inside_the_checkout() {
+        let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));
+        let top = base.join("top");
+        fs::create_dir_all(top.join("sub")).unwrap();
+        let top = fs::canonicalize(&top).unwrap();
+        std::os::unix::fs::symlink(&top, base.join("link")).unwrap();
+        let names = |from: &Path, names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            named_paths(from, &top, &names).map_err(|error| error.to_string())
+        };
+        let got = names(&top.join("sub"), &["new.rs", "./x/../y.rs", "../a.txt"]).unwrap();
+        assert_eq!(
+            got.into_iter().collect::<Vec<_>>(),
+            ["a.txt", "sub/new.rs", "sub/y.rs"]
+        );
+        let linked = base.join("link").join("sub").join("gen.rs");
+        let got = names(&top, &[linked.to_str().unwrap()]).unwrap();
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), ["sub/gen.rs"]);
+        for outside in ["../elsewhere", ".", "/etc/passwd"] {
+            let error = names(&top, &[outside]).unwrap_err();
+            assert!(error.contains("is not a file in this checkout"), "{error}");
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
 }

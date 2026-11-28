@@ -359,6 +359,18 @@ Claude Code run calling it before `commit --mine` is still to be retained.
 - Changes made by anything other than a reported edit or an observed shell
   command (the owner's editor, a background job after its call returned)
   are nobody's: they never hold a commit, and `commit --mine` leaves them.
+  So is a file a session's own command generated while another session's
+  command ran (ADR 0011 cannot tell the two apart). Naming such files,
+  `commit --mine -m MSG PATH...` (MCP `paths`), commits only them and takes
+  their lines no session wrote as this session's, listed as `claimed`; a
+  named file in which another session has uncommitted changes is refused,
+  naming that session, and a hunk whose owner is not known is refused as
+  before (issue #685). Naming is the agent's word that the file is its
+  own; it is not checked against what its commands wrote. The alternative,
+  crediting a command with every file created while it ran that no other
+  live session touched, was not taken: an overlapping command of another
+  session's may have written it, which is the case ADR 0011 refuses to
+  guess.
 - A shell command that rewrites another session's lines (`git stash`,
   `git checkout -- FILE`, a formatter) is journaled as the running session's
   change, as ADR 0011 attributes it.
