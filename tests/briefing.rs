@@ -673,6 +673,25 @@ fn news_since_the_last_prompt_reaches_the_model_after_its_next_tool_call() {
     assert_eq!(quiet.stdout, "", "unchanged news is not repeated");
 }
 
+/// Issue #686: in one checkout, a peer's finished edit to a file this
+/// session created arrives at this session's next tool call. A real daemon
+/// and real hooks: the order of the two sessions' calls is what is verified.
+#[test]
+fn a_peers_edit_to_a_file_this_session_created_reaches_it_at_its_next_tool_call() {
+    let mut f = Fixture::new();
+    f.start();
+    fs::create_dir(f.root().join("pkg")).unwrap();
+    claude_writes(&f, ALICE, "a1", "pkg/new.json", "{}\n");
+    // The first scan would otherwise make the branch news to Alice.
+    f.wait_for_repositories(1);
+    claude_writes(&f, BOB, "b1", "pkg/new.json", "{\"x\": 1}\n");
+    let input = json!({"file_path": f.root().join("b.txt"), "content": "x"});
+    claude_tool(&f, "PreToolUse", "Write", ALICE, "a2", input.clone());
+    let post = claude_tool(&f, "PostToolUse", "Write", ALICE, "a2", input);
+    let context = post.context.expect("Bob's edit arrives mid-turn");
+    assert!(context.contains("pkg/new.json"), "{context}");
+}
+
 #[test]
 fn multi_edit_and_notebook_edit_are_coordinated_like_edit() {
     let mut f = Fixture::new();

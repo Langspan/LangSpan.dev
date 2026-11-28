@@ -73,6 +73,13 @@ that came from a peer or the repository is cleaned and quoted. The core also
 stops adding peers once the result would pass 40 KiB, so a briefing always fits
 one 64 KiB frame.
 
+S's own work is what it holds, its declared intent, and every file it wrote in
+this daemon generation (the newest 32), however long ago (added 28 November
+2026, issue #686). In a shared checkout those writes stay uncommitted in S's
+tree, so a peer's later edit of one, or an interface change to a name one of
+them uses, reaches S at its next tool call. A peer's side is unchanged: S
+appears in P's briefing only for what S did within the 30 minutes above.
+
 **Not twice.** The core stores a 64-bit fingerprint of the last briefing
 delivered to each session, computed without ages. A prompt delivers only when
 it changed. The fingerprint also leaves out the branch of a peer in S's own

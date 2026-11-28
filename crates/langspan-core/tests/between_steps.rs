@@ -236,6 +236,19 @@ fn a_notice_on_a_written_file_is_told_once_between_steps_and_recorded() {
     assert!(events.is_empty());
 }
 
+/// Issue #686: a file written before the briefing horizon is still the
+/// session's own in a shared checkout, so a notice on it is told too.
+#[test]
+fn a_notice_on_a_file_written_before_the_horizon_is_told_between_steps() {
+    let mut state = ready();
+    edited(&mut state, "alice", "src/api.rs", 1_000);
+    let later = 1_000 + langspan_core::BRIEF_HORIZON_MS + 60_000;
+    notice(&mut state, "n1", &["src/api.rs"], later);
+    let (open, _, count, events) = between(&mut state, "p1", None, later + 1);
+    assert!(open);
+    assert_eq!(count, 1, "{events:?}");
+}
+
 #[test]
 fn a_notice_told_between_steps_is_left_out_of_the_next_briefing() {
     let mut state = ready();

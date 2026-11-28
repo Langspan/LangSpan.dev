@@ -10,6 +10,12 @@ the session was last told: a peer's new file, its new task line, a new notice.
 Briefings also name files the session read before a peer reported editing them
 in the same checkout.
 
+A file the session wrote stays its own work for as long as the coordinator
+runs (the newest 32), not only for 30 minutes: in a shared checkout that write
+is still uncommitted, so a peer's later edit of it, or an interface change to a
+name it uses, is told at the session's next tool call. Peers are still shown
+only what the session did in the last 30 minutes.
+
 A briefing of changes only opens with "LangSpan, changes since your last
 briefing" and ends with one line that counts what it left out:
 

@@ -781,7 +781,7 @@ fn concerned_sessions(
                 .is_some_and(|activity| !activity.ended)
         })
         .filter(|session| {
-            let concerned = concerned_paths(state, &session.session_id, now_ms);
+            let concerned = concerned_paths(state, session, now_ms);
             paths.iter().any(|path| concerned.contains(path))
         })
         .map(|session| session.session_id.clone())
