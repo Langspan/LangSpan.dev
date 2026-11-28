@@ -885,6 +885,14 @@ same: --json --apply --state-dir --home
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan websocket revoke web
+alone: exit 0
+same: --json --apply --state-dir --home
+--help -h
+  exit 0: the help
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan statusline
 alone: exit 0
 same: --json --apply --state-dir --root --home --deadline-ms
