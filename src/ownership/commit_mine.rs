@@ -243,25 +243,8 @@ fn plan(
                 });
                 continue;
             }
-            // A hunk whose lines are this session's and no session's is
-            // taken whole (review of #695), but not one with a line another
-            // session wrote too.
             let lines = claims.get(file.path.as_str());
-            let mut taken = false;
-            for (index, owner) in owners.iter_mut().enumerate() {
-                let take = match owner {
-                    Owner::Nobody => true,
-                    Owner::Unknown(_) => {
-                        attributed.whole || only_mine(me, file.hunks.get(index), lines)
-                    }
-                    _ => false,
-                };
-                if take {
-                    *owner = Owner::Own;
-                    taken = true;
-                }
-            }
-            if taken {
+            if take_unwritten(me, &file, &mut owners, attributed.whole, lines) {
                 planned.claimed.push(file.path.clone());
             }
         }
@@ -324,6 +307,32 @@ fn plan(
         planned.staged.push((file, Choice::Hunks(own)));
     }
     planned
+}
+
+/// In a named file no other session changed: its hunks no session wrote,
+/// and those of this session's lines and no session's (review of #695), as
+/// this session's; whether any was taken. A hunk with a line another session
+/// wrote too, even shared with this one, is not.
+fn take_unwritten(
+    me: &str,
+    file: &FileDiff,
+    owners: &mut [Owner],
+    whole: bool,
+    lines: Option<&journal::FileLines<'_>>,
+) -> bool {
+    let mut taken = false;
+    for (index, owner) in owners.iter_mut().enumerate() {
+        let take = match owner {
+            Owner::Nobody => true,
+            Owner::Unknown(_) => whole || only_mine(me, file.hunks.get(index), lines),
+            _ => false,
+        };
+        if take {
+            *owner = Owner::Own;
+            taken = true;
+        }
+    }
+    taken
 }
 
 /// Whether no line of `hunk` is another session's, even shared with this
