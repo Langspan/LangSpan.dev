@@ -266,6 +266,7 @@ NameRef
 Note
 NoteAnchor
 NoteRow
+NoticeRecipient
 NoticeRow
 NoticeVia
 OTHER_HOST
