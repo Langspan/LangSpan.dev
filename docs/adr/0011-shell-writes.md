@@ -37,6 +37,7 @@ simple command, or a chain joined by `;`, `&&` or `|`, of these forms:
 | `cp a b` | `b` |
 | `rm [-f] path…`, `touch path…`, `truncate -s N path…` | each `path` |
 | `echo`, `printf`, `cat`, `true`, and `sed` without `-i` | nothing |
+| `cat > path <<'EOF'` or `cat <<'EOF' > path`, alone, with one heredoc (see "A heredoc that rewrites a file" below) | `path` |
 
 and every target is a literal path that resolves to a file inside the
 workspace, are the targets admitted as one edit. A current holder of any of
@@ -44,9 +45,8 @@ them makes the hook answer `deny`; a stale known version gives the once-only
 stale refusal of ADR 0005.
 
 Anything else gets no decision: variables, globs, `$(…)`, backticks,
-backslashes, `~`, braces, subshells, `||`, `&`, `<`, heredocs (the parse stops
-at `<<`, so a body is never read as shell; this loses a peer's change when a
-heredoc rewrites a file, see "Known gap" below), comments, more than one line,
+backslashes, `~`, braces, subshells, `||`, `&`, `<`, any other heredoc (the
+parse stops at `<<`, so a body is never read as shell), comments, more than one line,
 assignments, `cd`, `eval`, `xargs`, loops, any other command (including
 `python3 fix.py` or `./x.sh`, whose targets are unknown), unsupported options,
 a `sed` script with any command other than `s`, `y`, `d` and `p` or an `s`
@@ -508,20 +508,20 @@ only runs a script. Kept from LangSpan's own design: an explicit
 admit/deny for literal forms, including new files, and an honest
 `shell_unobserved` instead of failing open silently.
 
-## Known gap: a heredoc that rewrites a file
+## A heredoc that rewrites a file
 
 Recorded 25 November 2026, after the launch validation and the second
 capability review.
 
-**What happens.** A session that read a file earlier, and rewrites it whole
-with `cat > path <<'EOF' … EOF`, is not refused, and a change another
-session made since that read is lost. The parser stops at `<<`
-(`src/shell.rs:151-153`: "input redirection, a heredoc or process
-substitution"), so the hook gives no decision and the command is compared
-after it runs. The comparison then records the whole file as this session's
-change; nothing compares it with the version the session read. A whole-file
-`Write` of the same content from the same old read is refused once as stale
-(ADR 0005), and `sed -i` over the other session's lines is held; of the
+**What happened.** A session that read a file earlier, and rewrote it whole
+with `cat > path <<'EOF' … EOF`, was not refused, and a change another
+session made since that read was lost. The parser stopped at `<<` ("input
+redirection, a heredoc or process substitution"), so the hook gave no
+decision and the command was compared after it ran. That comparison recorded
+the whole file as this session's change, and nothing compared it with the
+version the session read. A whole-file `Write` of the same content from the
+same old read was refused once as stale (ADR 0005), and `sed -i` over the
+other session's lines was held; of the
 bench's rewrite scenarios, the heredoc is the one that gets past both.
 
 **How it was found.** The scenario bench of the launch validation (at
@@ -531,19 +531,32 @@ body aside and still read the command's redirect, so that
 `cat > notes.md <<'EOF'` names `notes.md` as the write target; that is the
 fix below.
 
-**Decision: a planned fix, not started.** The target of `cat > path` with a
+**Decision: built 28 November 2026 (issue #24).** The target of `cat > path` with a
 heredoc is literal, so this is not the general case of B5 that
 [ADR 0024](0024-write-check-and-landing-depth-beyond-the-launch-bar.md)
-leaves for later. The fix adds one form to the grammar: `cat`, a literal
-`>` target, and one heredoc whose body is skipped up to a line that is
-exactly its delimiter, with nothing after that line. The target is then
-admitted like any `> path`: a current holder gives `deny`, and a stale known
-version gives the once-only stale refusal of ADR 0005. As with every form
-added here, it comes with a test naming its target and its disqualifiers
-(a second heredoc, an unquoted delimiter whose body holds `$` or a
-backtick, since the shell would run what they expand, and text after the
-closing line), and the bench's scenario 5s is re-run. Until it merges, the
-README's shell-command row and the [roadmap](../roadmap.md)'s row B5 name this gap.
+leaves for later. One form is added to the grammar: the whole command is
+`cat`, one literal `>` target (`cat > path <<'EOF'` or
+`cat <<'EOF' > path`) and one heredoc whose body is skipped up to a line
+that is exactly its delimiter, with nothing after that line. The body is
+never read as shell. The target is then admitted like any `> path`: a
+current holder gives `deny`, a stale known version gives the once-only stale
+refusal of ADR 0005, and another session's recent lines give the refusal of
+ADR 0028. The delimiter is a word of letters, digits and `_`, in single or
+double quotes or bare. Each of these still gives no decision: a second
+heredoc or any other command on the first line; a bare delimiter whose body
+holds `$`, a backquote or a backslash (the shell would expand or run them,
+and a backslash at the end of a line joins it to the next); text after the
+closing line; `>>`, `<<-`, `<<<`, `2>`, or a target of `/dev/null`. The
+break check of ADR 0029 still reads only the body of a quoted delimiter.
+Tests: `a_cat_heredoc_names_its_target_and_each_disqualifier_gives_no_decision`
+and `a_heredoc_body_is_never_read_as_shell` (parser),
+`a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted`
+(`tests/shell_writes.rs`: scenario 5s through the real hook, daemon, Git and
+`/bin/sh`), and
+`a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision`
+(`tests/line_ownership.rs`, on the Claude Code, Codex and Cursor shell
+tools). The launch validation's scenario bench is not in this repository and
+was not re-run, and no real host has run a heredoc rewrite yet.
 
 ## Known limit: BSD `sed -i` on macOS
 

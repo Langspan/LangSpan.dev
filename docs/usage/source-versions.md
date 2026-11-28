@@ -56,7 +56,7 @@ session the core also checks the lines other sessions wrote recently
 lines the edit changes: an `Edit` or `MultiEdit` applied in memory, the new
 content of a Claude Code `Write` or a Cursor `Write` compared with the file,
 or each `apply_patch` hunk where it matches. A shell write the parser names
-(`> path`, `tee path`, `sed -i`), on the Claude Code, Codex or Cursor shell
+(`> path`, `tee path`, `sed -i`, `cat > path <<'EOF'`), on the Claude Code, Codex or Cursor shell
 tool, may change any line of its target. It then looks those
 lines up in the line journal of the commit guard
 ([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)), which records the lines
@@ -86,7 +86,7 @@ The journal is kept on disk, so a daemon restart does not lose them.
 The check refuses only on what it has read. With the daemon down, the journal
 unreadable or less than half the hook budget left, the lines are not checked
 and nothing is refused for them. A shell command whose write set is unknown (a
-heredoc, a loop or a variable, until B5) or whose snapshot is incomplete gets
+heredoc other than `cat > path`, a loop or a variable, until B5) or whose snapshot is incomplete gets
 no decision, and its coverage says why (`shell_observing` or
 `shell_unobserved`). An append (`>> path`, `tee -a`) is a shell write like any
 other, so it is refused over another session's recent lines too.

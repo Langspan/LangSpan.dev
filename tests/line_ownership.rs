@@ -565,14 +565,21 @@ fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
     }
 }
 
-/// A heredoc is outside the parsed write set until B5: the command gets no
-/// decision, so it is never refused for lines, and its changes are compared
-/// after it runs.
+/// Issue #24: a `cat` heredoc names its target, so it is refused for
+/// another session's recent lines like any `> path`. One the parser cannot
+/// be sure of still gets no decision and is compared after it runs.
 #[test]
-fn a_heredoc_write_gets_no_decision_and_is_never_refused_for_lines() {
+fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    let run = f.shell("codex", BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
+    // One shared parser for every host's shell tool.
+    for vendor in ["claude-code", "codex", "cursor"] {
+        let refused = f.shell(vendor, BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
+        assert_eq!(refused.coverage, "denied_unread", "{vendor}: {refused:?}");
+        assert!(refused.reason.unwrap().contains(&claude_session(ALICE)));
+        assert!(f.content().contains("alice 3"), "{vendor}");
+    }
+    let run = f.shell("codex", BOB, "cat > a.txt <<EOF\n$HOME\nEOF");
     assert_eq!(run.coverage, "shell_observing", "{run:?}");
     assert!(run.reason.is_none(), "{run:?}");
     assert!(run.detail.contains("write set unknown"), "{run:?}");

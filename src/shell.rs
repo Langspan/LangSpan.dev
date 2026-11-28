@@ -1119,7 +1119,7 @@ mod parser {
             "echo x |& tee a.txt",
             "echo x &> a.txt",
             "cat < a.txt > b.txt",
-            "cat <<EOF > a.txt\nit's here\nEOF",
+            "cat <<EOF > a.txt\nit's $HOME\nEOF",
             "echo x > a.txt\necho y > b.txt",
             "echo x > ../outside.txt",
             "echo x > a\\ b.txt",
@@ -1156,11 +1156,55 @@ mod parser {
     #[test]
     fn a_heredoc_body_is_never_read_as_shell() {
         // An apostrophe in the body must not open a quote that swallows the
-        // rest: the parse stops at `<<`, before the body.
+        // rest, and a command in the body names nothing: the body is skipped.
+        assert_eq!(targets("cat <<'EOF' > a.txt\ndon't\nEOF"), ["a.txt"]);
+        assert_eq!(targets("cat > a.txt <<'EOF'\nx; rm x\n> y\nEOF"), ["a.txt"]);
+        // A heredoc of any other shape stops the parse at `<<`.
         assert_eq!(
-            write_targets("cat <<'EOF' > a.txt\ndon't\nEOF"),
+            write_targets("cat <<'EOF' > a.txt; rm x\nbody\nEOF"),
             Err("input redirection, a heredoc or process substitution")
         );
+    }
+
+    /// Issue #24 (ADR 0011): `cat`, one literal `>` target and one heredoc
+    /// write that target, before the command runs.
+    #[test]
+    fn a_cat_heredoc_names_its_target_and_each_disqualifier_gives_no_decision() {
+        for command in [
+            "cat > notes.md <<'EOF'\n# Notes\n- old content\nEOF",
+            "cat <<'EOF' > notes.md\n$HOME `date` \\\nEOF\n",
+            "cat > ./notes.md <<\"EOF\"\nx\nEOF",
+            // An unquoted delimiter expands nothing in a body without `$`,
+            // a backquote or a backslash.
+            "cat > notes.md <<EOF\nplain text\nEOF",
+            "cat <<EOF > notes.md\nEOF",
+        ] {
+            assert_eq!(targets(command), ["notes.md"], "{command}");
+        }
+        for command in [
+            // An unquoted delimiter whose body the shell would expand.
+            "cat > a.txt <<EOF\n$HOME\nEOF",
+            "cat > a.txt <<EOF\n`rm x`\nEOF",
+            "cat > a.txt <<EOF\nx\\\nEOF\nEOF",
+            // A second heredoc, text after the closing line, or the line
+            // not exactly the delimiter.
+            "cat > a.txt <<'EOF' <<'TWO'\nx\nEOF\ny\nTWO",
+            "cat > a.txt <<'EOF'\nx\nEOF\nrm b.txt",
+            "cat > a.txt <<'EOF'\nx\n EOF",
+            "cat > a.txt <<'EOF'\nx",
+            // Forms not in the first fix.
+            "cat >> a.txt <<'EOF'\nx\nEOF",
+            "cat > a.txt <<-'EOF'\nx\nEOF",
+            "cat > a.txt <<-EOF\nx\nEOF",
+            "cat > a.txt <<EOF>b.txt\nx\nEOF",
+            "tee a.txt <<'EOF'\nx\nEOF",
+            "cat > ../a.txt <<'EOF'\nx\nEOF",
+        ] {
+            unknown(command);
+        }
+        // Only an unquoted delimiter is widened: the break check still
+        // reads the body of a quoted one alone.
+        assert_eq!(heredoc_write("cat > a.txt <<EOF\nx\nEOF"), None);
     }
 
     #[test]

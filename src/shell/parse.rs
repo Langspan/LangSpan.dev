@@ -28,6 +28,13 @@ enum Token {
 /// writes no file (`echo`, `cat a`); `Err` means the write set is unknown.
 /// Paths are as written (`./` segments removed), not yet resolved.
 pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
+    // `cat > PATH` with one heredoc writes PATH alone; its body is skipped,
+    // never read as shell (issue #24).
+    if let Some((target, body, quoted)) = cat_heredoc(command)
+        && (quoted || !body.contains(['$', '`', '\\']))
+    {
+        return Ok(vec![target]);
+    }
     if command.len() > MAX_COMMAND_BYTES {
         return Err("command longer than the parsed limit");
     }
@@ -565,6 +572,14 @@ fn literal_path(path: &str) -> Result<String, &'static str> {
 /// delimiter, a second heredoc or command, or text after the closing line.
 /// The path is as written, not yet resolved.
 pub fn heredoc_write(command: &str) -> Option<(String, String)> {
+    let (target, body, quoted) = cat_heredoc(command)?;
+    quoted.then_some((target, body))
+}
+
+/// `heredoc_write`'s form with the delimiter quoted or not: the target, the
+/// body as written, and whether the delimiter was quoted. An unquoted
+/// delimiter is a bare word of letters, digits and `_`.
+fn cat_heredoc(command: &str) -> Option<(String, String, bool)> {
     if command.len() > langspan_graph::MAX_SOURCE_BYTES + MAX_COMMAND_BYTES {
         return None;
     }
@@ -574,8 +589,20 @@ pub fn heredoc_write(command: &str) -> Option<(String, String)> {
     }
     let at = head.find("<<")?;
     let word = head[at + 2..].trim_start_matches([' ', '\t']);
-    let quote = word.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
-    let (delimiter, tail) = word[1..].split_once(quote)?;
+    let (delimiter, tail, quoted) = match word.strip_prefix(['\'', '"']) {
+        Some(quoted) => {
+            let quote = word.chars().next()?;
+            let (delimiter, tail) = quoted.split_once(quote)?;
+            (delimiter, tail, true)
+        }
+        None => {
+            let end = word
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(word.len());
+            let (delimiter, tail) = word.split_at(end);
+            (delimiter, tail, false)
+        }
+    };
     if delimiter.is_empty()
         || !delimiter
             .bytes()
@@ -610,7 +637,7 @@ pub fn heredoc_write(command: &str) -> Option<(String, String)> {
         body.push('\n');
     }
     match (lines.next(), lines.next()) {
-        (None, _) | (Some(""), None) => Some((target, body)),
+        (None, _) | (Some(""), None) => Some((target, body, quoted)),
         _ => None,
     }
 }

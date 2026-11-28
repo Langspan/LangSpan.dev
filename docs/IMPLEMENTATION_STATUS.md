@@ -274,12 +274,12 @@ above. No Homebrew tap has been published.
   listed in PR #50 (wait for the next CI failure's detail, a larger
   `--budget-ms` in the graph tests, or revisiting durable commits on the hook
   path under ADR 0001) are the owner's decision, pending.
-- **A heredoc that rewrites a file loses a peer's change.** `cat > path <<'EOF'`
-  from an old read gets no decision and is recorded after it runs as the
-  session's change, so another session's change since that read is
-  overwritten without a refusal. The scenario bench in the launch validation
-  failed this scenario. Planned
-  fix, not started ([ADR 0011](adr/0011-shell-writes.md#known-gap-a-heredoc-that-rewrites-a-file)).
+- **A heredoc that rewrites a file** (`cat > path <<'EOF'`) from an old read
+  is now refused once as stale before it runs (issue #24), tested with the
+  real hook, daemon and Git; the launch validation's scenario bench, which
+  failed it, was not re-run, and no real host has run one yet. Other
+  heredocs, scripts, loops and variables still get no decision
+  ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
 - **A session that ends with neither `Stop` nor `SessionEnd`** (a killed
   host, for example) keeps an unfinished shell run counting for two hours, a
   shell call's supported lifetime (ten minutes before PR #6, which a

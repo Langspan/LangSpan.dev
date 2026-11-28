@@ -260,6 +260,51 @@ fn a_literal_sed_on_a_held_file_is_denied_before_it_runs() {
     assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
 }
 
+/// Issue #24: a heredoc rewrite from an old read is refused once as stale,
+/// naming the peer, and the same command again is admitted. Real
+/// daemon, Git and `/bin/sh`: the known version is the daemon's state, and
+/// the change the refusal names is the one Git saw on disk.
+#[test]
+fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
+    let f = Fixture::new();
+    let read = f.run(
+        "claude-code",
+        json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
+               "tool_name": "Read", "tool_use_id": "read-1",
+               "tool_input": {"file_path": f.work().join("a.txt")}}),
+    );
+    assert_eq!(read.coverage, "read_recorded");
+    let (bob, _) = f.bash_call(BOB, "bob-1", "printf 'bob line\\n' >> a.txt");
+    assert_eq!(bob.coverage, "admitted", "{bob:?}");
+    // A target held by another session is denied as for any `> path`.
+    assert_eq!(f.hold(CAROL, "carol-1", "held.txt").coverage, "admitted");
+    let (held, _) = f.bash_call(ALICE, "alice-0", "cat > held.txt <<'EOF'\nx\nEOF");
+    assert_eq!(held.coverage, "denied", "{held:?}");
+
+    let rewrite = "cat > a.txt <<'EOF'\na line\nalice line\nEOF";
+    let (stale, post) = f.bash_call(ALICE, "alice-1", rewrite);
+    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
+    assert!(post.is_none());
+    let reason = stale.reason.unwrap();
+    assert!(reason.contains("\"a.txt\""), "{reason}");
+    assert!(reason.contains(BOB), "{reason}");
+    assert_eq!(
+        fs::read_to_string(f.work().join("a.txt")).unwrap(),
+        "a line\nbob line\n"
+    );
+
+    // The same command again is admitted: the refusal is once only. It
+    // removed Bob's uncommitted line, so the file is credited to neither
+    // session (ADR 0011, issue #98).
+    let (pre, post) = f.bash_call(ALICE, "alice-2", rewrite);
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    assert_eq!(post.unwrap().coverage, "contested");
+    assert_eq!(
+        fs::read_to_string(f.work().join("a.txt")).unwrap(),
+        "a line\nalice line\n"
+    );
+}
+
 #[test]
 fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     let f = Fixture::new();

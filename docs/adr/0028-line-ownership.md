@@ -158,9 +158,11 @@ Code `Write` does, so a whole-file write that keeps another session's lines
 exactly, or only appends, refuses nothing. Three choices the issue left open
 were taken at their smallest:
 
-- **Heredocs stay with B5.** `cat > path <<'EOF'` is outside the parsed write
-  set, so it gets no decision (`shell_observing`) and is never refused for
-  lines. Comparing its body as a `Write` waits until B5 admits heredocs.
+- **A heredoc is a shell write.** Since issue #24, `cat > path <<'EOF'` is
+  in the parsed write set ([ADR 0011](0011-shell-writes.md#a-heredoc-that-rewrites-a-file)),
+  so like any shell write it may change any line and is refused over another
+  session's recent lines. Its body is not compared as a `Write`; any other
+  heredoc still gets no decision (`shell_observing`).
 - **Appends are not told apart.** `>> path` and `tee -a path` are shell
   writes like `>`: they may change any line and are refused once over a
   peer's recent lines, though they only add. Telling them apart needs the

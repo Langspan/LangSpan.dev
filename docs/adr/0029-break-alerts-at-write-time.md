@@ -62,9 +62,9 @@ events, not yet observed on a host:
   shell expands nothing, so the body is the file's new content and is checked
   like a `Write`. Any other shape (`>>`, `<<-`, an unquoted delimiter, a
   second heredoc or command, text after the closing line) is not checked.
-  This reading admits nothing: the command's admission is unchanged
-  ([ADR 0011](0011-shell-writes.md); a heredoc gets no decision before it
-  runs until roadmap B5).
+  This reading admits nothing: the command's admission is ADR 0011's, which
+  admits the target of `cat > path` with one heredoc before it runs
+  ([ADR 0011](0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
 
 `NotebookEdit` is not checked: a cell's lines are not the file's lines, and
 the cell's language is not in its input.
