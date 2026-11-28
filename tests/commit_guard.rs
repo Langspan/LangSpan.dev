@@ -1086,6 +1086,44 @@ fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_ch
     assert!(!f.head_files().contains("bin.dat"), "{}", f.head_files());
 }
 
+/// Review of #695: in a named file, a hunk that joins this session's edit
+/// with lines a generator added next to it, unjournaled, is taken whole, as
+/// is a new file the session wrote and a generator then extended. Needs the
+/// real journal, Git's diff and the CLI process.
+#[test]
+fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.write(ALICE, "alice-2", "new.txt", "written\n");
+    for file in ["a.txt", "new.txt"] {
+        let mut grown = f.read(file);
+        grown.push_str("generated\n");
+        fs::write(f.work().join(file), grown).unwrap();
+    }
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["commit", "--mine", "--json", "--session"])
+        .arg(format!("claude-code.{ALICE}"))
+        .arg("--root")
+        .arg(f.work())
+        .args(["-m", "mixed", "a.txt", "new.txt"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let text = said(&output);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("\"committed\""), "{text}");
+    assert!(
+        text.contains("\"claimed\":[\"a.txt\",\"new.txt\"]"),
+        "{text}"
+    );
+    assert!(!f.status().contains("a.txt"), "{}", f.status());
+    assert!(!f.status().contains("new.txt"), "{}", f.status());
+}
+
 impl Fixture {
     /// The end of a session's reply.
     fn stop(&self, session: &str) -> Run {

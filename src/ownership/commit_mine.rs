@@ -2,7 +2,7 @@
 
 use super::attribution::{Owner, Reading, file_owners, is_own, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
-use super::commit_diff::{FileDiff, apply_exactly, in_one_order, patch};
+use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::status_mine::{current_head, private_name};
 use crate::journal::{self, Entry};
 use serde::Serialize;
@@ -243,13 +243,26 @@ fn plan(
                 });
                 continue;
             }
-            if owners.contains(&Owner::Nobody) {
-                planned.claimed.push(file.path.clone());
-            }
-            for owner in &mut owners {
-                if *owner == Owner::Nobody {
+            // A hunk whose lines are this session's and no session's is
+            // taken whole (review of #695), but not one with a line another
+            // session wrote too.
+            let lines = claims.get(file.path.as_str());
+            let mut taken = false;
+            for (index, owner) in owners.iter_mut().enumerate() {
+                let take = match owner {
+                    Owner::Nobody => true,
+                    Owner::Unknown(_) => {
+                        attributed.whole || only_mine(me, file.hunks.get(index), lines)
+                    }
+                    _ => false,
+                };
+                if take {
                     *owner = Owner::Own;
+                    taken = true;
                 }
+            }
+            if taken {
+                planned.claimed.push(file.path.clone());
             }
         }
         let mut own = Vec::new();
@@ -311,6 +324,21 @@ fn plan(
         planned.staged.push((file, Choice::Hunks(own)));
     }
     planned
+}
+
+/// Whether no line of `hunk` is another session's, even shared with this
+/// one: its lines are this session's or no session's.
+fn only_mine(me: &str, hunk: Option<&Hunk>, lines: Option<&journal::FileLines<'_>>) -> bool {
+    let (Some(hunk), Some(lines)) = (hunk, lines) else {
+        return hunk.is_some();
+    };
+    let claimants = |keys: &[String], by: &BTreeMap<&str, BTreeSet<&str>>| {
+        keys.iter()
+            .filter_map(|key| by.get(key.as_str()))
+            .flatten()
+            .all(|session| is_own(me, session))
+    };
+    claimants(&hunk.removed, &lines.removed) && claimants(&hunk.added, &lines.added)
 }
 
 pub(super) fn git_in(
@@ -1069,6 +1097,33 @@ mod tests {
             assert!(error.contains("is not a file in this checkout"), "{error}");
         }
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A named file's hunk is taken only when none of its lines is another
+    /// session's, alone or shared with this one (review of #695).
+    #[test]
+    fn only_mine_refuses_a_line_another_session_wrote_too() {
+        let hunk = Hunk {
+            old_start: 1,
+            old_len: 1,
+            new_start: 1,
+            new_len: 2,
+            removed: vec!["old".into()],
+            added: vec!["mine".into(), "generated".into()],
+            body: Vec::new(),
+            piece: None,
+        };
+        let mut lines = journal::FileLines::default();
+        lines.removed.insert("old", BTreeSet::from(["me"]));
+        lines.added.insert("mine", BTreeSet::from(["me", "me.sub"]));
+        assert!(only_mine("me", Some(&hunk), Some(&lines)));
+        assert!(only_mine("me", Some(&hunk), None));
+        assert!(!only_mine("me", None, Some(&lines)));
+        lines.added.insert("mine", BTreeSet::from(["me", "bob"]));
+        assert!(!only_mine("me", Some(&hunk), Some(&lines)));
+        lines.added.insert("mine", BTreeSet::from(["me"]));
+        lines.removed.insert("old", BTreeSet::from(["bob"]));
+        assert!(!only_mine("me", Some(&hunk), Some(&lines)));
     }
 
     /// `..` after a symlinked directory leaves the directory the link points
