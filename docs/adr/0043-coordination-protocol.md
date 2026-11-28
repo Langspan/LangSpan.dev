@@ -367,9 +367,17 @@ Where this section is silent, the reference takes the cautious choice:
 - A refusal names the first change, in version order, whose cell does not
   commute, another session's when there is one: a rename before the add of
   its new name, and a peer before the writer's own earlier change.
-- A `rekey` cell refuses, as a conflict, until a write follows a rename to
-  its new key and the answer carries `rekeyed`. The refusal names the
-  rename.
+- A `rekey` cell follows the rename. The rename's new key is the `add` that
+  `report_keys` records at the next version, and the decision starts again
+  from that version. The changes before the rename must commute. The lease's
+  `rebased_over` lists the rename, with `rekeyed` naming the new key.
+- The coordinator keeps a rename's starting point: the version and hash the
+  key had before it. A write of the renamed key follows the first rename only
+  when its base hash is that hash; a later rename it reaches, or a key inside
+  a renamed key, when its base is no older than that version (a key inside
+  also follows a rename with no starting point). Otherwise, or
+  past 8 renames, or when the log has no `add` after the rename, the write is
+  refused and the refusal names the rename.
 - The capability `composition_table` gates the new fields and the event;
   the decisions are the same for a client without it.
 
@@ -596,9 +604,10 @@ vectors and tests. The slices:
 3. **Conflict rules, [#630](https://github.com/Langspan/LangSpan.dev/issues/630).**
    The table file, its loader with gap and contradiction checks, a test for
    every cell, and `rebased_over` and `rekeyed` in the answers. Starts after
-   #629. Built, except `rekeyed`: `crates/langspan-core/conflict-table.txt`,
-   `crates/langspan-core/tests/conflict_table.rs` and
-   `docs/protocol/vectors/conflict-table.json`.
+   #629. Built: `crates/langspan-core/conflict-table.txt`,
+   `crates/langspan-core/tests/conflict_table.rs`,
+   `docs/protocol/vectors/conflict-table.json` and
+   `docs/protocol/vectors/conflict-rekey.json`.
 4. **Audit log, [#91](https://github.com/Langspan/LangSpan.dev/issues/91).**
    The chain, `events verify`, `replay --at`, and `chained_events` in pages and
    frames, with unfiltered pages. A test verifies a filtered subscription

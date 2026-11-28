@@ -184,7 +184,8 @@
         "from_version": {"$ref": "#/$defs/count"},
         "to_version": {"type": "integer", "minimum": 1},
         "kind": {"$ref": "#/$defs/change_kind"},
-        "session_id": {"$ref": "#/$defs/id"}
+        "session_id": {"$ref": "#/$defs/id"},
+        "rekeyed": {"$ref": "#/$defs/unit_key"}
       }
     },
     "symbol_names": {

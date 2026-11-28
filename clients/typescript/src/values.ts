@@ -110,6 +110,8 @@ export interface Rebased {
   to_version: number;
   kind: ChangeKind;
   session_id?: string;
+  /** For a rename the write followed: the key the write now names. */
+  rekeyed?: UnitKey;
 }
 
 export interface LineRange {

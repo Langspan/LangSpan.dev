@@ -26,7 +26,7 @@ grants two of the four:
 | --- | --- | --- | --- |
 | `subscriptions` | Not built | `subscribe`, its event frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
-| `composition_table` | Built in the coordinator, except `rekeyed`: a rekey cell refuses for now | [The conflict table](#the-conflict-table): a lease's `rebased_over`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
+| `composition_table` | Built in the coordinator | [The conflict table](#the-conflict-table): a lease's `rebased_over` and its `rekeyed`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | Not built | `digest`, `prev_digest` and stored JSON on events; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
 
 This document specifies the frames that exist today in full, with schemas
@@ -383,9 +383,20 @@ not a `rename`), and MUST NOT decide from any other rule. It logs
 The coordinator takes the changes in version order. When every cell
 commutes and at least one change is to a related key, the key is admitted,
 and the lease's `rebased_over` lists each change: `key`, `from_version` (the
-base), `to_version`, `kind` and the reporting `session_id`. Otherwise the key
-is stale. A rekey refuses for now: the reference does not yet follow a
-rename to its new key (`rekeyed`). The stale key's `change` is the kind of
+base), `to_version`, `kind` and the reporting `session_id`.
+
+A `rekey` cell follows the rename, when the changes before it commute. The
+new key is the `add` the rename's `report_keys` logged at the next version,
+and the coordinator decides the write again as a write of that key from that
+version. The rename's entry in `rebased_over` carries `rekeyed`, the key the
+write now names. A coordinator MUST follow a rename of the written key only
+when the write's `base_hash` is the hash the key had before the rename (for
+the first rename) or the base is no older than that version (for a later
+one, or a key inside a renamed key; such a key also follows a rename of a
+key the coordinator had no record of), MUST follow at most 8 renames for one
+write, and MUST NOT follow a rename the log records no `add` after.
+
+Otherwise the key is stale. The stale key's `change` is the kind of
 the first change that did not commute, another session's when there is one;
 `changed_by` is its session and `intent` that session's intent, as data.
 With no such change, `changed_by` names the session of the last change after
@@ -518,8 +529,6 @@ lands.
   allows at most 64 subscriptions. When a queue fills or a write misses the
   I/O timeout, the coordinator writes one `resync` frame with the last `seq`
   it sent and closes the connection. An open subscription is not liveness.
-- **Rekeyed writes** (`composition_table`, #630). `rekeyed` in an
-  admission's answer, when a write follows a rename to its new key.
 - **Chained events** (`chained_events`, #91). `digest`, `prev_digest` and
   the stored JSON on each event of a page or a subscription frame, and
   `unfiltered: true` on `events`.
@@ -567,6 +576,8 @@ The vectors:
 - [`vectors/conflict-table.json`](vectors/conflict-table.json): a remove
   over a peer's remove commutes and lists what it was rebased over; a body
   edit over a peer's body edit conflicts and names its kind.
+- [`vectors/conflict-rekey.json`](vectors/conflict-rekey.json): a body edit
+  over a peer's rename follows it to the new name, and `rekeyed` names it.
 
 The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
