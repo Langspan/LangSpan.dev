@@ -2188,6 +2188,19 @@ def held_writes(record):
     return refusals["count"], sum(item.get("followed_by") == "admitted_later" for item in refusals["items"])
 
 
+# What the results document counts per trial and per condition (issue #172):
+# conflicts the oracle found in the combined tree, merges Git refused,
+# duplicate work, and a person's interventions as stops and questions.
+COUNTED = ("semantic_conflicts", "merge_conflicts", "duplicate_work", "stops", "questions")
+
+
+def counted(record, name):
+    """A trial's count NAME, the length of a list such as merge_conflicts;
+    None when the record lacks it or the trial did not measure it."""
+    found = record.get(name)
+    return len(found) if isinstance(found, list) else found
+
+
 def summarize(records):
     """Per arm, from run records: how many trials reached a correct result,
     with and without the repair round, and the run, repair and total figures
@@ -2201,7 +2214,9 @@ def summarize(records):
     trial reports them. The time to the last stale caller fixed is listed
     per trial (stale_fixed_after_s), not averaged. The writes LangSpan held
     and those saved after a hold (held_writes) are None unless every counted
-    trial has the event log. Trials group by agent,
+    trial has the event log. Each count in COUNTED (counts) is its sum and
+    the trials with at least one, None unless every counted trial measured
+    it. Trials group by agent,
     family, session count and stagger, so staggered trials stay apart."""
     groups = {}
     for record in records:
@@ -2232,6 +2247,8 @@ def summarize(records):
         pushed = bool(pushes) and all(p.get("status") == "reported" for p in pushes)
         held = [held_writes(r) for r in compared]
         held = None if not held or None in held else held
+        counts = {name: [counted(r, name) for r in compared] for name in COUNTED}
+        by_run = [r.get("tasks_accepted") for r in compared]
         summary.append({
             **dict(zip(SUMMARY_KEY, key)),
             "trials": len(trials), "refused": kinds.count("refused"),
@@ -2260,6 +2277,13 @@ def summarize(records):
             if pushed and all("landed_after_s" in p for p in pushes) else None,
             "writes_held": sum(count for count, _ in held) if held else None,
             "saved_after_hold": sum(saved for _, saved in held) if held else None,
+            # Tasks accepted before any repair, where tasks_accepted is after it.
+            "tasks_accepted_by_run": None if not by_run or None in by_run else sum(by_run),
+            "elapsed_s": [r.get("elapsed_s") for r in compared],
+            # Per count, its sum and the trials with at least one.
+            "counts": {name: None if not found or None in found else
+                       {"total": sum(found), "trials": sum(value > 0 for value in found)}
+                       for name, found in counts.items()},
         })
     return summary
 

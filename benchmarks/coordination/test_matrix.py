@@ -137,6 +137,46 @@ class MatrixTests(unittest.TestCase):
         self.assertNotIn("$", text)
         self.assertNotIn("cost", text.lower())
 
+    def test_the_report_counts_conflicts_duplicates_stops_and_questions(self):
+        first = dict(record("worktrees", 1, integrated="failed", repair="ran", repair_succeeded=True),
+                     semantic_conflicts=2, merge_conflicts=[{"session": 2, "files": ["shelf/dates.py"]}],
+                     duplicate_work=0, stops=1, questions=0, elapsed_s=10.0)
+        second = dict(record("worktrees", 2), semantic_conflicts=0, merge_conflicts=[], duplicate_work=1, stops=0,
+                      questions=0, elapsed_s=30.0)
+        # A record without the counts, and one whose trial did not measure one of them.
+        bare = record("langspan", 1)
+        unmeasured = dict(second, arm="awareness_only", questions=None)
+        text = matrix.report([("first", first), ("second", second), ("bare", bare), ("unmeasured", unmeasured)], [])
+
+        def rows(header_start, key):
+            """The table under the header that starts so: each row's cells by column, by its KEY cell."""
+            lines = text.splitlines()
+            start = next(index for index, line in enumerate(lines) if line.startswith(header_start))
+            columns = lines[start].strip("| ").split(" | ")
+            found = [dict(zip(columns, line.strip("| ").split(" | "))) for line in lines[start + 2:start + 6]
+                     if line.startswith("|")]
+            return {row[key]: [row[column] for column in columns if column in wanted] for row in found}
+
+        wanted = matrix.COUNT_COLUMNS
+        self.assertEqual(wanted, ("Semantic conflicts", "Merge conflicts", "Duplicate work", "Stops", "Questions"))
+        trials = rows("| Trial |", "Trial")
+        self.assertEqual(trials["first"], ["2", "1", "0", "1", "0"])
+        self.assertEqual(trials["second"], ["0", "0", "1", "0", "0"])
+        self.assertEqual(trials["bare"], ["unknown"] * 5)
+        # Tasks accepted before any repair, each trial's elapsed time, then each
+        # count: its sum, and the trials with at least one, with their interval.
+        wanted = ("Tasks accepted", "Elapsed (s)") + matrix.COUNT_COLUMNS
+        conditions = rows("| Agent |", "Arm")
+        half = "in 1 of 2 (0.095 to 0.905)"
+        self.assertEqual(conditions["worktrees"], ["3 of 4", "10, 30", "2, " + half, "1, " + half, "1, " + half,
+                                                   "1, " + half, "0, in 0 of 2 (0.000 to 0.658)"])
+        self.assertEqual(conditions["langspan"], ["2 of 2", "12.5"] + ["unknown"] * 5)
+        # One unmeasured trial leaves that count unknown, never zero.
+        self.assertEqual(conditions["awareness_only"][-2:], ["0, in 0 of 1 (0.000 to 0.793)", "unknown"])
+        group = next(g for g in driver.summarize([first, second]))
+        self.assertEqual(group["counts"]["semantic_conflicts"], {"total": 2, "trials": 1})
+        self.assertEqual((group["tasks_accepted_by_run"], group["elapsed_s"]), (3, [10.0, 30.0]))
+
     def test_a_live_report_does_not_say_dry_run(self):
         text = matrix.report([("t", record("langspan", 1, dry_run=False))], [])
         self.assertNotIn("Dry run", text)

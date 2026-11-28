@@ -428,7 +428,10 @@ group's trials, and `null` unless every trial reports them; `landed_after_s`
 lists each trial's time to all landed ([shared checkout](#the-shared-checkout-shared)).
 `writes_held` and `saved_after_hold` are summed likewise, and `null` unless
 every trial has the coordinator's event log, which only an arm with
-LangSpan has.
+LangSpan has. `counts` gives, for semantic conflicts, merges Git refused,
+duplicate work, stops and questions, the sum and the trials with at least
+one (`null` when a trial did not measure it); `tasks_accepted_by_run` is the
+tasks accepted before any repair, and `elapsed_s` lists each trial's time.
 It reads version 8, 9 and 10 records; a version 8 record has no push counts,
 and a version 9 record has no retries or time to all landed (unknown).
 
@@ -781,11 +784,17 @@ The report lists every trial, refused, failed and `change_not_made` included,
 with why the comparison excludes it ([`summarize`](#cost-to-a-correct-result)
 decides), the combined build, tasks accepted, stale-name writes admitted,
 the time to the last stale caller fixed, tokens (input, cache read, cache
-write, output), turns, elapsed time and the repair. Per condition it gives the
+write, output), turns, elapsed time and the repair, and the trial's counts:
+semantic conflicts, merges Git refused, duplicate work, stops and questions.
+Per condition it gives the
 combined build passed before any repair and the correct results, each as
 k of n with a Wilson 95% interval, the stale-name writes, each trial's time to
 the last stale caller fixed, and the summed tokens of the run, the repair and
-both. It lists the versions and seeds, and says in its third line when trials
+both. It also gives the tasks accepted before any repair, each trial's elapsed
+time, and each count as its sum over the compared trials and the trials with
+at least one, k of n with the same interval; a count one trial did not measure
+is `unknown` for the condition. Tokens and times have no interval: read each
+trial's value. It lists the versions and seeds, and says in its third line when trials
 were dry runs. It shows no price, although the record keeps the host's own
 `total_cost_usd`.
 
