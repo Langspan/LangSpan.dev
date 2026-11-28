@@ -58,6 +58,14 @@ The client behaves as follows:
   change to a wire type therefore updates `clients/typescript` in the same
   pull request. The tests also send every golden vector
   `fixtures/*-command-v10.json` to a real coordinator.
+- **Checked against the scenario vectors.** `test/conformance.test.ts`
+  replays every [scenario vector](README.md#scenario-vectors) through the
+  client against a running coordinator, one coordinator per vector. Each
+  step's outcome must equal the vector's `reply`, an error must carry the
+  vector's code, and the events the client then reads must be the ones the
+  steps log. [What a running coordinator
+  changes](#what-a-running-coordinator-changes) lists what the run compares
+  by presence.
 - **Errors keep the coordinator's code.** A refusal throws `CoordinatorError`
   with `code`, typed as one of `ERROR_CODES`, the codes in the
   [usage guide's table](../usage.md#error-codes). A newer coordinator can
@@ -121,8 +129,34 @@ The tests start `target/debug/langspan daemon` in a temporary state
 directory. Set `LANGSPAN_BIN` to test another binary. `cargo nextest run`
 also runs them, through `tests/typescript_client.rs`, when Node 22.18 or
 later is installed. The `TypeScript client` workflow type-checks the package
-and runs the same tests on every pull request that changes it or the
-coordinator.
+and runs the same tests on every pull request that changes it, the
+coordinator, the golden vectors or the protocol's schemas and scenario
+vectors.
+
+### What a running coordinator changes
+
+The scenario vectors pin the reference core's answers at a given time. A
+running coordinator reads its own clock and its own machine, so the client's
+conformance run differs from an exact replay in these ways:
+
+- **Times.** A field named `*_ms` or `ms_*` is compared for presence, not
+  value.
+- **Expiry.** Before a step that logs `lease_expired`, the run waits out
+  that lease's time to live in real time. The `expiry` vector takes about
+  5 seconds for this reason.
+- **The workspace root.** The run registers a real temporary folder in place
+  of the vector's root.
+- **Liveness status.** The reference coordinator probes an observed process
+  itself. The vectors' processes are made up, so it answers `exited`, and the
+  run compares `status` for presence.
+- **The log.** A running coordinator also logs `clock_anchored` and
+  extension events, so its sequence numbers differ. The run compares the
+  protocol 1 events the steps appended, in order, without `seq`.
+- **Error messages.** The run compares an error's `code`. A coordinator may
+  word the message differently from the reference.
+
+To run the vectors against another coordinator that serves the same socket,
+set `LANGSPAN_BIN` to its binary. It must accept `daemon --state-dir DIR`.
 
 ## Embed the reference engine
 
@@ -162,6 +196,6 @@ admitting the second session, and replays its log to the same state.
 
 [The protocol specification](README.md) defines the frames and has scenario
 vectors. `tests/protocol_conformance.rs` replays them through the reference
-core in process. A suite that runs them against any coordinator, an
-embedding or the TypeScript client's transport included, is still to come
-([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).
+core in process, and the TypeScript client's tests replay them against a
+running coordinator. A suite that runs them against an embedding is still to
+come ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).

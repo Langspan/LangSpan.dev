@@ -588,6 +588,13 @@ tests (`tests/daemon_contract.rs`) cover those through a real socket. A
 suite that runs over the socket against any coordinator is the rest of
 [#631](https://github.com/Langspan/LangSpan.dev/issues/631).
 
+The TypeScript client's tests (`clients/typescript/test/conformance.test.ts`)
+replay each vector through the client against a running reference
+coordinator. They compare each outcome with `reply`, and the protocol 1
+events the steps appended, read with `events`, with each step's `log`.
+[The embedding guide](embedding.md#what-a-running-coordinator-changes) lists
+what that run compares by presence.
+
 ## Schemas
 
 The schemas use JSON Schema draft 2020-12. The suite checks them with the

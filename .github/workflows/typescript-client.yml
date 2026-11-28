@@ -1,6 +1,8 @@
 name: TypeScript client
 # The tests of clients/typescript (issue #632): the client's type check, then
 # its own `node --test` suite against this commit's coordinator, built here.
+# That suite includes the conformance run: every scenario vector of
+# docs/protocol/vectors through the client (test/conformance.test.ts).
 # It runs on GitHub's hosted Linux runner, not the one vars.LINUX_RUNNER
 # names. Not a required check, and no merge_group trigger, so the queue
 # never waits on it. The Rust suite skips the same tests when the runner's
@@ -13,6 +15,8 @@ on:
       - "src/**"
       - "crates/**"
       - "fixtures/**"
+      - "docs/protocol/schema/**"
+      - "docs/protocol/vectors/**"
       - "Cargo.lock"
       - ".github/workflows/typescript-client.yml"
   push:
