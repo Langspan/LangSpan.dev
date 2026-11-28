@@ -1,0 +1,661 @@
+{
+  "description": "Stale bases are decided per file. Alice reads a version; Bob writes over it and reports the write. Alice's next edit names the version on disk, which differs from the one she read, so it is refused once with Bob named. The refusal records the new version as hers, so her retry is admitted. Carol edits a file with no recorded read and is admitted with its base unknown.",
+  "log": [
+    {
+      "seq": 1,
+      "event": {
+        "type": "booted",
+        "generation": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-1",
+        "command": {
+          "op": "workspace_register",
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "reply": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "log": [
+        {
+          "seq": 2,
+          "event": {
+            "type": "workspace_registered",
+            "workspace": {
+              "workspace_id": "app",
+              "root": "/work/app"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-2",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 3,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-3",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 4,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-4",
+        "command": {
+          "op": "session_register",
+          "session_id": "codex.carol",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "codex.carol",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 5,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "codex.carol",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r-5",
+        "command": {
+          "op": "observe_source",
+          "session_id": "claude-code.alice",
+          "files": [
+            {
+              "path": "src/api.rs",
+              "state": {
+                "type": "present",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ],
+          "origin": "read"
+        }
+      },
+      "reply": {
+        "type": "source_observed",
+        "session_id": "claude-code.alice",
+        "files": 1
+      },
+      "log": [
+        {
+          "seq": 6,
+          "event": {
+            "type": "source_observed",
+            "session_id": "claude-code.alice",
+            "files": [
+              {
+                "path": "src/api.rs",
+                "state": {
+                  "type": "present",
+                  "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              }
+            ],
+            "origin": "read",
+            "at_ms": 2000,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3000,
+      "request": {
+        "version": 10,
+        "request_id": "r-6",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.bob",
+          "paths": [
+            "src/api.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-bob-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "base": [
+            {
+              "path": "src/api.rs",
+              "state": {
+                "type": "present",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-6",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "paths": [
+            "src/api.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 33000,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-bob-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "base_unknown": [
+            "src/api.rs"
+          ]
+        }
+      },
+      "log": [
+        {
+          "seq": 7,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-6",
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "paths": [
+                "src/api.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 33000,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-bob-1",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "base_unknown": [
+                "src/api.rs"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3100,
+      "request": {
+        "version": 10,
+        "request_id": "r-7",
+        "command": {
+          "op": "observe_tool",
+          "session_id": "claude-code.bob",
+          "operation": {
+            "operation_id": "op-bob-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "paths": [
+            "src/api.rs"
+          ],
+          "result": "succeeded",
+          "lease_id": "r-6"
+        }
+      },
+      "reply": {
+        "type": "observed",
+        "observation": {
+          "observation_id": "r-7",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "operation_id": "op-bob-1",
+          "source": "claude-code",
+          "tool": "Edit",
+          "paths": [
+            "src/api.rs"
+          ],
+          "result": "succeeded",
+          "lease_id": "r-6",
+          "lease_relation": "current",
+          "concurrent_holders": [],
+          "observed_at_ms": 3100,
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 8,
+          "event": {
+            "type": "operation_observed",
+            "observation": {
+              "observation_id": "r-7",
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "operation_id": "op-bob-1",
+              "source": "claude-code",
+              "tool": "Edit",
+              "paths": [
+                "src/api.rs"
+              ],
+              "result": "succeeded",
+              "lease_id": "r-6",
+              "lease_relation": "current",
+              "concurrent_holders": [],
+              "observed_at_ms": 3100,
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3100,
+      "request": {
+        "version": 10,
+        "request_id": "r-8",
+        "command": {
+          "op": "observe_source",
+          "session_id": "claude-code.bob",
+          "files": [
+            {
+              "path": "src/api.rs",
+              "state": {
+                "type": "present",
+                "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            }
+          ],
+          "origin": "write"
+        }
+      },
+      "reply": {
+        "type": "source_observed",
+        "session_id": "claude-code.bob",
+        "files": 1
+      },
+      "log": [
+        {
+          "seq": 9,
+          "event": {
+            "type": "source_observed",
+            "session_id": "claude-code.bob",
+            "files": [
+              {
+                "path": "src/api.rs",
+                "state": {
+                  "type": "present",
+                  "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            ],
+            "origin": "write",
+            "at_ms": 3100,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3200,
+      "request": {
+        "version": 10,
+        "request_id": "r-9",
+        "command": {
+          "op": "complete",
+          "session_id": "claude-code.bob",
+          "lease_id": "r-6"
+        }
+      },
+      "reply": {
+        "type": "completed",
+        "lease_id": "r-6"
+      },
+      "log": [
+        {
+          "seq": 10,
+          "event": {
+            "type": "lease_completed",
+            "lease_id": "r-6"
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4000,
+      "request": {
+        "version": 10,
+        "request_id": "r-10",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.alice",
+          "paths": [
+            "src/api.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-alice-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "base": [
+            {
+              "path": "src/api.rs",
+              "state": {
+                "type": "present",
+                "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "stale_base",
+        "stale": [
+          {
+            "path": "src/api.rs",
+            "read": {
+              "type": "present",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "current": {
+              "type": "present",
+              "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "changed_by": "claude-code.bob"
+          }
+        ]
+      },
+      "log": [
+        {
+          "seq": 11,
+          "event": {
+            "type": "source_observed",
+            "session_id": "claude-code.alice",
+            "files": [
+              {
+                "path": "src/api.rs",
+                "state": {
+                  "type": "present",
+                  "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              }
+            ],
+            "origin": "refused",
+            "at_ms": 4000,
+            "generation": 1
+          }
+        },
+        {
+          "seq": 12,
+          "event": {
+            "type": "write_refused",
+            "session_id": "claude-code.alice",
+            "workspace_id": "app",
+            "kind": "stale_base",
+            "paths": [
+              "src/api.rs"
+            ],
+            "peer_session_id": "claude-code.bob",
+            "input_digest": "2222222222222222222222222222222222222222222222222222222222222222",
+            "at_ms": 4000,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4100,
+      "request": {
+        "version": 10,
+        "request_id": "r-11",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.alice",
+          "paths": [
+            "src/api.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-alice-2",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "base": [
+            {
+              "path": "src/api.rs",
+              "state": {
+                "type": "present",
+                "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-11",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "paths": [
+            "src/api.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 34100,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-alice-2",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+          }
+        }
+      },
+      "log": [
+        {
+          "seq": 13,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-11",
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "paths": [
+                "src/api.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 34100,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-alice-2",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+              }
+            }
+          }
+        },
+        {
+          "seq": 14,
+          "event": {
+            "type": "refusal_settled",
+            "session_id": "claude-code.alice",
+            "workspace_id": "app",
+            "kind": "stale_base",
+            "paths": [
+              "src/api.rs"
+            ],
+            "refused_at_ms": 4000,
+            "outcome": "retried_admitted",
+            "ms_to_next_admitted": 100,
+            "at_ms": 4100,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4200,
+      "request": {
+        "version": 10,
+        "request_id": "r-12",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "codex.carol",
+          "paths": [
+            "src/new.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-carol-1",
+            "source": "codex",
+            "tool": "Write",
+            "input_digest": "3333333333333333333333333333333333333333333333333333333333333333"
+          },
+          "base": [
+            {
+              "path": "src/new.rs",
+              "state": {
+                "type": "missing"
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-12",
+          "session_id": "codex.carol",
+          "workspace_id": "app",
+          "paths": [
+            "src/new.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 34200,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-carol-1",
+            "source": "codex",
+            "tool": "Write",
+            "input_digest": "3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        }
+      },
+      "log": [
+        {
+          "seq": 15,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-12",
+              "session_id": "codex.carol",
+              "workspace_id": "app",
+              "paths": [
+                "src/new.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 34200,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-carol-1",
+                "source": "codex",
+                "tool": "Write",
+                "input_digest": "3333333333333333333333333333333333333333333333333333333333333333"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
