@@ -24,9 +24,9 @@ been written down since this index was added.
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). No real-host run. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
-| Dashboard → `gh` and GitHub (proposed) | [Value view data and GitHub through `gh` (proposed)](#value-view-data-and-github-through-gh-proposed) | Not recorded: not built ([ADR 0045](../adr/0045-dashboard-value-view.md), issue #670). |
+| Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
-| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). |
+| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
@@ -897,28 +897,28 @@ messages, notes and workspace roots.
 | Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. `/api/value` (issue #669) reads the log in pages of 1,000 events for at most 10 s per request, one request at a time, and keeps what it folded, so a later request reads only newer events; it reads the transcripts and runs Git again on each request. |
 | Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
 
-## Value view data and GitHub through `gh` (proposed)
+## Value view data and GitHub through `gh`
 
 [ADR 0045](../adr/0045-dashboard-value-view.md) adds `GET /api/value` to the
 dashboard server, under the [dashboard](#dashboard)'s token, `Host` check,
 policy and loopback default. Its local inputs add no boundary: the
 coordinator log through the read-only `Command::Events`, Git through the
 dashboard's Git runner, and Claude Code transcripts through the reader and
-bounds of [`langspan tokens`](#tokens-per-merged-change). The new boundary is
-a child process: with `"dashboard_github": true` in `config.json` (off by
-default), the server runs the owner's `gh` CLI for read-only GitHub
-requests. The local inputs are built (issue #669; their bounds are in the
-[dashboard](#dashboard)'s rows); the `gh` boundary is not built yet (issue
-#670).
+bounds of [`langspan tokens`](#tokens-per-merged-change) (issue #669; their
+bounds are in the [dashboard](#dashboard)'s rows). The new boundary is a
+child process (issue #670): with `langspan.dashboardGithub` set to `true` in
+the Git configuration of the repository at `--root` (unset is off), the
+server runs the owner's `gh` CLI for read-only GitHub requests. While it is
+off, `gh` is only looked for on `PATH`, never run.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: another program answers as `gh` | `gh` is found on `PATH` once at start and run by absolute path, never through a shell. The repository comes from the origin remote, must match `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+`, and is passed as one argument. | A same-user process can put another `gh` first on `PATH` or answer with made-up data; the figures are the owner's own measurement. |
-| **Tampering**: issue or pull request text steers the page or an agent | GitHub text is data. Titles are matched against fixed patterns and dropped; labels are compared to fixed names. Nothing from GitHub reaches the page as text, a model or a briefing. Answers are parsed into typed fields at the edge; an item of the wrong shape is dropped and counted. | Anyone who can file an issue or name a pull request can change the counts. |
-| **Repudiation** | Each `gh` call's endpoint, exit status and duration go to stderr, not its output. Reads record nothing in the event log. | GitHub's own audit records the requests. |
-| **Information disclosure** | Off by default. GET requests only, with `gh`'s own sign-in, which LangSpan never reads (`gh auth token` is never run, `gh`'s configuration never opened). The page shows counts and times, never titles, bodies or logins. No repository content is sent. | GitHub sees which repository is read and when. |
-| **Denial of service** | Each call has a 20-second limit and at most 8 MiB of output, at most 1,000 items per kind; the process group is stopped at the limit. One refresh at a time, at most every 10 minutes; `/api/value` serves the last good answer meanwhile. Standard input is closed and `GH_PROMPT_DISABLED=1` set. | GitHub's rate limit applies to the owner's sign-in; a refused call shows that source as failing. |
-| **Elevation of privilege** | No route, argument or setting writes to GitHub. A failure fails closed: the source reports `failed` and its panels show the error state, never stale figures as current. | `gh` holds whatever scopes the owner signed in with; LangSpan relies on sending only GET requests. |
+| **Spoofing**: another program answers as `gh` | `gh` is the first executable file of that name in an absolute directory on the dashboard's `PATH`, looked up at each reading and run by that path with a fixed argument list, never through a shell. The repository comes from the origin remote: only a `github.com` URL is accepted, owner and name must each match `[A-Za-z0-9._-]+`, and the URL itself is never kept or shown, since it can hold a credential. The branch must match `[A-Za-z0-9._/-]+`. | A same-user process can put another `gh` first on `PATH` or answer with made-up data; the figures are the owner's own measurement. A repository's own Git configuration can set the switch, as it can set any Git setting. |
+| **Tampering**: issue or pull request text steers the page or an agent | GitHub text is data. Answers are parsed into typed fields at the edge; an item of the wrong shape is dropped and counted (`dropped`). Of each item only numbers, times, states and label names are kept; labels are compared to fixed names, and titles are matched against fixed words and the Conventional Commits types, then dropped. Nothing from GitHub reaches the page as text, a model or a briefing: the answer carries counts, times and the `OWNER/NAME` checked above. | Anyone who can file an issue or name a pull request can change the counts. |
+| **Repudiation** | Each `gh api` call's endpoint, exit code and duration go to stderr as one JSON line, never its answer. Reads record nothing in the event log. | GitHub's own audit records the requests. |
+| **Information disclosure** | Off by default. Only `gh auth status --hostname github.com`, whose exit code alone says signed in (its output is read past and dropped, its standard error never read), and `gh api --method GET` on fixed endpoints are run. `gh auth token` is never run and `gh`'s configuration never opened. The page shows counts and times, never titles, bodies or logins. No repository content is sent. | GitHub sees which repository is read and when. |
+| **Denial of service** | Each call has a 20-second limit and at most 8 MiB of output, and a whole reading 60 seconds; at most 1,000 items per kind, 100 a page. At a limit the process group is killed. Standard input is closed and `GH_PROMPT_DISABLED=1` set, so `gh` never waits for a person. One refresh runs at a time; a request meanwhile gets the last answer. A reading is kept 10 minutes, a failure or a missing sign-in 1 minute. | GitHub's rate limit applies to the owner's sign-in; a refused call shows the section as `error`. A refresh holds one of the dashboard's request slots for up to 60 seconds. |
+| **Elevation of privilege** | No route, argument or setting writes to GitHub: every `gh api` call is `--method GET`, and no other `gh` subcommand is run. A failure fails closed: the section reports `error` with the reason and no figures, never stale figures as current. | `gh` holds whatever scopes the owner signed in with; LangSpan relies on sending only GET requests. |
 
 ## The first-run demo
 
@@ -1194,7 +1194,14 @@ print reaches an agent.
 **Worktree separation.** Ordinary overlapping roots and same-root aliases remain
 rejected. Only the daemon may prepare a verified nested linked-worktree
 registration after checking distinct Git toplevels and their common directory.
-The wire command cannot assert that verification. An active parent lease over
+The wire command cannot assert that verification. A workspace's first
+registration also records its repository grouping (issue #614) from read-only
+`git rev-parse --show-toplevel`, `git rev-parse --git-common-dir` and
+`git branch --show-current` in the registered root, under one 500 ms deadline
+on the writer's thread and once per new workspace, so a client cannot make it
+repeat by registering again. Only a digest of the common directory and a
+validated branch name are stored; a failure or the deadline leaves the
+grouping to the scan. An active parent lease over
 child files blocks a new child registration. Once registered, descendant paths
 remain excluded from parent admissions even if the `.git` marker disappears.
 The daemon compares the resolved roots, so the exclusion still holds when the
@@ -1343,6 +1350,46 @@ user who wants more downloads it first and runs
 | **Spoofing**: an older `langspan` runs instead of the new one | After the install, the script finds the `langspan` the shell would run first on PATH, compares its folder with `~/.local/bin` after resolving symlinks, and when they differ names that file and prints the line that puts `~/.local/bin` first. It changes no shell startup file. | The user must run the printed line; a shell that has already looked up `langspan` may need `hash -r`. |
 | **Information disclosure** | The script sends only the download requests, and when gh is present, gh's own requests to GitHub for the sign-in check and the attestation. gh uses its own sign-in, which the script never reads. It sends no telemetry. | GitHub sees the requests, as for any download, and with gh signed in, which account looked up the attestation. |
 | **Elevation of privilege** | No root: it writes only under `~/.local/bin` and the temporary folder, and doesn't run `langspan setup`. | Anyone who can write `~/.local/bin` can already replace the binary. |
+
+## The npm package
+
+[`packaging/npm`](../../packaging/npm) (issue #85) is a launcher and an
+install step with no dependencies. A maintainer stages it from a release's
+`SHA256SUMS` with `stage.js` after checking the archives with
+`gh attestation verify`, which writes the package's version and its four
+archive digests into the staged copy; the checkout's copy is `private`, so
+npm refuses to publish it unstaged. When npm installs the package, its
+`postinstall` step (`install.js`) downloads one archive from that version's
+release and puts the binary in the package's own `vendor` folder; the
+launcher (`bin/langspan.js`) runs it. The package is not published yet;
+publishing adds the registry account and its credential as a boundary of its
+own, as for the TypeScript client.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Tampering**: an altered archive | The digest comes from the package, not from the release: the archive's SHA-256 must equal the one staged into the package before anything is extracted, so a release asset replaced after staging installs nothing. `stage.js` takes a `SHA256SUMS` only when it lists exactly one archive per target, all of one version. A test serves altered archives from a local HTTP server and checks that nothing is installed. | Whoever can publish the npm package can pin any digest; the registry's integrity hash and the account's controls are the boundary there. The digest is only as good as the maintainer's attestation check before staging. |
+| **Tampering**: a crafted archive writes outside the package | Only `NAME/langspan` is extracted, into a fresh temporary folder inside `vendor`, which is removed afterwards; the result must be a regular file, not a symlink, and is moved into place with a rename, so a failed install leaves no partial binary. An archive name in `SHA256SUMS` can hold no path separator. | `tar` itself parses the archive. |
+| **Spoofing**: the launcher runs something else | The launcher runs only `vendor/langspan` beside it, with the arguments as given and no shell. | A same-user process can replace the file, as it can any installed binary. |
+| **Information disclosure** | The install step sends one GET request for the archive and nothing else: no telemetry, no other call. A test records every request the local server receives. It runs no `langspan` command and writes nothing outside the package's folder, so it changes no host configuration. | GitHub sees the download, and the registry sees the package install. |
+| **Denial of service** | The download is capped at 256 MiB and 10 minutes, and `tar` at 60 seconds, the bounds of the install script. A failed download, an oversize one or a refused connection fails the install with a message that says what to do. | None known. |
+| **Elevation of privilege** | The install step runs as whoever runs npm, with no root of its own, and doesn't run `langspan setup`. A platform outside the four targets downloads nothing. | npm runs install scripts with the installing user's rights; `--ignore-scripts` skips it, and then the launcher says how to run it. |
+
+## The Claude Code plugin
+
+[`packaging/claude-code-plugin`](../../packaging/claude-code-plugin) (issue #85)
+holds only a manifest and hook entries, no code and no binary. Claude Code
+copies it from this repository when a person runs `/plugin install`, and then
+runs its hook commands and its MCP server as that person, as it runs the
+entries `langspan setup` writes. `tests/claude_plugin.rs` holds its hooks equal
+to the user-level install's.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Spoofing**: another `langspan` runs | The commands are the user-level install's, run with the shell's `PATH`. | `setup` writes the binary's absolute path; the plugin can't know it, so an earlier `PATH` entry the user can write wins. Such a process already runs as the user. |
+| **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. The hook commands take no input from the plugin beyond their fixed words. | Whoever can push to the default branch can change what the hooks run, as they can change the binary. |
+| **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
+| **Denial of service** | The same host timeouts as the install: 5 seconds, and the between-step watcher's 21 minutes. With both the plugin and `setup`, each hook runs twice. | The install guide says to use one or the other; `doctor` doesn't detect both yet. |
+| **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
 
 ## The person-touches report
 

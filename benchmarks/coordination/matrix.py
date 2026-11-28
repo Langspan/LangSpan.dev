@@ -267,6 +267,23 @@ def group_push_cells(group):
             None if after is None else ", ".join("not all landed" if value is None else cell(value) for value in after)]
 
 
+COUNT_COLUMNS = ("Semantic conflicts", "Merge conflicts", "Duplicate work", "Stops", "Questions")
+
+
+def group_count_cells(group):
+    """A condition's tasks accepted before any repair, each trial's elapsed
+    time, and each count of driver.COUNTED: its sum, then the trials with
+    at least one, with their interval."""
+    accepted = group["tasks_accepted_by_run"]
+    cells = [None if accepted is None else "%d of %d" % (accepted, group["tasks_total"]),
+             ", ".join(cell(value) for value in group["elapsed_s"]) or "none"]
+    for name in driver.COUNTED:
+        found = group["counts"][name]
+        cells.append(None if found is None else
+                     "%d, in %s" % (found["total"], proportion(found["trials"], group["compared"])))
+    return cells
+
+
 def table(header, rows):
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     return lines + ["| " + " | ".join(cell(value) for value in row) + " |" for row in rows]
@@ -294,16 +311,18 @@ def report(named, missing):
                      "%d of %d" % (record["tasks_accepted"], record["tasks_total"]),
                      writes, fixed, tokens(record["cost"]["run"]), record["turns"], record["elapsed_s"],
                      repair["status"] + (": " + repair["integrated_tests"] if repair["status"] == "ran" else ""),
+                     *(driver.counted(record, name) for name in driver.COUNTED),
                      *held_cells(record), *push_cells(record)])
     lines += table(["Trial", "Status", "Excluded", "Combined build", "Tasks accepted", "Stale-name writes admitted",
-                    "Last stale caller fixed (s)", "Tokens", "Turns", "Elapsed (s)", "Repair", *HELD_COLUMNS,
-                    *PUSH_COLUMNS], rows)
+                    "Last stale caller fixed (s)", "Tokens", "Turns", "Elapsed (s)", "Repair", *COUNT_COLUMNS,
+                    *HELD_COLUMNS, *PUSH_COLUMNS], rows)
     if missing:
         lines += ["", "No record (the trial stopped before writing one; its directory, if it made one, is kept): "
                   + ", ".join(sorted(missing)) + "."]
     lines += ["", "## Conditions", "",
               "Excluded trials are counted and add nothing else. Combined build passed is before any repair; a "
-              "correct result may follow a repair. Intervals are Wilson 95% intervals.", ""]
+              "correct result may follow a repair. Tasks accepted is before any repair too. A count is its sum "
+              "over the compared trials, then the trials with at least one. Intervals are Wilson 95% intervals.", ""]
     rows = []
     for group in driver.summarize(records):
         excluded = ", ".join("%d %s" % (group[kind], kind) for kind in
@@ -316,10 +335,11 @@ def report(named, missing):
                      group["trials"], excluded, proportion(group["passed_without_repair"], group["compared"]),
                      proportion(group["correct_results"], group["compared"]), group["stale_writes_admitted"],
                      fixed or "none", tokens(group["run"]), tokens(group["repair"]), tokens(group["total"]),
-                     *group_held_cells(group), *group_push_cells(group)])
+                     *group_count_cells(group), *group_held_cells(group), *group_push_cells(group)])
     lines += table(["Agent", "Family", "N", "Stagger (s)", "Arm", "Trials", "Excluded", "Combined build passed",
                     "Correct results", "Stale-name writes admitted", "Last stale caller fixed (s)", "Tokens, run",
-                    "Tokens, repair", "Tokens, total", *HELD_COLUMNS, *PUSH_COLUMNS], rows)
+                    "Tokens, repair", "Tokens, total", "Tasks accepted", "Elapsed (s)", *COUNT_COLUMNS,
+                    *HELD_COLUMNS, *PUSH_COLUMNS], rows)
     lines += ["", "No result here is a LangSpan advantage unless the counts above show it.",
               "", "## Versions and seeds", ""]
     for label, key in (("Agent CLI", "agent_cli"), ("Requested model", "requested_model"), ("Models", "models"),
@@ -385,8 +405,9 @@ def main(argv=None):
     run.add_argument("--families", nargs="+", required=True, choices=families.FAMILIES)
     run.add_argument("--sessions", nargs="+", required=True, type=int, choices=families.SESSION_COUNTS)
     run.add_argument("--seeds", nargs="+", required=True, type=int)
-    run.add_argument("--arms", nargs="+", default=list(driver.ARMS), choices=driver.ARMS + driver.SHARED_ARMS,
-                     help="default: the three compared arms; `shared` puts every session in one checkout")
+    run.add_argument("--arms", nargs="+", default=list(driver.ARMS), choices=driver.ARMS + driver.OTHER_ARMS,
+                     help="default: the three compared arms; `shared` puts every session in one checkout; "
+                          "`langspan_remote` splits them between two coordinators that share a Git remote")
     run.add_argument("--agent", default="standin", choices=driver.AGENTS)
     run.add_argument("--langspan", type=Path, help="the langspan binary, for the langspan arm")
     run.add_argument("--output", type=Path, required=True, help="the matrix directory; reused to resume")

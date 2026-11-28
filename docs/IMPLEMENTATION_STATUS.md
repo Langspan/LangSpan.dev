@@ -270,7 +270,16 @@ archives, matching CycloneDX SBOMs, SHA256SUMS and a Sigstore provenance
 bundle; the checksums and attestations were last checked on v0.9.0
 ([threat model](security/threat-model.md#release-pipeline)). This describes
 published artifacts; it does not extend the native-host acceptance evidence
-above. No Homebrew tap has been published.
+above. No Homebrew tap has been published. The `langspan` npm package
+([install guide](install.md#use-npm), issue #85) is built and not
+published: its install step and launcher are tested against a local HTTP
+server serving staged archives, and the launcher against this build's
+binary, by `packaging/npm/test/`; no registry install has run. The Claude
+Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
+#85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
+MCP server connected and its hooks admitted and completed a `Write`
+([evidence](evidence/claude-code-plugin/README.md)); no install from the
+marketplace has run.
 
 **Known open issues.**
 
@@ -341,7 +350,7 @@ in [ADR 0004](adr/0004-automatic-peer-briefing.md).
 | --- | --- | --- |
 | Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | Codex has no session-end event; subagent events are unsupported. |
 | Activity | Per-session record of the 32 most recent successful edits and the owner's task line, derived from events | Times are per daemon generation; a restart hides earlier activity until the session acts again. |
-| Relevance | Same checkout or same repository (linked worktrees), current generation, not exited, active within 30 minutes; overlap with the asker's own work first | No grouping before a workspace's first complete scan; separate clones are not grouped. |
+| Relevance | Same checkout or same repository (linked worktrees), current generation, not exited, active within 30 minutes; overlap with the asker's own work first | A worktree joins its repository as it registers (issue #614); if Git doesn't answer within 500 ms there, not before its first complete scan. Separate clones are not grouped. |
 | Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labelled as data | Mid-turn changes reach a peer at its next prompt. |
 | Interfaces | `langspan brief`, MCP `langspan_brief` (ten tools), protocol 3 with golden vectors | Status is still unpaginated. |
 | Portability | Builds and passes the suite on macOS arm64 as well as Linux | Process evidence remains Linux-only. |

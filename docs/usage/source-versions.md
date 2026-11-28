@@ -117,8 +117,9 @@ langspan install --hosts claude-code,cursor --outline-reads on --apply
 It is built for Claude Code (`PreToolUse` on `Read`) and Cursor (`preToolUse`
 on `Read`); the option adds that read
 tool to the host's pre-tool matcher. Codex reads through shell commands and
-Antigravity is not covered, so the option changes nothing there. No host has
-yet been observed asking for a line range after an outline.
+Antigravity is not covered, so the option changes nothing there. Claude Code
+2.1.332 was observed, in one session, asking for a line range after an outline
+([evidence](../evidence/a11-outline/README.md)); Cursor has not been run.
 
 A read is outlined only when all of these hold:
 

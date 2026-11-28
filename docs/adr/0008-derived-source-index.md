@@ -858,3 +858,11 @@ current: 3,850 loaded, and 200 kept that the first pass had already parsed.
   each time.
 - Repository source is parsed by C code generated from grammars. A parser bug
   is a memory-safety risk in the daemon; see the threat model.
+- Size budget: the index holds rows only for registered workspaces. The
+  indexer forgets every other workspace on its first pass after the daemon
+  starts and once a day after, and compacts the file (`VACUUM`, then a
+  truncating log checkpoint) when a fifth or more of its pages are free. It
+  forgets nothing when no workspace is listed. `langspan doctor` reports the
+  file's size with its log, and says so when it passes 2 GiB; the file is then
+  safe to delete with the coordinator stopped, since it is rebuilt from the
+  working trees.

@@ -249,3 +249,28 @@ fn fact_commands_have_stable_strict_wire_vectors() {
     let extra = r#"{"op":"observe_disk","workspace_id":"work","path":"src/api.rs","before":null,"after":{"type":"missing","allow":true},"related_operation_ids":[]}"#;
     assert!(serde_json::from_str::<Command>(extra).is_err());
 }
+
+#[test]
+fn a_branch_tip_has_head_and_tree_together_or_neither() {
+    use langspan_core::{BranchObservation, BranchTip};
+    let observation = |head: Option<&str>, tree: Option<&str>| BranchObservation {
+        observation_id: "o".into(),
+        workspace_id: "w".into(),
+        branch_ref: "HEAD".into(),
+        head_oid: head.map(str::to_owned),
+        tree_oid: tree.map(str::to_owned),
+        observed_at_ms: 0,
+        generation: 1,
+    };
+    assert_eq!(observation(None, None).tip().unwrap(), None);
+    assert_eq!(
+        observation(Some("a"), Some("b")).tip().unwrap(),
+        Some(BranchTip {
+            head_oid: "a",
+            tree_oid: "b"
+        })
+    );
+    for lone in [observation(Some("a"), None), observation(None, Some("b"))] {
+        assert_eq!(lone.tip().unwrap_err().code, "invalid_branch_oids");
+    }
+}

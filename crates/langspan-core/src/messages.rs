@@ -446,6 +446,11 @@ pub struct Recap {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_items: u32,
     pub interface_changes: Vec<InterfaceNotice>,
+    /// Which sessions were told each of `interface_changes`, and how (issue
+    /// #489), at most `RECAP_RECIPIENTS`. A session the coordinator no longer
+    /// remembers telling is absent. Capability `notice_recipients`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notice_recipients: Vec<NoticeRecipient>,
     pub checks: Vec<CheckRecord>,
     pub landings: Vec<Landing>,
     pub notes: Vec<Note>,
@@ -475,6 +480,7 @@ pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
 pub const RECAP_SESSIONS: usize = 16;
 const RECAP_ITEMS: usize = 8;
+const RECAP_RECIPIENTS: usize = 64;
 /// Trails in a recap; `langspan trail` lists up to `MAX_TRAILS`.
 pub const RECAP_TRAILS: usize = 4;
 
@@ -828,6 +834,30 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
             .map(|items| items.iter().take(RECAP_ITEMS).cloned().collect())
             .unwrap_or_default()
     };
+    let interface_changes: Vec<InterfaceNotice> = state
+        .interface_notices
+        .get(workspace_id)
+        .map(|notices| notices.iter().take(RECAP_ITEMS).cloned().collect())
+        .unwrap_or_default();
+    let notice_recipients = interface_changes
+        .iter()
+        .flat_map(|notice| {
+            state
+                .sessions
+                .values()
+                .filter(|session| session.workspace_id == workspace_id)
+                .flat_map(|session| {
+                    told_notices(state, &session.session_id)
+                        .filter(|told| told.notice_id == notice.notice_id)
+                        .map(|told| NoticeRecipient {
+                            notice_id: notice.notice_id.clone(),
+                            session_id: session.session_id.clone(),
+                            via: told.via,
+                        })
+                })
+        })
+        .take(RECAP_RECIPIENTS)
+        .collect();
     Recap {
         workspace_id: workspace_id.into(),
         root: state
@@ -846,11 +876,8 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
             .take(RECAP_SESSIONS)
             .map(|(_, session)| session)
             .collect(),
-        interface_changes: state
-            .interface_notices
-            .get(workspace_id)
-            .map(|notices| notices.iter().take(RECAP_ITEMS).cloned().collect())
-            .unwrap_or_default(),
+        interface_changes,
+        notice_recipients,
         checks: first(state.checks.get(workspace_id)),
         landings: state
             .landings
@@ -914,6 +941,7 @@ impl Recap {
                 || self.teammates.pop().is_some()
                 || self.checks.pop().is_some()
                 || self.landings.pop().is_some()
+                || self.notice_recipients.pop().is_some()
                 || self.interface_changes.pop().is_some()
                 || self.sessions.pop().is_some();
             if dropped {

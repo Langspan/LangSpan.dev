@@ -14,6 +14,8 @@ macro_rules! vectors {
         fn fixture(event: &Event) -> &'static str {
             match event {
                 $(Event::$variant { .. } => $file,)*
+                // Made only by a client reading a page; never stored.
+                Event::Opaque { .. } => "opaque",
             }
         }
 

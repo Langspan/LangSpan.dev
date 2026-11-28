@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
-    RefusalKind, Session, State, ToolIdentity, UnitKey, activity_mut, current_session, error,
-    is_hex_digest, known_session, known_versions, last_peer_edit, lines, look, normalized_files,
-    normalized_paths, policy, presence_setting, recent, status_line, validate_batch,
-    validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
-    wrote_since_boundary,
+    RefusalKind, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut,
+    current_session, error, is_hex_digest, known_session, known_versions, last_peer_edit, lines,
+    look, normalized_files, normalized_paths, policy, presence_setting, recent, status_line,
+    validate_batch, validate_canonical_paths, validate_id, validate_known_workspace,
+    validate_tool_identity, wrote_since_boundary,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -313,8 +313,8 @@ fn stale_files(state: &State, session: &Session, base: &[ObservedFile]) -> Vec<S
                 // any other unreported change, it is not named.
                 changed_by: last_peer_edit(
                     state,
-                    &session.session_id,
-                    &session.workspace_id,
+                    &SessionId::from(session.session_id.as_str()),
+                    &WorkspaceId::from(session.workspace_id.as_str()),
                     &file.path,
                     version.at_ms,
                 )
@@ -444,18 +444,18 @@ fn trusted_regions<'a>(
 /// the same session.
 fn holders_of(
     state: &State,
-    session_id: &str,
-    workspace_id: &str,
+    session_id: &SessionId,
+    workspace_id: &WorkspaceId,
     paths: &[String],
     held: (&[PathRegions], &[UnitKey]),
     tool_call: bool,
     now_ms: u64,
 ) -> Vec<Conflict> {
-    conflicts(state, workspace_id, paths, held, now_ms)
+    conflicts(state, workspace_id.as_str(), paths, held, now_ms)
         .into_iter()
         .filter(|holder| {
             !(tool_call
-                && holder.session_id == session_id
+                && holder.session_id == session_id.as_str()
                 && state
                     .leases
                     .get(&holder.lease_id)
@@ -694,7 +694,13 @@ pub(crate) fn decide_admit(
     let paths = normalized_paths(paths)?;
     lines::validate_overwrites(overwrites, &paths)?;
     let regions = trusted_regions(regions, &paths, base.iter().flatten())?;
-    let check = crate::keys::check_writes(state, session_id, &session.workspace_id, &paths, keys)?;
+    let check = crate::keys::check_writes(
+        state,
+        &SessionId::from(session_id.as_str()),
+        &WorkspaceId::from(session.workspace_id.as_str()),
+        &paths,
+        keys,
+    )?;
     if !(1..=60_000).contains(ttl_ms) {
         return Err(error(
             "invalid_ttl",
@@ -722,8 +728,8 @@ pub(crate) fn decide_admit(
     let tool_call = operation.is_some();
     let holders = holders_of(
         state,
-        session_id,
-        &session.workspace_id,
+        &SessionId::from(session_id.as_str()),
+        &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
         (&regions, &check.renamed_to),
         tool_call,
@@ -1033,8 +1039,8 @@ pub(crate) fn decide_holders(
         outcome: Outcome::Holders {
             holders: holders_of(
                 state,
-                session_id,
-                &session.workspace_id,
+                &SessionId::from(session_id.as_str()),
+                &WorkspaceId::from(session.workspace_id.as_str()),
                 &paths,
                 (&regions, &[]),
                 true,

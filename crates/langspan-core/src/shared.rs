@@ -9,8 +9,9 @@ use crate::{
     InterfaceImpact, InterfaceNotice, KnownVersion, Lease, LeaseStatus, LookedPath,
     MAX_DEFINITION_COUNT, MAX_LOOKING, MAX_PROMPT_SUMMARY_BYTES, Message, NOTICE_CHANGES,
     NOTICE_DEPENDENTS, ObservedFile, PresenceKind, PresenceSetting, RecentPath, Recipient, Session,
-    SessionActivity, State, ToldNotice, error, smallest_id_first, validate_arity, validate_id,
-    validate_observed_file, validate_relative_path, validate_rename_record, validate_request_id,
+    SessionActivity, SessionId, State, ToldNotice, WorkspaceId, error, smallest_id_first,
+    validate_arity, validate_id, validate_observed_file, validate_relative_path,
+    validate_rename_record, validate_request_id,
 };
 
 pub(crate) fn is_zero(value: &u32) -> bool {
@@ -202,8 +203,8 @@ pub(crate) fn known_versions<'a>(state: &'a State, session_id: &str) -> &'a [Kno
 /// successful edit of `path` after `after_ms`, with the time it did.
 pub(crate) fn last_peer_edit<'a>(
     state: &'a State,
-    session_id: &str,
-    workspace_id: &str,
+    session_id: &SessionId,
+    workspace_id: &WorkspaceId,
     path: &str,
     after_ms: u64,
 ) -> Option<(&'a str, u64)> {
@@ -211,12 +212,12 @@ pub(crate) fn last_peer_edit<'a>(
         .activity
         .values()
         .filter(|activity| {
-            activity.session_id != session_id
+            activity.session_id != session_id.as_str()
                 && activity.generation == state.generation
                 && state
                     .sessions
                     .get(&activity.session_id)
-                    .is_some_and(|peer| peer.workspace_id == workspace_id)
+                    .is_some_and(|peer| peer.workspace_id == workspace_id.as_str())
         })
         .filter_map(|activity| {
             activity

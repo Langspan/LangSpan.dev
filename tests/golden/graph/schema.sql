@@ -41,7 +41,7 @@ CREATE TABLE calls (
 CREATE TABLE files (
                     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
                     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
-                    baseline_digest TEXT, partial_since INTEGER, oversize_digest TEXT,
+                    baseline_digest TEXT, partial_since INTEGER, oversize_digest TEXT, dirty INTEGER,
                     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 
 -- table imports on imports
@@ -52,7 +52,7 @@ CREATE TABLE imports (
 -- table inflight on inflight
 CREATE TABLE inflight (
                 workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-                kind TEXT NOT NULL, signature TEXT NOT NULL, renamed_from TEXT);
+                kind TEXT NOT NULL, signature TEXT NOT NULL, fresh INTEGER, renamed_from TEXT);
 
 -- table inflight_files on inflight_files
 CREATE TABLE inflight_files (

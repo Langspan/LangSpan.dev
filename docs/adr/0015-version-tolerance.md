@@ -111,10 +111,19 @@ When an addition needs what:
   and no function per version (`protocol_N_shape`) is added again. A test
   checks for one.
 
-An unknown event type in a page is not yet kept as an opaque record: the
-core's `Event` has no variant to hold one, and adding it needs a JSON value
-type in the core. Until then a new event type gets a capability, and a
-client without it is not sent the event (ADR 0037).
+An event this build cannot read in a page is kept as an opaque event
+(issue #413): its type name and sequence, without its fields (events have no
+time field in common). The client's reader of a page's events, not the
+store's, makes it: a type it lacks, or a known type with a field it lacks,
+becomes `Event::Opaque`, so every event the daemon sent arrives and is
+counted, and `langspan events` shows an unknown type rather than a gap. The
+store reads `Event` strictly and never reads or replays an opaque one
+(`apply` refuses it), so a log from a newer build is still refused. The
+capability is `opaque_events`: a daemon sends every event to a client that
+names it, and withholds, as before, from one that does not, so frozen
+releases keep the withholding of ADR 0037. The fields of an opaque event
+stay out of reach until the client upgrades; reading them as a JSON value
+is not built.
 
 ## Consequences
 

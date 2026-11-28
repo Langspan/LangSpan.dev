@@ -1,0 +1,88 @@
+//! Issue #413: a client reads an event type it does not know as an opaque
+//! event, so a page keeps every event it was sent (ADR 0015); a client
+//! without `opaque_events` is still sent only what it can read. Pure
+//! parsing and encoding of committed vectors: no daemon, socket or
+//! repository.
+
+use langspan::protocol::{Capabilities, Response, encode_with};
+use langspan_core::{Event, Outcome};
+use serde_json::Value;
+
+fn page() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    std::fs::read_to_string(path.join("opaque-events-page-v10.json")).unwrap()
+}
+
+#[test]
+fn an_unknown_type_and_an_unreadable_known_one_read_as_opaque_in_order() {
+    let response: Response = serde_json::from_str(&page()).unwrap();
+    let Outcome::Events { events } = response.outcome else {
+        panic!("not an events page");
+    };
+    let read: Vec<(u64, &Event)> = events.iter().map(|e| (e.seq, &e.event)).collect();
+    assert_eq!(
+        read.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+        [7, 8, 9]
+    );
+    assert_eq!(
+        read[0].1,
+        &Event::Opaque {
+            name: "from_a_later_build".into()
+        }
+    );
+    // A known type carrying a field this build lacks is opaque too, by name.
+    assert_eq!(
+        read[1].1,
+        &Event::Opaque {
+            name: "told_forgotten".into()
+        }
+    );
+    assert!(matches!(read[2].1, Event::SessionSeen { .. }));
+}
+
+#[test]
+fn an_event_with_no_type_is_still_an_error() {
+    let mut wire: Value = serde_json::from_str(&page()).unwrap();
+    wire["outcome"]["events"][0]["event"] = serde_json::json!({"at_ms": 1});
+    assert!(serde_json::from_value::<Response>(wire).is_err());
+}
+
+#[test]
+fn the_store_reads_events_strictly_and_never_an_opaque_one() {
+    assert!(serde_json::from_str::<Event>(r#"{"type":"from_a_later_build"}"#).is_err());
+    assert!(serde_json::from_str::<Event>(r#"{"type":"opaque","name":"x"}"#).is_err());
+    let mut state = langspan_core::State::default();
+    let opaque = Event::Opaque { name: "x".into() };
+    let error = langspan_core::apply(&mut state, &opaque).unwrap_err();
+    assert_eq!(error.code, "unreadable_event");
+}
+
+/// A page of a type that needs `outline_reads`, as a daemon holds it.
+fn daemon_page() -> Response {
+    let wire = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/events-response-v10.json"),
+    )
+    .unwrap();
+    serde_json::from_str(&wire).unwrap()
+}
+
+fn sent(named: &[&str]) -> Value {
+    let named: Vec<String> = named.iter().map(|name| name.to_string()).collect();
+    let granted = Capabilities::negotiate(10, Some(&named));
+    let bytes = encode_with(granted, Some(&named), &daemon_page()).unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[test]
+fn a_client_with_opaque_events_is_sent_every_event_and_told_none_were_withheld() {
+    let page = sent(&["opaque_events", "withheld_events"]);
+    assert_eq!(page["outcome"]["events"].as_array().unwrap().len(), 2);
+    assert!(page.get("withheld").is_none(), "{page}");
+}
+
+#[test]
+fn a_client_without_it_is_still_sent_only_what_it_reads() {
+    let page = sent(&["withheld_events"]);
+    assert!(page["outcome"]["events"].as_array().unwrap().is_empty());
+    assert_eq!(page["withheld"], 2, "{page}");
+}

@@ -227,10 +227,7 @@ impl Store {
         // digest is recorded; it groups workspaces without merging them.
         commands.push(Command::ObserveWorkspaceGit {
             workspace_id: workspace_id.into(),
-            repository_id: format!(
-                "local-{}",
-                &crate::sha256::hex(&crate::sha256::digest(snapshot.common_dir.as_bytes()))[..32]
-            ),
+            repository_id: crate::observer::repository_id(&snapshot.common_dir),
             branch_ref: snapshot
                 .branch
                 .as_ref()

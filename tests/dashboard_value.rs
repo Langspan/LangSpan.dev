@@ -3,7 +3,8 @@
 //! real daemon fed through the real hook, a real Git repository and a
 //! transcript on disk, over real TCP. A process test because what is checked
 //! is the served contract: the token rule, the log read through the socket,
-//! Git's own history and tags, and the transcript folder the run is given.
+//! Git's own history and tags, the transcript folder the run is given, and
+//! the GitHub switch in Git's configuration (issue #670).
 
 mod support;
 use support::git;
@@ -75,12 +76,27 @@ fn get(port: u16, target: &str) -> (u16, String) {
     (head[9..12].parse().unwrap(), body.to_owned())
 }
 
+/// A folder beside `state` that holds Git alone, as the dashboard's `PATH`,
+/// so no `gh` is found whatever this machine has installed.
+fn git_only(state: &Path) -> PathBuf {
+    let bin = state.parent().unwrap().join("bin");
+    if !bin.exists() {
+        fs::create_dir(&bin).unwrap();
+        let path = std::env::var_os("PATH").unwrap();
+        let mut git = std::env::split_paths(&path).map(|dir| dir.join("git"));
+        let git = git.find(|git| git.is_file()).unwrap();
+        std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
+    }
+    bin
+}
+
 fn dashboard(state: &Path, args: &[&str], claude: &Path) -> (Child, u16, String) {
     let mut child = langspan(state)
         .arg("dashboard")
         .args(["--listen", "127.0.0.1:0"])
         .args(args)
         .env("CLAUDE_CONFIG_DIR", claude)
+        .env("PATH", git_only(state))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -213,7 +229,9 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         "120 tokens over two merged changes, rounded down"
     );
 
-    assert_eq!(value["github"]["state"], "off");
+    let github = &value["github"];
+    assert_eq!(github["state"], "no_cli", "{github}");
+    assert!(github.get("windows").is_none(), "{github}");
     for section in ["coordination", "delivery", "tokens"] {
         assert_eq!(value[section]["state"], "ok", "{section}");
     }
@@ -231,7 +249,35 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         v["asof"] = Value::Null;
         v
     };
-    assert_eq!(without_time(again), without_time(value));
+    assert_eq!(without_time(again), without_time(value.clone()));
+
+    // The GitHub switch is Git configuration, read at each request (issue
+    // #670). The command the answer gives turns it on when a shell runs it;
+    // without gh on PATH the step still missing is installing gh, and gh is
+    // never run. A value that is not a boolean fails closed and says so.
+    let github = || {
+        let body = get(port, &format!("/api/value?t={token}")).1;
+        serde_json::from_str::<Value>(&body).unwrap()["github"].take()
+    };
+    let command = value["github"]["command"].as_str().unwrap();
+    assert!(command.ends_with(" config langspan.dashboardGithub true"));
+    let ran = Command::new("/bin/sh").args(["-c", command]).status();
+    assert!(ran.unwrap().success(), "{command}");
+    let set = Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["config", "--get", "langspan.dashboardGithub"])
+        .output();
+    assert_eq!(set.unwrap().stdout, b"true\n");
+    assert_eq!(github()["state"], "no_cli");
+    git(&root, &["config", "langspan.dashboardGithub", "maybe"]);
+    let failed = github();
+    assert_eq!(failed["state"], "error", "{failed}");
+    let error = failed["error"].as_str().unwrap();
+    assert!(error.contains("langspan.dashboardGithub"), "{error}");
+    assert!(error.contains(command), "says how to set it: {error}");
+    assert!(failed.get("windows").is_none(), "{failed}");
+    git(&root, &["config", "--unset", "langspan.dashboardGithub"]);
 
     // Without --onto, the branch is the one a clone's origin/HEAD names.
     let clone = base.join("clone");

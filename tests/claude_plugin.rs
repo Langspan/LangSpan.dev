@@ -1,0 +1,116 @@
+//! The Claude Code plugin in `packaging/claude-code-plugin/` (issue #85):
+//! its hooks are the user-level install's, so the two never drift apart,
+//! and its version is the crate's, which release-please bumps in both.
+//!
+//! These read committed files and call the installer in-process; nothing
+//! here starts a coordinator or a host.
+
+use langspan::install::{Presence, UserRegistration, Vendor, plan_user_for, quote};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const PLUGIN: &str = "packaging/claude-code-plugin";
+/// A placeholder the test removes: the plugin names no state directory, so
+/// the hook finds the same default every other command does.
+const STATE: &str = "STATE-DIR";
+
+fn read_json(relative: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
+}
+
+/// The user-level install's hooks, each command without its state directory
+/// and its ownership marker, which mark entries in shared settings files.
+fn expected_hooks() -> Value {
+    let registration = UserRegistration {
+        executable: PathBuf::from("langspan"),
+        state_dir: PathBuf::from(STATE),
+        share_prompt: true,
+        presence: Presence::default(),
+        outline_reads: false,
+    };
+    let mut planned = plan_user_for(Vendor::ClaudeCode, None, Some(&registration))
+        .expect("plan the user-level Claude Code hooks");
+    let marker = " # langspan-managed:claude-code:user:v1";
+    for groups in planned["hooks"]
+        .as_object_mut()
+        .expect("hooks")
+        .values_mut()
+    {
+        for group in groups.as_array_mut().expect("groups") {
+            for entry in group["hooks"].as_array_mut().expect("entries") {
+                let command = entry["command"].as_str().expect("command");
+                let plain = command
+                    .strip_suffix(marker)
+                    .expect("the user-level marker")
+                    .replacen(&quote("langspan"), "langspan", 1)
+                    .replace(&format!(" --state-dir {}", quote(STATE)), "");
+                entry["command"] = json!(plain);
+            }
+        }
+    }
+    planned
+}
+
+#[test]
+fn the_plugin_registers_the_user_level_hooks_on_path() {
+    let hooks = read_json(&format!("{PLUGIN}/hooks/hooks.json"));
+    assert_eq!(hooks["hooks"], expected_hooks()["hooks"]);
+    // Every command runs the `langspan` on PATH, in the user-level form.
+    let commands: Vec<&str> = hooks["hooks"]
+        .as_object()
+        .expect("hooks")
+        .values()
+        .flat_map(|groups| groups.as_array().expect("groups"))
+        .flat_map(|group| group["hooks"].as_array().expect("entries"))
+        .map(|entry| entry["command"].as_str().expect("command"))
+        .collect();
+    assert!(!commands.is_empty());
+    for command in commands {
+        assert!(
+            command.starts_with("langspan hook claude-code"),
+            "{command}"
+        );
+        assert!(!command.contains("--state-dir"), "{command}");
+        assert!(!command.contains("--workspace"), "{command}");
+    }
+}
+
+#[test]
+fn the_plugin_serves_langspan_mcp_from_path() {
+    let plugin = read_json(&format!("{PLUGIN}/.claude-plugin/plugin.json"));
+    assert_eq!(
+        plugin["mcpServers"],
+        json!({"langspan": {"command": "langspan", "args": ["mcp"]}})
+    );
+}
+
+#[test]
+fn the_plugin_and_its_marketplace_name_this_version() {
+    let plugin = read_json(&format!("{PLUGIN}/.claude-plugin/plugin.json"));
+    assert_eq!(plugin["name"], "langspan");
+    assert_eq!(plugin["version"], env!("CARGO_PKG_VERSION"));
+
+    let marketplace = read_json(".claude-plugin/marketplace.json");
+    let entries = marketplace["plugins"].as_array().expect("plugins");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["name"], "langspan");
+    assert_eq!(entries[0]["source"], format!("./{PLUGIN}"));
+    // One owner for the version: the plugin's manifest.
+    assert!(entries[0].get("version").is_none());
+
+    // release-please bumps the manifest with each release.
+    let config = read_json("release-please-config.json");
+    let extra = config["packages"]["."]["extra-files"]
+        .as_array()
+        .expect("extra-files");
+    assert!(
+        extra.contains(&json!({
+            "type": "json",
+            "path": format!("{PLUGIN}/.claude-plugin/plugin.json"),
+            "jsonpath": "$.version"
+        })),
+        "release-please-config.json must bump the plugin's version"
+    );
+}

@@ -11,8 +11,7 @@ langspan dashboard --open
 The page polls `GET /api/state` and `GET /api/events` every two seconds and
 has two views, switched by the Live and Value buttons under the header. Live
 opens first. The view is kept in the URL as `#live` or `#value`, so a link
-opens it; an old `#files` link opens Live. The Value view arrives with
-`/api/value`; until then it says so.
+opens it; an old `#files` link opens Live.
 
 **Live** shows recorded work as it happens, in the homepage hero's design.
 Each local session is a lane, named by its branch or else its workspace, with
@@ -65,6 +64,22 @@ coverage, and the install command for each agent host without LangSpan
 hooks. If the coordinator stops answering, the page keeps the last view,
 dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.
+
+**Value** draws `GET /api/value` (below), read once a minute while the view
+shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom: the
+last 24 hours' merged changes, lead time, change failure rate, recovery time,
+tokens per change, open issues and releases; then Delivery, Backlog, Cost
+beside the controlled test, LangSpan at work, Flow, and how these are
+measured, collapsed. Each figure shows its change from the 24 hours before:
+an arrow for the direction, green when better, red when worse and gray for
+agents working at once, which has no better direction. Each chart is drawn
+per 4-hour window with a dotted least-squares trend over the closed windows
+(at least 3) and, where one is set, its target, and each has a table of its
+numbers. A region shows a skeleton while loading, "No value yet" while
+empty, and the reason with **Read it again** when its source can't be read.
+While GitHub data is off, its figures keep their place with a dash or a gray
+chart and a **Connect GitHub** link; the button opens three steps to copy:
+install `gh`, `gh auth login`, and the command that turns GitHub data on.
 
 `langspan dashboard --demo` serves the same page with four fictional scenes,
 labeled "Simulated data", for demonstrations, in the Files panels the live
@@ -130,12 +145,62 @@ answer:
   time from a change's first commit to the first tag that contains it.
 - `tokens`: tokens and tokens per merged change, counted from the Claude Code
   transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them.
-- `github`: `off`. Change failure rate, recovery time, the backlog and pull
-  request flow need GitHub, which the dashboard does not read yet.
+- `github`: change failure rate, recovery time, the backlog and pull request
+  flow, from GitHub through your own `gh` sign-in. It is off until you turn
+  it on (below).
 
-The answer lists its confounders. The same log, history, transcripts and
-time give the same answer; `fixtures/value-v1.json` pins its shape. No
-figure is judged by a model, and nothing is sent over the network.
+The answer lists its confounders. The same log, history, transcripts, GitHub
+answers and time give the same answer; `fixtures/value-v1.json` pins its
+shape. No figure is judged by a model.
+
+### GitHub data
+
+GitHub data is off by default, and nothing is sent over the network while it
+is off. To turn it on for the repository at `--root`, run:
+
+```sh
+git config langspan.dashboardGithub true
+```
+
+The setting is read from Git's configuration at each request, so it takes
+effect at the next reload; `git config --unset langspan.dashboardGithub`
+turns it off again. The dashboard then runs the GitHub CLI, `gh`, from its
+`PATH`, never through a shell, as `gh auth status --hostname github.com` (its
+exit code is the only part read) and as read-only `gh api --method GET`
+calls. It asks for the repository the `origin` remote names: main's completed
+CI runs, the issues changed in the last seven days and every open issue, and
+the closed pull requests. `gh` keeps your sign-in; LangSpan never reads,
+stores or prints a credential.
+
+`github.state` says where it stands, with `command`, the exact command that
+turns it on:
+
+| `state` | Meaning | What to do |
+| --- | --- | --- |
+| `no_cli` | `gh` is not on the dashboard's `PATH`. | Install it from <https://cli.github.com>. |
+| `off` | `gh` is installed and the setting is unset or `false`. `gh` is not run. | Run `command`. |
+| `signed_out` | The setting is on and `gh auth status` failed. | Run `gh auth login`, then reload. |
+| `on` | The figures follow. | Nothing. |
+| `error` | The setting is not `true` or `false`, the origin is not on GitHub, or a `gh` call failed, ran out of time or answered something else; `error` says which. No figures are shown. | Fix what `error` names, then reload. |
+
+When on, the section has the same windows and days as the others: main's
+completed and failed runs, the change failure rate in percent (failed main
+runs over completed ones, of every workflow), the median recovery time in
+minutes (from the first failed run of a red streak finishing to the next
+successful run finishing), merged pull requests by `feat` and `fix`, their
+median cycle time from opening to merge, issues filed, bugs filed, issues
+closed, open issues and open `review follow-up` issues. The backlog adds the
+burn-up: issues filed and closed since the first window, and open, at each
+hour, and every 6 hours those filed by kind. A kind comes from fixed label
+names and fixed words in the title; titles, bodies and logins are never kept
+or served. `dropped` counts items GitHub answered in another shape, and
+`truncated` says a kind had more than 1,000 items and the oldest were not
+read.
+
+Each `gh` call has 20 seconds and 8 MiB of output, and one reading has 60
+seconds. A reading is kept for 10 minutes, and a failure or a missing sign-in
+for 1 minute, before `gh` is asked again. Each call's endpoint, exit code and
+duration are logged to stderr, never its answer.
 
 `scripts/dashboard-browser-check.mjs` drives the real binary and a headless
 browser that speaks the DevTools protocol (`--browser PATH`; Node 22 or

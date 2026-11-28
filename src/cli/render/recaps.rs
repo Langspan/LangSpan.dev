@@ -85,6 +85,13 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
             notice.changes.len(),
             notice.dependents.len()
         );
+        for told in recap
+            .notice_recipients
+            .iter()
+            .filter(|told| told.notice_id == notice.notice_id)
+        {
+            println!("  Told to {} ({:?}).", told.session_id, told.via);
+        }
     }
     for check in &recap.checks {
         println!(

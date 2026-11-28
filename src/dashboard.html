@@ -310,6 +310,7 @@ details.counts { margin-top: 18px; }
 #live-view .live-canvas { --row-h: 156px; }
 @media (max-width: 759px) { #live-view .live-canvas { --row-h: 176px; } }
 /*langspan:live-view-css*/
+/*langspan:value-view-css*/
 </style>
 </head>
 <body>
@@ -336,6 +337,10 @@ details.counts { margin-top: 18px; }
   <svg class="icon" data-icon="scope" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>
   <svg class="icon" data-icon="health" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
   <svg class="icon" data-icon="inspect" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+  <svg class="icon" data-icon="arrow-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+  <svg class="icon" data-icon="arrow-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg>
+  <svg class="icon" data-icon="arrow-flat" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+  <svg class="icon" data-icon="plug" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0V8Zm5 9v4"/></svg>
 </template>
 <header class="topbar">
   <div class="topbar-inner">
@@ -392,9 +397,62 @@ details.counts { margin-top: 18px; }
     </div>
     </div>
   </figure>
-  <section class="panel" id="value-view" aria-labelledby="value-heading" hidden>
-    <div class="panel-head"><h2 id="value-heading">Value</h2></div>
-    <p class="empty">The Value view arrives with /api/value.</p>
+  <!-- The Value view (issue #658): each data-region draws loading, empty, error or full. -->
+  <section id="value-view" aria-labelledby="value-heading" hidden>
+    <div class="vv-head"><h2 id="value-heading">Is LangSpan paying off?</h2><p id="value-scope">Reading the value data</p></div>
+    <div class="vv-connect" id="value-connect" hidden>
+      <p><strong>See delivery stability, the backlog and pull-request flow</strong>Connect GitHub to add CI runs, issues and pull requests. LangSpan reads them through the GitHub CLI you already use.</p>
+      <button class="button vv-primary" type="button" data-connect>Connect GitHub</button>
+    </div>
+    <ul class="kpis" aria-label="Last 24 hours" data-region="strip"><li class="vv-skeleton"><span></span><span></span><span></span></li></ul>
+    <section class="panel" aria-labelledby="value-delivery">
+      <div class="panel-head"><div><div class="panel-title" data-value-icon="land"><h2 id="value-delivery">Delivery</h2></div>
+        <p class="panel-sub">DORA’s four keys, per 4-hour window</p></div>
+        <span class="vv-source" data-value-icon="land">Git tags and GitHub checks</span></div>
+      <div data-region="delivery"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <section class="panel" aria-labelledby="value-backlog">
+      <div class="panel-head"><div><div class="panel-title" data-value-icon="note"><h2 id="value-backlog">Backlog</h2></div>
+        <p class="panel-sub">Issues filed against closed</p></div>
+        <span class="vv-source" data-value-icon="note">GitHub issues</span></div>
+      <div data-region="backlog"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <div class="layout">
+      <section class="panel" aria-labelledby="value-cost">
+        <div class="panel-head"><div><div class="panel-title" data-value-icon="layers"><h2 id="value-cost">Cost</h2></div>
+          <p class="panel-sub">Tokens, counted as <span class="mono">langspan tokens</span> counts them</p></div>
+          <span class="vv-source" data-value-icon="file">Agent transcripts</span></div>
+        <div data-region="cost"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+      </section>
+      <section class="panel" aria-labelledby="value-test">
+        <div class="panel-head"><div><div class="panel-title" data-value-icon="scope"><h2 id="value-test">Controlled test</h2></div>
+          <p class="panel-sub">The coordination benchmark</p></div></div>
+        <div class="vv-state"><strong>No value yet</strong>The dashboard does not read the benchmark’s results. Its own report has them.</div>
+      </section>
+    </div>
+    <section class="panel" aria-labelledby="value-work">
+      <div class="panel-head"><div><div class="panel-title" data-value-icon="users"><h2 id="value-work">LangSpan at work</h2></div>
+        <p class="panel-sub">What the coordinator did, last 24 hours</p></div>
+        <span class="vv-source" data-value-icon="machine">Coordinator log</span></div>
+      <div data-region="work"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <section class="panel" aria-labelledby="value-flow">
+      <div class="panel-head"><div><div class="panel-title" data-value-icon="health"><h2 id="value-flow">Flow</h2></div>
+        <p class="panel-sub">Per 4-hour window</p></div>
+        <span class="vv-source" data-value-icon="land">Git and GitHub pull requests and issues</span></div>
+      <div data-region="flow"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <details class="panel explain vv-method" data-keep="method">
+      <summary>How these are measured</summary>
+      <div data-region="method"></div>
+    </details>
+    <dialog class="vv-sheet" id="value-sheet" aria-labelledby="value-sheet-heading">
+      <div class="vv-sheet-head"><div><h2 id="value-sheet-heading">Connect GitHub</h2>
+        <p>Value reads this repository’s CI runs, issues and pull requests through the GitHub CLI. Your sign-in stays with the CLI; LangSpan never sees it.</p></div>
+        <button class="button" type="button" data-sheet-close>Close</button></div>
+      <ol class="vv-steps" data-region="steps"></ol>
+      <div class="vv-sheet-foot"><p>The panels fill in on the next refresh, within a minute.</p><button class="button" type="button" data-sheet-close>Done</button></div>
+    </dialog>
   </section>
   <!-- The Files panels: the demo shows them; the Live view's popovers reuse their facts. -->
   <div id="files-view" hidden>
@@ -464,10 +522,11 @@ details.counts { margin-top: 18px; }
 'use strict';
 // Every value from the coordinator is placed with textContent or as an
 // attribute value, never parsed as markup: task lines, paths, names and
-// messages are data. Nothing is fetched except /api/state and /api/events on
-// this origin.
+// messages are data. Nothing is fetched except /api/state, /api/events and
+// /api/value on this origin.
 /*langspan:live-model*/
 /*langspan:live-view*/
+/*langspan:value-model*/
 /*langspan:demo-scenes*/
 const LIVE = DEMO_SCENES === null;
 const token = LIVE ? (new URLSearchParams(window.location.search).get('t') || '') : '';
@@ -1399,6 +1458,7 @@ function showView(which) {
   byId('health-more').hidden = which !== 'live';
   if (location.hash !== '#' + which) history.replaceState(null, '', '#' + which);
   if (which === 'live' && liveView) liveView.relayout();
+  if (which === 'value') { renderValue(); valueDue(); }
 }
 const hashView = () => VIEWS[location.hash.slice(1)] || 'live';
 byId('view-live').addEventListener('click', () => showView('live'));
@@ -1463,6 +1523,10 @@ async function refreshLive() {
   byId('live-agents').textContent = plural(timing.working.length, 'agent');
   if (!viewChoice) showView(hashView());
 }
+
+// ---- Value view: /api/value through its model (issue #658) -----------------
+/*langspan:value-view*/
+startValue();
 
 // ---- Demo: the same renderer over fictional, labeled scenes -------------------
 function startDemo() {

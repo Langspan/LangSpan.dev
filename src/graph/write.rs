@@ -179,6 +179,21 @@ impl Index {
                 ))?;
             }
         }
+        // Whether each file differed from `HEAD` at the scan that last listed
+        // it, and whether an in-flight name is one `HEAD` has no export of.
+        // Added the same way: a row from before is unknown, so a change to it
+        // is told as it was.
+        for (table, column) in [("files", "dirty"), ("inflight", "fresh")] {
+            let has: bool = connection.query_row(
+                "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+                [table, column],
+                |row| row.get(0),
+            )?;
+            if !has {
+                connection
+                    .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER;"))?;
+            }
+        }
         // The name `HEAD` gave an in-flight symbol that it renames (roadmap
         // D7 with C7), so that files still using the old name hear of it.
         // Added the same way: a row from before has none until its file is
@@ -363,6 +378,19 @@ impl Index {
             })
             .take(langspan_core::NOTICE_CHANGES)
             .collect();
+        // A name only this session's unmerged work defines is news to no one:
+        // changing or dropping it is not an interface change.
+        let own = self.unreleased(workspace_id, path)?;
+        let changes: Vec<InterfaceChange> = changes
+            .into_iter()
+            .filter(|change| {
+                // Only dropping or renaming one: a changed signature or a
+                // second definition of a name is still told to those who
+                // were shown the in-flight name.
+                !matches!(change.change.as_str(), "removed" | "renamed")
+                    || !own.contains(&(change.name.clone(), change.kind.clone()))
+            })
+            .collect();
         if changes.is_empty() {
             return Ok(None);
         }
@@ -375,6 +403,54 @@ impl Index {
             dependents: self.dependents(workspace_id, Some(path), &names)?,
             changes,
         }))
+    }
+
+    /// The names (name and kind) of `path` that `HEAD` has no export of, as
+    /// the last in-flight comparison found: all of them when `HEAD` has no
+    /// such file. Nobody else can call them yet.
+    fn unreleased(
+        &self,
+        workspace_id: &str,
+        path: &str,
+    ) -> Result<BTreeSet<(String, String)>, Failure> {
+        let not_in_head: Option<bool> = self
+            .connection
+            .query_row(
+                "SELECT head_object IS NULL FROM inflight_files
+                 WHERE workspace_id = ?1 AND path = ?2",
+                params![workspace_id, path],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut statement = self.connection.prepare_cached(
+            "SELECT name, kind FROM inflight WHERE workspace_id = ?1 AND path = ?2
+                AND (fresh = 1 OR ?3)",
+        )?;
+        let rows = statement
+            .query_map(
+                params![workspace_id, path, not_in_head == Some(true)],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// Whether `path` was clean (equal to `HEAD`) at the scan that last
+    /// listed it: `None` when that is not known.
+    pub(super) fn was_clean(
+        &self,
+        workspace_id: &str,
+        path: &str,
+    ) -> Result<Option<bool>, Failure> {
+        let dirty: Option<Option<bool>> = self
+            .connection
+            .query_row(
+                "SELECT dirty FROM files WHERE workspace_id = ?1 AND path = ?2",
+                params![workspace_id, path],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(dirty.flatten().map(|dirty| !dirty))
     }
 
     /// Files moved whole in this scan (roadmap D7), old path to new, found as
@@ -1052,6 +1128,13 @@ pub struct ScanView {
     /// The indexable files that differ from the worktree's `HEAD`, each with
     /// its blob at `HEAD` when `HEAD` holds it (roadmap C7).
     pub dirty: BTreeMap<String, Option<String>>,
+    /// Whether `dirty` says what differs from `HEAD`: set only for a scan
+    /// taken from Git. A scan built without it says nothing about `HEAD`,
+    /// so no change is taken to have arrived with it.
+    pub vs_head: bool,
+    /// The paths whose file is gone from the worktree but still in `HEAD`
+    /// or the Git index: a deletion this checkout made, not one it merged.
+    pub missing: BTreeSet<String>,
 }
 
 impl ScanView {
@@ -1098,6 +1181,13 @@ impl ScanView {
             unobserved: snapshot.unobserved.clone(),
             blind,
             dirty,
+            vs_head: true,
+            missing: snapshot
+                .files
+                .iter()
+                .filter(|(_, version)| version.kind == FileKind::Missing)
+                .map(|(path, _)| path.clone())
+                .collect(),
         }
     }
 }

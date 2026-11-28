@@ -513,8 +513,8 @@ fn brief(
         .filter_map(|version| {
             let (peer, at_ms) = last_peer_edit(
                 state,
-                session_id,
-                &me.workspace_id,
+                &crate::SessionId::from(session_id),
+                &crate::WorkspaceId::from(me.workspace_id.as_str()),
                 &version.path,
                 version.at_ms,
             )?;

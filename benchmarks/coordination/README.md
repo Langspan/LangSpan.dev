@@ -143,6 +143,46 @@ file) are columns of the results document for every arm with LangSpan, and
 No live-model pilot of either shared arm has run; it needs the owner's
 approval, as in #513.
 
+### Two participants sharing a Git remote (`langspan_remote`)
+
+The `langspan_remote` arm is the cross-machine condition of #172, and like
+the shared arms it runs only when `--arms` names it. The sessions are split
+between two participants, `mA` (sessions 1, 3, 5, ...) and `mB` (sessions
+2, 4, ...). Each participant has its own coordinator and state folder, and
+its own clone, `work/mA` or `work/mB`, of one bare remote,
+`work/origin.git`; each session works in a worktree of its participant's
+clone at `work/sN`, on `bench/sN`, and is integrated as in the `langspan`
+arm. Within a participant LangSpan works as in the `langspan` arm. Between
+the two, the only channel is LangSpan's Git-ref transport
+([ADR 0006](../../docs/adr/0006-remote-awareness-through-git-refs.md)):
+before any session starts, the driver turns publication on for each
+participant's first session's workspace with `remote enable --share-task on`,
+which covers its other worktrees, and waits up to 60 seconds until each
+coordinator has read the other's publication. Turning publication on is an
+owner grant ([ADR 0039](../../docs/adr/0039-caller-authority.md)), so the
+driver turns `owner_grants` on for that one command and off again before any
+session starts. Each coordinator publishes and receives every second
+(`remote_pass_ms` 1000) in place of the default five.
+
+A session there is told each session of the other participant by its name,
+branch, task line and the files it is editing and edited ("`"mA"`'s
+claude-code session ... on another machine on branch `"bench/s1"`"). The
+notice of an uncommitted signature ("In flight in worktree ...") does not
+cross the remote: only a peer on the same participant gives it. A stand-in
+that waits for that notice, a dependent on the other participant, waits
+until 30 seconds before its time limit.
+
+The record's `remote_exchange` gives, per participant, the publications its
+coordinator pushed and the other's it read; each coordinator's events are in
+`events-mA.jsonl` and `events-mB.jsonl`, and its log in `coordinator-mA.log`
+and `coordinator-mB.log`. Every file tool is denied both clones and the
+remote, as it is every peer's checkout. `push_contention` is refused.
+
+Both participants run on the machine running the driver. They share nothing
+but the remote, so what reaches a session is what two machines would
+exchange; a run across two physical machines, with their own clocks and
+network, is not automated. No live-model run of this arm has been made.
+
 ### The same limits in every arm
 
 Every session, in every arm, gets the same tools and the same denials, so in
@@ -202,6 +242,8 @@ lists its tools fails too.
 - `standin_agent.py`: the dry-run agent; it makes one of its task's fixed
   edits, or a repair round's, and no model call.
 - `run-record.schema.json`: the driver's run record v8.
+- `two_machines.py`: the `langspan_remote` arm's two participants, their
+  clones of one remote, and what crossed it.
 - `runner.py`: validate-only by default; opt-in real-process execution.
 - `manifest.schema.json`: command manifest v1.
 - `manifest.template.json`: owner-filled template for the three required arms.
@@ -386,7 +428,10 @@ group's trials, and `null` unless every trial reports them; `landed_after_s`
 lists each trial's time to all landed ([shared checkout](#the-shared-checkout-shared)).
 `writes_held` and `saved_after_hold` are summed likewise, and `null` unless
 every trial has the coordinator's event log, which only an arm with
-LangSpan has.
+LangSpan has. `counts` gives, for semantic conflicts, merges Git refused,
+duplicate work, stops and questions, the sum and the trials with at least
+one (`null` when a trial did not measure it); `tasks_accepted_by_run` is the
+tasks accepted before any repair, and `elapsed_s` lists each trial's time.
 It reads version 8, 9 and 10 records; a version 8 record has no push counts,
 and a version 9 record has no retries or time to all landed (unknown).
 
@@ -684,6 +729,7 @@ record under `docs/evidence/`.
 | `elapsed_s`, `total_elapsed_s` | Monotonic time of the session phase, and of the whole trial, any repair round included |
 | `versions` | The agent CLI's `--version`, the requested model (`LANGSPAN_BENCH_MODEL`, or `null` for the configuration's default), the models sessions reported, the LangSpan commit and binary digest, Git and Python |
 | `ignored_options` | Options the run accepted but did not use: `--langspan` outside the LangSpan arm, `--standin-mode` with real agents, `LANGSPAN_BENCH_MODEL` with the stand-in |
+| `remote_exchange` | `langspan_remote` only: per participant (`mA`, `mB`), `published`, the `remote_published` events of its coordinator, and `observed`, its `remote_observed` events, each a publication of the other participant it read; `null` for a participant whose event log was not read |
 | `evidence` | Paths, relative to the output directory, of the journal, plan, integration, oracle verdict, event logs, kept notes and merge logs. Each task names its `transcript` and, in the LangSpan arm, its `hook_log` |
 
 A value the run did not measure is `null`, never zero. In the arms without
@@ -738,11 +784,17 @@ The report lists every trial, refused, failed and `change_not_made` included,
 with why the comparison excludes it ([`summarize`](#cost-to-a-correct-result)
 decides), the combined build, tasks accepted, stale-name writes admitted,
 the time to the last stale caller fixed, tokens (input, cache read, cache
-write, output), turns, elapsed time and the repair. Per condition it gives the
+write, output), turns, elapsed time and the repair, and the trial's counts:
+semantic conflicts, merges Git refused, duplicate work, stops and questions.
+Per condition it gives the
 combined build passed before any repair and the correct results, each as
 k of n with a Wilson 95% interval, the stale-name writes, each trial's time to
 the last stale caller fixed, and the summed tokens of the run, the repair and
-both. It lists the versions and seeds, and says in its third line when trials
+both. It also gives the tasks accepted before any repair, each trial's elapsed
+time, and each count as its sum over the compared trials and the trials with
+at least one, k of n with the same interval; a count one trial did not measure
+is `unknown` for the condition. Tokens and times have no interval: read each
+trial's value. It lists the versions and seeds, and says in its third line when trials
 were dry runs. It shows no price, although the record keeps the host's own
 `total_cost_usd`.
 
@@ -753,8 +805,13 @@ add `--agent claude` to the command in step 3. The matrix adds no flag to a
 session's command; the driver's preflight and permission limits apply to
 every trial. Stage 1 is `discovered_change` at N = 2 and 5 with seeds 1 to 5:
 30 trials, 105 sessions and at most 30 repair sessions. Stage 2 repeats it with
-`--families rename_vs_new_caller`. Turns per session are not measured yet;
-**Estimate:** 10 to 30 turns per session, and as many for a repair session.
+`--families rename_vs_new_caller`. Stage 3 is the cross-machine run: add
+`--arms langspan_remote --sessions 2` to stage 1's command, with its own
+`--output`: 5 trials, 10 sessions and at most 5 repair sessions. Its record
+has the same fields as the other arms' and `remote_exchange` besides; the
+report puts it in a condition of its own. Turns per session are not measured
+yet; **Estimate:** 10 to 30 turns per session, and as many for a repair
+session.
 
 ## Refuse against wait on a current holder
 

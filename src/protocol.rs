@@ -52,6 +52,8 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
+    ("notice_recipients", None),
+    ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
     ("recap_since", None),
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
@@ -142,7 +144,8 @@ pub fn encode_for(version: u16, response: &Response) -> Result<Vec<u8>, crate::E
 /// answer carrying a field they lack would fail to read as a whole: theirs
 /// is encoded without the fields of each capability it lacks. An event
 /// page leaves out each event whose type the client cannot read
-/// (`event_needs`); a client with `withheld_events` is told how many in
+/// (`event_needs`), unless the client has `opaque_events` and reads any type
+/// as an opaque event; a client with `withheld_events` is told how many in
 /// `withheld`. When the client named one this build does not know, the
 /// frame also carries `capabilities`, the names granted. A state record
 /// given in parts is encoded by `encode_record_with` before it is cut.
@@ -173,6 +176,11 @@ pub fn encode_with(
         && let Outcome::Recap { recap } = &mut earlier.outcome
     {
         recap.since = None;
+    }
+    if !granted.has("notice_recipients")
+        && let Outcome::Recap { recap } = &mut earlier.outcome
+    {
+        recap.notice_recipients.clear();
     }
     if !granted.has("rename_holds")
         && let Outcome::CallBreaks { callers, .. } = &mut earlier.outcome
@@ -212,7 +220,7 @@ fn without_unread_events(granted: Capabilities, outcome: &mut Outcome) -> usize 
 /// Whether a client granted `granted` reads `event`'s type: the store pages
 /// by it, so that events left out of a reply do not fill the page.
 pub(crate) fn reads_event(granted: Capabilities, event: &Event) -> bool {
-    granted.reads(event_needs(event))
+    granted.has("opaque_events") || granted.reads(event_needs(event))
 }
 
 /// `record`'s JSON as a client of `version` that names no capabilities
@@ -346,6 +354,8 @@ fn event_needs(event: &Event) -> Needs {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
+        // Made by a client's reader, never sent: no daemon holds one.
+        E::Opaque { .. } => Needs::Capability("opaque_events"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),

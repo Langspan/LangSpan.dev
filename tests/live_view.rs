@@ -51,6 +51,8 @@ fn the_live_view_model_passes_its_node_tests() {
         .arg("--test")
         .arg(root.join("tests/live-view-model.test.mjs"))
         .arg(root.join("tests/live-view-render.test.mjs"))
+        // The Value view's model, src/dashboard-value.js (issue #658).
+        .arg(root.join("tests/value-view.test.mjs"))
         .current_dir(root)
         .output()
         .unwrap();

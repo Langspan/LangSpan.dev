@@ -5,13 +5,17 @@
 
 const SHELL: &str = include_str!("../src/dashboard.html");
 const LIVE_CSS: &str = include_str!("../src/dashboard-live-view.css");
+const VALUE_CSS: &str = include_str!("../src/dashboard-value.css");
+const VALUE_VIEW: &str = include_str!("../src/dashboard-value-view.js");
 
-/// The page's one style block, with the Live view's rules where the page
-/// includes them.
+/// The page's one style block, with the Live and Value views' rules where
+/// the page includes them.
 fn style() -> String {
     let start = SHELL.find("<style>").unwrap() + "<style>".len();
     let end = SHELL.find("</style>").unwrap();
-    SHELL[start..end].replace("/*langspan:live-view-css*/", LIVE_CSS)
+    SHELL[start..end]
+        .replace("/*langspan:live-view-css*/", LIVE_CSS)
+        .replace("/*langspan:value-view-css*/", VALUE_CSS)
 }
 
 fn without_comments(css: &str) -> String {
@@ -99,6 +103,10 @@ fn colours_and_fonts_go_through_tokens_with_a_dark_value() {
         rules.contains(".live .pop{"),
         "the Live view's rules are checked too"
     );
+    assert!(
+        rules.contains(".vv-plot .grid{"),
+        "the Value view's rules are checked too"
+    );
     for declaration in rules.split([';', '{', '}']) {
         let Some((property, value)) = declaration.split_once(':') else {
             continue;
@@ -172,13 +180,65 @@ fn the_page_meets_the_floor_for_labels_heads_and_states() {
     assert!(!rules[at..at + rules[at..].find('}').unwrap()].contains("box-shadow"));
 }
 
+/// The Value view (issue #658, ADR 0045): outcomes first, each data region
+/// a skeleton until its figures arrive, and a renderer that places every
+/// value as text and asks this origin's `/api/value` and nothing else.
+#[test]
+fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
+    let start = SHELL.find("<section id=\"value-view\"").unwrap();
+    let markup = &SHELL[start..SHELL.find("<!-- The Files panels").unwrap()];
+    let order = [
+        "data-region=\"strip\"",
+        "id=\"value-delivery\"",
+        "id=\"value-backlog\"",
+        "id=\"value-cost\"",
+        "id=\"value-test\"",
+        "id=\"value-work\"",
+        "id=\"value-flow\"",
+        "How these are measured",
+        "id=\"value-sheet\"",
+    ];
+    let at: Vec<usize> = order
+        .iter()
+        .map(|part| markup.find(part).unwrap_or_else(|| panic!("no {part}")))
+        .collect();
+    assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{at:?}");
+    for region in ["strip", "delivery", "backlog", "cost", "work", "flow"] {
+        let (_, after) = markup
+            .split_once(&format!("data-region=\"{region}\">"))
+            .unwrap_or_else(|| panic!("no {region} region"));
+        assert!(
+            after
+                .trim_start()
+                .starts_with("<div class=\"vv-skeleton\">")
+                || after.starts_with("<li class=\"vv-skeleton\">"),
+            "{region} does not start as a skeleton"
+        );
+    }
+    // The policy allows no style attribute, and the claims table is gone.
+    assert!(!markup.contains(" style=") && !markup.contains("vv-claims"));
+    for markup_sink in [
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+    ] {
+        assert!(!VALUE_VIEW.contains(markup_sink), "{markup_sink}");
+    }
+    assert_eq!(VALUE_VIEW.matches("fetch(").count(), 1);
+    assert!(VALUE_VIEW.contains("fetch('/api/value', { headers: { 'X-LangSpan-Token': token }"));
+    // The design floor: the stamp leads the styles, and nothing animates.
+    assert!(VALUE_CSS.starts_with("/* Hallmark · v2.0.0 · shape: app screen"));
+    assert!(!VALUE_CSS.contains("transition") && !VALUE_CSS.contains("animation"));
+}
+
 #[test]
 fn the_views_are_live_and_value_with_health_under_the_canvas() {
     let markup = &SHELL[SHELL.find("<body>").unwrap()..SHELL.find("<script>").unwrap()];
     assert!(!markup.contains("id=\"view-files\""), "a Files tab");
     assert!(markup.contains("id=\"view-live\""));
     assert!(markup.contains("id=\"view-value\""));
-    assert!(markup.contains("The Value view arrives with /api/value"));
+    assert!(!markup.contains("The Value view arrives with /api/value"));
     // Coordinator health is a collapsed section of its own, after the
     // canvas and outside the Files panels the demo shows.
     let health = markup

@@ -277,16 +277,8 @@ pub(crate) fn validate_branch_observation(
             "Branch reference must be HEAD or a nonempty refs/heads/ name, at most 512 bytes without control characters",
         ));
     }
-    if observation.head_oid.is_some() != observation.tree_oid.is_some() {
-        return Err(error(
-            "invalid_branch_oids",
-            "Supply head and tree together; omit both only for an absent or unborn reference",
-        ));
-    }
-    for oid in [&observation.head_oid, &observation.tree_oid]
-        .into_iter()
-        .flatten()
-    {
+    let tip = observation.tip()?;
+    for oid in tip.iter().flat_map(|tip| [tip.head_oid, tip.tree_oid]) {
         if !is_hex_digest(oid, 40) && !is_hex_digest(oid, 64) {
             return Err(error(
                 "invalid_git_oid",

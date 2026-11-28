@@ -251,6 +251,9 @@ pub fn doctor(
     if let Some((ok, text)) = event_log_finding(state_dir) {
         note(ok, text);
     }
+    if let Some((ok, text)) = source_index_finding(state_dir) {
+        note(ok, text);
+    }
     if let Some(root) = root {
         use crate::install::{self, Vendor};
         let mut shell_hooks = false;
@@ -477,6 +480,38 @@ fn report(findings: &[(bool, String)], json: bool) -> u8 {
         );
     }
     u8::from(problems > 0)
+}
+
+/// What `doctor` says about the size of the source index. Nothing when no
+/// coordinator has made one here yet. Large means above 2 GiB, the budget in
+/// ADR 0008; the index is derived, so the hint is to delete it.
+fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let path = state_dir.join("graph.sqlite3");
+    if !path.is_file() {
+        return None;
+    }
+    let bytes = ["", "-wal"]
+        .iter()
+        .map(|suffix| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            std::fs::metadata(name).map_or(0, |meta| meta.len())
+        })
+        .sum::<u64>();
+    const BUDGET: u64 = 2 << 30;
+    let size = format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0));
+    Some(if bytes > BUDGET {
+        (
+            false,
+            format!(
+                "Source index: {size} on disk, above the {} GiB budget. The coordinator forgets removed workspaces and compacts the file once a day; to reclaim the space now, stop the coordinator and delete {}: it is rebuilt from the working trees.",
+                BUDGET >> 30,
+                path.display()
+            ),
+        )
+    } else {
+        (true, format!("Source index: {size} on disk."))
+    })
 }
 
 /// What `doctor` says about the event log's hash chain (roadmap J9): its

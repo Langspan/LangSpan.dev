@@ -1,0 +1,201 @@
+// The Value view's model (issue #658), run by tests/live_view.rs. It loads
+// src/dashboard-value.js as the page does, a plain script, and checks the
+// figures, arrows, trend lines and chart shapes it makes from the answer
+// `/api/value` is pinned to (fixtures/value-v1.json). Pure: no DOM, clock or
+// network. The drawn page is scripts/dashboard-browser-check.mjs's.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+vm.runInThisContext(readFileSync(new URL("../src/dashboard-value.js", import.meta.url), "utf8"));
+const Value = globalThis.LangSpanValue;
+const answer = () => JSON.parse(readFileSync(new URL("../fixtures/value-v1.json", import.meta.url), "utf8"));
+// Times in UTC, so the tests don't depend on the machine's zone.
+const clock = {
+  hour: (ms) => new Date(ms).getUTCHours(),
+  day: (ms) => new Date(ms).toISOString().slice(5, 10),
+  window: (ms, hours, partial) => new Date(ms).toISOString().slice(5, 13) + "+" + hours + (partial ? ", so far" : ""),
+};
+const tiles = (m, specs = Value.HEADLINE) => Object.fromEntries(specs.map((spec) => [spec.key, Value.tile(m, spec)]));
+const tagged = (drawn, tag, cls) => drawn.shapes.filter(([t, attrs]) => t === tag && (!cls || String(attrs.class).split(" ").includes(cls)));
+const rows = (values, key = "v") => values.map((v, i) => ({ at: i * 4 * 3600 * 1000, partial: false, [key]: v }));
+
+test("the pinned answer becomes seven days of joined windows and both days", () => {
+  const m = Value.model(answer());
+  assert.equal(m.error, "");
+  assert.deepEqual([m.rows.length, m.days, m.hours, m.connect], [42, 7, 4, false]);
+  assert.equal(m.asof, Date.UTC(2026, 10, 25, 20, 30));
+  const newest = m.rows[41];
+  assert.deepEqual([newest.at, newest.partial], [Date.UTC(2026, 10, 25, 20), true]);
+  // One row carries every source's figures for its window.
+  for (const key of ["refused", "merged", "tok_out", "main_runs", "open"]) assert.equal(typeof newest[key], "number", key);
+  assert.deepEqual([m.day.merged, m.day.fix, m.day.other, m.day.cfr, m.day.per_change, m.day.per_change_k], [1, 1, 0, 50, 187597, 188]);
+  // 1 of 2 refused writes completed by the same session; 61,997 + 124,981 + 619 tokens.
+  assert.deepEqual([m.day.settled_pct, m.day.tokens_m, m.before.settled_pct], [50, 0.2, undefined]);
+  // No agent counted as working, so no merged-per-agent figure: never a division by zero.
+  assert.equal(m.day.per_agent, undefined);
+  assert.equal(Value.figures([{ merged: 6, feat: 1, fix: 2 }, { conc: 2.5 }]).per_agent, 2.4);
+  assert.equal(m.confounders.length, 13);
+});
+
+test("the headline strip is the server's last 24 hours with a measured arrow", () => {
+  const strip = tiles(Value.model(answer()));
+  assert.deepEqual(Object.keys(strip), ["merged", "lead_h", "cfr", "recover_min", "per_change", "open", "deploys"]);
+  const read = (t) => [t.state, t.value, t.unit, t.delta.dir, t.delta.tone, t.delta.text];
+  assert.deepEqual(read(strip.merged), ["full", "1", "", "flat", "none", "No change"]);
+  assert.deepEqual(read(strip.lead_h), ["full", "27.0", "h", "flat", "none", "No earlier value"]);
+  assert.deepEqual(read(strip.cfr), ["full", "50", "%", "flat", "none", "No earlier value"]);
+  assert.deepEqual(read(strip.recover_min), ["full", "60", "min", "flat", "none", "No earlier value"]);
+  assert.deepEqual(read(strip.per_change), ["full", "188", "k", "up", "bad", "+188k"]);
+  assert.deepEqual(read(strip.open), ["full", "5", "", "up", "bad", "+3"]);
+  assert.deepEqual(read(strip.deploys), ["full", "1", "", "up", "good", "+1"]);
+  assert.equal(strip.deploys.delta.said, "up 1, better than the 24 hours before");
+  const work = tiles(Value.model(answer()), Value.WORK);
+  assert.deepEqual([work.settled_pct.value, work.settled_pct.unit, work.iface.delta.text, work.per_agent.state], ["50", "%", "+1", "none"]);
+  // Agents working at once has no better direction: its arrow is never green or red.
+  assert.equal(Value.delta(3, 2, null, Value.FORMAT.one).tone, "none");
+});
+
+test("an arrow is green when better, red when worse, and flat when too small to show", () => {
+  const { delta, FORMAT } = Value;
+  assert.deepEqual([delta(3, 5, "down", FORMAT.count).tone, delta(3, 5, "up", FORMAT.count).tone], ["good", "bad"]);
+  assert.equal(delta(8, 31, "down", FORMAT.points).text, "−23 pts");
+  assert.equal(delta(3.7, 1.9, "down", FORMAT.hours).text, "+1.8 h");
+  assert.equal(delta(2, 24, "down", FORMAT.minutes).said, "down 22 min, better than the 24 hours before");
+  assert.equal(delta(359000, 308000, "down", FORMAT.tokens).text, "+51k");
+  assert.equal(delta(2.61, 2.6, "up", FORMAT.one).text, "No change");
+  assert.equal(delta(0, 0, "up", FORMAT.count).dir, "flat");
+  for (const missing of [null, undefined, NaN, "7"]) assert.equal(delta(1, missing, "up", FORMAT.count).text, "No earlier value");
+});
+
+test("GitHub figures keep their place until GitHub is connected", () => {
+  for (const [state, done] of [["no_cli", [false, false, false]], ["off", [true, null, false]], ["signed_out", [true, false, true]]]) {
+    const off = answer();
+    off.github = { source: "GitHub, read through gh", state, detail: "why", command: "git -C '/r <b>' config langspan.dashboardGithub true" };
+    const m = Value.model(off), strip = tiles(m);
+    assert.equal(m.connect, true, state);
+    assert.deepEqual(Object.values(strip).map((t) => t.state), ["full", "full", "connect", "connect", "full", "connect", "full"], state);
+    assert.equal(m.rows[41].open, undefined, "no GitHub figure is made up");
+    const sheet = Value.steps(m.github);
+    assert.deepEqual(sheet.map((s) => s.done), done, state);
+    assert.deepEqual(sheet.map((s) => s.command), ["brew install gh", "gh auth login", off.github.command]);
+  }
+});
+
+test("a source that failed says why on its own tiles and the rest still show", () => {
+  const broken = answer();
+  broken.github = { source: "GitHub, read through gh", state: "error", error: "gh api failed: rate limited" };
+  broken.delivery = { source: "Git", state: "failed", error: "no branch" };
+  const m = Value.model(broken), strip = tiles(m);
+  assert.equal(m.connect, false);
+  assert.deepEqual([strip.cfr.state, strip.cfr.why], ["failed", "gh api failed: rate limited"]);
+  assert.deepEqual([strip.merged.state, strip.merged.why], ["failed", "no branch"]);
+  // Tokens answered, but tokens per change needs Git's merged changes.
+  assert.equal(m.rows.length, 42);
+  assert.equal(m.rows[40].tok_out, 619);
+  const partly = answer();
+  delete partly.coordination;
+  assert.equal(tiles(Value.model(partly), Value.WORK).iface.why, "The answer has no coordination figures.");
+});
+
+test("another version of the answer is refused whole, with what to do", () => {
+  for (const version of [2, undefined]) {
+    const m = Value.model(Object.assign(answer(), { version }));
+    assert.match(m.error, /reads version 1 .* Restart langspan dashboard/);
+    assert.equal(m.rows.length, 0);
+    assert.ok(Object.values(tiles(m)).every((t) => t.state === "failed" && t.why === m.error));
+  }
+  assert.match(Value.model(null).error, /sent none/);
+});
+
+test("the trend is the least-squares line over closed windows with a value", () => {
+  const value = (row) => row.v;
+  const line = Value.trend(rows([1, 3, 5, 7]), value);
+  assert.deepEqual([line.from, line.to, line.y(0), line.y(3)], [0, 3, 1, 7]);
+  assert.equal(Value.trend(rows([1, 3]), value), null, "two windows are no trend");
+  const open = rows([1, 3, 5, 100]);
+  open[3].partial = true;
+  assert.deepEqual([Value.trend(open, value).to, Value.trend(open, value).y(3)], [2, 7], "the partial window is left out");
+  const gaps = Value.trend(rows([2, null, 4, undefined, 6]), value);
+  assert.deepEqual([gaps.from, gaps.to, gaps.slope], [0, 4, 1]);
+  assert.equal(Value.trend(rows([9, 3, 0, 0]), value).y(3), 0, "never below zero");
+});
+
+test("an axis has four even steps, whole ones for counts", () => {
+  assert.deepEqual([2, 100, 347, 0.3, 0].map((max) => Value.ceiling(max)), [2, 100, 400, 0.4, 4]);
+  assert.deepEqual([1, 2, 5, 9, 41].map((max) => Value.ceiling(max, true)), [4, 4, 8, 12, 80]);
+});
+
+test("a bar chart draws each value once, the partial window lighter, with the trend and target", () => {
+  const data = rows([2, 0, 4, 6, 8], "cfr");
+  data[4].partial = true;
+  const drawn = Value.plot(data, { kind: "bars", series: [{ key: "cfr", label: "Failed", color: "sbad" }], unit: "%", target: { v: 5, label: "Elite: 5%" } }, clock);
+  assert.deepEqual([drawn.W, drawn.H, drawn.trend, drawn.empty], [520, 190, true, false]);
+  const bars = tagged(drawn, "rect", "sbad");
+  assert.equal(bars.length, 4, "a zero draws no bar");
+  assert.deepEqual(bars.map(([, a]) => a.class), ["sbad", "sbad", "sbad", "sbad partial"]);
+  // Taller values are taller bars on one shared baseline.
+  assert.ok(bars[0][1].height < bars[1][1].height && bars[1][1].height < bars[2][1].height);
+  assert.equal(new Set(bars.map(([, a]) => a.y + a.height)).size, 1);
+  assert.equal(tagged(drawn, "line", "target").length, 1);
+  assert.equal(tagged(drawn, "text", "target-label")[0][2], "Elite: 5%");
+  assert.equal(tagged(drawn, "line", "trend").length, 1);
+  const titles = tagged(drawn, "rect", "hit").map((shape) => shape[3]);
+  assert.deepEqual(titles, ["01-01T00+4: Failed 2%", "01-01T04+4: Failed 0%", "01-01T08+4: Failed 4%", "01-01T12+4: Failed 6%", "01-01T16+4, so far: Failed 8%"]);
+  // The day's first window is labelled; no shape carries markup or a style.
+  assert.deepEqual(tagged(drawn, "text").filter(([, a]) => a.y === 184).map((shape) => shape[2]), ["01-01"]);
+  assert.ok(drawn.shapes.every(([, attrs]) => !("style" in attrs)));
+});
+
+test("a stack sums its series and trends the total; a line skips windows without a value", () => {
+  const data = [[1, 2, 3], [0, 0, 0], [4, 0, 1], [2, 2, 2]].map(([feat, fix, other], i) => ({ at: i, partial: false, feat, fix, other }));
+  const series = [{ key: "feat", label: "Features", color: "s1" }, { key: "fix", label: "Fixes", color: "s2" }, { key: "other", label: "Docs, tests and CI", color: "s3" }];
+  const stack = Value.plot(data, { kind: "stack", series, whole: true }, clock);
+  assert.deepEqual(["s1", "s2", "s3"].map((c) => tagged(stack, "rect", c).length), [3, 2, 3]);
+  const first = ["s1", "s2", "s3"].map((c) => tagged(stack, "rect", c)[0][1]);
+  assert.ok(first[0].y > first[1].y && first[1].y > first[2].y, "stacked upward in series order");
+  assert.equal(tagged(stack, "rect", "hit")[0][3], "01-01T00+4: Features 1, Fixes 2, Docs, tests and CI 3");
+  const lead = rows([null, 3, undefined, 9, 6], "lead_h");
+  lead[4].partial = true;
+  const line = Value.plot(lead, { kind: "line", series: [{ key: "lead_h", label: "Lead time", color: "s1" }], unit: " h" }, clock);
+  assert.equal(tagged(line, "path", "line")[0][1].d.split("L").length, 3);
+  assert.deepEqual([tagged(line, "circle", "dot").length, tagged(line, "circle", "open").length], [2, 1]);
+  assert.equal(tagged(line, "text", "end")[0][2], "6 h");
+  assert.equal(line.trend, false, "two closed windows with a value are no trend");
+  assert.equal(tagged(line, "rect", "hit")[0][3], "01-01T00+4: Lead time none");
+  const none = Value.plot(rows([0, null, 0]), { kind: "bars", series: [{ key: "v", label: "V", color: "s1" }] }, clock);
+  assert.equal(none.empty, true);
+});
+
+test("every charted value is also in the table", () => {
+  const m = Value.model(answer());
+  const t = Value.table(m.rows.slice(-2), [["Merged", "merged"], ["Lead time (h)", "lead_h"], ["Tokens (M)", "tokens_m"]], clock, 4);
+  assert.deepEqual(t.head, ["Window", "Merged", "Lead time (h)", "Tokens (M)"]);
+  assert.deepEqual(t.body, [["11-25T16+4", "1", "27", "0.2"], ["11-25T20+4, so far", "0", "", "0"]]);
+});
+
+test("the backlog draws filed against closed by hour, then every 6 hours", () => {
+  const m = Value.model(answer());
+  const drawn = Value.burn(m.github, m.delivery.releases, clock);
+  assert.deepEqual([drawn.W, drawn.empty], [1060, false]);
+  assert.deepEqual(tagged(drawn, "path").map(([, a]) => a.class), ["area", "line s1", "line s2"]);
+  assert.ok(tagged(drawn, "path", "area")[0][1].d.endsWith("Z"));
+  assert.equal(tagged(drawn, "line", "release").length, 1, "one tick for v0.1.0");
+  assert.equal(tagged(drawn, "line", "trend").length, 1);
+  assert.deepEqual(tagged(drawn, "text", "end").map((shape) => shape[2]), ["5", "1"]);
+  assert.equal(Value.burn({ burn: [{ t: "2026-11-25T20:00Z", filed: 1, closed: 0 }] }, [], clock), null);
+  const sixes = Value.six(m.github);
+  assert.equal(sixes.length, 28);
+  assert.deepEqual([sixes[27].partial, sixes.reduce((n, s) => n + s.filed, 0), sixes.reduce((n, s) => n + s.closed, 0)], [true, 5, 1]);
+});
+
+test("a ghost chart and a sparkline are fixed shapes of their input", () => {
+  const ghost = Value.ghost();
+  assert.equal(tagged(ghost, "rect", "ghost").length, 18);
+  assert.deepEqual(Value.ghost(), ghost);
+  const spark = Value.spark(rows([1, null, 4, 2]), "v");
+  assert.equal(spark.shapes[0][1].d, "M0 24 L133.3 3 L200 17");
+  assert.deepEqual([spark.shapes[1][1].cx, spark.shapes[1][1].cy], [200, 17]);
+  assert.equal(Value.spark(rows([1, null]), "v"), null);
+});

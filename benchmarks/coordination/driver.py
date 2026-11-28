@@ -36,14 +36,19 @@ import runner  # noqa: E402
 import shared_checkout  # noqa: E402
 import stale_callers as stale  # noqa: E402
 import tasks as families  # noqa: E402
+import two_machines  # noqa: E402
 
 # The compared arms, which the matrix runs by default.
 ARMS = ("worktrees", "awareness_only", "langspan")
 # Every session in one checkout, pushing to one remote (issue #543), with
 # no tool or with LangSpan.
 SHARED_ARMS = ("shared", "langspan_shared")
+# The sessions split between two participants that share only a Git remote
+# (two_machines.py).
+REMOTE_ARMS = (two_machines.ARM,)
+OTHER_ARMS = SHARED_ARMS + REMOTE_ARMS
 # The arms whose sessions have LangSpan's hooks, skill and coordinator.
-LANGSPAN_ARMS = ("langspan", "langspan_shared")
+LANGSPAN_ARMS = ("langspan", "langspan_shared") + REMOTE_ARMS
 # The workspace of the one checkout every session of a shared arm uses.
 SHARED_WORKSPACE = "bench-trunk"
 AGENTS = ("standin", "claude")
@@ -308,8 +313,11 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
     STAGGER is how many seconds the sessions other than the one whose task
     changes an interface wait to start. REPAIR_TIME_LIMIT bounds the repair
     session of a trial whose combined result fails."""
-    if arm not in ARMS + SHARED_ARMS:
-        raise ValueError("--arm must be one of " + ", ".join(ARMS + SHARED_ARMS))
+    if arm not in ARMS + OTHER_ARMS:
+        raise ValueError("--arm must be one of " + ", ".join(ARMS + OTHER_ARMS))
+    if arm in REMOTE_ARMS and family == "push_contention":
+        raise ValueError("--arm %s does not run push_contention: its sessions land by integration, not by "
+                         "pushing" % arm)
     if agent not in AGENTS:
         raise ValueError("--agent must be standin or claude")
     if standin_mode is not None and standin_mode not in STANDIN_MODES:
@@ -367,26 +375,28 @@ def skill_placeholder(arm):
     return "<%s>" % SKILL_PATH if arm in LANGSPAN_ARMS else None
 
 
-def peer_paths(work, sessions, index):
+def peer_paths(work, sessions, index, arm=None):
     """The run's directories session INDEX must not read: the other
-    sessions' checkouts and the run's repositories."""
+    sessions' checkouts and the run's repositories, in ARM's cross-machine
+    arm both participants' clones and their remote too."""
     work = Path(work)
     others = ["s%d" % other for other in range(1, sessions + 1) if other != index]
-    return [work / name for name in ["repo", "shared", "integration", "skill-home"] + others]
+    remote = [*two_machines.MACHINES, "origin.git"] if arm in REMOTE_ARMS else []
+    return [work / name for name in ["repo", "shared", "integration", "skill-home"] + remote + others]
 
 
-def repair_denied_paths(work, sessions):
+def repair_denied_paths(work, sessions, arm=None):
     """The run's directories the repair session must not read: every
     session's checkout and the run's repositories. Only its own repair tree
     is left."""
-    return peer_paths(work, sessions, None)
+    return peer_paths(work, sessions, None, arm)
 
 
 def repair_argv(executable, prompt, plan):
     """The repair session's Claude Code command line: a session of
     REPAIR_ARM, denied everything under the run but the repair tree."""
     return claude_argv(executable, prompt, REPAIR_ARM, plan.get("model"),
-                       repair_denied_paths(plan["work"], plan["sessions"]))
+                       repair_denied_paths(plan["work"], plan["sessions"], plan.get("arm")))
 
 
 def land_tools(plan):
@@ -450,6 +460,8 @@ def auto_memory_on(argv, env):
 def memory_directory(arm, work, index):
     """Where Claude Code would keep session INDEX's auto memory: one
     directory per repository, so worktrees of one repository share it."""
+    if arm in REMOTE_ARMS:
+        return Path(work) / two_machines.machine(index)
     return Path(work) / {"worktree": "shared", "shared": "trunk"}.get(isolation(arm), "s%d" % index)
 
 
@@ -463,15 +475,17 @@ def shared_memory(arm, work, argvs, envs):
     return sorted(index for members in places.values() if len(members) > 1 for index in members)
 
 
-def session_env(plan, environ, config_dir=None):
-    """The environment of one session: the LangSpan arm's own coordinator,
-    and for Claude Code its configuration with auto memory off."""
+def session_env(plan, environ, config_dir=None, index=None):
+    """The environment of session INDEX: the LangSpan arm's own coordinator
+    (in the cross-machine arm, its participant's), and for Claude Code its
+    configuration with auto memory off."""
     env = dict(environ)
     if plan["arm"] in LANGSPAN_ARMS and plan.get("langspan"):
         # The session's own `langspan` commands must reach the coordinator
         # its hooks name, not a default state directory.
         env["PATH"] = str(Path(plan["langspan"]).parent) + os.pathsep + env.get("PATH", "")
-        env["LANGSPAN_STATE_DIR"] = plan["state_dir"]
+        env["LANGSPAN_STATE_DIR"] = (plan["state_dirs"][two_machines.machine(index)] if plan.get("state_dirs")
+                                     else plan["state_dir"])
     if plan["agent"] == "claude":
         env["CLAUDE_CONFIG_DIR"] = config_dir
         env[MEMORY_ENV] = "1"
@@ -557,8 +571,8 @@ def sha256_file(path):
 
 def isolation(arm):
     """`shared` for one checkout every session uses, `worktree` for the
-    LangSpan arm, `clone` for the others."""
-    return "shared" if arm in SHARED_ARMS else ("worktree" if arm == "langspan" else "clone")
+    LangSpan arm and the cross-machine arm, `clone` for the others."""
+    return "shared" if arm in SHARED_ARMS else ("worktree" if arm in ("langspan",) + REMOTE_ARMS else "clone")
 
 
 def lands_by_pushing(plan):
@@ -594,6 +608,9 @@ def prepare_fixture(work, sessions, arm, family=None):
     clone of the bare remote WORK/origin.git (shared_checkout.py). In
     FAMILY push_contention each clone is one of that remote, on `main`; in
     `langspan` WORK/shared is, and each worktree pushes its branch to it.
+    In the cross-machine arm each session's worktree is of its
+    participant's clone, WORK/mA or WORK/mB, of WORK/origin.git
+    (two_machines.py).
     """
     repo = work / "repo"
     shutil.copytree(HERE / "fixture", repo, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -601,6 +618,11 @@ def prepare_fixture(work, sessions, arm, family=None):
     git("add", "-A", cwd=repo)
     git("commit", "-q", "-m", "Fixture", cwd=repo)
     base = git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+    if arm in REMOTE_ARMS:
+        checkouts = two_machines.prepare(work, repo, base, [branch(index) for index in range(1, sessions + 1)])
+        for name in two_machines.MACHINES:
+            exclude_claude(work / name)
+        return repo, base, checkouts
     checkouts = []
     if isolation(arm) == "shared":
         trunk, = shared_checkout.prepare(work, repo)
@@ -828,7 +850,7 @@ def session_main(plan_path, index):
     if plan["agent"] == "claude" and not config_dir:
         print("set %s to the Claude Code configuration directory to use" % CLAUDE_CONFIG_ENV, file=sys.stderr)
         return 2
-    env = session_env(plan, os.environ, config_dir)
+    env = session_env(plan, os.environ, config_dir, index)
     # Under --stagger, a session whose task does not change the interface
     # starts after the others have had that long to change it.
     time.sleep(start_delay(plan, index))
@@ -838,7 +860,7 @@ def session_main(plan_path, index):
     else:
         skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] in LANGSPAN_ARMS else None
         argv = claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), plan["prompts"][index - 1], plan["arm"],
-                           plan.get("model"), peer_paths(plan["work"], plan["sessions"], index),
+                           plan.get("model"), peer_paths(plan["work"], plan["sessions"], index, plan["arm"]),
                            push=lands_by_pushing(plan), land=land_tools(plan), skill=skill)
         argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
     return guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer)
@@ -2073,7 +2095,7 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
             "plan": "plan.json",
             "integration": "integration.json" if integration_file.is_file() else None,
             "oracle": str(oracle_path.relative_to(output)) if oracle else None,
-            "events": ["events.jsonl"] if events is not None else [],
+            "events": plan.get("event_logs", ["events.jsonl"]) if events is not None else [],
             "notes": notes,
             "merge_logs": merge_logs,
         },
@@ -2082,6 +2104,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
     if repair_models:
         record["versions"]["models"] = sorted(models | repair_models)
     record["cost"] = cost_section(record, record["repair"])
+    if plan["arm"] in REMOTE_ARMS:
+        record["remote_exchange"] = plan.get("remote_exchange") or {name: None for name in two_machines.MACHINES}
     if plan["agent"] == "standin":
         record["standin_mode"] = plan["standin_mode"]
     if error:
@@ -2164,6 +2188,19 @@ def held_writes(record):
     return refusals["count"], sum(item.get("followed_by") == "admitted_later" for item in refusals["items"])
 
 
+# What the results document counts per trial and per condition (issue #172):
+# conflicts the oracle found in the combined tree, merges Git refused,
+# duplicate work, and a person's interventions as stops and questions.
+COUNTED = ("semantic_conflicts", "merge_conflicts", "duplicate_work", "stops", "questions")
+
+
+def counted(record, name):
+    """A trial's count NAME, the length of a list such as merge_conflicts;
+    None when the record lacks it or the trial did not measure it."""
+    found = record.get(name)
+    return len(found) if isinstance(found, list) else found
+
+
 def summarize(records):
     """Per arm, from run records: how many trials reached a correct result,
     with and without the repair round, and the run, repair and total figures
@@ -2177,7 +2214,9 @@ def summarize(records):
     trial reports them. The time to the last stale caller fixed is listed
     per trial (stale_fixed_after_s), not averaged. The writes LangSpan held
     and those saved after a hold (held_writes) are None unless every counted
-    trial has the event log. Trials group by agent,
+    trial has the event log. Each count in COUNTED (counts) is its sum and
+    the trials with at least one, None unless every counted trial measured
+    it. Trials group by agent,
     family, session count and stagger, so staggered trials stay apart."""
     groups = {}
     for record in records:
@@ -2208,6 +2247,8 @@ def summarize(records):
         pushed = bool(pushes) and all(p.get("status") == "reported" for p in pushes)
         held = [held_writes(r) for r in compared]
         held = None if not held or None in held else held
+        counts = {name: [counted(r, name) for r in compared] for name in COUNTED}
+        by_run = [r.get("tasks_accepted") for r in compared]
         summary.append({
             **dict(zip(SUMMARY_KEY, key)),
             "trials": len(trials), "refused": kinds.count("refused"),
@@ -2236,6 +2277,13 @@ def summarize(records):
             if pushed and all("landed_after_s" in p for p in pushes) else None,
             "writes_held": sum(count for count, _ in held) if held else None,
             "saved_after_hold": sum(saved for _, saved in held) if held else None,
+            # Tasks accepted before any repair, where tasks_accepted is after it.
+            "tasks_accepted_by_run": None if not by_run or None in by_run else sum(by_run),
+            "elapsed_s": [r.get("elapsed_s") for r in compared],
+            # Per count, its sum and the trials with at least one.
+            "counts": {name: None if not found or None in found else
+                       {"total": sum(found), "trials": sum(value > 0 for value in found)}
+                       for name, found in counts.items()},
         })
     return summary
 
@@ -2326,7 +2374,7 @@ def preflight(args, plan):
         work = Path(plan["work"])
         refuse_shared_memory(plan, [
             claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "", plan["arm"], plan["model"],
-                        peer_paths(work, plan["sessions"], index), skill=skill_placeholder(plan["arm"]))
+                        peer_paths(work, plan["sessions"], index, plan["arm"]), skill=skill_placeholder(plan["arm"]))
             for index in range(1, plan["sessions"] + 1)],
             [session_env(plan, os.environ, config_dir)] * plan["sessions"])
     if plan["arm"] not in LANGSPAN_ARMS:
@@ -2363,19 +2411,25 @@ def run(args):
         (output / "record.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return record
     work.mkdir(mode=0o700)
-    coordinator, state, events, final, error, run_dir = None, None, None, None, None, None
+    coordinators, states, events, final, error, run_dir = {}, {}, None, None, None, None
+    remote = plan["arm"] in REMOTE_ARMS
     if langspan:
         plan.update(langspan=str(langspan), langspan_sha256=sha256_file(langspan))
         # One coordinator for the repository whose worktrees the sessions
-        # use. A Unix socket path holds about 100 bytes: keep it short.
-        state = Path(tempfile.mkdtemp(prefix="lsb-", dir="/tmp"))
-        plan["state_dir"] = str(state)
+        # use; in the cross-machine arm, one per participant. A Unix socket
+        # path holds about 100 bytes: keep it short.
+        for name in two_machines.MACHINES if remote else (None,):
+            states[name] = Path(tempfile.mkdtemp(prefix="lsb-", dir="/tmp"))
+        plan["state_dir"] = str(next(iter(states.values())))
+        if remote:
+            plan["state_dirs"] = {name: str(path) for name, path in states.items()}
     if args.agent == "claude":
         # The exact command each session runs, with its prompt from `prompts`
         # and, in the LangSpan arm, the skill its checkout holds.
         plan["agent_commands"] = [
             claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "<prompts[%d]>" % (index - 1), plan["arm"],
-                        plan["model"], peer_paths(work, plan["sessions"], index), push=lands_by_pushing(plan),
+                        plan["model"], peer_paths(work, plan["sessions"], index, plan["arm"]),
+                        push=lands_by_pushing(plan),
                         land=land_tools(plan), skill=skill_placeholder(plan["arm"]))
             for index in range(1, plan["sessions"] + 1)]
     coordinator_state = None
@@ -2383,15 +2437,29 @@ def run(args):
         repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"])
         plan.update(repo=str(repo), base=base)
         shared_log = output / "hooks-trunk.jsonl" if isolation(plan["arm"]) == "shared" else None
+        state = next(iter(states.values()), None)
         if langspan and shared_log:
             # One checkout, one workspace: every session's hooks are the same.
             install_hooks(langspan, state, None, checkouts[0], shared_log, workspace=SHARED_WORKSPACE)
         elif langspan:
             for index, checkout in enumerate(checkouts, 1):
-                install_hooks(langspan, state, index, checkout, output / ("hooks-s%d.jsonl" % index))
+                install_hooks(langspan, states[two_machines.machine(index) if remote else None], index, checkout,
+                              output / ("hooks-s%d.jsonl" % index))
         if langspan:
             install_skill(langspan, state, sorted(set(checkouts)), work)
-            coordinator = Coordinator(langspan, state, output / "coordinator.log")
+            for name, path in states.items():
+                if remote:
+                    two_machines.write_config(path, False)
+                coordinators[name] = Coordinator(langspan, path, output / (
+                    "coordinator-%s.log" % name if name else "coordinator.log"))
+        if remote:
+            # Each participant publishes from its first session's workspace,
+            # which covers its other worktrees, and reads the other's.
+            for name in two_machines.MACHINES:
+                index = two_machines.MACHINES.index(name) + 1
+                two_machines.enable(langspan_cli, langspan, states[name], workspace_id(index), checkouts[index - 1],
+                                    name)
+            two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES])
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         manifest = output / "manifest.json"
         manifest.write_text(json.dumps(manifest_for(plan, checkouts, repo), indent=2) + "\n", encoding="utf-8")
@@ -2402,24 +2470,37 @@ def run(args):
         if langspan and shared_log:
             commands = {(c["phase"], c["id"]): c for c in final["commands"]}
             split_hook_log(shared_log, transcript_hosts(commands, runner_dir, plan["sessions"]), output)
-        if coordinator:
+        read = {}
+        for name, coordinator in coordinators.items():
             try:
-                coordinator_state = coordinator.state()
+                read[name] = coordinator.state()
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as failure:
                 # The record reports the context added as unknown; the trial goes on.
                 print(json.dumps({"warning": "cannot read the coordinator's state: %s: %s"
                                              % (type(failure).__name__, failure)}), file=sys.stderr)
-            events = coordinator.events()
-            with open(output / "events.jsonl", "w", encoding="utf-8") as sink:
-                for record in events:
+        if coordinators and len(read) == len(coordinators):
+            # Session IDs differ between the participants' coordinators.
+            coordinator_state = {kind: {key: value for part in read.values() for key, value in part[kind].items()}
+                                 for kind in ("sessions", "activity")}
+        logs = {}
+        for name, coordinator in coordinators.items():
+            logs[name] = coordinator.events()
+            log = output / ("events-%s.jsonl" % name if name else "events.jsonl")
+            with open(log, "w", encoding="utf-8") as sink:
+                for record in logs[name]:
                     sink.write(json.dumps(record) + "\n")
+        if coordinators:
+            events = [record for part in logs.values() for record in part]
+            plan["event_logs"] = ["events-%s.jsonl" % name if name else "events.jsonl" for name in logs]
+        if remote:
+            plan["remote_exchange"] = two_machines.exchange(logs)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, StopIteration) as failure:
         error = "%s: %s" % (type(failure).__name__, failure)
     finally:
-        if coordinator:
+        for coordinator in coordinators.values():
             coordinator.stop()
-        if state:
-            shutil.rmtree(state, ignore_errors=True)
+        for path in states.values():
+            shutil.rmtree(path, ignore_errors=True)
     if not (output / "plan.json").exists():
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     plan["run_id"] = final["run_id"] if final else os.urandom(16).hex()
@@ -2458,7 +2539,7 @@ def main(argv=None):
     if argv[:1] == ["summarize"] and len(argv) >= 2:
         return summarize_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--arm", required=True, choices=ARMS + SHARED_ARMS)
+    parser.add_argument("--arm", required=True, choices=ARMS + OTHER_ARMS)
     parser.add_argument("--family", required=True, choices=families.FAMILIES)
     parser.add_argument("--sessions", required=True, type=int, choices=families.SESSION_COUNTS)
     parser.add_argument("--seed", required=True, type=int)

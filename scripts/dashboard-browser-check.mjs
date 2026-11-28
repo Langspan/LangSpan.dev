@@ -134,11 +134,14 @@ async function coordinator() {
         + '): ' + run.stderr + run.stdout);
     }
   }
-  return { stateDir, daemon };
+  // The Value view reads this repository's history and this empty Claude
+  // Code folder, never the machine's own transcripts.
+  fs.mkdirSync(path.join(base, 'claude', 'projects'), { recursive: true });
+  return { stateDir, daemon, value: ['--root', root, '--onto', 'main'] };
 }
-async function dashboard(stateDir, demo, listen = '127.0.0.1:0') {
-  const child = spawn(binary, ['dashboard', '--listen', listen, '--state-dir', stateDir, ...(demo ? ['--demo'] : [])],
-    { stdio: ['ignore', 'pipe', 'ignore'] });
+async function dashboard(stateDir, demo, listen = '127.0.0.1:0', more = []) {
+  const child = spawn(binary, ['dashboard', '--listen', listen, '--state-dir', stateDir, ...more, ...(demo ? ['--demo'] : [])],
+    { stdio: ['ignore', 'pipe', 'ignore'], env: base ? { ...process.env, CLAUDE_CONFIG_DIR: path.join(base, 'claude') } : process.env });
   children.push(child);
   let line = '';
   const url = await until('the dashboard URL', async () => {
@@ -242,9 +245,13 @@ const AUDIT = String.raw`(() => {
   let checked = 0;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const seen = new Set();
+  // A closed disclosure draws only its summary. Chrome still lays out the
+  // rest when asked but skips its style updates, so its colours there can
+  // be the previous theme's.
+  const shut = (el) => { const d = el.closest('details:not([open])'); return d !== null && el.closest('summary')?.parentElement !== d; };
   while (walker.nextNode()) {
     const el = walker.currentNode.parentElement;
-    if (!el || seen.has(el) || !walker.currentNode.textContent.trim() || !visible(el) || el.closest('.is-stale, [hidden], template, .sr-only')) continue;
+    if (!el || seen.has(el) || !walker.currentNode.textContent.trim() || !visible(el) || shut(el) || el.closest('.is-stale, [hidden], template, .sr-only')) continue;
     seen.add(el);
     const s = getComputedStyle(el);
     const fg = parse(s.color), bg = background(el);
@@ -269,6 +276,88 @@ async function audit(p, label, axe) {
     const violations = await p.eval("axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations.map((v) => v.id + ': ' + v.nodes.length))");
     check(violations.length === 0, label + ': axe-core' + (violations.length ? ' ' + violations.join(', ') : ''));
   }
+}
+
+// ---- The Value view (issue #658) ---------------------------------------------
+// The answer `/api/value` is pinned to, GitHub connected, with hostile text
+// in every string the page shows from an answer.
+function hostileValue() {
+  const answer = JSON.parse(fs.readFileSync(new URL('../fixtures/value-v1.json', import.meta.url), 'utf8'));
+  for (const section of ['coordination', 'delivery', 'tokens', 'github']) answer[section].source = HOSTILE;
+  Object.assign(answer.github, { kinds: [HOSTILE, ...answer.github.kinds.slice(1)], command: HOSTILE });
+  answer.confounders = [HOSTILE];
+  return answer;
+}
+// What the Value view shows, or null while it is hidden or any region is still a skeleton.
+const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), all = (s) => [...v.querySelectorAll(s)], texts = (s) => all(s).map((n) => n.textContent);"
+  + " if (v.hidden || all('.vv-skeleton').length) return null;"
+  + " return { scope: document.getElementById('value-scope').textContent, tiles: texts('[data-region=strip] .kpi-label').join(), work: texts('.vv-work .kpi-label').join(),"
+  + " off: all('[data-region=strip] .vv-off [data-connect]').length, arrows: all('[data-region=strip] .vv-delta').length, good: all('[data-region=strip] .vv-good').length,"
+  + " bad: all('[data-region=strip] .vv-bad').length, ghosts: all('.vv-ghost').length, banner: !document.getElementById('value-connect').hidden,"
+  + " plots: all('svg.vv-plot[role=img]').length, trends: all('svg.vv-plot .trend').length, sparks: all('.vv-spark').length, tables: all('.vv-table').length,"
+  + " fit: all('svg.vv-plot').every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(280, s.parentElement.clientWidth)) < 1),"
+  + " errors: all('.vv-error').length, retries: all('[data-value-retry]').length, empty: texts('.vv-state:not(.vv-error) strong').length, text: v.textContent }; })()";
+const VALUE_STRIP = 'Merged changes,Lead time,Change failure rate,Recovery time,Tokens per change,Open issues,Releases';
+const VALUE_WORK = 'Overlaps settled by agents,Interface notices delivered,Agents working at once,Merged per agent';
+async function valueView(p, live, axe) {
+  const sized = async (label) => {
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await p.size(width, theme);
+        await sleep(250);
+        const state = await p.eval(VALUE_DRAWN);
+        check(state && state.fit, label + ' ' + theme + ' ' + width + ': each chart is drawn at its box\'s width');
+        await p.shot(label.replace(/\W+/g, '-') + '-' + theme + '-' + width + '.png', 9000);
+        await audit(p, label + ' ' + theme + ' ' + width, axe);
+      }
+    }
+    await p.size(1280, 'light');
+    await sleep(250);
+  };
+  // The real answer: this coordinator's log and repository, no transcripts,
+  // and GitHub not connected, so its tiles keep their place.
+  await p.size(1280, 'light');
+  await p.go('about:blank');
+  await p.go(live.url + '#value');
+  const real = await until('the Value view to draw /api/value', () => p.eval(VALUE_DRAWN), 30000).catch(() => null);
+  check(real && real.tiles === VALUE_STRIP && real.work === VALUE_WORK && real.off === 3 && real.ghosts === 6 && real.banner && real.errors === 0
+    && real.plots >= 1 && real.sparks >= 1 && real.empty >= 2 && /^Last 7 days, measured /.test(real.scope),
+    'value: /api/value drawn outcomes first, GitHub tiles kept as ghosts with Connect GitHub (' + JSON.stringify({ ...real, text: undefined }) + ')');
+  const sheet = await p.eval("(async () => { const $ = (id) => document.getElementById(id), sheet = $('value-sheet'), texts = (s) => [...sheet.querySelectorAll(s)].map((n) => n.textContent);"
+    + " const served = (await (await fetch('/api/value', { headers: { 'X-LangSpan-Token': new URLSearchParams(location.search).get('t') } })).json()).github;"
+    + " $('value-connect').querySelector('[data-connect]').click();"
+    + " const out = { open: sheet.open, state: served.state, served: served.command, steps: texts('.vv-steps strong').join(), commands: texts('.vv-cmd code') };"
+    + " sheet.querySelector('[data-sheet-close]').click(); return Object.assign(out, { closed: !sheet.open }); })()");
+  check(sheet.open && sheet.closed && ['off', 'no_cli'].includes(sheet.state) && sheet.steps.replace(/Done/g, '') === 'Install the GitHub CLI,Sign in to GitHub,Turn on GitHub data'
+    && sheet.commands.length === 3 && sheet.commands[2] === sheet.served && sheet.served.endsWith('config langspan.dashboardGithub true'),
+    'value: Connect GitHub opens three steps, the last with the server\'s command (' + JSON.stringify(sheet) + ')');
+  await sized('value without GitHub');
+  // The pinned answer through the page's own model and renderer, with the
+  // next poll held off: every tile full, with its measured arrow.
+  const full = await p.eval("(() => { Object.assign(valueView, { asked: Date.now() + 3600e3, failure: '', model: LangSpanValue.model(" + JSON.stringify(hostileValue()) + ") });"
+    + " renderValue(); return Object.assign(" + VALUE_DRAWN + ", { pwned: window.__pwned === undefined, scripts: document.scripts.length, imgs: document.images.length }); })()");
+  check(full.tiles === VALUE_STRIP && full.off === 0 && full.ghosts === 0 && !full.banner && full.arrows === 7 && full.good === 1 && full.bad === 2
+    && full.plots >= 8 && full.trends >= 4 && full.tables === 4 && full.errors === 0,
+    'value: the pinned answer draws every tile with its arrow, charts with trend lines and their tables (' + JSON.stringify({ ...full, text: undefined }) + ')');
+  check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
+  // A redraw keeps an open disclosure open, with focus on it; charts inside
+  // a closed one fit their box once it opens.
+  const kept = await p.eval("(async () => { const find = (name) => document.querySelector('#value-view details[data-keep=' + name + ']'), before = find('delivery');"
+    + " before.open = true; before.querySelector('summary').focus(); renderValue(); const after = find('delivery'), work = find('work');"
+    + " work.open = true; await new Promise((r) => setTimeout(r, 200)); const plots = [...work.querySelectorAll('svg.vv-plot')];"
+    + " return { redrawn: after !== before, open: after.open, focus: document.activeElement === after.querySelector('summary'), rows: after.querySelectorAll('tbody tr').length,"
+    + " opened: plots.length, fit: plots.every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(280, s.parentElement.clientWidth)) < 1) }; })()");
+  check(kept.redrawn && kept.open && kept.focus && kept.rows === 42 && kept.opened === 4 && kept.fit,
+    'value: a redraw keeps a disclosure open and focused, with one table row per window (' + JSON.stringify(kept) + ')');
+  await sized('value');
+  // No answer: every region says so with a way to read again, which asks the server.
+  const failed = await p.eval("(() => { Object.assign(valueView, { model: null, failure: 'The dashboard server gave no value data (it answered HTTP 503).' }); renderValue(); return " + VALUE_DRAWN + "; })()");
+  check(failed.errors === 6 && failed.retries === 6 && failed.text.includes('HTTP 503'), 'value: without an answer every region shows the error state and Read it again');
+  await p.eval("document.querySelector('#value-view [data-value-retry]').click()");
+  const again = await until('the Value view to read again', async () => { const state = await p.eval(VALUE_DRAWN); return state && state.errors === 0 && state; }, 30000).catch(() => null);
+  check(again && again.tiles === VALUE_STRIP && again.off === 3, 'value: Read it again draws the server\'s answer');
+  const asked = p.requests.filter((url) => url.includes('/api/value'));
+  check(asked.length >= 2 && asked.every((url) => url === live.origin + '/api/value'), 'value: requests /api/value without the token in its URL (' + asked.length + ' requests)');
 }
 
 // ---- The run ----------------------------------------------------------------
@@ -296,8 +385,8 @@ async function main() {
       check(p.foreign().length === 0, 'real: no request beyond the page origin ' + p.foreign().join(' '));
       return;
     }
-    const { stateDir, daemon } = await coordinator();
-    const live = await dashboard(stateDir, false);
+    const { stateDir, daemon, value } = await coordinator();
+    const live = await dashboard(stateDir, false, undefined, value);
     const demo = await dashboard(stateDir, true);
 
     // The demo: every width and theme.
@@ -406,11 +495,11 @@ async function main() {
     const views = await p.eval("(async () => { const $ = (id) => document.getElementById(id), wait = () => new Promise((r) => setTimeout(r, 100));"
       + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, health: !$('health-more').hidden, files: !$('files-view').hidden });"
       + " const out = { tabs: [...$('views').querySelectorAll('button')].map((b) => b.textContent).join(), closed: !$('health-more').open, first: seen() };"
-      + " $('view-value').click(); out.value = Object.assign(seen(), { text: $('value-view').textContent.trim().replace(/\\s+/g, ' ') });"
+      + " $('view-value').click(); out.value = Object.assign(seen(), { text: $('value-heading').textContent });"
       + " location.hash = '#files'; await wait(); out.files = seen();"
       + " location.hash = '#value'; await wait(); out.back = seen(); $('view-live').click(); return out; })()");
     check(views.tabs === 'Live,Value' && views.closed && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"health":true,"files":false}'
-      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.health && views.value.text === 'Value The Value view arrives with /api/value.'
+      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.health && views.value.text === 'Is LangSpan paying off?'
       && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
       'live: Live and Value views in the URL, #files lands on Live, health under Live only (' + JSON.stringify(views) + ')');
     // The page picks its view after its first reads, not at load: wait for the
@@ -476,6 +565,7 @@ async function main() {
         await audit(p, 'live ' + theme + ' ' + width, args.axe);
       }
     }
+    await valueView(p, live, args.axe);
     check(p.errors.length === 0, 'live: no page errors ' + p.errors.join(' | '));
     check(p.foreign().length === 0, 'live: no request beyond the page origin ' + p.foreign().join(' '));
     check(p.console.filter((text) => /Content Security Policy|Refused to/.test(text)).length === 0, 'live: no content security policy violation ' + p.console.join(' | '));
