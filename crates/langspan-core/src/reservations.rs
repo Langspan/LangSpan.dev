@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BTreeMap, CoreError, Decision, ErrorCode, Event, Outcome, State, current_session, error,
+    BTreeMap, CoreError, Decision, ErrorCode, Event, Outcome, SessionId, State, WorkspaceId,
+    current_session, error,
 };
 
 /// Keys counted per scope. A new key past this is refused.
@@ -209,7 +210,12 @@ pub(crate) fn join_repository(state: &mut State, workspace_id: &str, repository_
 
 /// The live claims of sessions other than `session_id` in its scope, newest
 /// first, at most `BRIEF_RESERVATIONS`.
-pub(crate) fn peer_claims(state: &State, session_id: &str, workspace_id: &str) -> Vec<Reservation> {
+pub(crate) fn peer_claims(
+    state: &State,
+    session_id: &SessionId,
+    workspace_id: &WorkspaceId,
+) -> Vec<Reservation> {
+    let (session_id, workspace_id) = (session_id.as_str(), workspace_id.as_str());
     let mut claims: Vec<&Reservation> = state
         .reservations
         .get(&scope(state, workspace_id))

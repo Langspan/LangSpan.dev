@@ -27,18 +27,18 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub const MAX_ENTRIES: usize = 200;
-pub const MAX_TOTAL_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_ENTRIES: usize = 200;
+pub(crate) const MAX_TOTAL_BYTES: u64 = 512 * 1024;
 /// One entry: 64 paths and their digests fit with room to spare.
-pub const MAX_ENTRY_BYTES: u64 = 64 * 1024;
-pub const MAX_AGE_MS: u64 = 60 * 60 * 1000;
-pub const MAX_TRIES: u32 = 3;
-pub const MAX_RESENDS: usize = 20;
+pub(crate) const MAX_ENTRY_BYTES: u64 = 64 * 1024;
+pub(crate) const MAX_AGE_MS: u64 = 60 * 60 * 1000;
+pub(crate) const MAX_TRIES: u32 = 3;
+pub(crate) const MAX_RESENDS: usize = 20;
 
 /// What a kept report needs to be sent again as it would have been.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// The report's request ID, and the entry's file name.
     pub request_id: String,
     /// When it was kept, on `crate::clock` (sleep-inclusive, since boot).
@@ -67,7 +67,7 @@ pub struct Entry {
 /// A session's `--presence` and `--presence-minutes`, as its hook had them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Presence {
+pub(crate) struct Presence {
     pub shown: bool,
     pub window_ms: u64,
 }
@@ -83,7 +83,7 @@ impl Presence {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Report {
+pub(crate) enum Report {
     /// An edit tool's PostToolUse or PostToolUseFailure. `files` are the
     /// versions on disk when the report failed, not when it is resent.
     Post {
@@ -99,7 +99,7 @@ pub enum Report {
 }
 
 impl Entry {
-    pub fn session_id(&self) -> String {
+    pub(crate) fn session_id(&self) -> String {
         format!("{}.{}", self.source, self.host_session)
     }
 
@@ -108,7 +108,7 @@ impl Entry {
     /// same files; a newer read replaces only an older read, since an edit
     /// also tells peers who changed the file. A shell report is never
     /// replaced: its changes are attributed by comparison.
-    pub fn superseded_by(&self, session: &str, newer: Superseding<'_>) -> bool {
+    pub(crate) fn superseded_by(&self, session: &str, newer: Superseding<'_>) -> bool {
         if self.session_id() != session {
             return false;
         }
@@ -133,17 +133,17 @@ impl Entry {
 
 /// A newer report: the files it names, and whether it is an edit's.
 #[derive(Debug, Clone, Copy)]
-pub struct Superseding<'a> {
+pub(crate) struct Superseding<'a> {
     pub paths: &'a [String],
     pub edit: bool,
 }
 
-pub fn directory(state_dir: &Path) -> PathBuf {
+pub(crate) fn directory(state_dir: &Path) -> PathBuf {
     state_dir.join("spool")
 }
 
 /// Both clocks now.
-pub fn clocks() -> (u64, u64) {
+pub(crate) fn clocks() -> (u64, u64) {
     let wall = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
@@ -168,7 +168,7 @@ fn valid_name(id: &str) -> bool {
 
 /// A kept entry, as read: its file, its bytes on disk.
 #[derive(Debug, Clone)]
-pub struct Kept {
+pub(crate) struct Kept {
     pub path: PathBuf,
     pub bytes: u64,
     pub entry: Entry,
@@ -220,7 +220,7 @@ fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
 /// be sent. Temporary files older than a minute are left-overs of a run that
 /// died between writing and renaming.
 #[cfg(unix)]
-pub fn entries(state_dir: &Path) -> Vec<Kept> {
+pub(crate) fn entries(state_dir: &Path) -> Vec<Kept> {
     let Ok(listing) = fs::read_dir(directory(state_dir)) else {
         return Vec::new();
     };
@@ -261,7 +261,7 @@ pub fn entries(state_dir: &Path) -> Vec<Kept> {
 /// failed. Older reports it supersedes and expired ones are dropped, then the
 /// oldest until the bounds hold.
 #[cfg(unix)]
-pub fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
+pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
     if !valid_name(&entry.request_id) {
         return Err("spool entry request ID is outside the file-name grammar".into());
     }
@@ -312,7 +312,7 @@ pub fn entries(_: &Path) -> Vec<Kept> {
 }
 
 /// How one resend went.
-pub enum Sent {
+pub(crate) enum Sent {
     /// The daemon answered: recorded, answered from its receipt, or refused.
     /// Either way nothing more is owed.
     Answered,
@@ -322,7 +322,7 @@ pub enum Sent {
 
 /// What a resend pass did, for the hook's diagnostic.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Pass {
+pub(crate) struct Pass {
     pub sent: usize,
     pub expired: usize,
     pub superseded: usize,
@@ -330,7 +330,7 @@ pub struct Pass {
 }
 
 impl Pass {
-    pub fn describe(&self) -> Option<String> {
+    pub(crate) fn describe(&self) -> Option<String> {
         let mut parts = Vec::new();
         if self.sent > 0 {
             parts.push(format!("{} earlier observation(s) sent again", self.sent));
@@ -353,7 +353,7 @@ impl Pass {
 
 /// The report a hook run makes after sending what is owed.
 #[derive(Debug, Clone, Copy)]
-pub struct Live<'a> {
+pub(crate) struct Live<'a> {
     pub session: &'a str,
     /// Its request ID: a redelivered hook makes the same report again.
     pub request_id: Option<&'a str>,
@@ -367,7 +367,11 @@ pub struct Live<'a> {
 /// supersedes is dropped unsent. The caller checks that the daemon is
 /// reachable first, so a daemon that is plainly down spends no tries.
 #[cfg(unix)]
-pub fn resend(state_dir: &Path, live: &Live<'_>, mut send: impl FnMut(&Entry) -> Sent) -> Pass {
+pub(crate) fn resend(
+    state_dir: &Path,
+    live: &Live<'_>,
+    mut send: impl FnMut(&Entry) -> Sent,
+) -> Pass {
     let mut pass = Pass::default();
     let mut owed = entries(state_dir);
     if owed.is_empty() {

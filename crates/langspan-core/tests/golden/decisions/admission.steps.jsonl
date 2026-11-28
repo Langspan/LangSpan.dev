@@ -46,3 +46,5 @@
 {"name":"reserve-alice","now_ms":200300,"command":{"op":"reserve","session_id":"claude-code.alice","key":"adr","after":39}}
 {"name":"reserve-bob-held","now_ms":200400,"command":{"op":"reserve","session_id":"codex.bob","key":"adr"}}
 {"name":"reserve-invalid-key","now_ms":200500,"command":{"op":"reserve","session_id":"codex.bob","key":"ADR 41"}}
+{"name":"report-keys-alice","now_ms":200600,"command":{"op":"report_keys","session_id":"claude-code.alice","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"kind":"body_edit","hash":"1111111111111111111111111111111111111111111111111111111111111111"}]}}
+{"name":"report-keys-invalid-hash","now_ms":200700,"command":{"op":"report_keys","session_id":"claude-code.alice","keys":[{"key":{"type":"file","path":"src/api.rs"},"kind":"replace","hash":"nothex"}]}}

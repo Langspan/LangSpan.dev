@@ -94,6 +94,10 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         retracted_notices: _,
         // Read by a message status query only.
         dropped_messages: _,
+        // The outbox shows what would leave; the delivered set is
+        // bookkeeping for the next briefing.
+        remote_sent: _,
+        remote_delivered: _,
         presence,
         adoptions,
         // Briefings carry other sessions' claims (ADR 0044); the snapshot
@@ -121,6 +125,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         // their own requests, never part of the status reply.
         conflict_waits: _,
         unsettled: _,
+        // Decided against in admission; never part of the status reply.
+        units: _,
     } = state;
     let mut summary = StatusSummary::default();
     let mut open = BTreeMap::new();
@@ -199,6 +205,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         retracted_notices: BTreeMap::new(),
         message_history: BTreeMap::new(),
         dropped_messages: BTreeMap::new(),
+        remote_sent: BTreeMap::new(),
+        remote_delivered: BTreeMap::new(),
         presence: keep(presence, of_shown),
         // An adoption is shown with either of its sessions.
         adoptions: adoptions
@@ -220,6 +228,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         write_runs: BTreeMap::new(),
         conflict_waits: BTreeMap::new(),
         unsettled: BTreeMap::new(),
+        units: Default::default(),
     };
     (view, summary)
 }

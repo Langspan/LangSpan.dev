@@ -35,17 +35,17 @@ pub fn user_workspace_id(root: &Path) -> String {
 
 /// The request ID, and so the admission ID, of the admission asked for
 /// after a wait.
-pub fn admission_id(first: &str) -> String {
+pub(crate) fn admission_id(first: &str) -> String {
     crate::ids::wire_id("admit-waited", &[first])
 }
 
 /// The request ID of the record of how the wait that `first` started
 /// ended.
-pub fn record_id(first: &str) -> String {
+pub(crate) fn record_id(first: &str) -> String {
     crate::ids::wire_id("waited", &[first])
 }
 
-pub fn valid_host_id(id: &str) -> bool {
+pub(crate) fn valid_host_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 100
         && id
@@ -55,7 +55,7 @@ pub fn valid_host_id(id: &str) -> bool {
 
 /// Map a host path to a workspace-relative key. The daemon repeats the
 /// canonical checks; this only decides whether the path is inside the root.
-pub fn file_key(root: &Path, cwd: Option<&str>, file_path: &str) -> Result<String, String> {
+pub(crate) fn file_key(root: &Path, cwd: Option<&str>, file_path: &str) -> Result<String, String> {
     if file_path.is_empty() || file_path.len() > 4096 || file_path.contains('\0') {
         return Err("file_path is empty, too long or contains NUL".into());
     }

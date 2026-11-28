@@ -239,18 +239,19 @@ const DAEMON_ERROR_FRAMES: [&str; 7] = [
     "read-timeout",
 ];
 
-const PROTOCOL_1_COMMANDS: [&str; 9] = [
+const PROTOCOL_1_COMMANDS: [&str; 10] = [
     "workspace-register",
     "session-register",
     "observe-session-liveness",
     "admit",
     "admit-tool",
     "observe-source",
+    "report-keys",
     "observe-tool",
     "complete",
     "events",
 ];
-const PROTOCOL_1_OUTCOMES: [&str; 10] = [
+const PROTOCOL_1_OUTCOMES: [&str; 11] = [
     "workspace",
     "session",
     "session-liveness",
@@ -258,11 +259,12 @@ const PROTOCOL_1_OUTCOMES: [&str; 10] = [
     "conflict",
     "stale-base",
     "source-observed",
+    "keys-reported",
     "observed",
     "completed",
     "events",
 ];
-const PROTOCOL_1_EVENTS: [&str; 11] = [
+const PROTOCOL_1_EVENTS: [&str; 12] = [
     "booted",
     "clock-anchored",
     "workspace-registered",
@@ -272,18 +274,14 @@ const PROTOCOL_1_EVENTS: [&str; 11] = [
     "lease-completed",
     "lease-expired",
     "source-observed",
+    "keys-recorded",
     "operation-observed",
     "write-refused",
 ];
 
 /// The capabilities the spec marks as not built. When a slice adds one,
 /// this fails until the spec describes it as built, with its vectors.
-const NOT_BUILT: [&str; 4] = [
-    "subscriptions",
-    "versioned_keys",
-    "composition_table",
-    "chained_events",
-];
+const NOT_BUILT: [&str; 3] = ["subscriptions", "composition_table", "chained_events"];
 
 #[test]
 fn the_spec_marks_as_not_built_only_what_the_coordinator_lacks() {

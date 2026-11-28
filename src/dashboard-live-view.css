@@ -1,25 +1,31 @@
 /* The Live view (issue #491), the homepage hero's rules
    (Langspan/langspan.github.io#41, assets/product-first.css) carried over,
    each scoped under .live so the dashboard's own styles and these never
-   meet. The hero's tokens are set on .live; its dark values follow the
-   page's data-theme instead of the system setting. Coral marks LangSpan's
-   holds only. Card style B: a 14 px verb glyph that always sits beside its
-   verb in words, monospace path pills and one type scale. */
+   meet. The hero's colours are page tokens (--lv-*) with a light and a dark
+   value, the dark following the page's data-theme instead of the system
+   setting; .live names them with the hero's own token names. Its type is
+   the page's --sans and --mono. Coral marks LangSpan's holds only. Card
+   style B: a 14 px verb glyph that always sits beside its verb in words,
+   monospace path pills and one type scale. */
+:root{
+  --lv-paper:#f4f3ef;--lv-ink:#151513;--lv-slate:#3f3e44;--lv-muted:#64645e;--lv-line:#dfdfd7;--lv-raised:#fffefa;--lv-well:#e9e8e2;
+  --lv-accent:#a94b31;--lv-coral:#d87859;--lv-hover:#e7e5dd;
+  --lv-band:#ebe9e2;--lv-band-dot:#d6d3ca;--lv-canvas:#fbfaf6;--lv-dot:#dcdad2;--lv-card:#ffffff;--lv-card-line:#e4e2da;--lv-pill:#f1f0eb;
+  --lv-lane-a:#4f6d8a;--lv-lane-b:#7a5a9a;--lv-lane-c:#3d7065;--lv-held:#b83d28;--lv-msg:#8f5c12;
+  --lv-rec-fg:#2f6b47;--lv-saved-bg:#e7f1ea;--lv-saved-line:#2f6b47;--lv-shadow:#15151359}
+[data-theme="dark"]{
+  --lv-paper:#151513;--lv-ink:#f4f3ef;--lv-slate:#c9c8c2;--lv-muted:#b0afa6;--lv-line:#34332f;--lv-raised:#1d1d1a;--lv-well:#262622;
+  --lv-accent:#eba68e;--lv-coral:#d87859;--lv-hover:#262622;
+  --lv-band:#1b1b18;--lv-band-dot:#2b2a27;--lv-canvas:#191917;--lv-dot:#2c2b28;--lv-card:#222220;--lv-card-line:#3a3a34;--lv-pill:#2e2d2a;
+  --lv-lane-a:#9db8d3;--lv-lane-b:#c3a6dd;--lv-lane-c:#8fc9bb;--lv-held:#f09a83;--lv-msg:#e2b56a;
+  --lv-rec-fg:#a5d6b6;--lv-saved-bg:#1f3328;--lv-saved-line:#6fae86;--lv-shadow:#00000080}
 .live{
-  --paper:#f4f3ef;--ink:#151513;--slate:#3f3e44;--muted:#64645e;--line:#dfdfd7;--raised:#fffefa;--well:#e9e8e2;
-  --accent:#a94b31;--coral:#d87859;--hover:#e7e5dd;
-  --band:#ebe9e2;--band-dot:#d6d3ca;--canvas:#fbfaf6;--dot:#dcdad2;--card:#ffffff;--card-line:#e4e2da;--pill:#f1f0eb;
-  --lane-a:#4f6d8a;--lane-b:#7a5a9a;--lane-c:#3d7065;--held:#b83d28;--msg:#8f5c12;
-  --rec-fg:#2f6b47;--saved-bg:#e7f1ea;--saved-line:#2f6b47;
-  --sans:Inter,"Helvetica Neue",Arial,sans-serif;
-  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  --paper:var(--lv-paper);--ink:var(--lv-ink);--slate:var(--lv-slate);--muted:var(--lv-muted);--line:var(--lv-line);--raised:var(--lv-raised);--well:var(--lv-well);
+  --accent:var(--lv-accent);--coral:var(--lv-coral);--hover:var(--lv-hover);
+  --band:var(--lv-band);--band-dot:var(--lv-band-dot);--canvas:var(--lv-canvas);--dot:var(--lv-dot);--card:var(--lv-card);--card-line:var(--lv-card-line);--pill:var(--lv-pill);
+  --lane-a:var(--lv-lane-a);--lane-b:var(--lv-lane-b);--lane-c:var(--lv-lane-c);--held:var(--lv-held);--msg:var(--lv-msg);
+  --rec-fg:var(--lv-rec-fg);--saved-bg:var(--lv-saved-bg);--saved-line:var(--lv-saved-line);
   color:var(--ink);font:400 16px/1.5 var(--sans)}
-[data-theme="dark"] .live{
-  --paper:#151513;--ink:#f4f3ef;--slate:#c9c8c2;--muted:#b0afa6;--line:#34332f;--raised:#1d1d1a;--well:#262622;
-  --accent:#eba68e;--hover:#262622;
-  --band:#1b1b18;--band-dot:#2b2a27;--canvas:#191917;--dot:#2c2b28;--card:#222220;--card-line:#3a3a34;--pill:#2e2d2a;
-  --lane-a:#9db8d3;--lane-b:#c3a6dd;--lane-c:#8fc9bb;--held:#f09a83;--msg:#e2b56a;
-  --rec-fg:#a5d6b6;--saved-bg:#1f3328;--saved-line:#6fae86}
 .live code{font-family:var(--mono)}
 .live button{font:inherit;cursor:pointer;color:inherit}
 .live a:focus-visible,.live button:focus-visible,.live [tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
@@ -28,7 +34,7 @@
 .live{width:min(1440px,100%);min-width:0;margin:0 auto}
 .live-bar code{min-width:0;overflow-wrap:anywhere}
 .live-band{border-radius:22px;padding:40px 40px 0;background-color:var(--band);background-image:radial-gradient(var(--band-dot) 1px,transparent 1px);background-size:16px 16px;overflow:hidden}
-.live-frame{position:relative;margin:0 auto;border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;overflow:hidden;background:var(--card);box-shadow:0 30px 60px -40px #15151359}
+.live-frame{position:relative;margin:0 auto;border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;overflow:hidden;background:var(--card);box-shadow:0 30px 60px -40px var(--lv-shadow)}
 .live-bar{min-height:42px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 16px;border-bottom:1px solid var(--card-line);font-size:13px}
 .live-repo,.live-sep{color:var(--muted)}
 .live-bar code{color:var(--ink)}
@@ -37,6 +43,8 @@
 .live-tools{position:absolute;right:14px;top:54px;z-index:3;display:flex;gap:6px}
 .live-tools button{font-size:12px;font-weight:600;min-width:30px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .live-tools button:hover{border-color:var(--muted)}
+.live-tools button:active,.live .pop-close:active{background:var(--well)}
+.live button:disabled{cursor:not-allowed;opacity:.55}
 .live-tools .live-pause{min-width:60px}
 .live-tools button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .live-main{position:relative}
@@ -68,7 +76,7 @@
 .live .wire-earlier{position:absolute;font-size:11px;font-weight:600;color:var(--held);background:var(--canvas);padding:0 4px;border-radius:4px;white-space:nowrap;transform-origin:0 50%}
 .live .wire-label{position:absolute;transform:translate(-50%,-50%);z-index:1;font:inherit;cursor:pointer;background:var(--card);border-radius:4px;padding:2px 10px;font-size:11px;font-weight:700;white-space:nowrap}
 .live .wire-label-held{color:var(--held);border:1.5px solid var(--held)}
-.live .wire-label-message{font-family:var(--mono);font-weight:500;color:var(--slate);border:1px solid var(--line);background:var(--card)}
+.live .wire-label-message{font-weight:500;color:var(--slate);border:1px solid var(--line);background:var(--card)}
 .live .cards{list-style:none;margin:0;padding:0}
 .live .card{position:absolute;width:var(--card-w);height:var(--card-h);padding:0;overflow:hidden;transform-origin:50% 50%;background:var(--card);border:1px solid var(--card-line);border-radius:6px;color:var(--ink)}
 .live .card>*,.live .card-hit>*{flex:none}
@@ -112,7 +120,7 @@
 .live .lane-name.lane-b::after{border-color:var(--lane-b)}.live .lane-name.lane-c::after{border-color:var(--lane-c)}
 .live .lane-name[aria-expanded=true]{text-decoration:underline}
 /* Details popover: small, light, anchored to what was clicked, inside the canvas. */
-.live .pop{position:absolute;z-index:5;width:min(300px,calc(100% - 16px));overflow:auto;background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #1515131f;padding:10px 12px 12px;font-size:13px;line-height:1.4}
+.live .pop{position:absolute;z-index:5;width:min(300px,calc(100% - 16px));overflow:auto;background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;font-size:13px;line-height:1.4}
 .live .pop-close{position:absolute;right:4px;top:4px;width:32px;height:32px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:18px;line-height:1}
 .live .pop-close:hover{background:var(--hover);color:var(--ink)}
 .live .pop-kind{font-weight:600;padding-right:30px;margin-bottom:6px}

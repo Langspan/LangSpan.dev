@@ -93,6 +93,7 @@ fn brief(state: &State, session: &str) -> Briefing {
         mcp: false,
         changes_only: false,
         confirm: false,
+        remote_messages: false,
     };
     match decide(state, &command, "brief", 20).outcome {
         Outcome::Briefing { briefing } => briefing,

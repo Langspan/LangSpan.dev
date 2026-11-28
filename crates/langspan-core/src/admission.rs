@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS,
-    RefusalKind, Session, State, ToolIdentity, activity_mut, current_session, error, is_hex_digest,
-    known_session, known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths,
-    policy, presence_setting, recent, status_line, validate_batch, validate_canonical_paths,
-    validate_id, validate_known_workspace, validate_tool_identity, wrote_since_boundary,
+    RefusalKind, Session, State, ToolIdentity, UnitKey, activity_mut, current_session, error,
+    is_hex_digest, known_session, known_versions, last_peer_edit, lines, look, normalized_files,
+    normalized_paths, policy, presence_setting, recent, status_line, validate_batch,
+    validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
+    wrote_since_boundary,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -40,6 +41,11 @@ pub struct Lease {
     /// whole, which is also how a lease recorded before regions replays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<PathRegions>,
+    /// The new names of the renames it admits, held with its regions, so a
+    /// peer cannot edit a definition under the name it is about to take.
+    /// Capability `versioned_keys`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renamed_to: Vec<UnitKey>,
 }
 
 /// Part of one file an edit was located in, by the hook, from the file as it
@@ -374,12 +380,12 @@ pub(crate) fn decide_observation(
     };
     let scope: Vec<String> = scope.into_iter().collect();
     // Judged as the named admission was: by its regions, if it had any.
-    let regions = input
+    let held = input
         .lease_id
         .and_then(|id| state.leases.get(id))
-        .map(|lease| lease.regions.as_slice())
+        .map(|lease| (lease.regions.as_slice(), lease.renamed_to.as_slice()))
         .unwrap_or_default();
-    let concurrent_holders = conflicts(state, &session.workspace_id, &scope, regions, now_ms)
+    let concurrent_holders = conflicts(state, &session.workspace_id, &scope, held, now_ms)
         .into_iter()
         .filter(|holder| input.lease_id != Some(holder.lease_id.as_str()))
         .collect();
@@ -433,11 +439,11 @@ fn holders_of(
     session_id: &str,
     workspace_id: &str,
     paths: &[String],
-    regions: &[PathRegions],
+    held: (&[PathRegions], &[UnitKey]),
     tool_call: bool,
     now_ms: u64,
 ) -> Vec<Conflict> {
-    conflicts(state, workspace_id, paths, regions, now_ms)
+    conflicts(state, workspace_id, paths, held, now_ms)
         .into_iter()
         .filter(|holder| {
             !(tool_call
@@ -454,11 +460,28 @@ fn conflicts(
     state: &State,
     workspace_id: &str,
     paths: &[String],
-    regions: &[PathRegions],
+    (regions, renamed_to): (&[PathRegions], &[UnitKey]),
     now_ms: u64,
 ) -> Vec<Conflict> {
     let located = |list: &'_ [PathRegions], path: &str| -> Option<PathRegions> {
         list.iter().find(|entry| entry.path == path).cloned()
+    };
+    // A rename's new name is held as one more symbol of its located path.
+    let held = |list: &'_ [PathRegions], renamed: &[UnitKey], path: &str| {
+        located(list, path).map(|mut entry| {
+            entry
+                .regions
+                .extend(renamed.iter().filter_map(|key| match key {
+                    UnitKey::Symbol { path: at, symbol } if at == path => Some(Region::Symbol {
+                        key: symbol.clone(),
+                        digest: String::new(),
+                        start_line: 0,
+                        end_line: 0,
+                    }),
+                    _ => None,
+                }));
+            entry
+        })
     };
     state
         .leases
@@ -476,8 +499,8 @@ fn conflicts(
                 .filter(|path| lease.paths.binary_search(path).is_ok())
                 .filter(|path| {
                     !separate(
-                        located(regions, path).as_ref(),
-                        located(&lease.regions, path).as_ref(),
+                        held(regions, renamed_to, path).as_ref(),
+                        held(&lease.regions, &lease.renamed_to, path).as_ref(),
                     )
                 })
                 .cloned()
@@ -528,6 +551,18 @@ fn separate(ours: Option<&PathRegions>, theirs: Option<&PathRegions>) -> bool {
     })
 }
 
+/// A symbol key: 1 to `MAX_KEY_DEPTH` names of 1 to 128 bytes without
+/// control characters (ADR 0012).
+pub(crate) fn valid_symbol_key(key: &[String]) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_KEY_DEPTH
+        && key.iter().all(|name| {
+            !name.is_empty()
+                && name.len() <= MAX_KEY_NAME_BYTES
+                && !name.chars().any(char::is_control)
+        })
+}
+
 /// Validate regions against the admitted (normalized) paths and return them
 /// with each path's regions sorted and deduplicated.
 fn normalized_regions(
@@ -567,14 +602,7 @@ fn normalized_regions(
                     start_line,
                     end_line,
                 } => {
-                    if key.is_empty()
-                        || key.len() > MAX_KEY_DEPTH
-                        || key.iter().any(|name| {
-                            name.is_empty()
-                                || name.len() > MAX_KEY_NAME_BYTES
-                                || name.chars().any(char::is_control)
-                        })
-                    {
+                    if !valid_symbol_key(key) {
                         return invalid(
                             "A symbol key is 1 to 8 names of 1 to 128 bytes without control characters",
                         );
@@ -634,11 +662,12 @@ pub(crate) fn decide_admit(
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let (operation, base, regions, overwrites) = if let Command::AdmitTool {
+    let (operation, base, regions, overwrites, keys) = if let Command::AdmitTool {
         operation,
         base,
         regions,
         overwrites,
+        keys,
         ..
     } = command
     {
@@ -648,14 +677,16 @@ pub(crate) fn decide_admit(
             Some(normalized_files(base)?),
             regions.as_slice(),
             overwrites.as_slice(),
+            keys.as_slice(),
         )
     } else {
-        (None, None, &[][..], &[][..])
+        (None, None, &[][..], &[][..], Default::default())
     };
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     lines::validate_overwrites(overwrites, &paths)?;
     let regions = trusted_regions(regions, &paths, base.iter().flatten())?;
+    let check = crate::keys::check_writes(state, session_id, &session.workspace_id, &paths, keys)?;
     if !(1..=60_000).contains(ttl_ms) {
         return Err(error(
             "invalid_ttl",
@@ -686,7 +717,7 @@ pub(crate) fn decide_admit(
         session_id,
         &session.workspace_id,
         &paths,
-        &regions,
+        (&regions, &check.renamed_to),
         tool_call,
         now_ms,
     );
@@ -736,33 +767,24 @@ pub(crate) fn decide_admit(
                 ),
             ));
         }
-        let stale = stale_files(state, session, base);
-        if !stale.is_empty() {
+        let mut stale = stale_files(state, session, base);
+        // A path the write names keys in is decided per key instead.
+        stale.retain(|file| !check.paths.contains(&file.path));
+        if !stale.is_empty() || !check.stale.is_empty() {
             // One refusal per change. The session is told; what it was
             // told about becomes its known version, so a host with no
             // reported read, or a file that no longer exists to be
             // read, cannot be refused for the same change forever.
+            let mut events = told_stale(state, session, &stale, check.told, now_ms);
+            let peer = stale.iter().find_map(|file| file.changed_by.as_ref());
+            let peer = peer.or(check.stale.iter().find_map(|key| key.changed_by.as_ref()));
+            events.push(refused(RefusalKind::StaleBase, peer));
             return Ok(Decision {
-                events: vec![
-                    Event::SourceObserved {
-                        session_id: session_id.clone(),
-                        files: stale
-                            .iter()
-                            .map(|file| ObservedFile {
-                                path: file.path.clone(),
-                                state: file.current.clone(),
-                            })
-                            .collect(),
-                        origin: SourceOrigin::Refused,
-                        at_ms: now_ms,
-                        generation: state.generation,
-                    },
-                    refused(
-                        RefusalKind::StaleBase,
-                        stale.iter().find_map(|file| file.changed_by.as_ref()),
-                    ),
-                ],
-                outcome: Outcome::StaleBase { stale },
+                events,
+                outcome: Outcome::StaleBase {
+                    stale,
+                    keys: check.stale,
+                },
             });
         }
         let unread = lines::unread_lines(state, session, base, overwrites);
@@ -803,6 +825,9 @@ pub(crate) fn decide_admit(
             })
             .cloned()
             .collect();
+        base_unknown.retain(|path| !check.paths.contains(path));
+        base_unknown.extend(check.unknown.iter().cloned());
+        base_unknown.sort();
     }
     let lease = Lease {
         lease_id: request_id.into(),
@@ -815,12 +840,53 @@ pub(crate) fn decide_admit(
         operation,
         base_unknown,
         regions,
+        renamed_to: check.renamed_to,
     };
+    let granted = Event::LeaseGranted {
+        lease: lease.clone(),
+    };
+    let first_seen = keys_recorded(session, false, check.first_seen);
     Ok(Decision {
-        events: vec![Event::LeaseGranted {
-            lease: lease.clone(),
-        }],
+        events: [Some(granted), first_seen].into_iter().flatten().collect(),
         outcome: Outcome::Admitted { lease },
+    })
+}
+
+/// What a stale-base refusal records: each stale file's version on disk and
+/// each stale key's hash, as what `session` was told and so its next base.
+fn told_stale(
+    state: &State,
+    session: &Session,
+    stale: &[StaleFile],
+    keys: Vec<crate::RecordedKey>,
+    now_ms: u64,
+) -> Vec<Event> {
+    let files = (!stale.is_empty()).then(|| Event::SourceObserved {
+        session_id: session.session_id.clone(),
+        files: stale
+            .iter()
+            .map(|file| ObservedFile {
+                path: file.path.clone(),
+                state: file.current.clone(),
+            })
+            .collect(),
+        origin: SourceOrigin::Refused,
+        at_ms: now_ms,
+        generation: state.generation,
+    });
+    files
+        .into_iter()
+        .chain(keys_recorded(session, true, keys))
+        .collect()
+}
+
+/// The record of `keys` for `session`, when there are any.
+fn keys_recorded(session: &Session, refused: bool, keys: Vec<crate::RecordedKey>) -> Option<Event> {
+    (!keys.is_empty()).then(|| Event::KeysRecorded {
+        workspace_id: session.workspace_id.clone(),
+        session_id: session.session_id.clone(),
+        refused,
+        keys,
     })
 }
 
@@ -961,7 +1027,7 @@ pub(crate) fn decide_holders(
                 session_id,
                 &session.workspace_id,
                 &paths,
-                &regions,
+                (&regions, &[]),
                 true,
                 now_ms,
             ),

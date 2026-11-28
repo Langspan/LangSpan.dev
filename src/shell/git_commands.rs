@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 /// A longer command is not read.
-pub const MAX_GIT_COMMAND_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_GIT_COMMAND_BYTES: usize = 64 * 1024;
 
 /// One Git command that stages or commits. `cwd` is the directory it runs
 /// in, relative to the shell's starting directory (absolute after an

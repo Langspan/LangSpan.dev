@@ -237,6 +237,7 @@ impl Run {
                         base: Vec::new(),
                         regions: Vec::new(),
                         overwrites: Vec::new(),
+                        keys: Vec::new(),
                     }
                 } else {
                     Command::Admit {

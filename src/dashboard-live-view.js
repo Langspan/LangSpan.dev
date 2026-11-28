@@ -307,7 +307,9 @@ var LangSpanLiveView = (function () {
   }
 
   /* ---------- Drawing: the hero's markup, pools and interactions ---------- */
-  function mount(root, initial) {
+  // options.more(card, lane), when given, returns nodes a card's popover
+  // shows after its recorded fields; the hero passes none.
+  function mount(root, initial, options = {}) {
     const $ = (s) => root.querySelector(s);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)");
     const forcedStatic = new URLSearchParams(location.search).get("motion") === "static";
@@ -636,8 +638,9 @@ var LangSpanLiveView = (function () {
     const scrolls = () => V.live && L && L.lanes > L.visible;
     canvas.addEventListener("wheel", (e) => {
       if (!e.ctrlKey && !e.metaKey) {
-        // A plain wheel scrolls the page, or the lanes once the canvas has focus.
-        if (!scrolls() || !canvas.contains(document.activeElement)) return;
+        // A plain wheel scrolls the page, or the lanes once the canvas has
+        // focus; over the popover it scrolls the popover.
+        if (!scrolls() || !canvas.contains(document.activeElement) || e.target.closest("[data-pop]")) return;
         e.preventDefault();
         laneScrolled = true;
         if (cam.mode === "flow") laneY = V.clampY(L, (laneY || 0) - e.deltaY, 1); else cam.y -= e.deltaY;
@@ -709,7 +712,7 @@ var LangSpanLiveView = (function () {
           if (!V.live) extra.push(["What LangSpan told the agent", "“… Read each file again, then make the edit against its current content.”"]);
           if (after.length) extra.push(["What happened next", after.map((x) => (x.time ? x.time + " · " : "") + (x.kind === "read" ? "read the file again" : "saved its edit")).join("; ")]);
         }
-        return [kind, rows(c.rows.concat(extra))];
+        return [kind, rows(c.rows.concat(extra)), ...(options.more ? options.more(c, lane) : [])];
       }
       if (type === "wire") {
         const w = V.WIRES[+id], to = V.byId[w.to], from = w.from ? V.byId[w.from] : null;
@@ -746,6 +749,19 @@ var LangSpanLiveView = (function () {
       placePop(button);
       $("[data-pop-close]").focus({ preventScroll: true });
     }
+    // New data while the popover is open: its facts again, with each
+    // disclosure open or closed as it was, and focus and scroll kept.
+    function refreshPop() {
+      const was = [...popBody.querySelectorAll("details")].map((d) => d.open), next = document.createElement("div");
+      next.append(...details(opener.dataset.detailOpen));
+      next.querySelectorAll("details").forEach((d, i) => { d.open = !!was[i]; });
+      if (next.childNodes.length === popBody.childNodes.length && [...next.childNodes].every((n, i) => n.isEqualNode(popBody.childNodes[i]))) return;
+      const focused = [...popBody.querySelectorAll("summary")].indexOf(document.activeElement), top = pop.scrollTop;
+      popBody.replaceChildren(...next.childNodes);
+      const summary = popBody.querySelectorAll("summary")[focused];
+      if (summary) summary.focus({ preventScroll: true });
+      placePop(opener); pop.scrollTop = top;
+    }
     function closePop(refocus) {
       if (pop.hidden) return;
       pop.hidden = true;
@@ -757,6 +773,8 @@ var LangSpanLiveView = (function () {
       if (b) { touched(); if (opener === b && !pop.hidden) closePop(true); else openPop(b); }
     });
     $("[data-pop-close]").addEventListener("click", () => { touched(); closePop(true); });
+    // A disclosure opened inside the popover changes its height: place it again.
+    pop.addEventListener("toggle", () => { if (opener) placePop(opener); }, true);
     document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("[data-detail-open]")) closePop(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { e.preventDefault(); closePop(true); } });
 
@@ -790,6 +808,7 @@ var LangSpanLiveView = (function () {
       if (isStatic() || first) elapsed = V.LOOP;
       else if (playing) elapsed = Math.max(elapsed, V.LOOP - CATCH_UP_S);
       renderAt(elapsed);
+      if (opener && !pop.hidden) refreshPop();
       start();
     }
 

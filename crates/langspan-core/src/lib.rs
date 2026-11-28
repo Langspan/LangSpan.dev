@@ -20,6 +20,7 @@ mod event;
 mod flaky;
 mod history;
 mod ids;
+mod keys;
 mod lines;
 mod messages;
 mod notices;
@@ -81,6 +82,11 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
+pub(crate) use keys::Units;
+pub use keys::{
+    ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
+    MAX_RECORDED_KEYS, MISSING, RecordedKey, StaleKey, UnitKey,
+};
 pub use messages::*;
 pub use notices::*;
 pub use observation::*;
@@ -224,6 +230,7 @@ fn decide_checked(
             to,
             text,
             paths,
+            remote,
         } => messages::decide_send_message(
             state,
             workspace_id,
@@ -231,6 +238,7 @@ fn decide_checked(
             to,
             text,
             paths,
+            *remote,
             request_id,
             now_ms,
         ),
@@ -318,6 +326,7 @@ fn decide_checked(
             name,
             share_task,
             publish_as_branch,
+            share_messages,
         } => remote::decide_remote_enable(
             state,
             workspace_id,
@@ -326,6 +335,7 @@ fn decide_checked(
             name,
             share_task,
             publish_as_branch,
+            share_messages,
         ),
         Command::RemoteDisable { workspace_id } => {
             remote::decide_remote_disable(state, workspace_id)
@@ -779,6 +789,9 @@ fn decide_checked(
             files,
             origin,
         } => admission::decide_observe_source(state, session_id, files, origin, now_ms),
+        Command::ReportKeys { session_id, keys } => {
+            keys::decide_report_keys(state, session_id, keys)
+        }
         Command::Policy { workspace_id } => admission::decide_policy(state, workspace_id),
         Command::SetPolicy {
             workspace_id,
@@ -943,7 +956,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
-        Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
+        Event::MessageSent { message, at_ms, .. } => {
+            messages::apply_message_sent(state, message, *at_ms)?
+        }
         Event::MessageAcknowledged {
             workspace_id,
             message_id,
@@ -973,6 +988,19 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::RemoteWithdrawn { workspace_id } => {
             remote::apply_remote_withdrawn(state, workspace_id)?
         }
+        Event::RemoteMessageDelivered {
+            workspace_id,
+            participant,
+            message_id,
+            session_id,
+            ..
+        } => remote::apply_remote_message_delivered(
+            state,
+            workspace_id,
+            participant,
+            message_id,
+            session_id,
+        )?,
         Event::RemoteForgotten {
             workspace_id,
             participant,
@@ -1250,6 +1278,12 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
+        Event::KeysRecorded {
+            workspace_id,
+            session_id,
+            refused,
+            keys,
+        } => keys::apply_keys_recorded(state, workspace_id, session_id, *refused, keys)?,
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
@@ -1273,8 +1307,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
                 ));
             }
             state.generation = *generation;
-            // The new generation's anchor, if any, is the next event.
-            state.clock_anchor = None;
+            remote::apply_booted(state);
             // A refusal is settled within the run it was given in.
             state.unsettled.clear();
             for lease in state.leases.values_mut() {
@@ -1307,6 +1340,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
                 ));
             }
             state.clock_anchor = Some(*anchor);
+            remote::apply_clock_anchored(state, anchor);
         }
     }
     Ok(())

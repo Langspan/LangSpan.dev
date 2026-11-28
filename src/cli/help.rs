@@ -24,6 +24,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  out of the list while that host's hooks report here;
                                  each still answers when called
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
+            [--root DIR] [--onto BRANCH]
                                  Serve a live, read-only page of every agent on this
                                  machine and every teammate heard from, on loopback.
                                  Prints the URL with this run's access token; --open
@@ -31,7 +32,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  is refused without --allow-network; from a phone, use
                                  an SSH tunnel or a VPN to this machine instead.
                                  --demo serves the same page with fictional, labeled
-                                 simulated data and reads nothing from the coordinator
+                                 simulated data and reads nothing from the coordinator.
+                                 The Value figures read the history of --onto (default:
+                                 origin/HEAD) in the repository at --root (default: here)
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,
@@ -61,10 +64,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  optional --max-peers N (1..16); --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
   remote enable WORKSPACE --name NAME [--remote origin] [--share-task on] [--root DIR]
-                [--publish-as-branch]
+                [--publish-as-branch] [--share-messages on]
                                  Publish this workspace's work summary to teammates
                                  through the Git remote, and receive theirs. Off until
-                                 enabled. Task lines leave only with --share-task on.
+                                 enabled. Task lines leave only with --share-task on,
+                                 messages sent with --remote on only with
+                                 --share-messages on; everyone who can fetch the
+                                 repository reads them.
                                  --publish-as-branch publishes as the branch
                                  langspan/peers/ID, visible to everyone in the
                                  repository, for hosts that accept pushes only to
@@ -241,11 +247,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  also wrote stay shared. Refused for a live session and
                                  for one of another workspace. Recorded as an event.
                                  Session found as for commit --mine
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is
                                  from the owner. Each recipient is told once, at its
-                                 next prompt or start (Claude Code: also mid-turn)
+                                 next prompt or start (Claude Code: also mid-turn).
+                                 --remote on also tells every session on other
+                                 machines, for 30 minutes, where the owner shares
+                                 messages
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   ack SESSION MESSAGE            Mark a message seen so it is not delivered again

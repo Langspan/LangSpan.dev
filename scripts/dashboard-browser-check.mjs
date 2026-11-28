@@ -81,7 +81,8 @@ async function coordinator() {
   const stateDir = path.join(base, 'state');
   const root = path.join(base, 'work');
   fs.mkdirSync(root);
-  for (const file of ['a.txt', 'b.txt', HOSTILE_FILE]) fs.writeFileSync(path.join(root, file), 'hello\n');
+  const LANE_FILES = [0, 1, 2, 3, 4, 5].map((i) => 'lane' + i + '.txt');
+  for (const file of ['a.txt', 'b.txt', HOSTILE_FILE, ...LANE_FILES]) fs.writeFileSync(path.join(root, file), 'hello\n');
   git(root, 'init', '--quiet', '--initial-branch=main');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'fixture');
@@ -97,7 +98,22 @@ async function coordinator() {
   });
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c1', HOSTILE_FILE));
   hook(stateDir, root, 'codex', patch('22222222-0000-4000-8000-00000000000c', 'c2', HOSTILE_FILE));
+  // Six more sessions finish an edit each, before a.txt's newer work, so the
+  // Live canvas has more lanes than it shows at once and the wheel scrolls them.
+  LANE_FILES.forEach((file, i) => {
+    const session = '4444444' + i + '-0000-4000-8000-00000000000e';
+    hook(stateDir, root, 'codex', patch(session, 'l' + i, file));
+    fs.writeFileSync(path.join(root, file), 'hi\n');
+    hook(stateDir, root, 'codex', { ...patch(session, 'l' + i, file), hook_event_name: 'PostToolUse',
+      tool_response: 'Success. Updated the following files:\nM ' + file + '\n' });
+  });
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'));
+  // A finished edit is a timed step, so a.txt has a Live card; a lease alone has none.
+  fs.writeFileSync(path.join(root, 'a.txt'), 'hi\n');
+  hook(stateDir, root, 'codex', { ...patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'), hook_event_name: 'PostToolUse',
+    tool_response: 'Success. Updated the following files:\nM a.txt\n' });
+  // And held again, so the Files matrix lists it as a signal.
+  hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c4', 'a.txt'));
   // An unrelated repository with the same relative path: its note must not
   // appear in the inspector for this repository's a.txt.
   const other = path.join(base, 'other');
@@ -313,6 +329,26 @@ async function main() {
     await until('the demo', () => d.eval("!!document.querySelector('.grid')"));
     const kept = await d.eval("(async () => { document.querySelector('.session').click(); const before = document.getElementById('inspector-subject').textContent; document.getElementById('demo-prev').click(); await new Promise((r) => setTimeout(r, 50)); return [before, document.getElementById('inspector-subject').textContent]; })()");
     check(kept[0] && kept[0] === kept[1], 'demo: a selected session stays selected across scenes (' + kept.join(' / ') + ')');
+    // The Files panels are the demo's; the live page shows Live instead.
+    // Selection, focus and scroll survive a redraw of new data (the scene
+    // drawn again). Focus first, as a pointer or keyboard does: the click
+    // redraws the view, and the redraw must put focus back on the redrawn
+    // cell. At 390 px the matrix is wider than its panel, so there is a
+    // scroll position to keep.
+    await d.size(390, 'light');
+    await sleep(300);
+    const before = await d.eval("(() => { const cell = document.querySelector('.cell-button'); cell.focus(); cell.click(); const s = document.getElementById('scope'); s.scrollLeft = s.scrollWidth; return { subject: document.getElementById('inspector-subject').textContent, focus: document.activeElement.dataset.focus, left: document.getElementById('scope').scrollLeft }; })()");
+    await d.eval("document.getElementById('demo-scene').dispatchEvent(new Event('input'))");
+    const after = await d.eval("({ subject: document.getElementById('inspector-subject').textContent, focus: document.activeElement.dataset.focus, left: document.getElementById('scope').scrollLeft })");
+    check(before.subject && before.subject === after.subject, 'demo: the selection survives a redraw');
+    check(before.focus && before.focus === after.focus, 'demo: keyboard focus survives a redraw');
+    check(before.left > 0 && before.left === after.left, 'demo: the matrix scroll position survives a redraw (' + before.left + ' then ' + after.left + ' px)');
+    await d.size(1280, 'light');
+    const collapsed = await d.eval("(() => { document.querySelector('.group-button').click(); return document.querySelector('.group-button').getAttribute('aria-expanded'); })()");
+    check(collapsed === 'false', 'demo: a workspace group collapses');
+    await d.eval("document.querySelector('.group-button').click()");
+    const filtered = await d.eval("(() => { const s = document.getElementById('path-view'); s.value = 'all'; s.dispatchEvent(new Event('change')); return document.querySelectorAll('.path-head').length; })()");
+    check(filtered >= 2, 'demo: all observed paths widen the matrix (' + filtered + ' paths)');
 
     // The live page.
     const p = await page(b, live.origin);
@@ -353,6 +389,73 @@ async function main() {
     check(truncated && truncated.columns === 24 && truncated.hidden.length === 0 && truncated.score === 4 && truncated.text === 'held'
       && truncated.inspect.includes('Held on this machine') && truncated.inspect.includes('not in this view'),
       'live: a row-level hold the editing list omits is still a held signal (' + JSON.stringify(truncated) + ')');
+    // A path no session lists has no column, yet its messages and notes are
+    // still in the records: a card's popover shows them, from the path's own
+    // repository only.
+    const orphan = await p.eval("(() => { const saved = model; try {"
+      + " const at = (ws, text) => ({ workspace_id: ws, author: 'x', text, paths: ['gone.rs'] });"
+      + " model = buildModel({ agents: [], workspaces: [{ workspace_id: 'w1', group: 'repo:one' }, { workspace_id: 'w2', group: 'repo:two' }],"
+      + " notes: [at('w1', 'NOTE-ORPHAN'), at('w2', 'NOTE-ORPHAN-ELSEWHERE')], messages: [{ workspace_id: 'w1', from: 's9', to: { kind: 'everyone' }, text: 'MSG-ORPHAN', paths: ['gone.rs'] }] });"
+      + " const card = fileMore({ code: 'gone.rs' }, { workspace: 'w1' }).map((n) => n.textContent).join(' ');"
+      + " return { columns: model.columns.filter((c) => c.path === 'gone.rs').length, card }; } finally { model = saved; } })()");
+    check(orphan && orphan.columns === 0 && orphan.card.includes('NOTE-ORPHAN') && orphan.card.includes('MSG-ORPHAN') && orphan.card.includes('No session lists this file now.')
+      && !orphan.card.includes('NOTE-ORPHAN-ELSEWHERE'),
+      'live: a path with no column still shows its own repository\'s messages and notes (' + JSON.stringify(orphan) + ')');
+    // Two views, Live and Value, kept in the URL; health shows, collapsed, with Live only.
+    await until('Live', () => p.eval("location.hash === '#live' && !document.getElementById('live-view').hidden"), 15000);
+    const views = await p.eval("(async () => { const $ = (id) => document.getElementById(id), wait = () => new Promise((r) => setTimeout(r, 100));"
+      + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, health: !$('health-more').hidden, files: !$('files-view').hidden });"
+      + " const out = { tabs: [...$('views').querySelectorAll('button')].map((b) => b.textContent).join(), closed: !$('health-more').open, first: seen() };"
+      + " $('view-value').click(); out.value = Object.assign(seen(), { text: $('value-view').textContent.trim().replace(/\\s+/g, ' ') });"
+      + " location.hash = '#files'; await wait(); out.files = seen();"
+      + " location.hash = '#value'; await wait(); out.back = seen(); $('view-live').click(); return out; })()");
+    check(views.tabs === 'Live,Value' && views.closed && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"health":true,"files":false}'
+      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.health && views.value.text === 'Value The Value view arrives with /api/value.'
+      && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
+      'live: Live and Value views in the URL, #files lands on Live, health under Live only (' + JSON.stringify(views) + ')');
+    // The page picks its view after its first reads, not at load: wait for the
+    // normalized fragment and its panel, the other panel hidden.
+    for (const [hash, want, other] of [['#value', 'value', 'live'], ['#files', 'live', 'value']]) {
+      await p.go('about:blank');
+      await p.go(live.url + hash);
+      const landed = await until('a view from ' + hash, () => p.eval("location.hash === '#" + want + "' && !document.getElementById('" + want + "-view').hidden"
+        + " && document.getElementById('" + other + "-view').hidden"), 15000).catch(() => false);
+      check(landed, 'live: a link to ' + hash + ' opens ' + want + ' (' + await p.eval('location.hash') + ')');
+    }
+    // A card's popover: its file's facts one click deeper, from this
+    // repository only, as text with nothing that selects in the hidden Files panels.
+    await until('the a.txt card', () => p.eval("!!document.querySelector('.card-hit[title=\"a.txt\"]')"), 15000);
+    const more = await p.eval("(async () => { document.querySelector('.card-hit[title=\"a.txt\"]').click(); const pop = document.querySelector('[data-pop]');"
+      + " const d = pop.querySelector('details.pop-more'); if (!d) return null; const closed = !d.open; d.querySelector('summary').click();"
+      + " await new Promise((r) => setTimeout(r, 100)); const box = pop.getBoundingClientRect(), canvas = document.querySelector('[data-canvas]').getBoundingClientRect();"
+      + " return { closed, label: d.querySelector('summary').textContent, text: d.textContent, actions: pop.querySelectorAll('[data-action]').length,"
+      + " inside: box.top >= canvas.top - 1 && box.bottom <= canvas.bottom + 1 }; })()");
+    check(more && more.closed && more.label === 'More about this file' && more.text.includes('Path') && more.text.includes('NOTE-HERE')
+      && !more.text.includes('NOTE-OTHER-REPO') && more.actions === 0 && more.inside,
+      'live: a card\'s popover has its file\'s facts, collapsed, from its own repository (' + JSON.stringify(more) + ')');
+    // With focus inside the canvas and more lanes than it shows, the wheel
+    // scrolls the lanes, but over the popover it is left to scroll the popover.
+    const wheel = await p.eval("(() => { const canvas = document.querySelector('[data-canvas]'), pop = canvas.querySelector('[data-pop]');"
+      + " pop.querySelector('details.pop-more summary').focus();"
+      + " const send = (target, deltaY) => { const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };"
+      // The lanes go back where they were, so the card's popover stays for the checks after this.
+      + " return { pop: send(pop.querySelector('[data-pop-body]'), 40), lanes: send(canvas, 40) && send(canvas, -40), focused: canvas.contains(document.activeElement) }; })()");
+    check(wheel.focused && wheel.lanes && !wheel.pop, 'live: the wheel scrolls an open popover, not the lanes behind it (' + JSON.stringify(wheel) + ')');
+    for (const theme of THEMES) {
+      await p.size(1280, theme);
+      await sleep(200);
+      await audit(p, 'live popover ' + theme + ' 1280', args.axe);
+    }
+    // A poll redraws an open popover's facts, its disclosure still open and
+    // focus still on it: a note recorded after it opened appears.
+    await p.eval("document.querySelector('[data-pop] details.pop-more summary').focus()");
+    const noted = spawnSync(binary, ['--state-dir', stateDir, 'remember', 'work', 'NOTE-LATER', 'a.txt', '--request-id', 'browser-fixture-later']);
+    check(noted.status === 0, 'live: a note recorded while the popover is open (' + noted.stderr + ')');
+    const later = await until('the open popover to show the later note', () => p.eval("(() => { const pop = document.querySelector('[data-pop]'), d = pop.querySelector('details.pop-more');"
+      + " return !pop.hidden && d && d.textContent.includes('NOTE-LATER') && { open: d.open, focus: document.activeElement === d.querySelector('summary') }; })()"), 15000).catch(() => null);
+    check(later && later.open && later.focus, 'live: an open popover shows newer facts, disclosure open and focus kept (' + JSON.stringify(later) + ')');
+    await p.eval("document.querySelector('[data-pop-close]').click()");
+    await p.size(1280, 'light');
     const polled = await p.eval("performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/state')).length");
     await sleep(4500);
     const polledLater = await p.eval("performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/state')).length");
@@ -364,25 +467,6 @@ async function main() {
     const codes = await p.eval("Promise.all([fetch('/api/state'), fetch('/api/state', { headers: { 'X-LangSpan-Token': '0'.repeat(64) } }),"
       + " fetch('/api/state', { headers: { 'X-LangSpan-Token': new URLSearchParams(location.search).get('t') } })].map((r) => r.then((x) => x.status)))");
     check(codes.join() === '401,403,200', 'live: /api/state answers 401 without a token, 403 with a wrong one, 200 with this run\'s (' + codes.join(', ') + ')');
-    // Selection, focus and scroll survive refreshes. Focus first, as a
-    // pointer or keyboard does: the click redraws the view, and the redraw
-    // must put focus back on the redrawn cell.
-    // At 390 px the matrix is wider than its panel, so there is a scroll
-    // position to keep.
-    await p.size(390, 'light');
-    await sleep(300);
-    const before = await p.eval("(() => { const cell = document.querySelector('.cell-button'); cell.focus(); cell.click(); const s = document.getElementById('scope'); s.scrollLeft = s.scrollWidth; return { subject: document.getElementById('inspector-subject').textContent, focus: document.activeElement.dataset.focus, left: document.getElementById('scope').scrollLeft }; })()");
-    await sleep(4500);
-    const after = await p.eval("({ subject: document.getElementById('inspector-subject').textContent, focus: document.activeElement.dataset.focus, left: document.getElementById('scope').scrollLeft })");
-    check(before.subject && before.subject === after.subject, 'live: the selection survives refreshes');
-    check(before.focus && before.focus === after.focus, 'live: keyboard focus survives refreshes');
-    check(before.left > 0 && before.left === after.left, 'live: the matrix scroll position survives refreshes (' + before.left + ' then ' + after.left + ' px)');
-    await p.size(1280, 'light');
-    const collapsed = await p.eval("(() => { document.querySelector('.group-button').click(); return document.querySelector('.group-button').getAttribute('aria-expanded'); })()");
-    check(collapsed === 'false', 'live: a workspace group collapses');
-    await p.eval("document.querySelector('.group-button').click()");
-    const filtered = await p.eval("(() => { const s = document.getElementById('path-view'); s.value = 'all'; s.dispatchEvent(new Event('change')); return document.querySelectorAll('.path-head').length; })()");
-    check(filtered >= 2, 'live: all observed paths widen the matrix (' + filtered + ' paths)');
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
         await p.size(width, theme);
@@ -403,12 +487,13 @@ async function main() {
     // The coordinator stops: the last view stays, dimmed and labeled stale.
     await p.size(1280, 'light');
     await p.go(live.url);
-    await until('a live view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
+    // Live cards are drawn after the status says Live, at the end of the first refresh.
+    await until('a live view with cards', () => p.eval("document.getElementById('status-text').textContent === 'Live' && !!document.querySelector('.card-hit')"), 15000);
     daemon.kill('SIGKILL');
     await until('the stale state', () => p.eval("document.getElementById('status-text').textContent === 'Stale'"), 15000);
-    const stale = await p.eval("({ banner: document.getElementById('banner').textContent, dim: document.getElementById('scope').classList.contains('is-stale'), kept: !!document.querySelector('.grid') })");
+    const stale = await p.eval("({ banner: document.getElementById('banner').textContent, dim: document.getElementById('live-view').classList.contains('is-stale'), kept: !!document.querySelector('.card-hit') })");
     check(stale.banner.includes('Coordinator unavailable') && stale.banner.includes('Showing what was known') && stale.dim && stale.kept,
-      'live: a 503 keeps the last view, dims it and says since when');
+      'live: a 503 keeps the last view, dims it and says since when (' + JSON.stringify(stale) + ')');
     await p.shot('live-stale-1280.png');
     // The dashboard restarts with a new token on the same address: the open
     // page's polls get 403 and it says its token is no longer valid.
@@ -418,7 +503,7 @@ async function main() {
     const restarted = await dashboard(stateDir, false, '127.0.0.1:' + port);
     check(restarted.url !== live.url, 'live: a restarted dashboard has a new token');
     await until('the not authorized state', () => p.eval("document.getElementById('status-text').textContent === 'Not authorized'"), 15000);
-    const refused = await p.eval("({ banner: document.getElementById('banner').textContent, kept: !!document.querySelector('.grid') })");
+    const refused = await p.eval("({ banner: document.getElementById('banner').textContent, kept: !!document.querySelector('.card-hit') })");
     check(refused.banner.includes('access token is missing or no longer valid') && refused.kept,
       'live: a 403 says the token is no longer valid and keeps the last view');
   } finally {

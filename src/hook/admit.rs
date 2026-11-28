@@ -51,6 +51,7 @@ impl Session<'_> {
                     base: base.clone(),
                     regions: regions.clone(),
                     overwrites: overwrites.clone(),
+                    keys: Vec::new(),
                 },
             )
         };
@@ -178,7 +179,8 @@ impl Session<'_> {
                 // A stale or unread refusal is about this call's own input,
                 // refused once: the same call delivered again (same request,
                 // same input) gets the same refusal. A retry is a new call.
-                Outcome::StaleBase { stale } => deny_stale(&stale, &ids.session_id, |path| {
+                // The hook names no keys, so it is told of files only.
+                Outcome::StaleBase { stale, .. } => deny_stale(&stale, &ids.session_id, |path| {
                     crate::shell::change_note(&self.config.state_dir, self.root, path)
                 }),
                 Outcome::UnreadLines { lines } => deny_unread(&lines),

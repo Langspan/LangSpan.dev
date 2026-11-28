@@ -24,7 +24,7 @@ const HOUR_MS: i64 = 3_600_000;
 /// skipped (clocks put forward at it) the day starts at the change. Without
 /// the offset now, midnight UTC is used; without the other samples, the
 /// offset now is applied to the whole day.
-pub fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> Option<i32>) -> u64 {
+pub(crate) fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> Option<i32>) -> u64 {
     let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
     let Some(now_offset) = offset_at(now_ms) else {
         return fixed_midnight(now, 0);
@@ -65,7 +65,7 @@ pub fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> Option<i
 }
 
 /// The start of the local day now, in the inherited `TZ`.
-pub fn midnight_now_ms(now_ms: u64) -> u64 {
+pub(crate) fn midnight_now_ms(now_ms: u64) -> u64 {
     let zone = Zone::load(None);
     local_midnight_ms(now_ms, |at| {
         zone.as_ref().map(|zone| zone.offset_minutes(at))
@@ -74,13 +74,13 @@ pub fn midnight_now_ms(now_ms: u64) -> u64 {
 
 /// The zone's offset at `at_ms`, in `tz` when given (else the inherited
 /// `TZ`). `None` when the zone's rules cannot be read.
-pub fn offset_at(at_ms: u64, tz: Option<&str>) -> Option<i32> {
+pub(crate) fn offset_at(at_ms: u64, tz: Option<&str>) -> Option<i32> {
     Zone::load(tz).map(|zone| zone.offset_minutes(at_ms))
 }
 
 /// Run `run` with the offsets of the zone `tz` names (else the inherited
 /// `TZ`), its rules read once. Every offset is `None` when they cannot be.
-pub fn with_offsets<T>(
+pub(crate) fn with_offsets<T>(
     tz: Option<&str>,
     run: impl FnOnce(&mut dyn FnMut(u64) -> Option<i32>) -> T,
 ) -> T {
@@ -89,7 +89,7 @@ pub fn with_offsets<T>(
 }
 
 /// `+HHMM` or `-HHMM` as minutes east of UTC.
-pub fn parse_offset(text: &str) -> Option<i32> {
+pub(crate) fn parse_offset(text: &str) -> Option<i32> {
     let (sign, digits) = match text.as_bytes().first()? {
         b'+' => (1, &text[1..]),
         b'-' => (-1, &text[1..]),

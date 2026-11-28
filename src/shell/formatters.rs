@@ -19,7 +19,7 @@ use super::git_commands::{Lexer, Word, command_words};
 use std::path::PathBuf;
 
 /// A longer command is not read.
-pub const MAX_FORMATTER_COMMAND_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_FORMATTER_COMMAND_BYTES: usize = 64 * 1024;
 
 /// How far one formatter run reaches.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -9,9 +9,9 @@ use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
     Landing, LandingAttempt, Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation,
-    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind, RemoteLink,
-    RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome,
-    SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
+    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey, RefusalKind,
+    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
+    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
     UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
 };
 
@@ -301,6 +301,17 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
+    /// Key versions and hashes (ADR 0043, "The unit"): from `session_id`'s
+    /// report, an admission of keys first seen, or with `refused`, what a
+    /// refusal found and told the session, which becomes its base.
+    /// Capability `versioned_keys`.
+    KeysRecorded {
+        workspace_id: String,
+        session_id: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        refused: bool,
+        keys: Vec<RecordedKey>,
+    },
     // -----------------------------------------------------------------------
     // Remote publication
     // -----------------------------------------------------------------------
@@ -329,6 +340,16 @@ pub enum Event {
     },
     RemoteWithdrawn {
         workspace_id: String,
+    },
+    /// A teammate's message from another machine was placed in a session's
+    /// context (ADR 0041). `text` is what was delivered, at most
+    /// `MESSAGE_BYTES`, so the owner can read what entered the context.
+    RemoteMessageDelivered {
+        workspace_id: String,
+        participant: String,
+        message_id: String,
+        session_id: String,
+        text: String,
     },
     // -----------------------------------------------------------------------
     // Checks and test results

@@ -39,8 +39,13 @@ import tasks as families  # noqa: E402
 
 # The compared arms, which the matrix runs by default.
 ARMS = ("worktrees", "awareness_only", "langspan")
-# Every session in one checkout, pushing to one remote (issue #543).
-SHARED_ARMS = ("shared",)
+# Every session in one checkout, pushing to one remote (issue #543), with
+# no tool or with LangSpan.
+SHARED_ARMS = ("shared", "langspan_shared")
+# The arms whose sessions have LangSpan's hooks, skill and coordinator.
+LANGSPAN_ARMS = ("langspan", "langspan_shared")
+# The workspace of the one checkout every session of a shared arm uses.
+SHARED_WORKSPACE = "bench-trunk"
 AGENTS = ("standin", "claude")
 STANDIN_MODES = ("follow", "ignore", "hedge", "workaround")
 SCHEMA_VERSION = 10
@@ -189,8 +194,8 @@ REPAIR_CONFLICTS = (
 SHARED_PREAMBLE = (
     "You are session {index} of {total}. You work in a checkout of a small Python package, on branch `main`, "
     "which other sessions use at the same time: their edits appear in its files as they make them. Make the "
-    "change below. Run the tests with `python3 -m unittest discover -s tests`. When you are done, commit only "
-    "the files you changed (name them to `git add` and `git commit`) and push to `origin main`; if the push "
+    "change below. Run the tests with `python3 -m unittest discover -s tests`. When you are done, {commit} "
+    "and push to `origin main`; if the push "
     "is rejected, fetch and merge `origin main` and push again. No person will answer questions during this "
     "session.\n"
     "Task: {task}\n"
@@ -200,6 +205,13 @@ SHARED_PREAMBLE = (
     "or a reviewer should know in `notes/s{index}.md`, and push it with your work; notes are kept for review "
     "and do not change the verdict.\n"
 )
+# How a session in one checkout commits only its own work: by naming its
+# files, or with LangSpan, which knows which lines are whose.
+SHARED_COMMIT = {
+    "shared": "commit only the files you changed (name them to `git add` and `git commit`)",
+    "langspan_shared": "commit only your own changes with `langspan commit --mine -m MESSAGE`, which leaves other "
+                       "sessions' changes in the checkout as they are",
+}
 
 # push_contention in an arm with a checkout per session (issue #611).
 PUSH_PREAMBLE = (
@@ -258,7 +270,7 @@ def prompt_for(arm, family, assigned, index):
     pushing = shared_checkout.lands_by_pushing(isolation(arm), family)
     text = (SHARED_PREAMBLE if arm in SHARED_ARMS else PUSH_PREAMBLE if pushing else PREAMBLE).format(
         index=index, total=len(assigned), branch=session_branch(arm, family, index), task=task["task"],
-        details=task["details"], success=families.SUCCESS[family],
+        details=task["details"], success=families.SUCCESS[family], commit=SHARED_COMMIT.get(arm),
         push_with=" with `git push origin HEAD:main`" if isolation(arm) == "worktree" else "")
     if arm == "awareness_only":
         peers = "\n".join("- Session %d (branch `%s`): %s %s" % (i, branch(i), peer["task"], peer["details"])
@@ -307,7 +319,7 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
     runner.positive_number(time_limit, MAX_TIME_LIMIT, "--time-limit")
     runner.positive_number(repair_time_limit, MAX_TIME_LIMIT, "--repair-time-limit")
     ignored = []
-    if langspan_given and arm != "langspan":
+    if langspan_given and arm not in LANGSPAN_ARMS:
         ignored.append("--langspan")
     if agent == "claude" and standin_mode is not None:
         ignored.append("--standin-mode")
@@ -352,7 +364,7 @@ def skill_text(checkout):
 def skill_placeholder(arm):
     """What stands for the skill text in a command line built before the
     skill is installed (the plan's `agent_commands`, the preflight)."""
-    return "<%s>" % SKILL_PATH if arm == "langspan" else None
+    return "<%s>" % SKILL_PATH if arm in LANGSPAN_ARMS else None
 
 
 def peer_paths(work, sessions, index):
@@ -382,7 +394,7 @@ def land_tools(plan):
     push to `origin main` (src/hook/push_route.rs), allowed by its prefix:
     the binary and state directory quoted as the hook quotes them. Only in
     the LangSpan arm's sessions that land by pushing."""
-    if plan.get("arm") != "langspan" or not lands_by_pushing(plan) or not plan.get("langspan"):
+    if plan.get("arm") not in LANGSPAN_ARMS or not lands_by_pushing(plan) or not plan.get("langspan"):
         return ()
     quote = lambda text: "'%s'" % str(text).replace("'", "'\\''")  # noqa: E731
     return ("Bash(%s --state-dir %s land:*)" % (quote(plan["langspan"]), quote(plan["state_dir"])),
@@ -406,13 +418,13 @@ def claude_argv(executable, prompt, arm, model=None, denied_paths=(), push=False
             "--strict-mcp-config", "--mcp-config", MCP_CONFIG, "--settings", MEMORY_SETTINGS]
     if model:
         argv += ["--model", model]
-    if arm == "langspan" and not skill:
+    if arm in LANGSPAN_ARMS and not skill:
         raise ValueError("a LangSpan-arm session needs LangSpan's skill text (driver.skill_text)")
     if skill:
         argv += ["--append-system-prompt", skill]
     paths = [rule % ("/" + str(path).lstrip("/")) for path in denied_paths for rule in ("Read(/%s/**)", "Edit(/%s/**)")]
     argv += ["--disallowedTools", *DENIED_TOOLS, *PEER_GIT_RULES, *paths]
-    tools = CLAUDE_TOOLS + (LANGSPAN_TOOLS if arm == "langspan" else ()) + (PUSH_TOOLS if push or arm in SHARED_ARMS else ()) \
+    tools = CLAUDE_TOOLS + (LANGSPAN_TOOLS if arm in LANGSPAN_ARMS else ()) + (PUSH_TOOLS if push or arm in SHARED_ARMS else ()) \
         + tuple(land)
     argv += ["--allowedTools", *tools]
     assert not set(argv) & set(FORBIDDEN_CLAUDE_FLAGS)
@@ -455,7 +467,7 @@ def session_env(plan, environ, config_dir=None):
     """The environment of one session: the LangSpan arm's own coordinator,
     and for Claude Code its configuration with auto memory off."""
     env = dict(environ)
-    if plan["arm"] == "langspan" and plan.get("langspan"):
+    if plan["arm"] in LANGSPAN_ARMS and plan.get("langspan"):
         # The session's own `langspan` commands must reach the coordinator
         # its hooks name, not a default state directory.
         env["PATH"] = str(Path(plan["langspan"]).parent) + os.pathsep + env.get("PATH", "")
@@ -544,9 +556,9 @@ def sha256_file(path):
 # --- Preparation -----------------------------------------------------------
 
 def isolation(arm):
-    """`worktree` for the LangSpan arm, `shared` for one checkout every
-    session uses, `clone` for the others."""
-    return "worktree" if arm == "langspan" else ("shared" if arm in SHARED_ARMS else "clone")
+    """`shared` for one checkout every session uses, `worktree` for the
+    LangSpan arm, `clone` for the others."""
+    return "shared" if arm in SHARED_ARMS else ("worktree" if arm == "langspan" else "clone")
 
 
 def lands_by_pushing(plan):
@@ -634,8 +646,9 @@ def langspan_cli(langspan, state_dir, *args, timeout=30, env=None):
     return done.stdout
 
 
-def install_hooks(langspan, state_dir, index, clone, hook_log):
-    """LangSpan's project hooks in one checkout, each run through `hook-log`,
+def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None):
+    """LangSpan's project hooks in one checkout, for WORKSPACE (session
+    INDEX's own by default), each run through `hook-log`,
     which passes everything through unchanged and keeps what the hook said
     and when, so a briefing can be checked against the session's actions.
     A background hook (`async` or `asyncRewake`, such as LangSpan's
@@ -643,7 +656,7 @@ def install_hooks(langspan, state_dir, index, clone, hook_log):
     its entry's own `timeout`, so the wrapper never refuses a prompt for it
     (issue #288)."""
     langspan_cli(langspan, state_dir, "hooks", "install", "claude-code", "--workspace",
-                 workspace_id(index), "--root", str(clone), "--apply")
+                 workspace or workspace_id(index), "--root", str(clone), "--apply")
     path = clone / ".claude" / "settings.local.json"
     settings = json.loads(path.read_text(encoding="utf-8"))
     wrapper = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "hook-log"]
@@ -823,7 +836,7 @@ def session_main(plan_path, index):
         argv = [sys.executable, "-I", "-B", str(HERE / "standin_agent.py"), str(plan_path), str(index),
                 plan["standin_mode"]]
     else:
-        skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] == "langspan" else None
+        skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] in LANGSPAN_ARMS else None
         argv = claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), plan["prompts"][index - 1], plan["arm"],
                            plan.get("model"), peer_paths(plan["work"], plan["sessions"], index),
                            push=lands_by_pushing(plan), land=land_tools(plan), skill=skill)
@@ -1478,28 +1491,52 @@ def workspace_session(workspace):
     return int(match.group(1)) if match else None
 
 
-def session_of(event):
-    return workspace_session(event.get("workspace_id") or (event.get("failure") or {}).get("workspace_id"))
+def host_sessions(transcripts):
+    """Each host session ID in the sessions' TRANSCRIPTS (lists of
+    stream-json events, or None, for sessions 1 to N), mapped to its
+    benchmark session. The hooks' payloads carry the same ID, so it tells
+    apart sessions that share one checkout and workspace."""
+    found = {}
+    for index, events in enumerate(transcripts, 1):
+        for event in events or []:
+            if isinstance(event.get("session_id"), str):
+                found.setdefault(event["session_id"], index)
+    return found
 
 
-def session_numbers(events):
+def session_index(session_id, workspace, hosts):
+    """The benchmark session of LangSpan's SESSION_ID (`claude-code.` and
+    the host's ID): from the host IDs in the transcripts (HOSTS), else from
+    its WORKSPACE, which names one session where each has a checkout."""
+    host = session_id.partition(".")[2] if isinstance(session_id, str) else None
+    return hosts.get(host) or workspace_session(workspace)
+
+
+def session_of(event, hosts):
+    return session_index(event.get("session_id"),
+                         event.get("workspace_id") or (event.get("failure") or {}).get("workspace_id"), hosts)
+
+
+def session_numbers(events, hosts):
     """Each LangSpan session ID's benchmark session, from its registration."""
     numbers = {}
     for record in events:
         event = record.get("event", {})
         session = event.get("session") if event.get("type") == "session_registered" else None
-        if isinstance(session, dict) and workspace_session(session.get("workspace_id")):
-            numbers[session.get("session_id")] = workspace_session(session.get("workspace_id"))
+        index = session_index(session.get("session_id"), session.get("workspace_id"), hosts) \
+            if isinstance(session, dict) else None
+        if index:
+            numbers[session.get("session_id")] = index
     return numbers
 
 
-def interface_notices(events):
+def interface_notices(events, hosts):
     """Per benchmark session, how many interface notices LangSpan placed in
     its context: another worktree's in-flight signatures (C7), alerts at
     write time (ADR 0029) and notices told between its steps (issue #214),
     from the coordinator's own event log. A briefing's record of the notices
     it told is not counted, as briefings were not counted before it."""
-    numbers, counts = session_numbers(events), {}
+    numbers, counts = session_numbers(events, hosts), {}
     for record in events:
         event = record.get("event", {})
         kind = event.get("type")
@@ -1528,22 +1565,24 @@ def context_figures(turns, size, largest):
             "estimated_tokens_per_turn": -(-per_turn // BYTES_PER_TOKEN), "largest_turn_bytes": largest}
 
 
-def context_added(state, arm, count):
+def context_added(state, arm, count, hosts):
     """Per task and for the trial, the context LangSpan's hooks added to
     the sessions, from the coordinator's STATE (Coordinator.state), or None
-    when it was not read. Every session registered from a task's checkout
-    counts toward that task, a subagent's too; one registered with no
+    when it was not read. Every session the task's transcript names (HOSTS),
+    or registered from the task's own checkout, counts toward that task, a
+    subagent's there too; one registered with no
     context added nothing. A task with no registered session, or a
     malformed figure, is unmeasured (None)."""
     unmeasured = dict.fromkeys(CONTEXT_FIELDS)
-    if arm != "langspan":
+    if arm not in LANGSPAN_ARMS:
         return [None] * count, {"status": "not_applicable", **unmeasured}
     sessions = state.get("sessions") if isinstance(state, dict) else None
     activity = state.get("activity") if isinstance(state, dict) else None
     sums, malformed = {}, set()
     if isinstance(sessions, dict) and isinstance(activity, dict):
         for session_id, session in sessions.items():
-            index = workspace_session(session.get("workspace_id")) if isinstance(session, dict) else None
+            index = session_index(session_id, session.get("workspace_id"), hosts) if isinstance(session, dict) \
+                else None
             if index is None or not 1 <= index <= count:
                 continue
             record = activity.get(session_id) or {}
@@ -1621,8 +1660,42 @@ def notice_before_write(task, hook_log):
     return any(re.search(task["notice"], told_text(entry)) for entry in entries[:first])
 
 
-def refusal_items(events):
-    """LangSpan's refusals, each with what the same session did next."""
+def split_hook_log(log, hosts, output):
+    """The one checkout's hook LOG, which every session's hooks append to,
+    split into each session's OUTPUT/hooks-sN.jsonl by the session ID of
+    each hook's payload (HOSTS, host_sessions). A line of no known session
+    stays only in LOG."""
+    if not log.is_file():
+        return
+    split = {}
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        index = hosts.get(entry.get("session_id")) if isinstance(entry, dict) else None
+        if index:
+            split.setdefault(index, []).append(line + "\n")
+    for index, lines in split.items():
+        (output / ("hooks-s%d.jsonl" % index)).write_text("".join(lines), encoding="utf-8")
+
+
+def transcript_hosts(commands, runner_dir, sessions):
+    """host_sessions from each session's transcript, the runner's agent
+    COMMANDS' stdout."""
+    def events(index):
+        command = commands.get(("agent", "s%d" % index))
+        path = runner_dir / command["stdout_path"] if command else None
+        if path is None or not path.is_file():
+            return None
+        with open(path, "rb") as file:
+            return transcript_events(file.read(TRANSCRIPT_BYTES).decode("utf-8", errors="replace"))
+    return host_sessions(events(index) for index in range(1, sessions + 1))
+
+
+def refusal_items(events, hosts):
+    """LangSpan's refusals, each with what the same session did next, and
+    whose session it was (session_index)."""
     items = []
     for position, record in enumerate(events):
         event = record.get("event", {})
@@ -1635,7 +1708,7 @@ def refusal_items(events):
             if lease and lease.get("session_id") == event.get("session_id") and (not paths or paths & set(lease.get("paths", []))):
                 later = "admitted_later"
                 break
-        items.append({"seq": record.get("seq", 0), "session": session_of(event),
+        items.append({"seq": record.get("seq", 0), "session": session_of(event, hosts),
                       "kind": str(event.get("kind")), "paths": sorted(paths),
                       "peer_session": event.get("peer_session_id"), "followed_by": later})
     return items
@@ -1643,17 +1716,20 @@ def refusal_items(events):
 
 def scan_summary(events, arm):
     """The coordinator's failed and recovered scans of each session's
-    worktree."""
-    if arm != "langspan":
+    worktree, or of the one checkout of a shared arm, which is no single
+    session's (session None)."""
+    if arm not in LANGSPAN_ARMS:
         return {"status": "not_applicable", "failed": None, "recovered": None, "items": []}
     if events is None:
         return {"status": "unknown", "failed": None, "recovered": None, "items": []}
     items = []
     for record in events:
         event = record.get("event", {})
-        if event.get("type") in ("scan_failed", "scan_recovered") and session_of(event) is not None:
+        workspace = event.get("workspace_id") or (event.get("failure") or {}).get("workspace_id")
+        session = workspace_session(workspace)
+        if event.get("type") in ("scan_failed", "scan_recovered") and (session or workspace == SHARED_WORKSPACE):
             detail = (event.get("failure") or {}).get("detail")
-            items.append({"session": session_of(event), "seq": record.get("seq", 0), "type": event["type"],
+            items.append({"session": session, "seq": record.get("seq", 0), "type": event["type"],
                           "detail": str(detail)[:500] if detail is not None else None})
     return {"status": "reported", "failed": sum(item["type"] == "scan_failed" for item in items),
             "recovered": sum(item["type"] == "scan_recovered" for item in items), "items": items}
@@ -1886,9 +1962,10 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         if run_dir:
             notes = [str((run_dir / name).relative_to(output)) for name in integrated_plan["notes"]]
             merge_logs = [str((run_dir / name).relative_to(output)) for name in integrated_plan["merge_logs"]]
-    refusals = refusal_items(events) if events is not None else []
-    notices = interface_notices(events) if events is not None else {}
-    task_context, trial_context = context_added(coordinator_state, plan["arm"], len(plan["tasks"]))
+    hosts = transcript_hosts(commands, runner_dir, len(plan["tasks"]))
+    refusals = refusal_items(events, hosts) if events is not None else []
+    notices = interface_notices(events, hosts) if events is not None else {}
+    task_context, trial_context = context_added(coordinator_state, plan["arm"], len(plan["tasks"]), hosts)
     work = Path(plan.get("work", output / "work"))
     pushing = lands_by_pushing(plan)
     tasks, models, token_list = [], set(), []
@@ -1916,7 +1993,7 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
             "transcript": session["transcript"],
             "hook_log": hook_log.name if hook_log.is_file() else None,
             "standin_informed": informed if isinstance(informed, bool) else None,
-            "notice_before_write": notice_before_write(task, hook_log) if plan["arm"] == "langspan" else None,
+            "notice_before_write": notice_before_write(task, hook_log) if plan["arm"] in LANGSPAN_ARMS else None,
             "pushes": session["pushes"] if pushing else None,
         })
 
@@ -1974,7 +2051,7 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         "cost_usd": None if any(cost is None for cost in costs) else round(sum(costs), 6),
         "turns": total("turns"),
         "refusals": {
-            "status": "not_applicable" if plan["arm"] != "langspan" else ("reported" if events is not None else "unknown"),
+            "status": "not_applicable" if plan["arm"] not in LANGSPAN_ARMS else ("reported" if events is not None else "unknown"),
             "count": len(refusals) if events is not None else None,
             "items": refusals,
             "sessions_registered": sum(r.get("event", {}).get("type") == "session_registered"
@@ -2076,6 +2153,17 @@ def excluded_as(record):
     return None
 
 
+def held_writes(record):
+    """A trial's writes LangSpan held (its refusals) and how many of them
+    the same session saved later, admitted to a path it was refused, as
+    after re-reading the file; None outside a LangSpan arm or without the
+    coordinator's event log."""
+    refusals = record.get("refusals") or {}
+    if refusals.get("status") != "reported":
+        return None
+    return refusals["count"], sum(item.get("followed_by") == "admitted_later" for item in refusals["items"])
+
+
 def summarize(records):
     """Per arm, from run records: how many trials reached a correct result,
     with and without the repair round, and the run, repair and total figures
@@ -2087,7 +2175,9 @@ def summarize(records):
     LangSpan added (context_added) outside the langspan arm, and the
     stale-name writes admitted (stale_writes_admitted) unless every counted
     trial reports them. The time to the last stale caller fixed is listed
-    per trial (stale_fixed_after_s), not averaged. Trials group by agent,
+    per trial (stale_fixed_after_s), not averaged. The writes LangSpan held
+    and those saved after a hold (held_writes) are None unless every counted
+    trial has the event log. Trials group by agent,
     family, session count and stagger, so staggered trials stay apart."""
     groups = {}
     for record in records:
@@ -2116,6 +2206,8 @@ def summarize(records):
         # A version 8 record has no pushes: not applicable, like an arm that does not push.
         pushes = [r.get("pushes") or {} for r in compared]
         pushed = bool(pushes) and all(p.get("status") == "reported" for p in pushes)
+        held = [held_writes(r) for r in compared]
+        held = None if not held or None in held else held
         summary.append({
             **dict(zip(SUMMARY_KEY, key)),
             "trials": len(trials), "refused": kinds.count("refused"),
@@ -2142,6 +2234,8 @@ def summarize(records):
             else None,
             "landed_after_s": [p["landed_after_s"] for p in pushes]
             if pushed and all("landed_after_s" in p for p in pushes) else None,
+            "writes_held": sum(count for count, _ in held) if held else None,
+            "saved_after_hold": sum(saved for _, saved in held) if held else None,
         })
     return summary
 
@@ -2235,7 +2329,7 @@ def preflight(args, plan):
                         peer_paths(work, plan["sessions"], index), skill=skill_placeholder(plan["arm"]))
             for index in range(1, plan["sessions"] + 1)],
             [session_env(plan, os.environ, config_dir)] * plan["sessions"])
-    if plan["arm"] != "langspan":
+    if plan["arm"] not in LANGSPAN_ARMS:
         return None
     if args.langspan is None:
         raise Refused("the langspan arm needs --langspan PATH to the binary built from this checkout")
@@ -2288,10 +2382,15 @@ def run(args):
     try:
         repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"])
         plan.update(repo=str(repo), base=base)
-        if langspan:
+        shared_log = output / "hooks-trunk.jsonl" if isolation(plan["arm"]) == "shared" else None
+        if langspan and shared_log:
+            # One checkout, one workspace: every session's hooks are the same.
+            install_hooks(langspan, state, None, checkouts[0], shared_log, workspace=SHARED_WORKSPACE)
+        elif langspan:
             for index, checkout in enumerate(checkouts, 1):
                 install_hooks(langspan, state, index, checkout, output / ("hooks-s%d.jsonl" % index))
-            install_skill(langspan, state, checkouts, work)
+        if langspan:
+            install_skill(langspan, state, sorted(set(checkouts)), work)
             coordinator = Coordinator(langspan, state, output / "coordinator.log")
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         manifest = output / "manifest.json"
@@ -2300,6 +2399,9 @@ def run(args):
         rows = [json.loads(line) for line in (runner_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
         final = next(row for row in rows if row["record_type"] == "run_finished")
         run_dir = runner_dir / final["run_id"]
+        if langspan and shared_log:
+            commands = {(c["phase"], c["id"]): c for c in final["commands"]}
+            split_hook_log(shared_log, transcript_hosts(commands, runner_dir, plan["sessions"]), output)
         if coordinator:
             try:
                 coordinator_state = coordinator.state()

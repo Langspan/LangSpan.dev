@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Arity, CoreError, Decision, Event, InterfaceChange, InterfaceNotice, KeptTests, MAX_ARITY,
-    MAX_FIXED_NAMED, MAX_TEST_NAME_BYTES, MAX_WRITERS_NAMED, NOTICE_DEPENDENTS, Outcome, State,
-    TestFailure, TestResults, classes, concerned_paths, error, flaky, is_false, is_hex_digest,
-    is_zero, known_session, validate_id, validate_known_workspace, validate_notice,
+    MAX_FIXED_NAMED, MAX_TEST_NAME_BYTES, MAX_WRITERS_NAMED, NOTICE_DEPENDENTS, Outcome, SessionId,
+    State, TestFailure, TestResults, WorkspaceId, classes, concerned_paths, error, flaky, is_false,
+    is_hex_digest, is_zero, known_session, validate_id, validate_known_workspace, validate_notice,
     validate_relative_path, validate_request_id,
 };
 
@@ -1083,8 +1083,10 @@ pub(crate) fn decide_record_check(
         )?;
         // Each session's failures are compared with its own baseline:
         // one report per group of sessions told the same.
+        let workspace = WorkspaceId::from(workspace_id.as_str());
         let groups = classes::group(&session_ids, |session| {
-            classes::compare(state, workspace_id, name, kept.as_ref()?, session)
+            let session = SessionId::from(session);
+            classes::compare(state, &workspace, name, kept.as_ref()?, &session)
         });
         for (comparison, session_ids) in groups {
             let reported = Event::CheckReported {

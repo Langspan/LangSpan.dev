@@ -226,6 +226,9 @@ first compares `observed_hash` with the hash it last recorded, then
    key's hash, as a `replace` with no session as its author, and as the
    refused session's known base for the key. That session's next write of
    the key is decided from that base, so the same change is refused once.
+   Every refusal records such a base, at the version clock after it, so it
+   also covers an enclosing key's change and a hash refreshed at its
+   version.
 3. `observed_hash` equals the recorded hash, so does `base_hash`, and no
    change is recorded after `base_version` for a key that encloses this one.
    The key is current, whatever else changed in the file.
@@ -246,6 +249,27 @@ the decisions, and no client holds anything while it waits. The refuse-once
 rule of ADR 0005 and ADR 0022 stays for a conflict. A refusal records the
 current hash as the session's known base, so a session that cannot report
 reads (Codex) is not refused for ever.
+
+**As built in the core ([#629](https://github.com/Langspan/LangSpan.dev/issues/629)).**
+Where this section is silent, the reference takes the cautious choice:
+
+- A version is a counter the core keeps in its state and assigns in order,
+  not the store's `seq`, because `decide` and `apply` never see `seq`. It
+  orders changes in the same way and replays alike.
+- A change report is its own command, `report_keys`. It records each changed
+  key at the next version and refreshes, without a new version, the hash of
+  each enclosing key the coordinator already knows. So a later write against
+  an enclosing key with the old hash is stale and names the reporter, not
+  "changed outside any reported edit".
+- A rename is decided against its new name too. A new name the coordinator
+  knows to exist, or that changed after the base, is stale. The lease holds
+  the new name beside the old one's region, so a peer cannot edit a
+  definition under the name it is about to take. A rename stays in its file.
+  A reported rename records the old key as `missing` and the new one as an
+  `add`.
+- Until the conflict table lands (#630), step 4 refuses every stale key.
+- Line regions keep ADR 0012 and ADR 0005 unchanged. Only symbol and file
+  keys carry versions.
 
 **Compatibility.** A request without the new fields is decided as today: file
 versions under ADR 0005, regions under ADR 0012. Only a client that names the

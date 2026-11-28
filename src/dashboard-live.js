@@ -27,7 +27,7 @@ var LangSpanLive = (function () {
     stale_base: "changed since this agent read it",
     unread_lines: "lines another agent wrote, not read yet",
     conflict: "another agent is editing it",
-    commit_held: "the commit would take another agent's changes",
+    commit_held: "the commit would take another agent’s changes",
   };
 
   const localTime = (ms) => new Date(ms).toTimeString().slice(0, 8);

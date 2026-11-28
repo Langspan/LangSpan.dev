@@ -193,6 +193,7 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
         base: Vec::new(),
         regions: Vec::new(),
         overwrites: Vec::new(),
+        keys: Vec::new(),
         ttl_ms: 30_000,
     };
     // Yesterday: bob holds the file and alice is refused.
@@ -258,6 +259,7 @@ fn a_held_admission_an_intent_and_an_unacknowledged_message_are_open() {
             to: Some("codex.bob".into()),
             text: "I changed parse()".into(),
             paths: vec![],
+            remote: false,
         },
         now,
     );

@@ -1719,6 +1719,38 @@ fn the_release_fixtures_pull_request_opens_ready_as_the_release_app() {
     assert!(pr.contains("permission-pull-requests: write"));
 }
 
+/// Issue #662: release-please leaves its pull request alone for a `test:`
+/// commit that changes no release notes, so once the release's fixtures
+/// pull request merged, the open release pull request kept a head without
+/// them and its checks kept failing. A push that merges a
+/// `release-fixtures/` branch updates the release branch with main, as the
+/// release app so its checks run (an update made with `GITHUB_TOKEN`
+/// starts no workflow).
+#[test]
+fn a_merged_fixtures_pull_request_updates_the_release_branch() {
+    let refresh = job(&workflow("release.yml"), "release-pr-refresh");
+    assert!(refresh.contains("needs: release-please"), "{refresh}");
+    let detect = steps(&refresh)
+        .into_iter()
+        .find(|step| step.contains("/commits/$GITHUB_SHA/pulls"))
+        .expect("release-pr-refresh doesn't ask which pull request the push merged");
+    assert!(detect.contains("^release-fixtures/v"), "{detect}");
+    let update = steps(&refresh)
+        .into_iter()
+        .find(|step| step.contains("gh pr update-branch"))
+        .expect("release-pr-refresh doesn't update the release branch");
+    assert!(update.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
+    assert!(update.contains("if: steps.merged.outputs.fixtures == 'true'"));
+    assert!(update.contains("--head release-please--branches--main--components--langspan"));
+    assert!(update.contains("isCrossRepository"), "{update}");
+    assert!(refresh.contains("permission-contents: write"));
+    assert!(
+        refresh.contains("\n    permissions:\n      contents: read #")
+            && !refresh.contains("\n      contents: write"),
+        "release-pr-refresh's GITHUB_TOKEN may write"
+    );
+}
+
 /// Runs scripts/ci-cache-prune.sh in `dir`; returns (GITHUB_OUTPUT, stdout).
 fn cache_prune(dir: &Path) -> (String, String) {
     let output = dir.join("output");

@@ -17,7 +17,7 @@ pub const ANTIGRAVITY_SOURCE: &str = langspan_core::ANTIGRAVITY_HOST;
 /// The host directory overrides a service keeps from setup's environment,
 /// the ones `UserHome::files` reads. Directory names only, never a secret.
 /// A coordinator started on demand makes the same ones absolute.
-pub const HOST_DIRS: [&str; 3] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"];
+pub(crate) const HOST_DIRS: [&str; 3] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"];
 
 /// How long one watcher runs at most. A longer turn falls back to the next
 /// hook's briefing for what changes after this.

@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
-    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
-    PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom,
-    SourceOrigin, SymbolFindings, TestResults, ToolIdentity, ToolResult, TrailFacts, TurnQueueing,
-    WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
+    KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
+    Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten,
+    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, ToolIdentity, ToolResult,
+    TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false,
+    is_one, is_zero_u64, one,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -180,11 +181,22 @@ pub enum Command {
         /// in the base version, from the hook's line journal.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         overwrites: Vec<WrittenLines>,
+        /// Per-key bases and kinds of change (ADR 0043, "The unit"). A path
+        /// with a key is decided per key instead of per file. Capability
+        /// `versioned_keys`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<KeyedWrite>,
     },
     ObserveSource {
         session_id: String,
         files: Vec<ObservedFile>,
         origin: SourceOrigin,
+    },
+    /// A completed write's changed keys, their resulting hashes and those of
+    /// the keys enclosing them. Capability `versioned_keys`.
+    ReportKeys {
+        session_id: String,
+        keys: Vec<KeyReport>,
     },
     // -----------------------------------------------------------------------
     // Remote publication
@@ -199,6 +211,10 @@ pub enum Command {
         /// `refs/langspan/peers/`. ADR 0006.
         #[serde(default, skip_serializing_if = "is_false")]
         publish_as_branch: bool,
+        /// Messages sent with `remote` leave the machine (ADR 0041). Each
+        /// enable restates it: absent turns it off.
+        #[serde(default, skip_serializing_if = "is_false")]
+        share_messages: bool,
     },
     RemoteDisable {
         workspace_id: String,
@@ -427,6 +443,10 @@ pub enum Command {
         to: Option<String>,
         text: String,
         paths: Vec<String>,
+        /// Publish it to the sessions on other machines too (ADR 0041,
+        /// capability `remote_messages`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        remote: bool,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
@@ -979,6 +999,11 @@ pub enum Command {
         /// untold. Capability `confirmed_briefings`.
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
+        /// The client shows teammates' messages from other machines, so
+        /// the briefing may carry them (ADR 0041). Capability
+        /// `remote_messages`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        remote_messages: bool,
     },
     /// Take over an ended session's journaled, uncommitted lines in the
     /// same workspace (issue #161). Refused for a live session and for one
@@ -1006,6 +1031,8 @@ pub enum Command {
         changes_only: bool,
         #[serde(default)]
         confirm: bool,
+        #[serde(default)]
+        remote_messages: bool,
         inflight: Vec<InflightSymbol>,
         #[serde(default)]
         inflight_partial: bool,
@@ -1192,11 +1219,17 @@ enum CommandWire {
         /// in the base version, from the hook's line journal.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         overwrites: Vec<WrittenLines>,
+        #[serde(default)]
+        keys: Vec<KeyedWrite>,
     },
     ObserveSource {
         session_id: String,
         files: Vec<ObservedFile>,
         origin: SourceOrigin,
+    },
+    ReportKeys {
+        session_id: String,
+        keys: Vec<KeyReport>,
     },
     // -----------------------------------------------------------------------
     // Remote publication
@@ -1209,6 +1242,8 @@ enum CommandWire {
         share_task: bool,
         #[serde(default)]
         publish_as_branch: bool,
+        #[serde(default)]
+        share_messages: bool,
     },
     RemoteDisable {
         workspace_id: String,
@@ -1437,6 +1472,10 @@ enum CommandWire {
         to: Option<String>,
         text: String,
         paths: Vec<String>,
+        /// Publish it to the sessions on other machines too (ADR 0041,
+        /// capability `remote_messages`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        remote: bool,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
@@ -1955,6 +1994,8 @@ enum CommandWire {
         changes_only: bool,
         #[serde(default)]
         confirm: bool,
+        #[serde(default)]
+        remote_messages: bool,
     },
     Adopt {
         session_id: String,

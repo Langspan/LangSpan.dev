@@ -9,7 +9,7 @@
 //! the host delivers twice finds the same admission; marks a day old are
 //! removed at a later mark.
 
-pub use crate::ids::{admission_id, record_id};
+pub(crate) use crate::ids::{admission_id, record_id};
 use std::path::{Path, PathBuf};
 
 const DIR: &str = "waited";
@@ -22,7 +22,7 @@ fn path(state_dir: &Path, operation_id: &str) -> PathBuf {
 
 /// The admission the post-tool run of `operation_id` observes: the one
 /// asked for after a wait when the pre-tool run left a mark, else `first`.
-pub fn admission_of(state_dir: &Path, operation_id: &str, first: &str) -> String {
+pub(crate) fn admission_of(state_dir: &Path, operation_id: &str, first: &str) -> String {
     if std::fs::symlink_metadata(path(state_dir, operation_id)).is_ok_and(|meta| meta.is_file()) {
         admission_id(first)
     } else {
@@ -32,7 +32,7 @@ pub fn admission_of(state_dir: &Path, operation_id: &str, first: &str) -> String
 
 /// Mark `operation_id` as admitted after a wait.
 #[cfg(unix)]
-pub fn mark(state_dir: &Path, operation_id: &str) -> Result<(), String> {
+pub(crate) fn mark(state_dir: &Path, operation_id: &str) -> Result<(), String> {
     let dir = state_dir.join(DIR);
     crate::local::private_directory(&dir).map_err(|e| e.to_string())?;
     prune(&dir);

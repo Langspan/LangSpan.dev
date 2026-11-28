@@ -86,6 +86,23 @@ fn ago(ms: u64) -> String {
     }
 }
 
+/// A written key whose base is not current (ADR 0043, "The unit").
+fn print_stale_key(key: &langspan_core::StaleKey) {
+    let why = match (&key.changed_by, key.outside_report) {
+        (_, true) => "changed outside any reported edit".to_owned(),
+        (Some(session), _) => format!("changed since your base (by {session})"),
+        (None, _) => "changed since your base".to_owned(),
+    };
+    println!("  {} {why}; now version {}.", key.key, key.version);
+}
+
+fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
+    println!("Recorded {} key version(s) for {session_id}:", keys.len());
+    for key in keys {
+        println!("  {} at version {}.", key.key, key.version);
+    }
+}
+
 pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
     if response.replayed {
         println!(
@@ -308,7 +325,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("{}", crate::briefing::render::render_briefing(briefing));
             }
         }
-        Outcome::StaleBase { stale } => {
+        Outcome::StaleBase { stale, keys } => {
             println!("Stale source; no files admitted. Read these again first:");
             for file in stale {
                 println!(
@@ -320,6 +337,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                         .unwrap_or_default()
                 );
             }
+            keys.iter().for_each(print_stale_key);
         }
         Outcome::UnreadLines { lines } => {
             println!("Unread lines; no files admitted. Read these first:");
@@ -344,9 +362,10 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
+        Outcome::KeysReported { session_id, keys } => print_key_versions(session_id, keys),
         // Remote publication and retention
         Outcome::RemoteLink { link } => println!(
-            "Workspace {} publishes to Git remote {:?} as {:?} (participant {}) at {}{}; task lines {}; last publication {}.",
+            "Workspace {} publishes to Git remote {:?} as {:?} (participant {}) at {}{}; task lines {}; messages {}; last publication {}.",
             link.workspace_id,
             link.remote,
             link.name,
@@ -359,6 +378,11 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             },
             if link.share_task {
                 "shared"
+            } else {
+                "not shared"
+            },
+            if link.share_messages {
+                "sent with --remote on are shared, readable by everyone who can fetch the repository"
             } else {
                 "not shared"
             },

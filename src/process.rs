@@ -9,7 +9,7 @@ mod linux {
         io::{self, Read},
         os::unix::fs::MetadataExt,
     };
-    pub struct Sample {
+    pub(crate) struct Sample {
         pub identity: ProcessIdentity,
         pub parent: u32,
         pub name: String,
@@ -26,7 +26,7 @@ mod linux {
         }
         Ok(text)
     }
-    pub fn sample(pid: u32) -> io::Result<Sample> {
+    pub(crate) fn sample(pid: u32) -> io::Result<Sample> {
         if pid == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -83,7 +83,7 @@ mod macos {
         process::{Command, Stdio},
         time::{Duration, Instant},
     };
-    pub struct Sample {
+    pub(crate) struct Sample {
         pub identity: ProcessIdentity,
         pub parent: u32,
         pub uid: u32,
@@ -168,7 +168,7 @@ mod macos {
 
     /// One line: `PID PPID UID STATE Www Mmm dd hh:mm:ss yyyy NAME`, the
     /// name last because it may hold spaces.
-    pub fn parse(line: &str) -> Option<Sample> {
+    pub(crate) fn parse(line: &str) -> Option<Sample> {
         let mut rest = line.trim();
         let mut fields = Vec::with_capacity(9);
         for _ in 0..9 {
@@ -206,7 +206,7 @@ mod macos {
     }
 
     /// The listed processes, by ID. A process that is gone is absent.
-    pub fn samples(pids: &[u32]) -> io::Result<BTreeMap<u32, Sample>> {
+    pub(crate) fn samples(pids: &[u32]) -> io::Result<BTreeMap<u32, Sample>> {
         let list: Vec<String> = pids
             .iter()
             .filter(|pid| **pid != 0)
@@ -223,7 +223,7 @@ mod macos {
             .collect())
     }
 
-    pub fn sample(pid: u32) -> io::Result<Sample> {
+    pub(crate) fn sample(pid: u32) -> io::Result<Sample> {
         if pid == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -238,7 +238,7 @@ mod macos {
 
     /// This user's processes only: an ancestor owned by anyone else ends
     /// the walk.
-    pub fn own_processes() -> io::Result<BTreeMap<u32, Sample>> {
+    pub(crate) fn own_processes() -> io::Result<BTreeMap<u32, Sample>> {
         let uid = rustix::process::geteuid().as_raw().to_string();
         let text = ps(&["-x", "-U", &uid])?;
         Ok(text

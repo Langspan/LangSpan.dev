@@ -264,7 +264,7 @@ fn v3_base_admission_and_stale_result_match_the_committed_golden_vectors() {
 
     let wire = include_bytes!("../fixtures/stale-base-response-v3.json");
     let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StaleBase { stale } = &response.outcome else {
+    let langspan_core::Outcome::StaleBase { stale, .. } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(stale[0].changed_by.as_deref(), Some("codex.bob"));
@@ -2646,6 +2646,85 @@ fn a_confirmed_briefing_reaches_only_a_daemon_with_confirmed_briefings() {
     assert_eq!(encode(&request).unwrap(), earlier);
 }
 
+/// ADR 0041: a message for other machines is never sent to a daemon
+/// without `remote_messages`, which no frozen version has; the client says
+/// `remote_messages_unsupported` instead. A briefing asks such a daemon
+/// without remote messages, and a local send reaches it unchanged.
+#[test]
+fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
+    let read = |bytes: &[u8]| serde_json::from_slice::<Request>(bytes).unwrap().command;
+    let remote = read(include_bytes!(
+        "../fixtures/send-message-remote-request-v10.json"
+    ));
+    let local = read(include_bytes!("../fixtures/send-message-command-v10.json"));
+    let brief = read(include_bytes!(
+        "../fixtures/brief-remote-messages-request-v10.json"
+    ));
+    let others: Vec<String> = Capabilities::ALL
+        .names()
+        .into_iter()
+        .filter(|name| *name != "remote_messages")
+        .collect();
+    let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    assert!(fits_with(Capabilities::ALL, &remote));
+    assert!(!fits_with(without, &remote));
+    assert!(fits_with(without, &local));
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let granted = Capabilities::negotiate(version, None);
+        assert!(!granted.has("remote_messages"), "{version}");
+        assert!(!fits_with(granted, &remote), "{version}");
+    }
+    assert!(
+        langspan::protocol::unfit(PROTOCOL_VERSION, &remote)
+            .starts_with("remote_messages_unsupported: The running coordinator cannot send messages to other machines."),
+    );
+    let mut sent = brief.clone();
+    for_capabilities(Capabilities::ALL, &mut sent);
+    assert_eq!(sent, brief);
+    for_capabilities(without, &mut sent);
+    assert!(
+        matches!(
+            sent,
+            Command::Brief {
+                remote_messages: false,
+                confirm: true,
+                ..
+            }
+        ),
+        "{sent:?}"
+    );
+
+    // The stored objects an earlier client reads refusing unknown fields
+    // reach it without what `remote_messages` added.
+    let answer = |outcome: &str| -> Response {
+        serde_json::from_str(&format!(
+            r#"{{"version":{PROTOCOL_VERSION},"request_id":"r-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{outcome}}}"#
+        ))
+        .unwrap()
+    };
+    for (outcome, field) in [
+        (
+            r#"{"type":"remote_link","link":{"workspace_id":"w","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":false,"sequence":0,"signature":"","enabled":true,"withdrawn":false,"share_messages":true}}"#,
+            "share_messages",
+        ),
+        (
+            r#"{"type":"message_sent","message":{"message_id":"m-20","workspace_id":"w","from":null,"to":{"kind":"everyone"},"text":"Hold off","paths":[],"remote":true}}"#,
+            "\"remote\"",
+        ),
+        (
+            r#"{"type":"remote_outbox","publication":{"participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","sequence":1,"work":[],"messages":[{"message_id":"m-20","text":"Hold off"}]},"signature":"s","changed":true}"#,
+            "\"messages\"",
+        ),
+    ] {
+        let response = answer(outcome);
+        let all = String::from_utf8(encode(&response).unwrap()).unwrap();
+        assert!(all.contains(field), "{all}");
+        let earlier =
+            String::from_utf8(encode_with(without, Some(&others), &response).unwrap()).unwrap();
+        assert!(!earlier.contains(field), "{earlier}");
+    }
+}
+
 /// The handshake: the daemon grants the names it knows and, when that is
 /// fewer than the request named, says which. A client and daemon of the
 /// same build exchange the bytes they did before capabilities.
@@ -2887,10 +2966,33 @@ const NAMED_0_12: &[&str] = &[
     "withheld_events",
 ];
 
+/// 0.13.0 adds `remote_messages` (messages to sessions on other machines,
+/// #65) and `versioned_keys` (structured keys with their versions, #629).
+const NAMED_0_13: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "confirmed_briefings",
+    "inflight_partial",
+    "interface_notices",
+    "landing_rewrites",
+    "outline_reads",
+    "recap_since",
+    "refusal_outcomes",
+    "remote_messages",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "versioned_keys",
+    "withheld_events",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 14] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 16] = [
     (
         "0.1.0",
         3,
@@ -2975,6 +3077,18 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 14] = [
         Some(NAMED_0_12),
         include_str!("../fixtures/event-types/0.12.0.txt"),
     ),
+    (
+        "0.13.0",
+        10,
+        Some(NAMED_0_13),
+        include_str!("../fixtures/event-types/0.13.0.txt"),
+    ),
+    (
+        "0.14.0",
+        10,
+        Some(NAMED_0_13),
+        include_str!("../fixtures/event-types/0.14.0.txt"),
+    ),
 ];
 
 /// What a release's requests are granted: the capabilities it names, or
@@ -2985,87 +3099,130 @@ fn release_grant(version: u16, named: Option<&[&str]>) -> (Capabilities, Option<
     (Capabilities::negotiate(version, named.as_deref()), named)
 }
 
-/// What a build speaks: its version, the event types it reads, its
-/// protocol version and the capabilities its requests name.
+/// What a build speaks: its version, its protocol version and the
+/// capabilities its requests name. The event types it reads are in its
+/// frozen list, which its row includes whatever they are.
 struct Build<'a> {
     version: &'a str,
-    list: &'a str,
     protocol: u16,
     named: Vec<String>,
 }
 
-/// Issue #590: `source`, this file, with a `RELEASES` row for `build`: a
-/// copy of the newest row with the version and list path changed, when
-/// `build` is newer and speaks exactly what that row does. Otherwise an
-/// error naming what differs, for the row to be written by hand.
+/// Issue #590, #662: `source`, this file, with a `RELEASES` row for
+/// `build`, which must be newer than the newest row: its version, protocol
+/// version and frozen list, and the newest row's capability list when
+/// `build` names the same ones. Otherwise a new `NAMED_` list for it goes
+/// before `RELEASES` (`named_list`), and the row names that.
 fn with_release_row(source: &str, build: &Build) -> Result<String, String> {
-    let (newest, protocol, named, list) = RELEASES[RELEASES.len() - 1];
+    let (newest, _, named, _) = RELEASES[RELEASES.len() - 1];
     let version = build.version;
     if !releases::required(newest, version) {
         return Err(format!(
             "{version} is not newer than {newest}, the newest row in RELEASES"
         ));
     }
-    let by_hand = "add its row to RELEASES in tests/protocol.rs by hand";
-    if build.list != list {
-        return Err(format!(
-            "{version} reads other event types than {newest}: {by_hand}"
-        ));
-    }
-    if build.protocol != protocol {
-        return Err(format!(
-            "{version} speaks protocol {} and {newest} protocol {protocol}: {by_hand}",
-            build.protocol
-        ));
-    }
-    let named = named.unwrap_or_default();
-    let added: Vec<&String> = build
-        .named
-        .iter()
-        .filter(|name| !named.contains(&name.as_str()))
-        .collect();
-    let dropped: Vec<&&str> = named
-        .iter()
-        .filter(|name| !build.named.iter().any(|ours| ours == *name))
-        .collect();
-    if !added.is_empty() || !dropped.is_empty() {
-        return Err(format!(
-            "{version}'s requests name other capabilities than {newest}'s (added {added:?}, \
-             dropped {dropped:?}): {by_hand}, with a NAMED_ list of the ones it names"
-        ));
-    }
     let header = format!(
         "const RELEASES: [(&str, u16, Option<&[&str]>, &str); {}] = [\n",
         RELEASES.len()
     );
-    let start = source.find(&header).ok_or("no RELEASES header")? + header.len();
+    let head = source.find(&header).ok_or("no RELEASES header")?;
+    let start = head + header.len();
     let end = start + source[start..].find("\n];\n").ok_or("no end of RELEASES")? + 1;
     let row_start = source[..end].rfind("    (\n").ok_or("no row in RELEASES")?;
-    let row = source[row_start..end]
-        .replacen(&format!("\"{newest}\""), &format!("\"{version}\""), 1)
-        .replacen(
-            &format!("event-types/{newest}.txt"),
-            &format!("event-types/{version}.txt"),
-            1,
-        );
+    let doc = source[..head]
+        .rfind("/// Each release,")
+        .ok_or("no doc comment on RELEASES")?;
+    let previous = named.unwrap_or_default();
+    let mut ours: Vec<&str> = build.named.iter().map(String::as_str).collect();
+    let mut theirs = previous.to_vec();
+    ours.sort_unstable();
+    theirs.sort_unstable();
+    let (list, named) = if ours == theirs {
+        let line = source[row_start..end]
+            .lines()
+            .nth(3)
+            .ok_or("the newest row in RELEASES has no capabilities line")?;
+        (String::new(), line.trim().to_string())
+    } else {
+        let ident = named_ident(version);
+        if source.contains(&format!("\nconst {ident}:")) {
+            return Err(format!(
+                "{ident} exists already: add the {version} row to RELEASES in \
+                 tests/protocol.rs by hand, with a list of the capabilities it names"
+            ));
+        }
+        let list = named_list(version, &build.named, previous);
+        (list, format!("Some({ident}),"))
+    };
+    let row = format!(
+        "    (\n        \"{version}\",\n        {},\n        {named}\n        \
+         include_str!(\"../fixtures/event-types/{version}.txt\"),\n    ),\n",
+        build.protocol
+    );
     let grown = header.replace(
         &format!("; {}]", RELEASES.len()),
         &format!("; {}]", RELEASES.len() + 1),
     );
     Ok(format!(
-        "{}{grown}{}{row}{}",
-        &source[..start - header.len()],
+        "{}{list}{}{grown}{}{row}{}",
+        &source[..doc],
+        &source[doc..head],
         &source[start..end],
         &source[end..]
     ))
 }
 
+/// The name of `version`'s capability list: `NAMED_0_12` for 0.12.0 and
+/// `NAMED_0_12_1` for 0.12.1.
+fn named_ident(version: &str) -> String {
+    let short = version
+        .strip_suffix(".0")
+        .filter(|short| short.matches('.').count() == 1)
+        .unwrap_or(version);
+    format!("NAMED_{}", short.replace('.', "_"))
+}
+
+/// `version`'s `NAMED_` list of `names`, sorted, with a doc comment saying
+/// what it adds to and drops from `previous`, the newest row's.
+fn named_list(version: &str, names: &[String], previous: &[&str]) -> String {
+    let mut names = names.to_vec();
+    names.sort_unstable();
+    let quoted = |names: Vec<&str>| {
+        let quoted: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+        quoted.join(", ")
+    };
+    let added = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !previous.contains(name));
+    let dropped = previous
+        .iter()
+        .copied()
+        .filter(|name| !names.iter().any(|ours| ours == name));
+    let changes: Vec<String> = [
+        ("adds", quoted(added.collect())),
+        ("drops", quoted(dropped.collect())),
+    ]
+    .into_iter()
+    .filter(|(_, names)| !names.is_empty())
+    .map(|(verb, names)| format!("{verb} {names}"))
+    .collect();
+    let entries: String = names
+        .iter()
+        .map(|name| format!("    {name:?},\n"))
+        .collect();
+    format!(
+        "/// {version} {} (written by `write_the_release_row`).\nconst {}: &[&str] = &[\n{entries}];\n\n",
+        changes.join(" and "),
+        named_ident(version)
+    )
+}
+
 /// What the newest row speaks, as a build of `version`.
 fn newest_build(version: &str) -> Build<'_> {
-    let (_, protocol, named, list) = RELEASES[RELEASES.len() - 1];
+    let (_, protocol, named, _) = RELEASES[RELEASES.len() - 1];
     Build {
         version,
-        list,
         protocol,
         named: named
             .unwrap_or_default()
@@ -3103,34 +3260,107 @@ fn the_next_release_gets_a_copy_of_the_newest_row() {
     assert_eq!(removed, source);
 }
 
-/// Issue #590: a release that reads other event types, speaks another
-/// protocol version, names other capabilities, or is not newer than the
-/// newest row is left for a person, with the reason.
+/// Issue #662: a release that speaks another protocol version gets a row
+/// with that version and the newest row's capabilities.
 #[test]
-fn a_release_that_speaks_otherwise_gets_no_row() {
+fn a_release_on_another_protocol_gets_a_row_with_it() {
+    let source = include_str!("protocol.rs");
+    let mut build = newest_build("99.0.0");
+    build.protocol += 1;
+    let written = with_release_row(source, &build).unwrap();
+    let (_, protocol, _, _) = RELEASES[RELEASES.len() - 1];
+    let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
+    let row = "        \"99.0.0\",\n        ";
+    assert_eq!(
+        written,
+        same.replacen(
+            &format!("{row}{protocol},\n"),
+            &format!("{row}{},\n", protocol + 1),
+            1
+        )
+    );
+}
+
+/// Issue #662 (0.10.0 in #621, 0.12.0 in #665): a release whose requests
+/// name other capabilities gets its own `NAMED_` list, sorted and saying
+/// what it adds and drops, before `RELEASES`, and a row naming it.
+#[test]
+fn a_release_that_names_other_capabilities_gets_its_own_list() {
+    let source = include_str!("protocol.rs");
+    let mut build = newest_build("99.0.0");
+    let dropped = build.named.remove(0);
+    build.named.insert(0, "zz_new".into());
+    build.named.push("a_new".into());
+    let written = with_release_row(source, &build).unwrap();
+    let mut names = build.named.clone();
+    names.sort();
+    let entries: String = names
+        .iter()
+        .map(|name| format!("    {name:?},\n"))
+        .collect();
+    let list = format!(
+        "/// 99.0.0 adds `a_new`, `zz_new` and drops `{dropped}` (written by \
+         `write_the_release_row`).\nconst NAMED_99_0: &[&str] = &[\n{entries}];\n\n"
+    );
+    let doc = "/// Each release, the protocol version it speaks";
+    assert!(written.contains(&format!("{list}{doc}")), "{written}");
+    let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
+    let releases = &source[source.find("const RELEASES").unwrap()..];
+    let named = releases[..releases.find("\n];\n").unwrap()]
+        .lines()
+        .rev()
+        .nth(2)
+        .unwrap();
+    let (_, protocol, _, _) = RELEASES[RELEASES.len() - 1];
+    let row = format!("\"99.0.0\",\n        {protocol},\n");
+    let expected = same.replacen(doc, &format!("{list}{doc}"), 1).replacen(
+        &format!("{row}{named}\n"),
+        &format!("{row}        Some(NAMED_99_0),\n"),
+        1,
+    );
+    assert_eq!(written, expected);
+}
+
+/// A patch release's list is `NAMED_X_Y_Z`, so it cannot take its minor
+/// release's name; a name already taken is left for a person.
+#[test]
+fn a_patch_release_list_takes_its_own_name_and_never_a_taken_one() {
+    let source = include_str!("protocol.rs");
+    let mut build = newest_build("99.0.1");
+    build.named.push("a_new".into());
+    let written = with_release_row(source, &build).unwrap();
+    assert!(written.contains("\nconst NAMED_99_0_1: &[&str] = &[\n"));
+    assert!(written.contains("        Some(NAMED_99_0_1),\n"));
+    let taken = format!("{source}\nconst NAMED_99_0_1: &[&str] = &[];\n");
+    let error = with_release_row(&taken, &build).unwrap_err();
+    assert!(
+        error.contains("NAMED_99_0_1 exists") && error.contains("by hand"),
+        "{error}"
+    );
+}
+
+/// The list is written as rustfmt writes it: 0.12.0's, generated from
+/// 0.10.0's, is the one in this file.
+#[test]
+fn a_generated_list_is_formatted_like_the_hand_written_ones() {
+    let names: Vec<String> = NAMED_0_12.iter().map(|name| (*name).to_string()).collect();
+    let list = named_list("0.12.0", &names, NAMED_0_10);
+    let body = list.split_once("const ").unwrap().1;
+    assert!(
+        list.starts_with("/// 0.12.0 adds `reservations` ("),
+        "{list}"
+    );
+    assert!(
+        include_str!("protocol.rs").contains(&format!("\nconst {}", body.trim_end())),
+        "{body}"
+    );
+}
+
+/// Issue #590: a release not newer than the newest row gets no row.
+#[test]
+fn a_release_not_newer_than_the_newest_gets_no_row() {
     let source = include_str!("protocol.rs");
     let (newest, _, _, _) = RELEASES[RELEASES.len() - 1];
-    let list = format!("{}a_new_event\n", newest_build("").list);
-    let mut changed: Vec<Build> = (0..4).map(|_| newest_build("99.0.0")).collect();
-    changed[0].list = &list;
-    changed[1].protocol += 1;
-    changed[2].named.push("a_new_capability".into());
-    let dropped = changed[3].named.remove(0);
-    let reasons = [
-        "reads other event types".to_string(),
-        format!("speaks protocol {}", changed[1].protocol),
-        "added [\"a_new_capability\"], dropped []".to_string(),
-        format!("added [], dropped [{dropped:?}]"),
-    ];
-    for (build, reason) in changed.iter().zip(reasons) {
-        let error = with_release_row(source, build)
-            .err()
-            .unwrap_or_else(|| panic!("got a row for one that {reason}"));
-        assert!(
-            error.contains(&reason) && error.contains("by hand"),
-            "{error}"
-        );
-    }
     for version in [newest, "0.1.0"] {
         let error = with_release_row(source, &newest_build(version))
             .err()
@@ -3148,14 +3378,12 @@ fn a_release_that_speaks_otherwise_gets_no_row() {
 fn write_the_release_row() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let version = env!("CARGO_PKG_VERSION");
-    let list = std::fs::read_to_string(root.join(format!("fixtures/event-types/{version}.txt")))
-        .unwrap_or_else(|error| {
-            panic!("fixtures/event-types/{version}.txt: {error}: write the frozen list first")
-        });
+    std::fs::metadata(root.join(format!("fixtures/event-types/{version}.txt"))).unwrap_or_else(
+        |error| panic!("fixtures/event-types/{version}.txt: {error}: write the frozen list first"),
+    );
     let path = root.join("tests/protocol.rs");
     let build = Build {
         version,
-        list: &list,
         protocol: PROTOCOL_VERSION,
         named: Capabilities::ALL.names(),
     };

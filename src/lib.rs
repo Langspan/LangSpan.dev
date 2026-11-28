@@ -3,6 +3,8 @@
 //! One block per target namespace, bottom layer first (docs/architecture.md#module-map).
 //! A block lists today's top-level modules that move into that namespace.
 
+#![warn(unreachable_pub)]
+
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 // Utility layer.
@@ -14,15 +16,15 @@ pub mod text;
 mod ids;
 
 // time
-pub mod clock;
-pub mod local_day;
+mod clock;
+mod local_day;
 mod zone;
 
 // protocol
 pub mod protocol;
 
 // regions
-pub mod breaks;
+mod breaks;
 pub mod regions;
 
 // hosts
@@ -57,17 +59,17 @@ pub mod index_file;
 pub mod shell;
 
 // install
-pub mod binary_version;
+mod binary_version;
 pub mod guidance;
 pub mod install;
-pub mod service;
+mod service;
 pub mod user_install;
 
 // Application layer.
 
 // ownership
 pub mod adopt;
-pub mod formatter;
+mod formatter;
 pub mod journal;
 mod lines;
 mod ownership;
@@ -88,10 +90,11 @@ mod briefing;
 pub mod count;
 pub mod dashboard;
 pub mod notify;
-pub mod report;
+mod report;
 pub mod status_line;
 pub mod today;
 pub mod tokens;
+mod value;
 
 // hook
 pub mod antigravity;
@@ -101,7 +104,7 @@ pub mod codex;
 pub mod cursor;
 pub mod gemini_removed;
 pub mod hook;
-pub mod spool;
+mod spool;
 mod wait;
 
 // Interface layer.
@@ -120,7 +123,7 @@ pub mod skill;
 // Compatibility aliases: old paths kept until importers are repointed.
 pub use briefing::recent;
 pub use briefing::since;
-pub use briefing::trail;
+use briefing::trail;
 use fs::file_state;
 use fs::input;
 use fs::local;
