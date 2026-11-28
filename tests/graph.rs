@@ -4142,7 +4142,7 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
     };
     assert!(
         line.starts_with(
-            r#"- "parse_config": function at "src/config.rs":1, exported: "pub fn parse_config(text: &str) -> usize"; used by "src/report.rs" (1, you edited it), "src/main.rs" (1)"#
+            r#"- "parse_config": function at "src/config.rs":1-3, exported: "pub fn parse_config(text: &str) -> usize"; used by "src/report.rs" (1, you edited it), "src/main.rs" (1); no other indexed file mentions it"#
         ),
         "{line}"
     );
