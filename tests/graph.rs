@@ -1108,17 +1108,11 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
             "(struct cart *cart, struct coupon *coupon)",
         ),
     );
-    let deadline = Instant::now() + WAIT;
-    let context = loop {
-        if let Some(context) = w
-            .prompt("bob")
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
             .filter(|context| context.contains("Interface change"))
-        {
-            break context;
-        }
-        assert!(Instant::now() < deadline, "bob was never told");
-        std::thread::sleep(Duration::from_millis(200));
-    };
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
     assert!(
         context.contains(r#"Interface change in "include/orders.h""#),
         "{context}"
