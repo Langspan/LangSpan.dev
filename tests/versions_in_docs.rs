@@ -8,7 +8,8 @@
 //! releases (`vX.Y.Z`); each must be a release in `CHANGELOG.md`, which must
 //! list the crate's own version. The status page's current summary names the
 //! crate's version (`CARGO_PKG_VERSION`, from `Cargo.toml`), and every release
-//! it names is in `CHANGELOG.md`.
+//! it names is in `CHANGELOG.md`; release-please bumps that summary in each
+//! release PR.
 
 use std::fs;
 use std::path::Path;
@@ -341,6 +342,64 @@ fn the_status_page_summarises_the_crate_version() {
         problems.is_empty(),
         "Bring the status page up to date with the code:\n{}",
         problems.join("\n")
+    );
+}
+
+/// The marker release-please's generic updater looks for: it rewrites the
+/// version on each line that carries it.
+const RELEASE_MARKER: &str = "x-release-please-version";
+
+/// Lines of the status page that state `version` (not as a `vX.Y.Z` release
+/// name) without the release marker, which a release PR would leave behind.
+fn unmarked_version_lines<'a>(text: &'a str, version: &str) -> Vec<&'a str> {
+    text.lines()
+        .filter(|line| {
+            line.match_indices(version)
+                .any(|(at, _)| !line.get(..at).unwrap_or("").ends_with('v'))
+        })
+        .filter(|line| !line.contains(RELEASE_MARKER))
+        .collect()
+}
+
+#[test]
+fn the_marker_finder_skips_release_names_and_marked_lines() {
+    let text = format!(
+        "## Current summary: version 0.11.0, 28 November 2026 <!-- {RELEASE_MARKER} -->\n\
+         The crate is at 0.11.0.\nReleases to v0.11.0.\n"
+    );
+    assert_eq!(
+        unmarked_version_lines(&text, "0.11.0"),
+        ["The crate is at 0.11.0."]
+    );
+}
+
+/// A release PR bumps `Cargo.toml`, so it must bump the status page's
+/// summary too, or main goes red the moment it merges (#644).
+/// `release-please-config.json` lists the page as a generic extra file, and
+/// every line stating the crate's version carries the marker.
+#[test]
+fn the_release_pr_bumps_the_status_page() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let config: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root.join("release-please-config.json"))
+            .expect("read release-please-config.json"),
+    )
+    .expect("release-please-config.json parses");
+    let entry = serde_json::json!({ "type": "generic", "path": STATUS });
+    let listed = config["packages"]["."]["extra-files"]
+        .as_array()
+        .is_some_and(|extra| extra.contains(&entry));
+    assert!(
+        listed,
+        "release-please-config.json doesn't bump {STATUS}: add {entry} to extra-files"
+    );
+    let text = fs::read_to_string(root.join(STATUS)).expect("read the status page");
+    let unmarked = unmarked_version_lines(&text, env!("CARGO_PKG_VERSION"));
+    assert!(
+        unmarked.is_empty(),
+        "End each line of {STATUS} that states the crate's version with \
+         `<!-- {RELEASE_MARKER} -->` so a release PR updates it:\n{}",
+        unmarked.join("\n")
     );
 }
 
