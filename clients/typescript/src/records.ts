@@ -1,0 +1,148 @@
+// The structured values outcomes carry. The ones protocol 1's core reads
+// (ADR 0043, "Scope": sessions, admission, the log) are typed field by
+// field, under the name of their Rust type, and test/rust-source.test.ts
+// checks them against it. The rest are `Fields` for now: each alias keeps
+// its Rust type's name, so a later change can type it in place.
+
+import type { FileState, PathRegions, ToolIdentity, UnitKey } from "./values.ts";
+
+/**
+ * A structure this client passes through without typing its fields yet.
+ * Its Rust type of the same name in `crates/langspan-core/src` defines it.
+ * The coordinator may add fields (`tolerant_responses`, ADR 0015).
+ */
+export type Fields = { readonly [field: string]: unknown };
+
+export interface Workspace {
+  workspace_id: string;
+  root: string;
+  verified_overlaps?: string[];
+}
+
+export interface Session {
+  session_id: string;
+  workspace_id: string;
+  generation: number;
+  parent?: string;
+  headless?: boolean;
+}
+
+export interface Intent {
+  session_id: string;
+  workspace_id: string;
+  paths: string[];
+  summary: string;
+  generation: number;
+}
+
+export type LeaseStatus = "active" | "completed" | "expired" | "invalidated";
+
+export interface Lease {
+  lease_id: string;
+  session_id: string;
+  workspace_id: string;
+  paths: string[];
+  generation: number;
+  expires_at_ms: number;
+  status: LeaseStatus;
+  operation?: ToolIdentity;
+  /** Admitted paths the coordinator had no version of (ADR 0005). */
+  base_unknown?: string[];
+  regions?: PathRegions[];
+  /** A rename's new names, held beside the old one; capability `versioned_keys`. */
+  renamed_to?: UnitKey[];
+}
+
+/** A current holder an admission met. */
+export interface Conflict {
+  lease_id: string;
+  session_id: string;
+  paths: string[];
+  regions?: PathRegions[];
+}
+
+/** A file whose version differs from the one the session last read or wrote. */
+export interface StaleFile {
+  path: string;
+  read: FileState;
+  current: FileState;
+  changed_by: string | null;
+}
+
+export interface Reservation {
+  scope: string;
+  key: string;
+  number: number;
+  session_id: string;
+  workspace_id: string;
+  at_ms: number;
+}
+
+/** One event of the log. `Event` in `event.rs` has one shape per `type`. */
+export type Event = { readonly type: string; readonly [field: string]: unknown };
+
+export interface RecordedEvent {
+  seq: number;
+  event: Event;
+}
+
+export type Adoption = Fields;
+export type AutoCheck = Fields;
+export type BlindSpots = Fields;
+export type BranchObservation = Fields;
+export type Briefing = Fields;
+export type CallBreak = Fields;
+export type CheckRecord = Fields;
+export type CheckView = Fields;
+export type CheckoutChange = Fields;
+export type CheckoutRun = Fields;
+export type CompactionReport = Fields;
+export type ContextUse = Fields;
+export type Dashboard = Fields;
+export type DiskObservation = Fields;
+export type FlakyTest = Fields;
+export type GraphCoverage = Fields;
+export type History = Fields;
+export type ImpactLevel = Fields;
+export type InflightNotice = Fields;
+export type InterfaceImpact = Fields;
+export type InterfaceNotice = Fields;
+export type Landing = Fields;
+export type MapArea = Fields;
+export type MapEdge = Fields;
+export type Message = Fields;
+export type MessageStatus = Fields;
+export type NameContext = Fields;
+export type NameRef = Fields;
+export type Note = Fields;
+export type Observation = Fields;
+export type OutlineEntry = Fields;
+export type PeerCallers = Fields;
+export type PolicyRow = Fields;
+export type PresenceSetting = Fields;
+export type QueuedLanding = Fields;
+export type Recall = Fields;
+export type Recap = Fields;
+export type RefusalCount = Fields;
+export type RemoteLink = Fields;
+export type Rename = Fields;
+export type Report = Fields;
+export type ScanFailure = Fields;
+export type ScanSummary = Fields;
+export type SentPublication = Fields;
+export type SessionLiveness = Fields;
+export type ShownMessage = Fields;
+export type State = Fields;
+export type StatusLine = Fields;
+export type StatusSummary = Fields;
+export type StatusRecord = Fields;
+export type SymbolPath = Fields;
+export type SymbolRef = Fields;
+export type Today = Fields;
+export type TrailView = Fields;
+export type Turn = Fields;
+export type WorkspaceEnding = Fields;
+export type WorkspaceGit = Fields;
+export type WorkspaceKept = Fields;
+export type WorkspaceSummary = Fields;
+export type WriteCheck = Fields;

@@ -15,6 +15,7 @@ been written down since this index was added.
 | Boundary | Section | Last verified |
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
+| TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. Cursor has had no real-host run. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -1060,6 +1061,28 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
 | Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). The upgrade chains the whole log once, in one transaction, when this build first opens the store. |
+
+
+## The TypeScript client and the embedding API
+
+[ADR 0043](../adr/0043-coordination-protocol.md#clients), issue #632. The
+TypeScript client in `clients/typescript` is a new caller of the existing
+socket. It runs as the owner, like any other process of that user. It adds
+no listener, no file and no network call. The embedding API is
+`langspan-core`'s existing `decide`, `apply` and `expiry_events`, linked into
+a host's own process. That process holds the whole state and grants itself
+everything, so an embedding is a separate coordinator, never a client of
+this one. [The embedding guide](../protocol/embedding.md) states the rules a
+host keeps.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | Before each connection the client refuses a state directory or `daemon.sock` that is not owned by the current user, is open to group or others, or is a symlink or another file type. The coordinator still checks the peer's user. A process of the same user can stand in for the coordinator, as for every client. |
+| Tampering | The client checks that an answer is a protocol response for its request ID, with a string code and message when it is an error, and refuses any other answer. It types an outcome by its `type` without checking its fields, so a host reads one it relies on as untrusted data, like any answer from a peer of the same user. It sends commands as given: unlike the Rust clients, it doesn't redact owner or agent text before sending. The coordinator redacts the same fields on receipt (`redact_command`), so the event log holds the redacted text; the unredacted text crosses only the owner-only socket. |
+| Repudiation | Unchanged: the coordinator records the client's commands like any other caller's, and a retry under the same request ID replays its recorded outcome. |
+| Information disclosure | Outcomes carry peer and repository text (intents, notes, messages, symbol names). The client returns it as data. The guide tells hosts to label it as such before a model sees it. |
+| Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
+| Elevation of privilege | The client grants nothing a socket request doesn't, and names no capability that isn't built: subscriptions (#628) and the loopback WebSocket (#653) each update this section when they land. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it needs a local host that forwards frames, and that host's own boundary is the embedder's. |
 
 ## Worktrees, processes and passive observations
 
