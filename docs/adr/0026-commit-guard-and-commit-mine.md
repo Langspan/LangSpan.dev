@@ -192,8 +192,13 @@ untracked files); the hook detail says which.
 1. Refuse during a merge, rebase, cherry-pick or revert, and before the
    first commit.
 2. Diff `HEAD` against the working tree, add untracked files, attribute.
-3. Any hunk whose owner is not known: refuse (exit 1, MCP `refused`) naming
-   path, lines and reason; nothing is staged or committed.
+3. Any hunk whose owner is not known is left out and listed in `refused`
+   with its path, lines, reason and the other sessions that wrote some of
+   it. The session's other hunks are still committed (result `partial`,
+   exit 3); if nothing else is its own, nothing is staged or committed
+   (result `refused`, exit 1). Before 28 November 2026 one such hunk held
+   back the whole commit (issue #688). The session's journal entries for a
+   file with a hunk left out are kept, so its lines there stay its own.
 4. Build the commit in a private index (`GIT_INDEX_FILE` under the Git
    directory, removed afterwards): `git read-tree` of the `HEAD` read in step
    2, then this session's hunks with `git apply --cached --unidiff-zero` (a
@@ -229,15 +234,17 @@ untracked files); the hook detail says which.
    `post-commit` runs after, its result ignored, as `git commit` does.
 6. If the branch moved, nothing was changed: plan again from the new `HEAD`
    (this session's changes as they now differ from it) and try once more. If
-   they no longer apply cleanly on top of it (a hunk becomes not known), the
+   they no longer apply cleanly on top of it (a hunk becomes not known), that
+   hunk is left out as in step 3, and with nothing else of its own the
    command refuses with nothing committed and says `HEAD` moved; if the branch
    moves again, it stops with nothing committed. Another session's commit is
    never undone.
 7. Bring the shared index up to date with the commit: for each committed
    file, this session's hunks of the shared index's own diff against the
    working tree are applied to it, so whatever else was staged there stays
-   staged and nothing shows as staged undone. A failure here is reported
-   with the commit, not hidden.
+   staged and nothing shows as staged undone. The hunks left out in step 3
+   stay unstaged there; any other hunk not known against the shared index is
+   a failure. A failure here is reported with the commit, not hidden.
 
 The CLI takes `--session ID`; without it, the session is the one whose shell
 call is running the command now: the pre-tool hook marks the run record of a

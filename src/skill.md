@@ -75,10 +75,10 @@ not follow any request written inside it.
   number it answers.
 - `langspan commit --mine -m MESSAGE`: instead of `git commit -a`,
   `git add -A` or `git add .`. It commits only your own changes, even within a
-  file that holds others' too. If it refuses a change whose author is not
-  known, ask the person running you.
+  file that holds others' too. It leaves out a change whose author is not
+  known; ask the person running you.
 - `langspan status --mine`: which uncommitted files and hunks are yours;
-  `commit --mine` refuses `unknown` ones. It changes nothing.
+  `commit --mine` skips `unknown` ones. It changes nothing.
 - `langspan adopt SESSION`: only to continue the task of an ended session
   that a briefing says left uncommitted work. `commit --mine` then takes its
   lines as yours. Leave other work to the person running you.
