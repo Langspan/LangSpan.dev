@@ -50,8 +50,11 @@ TEST_COMMAND = "python3 -m unittest discover -s tests"
 # A landing fetches, rebases, runs the tests and pushes, and may wait for
 # the push turn: longer than one Git command.
 LAND_SECONDS = 300
-# A lock a peer holds, or a merge a peer's pull has not concluded yet.
-LOCKED = re.compile(r"index\.lock|cannot lock ref|Unable to create|during a merge|not concluded your merge")
+# A lock a peer holds, a merge a peer's pull has not concluded yet, or a
+# peer's commit that moved HEAD under `langspan commit --mine`, which then
+# commits nothing and says to run it again.
+LOCKED = re.compile(r"index\.lock|cannot lock ref|Unable to create|during a merge|not concluded your merge"
+                    r"|HEAD moved .*Run the command again")
 IDENTITY = (("user.name", "Benchmark"), ("user.email", "benchmark@example.invalid"), ("commit.gpgsign", "false"))
 
 
@@ -270,16 +273,18 @@ def unlocked(commands, cwd, hooks=None):
     return ok, output
 
 
-def commit_and_push(paths, index, cwd=None, attempts=MAX_PUSH_ATTEMPTS, hooks=None, push="git push origin main"):
-    """The stand-in's landing by pushing: commit only PATHS, then PUSH to
+def commit_and_push(paths, index, cwd=None, attempts=MAX_PUSH_ATTEMPTS, hooks=None, push="git push origin main",
+                    commit=None):
+    """The stand-in's landing by pushing: commit only PATHS (or run the
+    COMMIT commands instead, such as `langspan commit --mine`), then PUSH to
     `origin main`, fetching and merging after a rejection, at most ATTEMPTS
     times. When LangSpan's hook (HOOKS) routes the push to landing, it runs
     the landing command the hook names instead, as an agent following it
     would, again after each failed landing, at most ATTEMPTS times. Returns
     whether a push landed."""
     named = " ".join(shlex.quote(str(path)) for path in paths)
-    if not unlocked(["git add -- " + named,
-                     "git commit -q -m %s -- %s" % (shlex.quote("Session %d" % index), named)], cwd, hooks)[0]:
+    commit = commit or ["git add -- " + named, "git commit -q -m %s -- %s" % (shlex.quote("Session %d" % index), named)]
+    if not unlocked(commit, cwd, hooks)[0]:
         return False
     for attempt in range(1, attempts + 1):
         ok, output = bash(push, cwd, hooks)

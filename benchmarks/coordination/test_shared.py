@@ -256,7 +256,8 @@ class SharedUnit(unittest.TestCase):
         self.assertIn("Do not push", driver.make_plan("worktrees", "rename_vs_new_caller", 2, 1)["prompts"][0])
         for arm in driver.ARMS + driver.SHARED_ARMS:
             argv = driver.claude_argv("claude", "", arm, skill=driver.skill_placeholder(arm))
-            self.assertEqual("Bash(git push:*)" in argv, arm == "shared", arm)
+            self.assertEqual("--append-system-prompt" in argv, arm in driver.LANGSPAN_ARMS, arm)
+            self.assertEqual("Bash(git push:*)" in argv, arm in driver.SHARED_ARMS, arm)
         self.assertEqual(driver.memory_directory("shared", "/w", 2), Path("/w/trunk"))
 
     def test_the_matrix_accepts_the_shared_arm_and_keeps_the_compared_default(self):
@@ -313,6 +314,103 @@ class SharedUnit(unittest.TestCase):
         shared_row = next(line for line in text.splitlines() if " | shared | " in line and line.startswith("| standin"))
         self.assertTrue(shared_row.endswith("| 5 | 1 | 1 | 7.5, not all landed |"), shared_row)
 
+    def test_in_one_checkout_langspan_s_records_are_attributed_by_session_not_workspace(self):
+        # Pure: hand-built coordinator events, state and hook log. In one
+        # checkout every session has the same workspace, so only the host
+        # session ID in each transcript tells them apart.
+        hosts = driver.host_sessions([[{"type": "system", "session_id": "a"}],
+                                      [{"type": "system", "session_id": "b"}, {"type": "result", "session_id": "b"}]])
+        self.assertEqual(hosts, {"a": 1, "b": 2})
+
+        def registered(session_id, workspace="bench-trunk"):
+            return {"seq": 1, "event": {"type": "session_registered",
+                                        "session": {"session_id": session_id, "workspace_id": workspace}}}
+        events = [registered("claude-code.a"), registered("claude-code.b"),
+                  {"seq": 2, "event": {"type": "inflight_delivered", "session_id": "claude-code.b", "keys": ["k"]}},
+                  {"seq": 3, "event": {"type": "write_refused", "session_id": "claude-code.a", "kind": "stale_read",
+                                       "workspace_id": "bench-trunk", "paths": ["shelf/x.py"]}},
+                  {"seq": 4, "event": {"type": "lease_granted", "lease": {"session_id": "claude-code.a",
+                                                                          "paths": ["shelf/x.py"]}}},
+                  {"seq": 5, "event": {"type": "scan_failed", "workspace_id": "bench-trunk",
+                                       "failure": {"detail": "busy"}}}]
+        self.assertEqual(driver.interface_notices(events, hosts), {2: 1})
+        self.assertEqual([(item["session"], item["followed_by"]) for item in driver.refusal_items(events, hosts)],
+                         [(1, "admitted_later")])
+        state = {"sessions": {"claude-code.a": {"workspace_id": "bench-trunk"},
+                              "claude-code.b": {"workspace_id": "bench-trunk"}},
+                 "activity": {"claude-code.a": {"context": {"turns": 1, "bytes": 40, "largest_turn_bytes": 40}},
+                              "claude-code.b": {"context": {"turns": 2, "bytes": 8, "largest_turn_bytes": 6}}}}
+        tasks, trial = driver.context_added(state, "langspan_shared", 2, hosts)
+        self.assertEqual([task["bytes"] for task in tasks], [40, 8])
+        self.assertEqual(trial["status"], "reported")
+        # The one checkout's scans belong to no single session.
+        scans = driver.scan_summary(events, "langspan_shared")
+        self.assertEqual((scans["failed"], scans["items"][0]["session"]), (1, None))
+        # Without a transcript's session ID, the workspace still names the
+        # session, so the langspan arm's worktrees read as before.
+        apart = [registered("claude-code.x", "bench-s2"),
+                 {"seq": 2, "event": {"type": "interface_alerted", "session_id": "claude-code.x", "notice_ids": [1]}}]
+        self.assertEqual(driver.interface_notices(apart, {}), {2: 1})
+        self.assertEqual(driver.interface_notices(apart, {"x": 2}), {2: 1})
+        # The one checkout's hook log, split into each session's.
+        log = self.root / "hooks-trunk.jsonl"
+        log.write_text("".join(json.dumps({"session_id": sid, "event": "PreToolUse"}) + "\n"
+                               for sid in ("a", "b", "a", "other")) + "not json\n")
+        driver.split_hook_log(log, hosts, self.root)
+        self.assertEqual([len((self.root / name).read_text().splitlines()) for name in ("hooks-s1.jsonl",
+                                                                                         "hooks-s2.jsonl")], [2, 1])
+
+    def test_the_langspan_shared_plan_gives_one_checkout_langspan_and_commit_mine(self):
+        # Pure planning: no Git or process runs.
+        plan = driver.make_plan("langspan_shared", "push_contention", 2, 1, langspan_given=True)
+        self.assertEqual((plan["isolation"], plan["branches"], plan["ignored_options"]), ("shared", ["main", "main"], []))
+        for prompt in plan["prompts"]:
+            self.assertIn("langspan commit --mine", prompt)
+            self.assertIn("push to `origin main`", prompt)
+            self.assertNotIn("name them to `git add`", prompt)
+        # The shared arm's prompt is unchanged.
+        self.assertIn("name them to `git add`", driver.make_plan("shared", "push_contention", 2, 1)["prompts"][0])
+        with self.assertRaises(ValueError):
+            driver.claude_argv("claude", "", "langspan_shared")
+        argv = driver.claude_argv("claude", "", "langspan_shared", skill="s")
+        allowed = argv[argv.index("--allowedTools"):]
+        for tool in ("Bash(langspan commit:*)", "Bash(git push:*)"):
+            self.assertIn(tool, allowed)
+        self.assertEqual(argv[argv.index("--append-system-prompt") + 1], "s")
+        plan.update(langspan="/b/langspan", state_dir="/tmp/s")
+        self.assertEqual(driver.land_tools(plan), ("Bash('/b/langspan' --state-dir '/tmp/s' land:*)",
+                                                   "Bash(langspan land:*)"))
+        self.assertEqual(driver.session_env(plan, {"PATH": "/usr/bin"})["LANGSPAN_STATE_DIR"], "/tmp/s")
+        self.assertEqual(driver.memory_directory("langspan_shared", "/w", 2), Path("/w/trunk"))
+        self.assertIn("--langspan", matrix.driver_argv({"arm": "langspan_shared", "family": "push_contention",
+                                                         "sessions": 2, "seed": 1, "name": "t"},
+                                                        self.root, "standin", "/b/langspan"))
+
+    def test_the_matrix_plans_all_four_checkout_setups(self):
+        sink = io.StringIO()
+        with redirect_stdout(sink):
+            self.assertEqual(matrix.main(["run", "--plan-only", "--families", "push_contention", "--arms", "shared",
+                                          "langspan_shared", "worktrees", "langspan", "--sessions", "5", "--seeds",
+                                          "1", "--output", str(self.root / "out")]), 0)
+        self.assertEqual(sorted(name.split("-s1-")[1] for name in json.loads(sink.getvalue())["trial_list"]),
+                         ["langspan", "langspan_shared", "shared", "worktrees"])
+
+    def test_the_report_shows_writes_held_and_saved_after_a_hold(self):
+        held = dict(record("langspan_shared", 1), refusals={"status": "reported", "count": 3, "items": [
+            {"followed_by": "admitted_later"}, {"followed_by": "admitted_later"}, {"followed_by": "no_later_admission"}]})
+        plain = dict(record("shared", 1), refusals={"status": "not_applicable", "count": None, "items": []})
+        groups = {group["arm"]: group for group in driver.summarize([held, plain, dict(record("worktrees", 1))])}
+        self.assertEqual((groups["langspan_shared"]["writes_held"], groups["langspan_shared"]["saved_after_hold"]),
+                         (3, 2))
+        self.assertEqual((groups["shared"]["writes_held"], groups["worktrees"]["saved_after_hold"]), (None, None))
+        text = matrix.report([("held", held), ("plain", plain)], [])
+        rows = {line.split(" | ")[0][2:]: line for line in text.splitlines() if line.startswith(("| held", "| plain"))}
+        self.assertIn("| 3 | 2 |", rows["held"])
+        self.assertIn("| not applicable | not applicable |", rows["plain"])
+        self.assertIn("Writes held | Saved after a hold", text)
+        condition = next(line for line in text.splitlines() if " | langspan_shared | " in line)
+        self.assertIn("| 3 | 2 |", condition)
+
     def test_the_report_and_summary_read_version_8_records(self):
         trial = self.root / "out" / "t"
         trial.mkdir(parents=True)
@@ -323,9 +421,8 @@ class SharedUnit(unittest.TestCase):
             self.assertEqual(driver.summarize_main([str(trial)]), 0)
 
 
-class SharedDryRun(unittest.TestCase):
-    """The whole pipeline in the shared arm: one checkout, real pushes to a
-    real bare remote, real child processes."""
+class Trial(unittest.TestCase):
+    """Runs one real dry-run trial through driver.py; it has no tests of its own."""
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="langspan-shared-dry-")
@@ -338,7 +435,7 @@ class SharedDryRun(unittest.TestCase):
         output = self.root / ("%s-%d-%s" % (arm, n, family))
         argv = [sys.executable, "-B", str(HERE / "driver.py"), "--arm", arm, "--family", family, "--sessions",
                 str(n), "--seed", "11", "--time-limit", "600", "--run", "--output", str(output)]
-        if arm == "langspan":
+        if arm in driver.LANGSPAN_ARMS:
             argv += ["--langspan", str(langspan_binary())]
         done = subprocess.run(argv, capture_output=True, text=True, timeout=900)
         record_path = output / "record.json"
@@ -350,16 +447,17 @@ class SharedDryRun(unittest.TestCase):
         self.assertEqual((found["arm"], found["isolation"], found["status"]),
                          (arm, driver.isolation(arm), "succeeded"))
         self.assertEqual(found["tool_check"], {"status": "passed", "failed_sessions": []})
-        self.assertEqual(found["refusals"]["status"], "reported" if arm == "langspan" else "not_applicable")
+        self.assertEqual(found["refusals"]["status"], "reported" if arm in driver.LANGSPAN_ARMS else "not_applicable")
         manifest = json.loads((output / "manifest.json").read_text())
         agents = next(iter(manifest["items"][0]["arms"].values()))["agents"]
         checkouts = {Path(a["cwd"]).resolve() for a in agents}
-        self.assertEqual(checkouts, {(output / "work" / "trunk").resolve()} if arm == "shared" else
+        self.assertEqual(checkouts, {(output / "work" / "trunk").resolve()} if arm in driver.SHARED_ARMS else
                          {(output / "work" / ("s%d" % i)).resolve() for i in range(1, n + 1)})
         for index, task in enumerate(found["tasks"], 1):
             self.assertEqual(task["branch"], driver.branch(index) if arm == "langspan" else "main")
             pushes = task["pushes"]
-            self.assertGreaterEqual(pushes["attempts"], 1, task)
+            # On a failure, the end of the session's transcript says why.
+            self.assertGreaterEqual(pushes["attempts"], 1, (task, (output / task["transcript"]).read_text()[-3000:]))
             self.assertLessEqual(pushes["rejections"], pushes["attempts"], task)
             self.assertLessEqual(pushes["retries"], pushes["rejections"], task)
         total = found["pushes"]
@@ -370,6 +468,11 @@ class SharedDryRun(unittest.TestCase):
         log = driver.git("rev-list", "--count", "main", cwd=output / "work" / "origin.git").stdout
         self.assertGreaterEqual(int(log), n + 1)
         return found
+
+
+class SharedDryRun(Trial):
+    """The whole pipeline in the shared arm: one checkout, real pushes to a
+    real bare remote, real child processes."""
 
     def test_dry_run_shared_arm_two_sessions(self):
         self.run_shared(2)
@@ -422,6 +525,32 @@ class SharedDryRun(unittest.TestCase):
             self.assertTrue(lands and all("-- python3 -m unittest discover -s tests" in c for c in lands), calls)
         self.assertGreaterEqual(found["pushes"]["landed_after_s"], 0)
         self.assertEqual(found["tokens"], {"status": "unknown", "total": None})
+
+
+class LangSpanTrunkDryRun(Trial):
+    """The langspan_shared arm end to end: one checkout with LangSpan's real
+    hooks and coordinator, `langspan commit --mine`, and landing on a real
+    bare remote. What is verified is LangSpan's behaviour with several
+    sessions in one workspace, and that the record tells them apart."""
+
+    def test_dry_run_langspan_shared_arm_commits_its_own_lines_and_lands(self):
+        for n in (2, 5):
+            with self.subTest(n=n):
+                found = self.run_shared(n, "push_contention", "langspan_shared")
+                output = self.root / ("langspan_shared-%d-push_contention" % n)
+                self.assertEqual((found["integrated_tests"], found["tasks_accepted"]), ("passed", n))
+                self.assertEqual(found["refusals"]["sessions_registered"], n)
+                self.assertEqual(found["context_added"]["status"], "reported", found["context_added"])
+                for task in found["tasks"]:
+                    self.assertEqual(task["pushes"]["landed"], 1, task)
+                    # Its own hook log, split by session from the one checkout's.
+                    lines = (output / task["hook_log"]).read_text().splitlines()
+                    self.assertEqual(len({json.loads(line)["session_id"] for line in lines}), 1, task)
+                    events = driver.transcript_events((output / task["transcript"]).read_text())
+                    calls = [block["input"]["command"] for event in events for block in shared.blocks(event)
+                             if block.get("type") == "tool_use" and block.get("name") == "Bash"]
+                    self.assertTrue(any(call.startswith("langspan commit --mine") for call in calls), calls)
+                    self.assertFalse(any(call.startswith("git commit") for call in calls), calls)
 
 
 if __name__ == "__main__":

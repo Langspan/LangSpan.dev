@@ -242,6 +242,11 @@ fn dry_run_shared_arm() {
 }
 
 #[test]
+fn dry_run_langspan_shared_arm() {
+    dry_run_suite("test_shared.py", "LangSpanTrunkDryRun");
+}
+
+#[test]
 fn holder_wait_comparison() {
     python_suite("test_holder_wait.py", None);
 }

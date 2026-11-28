@@ -238,7 +238,7 @@ class DriverUnitTests(Temporary):
                              "notice_ids": ["n2", "n3"], "via": "between_steps"}},
                   {"event": {"type": "interface_notices_told", "session_id": "claude-code.a",
                              "notice_ids": ["n4"], "via": "briefing"}}]
-        self.assertEqual(driver.interface_notices(events), {1: 2, 2: 3})
+        self.assertEqual(driver.interface_notices(events, {}), {1: 2, 2: 3})
 
     def test_a_notice_told_between_steps_counts_as_before_the_write(self):
         """Issue #194: the between-step watcher tells its notice on stderr,
@@ -1964,7 +1964,7 @@ class RefusalCollection(Temporary):
                 self.assertTrue(edit(b, "nobody", "no owner"))
                 self.assertTrue(edit(a, "one-line summary", "short summary"))
             self.assertEqual(len(a.refusals), 1, "A's first attempt is refused, its retry admitted")
-            items = driver.refusal_items(coordinator.events())
+            items = driver.refusal_items(coordinator.events(), {})
         finally:
             coordinator.stop()
         self.assertEqual(len(items), 1, items)
@@ -2031,7 +2031,7 @@ class RefusalCollection(Temporary):
                                              [record.get("event", {}).get("type") for record in events])
         self.assertTrue(edited, seen)
         self.assertEqual(session.refusals, [], seen)
-        self.assertEqual(driver.refusal_items(events), [], seen)
+        self.assertEqual(driver.refusal_items(events, {}), [], seen)
         self.assertIn("lease_granted", [record.get("event", {}).get("type") for record in events], seen)
         self.assertGreaterEqual(session.late_hooks, 1, seen)
         self.assertIn("no owner", target.read_text())

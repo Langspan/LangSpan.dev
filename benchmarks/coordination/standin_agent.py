@@ -257,8 +257,9 @@ class Session:
 
 
 def briefed_peers(session):
-    """The peers in this session's `langspan brief`, by workspace: the task
-    line each was last heard with and whether it shows edits."""
+    """The peers in this session's `langspan brief`, by session (sessions
+    in one checkout share a workspace): the task line each was last heard
+    with and whether it shows edits."""
     langspan = shutil.which("langspan")
     if not langspan or not os.environ.get("LANGSPAN_STATE_DIR"):
         return {}
@@ -271,7 +272,7 @@ def briefed_peers(session):
         return {}
     peers = {}
     for peer in briefing.get("peers") or []:
-        peers[str(peer.get("workspace_id"))] = {"task": peer.get("summary"), "ended": peer.get("ended") is True,
+        peers[str(peer.get("session_id") or peer.get("workspace_id"))] = {"task": peer.get("summary"), "ended": peer.get("ended") is True,
                                                  "edited": bool(peer.get("editing") or peer.get("recent"))}
     return peers
 
@@ -435,10 +436,15 @@ def main(argv):
             # LangSpan arm its Bash calls pass through LangSpan's hooks, which
             # route the push of its branch to landing.
             worktree = plan.get("isolation") == "worktree"
+            # In one checkout with LangSpan, `commit --mine` commits only
+            # this session's lines, named by its session as the hook knows it.
+            mine = ["langspan commit --mine -m 'Session %d' --session claude-code.%s" % (index, session.session_id)] \
+                if sharing and plan.get("isolation") == "shared" else None
             shared_checkout.commit_and_push(sorted(set(edited)), index,
                                             attempts=max(shared_checkout.MAX_PUSH_ATTEMPTS, plan["sessions"]),
                                             hooks=session if settings else None,
-                                            push="git push origin HEAD:main" if worktree else "git push origin main")
+                                            push="git push origin HEAD:main" if worktree else "git push origin main",
+                                            commit=mine)
         session.fire("Stop", stop_hook_active=False)
         session.fire("SessionEnd", reason="other")
     print(json.dumps({

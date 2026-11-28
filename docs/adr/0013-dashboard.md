@@ -151,7 +151,9 @@ work, at 1440 and 390 px: no wire crosses a card, a lane's consecutive cards
 are chained, a held wire draws with both ends in view or from an "earlier"
 card or a source chip, card text stays at least 10 px (12 px on a phone)
 under the framing scale, and labels fit the canvas. `mount(root, timing)`
-draws it into the hero's markup. The page carries the model, the renderer and
+draws it into the hero's markup; the dashboard passes a third argument,
+`{ more }`, whose `more(card, lane)` adds nodes after a card's recorded
+fields in its popover, and the hero passes none. The page carries the model, the renderer and
 the styles inside its one script and one style block, so the policy still
 names two hashes. It differs from the hero in four places:
 
@@ -181,8 +183,8 @@ names two hashes. It differs from the hero in four places:
   of LangSpan's reply, because the feed carries no message text. A lane's
   details list its rows recorded without a time.
 
-The page has a Live and a Files switch: Live is the default once the feed has
-a timed step, and Files is the matrix, without the session's task line or
+The page had a Live and a Files switch (until "Two views" below): Live was the default once the feed had
+a timed step, and Files was the matrix, without the session's task line or
 intent, which are the agent's prompt: a row names its harness and branch, or
 its workspace. The first read takes only the log's tail, so a long log draws
 at once: the newest seq is found with one-row pages (doubling, then halving,
@@ -194,8 +196,16 @@ state's newest one as `clock_anchor`, optional and additive: absent before
 one is recorded, and an older view decodes without it. After that the page
 reads `/api/events` from the last `next` after each `/api/state` poll, at
 most 50 pages of 1000 rows a poll, and keeps the newest 4,000 rows and the
-newest clock anchor once it holds more than 6,000. `--demo` shows the Files view
-only. Left for later: the site's hero loading the shared file, in
+newest clock anchor once it holds more than 6,000. `--demo` shows the Files
+panels only.
+
+**Two views (owner, 28 November; issue #668).** The live page has two views,
+Live and Value, kept in the URL as `#live` and `#value`; an old `#files`
+link, or any other, opens Live. The Files tab is gone: a Live card's popover
+ends with a collapsed "More about this file", the inspector's facts for the
+card's path in the card's repository, as plain text, and Coordinator health
+is a collapsed section under the canvas, shown with Live only. The Files
+panels stay in the page for `--demo` and as the source of those facts. Left for later: the site's hero loading the shared file, in
 Langspan/langspan.github.io.
 
 **Identities for joins.** Overlap rows named their sessions only by shortened

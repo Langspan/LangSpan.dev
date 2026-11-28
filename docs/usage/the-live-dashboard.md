@@ -9,8 +9,10 @@ langspan dashboard --open
 ```
 
 The page polls `GET /api/state` and `GET /api/events` every two seconds and
-has two views, switched by the Live and Files buttons under the header. Live
-opens first once any step is recorded.
+has two views, switched by the Live and Value buttons under the header. Live
+opens first. The view is kept in the URL as `#live` or `#value`, so a link
+opens it; an old `#files` link opens Live. The Value view arrives with
+`/api/value`; until then it says so.
 
 **Live** shows recorded work as it happens, in the homepage hero's design.
 Each local session is a lane, named by its branch or else its workspace, with
@@ -44,7 +46,10 @@ started doesn't count), and the writes held in the same 10 minutes.
 - Click a card, a wire's label or a lane name for its recorded details: the
   file, the time, why a write was held (the refusal LangSpan recorded, such
   as "another agent is editing it"), the other agent, and what the held agent
-  did next. Details never open on their own.
+  did next. Details never open on their own. A card's details end with
+  **More about this file**, collapsed: the sessions that touched the file in
+  its repository, its holds and refused edits, an interface notice on it and
+  the messages and notes about it, as the coordinator reports them now.
 - With reduced motion, or `?motion=static` added to the URL, the view shows
   the newest work without motion.
 
@@ -54,14 +59,23 @@ recorded work before it (at most 4,000 rows), so a long log draws at once and
 shows its current work, not its oldest. Steps without a recorded time
 (a session starting, a lease) are never cards; a lane's details list them.
 
-**Files** has four parts:
+**Coordinator health**, collapsed under the Live canvas, keeps every
+workspace's root, branch, sessions, scans, publishing and source index
+coverage, and the install command for each agent host without LangSpan
+hooks. If the coordinator stops answering, the page keeps the last view,
+dims it and says since when. The page follows the system's light or dark
+theme; the theme button switches it.
+
+`langspan dashboard --demo` serves the same page with four fictional scenes,
+labeled "Simulated data", for demonstrations, in the Files panels the live
+page used to show as a view of their own. They have four parts:
 
 - **Counts.** Active sessions (the coordinator's count on every machine),
   shared paths, held files, refusals, interface notices, checks and landings.
   Each count adds the rows shown to the rows the view left out. Refusals are
   searched in the newest 5,000 recorded events and receipts; a `+` after the
   count means more exist than are listed, so the number is a lower bound.
-  "How the counts are made", under Coordinator health, defines each one.
+  "How the counts are made", under the panels, defines each one.
 - **Traffic scope.** Sessions in rows, grouped by workspace on this machine
   and by teammate, and file paths in columns. A column is one path in one
   repository, so linked worktrees share it and an unrelated repository's file
@@ -81,17 +95,9 @@ shows its current work, not its oldest. Steps without a recorded time
   evidence: who touched it, holds, refusals, the interface change and the
   files that name it, messages about it, and the limits of each record.
 
-Coordinator health keeps every workspace's root, branch, sessions, scans,
-publishing and source index coverage, and the install command for each agent
-host without LangSpan hooks. If the coordinator stops answering, the page
-keeps the last view, dims the matrix and says since when. Selection, keyboard
-focus and scroll position survive each refresh. The page follows the system's
-light or dark theme; the theme button switches it.
-
-`langspan dashboard --demo` serves the same page with four fictional scenes
-in the Files view, labeled "Simulated data", for demonstrations. It reads
-nothing from the coordinator, and its `/api/state` and `/api/events` answer
-404. The live page never contains the demo scenes.
+Selection, keyboard focus and scroll position survive each new scene. The
+demo reads nothing from the coordinator, and its `/api/state` and
+`/api/events` answer 404. The live page never contains the demo scenes.
 
 `GET /api/events?after=SEQ&limit=N` serves the coordinator's event log in seq
 order, for the Live view or a script: `after` defaults

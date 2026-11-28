@@ -253,7 +253,7 @@ test("a held wire says the recorded refusal, not a stale read, for every kind", 
     stale_base: "Changed since this agent read it.",
     conflict: "Another agent is editing it.",
     unread_lines: "Lines another agent wrote, not read yet.",
-    commit_held: "The commit would take another agent's changes.",
+    commit_held: "The commit would take another agent’s changes.",
   };
   for (const [refusal, words] of Object.entries(said)) {
     seq = 0;
