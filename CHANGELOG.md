@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.15.0](https://github.com/Langspan/LangSpan.dev/compare/v0.14.0...v0.15.0) (2026-11-28)
+
+
+### Features
+
+* a TypeScript client for the coordination protocol ([#632](https://github.com/Langspan/LangSpan.dev/issues/632)) ([#676](https://github.com/Langspan/LangSpan.dev/issues/676)) ([58c14ab](https://github.com/Langspan/LangSpan.dev/commit/58c14ab2ea6ce1868eb1abaf178f454566764582))
+* replay the event log and show its head digest ([#91](https://github.com/Langspan/LangSpan.dev/issues/91)) ([#667](https://github.com/Langspan/LangSpan.dev/issues/667)) ([1e39623](https://github.com/Langspan/LangSpan.dev/commit/1e396238f5f632e511be59bc77c645618d334be2))
+
+
+### Bug fixes
+
+* commit --mine takes files a session's own commands generated ([#685](https://github.com/Langspan/LangSpan.dev/issues/685)) ([#692](https://github.com/Langspan/LangSpan.dev/issues/692)) ([5b1fd7c](https://github.com/Langspan/LangSpan.dev/commit/5b1fd7c1c452d7e83c03a6d3bedde0a02eb0e8a8))
+
+
+### Performance
+
+* shorter briefings in a shared checkout ([#674](https://github.com/Langspan/LangSpan.dev/issues/674)) ([#696](https://github.com/Langspan/LangSpan.dev/issues/696)) ([fc99c10](https://github.com/Langspan/LangSpan.dev/commit/fc99c10eb6386f828a9698f6a062be99df3c136b))
+
 ## [0.14.0](https://github.com/Langspan/LangSpan.dev/compare/v0.13.0...v0.14.0) (2026-11-28)
 
 
