@@ -189,7 +189,7 @@ impl<'de> Deserialize<'de> for RecordedEvent {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Wire {
-            Known(Event),
+            Known(Box<Event>),
             Opaque(Named),
         }
         #[derive(Deserialize)]
@@ -200,7 +200,7 @@ impl<'de> Deserialize<'de> for RecordedEvent {
         }
         let Recorded { seq, event } = Recorded::deserialize(deserializer)?;
         let event = match event {
-            Wire::Known(event) => event,
+            Wire::Known(event) => *event,
             Wire::Opaque(Named { name }) => Event::Opaque { name },
         };
         Ok(Self { seq, event })
