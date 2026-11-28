@@ -28,14 +28,14 @@ use rustix::time::{ClockId, clock_gettime};
 
 /// The sleep-inclusive monotonic clock this platform documents.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-pub const SOURCE: ClockId = ClockId::Boottime;
+pub(crate) const SOURCE: ClockId = ClockId::Boottime;
 #[cfg(target_vendor = "apple")]
-pub const SOURCE: ClockId = ClockId::Monotonic;
+pub(crate) const SOURCE: ClockId = ClockId::Monotonic;
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 compile_error!("no sleep-inclusive monotonic clock is known for this platform");
 
 /// Milliseconds since boot on `SOURCE`, sleep included.
-pub fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     let now = clock_gettime(SOURCE);
     let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
     let millis = u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000;

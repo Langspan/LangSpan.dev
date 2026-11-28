@@ -14,14 +14,14 @@ use std::{
 /// cut from this one string at run time, so no second copy of it is
 /// compiled in.
 #[used]
-pub static MARKER: &str = concat!(
+pub(crate) static MARKER: &str = concat!(
     "\0langspan-binary-version=",
     env!("CARGO_PKG_VERSION"),
     "\0"
 );
 
 /// This build's version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The longest version a marker may hold; a longer run is not a marker.
 const MAX_VERSION_BYTES: usize = 64;
@@ -49,7 +49,7 @@ fn prefix() -> &'static [u8] {
 /// supply, so a FIFO, device or directory there is refused with
 /// `InvalidInput` before any read. The open does not block, so a FIFO with
 /// no writer cannot hold it either. A symlink is followed.
-pub fn of_file(path: &Path) -> io::Result<Option<String>> {
+pub(crate) fn of_file(path: &Path) -> io::Result<Option<String>> {
     use std::os::unix::fs::OpenOptionsExt;
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -122,7 +122,7 @@ fn scan(mut reader: impl Read, chunk: usize) -> io::Result<Option<String>> {
 
 /// How `a` orders against `b` as `MAJOR.MINOR.PATCH`; `None` when either is
 /// not of that form or both are but differ only after it (a pre-release).
-pub fn order(a: &str, b: &str) -> Option<Ordering> {
+pub(crate) fn order(a: &str, b: &str) -> Option<Ordering> {
     fn parts(version: &str) -> Option<(u64, u64, u64, &str)> {
         let core_end = version.find(['-', '+']).unwrap_or(version.len());
         let mut numbers = version[..core_end].split('.').map(|n| n.parse().ok());

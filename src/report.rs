@@ -12,7 +12,7 @@ use langspan_core::{REPORT_HISTORY_EVENTS, Report, ReportCounts, TODAY_EVENTS};
 use crate::today::{cut_line, utc};
 
 /// The MCP result's size, the same cap as a hook briefing.
-pub const MCP_BYTES: usize = crate::briefing::BRIEFING_LIMIT;
+pub(crate) const MCP_BYTES: usize = crate::briefing::BRIEFING_LIMIT;
 /// The longest session ID shown, in characters, before its ellipsis.
 const SESSION_CHARS: usize = 48;
 /// What a cell shows for a field the host cannot report.
@@ -91,7 +91,7 @@ fn short(session_id: &str) -> String {
 }
 
 /// The report as lines: host totals first, so a cut drops sessions only.
-pub fn lines(report: &Report) -> Vec<String> {
+pub(crate) fn lines(report: &Report) -> Vec<String> {
     let since = if report.window.from_ms == 0 {
         "every recorded event".to_owned()
     } else {
@@ -195,7 +195,7 @@ pub fn lines(report: &Report) -> Vec<String> {
 }
 
 /// The text for a person.
-pub fn text(report: &Report) -> String {
+pub(crate) fn text(report: &Report) -> String {
     lines(report).join("\n")
 }
 
@@ -209,7 +209,7 @@ fn mcp_render(report: &Report) -> String {
 
 /// The text for an agent: labelled as data, at most `MCP_BYTES`. Session
 /// rows are dropped, last first, until it fits; the host totals keep them.
-pub fn mcp_text(report: &Report) -> String {
+pub(crate) fn mcp_text(report: &Report) -> String {
     let mut report = report.clone();
     report.shrink_until(|report| mcp_render(report).len() <= MCP_BYTES);
     let mut out = mcp_render(&report);

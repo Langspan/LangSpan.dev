@@ -6,7 +6,7 @@
 //! authentication, secrecy or integrity against an adversary. Written here
 //! for the same reason as `sha256.rs`; see docs/dependencies.md.
 
-pub fn digest(parts: &[&[u8]]) -> [u8; 20] {
+pub(crate) fn digest(parts: &[&[u8]]) -> [u8; 20] {
     let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
     let length: usize = parts.iter().map(|part| part.len()).sum();
     let mut block = [0_u8; 64];

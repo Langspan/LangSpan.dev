@@ -28,7 +28,7 @@ const ZONE_DIRS: [&str; 3] = [
 
 /// One zone's rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Zone {
+pub(crate) struct Zone {
     /// Transition instants (Unix seconds, ascending) and the offset (seconds
     /// east of UTC) from each.
     transitions: Vec<(i64, i32)>,
@@ -41,7 +41,7 @@ pub struct Zone {
 impl Zone {
     /// The zone `tz` names (`None`: the inherited `TZ`), or `None` when it
     /// cannot be read.
-    pub fn load(tz: Option<&str>) -> Option<Self> {
+    pub(crate) fn load(tz: Option<&str>) -> Option<Self> {
         let inherited;
         let tz = match tz {
             Some(tz) => Some(tz),
@@ -96,7 +96,7 @@ impl Zone {
 
     /// The offset in minutes east of UTC at `at_ms` (Unix milliseconds),
     /// truncated toward zero as `%z` shows it.
-    pub fn offset_minutes(&self, at_ms: u64) -> i32 {
+    pub(crate) fn offset_minutes(&self, at_ms: u64) -> i32 {
         let at = i64::try_from(at_ms / 1000).unwrap_or(i64::MAX);
         self.offset_seconds(at) / 60
     }
@@ -149,7 +149,7 @@ fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// A TZif file's rules: its 64-bit data and footer rule when the version
 /// has them, else its 32-bit data.
-pub fn parse_tzif(bytes: &[u8]) -> Option<Zone> {
+pub(crate) fn parse_tzif(bytes: &[u8]) -> Option<Zone> {
     let first = header(bytes)?;
     if first.version == 0 {
         return block(bytes.get(44..)?, &first, 4).map(|(zone, _)| zone);

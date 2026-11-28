@@ -24,7 +24,7 @@ use std::{collections::BTreeSet, path::Path, time::Instant};
 /// to `FACTS_BYTES`. Past either, what was read is sent with `partial` set:
 /// the trail then has the edited paths the coordinator recorded, without
 /// the rest.
-pub fn facts(
+pub(crate) fn facts(
     state_dir: &Path,
     root: &Path,
     session_id: &str,
@@ -166,7 +166,7 @@ const PATH_LIMIT: usize = 120;
 /// with the task line and intent; what it read and edited; then checks,
 /// what it left and what it waited on. Paths that do not fit are counted.
 /// Every value from that session is cleaned and quoted: it is data.
-pub fn text(view: &TrailView) -> String {
+pub(crate) fn text(view: &TrailView) -> String {
     let trail = &view.trail;
     // How many of each list are shown: read, edited, uncommitted, held.
     let mut shown = [
