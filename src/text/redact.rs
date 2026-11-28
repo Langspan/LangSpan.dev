@@ -759,14 +759,22 @@ mod tests {
             remote,
         };
         let token = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
-        for path in ["config/token=abc123", &format!("keys/{token}.txt")] {
+        // Failures name the case by number: the paths hold a secret shape,
+        // which a test must not print either.
+        for (case, path) in ["config/token=abc123", &format!("keys/{token}.txt")]
+            .into_iter()
+            .enumerate()
+        {
             let refused = refuse_secret(&message(&["src/ok.rs", path], true));
             let Some(langspan_core::Outcome::Error { code, .. }) = refused else {
-                panic!("{path}: {refused:?}");
+                panic!("case {case} was not refused");
             };
-            assert_eq!(code, "message_secret_shape", "{path}");
+            assert_eq!(code, "message_secret_shape", "case {case}");
             // A message that stays on this machine is not refused.
-            assert_eq!(refuse_secret(&message(&[path], false)), None, "{path}");
+            assert!(
+                refuse_secret(&message(&[path], false)).is_none(),
+                "case {case}"
+            );
         }
         assert_eq!(refuse_secret(&message(&["src/api/upload.rs"], true)), None);
     }
