@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vector.schema.json",
+  "title": "LangSpan protocol 1: scenario vector",
+  "description": "A starting log, then requests in order, each with the coordinator's time, its expected outcome and the events it appends. docs/protocol/README.md, 'Scenario vectors'.",
+  "type": "object",
+  "required": ["description", "log", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "description": {"type": "string", "minLength": 1},
+    "log": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/recorded"}},
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["now_ms", "request", "reply", "log"],
+        "additionalProperties": false,
+        "properties": {
+          "now_ms": {"$ref": "common.schema.json#/$defs/count"},
+          "request": {"$ref": "request.schema.json"},
+          "reply": {"oneOf": [{"type": "null"}, {"$ref": "response.schema.json#/$defs/outcome"}]},
+          "log": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/recorded"}}
+        }
+      }
+    }
+  }
+}

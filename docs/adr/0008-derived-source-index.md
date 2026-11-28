@@ -596,7 +596,11 @@ names. `dependent_count` and `definition_count` keep their values, and a name
 that loses a definition or a file is `truncated`. The
 section puts the top definition first with a short reason, such as `(you
 edited this file)`, and `used by` with its ranked dependents and their
-counts; later definitions follow as `also`. A line is built from whole parts
+counts; later definitions follow as `also`. Each definition's place is
+`"PATH":START-END` (the start line alone for a one-line definition), so an
+agent can read only those lines (#655). When `used by` lists all
+`dependent_count` files, the line ends `no other indexed file mentions it`,
+as a definition with none does. A line is built from whole parts
 within 500 bytes: a dependent or definition that does not fit is counted (`and
 3 more file(s)`, `2 more definition(s) not shown`), never cut, and a name
 that does not fit is counted on the closing line as before. Paths and
