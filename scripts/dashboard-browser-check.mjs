@@ -391,11 +391,14 @@ async function main() {
       && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.health && views.value.text === 'Value The Value view arrives with /api/value.'
       && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
       'live: Live and Value views in the URL, #files lands on Live, health under Live only (' + JSON.stringify(views) + ')');
-    for (const [hash, want] of [['#value', 'value'], ['#files', 'live']]) {
+    // The page picks its view after its first reads, not at load: wait for the
+    // normalized fragment and its panel, the other panel hidden.
+    for (const [hash, want, other] of [['#value', 'value', 'live'], ['#files', 'live', 'value']]) {
       await p.go('about:blank');
       await p.go(live.url + hash);
-      const landed = await until('a view from ' + hash, () => p.eval("location.hash.length > 1 && location.hash"), 15000);
-      check(landed === '#' + want && await p.eval("!document.getElementById('" + want + "-view').hidden"), 'live: a link to ' + hash + ' opens ' + want + ' (' + landed + ')');
+      const landed = await until('a view from ' + hash, () => p.eval("location.hash === '#" + want + "' && !document.getElementById('" + want + "-view').hidden"
+        + " && document.getElementById('" + other + "-view').hidden"), 15000).catch(() => false);
+      check(landed, 'live: a link to ' + hash + ' opens ' + want + ' (' + await p.eval('location.hash') + ')');
     }
     // A card's popover: its file's facts one click deeper, from this
     // repository only, as text with nothing that selects in the hidden Files panels.
@@ -454,12 +457,13 @@ async function main() {
     // The coordinator stops: the last view stays, dimmed and labeled stale.
     await p.size(1280, 'light');
     await p.go(live.url);
-    await until('a live view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
+    // Live cards are drawn after the status says Live, at the end of the first refresh.
+    await until('a live view with cards', () => p.eval("document.getElementById('status-text').textContent === 'Live' && !!document.querySelector('.card-hit')"), 15000);
     daemon.kill('SIGKILL');
     await until('the stale state', () => p.eval("document.getElementById('status-text').textContent === 'Stale'"), 15000);
     const stale = await p.eval("({ banner: document.getElementById('banner').textContent, dim: document.getElementById('live-view').classList.contains('is-stale'), kept: !!document.querySelector('.card-hit') })");
     check(stale.banner.includes('Coordinator unavailable') && stale.banner.includes('Showing what was known') && stale.dim && stale.kept,
-      'live: a 503 keeps the last view, dims it and says since when');
+      'live: a 503 keeps the last view, dims it and says since when (' + JSON.stringify(stale) + ')');
     await p.shot('live-stale-1280.png');
     // The dashboard restarts with a new token on the same address: the open
     // page's polls get 403 and it says its token is no longer valid.
