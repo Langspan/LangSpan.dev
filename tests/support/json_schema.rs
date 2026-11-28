@@ -106,6 +106,10 @@ impl Schemas {
                     matched => fail(format!("matches {matched} branches of oneOf, not one")),
                 }
             }
+            "not" if self.meets(file, rule, value, at).is_ok() => {
+                fail(format!("{value} matches the schema `not` excludes"))
+            }
+            "not" => Ok(()),
             "properties" | "required" | "additionalProperties" => {
                 let Some(fields) = value.as_object() else {
                     return Ok(());

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "event.schema.json",
   "title": "LangSpan protocol 1: event",
-  "description": "One entry of the event log as an event page carries it, or the event alone (#/$defs/event). The reference coordinator logs further event types for features outside protocol 1; docs/protocol/README.md, 'The log'.",
+  "description": "One entry of the event log as an event page carries it, or the event alone (#/$defs/event). The reference coordinator logs further event types for features outside protocol 1, admitted here as extension events by their type alone; docs/protocol/README.md, 'The log'.",
   "oneOf": [
     {"$ref": "#/$defs/recorded"},
     {"$ref": "#/$defs/event"}
@@ -29,8 +29,40 @@
         {"$ref": "#/$defs/source_observed"},
         {"$ref": "#/$defs/operation_observed"},
         {"$ref": "#/$defs/write_refused"},
-        {"$ref": "#/$defs/refusal_settled"}
+        {"$ref": "#/$defs/refusal_settled"},
+        {"$ref": "#/$defs/clock_anchored"},
+        {"$ref": "#/$defs/extension"}
       ]
+    },
+    "extension": {
+      "description": "An event of a type outside protocol 1, which the reference coordinator logs for its other features. A client skips a type it does not know.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "not": {"enum": ["booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "operation_observed", "write_refused", "refusal_settled"]}
+        }
+      }
+    },
+    "clock_anchored": {
+      "type": "object",
+      "required": ["type", "anchor"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "clock_anchored"},
+        "anchor": {
+          "type": "object",
+          "required": ["generation", "clock_ms", "wall_ms"],
+          "additionalProperties": false,
+          "properties": {
+            "generation": {"type": "integer", "minimum": 1},
+            "clock_ms": {"$ref": "common.schema.json#/$defs/count"},
+            "wall_ms": {"$ref": "common.schema.json#/$defs/count"}
+          }
+        }
+      }
     },
     "refusal_settled": {
       "type": "object",

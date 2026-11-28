@@ -379,11 +379,16 @@ A coordinator MUST refuse a `limit` outside 1 to 1,000 with
 
 [`schema/event.schema.json`](schema/event.schema.json) defines the event
 types protocol 1 logs. The reference coordinator logs further types for its
-other features; an event page carries them to a client that reads them.
+other features, and an event page carries them to a client that reads them;
+a version 10 client that names no capabilities reads most of them. The
+schema admits such an extension event by its `type` alone, a string that
+names no type below. A client MUST skip an event whose type it does not
+know, and still read the rest of the page.
 
 | Event | Fields | Logged when |
 | --- | --- | --- |
 | `booted` | `generation` | A coordinator run starts. |
+| `clock_anchored` | `anchor`: `generation`, `clock_ms` (the coordinator's monotonic clock), `wall_ms` (milliseconds since the Unix epoch) | Right after `booted`, so the run's times can be placed on the wall clock. |
 | `workspace_registered` | `workspace` | `workspace_register` succeeds. |
 | `session_registered` | `session` | `session_register` succeeds. |
 | `session_liveness_observed` | `liveness`: `session_id`, `process`, `status`, `observed_at_ms`, `generation` | `observe_session_liveness` succeeds. |

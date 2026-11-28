@@ -13,8 +13,8 @@
 mod json_schema;
 
 use json_schema::Schemas;
-use langspan::protocol::{CAPABILITIES, PROTOCOL_VERSION, Request};
-use langspan_core::{Event, RecordedEvent, State, apply, decide, expiry_events};
+use langspan::protocol::{CAPABILITIES, PROTOCOL_VERSION, Request, Response, encode_for};
+use langspan_core::{Command, Event, RecordedEvent, State, apply, decide, expiry_events};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -168,6 +168,67 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     }
 }
 
+/// The first event page a newly started reference coordinator gives a
+/// version-10 client that names no capabilities meets the schema: it holds
+/// `booted` and `clock_anchored`. A real store file, because what opening
+/// one logs is what this verifies.
+#[test]
+fn a_new_coordinators_first_event_page_meets_the_schema() {
+    let dir = std::env::temp_dir().join(format!("ls-first-page-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut store = langspan::store::Store::open(&dir.join("state.sqlite3")).unwrap();
+    let command = Command::Events {
+        after: 0,
+        limit: 100,
+    };
+    let execution = store.execute("page-1", &command, &command, 1).unwrap();
+    let response = Response {
+        version: 10,
+        request_id: "page-1".into(),
+        replayed: execution.replayed,
+        generation: execution.generation,
+        lease_valid: execution.lease_valid,
+        outcome: execution.outcome,
+    };
+    let wire: Value = serde_json::from_slice(&encode_for(10, &response).unwrap()).unwrap();
+    let types: Vec<&Value> = wire["outcome"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|recorded| &recorded["event"]["type"])
+        .collect();
+    assert_eq!(types, [&json!("booted"), &json!("clock_anchored")]);
+    meets("response.schema.json", &wire, "the first event page");
+    drop(store);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An event page MAY carry a type outside protocol 1 (an extension event),
+/// which the schema admits by its `type` alone; a protocol 1 type still
+/// has to meet its own shape.
+#[test]
+fn an_event_page_admits_extension_events_and_checks_protocol_1_ones() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let extension = read(&fixtures.join("session-seen-event-v10.json"));
+    meets(
+        "event.schema.json",
+        &json!({"seq": 3, "event": extension}),
+        "session-seen-event-v10.json",
+    );
+    for event in [
+        json!({"type": "booted", "generation": 1, "extra": true}),
+        json!({"type": "clock_anchored", "anchor": {"generation": 1}}),
+        json!({"generation": 1}),
+    ] {
+        assert!(
+            schemas()
+                .check("event.schema.json#/$defs/event", &event)
+                .is_err(),
+            "{event} met the event schema"
+        );
+    }
+}
+
 const DAEMON_ERROR_FRAMES: [&str; 7] = [
     "unsupported-newer",
     "unsupported-older",
@@ -201,8 +262,9 @@ const PROTOCOL_1_OUTCOMES: [&str; 10] = [
     "completed",
     "events",
 ];
-const PROTOCOL_1_EVENTS: [&str; 10] = [
+const PROTOCOL_1_EVENTS: [&str; 11] = [
     "booted",
+    "clock-anchored",
     "workspace-registered",
     "session-registered",
     "session-liveness-observed",
@@ -251,7 +313,8 @@ fn the_schema_checker_refuses_what_the_schema_does_not_allow() {
         "properties": {
             "id": {"type": "string", "maxLength": 3},
             "n": {"$ref": "#/$defs/n"},
-            "at": {"type": "number", "minimum": 0}
+            "at": {"type": "number", "minimum": 0},
+            "kind": {"type": "string", "not": {"enum": ["taken"]}}
         },
         "$defs": {"n": {"oneOf": [{"const": 1}, {"const": 2}]}}
     });
@@ -259,7 +322,7 @@ fn the_schema_checker_refuses_what_the_schema_does_not_allow() {
     std::fs::write(dir.join("u.json"), r#"{"pattern":"x"}"#).unwrap();
     let schemas = Schemas::at(&dir);
     assert_eq!(
-        schemas.check("t.json", &json!({"id": "abc", "n": 2})),
+        schemas.check("t.json", &json!({"id": "abc", "n": 2, "kind": "free"})),
         Ok(())
     );
     for (value, why) in [
@@ -270,6 +333,10 @@ fn the_schema_checker_refuses_what_the_schema_does_not_allow() {
         (json!({"id": "a", "at": -0.5}), "value -0.5 is below 0"),
         (json!({"id": "abcd"}), "length 4 is above 3"),
         (json!({"id": "a", "n": 3}), "matches no branch of oneOf"),
+        (
+            json!({"id": "a", "kind": "taken"}),
+            "matches the schema `not` excludes",
+        ),
     ] {
         let error = schemas.check("t.json", &value).unwrap_err();
         assert!(error.contains(why), "{value}: {error}");
