@@ -477,7 +477,15 @@ never content, and makes no permission decision: a forged journal entry can at
 most add a path to one notice, and a missing one leaves a notice out. It is
 given once per set of files (the guard's "told" record), so it cannot repeat
 into every call; an unreachable coordinator gives no notice. Formatters run by
-scripts or `npm run` are not recognised.
+scripts or `npm run` are not recognised. Since issue #689 the notice is a
+hold: the hook denies the command once, with the same text as its reason, and
+the same command again runs. That moves no boundary (the commit guard already
+denies on the same inputs), but a forged journal entry can now cost the
+session one retry of a formatter or golden update; it cannot stop the command,
+since a second run is not held for the same files. A failure to decide (no
+coordinator, an incomplete snapshot) holds nothing: the hold protects
+attribution, not the default branch, so it is not a safety control that must
+fail closed.
 
 ## Removing an earlier Gemini CLI install
 

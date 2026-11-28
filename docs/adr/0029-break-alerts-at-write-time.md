@@ -238,8 +238,8 @@ the model before the write except by refusing it, which this does not do.
 On Gemini CLI the alert is the `AfterTool` reply's context instead, also read
 with the write's result; when both a break alert and a mid-turn briefing are
 due there, the alert is given and the briefing waits for the next completed
-call. When a shell command's reply already carries a formatter notice, the
-alert follows it in the same context. The text, bounds and once-per-notice
+call. (A formatter notice no longer shares the context: since issue #689 it
+holds the command instead, ADR 0011.) The text, bounds and once-per-notice
 rule are the same on every host.
 
 The text: a header saying the calls are matched by name, not resolved, and

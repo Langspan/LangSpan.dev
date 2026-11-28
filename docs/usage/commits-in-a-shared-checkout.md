@@ -254,20 +254,27 @@ blank line, a closing brace) goes with the lines around it in a hunk, so it
 does not stop either session's `commit --mine`
 ([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)).
 
-Before such a command runs, the Bash pre-tool hook on Claude Code and Codex
-tells the session, once, which other live sessions have uncommitted changes in
-files it may rewrite: "LangSpan: this command may reformat files that another
-session in this checkout has not committed.", then each session and at most
-eight of its files, then how many more. The command is not refused, and the
-host's own permission prompt is unchanged. The hook recognises `cargo fmt` in
-any form (it formats every file of the workspace, even when files follow
-`--`), `rustfmt FILE...` (those files and the modules they declare) and
-`prettier --write PATH...` (directly or through `npx`, `pnpm exec` or `yarn`).
-A check such as `cargo fmt --check` or `prettier --check .` names nothing.
-The same files are not named again whichever formatter runs; a new file is.
-The hook's log line says why no notice was given (`formatter notice: …`). In a
-shared checkout, format only the files you changed, by name: `rustfmt FILE...`
-or `prettier --write FILE...`. The LangSpan skill says so too.
+A reformat that changes tokens, or joins one session's line with another's,
+still leaves lines nobody's. So before such a command runs, the Bash pre-tool
+hook holds it, once, when other live sessions have uncommitted changes in
+files it may rewrite: "LangSpan held this command: it may rewrite files that
+another live session in this checkout has not committed.", then each session
+and at most eight of its files, then how many more, then how to scope the
+command to your own files. The hold is a `deny` with coverage
+`denied_rewrite`, on every host. The hook recognises `cargo fmt` in any form
+(it formats every file of the workspace, even when files follow `--`),
+`rustfmt FILE...` (those files and the modules they declare), `prettier
+--write PATH...` (directly or through `npx`, `pnpm exec` or `yarn`), and
+`cargo test` or `cargo nextest run` with `LANGSPAN_UPDATE_GOLDEN` set and no
+test filter, `-E` or `--test` (a golden update can rewrite any file). A check
+such as `cargo fmt --check` or `prettier --check .`, or a golden update scoped
+to named tests, holds nothing. The same files do not hold a command again,
+whichever formatter runs, so running the same command again runs it; a new
+file holds it once more. The hook's log line says why nothing was held
+(`rewrite hold: …`). In a shared checkout, format only the files you changed,
+by name: `rustfmt FILE...` or `prettier --write FILE...`, and update only the
+golden files of your own tests (`LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run -E
+'test(NAME)'`). The LangSpan skill says so too.
 
 When a Git step fails, the error names the step, its exit status and what Git
 said (its last lines, at most 1 KiB, redacted as other relayed text is). The

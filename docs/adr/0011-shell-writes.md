@@ -362,6 +362,28 @@ by a script or `npm run` are not recognised. Tests: `tests/formatter_notice.rs`
 of `src/shell/formatters.rs` and `src/formatter.rs`, and
 `the_formatter_commands_the_skill_names_are_read_as_it_says`.
 
+**A hold instead of the notice** (changed 28 November 2026, issue #689). In
+a shared checkout, one session's `cargo fmt --all` and a repository-wide
+golden update rewrote other live sessions' uncommitted lines. A notice read
+after the command ran came too late: the lines whose tokens changed, and any
+line joined from two sessions' lines, were already no one's, so `commit
+--mine` left them for everyone. The same finding now holds the command
+instead: the pre-tool hook answers `deny` (coverage `denied_rewrite`) with
+the notice's list of sessions and files, says how to scope the command to
+the session's own files (`rustfmt FILE...`, `prettier --write FILE...`, or
+only its own tests), and is decided before the run record and any admission,
+so a held command leaves neither. It is held once per set of session and
+file pairs, as before; the same command again runs, as a held commit does
+([ADR 0026](0026-commit-guard-and-commit-mine.md)). Because a deny reaches
+the model on every host, the hold is computed on every host, not only where
+pre-tool context is shown. A test run with `LANGSPAN_UPDATE_GOLDEN` set
+(before the command, through `env`, or exported earlier in the line) is read
+as rewriting any file of the workspace, since golden files sit in several
+directories: `cargo test` or `cargo nextest run` with no test filter, `-E`,
+`--test`, `--bin`, `--example`, `--bench` or `--doc`. Scoped to named tests,
+it is not held. Tests: `tests/formatter_notice.rs` and the unit tests of
+`src/shell/formatters.rs`.
+
 The cap holds on every path that creates a mark: an edit's pre-tool hook, and
 its post-tool hook when the start was not kept. An edit call refused a mark at
 the cap goes unmarked and leaves an overflow note (`STATE/shell/edits/overflow`,

@@ -145,6 +145,14 @@ Fixed on `main` since the validation:
   hooks, a real daemon and real Git (`tests/formatter_notice.rs`); the
   formatters themselves are not run there. A real host reading the notice and
   the dogfood run in a shared checkout are pending.
+- Issue #689: that notice is now a hold. The hook denies such a command once
+  (coverage `denied_rewrite`) on every host, naming the files and how to scope
+  it (`rustfmt FILE...`, `prettier --write FILE...`, or only one's own tests),
+  and the same command again runs. A `cargo test` or `cargo nextest run` with
+  `LANGSPAN_UPDATE_GOLDEN` set and no test filter is held the same way; one
+  scoped with a filter, `-E` or `--test` is not
+  ([ADR 0011](adr/0011-shell-writes.md)). Tested with two sessions' real
+  hooks, a real daemon and real Git (`tests/formatter_notice.rs`).
 - Issue #99: `commit --mine` no longer reports a file as wholly another
   session's because that session made one write whose lines are not known.
   Such a file is still attributed hunk by hunk; a hunk whose lines that

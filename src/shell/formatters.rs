@@ -14,12 +14,20 @@
 //! - `rustfmt FILE...` formats those files and the modules they declare.
 //! - `prettier --write PATH...` formats those files, and in a directory or a
 //!   glob every file of the languages it supports.
+//! - `cargo test` or `cargo nextest run` with `LANGSPAN_UPDATE_GOLDEN` set
+//!   (the tests check only that it is set) rewrites the golden file of every
+//!   test it runs, which may be any file of the workspace (issue #689). Given
+//!   a test filter, `--test` or `-E`, it runs only the tests named, so it is
+//!   left out.
 
 use super::git_commands::{Lexer, Word, command_words};
 use std::path::PathBuf;
 
 /// A longer command is not read.
 pub(crate) const MAX_FORMATTER_COMMAND_BYTES: usize = 64 * 1024;
+/// The variable that makes the tests rewrite their golden files, and the
+/// tool a golden update is named as.
+pub(crate) const GOLDEN: &str = "LANGSPAN_UPDATE_GOLDEN";
 
 /// How far one formatter run reaches.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +45,8 @@ pub enum Reach {
 pub struct Formatting {
     /// The formatter, as a notice names it.
     pub tool: &'static str,
-    /// The file name extensions it formats under a directory. A file named
-    /// explicitly is formatted whatever its extension.
+    /// The file name extensions it formats under a directory; none: every
+    /// file. A file named explicitly is formatted whatever its extension.
     pub extensions: &'static [&'static str],
     pub reach: Reach,
 }
@@ -79,7 +87,7 @@ const PRETTIER: &[&str] = &[
 /// A line that cannot be read has none.
 pub fn formatters(command: &str) -> Vec<Formatting> {
     if command.len() > MAX_FORMATTER_COMMAND_BYTES
-        || !(command.contains("fmt") || command.contains("prettier"))
+        || !(command.contains("fmt") || command.contains("prettier") || command.contains(GOLDEN))
     {
         return Vec::new();
     }
@@ -90,11 +98,29 @@ pub fn formatters(command: &str) -> Vec<Formatting> {
     // The directory the shell is in, relative to where it started; `None`
     // after a `cd` this reader cannot follow.
     let mut cwd = Some(PathBuf::new());
+    let assigns_golden = |word: &Word| {
+        word.text
+            .split_once('=')
+            .is_some_and(|(name, _)| name == GOLDEN)
+    };
+    // Exported for the commands after it.
+    let mut exported = false;
     for words in &segments {
-        let words = runner_words(command_words(words));
+        let named = command_words(words);
+        // Set for this command alone, before its name.
+        let golden = exported
+            || words
+                .iter()
+                .take(words.len() - named.len())
+                .any(assigns_golden);
+        let words = runner_words(named);
         let Some(first) = words.first() else {
             continue;
         };
+        if first.text == "export" {
+            exported |= words.iter().any(assigns_golden);
+            continue;
+        }
         if first.text == "cd" {
             cwd = match (cwd, words) {
                 (Some(cwd), [_, dir])
@@ -108,7 +134,7 @@ pub fn formatters(command: &str) -> Vec<Formatting> {
             };
             continue;
         }
-        let Some(mut formatting) = formatter(words) else {
+        let Some(mut formatting) = formatter(words, golden) else {
             continue;
         };
         if let Reach::Paths(paths) = &mut formatting.reach {
@@ -159,7 +185,8 @@ fn is(word: &Word, name: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('@'))
 }
 
-fn formatter(words: &[Word]) -> Option<Formatting> {
+/// `golden`: `GOLDEN` is set for the command.
+fn formatter(words: &[Word], golden: bool) -> Option<Formatting> {
     let (name, args) = words.split_first()?;
     if is(name, "cargo") {
         let args: Vec<&Word> = args
@@ -167,8 +194,15 @@ fn formatter(words: &[Word]) -> Option<Formatting> {
             .skip_while(|word| word.text.starts_with('+'))
             .collect();
         let (subcommand, rest) = args.split_first()?;
+        if subcommand.text != "fmt" {
+            return (golden && runs_every_test(&subcommand.text, rest)).then_some(Formatting {
+                tool: GOLDEN,
+                extensions: &[],
+                reach: Reach::Workspace,
+            });
+        }
         let checks = rest.iter().any(|word| word.text == "--check");
-        return (subcommand.text == "fmt" && !checks).then_some(rust_workspace("cargo fmt"));
+        return (!checks).then_some(rust_workspace("cargo fmt"));
     }
     if is(name, "rustfmt") {
         return rustfmt(args);
@@ -177,6 +211,67 @@ fn formatter(words: &[Word]) -> Option<Formatting> {
         return prettier(args);
     }
     None
+}
+
+/// Whether `cargo SUBCOMMAND REST...` runs tests without naming which: no
+/// test filter, `--test`, `-E` or the like. An operand that is an expansion
+/// may be anything, so it names none.
+fn runs_every_test(subcommand: &str, rest: &[&Word]) -> bool {
+    const TAKES_VALUE: &[&str] = &[
+        "-p",
+        "--package",
+        "--exclude",
+        "-F",
+        "--features",
+        "-P",
+        "--profile",
+        "--cargo-profile",
+        "-j",
+        "--jobs",
+        "--target",
+        "--target-dir",
+        "--manifest-path",
+        "--color",
+        "--message-format",
+        "--config",
+        "-Z",
+        "--partition",
+        "--retries",
+        "--test-threads",
+        "--skip",
+    ];
+    const NAMES_TESTS: &[&str] = &[
+        "-E",
+        "--filterset",
+        "--filter-expr",
+        "--test",
+        "--bin",
+        "--example",
+        "--bench",
+        "--doc",
+    ];
+    let rest = match (subcommand, rest.split_first()) {
+        ("test" | "t", _) => rest,
+        ("nextest", Some((run, rest))) if matches!(run.text.as_str(), "run" | "r") => rest,
+        _ => return false,
+    };
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        let option = text.split_once('=').map_or(text, |(option, _)| option);
+        if NAMES_TESTS.contains(&option) {
+            return false;
+        }
+        if text.starts_with('-') {
+            if TAKES_VALUE.contains(&text) {
+                words.next();
+            }
+        } else if word.literal().is_some() {
+            // A test filter.
+            return false;
+        }
+    }
+    true
 }
 
 /// The operands of a formatter's arguments, past its options; `takes_value`
@@ -401,6 +496,39 @@ mod tests {
             vec![("rustfmt", Reach::Workspace)]
         );
         assert_eq!(reach("rustfmt $FILES"), vec![("rustfmt", Reach::Workspace)]);
+    }
+
+    #[test]
+    fn a_test_run_that_updates_golden_files_reaches_every_file_unless_scoped() {
+        for command in [
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --workspace --locked",
+            "LANGSPAN_UPDATE_GOLDEN= cargo test",
+            "env LANGSPAN_UPDATE_GOLDEN=1 cargo test -p langspan -- --nocapture",
+            "export LANGSPAN_UPDATE_GOLDEN=1 && cargo build && cargo nextest run",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --profile ci $FILTER",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo test -- --skip slow",
+        ] {
+            let found = formatters(command);
+            let [run] = found.as_slice() else {
+                panic!("{command}: {found:?}");
+            };
+            assert_eq!(run.tool, GOLDEN, "{command}");
+            assert!(run.extensions.is_empty(), "{command}");
+            assert_eq!(run.reach, Reach::Workspace, "{command}");
+        }
+        for command in [
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run -E 'test(bob)'",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --filterset=test(bob)",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo test --test cli_transcript",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo test bob_output",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo test -p langspan -- bob_output",
+            "LANGSPAN_UPDATE_GOLDEN=1 cargo build",
+            "cargo nextest run --workspace",
+            "LANGSPAN_UPDATE_GOLDEN=1 true; cargo test",
+            "echo LANGSPAN_UPDATE_GOLDEN=1 cargo test",
+        ] {
+            assert_eq!(reach(command), vec![], "{command}");
+        }
     }
 
     #[test]

@@ -1,10 +1,14 @@
 #![cfg(unix)]
-//! A workspace-wide formatter run by one session while another session in the
-//! same checkout has uncommitted changes in files it may rewrite (issue #126),
-//! through the real hook executable, a real daemon and a real Git repository.
+//! A workspace-wide formatter or golden update run by one session while
+//! another live session in the same checkout has uncommitted changes in files
+//! it may rewrite (issues #126 and #689), through the real hook executable, a
+//! real daemon and a real Git repository: the hook's process, the daemon's
+//! record of live sessions and Git's view of uncommitted files are what is
+//! verified.
 //!
-//! The pre-tool hook tells the formatting session, once, which other sessions'
-//! uncommitted files the command may rewrite. It never refuses the command.
+//! The pre-tool hook holds the command once, naming the other sessions'
+//! uncommitted files it may rewrite and how to scope it to the session's own
+//! files. The same command again runs.
 
 mod support;
 use support::git;
@@ -23,7 +27,7 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
-const NOTICE: &str = "LangSpan: this command may reformat files";
+const NOTICE: &str = "LangSpan held this command: it may rewrite files";
 
 struct Fixture {
     base: PathBuf,
@@ -39,6 +43,8 @@ struct Run {
     context: String,
     /// A permission decision, if the reply made one.
     decision: Option<String>,
+    /// The reason a denial gives the model.
+    reason: String,
 }
 
 impl Fixture {
@@ -133,6 +139,10 @@ impl Fixture {
             decision: stdout["hookSpecificOutput"]["permissionDecision"]
                 .as_str()
                 .map(str::to_owned),
+            reason: stdout["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
         }
     }
 
@@ -202,10 +212,21 @@ impl Drop for Fixture {
     }
 }
 
-/// The reply lets the command run: no permission decision, no denial.
+/// The reply lets the command run: no permission decision, no denial, and
+/// nothing told.
 fn not_refused(run: &Run) {
     assert!(!run.coverage.starts_with("denied"), "{run:?}");
     assert_eq!(run.decision, None, "{run:?}");
+    assert_eq!(run.context, "", "{run:?}");
+}
+
+/// The command is held: denied once, with a reason that names what it would
+/// rewrite. Returns the reason.
+fn held(run: &Run) -> &str {
+    assert_eq!(run.coverage, "denied_rewrite", "{run:?}");
+    assert_eq!(run.decision.as_deref(), Some("deny"), "{run:?}");
+    assert!(run.reason.starts_with(NOTICE), "{run:?}");
+    &run.reason
 }
 
 fn alice() -> String {
@@ -213,7 +234,7 @@ fn alice() -> String {
 }
 
 #[test]
-fn a_workspace_formatter_names_another_sessions_uncommitted_files_once() {
+fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files() {
     let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "notes.txt"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
@@ -222,47 +243,70 @@ fn a_workspace_formatter_names_another_sessions_uncommitted_files_once() {
     fixture.write(BOB, "src/bob.rs");
 
     let run = fixture.bash(BOB, "cargo fmt --all");
-    not_refused(&run);
-    assert!(run.context.starts_with(NOTICE), "{run:?}");
-    assert!(run.context.contains(&alice()), "{run:?}");
-    assert!(run.context.contains("\"src/lib.rs\""), "{run:?}");
+    let reason = held(&run);
+    assert!(reason.contains(&alice()), "{run:?}");
+    assert!(reason.contains("\"src/lib.rs\""), "{run:?}");
+    // How to scope it to Bob's own files.
+    assert!(reason.contains("`rustfmt FILE...`"), "{run:?}");
     // Not a Rust file; nor Bob's own.
-    assert!(!run.context.contains("web/app.ts"), "{run:?}");
-    assert!(!run.context.contains("notes.txt"), "{run:?}");
-    assert!(!run.context.contains("src/bob.rs"), "{run:?}");
-    assert!(run.detail.contains("formatter notice"), "{run:?}");
+    assert!(!reason.contains("web/app.ts"), "{run:?}");
+    assert!(!reason.contains("notes.txt"), "{run:?}");
+    assert!(!reason.contains("src/bob.rs"), "{run:?}");
+    assert!(run.detail.contains("rewrite hold"), "{run:?}");
 
-    // Once: the same files are not named again, by either form of the command.
+    // Once: the same files do not hold either form of the command again.
     for command in ["cargo fmt --all", "cargo fmt"] {
-        let again = fixture.bash(BOB, command);
-        not_refused(&again);
-        assert_eq!(again.context, "", "{command}: {again:?}");
+        not_refused(&fixture.bash(BOB, command));
     }
 
     let run = fixture.bash(BOB, "prettier --write .");
-    not_refused(&run);
-    assert!(run.context.starts_with(NOTICE), "{run:?}");
-    assert!(run.context.contains(&alice()), "{run:?}");
-    assert!(run.context.contains("\"web/app.ts\""), "{run:?}");
-    assert!(!run.context.contains("src/lib.rs"), "{run:?}");
-    let again = fixture.bash(BOB, "npx prettier --write .");
-    assert_eq!(again.context, "", "{again:?}");
+    let reason = held(&run);
+    assert!(reason.contains(&alice()), "{run:?}");
+    assert!(reason.contains("\"web/app.ts\""), "{run:?}");
+    assert!(!reason.contains("src/lib.rs"), "{run:?}");
+    not_refused(&fixture.bash(BOB, "npx prettier --write ."));
 }
 
 #[test]
-fn cargo_fmt_with_no_file_arguments_gives_the_notice() {
+fn cargo_fmt_with_no_file_arguments_is_held() {
     let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     let run = fixture.bash(BOB, "cargo fmt");
-    not_refused(&run);
-    assert!(run.context.starts_with(NOTICE), "{run:?}");
-    assert!(run.context.contains(&alice()), "{run:?}");
-    assert!(run.context.contains("\"src/lib.rs\""), "{run:?}");
+    let reason = held(&run);
+    assert!(reason.contains(&alice()), "{run:?}");
+    assert!(reason.contains("\"src/lib.rs\""), "{run:?}");
+}
+
+/// Issue #689: a test run that rewrites every golden file whose test fails
+/// is held while another live session has uncommitted files; one scoped to
+/// the session's own tests is not.
+#[test]
+fn an_unscoped_golden_update_is_held_and_a_scoped_one_runs() {
+    let fixture = Fixture::new(&["tests/golden/alice.txt", "src/bob.rs"]);
+    fixture.write(ALICE, "tests/golden/alice.txt");
+    fixture.write(BOB, "src/bob.rs");
+    for command in [
+        "LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run -E 'test(bob)'",
+        "LANGSPAN_UPDATE_GOLDEN=1 cargo test --test cli_transcript",
+        "LANGSPAN_UPDATE_GOLDEN=1 cargo test bob_output",
+        "cargo nextest run --workspace",
+    ] {
+        not_refused(&fixture.bash(BOB, command));
+    }
+    let run = fixture.bash(
+        BOB,
+        "LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --workspace --locked",
+    );
+    let reason = held(&run);
+    assert!(reason.contains(&alice()), "{run:?}");
+    assert!(reason.contains("\"tests/golden/alice.txt\""), "{run:?}");
+    assert!(reason.contains("-E 'test(NAME)'"), "{run:?}");
+    not_refused(&fixture.bash(BOB, "LANGSPAN_UPDATE_GOLDEN=1 cargo test"));
 }
 
 #[test]
-fn a_formatter_given_only_this_sessions_files_gives_no_notice() {
+fn a_formatter_given_only_this_sessions_files_is_not_held() {
     let fixture = Fixture::new(&["src/lib.rs", "src/bob.rs", "web/app.ts", "web/bob.ts"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
@@ -277,18 +321,15 @@ fn a_formatter_given_only_this_sessions_files_gives_no_notice() {
         "cargo fmt --check",
         "prettier --check .",
     ] {
-        let run = fixture.bash(BOB, command);
-        not_refused(&run);
-        assert_eq!(run.context, "", "{command}: {run:?}");
+        not_refused(&fixture.bash(BOB, command));
     }
-    // Named by file, another session's file is still named.
+    // Named by file, another session's file still holds it.
     let run = fixture.bash(BOB, "rustfmt --edition 2024 src/lib.rs");
-    not_refused(&run);
-    assert!(run.context.contains("\"src/lib.rs\""), "{run:?}");
+    assert!(held(&run).contains("\"src/lib.rs\""), "{run:?}");
 }
 
 #[test]
-fn a_notice_names_at_most_eight_files_and_counts_the_rest() {
+fn a_hold_names_at_most_eight_files_and_counts_the_rest() {
     let files: Vec<String> = (0..10).map(|n| format!("src/f{n}.rs")).collect();
     let mut all: Vec<&str> = files.iter().map(String::as_str).collect();
     all.push("src/bob.rs");
@@ -298,13 +339,13 @@ fn a_notice_names_at_most_eight_files_and_counts_the_rest() {
     }
     fixture.write(BOB, "src/bob.rs");
     let run = fixture.bash(BOB, "cargo fmt --all");
-    not_refused(&run);
+    let reason = held(&run);
     let named = files
         .iter()
-        .filter(|file| run.context.contains(&format!("\"{file}\"")))
+        .filter(|file| reason.contains(&format!("\"{file}\"")))
         .count();
     assert_eq!(named, 8, "{run:?}");
-    assert!(run.context.contains("and 2 more file(s)"), "{run:?}");
+    assert!(reason.contains("and 2 more file(s)"), "{run:?}");
 }
 
 #[test]
@@ -313,20 +354,18 @@ fn committed_changes_are_not_named() {
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     git(&fixture.work(), &["commit", "-q", "-am", "both"]);
-    let run = fixture.bash(BOB, "cargo fmt --all");
-    not_refused(&run);
-    assert_eq!(run.context, "", "{run:?}");
-    // A new uncommitted change of the same file is named.
+    not_refused(&fixture.bash(BOB, "cargo fmt --all"));
+    // A new uncommitted change of the same file holds it.
     fixture.write(ALICE, "src/lib.rs");
     let run = fixture.bash(BOB, "cargo fmt --all");
-    assert!(run.context.contains("\"src/lib.rs\""), "{run:?}");
+    assert!(held(&run).contains("\"src/lib.rs\""), "{run:?}");
 }
 
 /// The review of #142: Alice's journaled write of a file is committed with
 /// plain Git (the journal keeps it; only `commit --mine` forgets it), then Bob
 /// changes the same file. The file differs from `HEAD` only by Bob's lines, so
-/// Alice is not named, and the once-only notice is not spent on her: her
-/// later uncommitted change of the file is still named.
+/// Alice is not named, and the once-only hold is not spent on her: her
+/// later uncommitted change of the file still holds it.
 #[test]
 fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named() {
     let fixture = Fixture::new(&["src/lib.rs"]);
@@ -338,9 +377,7 @@ fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named(
         "src/lib.rs",
         "// src/lib.rs\nfn alice() {\n}\nfn bob() {\n}\n",
     );
-    let run = fixture.bash(BOB, "cargo fmt --all");
-    not_refused(&run);
-    assert_eq!(run.context, "", "{run:?}");
+    not_refused(&fixture.bash(BOB, "cargo fmt --all"));
 
     // Bob changed the file since Alice wrote it: her next write is refused
     // once as stale, then admitted.
@@ -354,8 +391,7 @@ fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named(
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     fixture.write_content(ALICE, "src/lib.rs", content);
     let run = fixture.bash(BOB, "cargo fmt --all");
-    not_refused(&run);
-    assert!(run.context.starts_with(NOTICE), "{run:?}");
-    assert!(run.context.contains(&alice()), "{run:?}");
-    assert!(run.context.contains("\"src/lib.rs\""), "{run:?}");
+    let reason = held(&run);
+    assert!(reason.contains(&alice()), "{run:?}");
+    assert!(reason.contains("\"src/lib.rs\""), "{run:?}");
 }
