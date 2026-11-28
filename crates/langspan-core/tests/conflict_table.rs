@@ -225,6 +225,25 @@ fn renamed(key: &UnitKey, suffix: &str) -> Vec<String> {
     names
 }
 
+/// Where `written` is once `from`, itself or a key enclosing it, takes its
+/// new name (`from`'s last name with `_a`, as Alice's reports rename).
+fn moved(written: &UnitKey, from: &UnitKey) -> UnitKey {
+    let (UnitKey::Symbol { symbol, .. }, UnitKey::Symbol { symbol: old, .. }) = (written, from)
+    else {
+        panic!("only a symbol is renamed");
+    };
+    let mut names = renamed(from, "_a");
+    names.extend(symbol[old.len()..].iter().cloned());
+    symbol_key(names)
+}
+
+fn symbol_key(symbol: Vec<String>) -> UnitKey {
+    UnitKey::Symbol {
+        path: PATH.into(),
+        symbol,
+    }
+}
+
 fn report(key: &UnitKey, kind: ChangeKind, hash: &str, enclosing: Vec<KeyHash>) -> KeyReport {
     KeyReport {
         key: key.clone(),
@@ -362,7 +381,7 @@ fn check_row(relation: Relation, recorded: ChangeKind, expected: [Composition; 6
             continue;
         }
         match (cell, decide_cell(relation, recorded, write)) {
-            (Composition::Commute, Outcome::Admitted { lease }) => {
+            (Composition::Commute | Composition::Rekey, Outcome::Admitted { lease }) => {
                 let over = lease
                     .rebased
                     .iter()
@@ -371,9 +390,12 @@ fn check_row(relation: Relation, recorded: ChangeKind, expected: [Composition; 6
                 assert_eq!(over.kind, recorded, "{case}");
                 assert_eq!(over.session_id.as_deref(), Some("alice"), "{case}");
                 assert!(over.to_version > over.from_version, "{case}: {over:?}");
+                // A rekey follows the rename: `Store::open` under a renamed
+                // `Store` is `Store_a::open`.
+                let to = (cell == Composition::Rekey).then(|| moved(&written, &changed));
+                assert_eq!(over.rekeyed, to, "{case}");
             }
-            // A rekey refuses until a write follows a rename.
-            (Composition::Conflict | Composition::Rekey, Outcome::StaleBase { keys, .. }) => {
+            (Composition::Conflict, Outcome::StaleBase { keys, .. }) => {
                 let key = keys
                     .iter()
                     .find(|key| key.key == written)
@@ -457,4 +479,169 @@ fn a_stale_base_no_recorded_change_explains_is_refused() {
     };
     assert_eq!(keys.len(), 1);
     assert_eq!(keys[0].change, None);
+}
+
+// ---------------------------------------------------------------------------
+// A rekey: the write follows the rename, then is decided again
+// ---------------------------------------------------------------------------
+
+fn body_edit(key: &UnitKey, base_version: u64, base_hash: &str, observed: &str) -> KeyedWrite {
+    KeyedWrite {
+        key: key.clone(),
+        kind: ChangeKind::BodyEdit,
+        base_version,
+        base_hash: base_hash.into(),
+        observed_hash: observed.into(),
+        renamed_to: None,
+    }
+}
+
+/// The stale key Bob's write was refused with.
+fn refused_key(outcome: Outcome) -> langspan_core::StaleKey {
+    match outcome {
+        Outcome::StaleBase { mut keys, .. } if keys.len() == 1 => keys.remove(0),
+        other => panic!("expected one stale key, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_followed_rename_is_decided_again_against_the_new_keys_later_changes() {
+    let mut state = ready();
+    let open = symbol(&["Store", "open"]);
+    let base = reports(
+        &mut state,
+        "a-first",
+        vec![report(&open, ChangeKind::BodyEdit, H1, vec![])],
+    );
+    reports(
+        &mut state,
+        "a-rename",
+        vec![report(&open, ChangeKind::Rename, H1, vec![])],
+    );
+    // Alice then edits the body under its new name, which Bob never saw.
+    let open_a = moved(&open, &open);
+    reports(
+        &mut state,
+        "a-edit",
+        vec![report(&open_a, ChangeKind::BodyEdit, H2, vec![])],
+    );
+    let key = refused_key(admit(&mut state, body_edit(&open, base, H1, MISSING)));
+    assert_eq!(key.key, open);
+    assert_eq!(key.change, Some(ChangeKind::BodyEdit));
+    assert_eq!(key.changed_by.as_deref(), Some("alice"));
+}
+
+#[test]
+fn a_rename_is_followed_only_from_the_state_it_started_from() {
+    // Alice edits the body Bob read, then renames it: the rename's record
+    // hides the edit, but its starting hash is not Bob's base.
+    let mut state = ready();
+    let open = symbol(&["Store", "open"]);
+    let base = reports(
+        &mut state,
+        "a-first",
+        vec![report(&open, ChangeKind::BodyEdit, H1, vec![])],
+    );
+    reports(
+        &mut state,
+        "a-edit",
+        vec![report(&open, ChangeKind::BodyEdit, H2, vec![])],
+    );
+    reports(
+        &mut state,
+        "a-rename",
+        vec![report(&open, ChangeKind::Rename, H2, vec![])],
+    );
+    let key = refused_key(admit(&mut state, body_edit(&open, base, H1, MISSING)));
+    assert_eq!(key.change, Some(ChangeKind::Rename));
+    assert_eq!(key.intent.as_deref(), Some("Split the store"));
+
+    // The same for a key inside: Alice changes `Store` after Bob's base,
+    // then renames it; Bob's `Store::open` does not follow.
+    let mut state = ready();
+    let store = symbol(&["Store"]);
+    let base = reports(
+        &mut state,
+        "a-first",
+        vec![
+            report(&open, ChangeKind::BodyEdit, H1, vec![]),
+            report(&store, ChangeKind::BodyEdit, H1, vec![]),
+        ],
+    );
+    reports(
+        &mut state,
+        "a-edit",
+        vec![report(&store, ChangeKind::SignatureChange, H2, vec![])],
+    );
+    reports(
+        &mut state,
+        "a-rename",
+        vec![report(&store, ChangeKind::Rename, H2, vec![])],
+    );
+    let key = refused_key(admit(&mut state, body_edit(&open, base, H1, H1)));
+    assert_eq!(key.change, Some(ChangeKind::Rename));
+}
+
+#[test]
+fn a_write_follows_at_most_eight_renames() {
+    for renames in [8, 9] {
+        let mut state = ready();
+        let open = symbol(&["Store", "open"]);
+        let base = reports(
+            &mut state,
+            "a-first",
+            vec![report(&open, ChangeKind::BodyEdit, H1, vec![])],
+        );
+        let mut key = open.clone();
+        for n in 0..renames {
+            reports(
+                &mut state,
+                &format!("a-rename-{n}"),
+                vec![report(&key, ChangeKind::Rename, H1, vec![])],
+            );
+            key = moved(&key, &key);
+        }
+        match admit(&mut state, body_edit(&open, base, H1, MISSING)) {
+            Outcome::Admitted { lease } if renames == 8 => {
+                let followed: Vec<&UnitKey> = lease
+                    .rebased
+                    .iter()
+                    .filter_map(|over| over.rekeyed.as_ref())
+                    .collect();
+                assert_eq!(followed.len(), 8, "{lease:?}");
+                assert_eq!(followed.last(), Some(&&key));
+            }
+            outcome if renames == 9 => {
+                assert_eq!(refused_key(outcome).change, Some(ChangeKind::Rename));
+            }
+            outcome => panic!("{renames} renames: {outcome:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_rename_logged_without_its_new_names_add_is_not_followed() {
+    // A log where the rename's entry is not followed by the add of its new
+    // name, as `report_keys` records it: the new key is unknown.
+    let mut state = ready();
+    let open = symbol(&["Store", "open"]);
+    let base = reports(
+        &mut state,
+        "a-first",
+        vec![report(&open, ChangeKind::BodyEdit, H1, vec![])],
+    );
+    let renamed = Event::KeysRecorded {
+        workspace_id: "work".into(),
+        session_id: "alice".into(),
+        refused: false,
+        keys: vec![langspan_core::RecordedKey {
+            key: open.clone(),
+            hash: MISSING.into(),
+            version: base + 1,
+            kind: Some(ChangeKind::Rename),
+        }],
+    };
+    apply(&mut state, &renamed).unwrap();
+    let key = refused_key(admit(&mut state, body_edit(&open, base, H1, MISSING)));
+    assert_eq!(key.change, Some(ChangeKind::Rename));
 }

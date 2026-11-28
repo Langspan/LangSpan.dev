@@ -183,6 +183,9 @@ pub struct Rebased {
     /// The session that reported the change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// For a rename the write followed: the key the write now names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rekeyed: Option<UnitKey>,
 }
 
 /// One entry of a `keys_recorded` event. With a kind it is a change and
@@ -210,6 +213,13 @@ pub(crate) struct KeyRecord {
     kind: Option<ChangeKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     author: Option<String>,
+    /// A rename's new key: the `add` its event records next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renamed_to: Option<UnitKey>,
+    /// A rename's starting point: the key's version and hash before it,
+    /// when the coordinator had a record of the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renamed_from: Option<(u64, String)>,
 }
 
 /// Every key record, derived on replay and kept in the snapshot.
@@ -391,41 +401,135 @@ fn relation(written: &UnitKey, changed: &UnitKey) -> Relation {
     }
 }
 
-/// Step 4 of "Staleness per key": the conflict table decides from each
-/// change recorded after the base in the written key's file, in version
-/// order. `Ok` lists the changes the write commutes over. `Err` lists, in
-/// version order, those it does not; it is empty when no change to a related
-/// key explains why the base is not current. A rekey refuses too, until a
-/// write follows a rename.
+/// The most renames one write follows (ADR 0043, "The conflict table").
+const MAX_REKEYS: usize = 8;
+
+/// What the conflict table makes of the changes after a base.
+enum Composed<'a> {
+    /// Every cell commutes: the changes the write is rebased over.
+    Commute(Vec<Rebased>),
+    /// The first rename, in version order, whose cell rekeys, and the
+    /// changes before it, which commute.
+    Rekey(&'a KeyRecord, Vec<Rebased>),
+    /// The changes whose cell conflicts, in version order; none when no
+    /// change to a related key explains why the base is not current.
+    Conflict(Vec<&'a KeyRecord>),
+}
+
+/// The cells for a write of `kind` to `key` over each change recorded after
+/// `base_version` in its file. After a rekey nothing needs explaining: the
+/// rename did.
 fn compose<'a>(
     table: &ConflictTable,
-    write: &KeyedWrite,
+    (key, kind): (&UnitKey, ChangeKind),
     records: &'a [KeyRecord],
     base_version: u64,
-) -> Result<Vec<Rebased>, Vec<&'a KeyRecord>> {
+    rekeyed: bool,
+) -> Composed<'a> {
     let mut changes: Vec<(&KeyRecord, ChangeKind)> = records
         .iter()
-        .filter(|other| other.version > base_version && other.key.path() == write.key.path())
-        .filter_map(|other| other.kind.map(|kind| (other, kind)))
+        .filter(|other| other.version > base_version && other.key.path() == key.path())
+        .filter_map(|other| other.kind.map(|recorded| (other, recorded)))
         .collect();
     changes.sort_by_key(|(change, _)| change.version);
-    let (mut rebased, mut refusing) = (Vec::new(), Vec::new());
-    for (change, kind) in changes {
-        match table.cell(relation(&write.key, &change.key), kind, write.kind) {
+    let (mut rebased, mut refusing, mut rename) = (Vec::new(), Vec::new(), None);
+    for (change, recorded) in changes {
+        match table.cell(relation(key, &change.key), recorded, kind) {
             Composition::Commute => rebased.push(Rebased {
                 key: change.key.clone(),
                 from_version: base_version,
                 to_version: change.version,
-                kind,
+                kind: recorded,
                 session_id: change.author.clone(),
+                rekeyed: None,
             }),
-            Composition::Rekey | Composition::Conflict => refusing.push(change),
+            Composition::Rekey => rename = rename.or(Some(change)),
+            Composition::Conflict => refusing.push(change),
         }
     }
-    if !refusing.is_empty() || rebased.iter().all(|over| !write.key.related(&over.key)) {
-        return Err(refusing);
+    match rename {
+        _ if !refusing.is_empty() => Composed::Conflict(refusing),
+        Some(rename) => {
+            rebased.retain(|over| over.to_version < rename.version);
+            Composed::Rekey(rename, rebased)
+        }
+        None if !rekeyed && rebased.iter().all(|over| !key.related(&over.key)) => {
+            Composed::Conflict(Vec::new())
+        }
+        None => Composed::Commute(rebased),
     }
-    Ok(rebased)
+}
+
+/// The key a write of `key` names once `rename` is followed, when the
+/// write's base is the state the rename started from: for the renamed key
+/// itself, the hash it had (`hash`, on the first rename followed) or a
+/// version no older than its last change before the rename; for a key inside
+/// it, a base no older than that change.
+fn rekey(key: &UnitKey, rename: &KeyRecord, version: u64, hash: Option<&str>) -> Option<UnitKey> {
+    let covered = match (&rename.renamed_from, hash) {
+        (Some((_, from)), Some(hash)) if *key == rename.key => from == hash,
+        (Some((from, _)), _) => version >= *from,
+        (None, _) => *key != rename.key,
+    };
+    let (
+        UnitKey::Symbol { path, symbol },
+        UnitKey::Symbol { symbol: old, .. },
+        Some(UnitKey::Symbol { symbol: new, .. }),
+    ) = (key, &rename.key, &rename.renamed_to)
+    else {
+        return None;
+    };
+    let inner = symbol.strip_prefix(old.as_slice())?;
+    let names: Vec<String> = new.iter().chain(inner).cloned().collect();
+    (covered && valid_symbol_key(&names)).then(|| UnitKey::Symbol {
+        path: path.clone(),
+        symbol: names,
+    })
+}
+
+/// Step 4 of "Staleness per key": the conflict table decides from each
+/// change recorded after the base in the written key's file, in version
+/// order. A rekey follows the rename to the new key and decides again from
+/// the rename's result, the new name's `add` at the next version, through at
+/// most `MAX_REKEYS` renames. `Ok` lists what the write was rebased over,
+/// each rename it followed with `rekeyed`; `Err` the changes it conflicts
+/// with, a rename it cannot follow among them.
+fn decide_stale<'a>(
+    table: &ConflictTable,
+    write: &KeyedWrite,
+    records: &'a [KeyRecord],
+    (base_version, base_hash): (u64, &str),
+) -> Result<Vec<Rebased>, Vec<&'a KeyRecord>> {
+    let (mut key, mut version, mut over) = (write.key.clone(), base_version, Vec::new());
+    loop {
+        let followed = over
+            .iter()
+            .filter(|over: &&Rebased| over.rekeyed.is_some())
+            .count();
+        match compose(table, (&key, write.kind), records, version, followed > 0) {
+            Composed::Commute(rebased) => {
+                over.extend(rebased);
+                return Ok(over);
+            }
+            Composed::Conflict(refusing) => return Err(refusing),
+            Composed::Rekey(rename, rebased) => {
+                let hash = (followed == 0).then_some(base_hash);
+                let to = rekey(&key, rename, version, hash)
+                    .filter(|_| followed < MAX_REKEYS)
+                    .ok_or_else(|| vec![rename])?;
+                over.extend(rebased);
+                over.push(Rebased {
+                    key: rename.key.clone(),
+                    from_version: version,
+                    to_version: rename.version,
+                    kind: ChangeKind::Rename,
+                    session_id: rename.author.clone(),
+                    rekeyed: Some(to.clone()),
+                });
+                (key, version) = (to, rename.version + 1);
+            }
+        }
+    }
 }
 
 /// Decide each written key in the order of ADR 0043's "Staleness per key".
@@ -507,7 +611,7 @@ pub(crate) fn check_writes(
                 if base_hash == record.hash && !enclosing_changed {
                     continue;
                 }
-                match compose(&table, write, records, base_version) {
+                match decide_stale(&table, write, records, (base_version, base_hash)) {
                     Ok(over) => check.rebased.extend(over),
                     Err(refusing) => {
                         // Named first: another session's change, so a rename
@@ -682,6 +786,19 @@ pub(crate) fn decide_report_keys(
     })
 }
 
+/// A reported rename's new key: `report_keys` records the rename and then,
+/// at the next version, the `add` of a symbol of the same file.
+fn renamed_to(entry: &RecordedKey, next: Option<&RecordedKey>) -> Option<UnitKey> {
+    next.filter(|next| {
+        entry.kind == Some(ChangeKind::Rename)
+            && next.kind == Some(ChangeKind::Add)
+            && next.key != entry.key
+            && next.key.path() == entry.key.path()
+            && matches!(next.key, UnitKey::Symbol { .. })
+    })
+    .map(|next| next.key.clone())
+}
+
 pub(crate) fn apply_keys_recorded(
     state: &mut State,
     workspace_id: &str,
@@ -701,7 +818,7 @@ pub(crate) fn apply_keys_recorded(
     let mut clock = units.clock;
     let mut records = units.records.get(workspace_id).cloned().unwrap_or_default();
     let mut bases = units.bases.get(session_id).cloned().unwrap_or_default();
-    for entry in keys {
+    for (position, entry) in keys.iter().enumerate() {
         validate_key(&entry.key)?;
         if !valid_hash(&entry.hash) {
             return bad("A recorded key hash is 64 hexadecimal characters or \"missing\"");
@@ -722,6 +839,7 @@ pub(crate) fn apply_keys_recorded(
                     return bad("A key change takes the next version, in order");
                 }
                 clock = entry.version;
+                let renamed_to = renamed_to(entry, keys.get(position + 1)).filter(|_| !refused);
                 let new = KeyRecord {
                     key: entry.key.clone(),
                     version: entry.version,
@@ -729,6 +847,12 @@ pub(crate) fn apply_keys_recorded(
                     kind,
                     // A change found by a refusal was nobody's report.
                     author: (kind.is_some() && !refused).then(|| session_id.to_owned()),
+                    renamed_from: found
+                        .ok()
+                        .filter(|_| renamed_to.is_some())
+                        .and_then(|index| records.get(index))
+                        .map(|old| (old.version, old.hash.clone())),
+                    renamed_to,
                 };
                 match found {
                     Ok(index) => {
