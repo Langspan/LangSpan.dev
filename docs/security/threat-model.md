@@ -22,6 +22,7 @@ been written down since this index was added.
 | Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). No real-host run. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
+| Dashboard → `gh` and GitHub (proposed) | [Value view data and GitHub through `gh` (proposed)](#value-view-data-and-github-through-gh-proposed) | Not recorded: not built ([ADR 0045](../adr/0045-dashboard-value-view.md), issue #670). |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
@@ -850,6 +851,27 @@ messages, notes and workspace roots.
 | Information disclosure | Loopback only unless `--allow-network` is given, which warns; a non-loopback address is refused otherwise, and an IPv4-mapped loopback address counts as non-loopback. Plain HTTP: off the machine, the token and view are only as private as the channel, so the documented way from a phone is an SSH tunnel or a VPN to the Mac. Responses are `no-store`, `no-referrer`, `nosniff` and not frameable. A teammate's work is shown as it was published to this machine; nothing new leaves the machine. The page requests nothing but `/api/state` on its own origin: no fonts, images, scripts or styles from anywhere, and `img-src 'none'`. The view's row IDs add a teammate's published participant ID, which the publication already carries on the Git remote. The page never writes the token anywhere; it reads it from its own URL. |
 | Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. |
 | Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. |
+
+## Value view data and GitHub through `gh` (proposed)
+
+[ADR 0045](../adr/0045-dashboard-value-view.md) adds `GET /api/value` to the
+dashboard server, under the [dashboard](#dashboard)'s token, `Host` check,
+policy and loopback default. Its local inputs add no boundary: the
+coordinator log through the read-only `Command::Events`, Git through the
+dashboard's Git runner, and Claude Code transcripts through the reader and
+bounds of [`langspan tokens`](#tokens-per-merged-change). The new boundary is
+a child process: with `"dashboard_github": true` in `config.json` (off by
+default), the server runs the owner's `gh` CLI for read-only GitHub
+requests. Not built yet (issues #669 and #670).
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Spoofing**: another program answers as `gh` | `gh` is found on `PATH` once at start and run by absolute path, never through a shell. The repository comes from the origin remote, must match `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+`, and is passed as one argument. | A same-user process can put another `gh` first on `PATH` or answer with made-up data; the figures are the owner's own measurement. |
+| **Tampering**: issue or pull request text steers the page or an agent | GitHub text is data. Titles are matched against fixed patterns and dropped; labels are compared to fixed names. Nothing from GitHub reaches the page as text, a model or a briefing. Answers are parsed into typed fields at the edge; an item of the wrong shape is dropped and counted. | Anyone who can file an issue or name a pull request can change the counts. |
+| **Repudiation** | Each `gh` call's endpoint, exit status and duration go to stderr, not its output. Reads record nothing in the event log. | GitHub's own audit records the requests. |
+| **Information disclosure** | Off by default. GET requests only, with `gh`'s own sign-in, which LangSpan never reads (`gh auth token` is never run, `gh`'s configuration never opened). The page shows counts and times, never titles, bodies or logins. No repository content is sent. | GitHub sees which repository is read and when. |
+| **Denial of service** | Each call has a 20-second limit and at most 8 MiB of output, at most 1,000 items per kind; the process group is stopped at the limit. One refresh at a time, at most every 10 minutes; `/api/value` serves the last good answer meanwhile. Standard input is closed and `GH_PROMPT_DISABLED=1` set. | GitHub's rate limit applies to the owner's sign-in; a refused call shows that source as failing. |
+| **Elevation of privilege** | No route, argument or setting writes to GitHub. A failure fails closed: the source reports `failed` and its panels show the error state, never stale figures as current. | `gh` holds whatever scopes the owner signed in with; LangSpan relies on sending only GET requests. |
 
 ## The first-run demo
 
