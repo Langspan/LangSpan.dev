@@ -37,6 +37,11 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 name = "claude_headless"
 path = "tests/live/claude_headless.rs"
 
+# Issue #636: the "since the last session here" briefing on a real host; ignored.
+[[test]]
+name = "claude_since"
+path = "tests/live/claude_since.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
