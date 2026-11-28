@@ -280,6 +280,11 @@ Delivery is advisory and recorded:
   told between steps is left out of later briefings; one shown by a
   briefing or told by a write-time alert is not told between steps. Two
   watchers of one session never tell one notice twice.
+- `langspan recap` lists, under each interface change, the sessions it was
+  told to and how (`recap.notice_recipients`, capability `notice_recipients`).
+  The coordinator keeps the last 64 notices told per session, so an old
+  delivery drops out of the list; `langspan events` keeps each one with its
+  time.
 - An ask with nothing to tell writes nothing to the store and does not count
   as the session's activity.
 - The watcher exits 0, silently, when the turn it started in ends, the

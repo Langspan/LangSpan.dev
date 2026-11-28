@@ -45,6 +45,7 @@ order. The table below is generated: each row's fields are
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
+| `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) | 10 |
 | `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) | none |
 | `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) | 5 |

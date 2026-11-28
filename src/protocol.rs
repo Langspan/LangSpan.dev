@@ -52,6 +52,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
+    ("notice_recipients", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
     ("recap_since", None),
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
@@ -173,6 +174,11 @@ pub fn encode_with(
         && let Outcome::Recap { recap } = &mut earlier.outcome
     {
         recap.since = None;
+    }
+    if !granted.has("notice_recipients")
+        && let Outcome::Recap { recap } = &mut earlier.outcome
+    {
+        recap.notice_recipients.clear();
     }
     if !granted.has("rename_holds")
         && let Outcome::CallBreaks { callers, .. } = &mut earlier.outcome

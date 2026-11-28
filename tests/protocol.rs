@@ -2223,6 +2223,7 @@ fn anchored_notes_reach_an_earlier_client_only_while_current_and_without_the_new
         omitted_sessions: 0,
         omitted_items: 0,
         interface_changes: Vec::new(),
+        notice_recipients: Vec::new(),
         checks: Vec::new(),
         landings: Vec::new(),
         notes: vec![
@@ -3713,4 +3714,32 @@ fn no_version_gets_a_shape_function_of_its_own() {
         })
     });
     assert_eq!(shaped.count(), 0);
+}
+
+/// Issue #489: a recap's `notice_recipients` reach only a client with the
+/// `notice_recipients` capability, which no frozen version has.
+#[test]
+fn notice_recipients_reach_only_a_client_with_the_notice_recipients_capability() {
+    let with = include_bytes!("../fixtures/capabilities/notice_recipients/with.json");
+    let without = include_bytes!("../fixtures/capabilities/notice_recipients/without.json");
+    let response: Response = serde_json::from_slice(with).unwrap();
+    let all = Capabilities::ALL.names();
+    assert_eq!(
+        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
+        with
+    );
+    let others: Vec<String> = all
+        .iter()
+        .filter(|name| *name != "notice_recipients")
+        .cloned()
+        .collect();
+    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    assert_eq!(
+        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
+        String::from_utf8_lossy(without)
+    );
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
+        assert!(!text.contains("notice_recipients"), "{version}: {text}");
+    }
 }
