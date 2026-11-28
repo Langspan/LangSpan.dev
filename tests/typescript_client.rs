@@ -27,16 +27,27 @@ fn the_typescript_client_passes_its_suite_against_this_coordinator() {
         }
     }
     let package = concat!(env!("CARGO_MANIFEST_DIR"), "/clients/typescript");
+    // The package test needs the client's dev tools (`npm ci`), which only
+    // the client's CI job installs and requires; here it skips without them.
     let out = Command::new("node")
-        .args(["--test", "test/*.test.ts"])
+        .args(["--test", "test/*.test.ts", "test/package/*.test.ts"])
         .env("LANGSPAN_BIN", env!("CARGO_BIN_EXE_langspan"))
+        .env_remove("LANGSPAN_REQUIRE_TOOLS")
         .current_dir(package)
         .output()
         .unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
     assert!(
         out.status.success(),
-        "node --test in clients/typescript failed:\n{}\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
+        "node --test in clients/typescript failed:\n{stdout}\n{stderr}"
     );
+    // A node test that skipped says why: pass its line on.
+    for line in stdout.lines().chain(stderr.lines()) {
+        if line.contains("skipped:") {
+            eprintln!("{}", line.trim());
+        }
+    }
 }
