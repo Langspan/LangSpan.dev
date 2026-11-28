@@ -6,7 +6,8 @@ that decides admissions for a coordination domain. A client is a hook, the
 command line, the MCP adapter, an editor or any other program that sends it
 requests. [ADR 0043](../adr/0043-coordination-protocol.md) records the
 decisions behind this document; where the two disagree, the ADR wins and this
-document is a bug.
+document is a bug. [Embedding the protocol](embedding.md) covers the
+TypeScript client and linking the reference engine.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY" and "OPTIONAL" in this

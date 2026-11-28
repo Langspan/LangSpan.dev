@@ -1,0 +1,92 @@
+// Commands: interface changes and notes; messages (`CommandWire` in
+// `crates/langspan-core/src/command.rs`, in its order).
+
+import type { InterfaceChange } from "../values.ts";
+
+export interface ObserveInterfaceCommand {
+  op: "observe_interface";
+  workspace_id: string;
+  path: string;
+  changes: InterfaceChange[];
+  dependents: string[];
+}
+
+/** Internal to the daemon's scan. */
+export interface ObserveInterfaceDependentsCommand {
+  op: "observe_interface_dependents";
+  notice_workspace_id: string;
+  notice_id: string;
+  workspace_id: string;
+  paths: string[];
+}
+
+/** Keep a note; `symbol` anchors it to one indexed definition. */
+export interface RememberCommand {
+  op: "remember";
+  workspace_id: string;
+  author: string | null;
+  text: string;
+  paths: string[];
+  symbol?: string;
+  tags?: string[];
+}
+
+export interface ObserveNoteAnchorsCommand {
+  op: "observe_note_anchors";
+  workspace_id: string;
+}
+
+export interface ForgetCommand {
+  op: "forget";
+  workspace_id: string;
+  note_id: string;
+}
+
+/** One line to a session (`to`), or to every other one; `from` null is the owner. */
+export interface SendMessageCommand {
+  op: "send_message";
+  workspace_id: string;
+  from: string | null;
+  to: string | null;
+  text: string;
+  paths: string[];
+  /** Publish it to the sessions on other machines too; capability `remote_messages`. */
+  remote?: boolean;
+}
+
+export interface AckMessageCommand {
+  op: "ack_message";
+  session_id: string;
+  message_id: string;
+}
+
+/** Read-only: one message as it was sent. */
+export interface ShowMessageCommand {
+  op: "show_message";
+  workspace_id: string;
+  message_id: string;
+}
+
+/** Read-only: who was given a sent message. */
+export interface MessageStatusCommand {
+  op: "message_status";
+  workspace_id: string;
+  from?: string;
+  message_id?: string;
+}
+
+/** Leave one line for the next other session of this session's workspace. */
+export interface HandoffCommand {
+  op: "handoff";
+  session_id: string;
+  text: string;
+  paths: string[];
+}
+
+/** Withdraw a message; `message_id` null is the newest one `from` sent. */
+export interface RetractMessageCommand {
+  op: "retract_message";
+  workspace_id: string;
+  from: string | null;
+  message_id: string | null;
+}
