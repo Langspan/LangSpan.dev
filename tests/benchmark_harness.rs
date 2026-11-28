@@ -247,6 +247,16 @@ fn dry_run_langspan_shared_arm() {
 }
 
 #[test]
+fn two_machines_split_and_exchange() {
+    python_suite("test_two_machines.py", Some("TwoMachinesUnit"));
+}
+
+#[test]
+fn dry_run_cross_machine_arm() {
+    dry_run_suite("test_two_machines.py", "TwoMachinesDryRun");
+}
+
+#[test]
 fn holder_wait_comparison() {
     python_suite("test_holder_wait.py", None);
 }

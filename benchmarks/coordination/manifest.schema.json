@@ -65,6 +65,9 @@
               },
               "langspan_shared": {
                 "$ref": "#/$defs/arm"
+              },
+              "langspan_remote": {
+                "$ref": "#/$defs/arm"
               }
             }
           }

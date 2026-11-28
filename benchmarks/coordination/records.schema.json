@@ -108,7 +108,8 @@
             "langspan",
             "comparable_tool",
             "shared",
-            "langspan_shared"
+            "langspan_shared",
+            "langspan_remote"
           ]
         },
         "repetition": {

@@ -385,8 +385,9 @@ def main(argv=None):
     run.add_argument("--families", nargs="+", required=True, choices=families.FAMILIES)
     run.add_argument("--sessions", nargs="+", required=True, type=int, choices=families.SESSION_COUNTS)
     run.add_argument("--seeds", nargs="+", required=True, type=int)
-    run.add_argument("--arms", nargs="+", default=list(driver.ARMS), choices=driver.ARMS + driver.SHARED_ARMS,
-                     help="default: the three compared arms; `shared` puts every session in one checkout")
+    run.add_argument("--arms", nargs="+", default=list(driver.ARMS), choices=driver.ARMS + driver.OTHER_ARMS,
+                     help="default: the three compared arms; `shared` puts every session in one checkout; "
+                          "`langspan_remote` splits them between two coordinators that share a Git remote")
     run.add_argument("--agent", default="standin", choices=driver.AGENTS)
     run.add_argument("--langspan", type=Path, help="the langspan binary, for the langspan arm")
     run.add_argument("--output", type=Path, required=True, help="the matrix directory; reused to resume")
