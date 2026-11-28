@@ -316,6 +316,7 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
             Reading {
                 deadline: until,
                 made: None,
+                named: None,
             },
         );
         for (index, sessions) in owners.foreign.iter().enumerate() {

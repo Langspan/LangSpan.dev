@@ -919,6 +919,78 @@ async fn the_mcp_tool_commits_only_the_sessions_own_changes() {
     assert_eq!(f.status(), " M b.txt\n");
 }
 
+/// Issue #685, through MCP's process boundary: `paths` commits only the
+/// named file, and a file no session wrote (here written outside any hook)
+/// is taken and listed in `claimed`.
+#[tokio::test]
+async fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
+    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    fs::write(f.work().join("gen.txt"), "generated\n").unwrap();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command.env("LANGSPAN_AUTOSTART", "off");
+    command
+        .arg("mcp")
+        .arg("--state-dir")
+        .arg(f.state())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+    let request = CallToolRequestParams::new("langspan_commit_mine").with_arguments(
+        json!({
+            "request_id": "alice-commit-1", "workspace_id": "work",
+            "session_id": format!("claude-code.{ALICE}"), "message": "generated",
+            "paths": ["gen.txt"],
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.is_error, Some(false), "{result:?}");
+    let value = result.structured_content.unwrap();
+    assert_eq!(value["result"], "committed", "{value}");
+    assert_eq!(value["paths"], json!(["gen.txt"]), "{value}");
+    assert_eq!(value["claimed"], json!(["gen.txt"]), "{value}");
+    client.cancel().await.unwrap();
+    assert_eq!(f.status(), " M a.txt\n");
+}
+
+/// Review of #692: a binary file another session wrote, then changed again
+/// outside any hook, matches none of that session's journaled versions. The
+/// journal still says it changed the file, so naming it is refused. Needs the
+/// real journal, Git and the CLI process.
+#[test]
+fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_change() {
+    let f = Fixture::new();
+    f.write(BOB, "bob-bin-1", "bin.dat", "bob\0bytes\n");
+    let mut grown = fs::read(f.work().join("bin.dat")).unwrap();
+    grown.extend_from_slice(b"\0generated\n");
+    fs::write(f.work().join("bin.dat"), grown).unwrap();
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["commit", "--mine", "--session"])
+        .arg(format!("claude-code.{ALICE}"))
+        .arg("--root")
+        .arg(f.work())
+        .args(["-m", "binary", "bin.dat"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let text = said(&output);
+    assert!(!output.status.success(), "{text}");
+    assert!(text.contains("another session"), "{text}");
+    assert!(text.contains(BOB), "{text}");
+    assert!(!f.head_files().contains("bin.dat"), "{}", f.head_files());
+}
+
 impl Fixture {
     /// The end of a session's reply.
     fn stop(&self, session: &str) -> Run {

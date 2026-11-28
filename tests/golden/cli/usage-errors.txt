@@ -236,7 +236,7 @@ stderr: {"level":"error","message":"a commit message is required: -m MESSAGE"}
 
 $ langspan commit
 exit 1
-stderr: {"level":"error","message":"`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR]"}
+stderr: {"level":"error","message":"`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]"}
 
 $ langspan install --hosts nothing
 exit 1
