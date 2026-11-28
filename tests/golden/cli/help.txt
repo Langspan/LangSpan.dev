@@ -124,6 +124,17 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
+  ship BRANCH COMMIT... [--remote NAME] [--root DIR]
+                                 Put your own commits (oldest first) on your pull-
+                                 request BRANCH without touching your checkout:
+                                 cherry-picked in memory onto the remote's BRANCH, or
+                                 its default branch when BRANCH is new, and pushed as
+                                 a fast-forward. Never forced, never to the default
+                                 branch. On a conflict nothing is pushed and the paths
+                                 are named (exit 1)
+  ship BRANCH --sync [--remote NAME] [--root DIR]
+                                 Merge the remote's default branch into its BRANCH in
+                                 memory and push the merge, as for ship
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID
