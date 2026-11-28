@@ -32,6 +32,8 @@ export const CAPABILITIES = [
   "inflight_partial",
   "interface_notices",
   "landing_rewrites",
+  "notice_recipients",
+  "opaque_events",
   "outline_reads",
   "recap_since",
   "refusal_outcomes",
