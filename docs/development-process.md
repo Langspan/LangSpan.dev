@@ -28,6 +28,19 @@ A new wire field adds a named capability, one line in `CAPABILITIES` in
 protocol version. The version changes only for a breaking change
 ([ADR 0037](adr/0037-protocol-capabilities.md)).
 
+## Agent models
+
+Pick the model and effort for an agent task by the first row that matches.
+
+| Step | When the task is | Model | Effort |
+| --- | --- | --- | --- |
+| 1 | Simple, well-scoped and high-volume: fixtures, golden files, labels, small docs | Haiku | low |
+| 2 | A large feature that one agent owns end to end | Fable | high |
+| 3 | Security, a design decision, or a bug in coordination, landing or the store | Opus | high |
+| 4 | Everything else (the default) | Sonnet | medium |
+
+A `model:` label on the issue names the tier and overrides this table.
+
 ## Work in progress
 
 Limit open work so that each pull request merges quickly:
