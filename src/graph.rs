@@ -11,7 +11,11 @@ use langspan_core::InterfaceChange;
 use langspan_graph::MAX_SOURCE_BYTES;
 use langspan_graph::{FileGraph, Language};
 use rusqlite::{Connection, params};
-use std::{collections::BTreeMap, path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 use write::{innermost, read_exact_version, write_scan_blind};
 
 const SCHEMA: i64 = 4;
@@ -116,10 +120,25 @@ impl Index {
             .collect();
         let moved = self.moves(workspace_id, &indexed, &removed, files)?;
         let mut notices = Vec::new();
+        // What the scan says came with `HEAD` (a merge, rebase or checkout of
+        // another commit), not from this checkout's own edits: the file was
+        // equal to `HEAD` at the last scan and is equal to it now, so the
+        // change belongs to the commit that brought it.
+        let mut by_head: BTreeSet<String> = BTreeSet::new();
+        if scan.vs_head {
+            for path in files.keys().chain(removed.iter()) {
+                if self.was_clean(workspace_id, path)? == Some(true) {
+                    by_head.insert(path.clone());
+                }
+            }
+        }
         for path in &removed {
             let Some(baseline) = self.baseline(workspace_id, path)? else {
                 continue;
             };
+            if by_head.contains(path) && !scan.missing.contains(path) && !moved.contains_key(path) {
+                continue;
+            }
             notices.extend(match moved.get(path) {
                 Some(to) => self.moved_notice(workspace_id, path, to, baseline)?,
                 None => self.notice(
@@ -163,9 +182,15 @@ impl Index {
         }
         for (path, digest) in files {
             transaction.execute(
-                "INSERT INTO files(workspace_id, path, scan_digest) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest",
-                params![workspace_id, path, digest],
+                "INSERT INTO files(workspace_id, path, scan_digest, dirty) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest,
+                    dirty = excluded.dirty",
+                params![
+                    workspace_id,
+                    path,
+                    digest,
+                    scan.vs_head.then(|| scan.dirty.contains_key(path))
+                ],
             )?;
         }
         write_scan_blind(&transaction, workspace_id, &scan.blind)?;
@@ -315,7 +340,9 @@ impl Index {
             if graph.partial {
                 continue;
             }
-            if let Some(before) = before {
+            if let Some(before) = before
+                && !(by_head.contains(path) && !scan.dirty.contains_key(path))
+            {
                 notices.extend(self.notice(
                     workspace_id,
                     path,

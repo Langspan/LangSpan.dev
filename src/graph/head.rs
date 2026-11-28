@@ -116,13 +116,21 @@ impl Index {
                 };
                 match head {
                     Some(head) => {
+                        let exported: BTreeSet<(&str, SymbolKind)> = head
+                            .symbols
+                            .iter()
+                            .filter(|symbol| symbol.exported)
+                            .map(|symbol| (symbol.name.as_str(), symbol.kind))
+                            .collect();
                         let renamed = self.renamed_since(workspace_id, path, &head)?;
                         self.added_or_changed(workspace_id, path, &head)?
                             .into_iter()
                             .map(|symbol| {
                                 let from =
                                     renamed.get(&(symbol.name.clone(), symbol.kind)).cloned();
-                                (symbol, from)
+                                let fresh =
+                                    !exported.contains(&(symbol.name.as_str(), symbol.kind));
+                                (symbol, from, fresh)
                             })
                             .collect()
                     }
@@ -134,17 +142,18 @@ impl Index {
                 "DELETE FROM inflight WHERE workspace_id = ?1 AND path = ?2",
                 params![workspace_id, path],
             )?;
-            for (symbol, renamed_from) in &inflight {
+            for (symbol, renamed_from, fresh) in &inflight {
                 transaction.execute(
-                    "INSERT INTO inflight(workspace_id, path, name, kind, signature, renamed_from)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT INTO inflight(workspace_id, path, name, kind, signature, renamed_from, fresh)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         workspace_id,
                         path,
                         symbol.name,
                         symbol.kind.name(),
                         symbol.signature,
-                        renamed_from
+                        renamed_from,
+                        fresh
                     ],
                 )?;
             }
