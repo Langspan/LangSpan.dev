@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0](https://github.com/Langspan/LangSpan.dev/compare/v0.13.0...v0.14.0) (2026-11-28)
+
+
+### Features
+
+* **dashboard:** /api/value from the coordinator log, Git and transcripts ([#669](https://github.com/Langspan/LangSpan.dev/issues/669)) ([#675](https://github.com/Langspan/LangSpan.dev/issues/675)) ([41fc5fd](https://github.com/Langspan/LangSpan.dev/commit/41fc5fd5549b3854949fb56fe2cdc75d5fd84d2e))
+* **dashboard:** two views, Live and Value; a card's file facts in its popover ([#668](https://github.com/Langspan/LangSpan.dev/issues/668)) ([#673](https://github.com/Langspan/LangSpan.dev/issues/673)) ([b2342a0](https://github.com/Langspan/LangSpan.dev/commit/b2342a0c569ffcfe70d4e568b9d2b16b6e7e4c4d))
+
 ## [0.13.0](https://github.com/Langspan/LangSpan.dev/compare/v0.12.0...v0.13.0) (2026-11-28)
 
 
