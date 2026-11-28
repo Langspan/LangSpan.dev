@@ -1281,8 +1281,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
                 ));
             }
             state.generation = *generation;
-            // The new generation's anchor, if any, is the next event.
-            state.clock_anchor = None;
+            remote::apply_booted(state);
             // A refusal is settled within the run it was given in.
             state.unsettled.clear();
             for lease in state.leases.values_mut() {
@@ -1315,6 +1314,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
                 ));
             }
             state.clock_anchor = Some(*anchor);
+            remote::apply_clock_anchored(state, anchor);
         }
     }
     Ok(())

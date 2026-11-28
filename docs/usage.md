@@ -224,7 +224,7 @@ time:
 | `lease_not_active` | No | The lease is no longer active. |
 | `lease_not_found` | No | The lease does not exist. |
 | `message_not_kept` | No | The message is older than the oldest kept event. |
-| `message_secret_shape` | Same ID | A message for other machines holds text that looks like a secret; remove it, or send without `--remote`. |
+| `message_secret_shape` | Same ID | A message for other machines holds text or a path that looks like a secret; remove it, or send without `--remote`. |
 | `no_current_evidence` | No | A landing has no passing check for exactly the landed tree. |
 | `not_checkout_top` | No | The root is not the top directory of its checkout. |
 | `not_holder` | No | Only the session holding the lease can do that. |

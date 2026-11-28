@@ -65,7 +65,7 @@ ID works once the cause is fixed.
 | --- | --- | --- |
 | Remote sharing not enabled for the workspace | `remote_not_enabled` | "This workspace publishes nothing to a remote. To send messages to other machines, the owner runs `langspan remote enable WORKSPACE --name NAME --share-messages on`." |
 | Enabled without `--share-messages on` | `remote_messages_off` | "Message sharing is off for this workspace. The owner turns it on with `langspan remote enable ... --share-messages on`. Send without `--remote` to keep the message on this machine." |
-| Text that redaction would change | `message_secret_shape` | "The message holds text that looks like a secret (KIND), so it was not sent. Remove that text, or send without `--remote`." |
+| Text, or a path, that redaction would change | `message_secret_shape` | "The message holds text that looks like a secret (KIND), so it was not sent. Remove that text, or send without `--remote`." |
 | 8 remote messages sent from this workspace in the last 30 minutes, retracted ones included | `remote_messages_quota` | "8 messages were sent from this workspace to other machines in the last 30 minutes. A retracted message still counts. The next can be sent in N minutes." |
 | The `messages` array would pass 6 KiB | `remote_messages_full` | "The messages already published from this workspace leave no room for this one. Send a shorter message, or wait until the oldest leaves the publication in N minutes." |
 | A daemon without the capability (see the wire format) | `remote_messages_unsupported` | "The running coordinator cannot send messages to other machines. Restart it with this version of LangSpan." |
@@ -74,6 +74,8 @@ The secret check runs on the text as typed, in the client, with the redaction
 rules of `src/text/redact.rs` (`contains_secret`, which ignores the owner's home
 directory). The daemon checks again. Clients redact before sending, so the
 daemon also refuses a remote message that contains the `[redacted]` mark.
+Redaction does not rewrite paths, which name files, so the daemon refuses a
+remote message with a path that `contains_secret` matches before recording it.
 Redaction catches known shapes only. A secret in another shape is published.
 
 The send quota is a rolling window, not a count of live messages: the daemon

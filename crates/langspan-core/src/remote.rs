@@ -68,6 +68,11 @@ pub(crate) struct RemoteSent {
     pub(crate) at_ms: u64,
     #[serde(default, skip_serializing_if = "is_false")]
     pub(crate) retracted: bool,
+    /// When it was sent on the wall clock, held from a restart until the
+    /// new generation's clock anchor places `at_ms` on its clock. While
+    /// set, the message is neither published nor counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) wall_ms: Option<u64>,
 }
 
 /// The sessions of this machine already given one teammate's message.
@@ -415,7 +420,42 @@ fn live_sent<'a>(
         .map(Vec::as_slice)
         .unwrap_or(&[])
         .iter()
-        .filter(move |sent| sent.at_ms <= now_ms && now_ms - sent.at_ms < REMOTE_MESSAGE_MS)
+        .filter(move |sent| {
+            sent.wall_ms.is_none()
+                && sent.at_ms <= now_ms
+                && now_ms - sent.at_ms < REMOTE_MESSAGE_MS
+        })
+}
+
+/// At a restart, each sent message's time leaves the old generation's
+/// clock: that clock restarts with the machine, so a time on it could fall
+/// within the window again after a reboot. Without the old generation's
+/// anchor (a log from before anchors) the times stay as they are. The old
+/// anchor is cleared: the new generation's anchor, if any, is the next event.
+pub(crate) fn apply_booted(state: &mut State) {
+    let Some(anchor) = state.clock_anchor.take() else {
+        return;
+    };
+    for sent in state.remote_sent.values_mut().flatten() {
+        sent.wall_ms.get_or_insert(anchor.wall(sent.at_ms));
+    }
+}
+
+/// The new generation's anchor places each sent message on its clock by
+/// the wall time since it was sent. One whose window ended by the wall
+/// clock, or that was sent before this clock started, is gone. A wall
+/// clock set back gives a message at most its whole window from now.
+pub(crate) fn apply_clock_anchored(state: &mut State, anchor: &ClockAnchor) {
+    for sent in state.remote_sent.values_mut() {
+        sent.retain_mut(|sent| {
+            let Some(wall_ms) = sent.wall_ms.take() else {
+                return true;
+            };
+            let elapsed = anchor.wall_ms.saturating_sub(wall_ms);
+            sent.at_ms = anchor.clock_ms.saturating_sub(elapsed);
+            elapsed < REMOTE_MESSAGE_MS && elapsed <= anchor.clock_ms
+        });
+    }
 }
 
 /// The send checks of ADR 0041 for a message sent with `--remote`, in its
@@ -447,8 +487,9 @@ pub(crate) fn remote_send(
             "A message to other machines goes to every session there; leave out the recipient",
         ));
     }
-    // Clients redact before sending, so a redaction mark is a secret
-    // shape the client found.
+    // Clients redact the text before sending, so a redaction mark is a
+    // secret shape the client found. Paths are not rewritten: the daemon
+    // refuses a secret-shaped one before this runs (`refuse_secret`).
     if message.text.contains("[redacted]") || message.paths.iter().any(|p| p.contains("[redacted]"))
     {
         return Err(error(
@@ -537,6 +578,7 @@ pub(crate) fn apply_remote_sent(state: &mut State, message: &Message, at_ms: u64
             },
             at_ms,
             retracted: false,
+            wall_ms: None,
         },
     );
     sent.truncate(2 * REMOTE_MESSAGES);

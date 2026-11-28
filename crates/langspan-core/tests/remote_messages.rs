@@ -353,6 +353,109 @@ fn a_retraction_frees_no_slot_and_the_quota_survives_a_restart() {
     ));
 }
 
+/// The events a daemon commits as a generation starts: its clock read
+/// against the wall clock (`Store::open`).
+fn boot(state: &mut State, generation: u64, clock_ms: u64, wall_ms: u64) {
+    apply(state, &Event::Booted { generation }).unwrap();
+    let anchor = langspan_core::ClockAnchor {
+        generation,
+        clock_ms,
+        wall_ms,
+    };
+    apply(state, &Event::ClockAnchored { anchor }).unwrap();
+}
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+const HOUR_MS: u64 = 60 * 60 * 1000;
+
+#[test]
+fn a_message_from_before_a_reboot_never_comes_back_and_a_daemon_restart_keeps_it() {
+    // Sent an hour after the machine started, on its uptime clock.
+    let sent = |state: &mut State, log: &mut Vec<Event>| {
+        for n in 0..8 {
+            ok(run(
+                state,
+                log,
+                &format!("m{n}"),
+                send("Hold off", &[], true),
+                HOUR_MS,
+            ));
+        }
+    };
+    let (mut state, mut log) = ready(Some(true));
+    let anchor = langspan_core::ClockAnchor {
+        generation: 1,
+        clock_ms: 0,
+        wall_ms: 10 * DAY_MS,
+    };
+    apply(&mut state, &Event::ClockAnchored { anchor }).unwrap();
+    sent(&mut state, &mut log);
+    let before = state.clone();
+
+    // A reboot a day later: the uptime clock starts again, and reaches the
+    // old send time an hour on. Nothing sent before it is published, nor
+    // counted against the quota.
+    boot(&mut state, 2, 10 * 60 * 1000, 11 * DAY_MS);
+    register(&mut state, &mut log, ALICE);
+    for now in [10 * 60 * 1000, HOUR_MS, HOUR_MS + 60_000] {
+        assert!(
+            outbox(&mut state, &mut log, now).messages.is_empty(),
+            "{now}"
+        );
+    }
+    ok(run(
+        &mut state,
+        &mut log,
+        "after",
+        send("New boot", &[], true),
+        HOUR_MS + 60_000,
+    ));
+    assert_eq!(
+        outbox(&mut state, &mut log, HOUR_MS + 60_000)
+            .messages
+            .len(),
+        1
+    );
+
+    // A daemon restart 10 minutes after the sends, on the same boot: the
+    // clock runs on, and the messages stay for the rest of their window.
+    let mut state = before.clone();
+    let ten = 10 * 60 * 1000;
+    boot(&mut state, 2, HOUR_MS + ten, 10 * DAY_MS + HOUR_MS + ten);
+    register(&mut state, &mut log, ALICE);
+    assert_eq!(
+        outbox(&mut state, &mut log, HOUR_MS + ten).messages.len(),
+        8
+    );
+    let refused = run(
+        &mut state,
+        &mut log,
+        "m8",
+        send("Ninth", &[], true),
+        HOUR_MS + ten,
+    );
+    assert_eq!(code(refused), "remote_messages_quota");
+    let last = HOUR_MS + REMOTE_MESSAGE_MS - 1;
+    assert_eq!(outbox(&mut state, &mut log, last).messages.len(), 8);
+    assert!(outbox(&mut state, &mut log, last + 1).messages.is_empty());
+
+    // Restarted on the same boot after the window ended, by the wall clock:
+    // gone, though the uptime clock alone could not tell.
+    let mut state = before;
+    boot(
+        &mut state,
+        2,
+        HOUR_MS + ten,
+        10 * DAY_MS + HOUR_MS + REMOTE_MESSAGE_MS,
+    );
+    register(&mut state, &mut log, ALICE);
+    assert!(
+        outbox(&mut state, &mut log, HOUR_MS + ten)
+            .messages
+            .is_empty()
+    );
+}
+
 #[test]
 fn messages_past_six_kibibytes_are_refused() {
     let (mut state, mut log) = ready(Some(true));

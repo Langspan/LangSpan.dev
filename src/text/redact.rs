@@ -66,6 +66,19 @@ pub fn refuse_secret(command: &Command) -> Option<langspan_core::Outcome> {
                 message: "The test or check name looks like a secret, so it was not recorded; a test whose name looks like a secret is never learned about, so there is nothing to forget".into(),
             })
         }
+        // Redaction rewrites a message's text but not its paths, which
+        // name files; one that looks like a secret must not leave the
+        // machine (ADR 0041).
+        Command::SendMessage {
+            remote: true,
+            paths,
+            ..
+        } if paths.iter().any(|path| contains_secret(path)) => {
+            Some(langspan_core::Outcome::Error {
+                code: langspan_core::ErrorCode::MessageSecretShape.into(),
+                message: "A path of the message looks like a secret, so it was not sent. Remove that path, or send without `--remote`.".into(),
+            })
+        }
         _ => None,
     }
 }
@@ -733,6 +746,29 @@ mod tests {
             let json = serde_json::to_string(command).unwrap();
             assert!(json.contains("token=[redacted]"), "{json}");
         }
+    }
+
+    #[test]
+    fn a_remote_message_naming_a_secret_shaped_path_is_refused() {
+        let message = |paths: &[&str], remote| Command::SendMessage {
+            workspace_id: "w".into(),
+            from: None,
+            to: None,
+            text: "see these".into(),
+            paths: paths.iter().map(|path| (*path).into()).collect(),
+            remote,
+        };
+        let token = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
+        for path in ["config/token=abc123", &format!("keys/{token}.txt")] {
+            let refused = refuse_secret(&message(&["src/ok.rs", path], true));
+            let Some(langspan_core::Outcome::Error { code, .. }) = refused else {
+                panic!("{path}: {refused:?}");
+            };
+            assert_eq!(code, "message_secret_shape", "{path}");
+            // A message that stays on this machine is not refused.
+            assert_eq!(refuse_secret(&message(&[path], false)), None, "{path}");
+        }
+        assert_eq!(refuse_secret(&message(&["src/api/upload.rs"], true)), None);
     }
 
     #[test]
