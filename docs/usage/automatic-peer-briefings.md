@@ -10,12 +10,16 @@ the session was last told: a peer's new file, its new task line, a new notice.
 Briefings also name files the session read before a peer reported editing them
 in the same checkout.
 
-A briefing of changes only opens with "What changed since your last
+A briefing of changes only opens with "LangSpan, changes since your last
 briefing" and ends with one line that counts what it left out:
 
 ```text
-(4 unchanged item(s) from earlier briefings not repeated; the langspan_brief tool or `langspan brief claude-code.SESSION --request-id NEW_ID` shows the full view.)
+(4 unchanged item(s) not repeated; langspan_brief or `langspan brief claude-code.SESSION --request-id NEW_ID` shows all.)
 ```
+
+It names a peer in another worktree by its session alone once it has said
+where that peer works (its worktree and branch) in this context. A new branch,
+or the full view at a new, resumed or compacted session, says it again.
 
 Three items are told again after they were told, once each time the session
 reads or edits one of their files: another session's hold on a file in this
@@ -172,6 +176,41 @@ delivered to Bob or suppress his next hook briefing. The MCP tool
 terminal view still requires a request ID in the current CLI;
 use a fresh ID for a new observation, or retry the identical ID and arguments
 if the outcome is unknown.
+
+## When main moves under your work
+
+When a merge on the target branch moves, changes or removes code that a
+session edited, the session's next prompt or start says so, before the session
+merges. The hook takes the target from `refs/remotes/origin/HEAD`, else
+`origin/main`, else a local `main`. A merged pull request reaches it once a
+fetch updates that ref.
+
+```text
+`main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `main` before you go on or land:
+- `State` moved from `crates/langspan-core/src/lib.rs` to `crates/langspan-core/src/state.rs` (commit 1a2b3c4)
+```
+
+The hook reads this from Git and the line journal; the coordinator isn't
+involved. The session's files are the ones the journal records it writing,
+and the ones its branch's commits since the merge base changed, so work saved
+with `langspan commit --mine` still counts. Every session on a shared branch
+counts those commits as its work. A file the session and the target both added
+is named as changed. Its code is each symbol in those files whose body
+differs from the merge base's version. The hook names such a symbol when the target changed its body,
+moved it to another file that the target changed, or removed it. It also names
+a file the target moved or deleted whole. A file in no indexed language, one
+whose own change is outside every symbol, or one where both added a symbol of
+the same name with different bodies, is named as changed when the target
+changed it. Upstream changes to other files, or to other symbols in the
+same file, are never named.
+
+Each change is named once per session; a later target change to the same
+code, including code it moved, is a new change. Nothing is said once `HEAD`
+contains the target. The told changes are kept as digests in the owner-only
+file `main-moved-told` in the state directory. At most 8 changes are named
+per prompt, from at most 20 of the session's files. The check has a quarter of
+the hook's remaining time; Git calls past that time fail, and the section
+leaves out what they would have found.
 
 ## Interface notices between a session's steps
 
