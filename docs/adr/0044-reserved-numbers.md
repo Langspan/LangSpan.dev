@@ -1,4 +1,4 @@
-# ADR 0040: Reserved numbers
+# ADR 0044: Reserved numbers
 
 **Status:** Implementation decision, 27 November 2026
 ([issue #299](https://github.com/Langspan/LangSpan.dev/issues/299), the first

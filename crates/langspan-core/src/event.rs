@@ -127,7 +127,7 @@ pub enum Event {
     IntentEnded {
         session_id: String,
     },
-    /// A session took the next number of a counter (ADR 0040).
+    /// A session took the next number of a counter (ADR 0044).
     Reserved {
         reservation: Reservation,
     },

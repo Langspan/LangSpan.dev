@@ -1,4 +1,4 @@
-//! Reserving the next number of a named counter (issue #299, ADR 0040): two
+//! Reserving the next number of a named counter (issue #299, ADR 0044): two
 //! sessions in separate worktrees of one repository get different numbers,
 //! and each one's briefing names the other's claim. Pure decisions and
 //! replay, in process.

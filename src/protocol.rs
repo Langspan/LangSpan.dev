@@ -462,7 +462,7 @@ fn without_briefing_memory(outcome: &mut Outcome) {
 /// `recap_since` (roadmap C10). A check of renamed names alone is not sent
 /// to a daemon without `rename_holds` (issue #213), nor a confirmation of
 /// told items to one without `confirmed_briefings` (issue #531), nor a
-/// reservation to one without `reservations` (ADR 0040).
+/// reservation to one without `reservations` (ADR 0044).
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),

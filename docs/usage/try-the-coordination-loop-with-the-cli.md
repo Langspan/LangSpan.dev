@@ -44,7 +44,7 @@ Request an overlapping file, then unrelated work:
 ```
 
 Reserve a number before writing it, such as the next ADR
-([ADR 0040](../adr/0040-reserved-numbers.md)). `AFTER` is the highest number
+([ADR 0044](../adr/0044-reserved-numbers.md)). `AFTER` is the highest number
 you see in your checkout; each session gets one no other session of the
 repository is given, and bob's briefing names alice's claim:
 

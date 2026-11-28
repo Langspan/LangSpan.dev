@@ -1,4 +1,4 @@
-//! Reserved numbers (issue #299, ADR 0040): a session takes the next number
+//! Reserved numbers (issue #299, ADR 0044): a session takes the next number
 //! of a named counter, such as the next ADR or migration, before it uses
 //! it, so that a session in another worktree of the repository takes
 //! another. Advisory, like an intent: it holds and refuses no file.

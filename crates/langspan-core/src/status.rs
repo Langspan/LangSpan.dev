@@ -95,7 +95,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         dropped_messages: _,
         presence,
         adoptions,
-        // Briefings carry other sessions' claims (ADR 0040); the snapshot
+        // Briefings carry other sessions' claims (ADR 0044); the snapshot
         // keeps the counters. Never part of the status reply.
         reservations: _,
         // Derived for the status line; never part of the status reply.

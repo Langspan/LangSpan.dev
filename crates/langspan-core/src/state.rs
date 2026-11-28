@@ -112,7 +112,7 @@ pub struct State {
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adoptions: BTreeMap<String, Adoption>,
-    /// Reserved numbers per repository, then key (ADR 0040); not in `status`.
+    /// Reserved numbers per repository, then key (ADR 0044); not in `status`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) reservations: BTreeMap<String, BTreeMap<String, Counter>>,
     /// Recorded renames per workspace, newest first, at most `MAX_RENAMES`

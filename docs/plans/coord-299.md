@@ -11,7 +11,7 @@ orchestration layer of #384.
 Two sessions in separate worktrees that each need the next number get
 different numbers, and each one's briefing names the other's claim.
 
-## Decisions (new ADR 0040, `docs/adr/0040-reserved-numbers.md`)
+## Decisions (new ADR 0044, `docs/adr/0044-reserved-numbers.md`)
 
 - **Resources: counters only.** A counter is a free-form key the caller names
   (`protocol-version`, `adr`, `migration`): 1 to 64 bytes of `[a-z0-9._-]`,
@@ -31,7 +31,7 @@ different numbers, and each one's briefing names the other's claim.
 - **Advisory**, like intents: it holds and refuses nothing.
 - **Bounds.** At most 256 keys; each key keeps its newest 16 claims (the
   highest is always kept). A briefing lists at most 8 peer claims, newest first.
-- **ADR 0017** row B16 points at ADR 0040 for this slice.
+- **ADR 0017** row B16 points at ADR 0044 for this slice.
 
 ## Wire (capability `reservations`, ADR 0037; no version bump)
 
@@ -74,7 +74,7 @@ different numbers, and each one's briefing names the other's claim.
 4. Hook text: a render test in `src/hook/render.rs` (not `src/hook.rs`, which
    lay-b-ids-fs is editing) that a briefing's peer claim appears as one
    quoted, labelled line, then the rendering there.
-5. Docs: ADR 0040, ADR 0017 row, ADR 0037 table,
+5. Docs: ADR 0044, ADR 0017 row, ADR 0037 table,
    `docs/usage/try-the-coordination-loop-with-the-cli.md`,
    `src/skill.md`, `docs/roadmap.md` B16 line, `docs/IMPLEMENTATION_STATUS.md`,
    threat model line (peer-supplied key shown to other sessions: charset-bound).
@@ -82,7 +82,8 @@ different numbers, and each one's briefing names the other's claim.
 
 ## Re-checked against main after #213 (#476, #482, #497)
 
-ADR 0040 is still the next free number (0039 is the last on main).
+ADR 0040 was then the next free number (0039 was the last on main); see
+the sixth run for its renumbering to 0044.
 `rename_holds` (#476) is the template for a capability with no version: its
 fixtures under `fixtures/capabilities/` and the handshake `request.json` and
 `answer.json`. Vectors live in `fixtures/` at the root. dash-feed is editing
@@ -158,6 +159,14 @@ apply arm there.
 - The three error codes were not yet in the committed list; they are now,
   with their usage-guide rows, and `reservations.rs` writes every code it
   sends through `ErrorCode`.
+
+## Changed during the sixth run (after merging main at 9930ad46)
+
+- Main took ADR 0040 (`0040-one-command-setup.md`) and 0041 to 0042, and
+  pull request #643 holds 0043, so this ADR is now 0044. The case this
+  pull request builds `reserve` for.
+- `src/skill.md`, with main's additions, went over 90% of Antigravity's
+  limit, so the `reserve` entry was shortened.
 
 ## Shared contracts touched
 
