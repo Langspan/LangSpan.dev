@@ -193,9 +193,14 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
 - *The pointer.* A briefing that left anything out says so: it opens with
   "LangSpan, changes since your last briefing", still labelled as data, and in
   place of the closing paragraph about holds, which the full view gave, it ends
-  with one line that counts the unchanged items and names `langspan_brief` and
-  `langspan brief SESSION --request-id NEW_ID` for the full view. Both lines
-  were shortened on 28 November 2026 (issue #624): they come with most turns.
+  with one line that counts the unchanged items and names `langspan_brief` for
+  the full view. Both lines were shortened on 28 November 2026 (issue #624):
+  they come with most turns. The shell command,
+  `langspan brief SESSION --request-id NEW_ID`, is said once per context
+  instead (issue #674): at the end of the full view, which comes before any
+  briefing of changes only, in room the view's lines left over, so it never
+  takes a line's or a message's place. A full view with no room left omits
+  it, and the pointer and the skill still name `langspan_brief`.
 - *Where a peer works, once (added 28 November 2026, issue #624).* A peer's
   worktree and branch are kept apart from its line, under a key of their own
   that is not an item and is never counted as unchanged. In a briefing of
@@ -213,6 +218,13 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   bytes in `push_contention`, 37,927 to 24,737 in `discovered_change` and
   25,000 to 19,314 in `rename_vs_new_caller`, with every trial's combined
   tests passing and no refusals before or after.
+- *A worktree named from the reader's (added 28 November 2026, issue #674).*
+  Where the hook names a peer's worktree, in a peer line or an in-flight
+  line, it gives the path from the reader's own worktree root when that is
+  shorter, marked as such: `"../s1" from yours` for a worktree beside it.
+  Otherwise, and in `langspan brief` from a shell, which has no worktree of
+  its own, the path is absolute. Only the text changes: the wire, the place
+  key and what the text placed keep the absolute path.
 - *Older records.* A delivery stored before this change has no keys: the next
   briefing is the full view. Keys are kept per generation, like the rest of a
   session's activity, so after a daemon restart a session is told the full

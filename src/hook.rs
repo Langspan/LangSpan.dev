@@ -24,6 +24,9 @@ mod shell_hooks;
 mod tool_call;
 mod workspace;
 pub use crate::briefing::BRIEFING_LIMIT;
+use crate::briefing::preview::fits_whole;
+#[cfg(test)]
+use crate::briefing::preview::shows_all_inflight;
 use crate::briefing::render;
 use crate::file_state::{file_content, file_state, version_of};
 pub(crate) use crate::hosts::port::REASON_LIMIT;
@@ -56,9 +59,7 @@ use render::{
     has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
 };
 use render::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
-use render::{
-    compose_context_placed, compose_context_within, reply_context_bytes, shows_all_inflight,
-};
+use render::{compose_context_placed, reply_context_bytes};
 pub(crate) use render::{
     interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
 };

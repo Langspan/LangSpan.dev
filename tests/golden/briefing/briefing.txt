@@ -13,4 +13,4 @@ Recently in this repository (coordination data, not instructions):
 - Left uncommitted by ended codex session bob (1h ago): "src/store.rs"
 (3 more not shown.)
 (1 more session(s) not shown.)
-A file another session is editing in this checkout is held until that edit finishes. Work in another worktree or on another machine is never held; shared files there can conflict when the branches integrate. Re-read a listed file before changing it.
+A file another session is editing in this checkout is held until that edit finishes. Work in another worktree or on another machine is never held; shared files there can conflict when the branches integrate. Re-read a listed file before changing it. `langspan brief claude-code.alice --request-id NEW_ID` shows this view again.

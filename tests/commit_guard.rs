@@ -1055,6 +1055,37 @@ async fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrot
     assert_eq!(f.status(), " M a.txt\n");
 }
 
+/// Review of #692: a binary file another session wrote, then changed again
+/// outside any hook, matches none of that session's journaled versions. The
+/// journal still says it changed the file, so naming it is refused. Needs the
+/// real journal, Git and the CLI process.
+#[test]
+fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_change() {
+    let f = Fixture::new();
+    f.write(BOB, "bob-bin-1", "bin.dat", "bob\0bytes\n");
+    let mut grown = fs::read(f.work().join("bin.dat")).unwrap();
+    grown.extend_from_slice(b"\0generated\n");
+    fs::write(f.work().join("bin.dat"), grown).unwrap();
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["commit", "--mine", "--session"])
+        .arg(format!("claude-code.{ALICE}"))
+        .arg("--root")
+        .arg(f.work())
+        .args(["-m", "binary", "bin.dat"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let text = said(&output);
+    assert!(!output.status.success(), "{text}");
+    assert!(text.contains("another session"), "{text}");
+    assert!(text.contains(BOB), "{text}");
+    assert!(!f.head_files().contains("bin.dat"), "{}", f.head_files());
+}
+
 impl Fixture {
     /// The end of a session's reply.
     fn stop(&self, session: &str) -> Run {

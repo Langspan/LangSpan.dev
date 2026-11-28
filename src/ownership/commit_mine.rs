@@ -210,14 +210,29 @@ fn plan(
             .named
             .is_some_and(|named| named.contains(&file.path));
         if named && owners.iter().any(|owner| *owner != Owner::Own) {
-            let mut others: BTreeSet<&String> = attributed.foreign.iter().flatten().collect();
+            let mut others: BTreeSet<String> =
+                attributed.foreign.iter().flatten().cloned().collect();
             for owner in &owners {
                 if let Owner::Others(sessions) = owner {
-                    others.extend(sessions);
+                    others.extend(sessions.iter().cloned());
                 }
             }
+            // A file attributed whole drops other sessions' writes when its
+            // current content matches none of them (a generator rewrote it
+            // unjournaled); the journal still says they changed it.
+            if attributed.whole
+                && let Some(lines) = claims.get(file.path.as_str())
+            {
+                let versions = lines.versions.iter().map(|(_, session, _)| *session);
+                others.extend(
+                    versions
+                        .chain(lines.unknown.iter().copied())
+                        .filter(|session| !is_own(me, session))
+                        .map(str::to_owned),
+                );
+            }
             if !others.is_empty() {
-                let others: Vec<&str> = others.into_iter().map(String::as_str).collect();
+                let others: Vec<&str> = others.iter().map(String::as_str).collect();
                 planned.refused.push(Refusal {
                     path: file.path.clone(),
                     lines: "the lines not this session's".into(),
@@ -811,6 +826,11 @@ fn named_paths(
         for part in base.join(name).components() {
             match part {
                 Component::ParentDir => {
+                    // `..` follows the directory a symlink points to, not
+                    // the symlink's own parent.
+                    if let Ok(resolved) = fs::canonicalize(&path) {
+                        path = resolved;
+                    }
                     path.pop();
                 }
                 Component::CurDir => {}
@@ -1048,6 +1068,21 @@ mod tests {
             let error = names(&top, &[outside]).unwrap_err();
             assert!(error.contains("is not a file in this checkout"), "{error}");
         }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// `..` after a symlinked directory leaves the directory the link points
+    /// to (review of #692). Filesystem behavior is what is verified.
+    #[test]
+    fn parent_after_a_symlinked_directory_follows_the_link_target() {
+        let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));
+        let top = base.join("top");
+        fs::create_dir_all(top.join("nested/dir")).unwrap();
+        let top = fs::canonicalize(&top).unwrap();
+        std::os::unix::fs::symlink(top.join("nested/dir"), top.join("link")).unwrap();
+        let names = vec!["link/../out.txt".to_owned()];
+        let got = named_paths(&top, &top, &names).unwrap();
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), ["nested/out.txt"]);
         fs::remove_dir_all(&base).unwrap();
     }
 }
