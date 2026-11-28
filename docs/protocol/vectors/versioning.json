@@ -1,0 +1,874 @@
+{
+  "description": "Protocol 1 is wire version 10 with named capabilities, so a client of an earlier version keeps working beside a protocol 1 client. An old client speaks version 3 and names no capabilities; it is answered in version 3's shape. A new client names versioned_keys and a capability this coordinator does not know; the answers name what it was granted, as a coordinator of an earlier build answers a protocol 1 client. The new client's keyed lease holds the file against the old client's whole-file edit. The old client then edits the function without reporting keys; the new client's next keyed write sees the changed hash on disk, is refused once as changed outside any report, and its retry is admitted.",
+  "log": [
+    {
+      "seq": 1,
+      "event": {
+        "type": "booted",
+        "generation": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-1",
+        "command": {
+          "op": "workspace_register",
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "reply": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "log": [
+        {
+          "seq": 2,
+          "event": {
+            "type": "workspace_registered",
+            "workspace": {
+              "workspace_id": "app",
+              "root": "/work/app"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 3,
+        "request_id": "r-2",
+        "command": {
+          "op": "session_register",
+          "session_id": "codex.old",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "codex.old",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "frame": {
+        "outcome": {
+          "type": "session",
+          "session": {
+            "session_id": "codex.old",
+            "workspace_id": "app",
+            "generation": 1
+          }
+        }
+      },
+      "log": [
+        {
+          "seq": 3,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "codex.old",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-3",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.new",
+          "workspace_id": "app"
+        },
+        "capabilities": [
+          "versioned_keys",
+          "from_a_later_build"
+        ]
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.new",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "frame": {
+        "outcome": {
+          "type": "session",
+          "session": {
+            "session_id": "claude-code.new",
+            "workspace_id": "app",
+            "generation": 1
+          }
+        },
+        "capabilities": [
+          "versioned_keys"
+        ]
+      },
+      "log": [
+        {
+          "seq": 4,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.new",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r-4",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.new",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-4",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "4444444444444444444444444444444444444444444444444444444444444444"
+          },
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/lib.rs",
+                "symbol": [
+                  "parse"
+                ]
+              },
+              "kind": "body_edit",
+              "base_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+              "observed_hash": "1111111111111111111111111111111111111111111111111111111111111111"
+            }
+          ]
+        },
+        "capabilities": [
+          "versioned_keys",
+          "from_a_later_build"
+        ]
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-4",
+          "session_id": "claude-code.new",
+          "workspace_id": "app",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 32000,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-4",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "4444444444444444444444444444444444444444444444444444444444444444"
+          },
+          "base_unknown": [
+            "src/lib.rs"
+          ]
+        }
+      },
+      "frame": {
+        "outcome": {
+          "type": "admitted",
+          "lease": {
+            "lease_id": "r-4",
+            "session_id": "claude-code.new",
+            "workspace_id": "app",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 32000,
+            "status": "active",
+            "operation": {
+              "operation_id": "op-4",
+              "source": "claude-code",
+              "tool": "Edit",
+              "input_digest": "4444444444444444444444444444444444444444444444444444444444444444"
+            },
+            "base_unknown": [
+              "src/lib.rs"
+            ]
+          }
+        },
+        "capabilities": [
+          "versioned_keys"
+        ]
+      },
+      "log": [
+        {
+          "seq": 5,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-4",
+              "session_id": "claude-code.new",
+              "workspace_id": "app",
+              "paths": [
+                "src/lib.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 32000,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-4",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "4444444444444444444444444444444444444444444444444444444444444444"
+              },
+              "base_unknown": [
+                "src/lib.rs"
+              ]
+            }
+          }
+        },
+        {
+          "seq": 6,
+          "event": {
+            "type": "keys_recorded",
+            "workspace_id": "app",
+            "session_id": "claude-code.new",
+            "keys": [
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/lib.rs",
+                  "symbol": [
+                    "parse"
+                  ]
+                },
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "version": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2500,
+      "request": {
+        "version": 3,
+        "request_id": "r-5",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "codex.old",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-5",
+            "source": "codex",
+            "tool": "apply_patch",
+            "input_digest": "5555555555555555555555555555555555555555555555555555555555555555"
+          }
+        }
+      },
+      "reply": {
+        "type": "conflict",
+        "holders": [
+          {
+            "lease_id": "r-4",
+            "session_id": "claude-code.new",
+            "paths": [
+              "src/lib.rs"
+            ]
+          }
+        ]
+      },
+      "frame": {
+        "outcome": {
+          "type": "conflict",
+          "holders": [
+            {
+              "lease_id": "r-4",
+              "session_id": "claude-code.new",
+              "paths": [
+                "src/lib.rs"
+              ]
+            }
+          ]
+        }
+      },
+      "log": [
+        {
+          "seq": 7,
+          "event": {
+            "type": "write_refused",
+            "session_id": "codex.old",
+            "workspace_id": "app",
+            "kind": "conflict",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "peer_session_id": "claude-code.new",
+            "input_digest": "5555555555555555555555555555555555555555555555555555555555555555",
+            "at_ms": 2500,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3000,
+      "request": {
+        "version": 10,
+        "request_id": "r-6",
+        "command": {
+          "op": "complete",
+          "session_id": "claude-code.new",
+          "lease_id": "r-4"
+        },
+        "capabilities": [
+          "versioned_keys",
+          "from_a_later_build"
+        ]
+      },
+      "reply": {
+        "type": "completed",
+        "lease_id": "r-4"
+      },
+      "log": [
+        {
+          "seq": 8,
+          "event": {
+            "type": "lease_completed",
+            "lease_id": "r-4"
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3000,
+      "request": {
+        "version": 10,
+        "request_id": "r-7",
+        "command": {
+          "op": "report_keys",
+          "session_id": "claude-code.new",
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/lib.rs",
+                "symbol": [
+                  "parse"
+                ]
+              },
+              "kind": "body_edit",
+              "hash": "2222222222222222222222222222222222222222222222222222222222222222"
+            }
+          ]
+        },
+        "capabilities": [
+          "versioned_keys",
+          "from_a_later_build"
+        ]
+      },
+      "reply": {
+        "type": "keys_reported",
+        "session_id": "claude-code.new",
+        "keys": [
+          {
+            "key": {
+              "type": "symbol",
+              "path": "src/lib.rs",
+              "symbol": [
+                "parse"
+              ]
+            },
+            "version": 2,
+            "hash": "2222222222222222222222222222222222222222222222222222222222222222"
+          }
+        ]
+      },
+      "log": [
+        {
+          "seq": 9,
+          "event": {
+            "type": "keys_recorded",
+            "workspace_id": "app",
+            "session_id": "claude-code.new",
+            "keys": [
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/lib.rs",
+                  "symbol": [
+                    "parse"
+                  ]
+                },
+                "hash": "2222222222222222222222222222222222222222222222222222222222222222",
+                "version": 2,
+                "kind": "body_edit"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4000,
+      "request": {
+        "version": 3,
+        "request_id": "r-8",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "codex.old",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-8",
+            "source": "codex",
+            "tool": "apply_patch",
+            "input_digest": "8888888888888888888888888888888888888888888888888888888888888888"
+          }
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-8",
+          "session_id": "codex.old",
+          "workspace_id": "app",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 34000,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-8",
+            "source": "codex",
+            "tool": "apply_patch",
+            "input_digest": "8888888888888888888888888888888888888888888888888888888888888888"
+          },
+          "base_unknown": [
+            "src/lib.rs"
+          ]
+        }
+      },
+      "frame": {
+        "outcome": {
+          "type": "admitted",
+          "lease": {
+            "lease_id": "r-8",
+            "session_id": "codex.old",
+            "workspace_id": "app",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 34000,
+            "status": "active",
+            "operation": {
+              "operation_id": "op-8",
+              "source": "codex",
+              "tool": "apply_patch",
+              "input_digest": "8888888888888888888888888888888888888888888888888888888888888888"
+            },
+            "base_unknown": [
+              "src/lib.rs"
+            ]
+          }
+        }
+      },
+      "log": [
+        {
+          "seq": 10,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-8",
+              "session_id": "codex.old",
+              "workspace_id": "app",
+              "paths": [
+                "src/lib.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 34000,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-8",
+                "source": "codex",
+                "tool": "apply_patch",
+                "input_digest": "8888888888888888888888888888888888888888888888888888888888888888"
+              },
+              "base_unknown": [
+                "src/lib.rs"
+              ]
+            }
+          }
+        },
+        {
+          "seq": 11,
+          "event": {
+            "type": "refusal_settled",
+            "session_id": "codex.old",
+            "workspace_id": "app",
+            "kind": "conflict",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "refused_at_ms": 2500,
+            "outcome": "retried_admitted",
+            "ms_to_next_admitted": 1500,
+            "at_ms": 4000,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4500,
+      "request": {
+        "version": 3,
+        "request_id": "r-9",
+        "command": {
+          "op": "observe_source",
+          "session_id": "codex.old",
+          "files": [
+            {
+              "path": "src/lib.rs",
+              "state": {
+                "type": "present",
+                "digest": "d999999999999999999999999999999999999999999999999999999999999999"
+              }
+            }
+          ],
+          "origin": "write"
+        }
+      },
+      "reply": {
+        "type": "source_observed",
+        "session_id": "codex.old",
+        "files": 1
+      },
+      "log": [
+        {
+          "seq": 12,
+          "event": {
+            "type": "source_observed",
+            "session_id": "codex.old",
+            "files": [
+              {
+                "path": "src/lib.rs",
+                "state": {
+                  "type": "present",
+                  "digest": "d999999999999999999999999999999999999999999999999999999999999999"
+                }
+              }
+            ],
+            "origin": "write",
+            "at_ms": 4500,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4500,
+      "request": {
+        "version": 3,
+        "request_id": "r-10",
+        "command": {
+          "op": "complete",
+          "session_id": "codex.old",
+          "lease_id": "r-8"
+        }
+      },
+      "reply": {
+        "type": "completed",
+        "lease_id": "r-8"
+      },
+      "log": [
+        {
+          "seq": 13,
+          "event": {
+            "type": "lease_completed",
+            "lease_id": "r-8"
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 5000,
+      "request": {
+        "version": 10,
+        "request_id": "r-11",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.new",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-11",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/lib.rs",
+                "symbol": [
+                  "parse"
+                ]
+              },
+              "kind": "body_edit",
+              "base_version": 2,
+              "base_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+              "observed_hash": "3333333333333333333333333333333333333333333333333333333333333333"
+            }
+          ]
+        },
+        "capabilities": [
+          "versioned_keys",
+          "from_a_later_build"
+        ]
+      },
+      "reply": {
+        "type": "stale_base",
+        "stale": [],
+        "keys": [
+          {
+            "key": {
+              "type": "symbol",
+              "path": "src/lib.rs",
+              "symbol": [
+                "parse"
+              ]
+            },
+            "version": 3,
+            "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+            "outside_report": true
+          }
+        ]
+      },
+      "frame": {
+        "outcome": {
+          "type": "stale_base",
+          "stale": [],
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/lib.rs",
+                "symbol": [
+                  "parse"
+                ]
+              },
+              "version": 3,
+              "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+              "outside_report": true
+            }
+          ]
+        },
+        "capabilities": [
+          "versioned_keys"
+        ]
+      },
+      "log": [
+        {
+          "seq": 14,
+          "event": {
+            "type": "keys_recorded",
+            "workspace_id": "app",
+            "session_id": "claude-code.new",
+            "refused": true,
+            "keys": [
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/lib.rs",
+                  "symbol": [
+                    "parse"
+                  ]
+                },
+                "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                "version": 3,
+                "kind": "replace"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 15,
+          "event": {
+            "type": "write_refused",
+            "session_id": "claude-code.new",
+            "workspace_id": "app",
+            "kind": "stale_base",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "input_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "at_ms": 5000,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 5500,
+      "request": {
+        "version": 10,
+        "request_id": "r-12",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.new",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-12",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/lib.rs",
+                "symbol": [
+                  "parse"
+                ]
+              },
+              "kind": "body_edit",
+              "base_version": 2,
+              "base_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+              "observed_hash": "3333333333333333333333333333333333333333333333333333333333333333"
+            }
+          ]
+        },
+        "capabilities": [
+          "versioned_keys",
+          "from_a_later_build"
+        ]
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-12",
+          "session_id": "claude-code.new",
+          "workspace_id": "app",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 35500,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-12",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      },
+      "frame": {
+        "outcome": {
+          "type": "admitted",
+          "lease": {
+            "lease_id": "r-12",
+            "session_id": "claude-code.new",
+            "workspace_id": "app",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 35500,
+            "status": "active",
+            "operation": {
+              "operation_id": "op-12",
+              "source": "claude-code",
+              "tool": "Edit",
+              "input_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          }
+        },
+        "capabilities": [
+          "versioned_keys"
+        ]
+      },
+      "log": [
+        {
+          "seq": 16,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-12",
+              "session_id": "claude-code.new",
+              "workspace_id": "app",
+              "paths": [
+                "src/lib.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 35500,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-12",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              }
+            }
+          }
+        },
+        {
+          "seq": 17,
+          "event": {
+            "type": "refusal_settled",
+            "session_id": "claude-code.new",
+            "workspace_id": "app",
+            "kind": "stale_base",
+            "paths": [
+              "src/lib.rs"
+            ],
+            "refused_at_ms": 5000,
+            "outcome": "retried_admitted",
+            "ms_to_next_admitted": 500,
+            "at_ms": 5500,
+            "generation": 1
+          }
+        }
+      ]
+    }
+  ]
+}
