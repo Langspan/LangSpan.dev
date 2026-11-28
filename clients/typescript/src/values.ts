@@ -5,6 +5,13 @@
 // serde default or is skipped when empty, and takes `null` when it is an
 // `Option` the coordinator writes as `null`.
 
+/**
+ * A Rust `u64` that can exceed `Number.MAX_SAFE_INTEGER`, such as a briefing
+ * item's key (`item_key` in `briefing.rs`). Decoding gives a `bigint` above
+ * 2^53 and a `number` below; encoding writes either exactly.
+ */
+export type U64 = number | bigint;
+
 /** A process as the hooks identify it (`sessions.rs`). */
 export interface ProcessIdentity {
   pid: number;

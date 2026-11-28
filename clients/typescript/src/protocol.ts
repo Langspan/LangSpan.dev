@@ -98,31 +98,52 @@ export interface Transport {
 
 const encoder = new TextEncoder();
 
+// JSON's source-text access (ES2026; Node 21 and later), which the es2023
+// lib this package checks against doesn't declare.
+const lossless = JSON as unknown as {
+  rawJSON(text: string): unknown;
+  parse(text: string, reviver: (key: string, value: unknown, context: { source?: string }) => unknown): unknown;
+};
+
 /** The request as one frame, or a TransportError when it exceeds the limit. */
 export function encodeRequest(request: Request): string {
-  const frame = JSON.stringify(request);
+  // A `bigint` (a `U64` above 2^53) is written as its exact digits.
+  const frame = JSON.stringify(request, (_, value: unknown) =>
+    typeof value === "bigint" ? lossless.rawJSON(value.toString()) : value,
+  );
   if (encoder.encode(frame).length + 1 > MAX_FRAME_BYTES) {
     throw new TransportError(
       `request ${request.request_id} exceeds the 64 KiB frame limit; send fewer paths or shorter text`,
+      { requestId: request.request_id },
     );
   }
   return frame;
 }
 
-/** Parses an answer frame and checks it answers `request`. */
+/**
+ * Parses an answer frame and checks it answers `request`. An integer above
+ * `Number.MAX_SAFE_INTEGER`, such as a briefing item's 64-bit key, is read
+ * as a `bigint` with every digit; every other number stays a `number`.
+ */
 export function decodeResponse(frame: string, request: Request): Response {
+  const requestId = request.request_id;
   let value: unknown;
   try {
-    value = JSON.parse(frame);
+    value = lossless.parse(frame, (_, parsed, { source }) =>
+      typeof parsed === "number" && !Number.isSafeInteger(parsed) && source && /^-?\d+$/.test(source)
+        ? BigInt(source)
+        : parsed,
+    );
   } catch (cause) {
     throw new TransportError(
       "the coordinator's answer is not JSON; check that the socket belongs to a LangSpan coordinator",
-      { cause },
+      { cause, requestId },
     );
   }
   if (!isResponse(value)) {
     throw new TransportError(
       "the coordinator's answer is not a protocol response; check that the coordinator speaks wire version 10",
+      { requestId },
     );
   }
   // A coordinator answers a frame it could not read without the request ID,
@@ -130,7 +151,8 @@ export function decodeResponse(frame: string, request: Request): Response {
   const unread = value.request_id === "" && value.outcome.type === "error";
   if (value.request_id !== request.request_id && !unread) {
     throw new TransportError(
-      `the answer is for request ${JSON.stringify(value.request_id)}, not ${request.request_id}; retry with the same request ID`,
+      `the answer is for request ${JSON.stringify(value.request_id)}, not ${requestId}; retry with the same request ID`,
+      { requestId },
     );
   }
   return value;
@@ -180,7 +202,8 @@ export class Client {
   /**
    * Sends `command` and returns the whole response. Throws CoordinatorError
    * when the coordinator answers with an error, and TransportError when it
-   * cannot be reached or answers out of protocol.
+   * cannot be reached or answers out of protocol. Either error's `requestId`
+   * is the ID to retry with, generated or given.
    */
   async send(command: Command, options: SendOptions = {}): Promise<Answer> {
     const request: Request = {
@@ -189,7 +212,15 @@ export class Client {
       command,
       capabilities: this.#capabilities,
     };
-    const frame = await this.#transport.exchange(encodeRequest(request), options.signal);
+    const encoded = encodeRequest(request);
+    let frame: string;
+    try {
+      frame = await this.#transport.exchange(encoded, options.signal);
+    } catch (cause) {
+      // The coordinator may have recorded the request: say which ID it had.
+      const message = cause instanceof Error ? cause.message : String(cause);
+      throw new TransportError(message, { cause, requestId: request.request_id });
+    }
     const response = decodeResponse(frame, request);
     const { outcome } = response;
     if (outcome.type === "error") {

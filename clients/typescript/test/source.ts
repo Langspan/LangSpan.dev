@@ -153,7 +153,8 @@ function tsFields(parts: string[]): Shape {
   const shape: Shape = new Map();
   for (const part of parts) {
     const field = /^(\w+)(\??): (.+?);?$/.exec(part.trim());
-    if (field) shape.set(field[1]!, { optional: field[2] === "?", type: field[3]! });
+    // `U64` is a `u64` read without rounding: still the Rust `u64`.
+    if (field) shape.set(field[1]!, { optional: field[2] === "?", type: field[3]!.replace(/\bU64\b/g, "number") });
   }
   return shape;
 }

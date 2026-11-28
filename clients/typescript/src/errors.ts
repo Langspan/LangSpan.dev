@@ -186,11 +186,14 @@ export function isKnownCode(code: string): code is ErrorCode {
 /**
  * The coordinator could not be reached, or its answer was not a frame of
  * this protocol. A request may still have been recorded: retry with the
- * same request ID, never a new one.
+ * same request ID, never a new one. `requestId` is that ID when the error
+ * belongs to a request: pass it as `SendOptions.requestId`.
  */
 export class TransportError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  readonly requestId: string | undefined;
+  constructor(message: string, options?: { cause?: unknown; requestId?: string }) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = "TransportError";
+    this.requestId = options?.requestId;
   }
 }

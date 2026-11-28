@@ -83,6 +83,42 @@ test("an answer that is not a protocol response is refused", () => {
   }
 });
 
+test("a 64-bit briefing key keeps every digit through decoding, commands and encoding", async () => {
+  // `item_key` in briefing.rs is a full u64; this one is above 2^53.
+  const key = 1234567890123456789n;
+  const told = `{"version":10,"request_id":"r-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"events","events":[{"seq":1,"event":{"type":"briefing_delivered","session_id":"s","signature":"x","told":[${key},7]}}]}}`;
+  const response = decodeResponse(told, { ...version, request_id: "r-1" });
+  const outcome = response.outcome as unknown as { events: { event: { told: unknown[] } }[] };
+  assert.deepEqual(outcome.events[0]!.event.told, [key, 7]);
+  assert.equal(response.generation, 1);
+
+  const frames: string[] = [];
+  const transport: Transport = { exchange: async (frame) => (frames.push(frame), unread) };
+  const client = new Client(transport, { requestId: () => "r-1" });
+  await assert.rejects(client.request({ op: "confirm_told", session_id: "s", keys: [key, 7] }), CoordinatorError);
+  assert.match(frames[0]!, /"keys":\[1234567890123456789,7\]/);
+});
+
+test("a transport failure carries the request ID to retry with, generated or given", async () => {
+  const lost = new Error("connection reset");
+  const cases: [Transport, RegExp][] = [
+    [{ exchange: async () => Promise.reject(new TransportError("coordination unavailable", { cause: lost })) }, /unavailable/],
+    [{ exchange: async () => Promise.reject(lost) }, /connection reset/],
+    [{ exchange: async () => "not json" }, /not JSON/],
+  ];
+  for (const [transport, message] of cases) {
+    const client = new Client(transport, { requestId: () => "generated-1" });
+    await assert.rejects(
+      client.request({ op: "reserve", session_id: "s", key: "issues" }),
+      (error: unknown) => error instanceof TransportError && error.requestId === "generated-1" && message.test(error.message),
+    );
+    await assert.rejects(
+      client.request({ op: "status" }, { requestId: "given-1" }),
+      (error: unknown) => error instanceof TransportError && error.requestId === "given-1",
+    );
+  }
+});
+
 test("a request over the frame limit is refused before it is sent", () => {
   const empty = { op: "intent_set" as const, session_id: "s", paths: [], summary: "" };
   const room = MAX_FRAME_BYTES - encodeRequest({ ...version, command: empty }).length - 1;

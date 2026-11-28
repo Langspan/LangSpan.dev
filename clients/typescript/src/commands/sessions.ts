@@ -1,7 +1,7 @@
 // Commands: workspaces and sessions (`CommandWire` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
-import type { LivenessStatus, ProcessIdentity } from "../values.ts";
+import type { LivenessStatus, ProcessIdentity, U64 } from "../values.ts";
 
 export interface WorkspaceRegisterCommand {
   op: "workspace_register";
@@ -65,12 +65,12 @@ export interface RecordContextCommand {
 export interface ForgetToldCommand {
   op: "forget_told";
   session_id: string;
-  keys: number[];
+  keys: U64[];
 }
 
 /** These briefing items were placed in context: told. */
 export interface ConfirmToldCommand {
   op: "confirm_told";
   session_id: string;
-  keys: number[];
+  keys: U64[];
 }

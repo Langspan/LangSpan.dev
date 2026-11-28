@@ -66,7 +66,11 @@ The client behaves as follows:
   frame, throws `TransportError`.
 - **Retries replay.** Pass the same `requestId` to `send` or `request` to
   retry a call whose answer was lost. The coordinator answers with the
-  recorded outcome and `replayed: true`.
+  recorded outcome and `replayed: true`. Both errors carry the request's
+  `requestId`, including one the client generated.
+- **64-bit integers keep every digit.** An integer above
+  `Number.MAX_SAFE_INTEGER` in an answer, such as a briefing item's key, is
+  read as a `bigint`; send it back as it came (`U64`).
 - **Capabilities.** The client names every capability it knows
   (`CAPABILITIES`). If the coordinator lacks one, `send` returns the
   granted names in `response.capabilities`.
