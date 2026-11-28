@@ -931,7 +931,7 @@ pub fn commit_mine(
     // At most two attempts: if HEAD moves under the first, this session's
     // changes are planned again on top of the commit that moved it.
     let mut moved = false;
-    let (report, commit) = loop {
+    let (report, commit, taken) = loop {
         let mut files = diff(&root, &[&head], &[], deadline)?;
         files.extend(untracked(&root, &root, &[], deadline)?);
         if !named.is_empty() {
@@ -972,7 +972,7 @@ pub fn commit_mine(
             return Ok(report);
         }
         match commit_on(&root, &git_dir, &head, &planned.staged, message, deadline) {
-            Ok(commit) => break (report, commit),
+            Ok(commit) => break (report, commit, taken_lines(&planned.staged)),
             Err(Attempt::Moved) if !moved => {
                 moved = true;
                 head = current_head(&root, deadline)?;
@@ -1028,18 +1028,41 @@ pub fn commit_mine(
         .map(|entry| entry.session_id.clone())
         .filter(|session| is_own(session_id, session))
         .collect();
-    // A file with a hunk left out keeps its entries: they say whose it is.
-    let whole: BTreeSet<String> = committed
-        .iter()
-        .filter(|(_, left_out)| left_out.is_empty())
-        .map(|(path, _)| path.clone())
-        .collect();
-    journal::forget(state_dir, &root, &sessions, &whole);
+    // A file with a hunk left out keeps its entries for the lines left out:
+    // they say whose those are.
+    let (whole, partly): (Committed, Committed) = committed
+        .into_iter()
+        .partition(|(_, left_out)| left_out.is_empty());
+    journal::forget(state_dir, &root, &sessions, &whole.into_keys().collect());
+    for path in partly.keys() {
+        if let Some(lines) = taken.get(path) {
+            journal::discount(state_dir, &root, &sessions, path, lines);
+        }
+    }
     Ok(report)
 }
 
 /// Each committed file, with the lines of its hunks the commit left out.
 type Committed = BTreeMap<String, BTreeSet<String>>;
+
+/// The lines the commit took of each file it took only some hunks of.
+fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, journal::Lines> {
+    staged
+        .iter()
+        .filter_map(|(file, choice)| match choice {
+            Choice::Hunks(own) => {
+                let hunks = own.iter().filter_map(|index| file.hunks.get(*index));
+                let (mut added, mut removed) = (Vec::new(), Vec::new());
+                for hunk in hunks {
+                    added.extend(hunk.added.iter().cloned());
+                    removed.extend(hunk.removed.iter().cloned());
+                }
+                Some((file.path.clone(), journal::Lines { added, removed }))
+            }
+            Choice::Whole => None,
+        })
+        .collect()
+}
 
 /// After the commit: stage the committed changes in the shared index too,
 /// leaving everything else in it as it was. The hunks left out are refused

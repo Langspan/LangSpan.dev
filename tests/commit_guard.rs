@@ -905,6 +905,50 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
     assert_eq!(f.subjects(), "Alice\nstart\n");
 }
 
+/// Review of #695: after a partial commit the journal keeps Alice's claims
+/// only for lines not committed, so a line she committed does not make
+/// Bob's later copy of it hers. Real hooks, journal and Git: what is
+/// verified is what the next commit takes after the first one's journal
+/// rewrite.
+#[test]
+fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_sessions() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-x", "shared.txt", "line 10\n", "line 10\nX\n");
+    // Lines 2-3, Alice's and the owner's by hand, are refused, so the
+    // commit is partial.
+    f.edit(
+        ALICE,
+        "alice-2",
+        "shared.txt",
+        "line 2\n",
+        "line 2, Alice\n",
+    );
+    let by_hand = f
+        .read("shared.txt")
+        .replace("line 3\n", "line 3, by hand\n");
+    fs::write(f.work().join("shared.txt"), by_hand).unwrap();
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_json("Alice"));
+    let ran = ran.unwrap();
+    let report: Value = serde_json::from_str(&stdout_of(&ran)).unwrap();
+    assert_eq!(report["result"], "partial", "{report}");
+    assert!(git(&f.work(), &["show", "HEAD:shared.txt"]).contains("line 10\nX\n"));
+
+    // Alice inserts W; Bob inserts X and Z below it: one hunk `+W +X +Z`,
+    // where only W is Alice's.
+    f.reread_and_edit(ALICE, "alice-w", "shared.txt", "line 14\n", "line 14\nW\n");
+    f.reread_and_edit(BOB, "bob-xz", "shared.txt", "W\n", "W\nX\nZ\n");
+    let (_, again) = f.bash_call(ALICE, "alice-again", &f.commit_mine_json("again"));
+    let again = again.unwrap();
+    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    assert_eq!(
+        committed.matches("X\n").count(),
+        1,
+        "{}\n{committed}",
+        said(&again)
+    );
+    assert!(committed.contains("line 14\nW\nline 15\n"), "{committed}");
+}
+
 /// The text of a partial commit says what was committed, what was left out
 /// and why, and how to commit it. Real Git: the hunk is the owner's edit.
 #[test]

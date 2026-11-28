@@ -1071,6 +1071,64 @@ pub fn forget(
     }
 }
 
+/// After a commit took part of `path`: drop `committed`'s lines, counted
+/// as multisets, from the entries of `sessions` for it, so they claim only
+/// the lines still uncommitted (review of #695). An entry left with no line
+/// goes, and so does one that cannot be rewritten: a stale claim could take
+/// another session's copy of a committed line. One with lines not known
+/// stays as it is.
+pub(crate) fn discount(
+    state_dir: &Path,
+    root: &Path,
+    sessions: &BTreeSet<String>,
+    path: &str,
+    committed: &Lines,
+) {
+    let mut added = committed.added.clone();
+    let mut removed = committed.removed.clone();
+    let directory = path_dir(&workspace_dir(state_dir, root), path);
+    for (file, modified) in listing(&directory) {
+        let Some(mut entry) = read_entry(&file) else {
+            continue;
+        };
+        if !sessions.contains(&entry.session_id) || entry.path != path {
+            continue;
+        }
+        let Some(lines) = entry.lines.as_mut() else {
+            continue;
+        };
+        let before = (lines.added.len(), lines.removed.len());
+        take_out(&mut lines.added, &mut added);
+        take_out(&mut lines.removed, &mut removed);
+        if before == (lines.added.len(), lines.removed.len()) {
+            continue;
+        }
+        let kept = !lines.added.is_empty() || !lines.removed.is_empty();
+        let rewritten = kept
+            && file.file_name().is_some_and(|name| {
+                let at = UNIX_EPOCH + std::time::Duration::from_millis(modified);
+                serde_json::to_vec(&entry).is_ok_and(|bytes| {
+                    rewrite_private(&directory, &name.to_string_lossy(), &bytes, at).is_ok()
+                })
+            });
+        if !rewritten {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+
+/// Remove from `keys` each key of `taken`, once per copy, and those removed
+/// from `taken`.
+fn take_out(keys: &mut Vec<String>, taken: &mut Vec<String>) {
+    keys.retain(|key| match taken.iter().position(|t| t == key) {
+        Some(at) => {
+            taken.swap_remove(at);
+            false
+        }
+        None => true,
+    });
+}
+
 /// The sessions that wrote `entries`, with the paths each wrote.
 pub fn writers(entries: &[Entry]) -> BTreeMap<&str, BTreeSet<&str>> {
     let mut writers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
