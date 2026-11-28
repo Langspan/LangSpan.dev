@@ -98,6 +98,12 @@ async function coordinator() {
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c1', HOSTILE_FILE));
   hook(stateDir, root, 'codex', patch('22222222-0000-4000-8000-00000000000c', 'c2', HOSTILE_FILE));
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'));
+  // A finished edit is a timed step, so a.txt has a Live card; a lease alone has none.
+  fs.writeFileSync(path.join(root, 'a.txt'), 'hi\n');
+  hook(stateDir, root, 'codex', { ...patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'), hook_event_name: 'PostToolUse',
+    tool_response: 'Success. Updated the following files:\nM a.txt\n' });
+  // And held again, so the Files matrix lists it as a signal.
+  hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c4', 'a.txt'));
   // An unrelated repository with the same relative path: its note must not
   // appear in the inspector for this repository's a.txt.
   const other = path.join(base, 'other');
@@ -407,6 +413,14 @@ async function main() {
       await sleep(200);
       await audit(p, 'live popover ' + theme + ' 1280', args.axe);
     }
+    // A poll redraws an open popover's facts, its disclosure still open and
+    // focus still on it: a note recorded after it opened appears.
+    await p.eval("document.querySelector('[data-pop] details.pop-more summary').focus()");
+    const noted = spawnSync(binary, ['--state-dir', stateDir, 'remember', 'work', 'NOTE-LATER', 'a.txt', '--request-id', 'browser-fixture-later']);
+    check(noted.status === 0, 'live: a note recorded while the popover is open (' + noted.stderr + ')');
+    const later = await until('the open popover to show the later note', () => p.eval("(() => { const pop = document.querySelector('[data-pop]'), d = pop.querySelector('details.pop-more');"
+      + " return !pop.hidden && d && d.textContent.includes('NOTE-LATER') && { open: d.open, focus: document.activeElement === d.querySelector('summary') }; })()"), 15000).catch(() => null);
+    check(later && later.open && later.focus, 'live: an open popover shows newer facts, disclosure open and focus kept (' + JSON.stringify(later) + ')');
     await p.eval("document.querySelector('[data-pop-close]').click()");
     await p.size(1280, 'light');
     const polled = await p.eval("performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/state')).length");

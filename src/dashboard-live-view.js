@@ -748,6 +748,19 @@ var LangSpanLiveView = (function () {
       placePop(button);
       $("[data-pop-close]").focus({ preventScroll: true });
     }
+    // New data while the popover is open: its facts again, with each
+    // disclosure open or closed as it was, and focus and scroll kept.
+    function refreshPop() {
+      const was = [...popBody.querySelectorAll("details")].map((d) => d.open), next = document.createElement("div");
+      next.append(...details(opener.dataset.detailOpen));
+      next.querySelectorAll("details").forEach((d, i) => { d.open = !!was[i]; });
+      if (next.childNodes.length === popBody.childNodes.length && [...next.childNodes].every((n, i) => n.isEqualNode(popBody.childNodes[i]))) return;
+      const focused = [...popBody.querySelectorAll("summary")].indexOf(document.activeElement), top = pop.scrollTop;
+      popBody.replaceChildren(...next.childNodes);
+      const summary = popBody.querySelectorAll("summary")[focused];
+      if (summary) summary.focus({ preventScroll: true });
+      placePop(opener); pop.scrollTop = top;
+    }
     function closePop(refocus) {
       if (pop.hidden) return;
       pop.hidden = true;
@@ -794,6 +807,7 @@ var LangSpanLiveView = (function () {
       if (isStatic() || first) elapsed = V.LOOP;
       else if (playing) elapsed = Math.max(elapsed, V.LOOP - CATCH_UP_S);
       renderAt(elapsed);
+      if (opener && !pop.hidden) refreshPop();
       start();
     }
 
