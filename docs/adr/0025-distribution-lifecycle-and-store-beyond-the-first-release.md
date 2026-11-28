@@ -23,7 +23,7 @@ below as Missing or Partial.
 | I10 | Setup and hook installation through MCP tools | CLI only | Not building. Installation changes the owner's host configuration, so it stays an owner command, as with `remote enable` ([ADR 0006](0006-remote-awareness-through-git-refs.md)) |
 | G6 | Move and remove workspaces | `workspace add`, `list`, `move [--switch]`, `remove [--apply]` | Built 25 November 2026 ([issue #75](https://github.com/Langspan/LangSpan.dev/issues/75)), ahead of the condition below; see the amendment. Not yet run on a host |
 | J7 | Retention limits for the event log and publications | `langspan compact` and `retention_days` | Built ([issue #90](https://github.com/Langspan/LangSpan.dev/issues/90)): compaction into a checked snapshot, below |
-| J9 | A hash-chained ledger with replay | Append-only events, no chain | Not now. The store has one writer and is owner-only; a chain would show tampering, not prevent it |
+| J9 | A hash-chained ledger with replay | Append-only events, no chain | Planned since 28 November 2026 ([ADR 0043](0043-coordination-protocol.md#the-audit-log), [issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)): a standard protocol needs a record a person or a second implementation can check. It was "not now" because the store has one writer and is owner-only; a chain still shows tampering and does not prevent it |
 | J12 | Liveness on macOS | Process probe on Linux only, plus 30 minutes of activity | Not now. Activity age covers macOS until a probe is built |
 
 **Moving, switching and removing a workspace (row G6), amended 25 November
@@ -351,8 +351,38 @@ Decided and built 25 November 2026.
   (no `VACUUM`). Exporting removed events, the source index and remote refs
   are out of scope.
 
+## J9: the hash chain, first slice as built
+
+Amended 28 November 2026. The owner made the audit log part of the
+standard-protocol epic ([#626](https://github.com/Langspan/LangSpan.dev/issues/626)),
+which replaces "not now" in row J9: a person must be able to show what the
+log said when a call was made. The first slice
+([issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)) is built;
+`replay --at SEQ` and the head in `doctor` follow.
+
+- **The link.** Each event row's new `digest` column is the SHA-256, in
+  lowercase hex, of the previous row's digest in hex followed by this row's
+  `event_json`, with no separator. The first row chains from 64 zeros. A
+  person can recompute any link with `printf '%s%s' PREV JSON | shasum -a 256`.
+- **No schema change (ADR 0038).** A column and a `chain_gaps` table, not a
+  new marker: an earlier build still opens the store and writes rows without
+  a digest. When this build next opens it, it chains every row after the
+  newest chained one; an upgrade chains the whole log once. A row without a
+  digest before a chained one is left for `verify` to name.
+- **Across compaction.** Before a compaction deletes rows, it records the
+  digest of the last row of each run it deletes in `chain_gaps`, keyed by
+  that row's sequence, so the rows it keeps, and those written after, still
+  check. A compaction by a build before this one records none; `verify`
+  names the first row after the rows it deleted.
+- **`langspan events verify [--json]`** reads the store file read-only,
+  without the coordinator, and prints `ok: N events, head DIGEST` or the
+  first sequence whose digest is missing or wrong, and then exits 1. It
+  refuses a store this build has not opened yet. The daemon keeps running on
+  a broken chain: the chain detects a change after a person wrote the head
+  down; it does not prevent one by the owner's own account.
+
 ## Roadmap
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
-LangSpan itself; the release does not wait for them. What would change it: Windows follows demand and a named-pipe transport design; G6, J7 and J12 are built, as recorded above; J9 follows a threat that a chain would answer. Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.
+LangSpan itself; the release does not wait for them. What would change it: Windows follows demand and a named-pipe transport design; G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043). Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.

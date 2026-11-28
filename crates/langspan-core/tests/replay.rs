@@ -278,6 +278,7 @@ fn covering_line(event: &Event) -> usize {
         Event::SessionSeen { .. } => 13,
         Event::IntentSet { .. } => 17,
         Event::IntentEnded { .. } => 94,
+        Event::Reserved { .. } => 108,
         Event::LeaseGranted { .. } => 25,
         Event::LeaseCompleted { .. } => 30,
         Event::LeaseExpired { .. } => 37,
@@ -342,6 +343,6 @@ fn covering_line(event: &Event) -> usize {
         Event::UncoordinatedDelivered { .. } => 92,
         Event::HostNotInstalled { .. } => 15,
         Event::HostCleared { .. } => 16,
-        Event::RemoteMessageDelivered { .. } => 112,
+        Event::RemoteMessageDelivered { .. } => 113,
     }
 }

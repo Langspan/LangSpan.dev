@@ -51,6 +51,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("remote_messages", None),
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
+    ("reservations", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
@@ -168,6 +169,11 @@ pub fn encode_with(
         && let Outcome::CallBreaks { callers, .. } = &mut earlier.outcome
     {
         callers.clear();
+    }
+    if !granted.has("reservations")
+        && let Outcome::Briefing { briefing } = &mut earlier.outcome
+    {
+        briefing.reserved.clear();
     }
     let mut value = serde_json::to_value(&earlier)?;
     earlier_shape(granted, &mut value);
@@ -308,6 +314,7 @@ fn event_needs(event: &Event) -> Needs {
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
+        E::Reserved { .. } => Needs::Capability("reservations"),
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
         // Added at version 4 without a new version (roadmap B28 and C9).
@@ -483,11 +490,13 @@ fn without_briefing_memory(outcome: &mut Outcome) {
 /// `recap_since` (roadmap C10). A check of renamed names alone is not sent
 /// to a daemon without `rename_holds` (issue #213), nor a confirmation of
 /// told items to one without `confirmed_briefings` (issue #531), nor a
-/// message for other machines to one without `remote_messages` (ADR 0041).
+/// message for other machines to one without `remote_messages` (ADR 0041),
+/// nor a reservation to one without `reservations` (ADR 0044).
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
         Command::SendMessage { remote, .. } => granted.has("remote_messages") || !remote,
+        Command::Reserve { .. } => granted.has("reservations"),
         Command::RecordLanding {
             rebased, adapted, ..
         } => granted.has("landing_rewrites") || (rebased.is_empty() && adapted.is_empty()),
@@ -559,7 +568,7 @@ pub fn unfit(version: u16, command: &Command) -> String {
 /// Why a request that does not fit a daemon of `version` is not sent.
 pub fn older_daemon(version: u16) -> String {
     format!(
-        "the running daemon speaks protocol version {version}, which cannot read this request (a rebased or adapted landing, a note's symbol or tags, a recap's since, or a rename check); restart the daemon after upgrading LangSpan"
+        "the running daemon speaks protocol version {version}, which cannot read this request (a rebased or adapted landing, a note's symbol or tags, a recap's since, a rename check, or a reservation); restart the daemon after upgrading LangSpan"
     )
 }
 

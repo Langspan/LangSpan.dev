@@ -198,6 +198,7 @@ MAX_RENAMED
 MAX_RENAMES
 MAX_RENAME_HOPS
 MAX_REPORT_DEPENDENT_PATHS
+MAX_RESERVATION_KEYS
 MAX_RETENTION_DAYS
 MAX_REWRITTEN
 MAX_STANDING_QUESTIONS
@@ -343,6 +344,7 @@ ReportHost
 ReportKnown
 ReportQuery
 ReportSession
+Reservation
 RetractedMessage
 Rewritten
 Route
@@ -361,6 +363,7 @@ SentPublication
 SentRecord
 Session
 SessionActivity
+SessionId
 SessionLiveness
 SettledOutcome
 ShownMessage
@@ -443,6 +446,7 @@ WiderCheck
 Workspace
 WorkspaceEnding
 WorkspaceGit
+WorkspaceId
 WorkspaceKept
 WorkspaceRow
 WorkspaceSummary
