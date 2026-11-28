@@ -332,6 +332,8 @@ fn lifecycle(
     // reply joining several workspaces may leave this one too little room
     // for it: it is cut to fit, or left out.
     let mut away_note = String::new();
+    let (own_id, id_room) = own_id_line(starting, &ids.session_id);
+    let room = room.saturating_sub(id_room);
     let since_section = starting
         .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
         .flatten();
@@ -437,7 +439,7 @@ fn lifecycle(
     // only if it fits the room, every in-flight line included. Otherwise it
     // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
     let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
-    let preview = if room >= BRIEFING_LIMIT {
+    let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
         None
     } else {
         match brief("brief-preview", false) {
@@ -470,10 +472,9 @@ fn lifecycle(
         .map_or((None, None), |(text, placed)| (Some(text), placed));
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
-    let context = match (since_section, context) {
-        (Some(since), Some(rest)) => Some(format!("{since}\n\n{rest}")),
-        (since, rest) => since.or(rest),
-    };
+    let context = joined(since_section, context);
+    let briefed = context.is_some();
+    let context = joined(own_id, context);
     if let Some(delivered) = &delivered {
         session.forget_unplaced(
             wire_id("forget", &[source, &ids.operation_id]),
@@ -489,11 +490,8 @@ fn lifecycle(
         context.as_ref().map_or(0, String::len),
         true,
     );
-    let Some(context) = context else {
-        return Reply::none(
-            "no_briefing",
-            format!("no new relevant peer work{targets_note}"),
-        );
+    let Some(context) = context.clone().filter(|_| briefed) else {
+        return nothing_new(context, event_name, &targets_note);
     };
     if let Some(briefing) = &briefing {
         targets_note.push_str(&report_shown(&step, briefing, &context));
@@ -528,6 +526,44 @@ fn lifecycle(
             briefing.as_ref().map_or(0, |b| b.peers.len())
         ),
     }
+}
+
+/// A starting context's first line, its own session ID, which `--session`
+/// and a reply to a message name (issue #687); and the room it takes.
+fn own_id_line(starting: bool, session_id: &str) -> (Option<String>, usize) {
+    if !starting {
+        return (None, 0);
+    }
+    let line = format!(
+        "Your LangSpan session ID is {}.",
+        crate::text::clean(session_id, 160)
+    );
+    let room = line.len() + 2;
+    (Some(line), room)
+}
+
+/// `first`, a blank line and `rest`, of those that are there.
+fn joined(first: Option<String>, rest: Option<String>) -> Option<String> {
+    match (first, rest) {
+        (Some(first), Some(rest)) => Some(format!("{first}\n\n{rest}")),
+        (first, rest) => first.or(rest),
+    }
+}
+
+/// The reply when nothing was briefed: empty, or `context`, a starting
+/// context's own session ID alone.
+fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
+    let mut reply = Reply::none("no_briefing", format!("no new relevant peer work{note}"));
+    if let Some(context) = context {
+        reply.stdout = json!({
+            "hookSpecificOutput": {
+                "hookEventName": event_name,
+                "additionalContext": context,
+            }
+        })
+        .to_string();
+    }
+    reply
 }
 
 /// The "since the last session here" section for a starting session

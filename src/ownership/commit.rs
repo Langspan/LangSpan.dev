@@ -964,6 +964,10 @@ mod tests {
         );
 
         let text = status.text();
+        assert!(
+            text.starts_with("Uncommitted changes of this session (me):\n"),
+            "{text}"
+        );
         assert!(text.contains("src/api.rs  mixed"), "{text}");
         assert!(
             text.contains("lines 10-14 mine, lines 40-41 them"),

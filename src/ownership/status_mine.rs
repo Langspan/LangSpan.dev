@@ -67,9 +67,16 @@ impl MineStatus {
     /// For a person: one line per file.
     pub fn text(&self) -> String {
         let mut out = Vec::new();
+        // The ID first, which `--session` takes when several sessions run
+        // this at once (issue #687).
         if self.files.is_empty() {
             out.push(format!(
                 "Nothing of this session's is uncommitted ({}).",
+                self.session_id
+            ));
+        } else {
+            out.push(format!(
+                "Uncommitted changes of this session ({}):",
                 self.session_id
             ));
         }

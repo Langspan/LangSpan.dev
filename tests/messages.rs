@@ -1350,6 +1350,10 @@ fn an_ended_claude_code_session_leaves_a_trail_the_next_codex_session_starts_wit
     let bob = f.start_codex(BOB);
     let context = bob.context.expect("a briefing");
     let mut lines = context.lines();
+    // A starting context is told its own session ID first (issue #687).
+    let own = format!("Your LangSpan session ID is codex.{BOB}.");
+    assert_eq!(lines.next(), Some(own.as_str()), "{context}");
+    assert_eq!(lines.next(), Some(""), "{context}");
     assert!(lines.next().unwrap().starts_with("LangSpan:"), "{context}");
     assert!(
         lines

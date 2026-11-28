@@ -51,7 +51,8 @@ it; one that joins two sessions' lines into one makes a hunk whose owner is
 not known, and the command refuses. Run from an agent's shell (Claude Code
 `Bash`, Codex `Bash`, Cursor `Shell`), the
 session is the one running the command; from a terminal, pass `--session` (a
-briefing says "Your session ID is …"). It looks for the running command in its own state directory, so
+session's first briefing says "Your LangSpan session ID is …", and so
+does `status --mine`). It looks for the running command in its own state directory, so
 with hooks installed under `--state-dir`, pass the same `--state-dir`; when
 it finds no running session, the error names the directory it looked in and,
 if a LangSpan hook installed in the checkout names another one, that one.
@@ -92,6 +93,7 @@ langspan status --mine [--session ID] [--root DIR] [--json]
 ```
 
 ```text
+Uncommitted changes of this session (claude-code.…):
 shared.txt  mixed  lines 10-14 mine, line 22 no session's, lines 40-41 claude-code.…
 src/new.rs  mine   lines 1-30
 3 changed file(s) hold other sessions' lines.
