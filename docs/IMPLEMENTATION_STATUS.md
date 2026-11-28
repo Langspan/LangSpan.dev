@@ -33,7 +33,9 @@ with Codex `Stop` and `SessionEnd`; [line ownership](adr/0028-line-ownership.md)
 the [commit guard and `commit --mine`](adr/0026-commit-guard-and-commit-mine.md);
 [break alerts at write time](adr/0029-break-alerts-at-write-time.md) (argument
 counts, renames and removals; not same-count changes); [automatic checks after write batches](adr/0030-automatic-checks-after-write-batches.md)
-(off by default, not classified); remote awareness through Git refs (with
+(off by default, not classified; a failure's build errors tell the session
+that edited their file to fix it and the others to wait, issue #703, not yet
+observed on a host); remote awareness through Git refs (with
 `--publish-as-branch`); checks and landing with the landing queue, conflict
 hunks and followed file renames ([ADR 0007](adr/0007-check-evidence-integration-and-landing.md));
 the source index; notes, messages and handoffs; user-level installation;
