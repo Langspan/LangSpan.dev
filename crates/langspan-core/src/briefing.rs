@@ -240,8 +240,8 @@ pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
 /// Select the other sessions whose current work is relevant to `session_id`:
 /// same physical workspace or a worktree of the same repository, registered in
 /// this generation, not known to have exited, and active within the horizon.
-/// Returns the briefing and a signature that ignores ages, so an unchanged
-/// situation is not delivered twice.
+/// Returns the briefing and the text of a signature that ignores ages, so an
+/// unchanged situation is not delivered twice (`seal` makes it one).
 /// The signature leaves out messages: a delivered message is acknowledged,
 /// so its absence afterwards is not a change. Also returns the keys of the
 /// in-flight signatures it carries, to be remembered once delivered.
@@ -847,22 +847,6 @@ fn brief(
         }
         signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
     }
-    // Presence has a signature part of its own: alone it makes a briefing
-    // new only at a session start or prompt, never mid-turn, so a peer's
-    // reads do not interrupt a turn. The part is a set of bits, one pair per
-    // peer and path (`presence_bits`), so that a briefing is news only for
-    // a path not shown before: a path that ages out, or is read again, or
-    // the same files read in another order, is not.
-    let presence = presence_bits(&peers);
-    // Without presence the signature is as it was before presence existed,
-    // so a briefing stored then is not delivered again.
-    let mut signature = fingerprint(&signature);
-    if let Some(bits) = presence {
-        signature.push('+');
-        for byte in bits {
-            signature.push_str(&format!("{byte:02x}"));
-        }
-    }
     Ok((
         Briefing {
             session_id: session_id.into(),
@@ -906,6 +890,21 @@ fn brief(
         signature,
         inflight_keys,
     ))
+}
+
+/// The signature text `brief` returns, sealed once nothing more is left out
+/// (`remote::defer_inflight`). Presence, a part of its own, is news only at
+/// a start or prompt, and only for a path not shown before (`presence_bits`);
+/// without it the signature is as it was before presence existed.
+fn seal(text: &str, peers: &[PeerWork]) -> String {
+    let mut signature = fingerprint(text);
+    if let Some(bits) = presence_bits(peers) {
+        signature.push('+');
+        for byte in bits {
+            signature.push_str(&format!("{byte:02x}"));
+        }
+    }
+    signature
 }
 
 /// The key of one briefing item: what it says, without ages, so that the
@@ -1360,7 +1359,7 @@ pub(crate) fn decide_brief(
         }
         _ => (&[][..], false, &none),
     };
-    let (mut briefing, mut signature, mut inflight_keys) = brief(
+    let (mut briefing, signature, mut inflight_keys) = brief(
         state,
         session_id,
         *max_peers,
@@ -1372,7 +1371,8 @@ pub(crate) fn decide_brief(
     // Not part of the signature (see `Briefing::inflight_partial`).
     briefing.inflight_partial = inflight_partial;
     briefing.remote_messages = crate::remote::brief_remote(state, command, &briefing, now_ms)?;
-    crate::remote::defer_inflight(&mut briefing, &mut signature, &mut inflight_keys);
+    let signature = crate::remote::defer_inflight(&mut briefing, signature, &mut inflight_keys);
+    let signature = seal(&signature, &briefing.peers);
     // Not part of the signature: a prompt's briefing never carries
     // it, so it must not make the next one look new.
     if *recent {

@@ -861,4 +861,7 @@ fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
     let next = briefed(run(&mut state, &mut log, "b2", prepared(), 2_000));
     assert!(next.remote_messages.is_empty());
     assert_eq!(next.inflight.len(), 1, "{next:?}");
+    // The remembered signature left the deferred notice out, so the
+    // briefing that shows it is news (review of #651).
+    assert!(next.changed, "{next:?}");
 }

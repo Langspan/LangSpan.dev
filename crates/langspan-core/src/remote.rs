@@ -729,21 +729,26 @@ pub(crate) fn brief_remote(
 
 /// Like a local message (`quiet` in `brief`), a remote one takes the room:
 /// the in-flight notices wait for the next briefing, counted, and are
-/// neither signed nor recorded as told.
+/// neither signed nor recorded as told. `signature` is the text before it
+/// is sealed, whose first lines are the in-flight ones, in key order.
 pub(crate) fn defer_inflight(
     briefing: &mut Briefing,
-    signature: &mut String,
+    signature: String,
     inflight_keys: &mut Vec<String>,
-) {
+) -> String {
     if briefing.remote_messages.is_empty() || inflight_keys.is_empty() {
-        return;
+        return signature;
     }
+    let mut rest = signature.as_str();
     for key in inflight_keys.drain(..) {
-        *signature = signature.replace(&format!("inflight|{key}\n"), "");
+        rest = rest
+            .strip_prefix(&format!("inflight|{key}\n"))
+            .unwrap_or(rest);
     }
     let deferred = u32::try_from(briefing.inflight.len()).unwrap_or(u32::MAX);
     briefing.omitted_inflight = briefing.omitted_inflight.saturating_add(deferred);
     briefing.inflight.clear();
+    rest.to_owned()
 }
 
 /// One `remote_message_delivered` per remote message a delivered briefing
