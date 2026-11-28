@@ -7,7 +7,7 @@
 //! chain breaks.
 
 use langspan::cli::replay::Told;
-use langspan::client::{self, ClientError};
+use langspan::client;
 use langspan::protocol::Request;
 use langspan::store::chain::verify;
 use langspan::store::rebuild::state_at;
@@ -81,12 +81,9 @@ impl World {
     fn live(&self) -> (u64, State) {
         loop {
             let before = self.head();
-            let state = client::read_all(|command| {
-                Ok::<_, ClientError>(
-                    client::call(&self.state_dir(), &Request::new("read", command))?.outcome,
-                )
-            })
-            .unwrap();
+            // With the generation the reply was answered in, which a
+            // briefing compares each peer and intent with.
+            let state = client::full_state(&self.state_dir()).unwrap();
             if self.head() == before {
                 return (before, state);
             }
@@ -170,6 +167,7 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
                 to: Some("codex.bob".into()),
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
+                remote: false,
             },
         ),
     ];

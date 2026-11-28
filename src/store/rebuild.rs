@@ -14,15 +14,16 @@ use std::path::Path;
 pub fn state_at(path: &Path, at: Option<u64>) -> StoreResult<(u64, State)> {
     let connection = chain::read_only(path)?;
     let read = connection.unchecked_transaction()?;
+    let (mut state, from) = retention::snapshot(&read)?;
     let head: Option<i64> = read.query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?;
-    let head = head.map_or(Ok(0), u64::try_from)?;
+    // A compaction can leave only its snapshot, which then ends the log.
+    let head = head.map_or(Ok(0), u64::try_from)?.max(from);
     let at = at.unwrap_or(head);
     if at > head {
         return Err(
             format!("the event log ends at event {head}; ask for --at {head} or less").into(),
         );
     }
-    let (mut state, from) = retention::snapshot(&read)?;
     if at < from {
         return Err(format!(
             "the events up to {from} were removed by compaction; replay can rebuild event {from} and later"

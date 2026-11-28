@@ -164,6 +164,7 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 to: Some("codex.bob".into()),
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
+                remote: false,
             },
         ),
     ];
@@ -321,6 +322,102 @@ fn replay_names_the_range_it_can_rebuild() {
             "the events up to {snapshot} were removed by compaction; replay can rebuild event {snapshot} and later"
         )
     );
+}
+
+fn session(id: &str) -> Command {
+    Command::SessionRegister {
+        session_id: id.into(),
+        workspace_id: "work".into(),
+        parent: None,
+        headless: false,
+    }
+}
+
+fn workspace() -> Command {
+    Command::WorkspaceRegister {
+        workspace_id: "work".into(),
+        root: "/test-workspace".into(),
+    }
+}
+
+fn intent(session_id: &str) -> Command {
+    Command::IntentSet {
+        session_id: session_id.into(),
+        paths: vec!["src/api.rs".into()],
+        summary: "change the session handler".into(),
+    }
+}
+
+#[test]
+fn replay_of_a_log_compacted_to_its_snapshot_rebuilds_the_snapshot() {
+    let directory = Directory::new();
+    let path = directory.store();
+    let wall = Arc::new(AtomicU64::new(START_MS));
+    let mut run = Run::default();
+    let mut store = open(&path, &wall);
+    run.opened(&path, &store);
+    run.execute(&path, &mut store, "w", workspace());
+    run.execute(&path, &mut store, "a", session("claude-code.alice"));
+    run.execute(&path, &mut store, "i", intent("claude-code.alice"));
+    // Compacted without a restart, so no later event is written: only the
+    // snapshot and the generation's start, before it, are left.
+    wall.store(START_MS + 30 * DAY_MS, Ordering::Relaxed);
+    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+        panic!("expected a compaction report");
+    };
+    drop(store);
+    let (&last, state) = run.0.last_key_value().unwrap();
+    assert_eq!(report.snapshot_seq, Some(last), "{report:?}");
+    assert!(head(&path) < last, "an event after the snapshot was left");
+    let (at, replayed) = state_at(&path, None).unwrap();
+    assert_eq!(at, last);
+    assert!(replayed == *state, "the default replay differs");
+    let (at, replayed) = state_at(&path, Some(last)).unwrap();
+    assert_eq!(at, last);
+    assert!(replayed == *state, "the replay at the snapshot differs");
+    let error = state_at(&path, Some(last + 1)).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        format!("the event log ends at event {last}; ask for --at {last} or less")
+    );
+}
+
+#[test]
+fn a_named_session_is_not_told_of_work_from_before_a_restart() {
+    let directory = Directory::new();
+    let path = directory.store();
+    let wall = Arc::new(AtomicU64::new(START_MS));
+    let mut run = Run::default();
+    let mut store = open(&path, &wall);
+    run.opened(&path, &store);
+    run.execute(&path, &mut store, "w", workspace());
+    run.execute(&path, &mut store, "a", session("claude-code.alice"));
+    run.execute(&path, &mut store, "i", intent("claude-code.alice"));
+    drop(store);
+    // After the restart only bob registers again: alice's session and
+    // intent are still in the state, from the generation before.
+    let mut store = open(&path, &wall);
+    run.opened(&path, &store);
+    run.execute(&path, &mut store, "b", session("codex.bob"));
+    drop(store);
+    let (at, state) = state_at(&path, None).unwrap();
+    assert!(state.sessions.contains_key("claude-code.alice"));
+    assert!(!state.intents.is_empty());
+    let told = Told::of(&state, at, Some("codex.bob")).unwrap();
+    assert_eq!(
+        told.text(),
+        format!(
+            "at event {at}, as told to codex session bob in workspace work\n\
+             peers: none\n\
+             admissions: none\n\
+             intents: none\n\
+             notes: none\n\
+             messages pending: none"
+        )
+    );
+    // With no session named, everything the state holds is listed.
+    let all = Told::of(&state, at, None).unwrap().text();
+    assert!(all.contains("claude-code session alice: \""), "{all}");
 }
 
 #[test]

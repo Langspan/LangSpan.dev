@@ -37,6 +37,10 @@ impl Told {
         let theirs = |workspace: &str, session: &str| {
             me.is_none_or(|me| me.workspace_id == workspace && me.session_id != session)
         };
+        // A briefing shows peers and intents of the current generation only:
+        // a restart leaves the earlier ones in the state until they register
+        // or set them again.
+        let current = |generation: u64| me.is_none() || generation == state.generation;
         let here = |workspace: &str| me.is_none_or(|me| me.workspace_id == workspace);
         Ok(Self {
             at,
@@ -44,6 +48,7 @@ impl Told {
             workspace_id: me.map(|me| me.workspace_id.clone()),
             peers: (state.sessions.values())
                 .filter(|peer| theirs(&peer.workspace_id, &peer.session_id))
+                .filter(|peer| current(peer.generation))
                 .cloned()
                 .collect(),
             admissions: (state.leases.values())
@@ -53,6 +58,7 @@ impl Told {
                 .collect(),
             intents: (state.intents.values())
                 .filter(|intent| theirs(&intent.workspace_id, &intent.session_id))
+                .filter(|intent| current(intent.generation))
                 .cloned()
                 .collect(),
             notes: (state.notes.iter())

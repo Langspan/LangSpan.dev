@@ -157,7 +157,8 @@ ended at event SEQ, from the store file alone: the newest compaction snapshot,
 then each event after it, folded as the coordinator folds them when it
 starts. It runs beside the coordinator or without it and writes nothing to
 the store. It prints the parts a session would have been told; `--session ID`
-narrows them to that session's workspace and peers:
+narrows them to that session's workspace and peers, and, as a briefing does,
+to the peers and intents of the coordinator's current run:
 
 ```text
 $ langspan replay --at 52310 --session codex.7c2e…
