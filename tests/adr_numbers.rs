@@ -1,7 +1,8 @@
 //! Each ADR in `docs/adr/` has a number of its own, and its title
 //! (`# ADR NNNN: ...`) repeats its file name's number. A file whose title
 //! starts `# Moved:` only points to an ADR's new number, so an old link keeps
-//! working, and holds no number (issue #633).
+//! working, and holds no number (issue #633). The index, `README.md`, links
+//! every ADR that isn't a `# Moved:` pointer.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -55,13 +56,15 @@ fn the_check_finds_a_shared_number_and_a_wrong_title() {
     );
 }
 
-#[test]
-fn every_adr_has_a_number_of_its_own() {
+/// Each ADR in `docs/adr/` as (file name, first line), in name order. The
+/// index, `README.md`, is not an ADR.
+fn adr_files() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr");
     let mut adrs: Vec<(String, String)> = fs::read_dir(&dir)
         .expect("list docs/adr")
         .map(|entry| entry.expect("read docs/adr").path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter(|path| path.file_name().is_some_and(|name| name != "README.md"))
         .map(|path| {
             let text = fs::read_to_string(&path).expect("read an ADR");
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -69,11 +72,49 @@ fn every_adr_has_a_number_of_its_own() {
         })
         .collect();
     adrs.sort();
-    let problems = problems(&adrs);
+    adrs
+}
+
+#[test]
+fn every_adr_has_a_number_of_its_own() {
+    let problems = problems(&adr_files());
     assert!(
         problems.is_empty(),
         "Give each ADR the next free number, and leave a `# Moved:` file at an \
          old path:\n{}",
         problems.join("\n")
+    );
+}
+
+/// The ADRs, other than `# Moved:` pointers, that `index` doesn't link to.
+fn unlisted<'a>(adrs: &'a [(String, String)], index: &str) -> Vec<&'a str> {
+    adrs.iter()
+        .filter(|(_, title)| !title.starts_with("# Moved:"))
+        .filter(|(name, _)| !index.contains(&format!("]({name})")))
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+#[test]
+fn the_index_check_finds_an_unlisted_adr() {
+    let adr = |name: &str, title: &str| (name.to_string(), title.to_string());
+    let adrs = [
+        adr("0001-a.md", "# ADR 0001: A"),
+        adr("0002-b.md", "# Moved: ADR 0003, B"),
+        adr("0003-b.md", "# ADR 0003: B"),
+    ];
+    assert_eq!(unlisted(&adrs, "- [ADR 0001](0001-a.md)"), ["0003-b.md"]);
+}
+
+#[test]
+fn the_index_lists_every_adr() {
+    let index = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr/README.md");
+    let index = fs::read_to_string(index).expect("read docs/adr/README.md");
+    let adrs = adr_files();
+    let missing = unlisted(&adrs, &index);
+    assert!(
+        missing.is_empty(),
+        "Add each ADR to docs/adr/README.md with a link to its file:\n{}",
+        missing.join("\n")
     );
 }
