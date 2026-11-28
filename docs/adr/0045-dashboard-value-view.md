@@ -93,16 +93,18 @@ so one failing source never blanks the others. Issue #669 pins the fields.
   time is never placed in a window or given an estimated one. A refused write
   counts as settled when the same session is later (by seq) granted a lease
   on one of its refused paths; settlement is decided by order, not time. An
-  interface notice counts when it names at least one dependent.
+  interface notice counts when it names at least one dependent. Agents
+  working at once come from the same log (issue #669): a session counts as
+  working for the Live view's 10 minutes after each timed tool step (a read,
+  an operation or a refused write), and the figure is the time-weighted mean
+  of working sessions in a window.
 - **Git**, through the dashboard's existing Git runner, read-only: merged
   changes are main's first-parent commits; a release is a tag on that
   history; lead time is the median, over the changes a tag released, of the
   tag's time minus the change's first commit time; rework rate is the share
   of merged changes whose subject is a `fix:`.
 - **Local transcripts**, through `langspan tokens`'s reader and its bounds:
-  token counts per message, and each session's first and last line, which
-  give agents working at once (the time-weighted mean of running sessions in
-  a window). Text is parsed past and dropped.
+  token counts per message. Text is parsed past and dropped.
 
 **GitHub data only through the person's own `gh`, and off by default.** Change
 failure rate, recovery time, the backlog and flow need GitHub. With
@@ -175,8 +177,9 @@ A window with no data is empty, not zero: "No value yet" until the first
   is the only panel that isolates LangSpan; the methods section says so.
 - Tokens include work that never merged, and every change counts the same,
   whatever its size.
-- Agents working at once counts Claude Code sessions only, because only its
-  transcripts are read.
+- Agents working at once counts the sessions of every host with hooks, as
+  the coordinator saw their tool steps; a session working without a step for
+  more than 10 minutes counts as idle then.
 - The backlog's kinds and the review-debt figure match fixed label names
   (`bug`, `review follow-up`, `main-red`, `agentic-workflows`); a repository
   with other labels shows fewer kinds.

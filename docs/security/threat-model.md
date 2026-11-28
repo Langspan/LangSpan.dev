@@ -865,7 +865,9 @@ dashboard's Git runner, and Claude Code transcripts through the reader and
 bounds of [`langspan tokens`](#tokens-per-merged-change). The new boundary is
 a child process: with `"dashboard_github": true` in `config.json` (off by
 default), the server runs the owner's `gh` CLI for read-only GitHub
-requests. Not built yet (issues #669 and #670).
+requests. The local inputs are built (issue #669; their bounds are in the
+[dashboard](#dashboard)'s rows); the `gh` boundary is not built yet (issue
+#670).
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
