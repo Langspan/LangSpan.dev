@@ -26,7 +26,7 @@ been written down since this index was added.
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub (proposed) | [Value view data and GitHub through `gh` (proposed)](#value-view-data-and-github-through-gh-proposed) | Not recorded: not built ([ADR 0045](../adr/0045-dashboard-value-view.md), issue #670). |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
-| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). |
+| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
@@ -1343,6 +1343,29 @@ user who wants more downloads it first and runs
 | **Spoofing**: an older `langspan` runs instead of the new one | After the install, the script finds the `langspan` the shell would run first on PATH, compares its folder with `~/.local/bin` after resolving symlinks, and when they differ names that file and prints the line that puts `~/.local/bin` first. It changes no shell startup file. | The user must run the printed line; a shell that has already looked up `langspan` may need `hash -r`. |
 | **Information disclosure** | The script sends only the download requests, and when gh is present, gh's own requests to GitHub for the sign-in check and the attestation. gh uses its own sign-in, which the script never reads. It sends no telemetry. | GitHub sees the requests, as for any download, and with gh signed in, which account looked up the attestation. |
 | **Elevation of privilege** | No root: it writes only under `~/.local/bin` and the temporary folder, and doesn't run `langspan setup`. | Anyone who can write `~/.local/bin` can already replace the binary. |
+
+## The npm package
+
+[`packaging/npm`](../../packaging/npm) (issue #85) is a launcher and an
+install step with no dependencies. A maintainer stages it from a release's
+`SHA256SUMS` with `stage.js` after checking the archives with
+`gh attestation verify`, which writes the package's version and its four
+archive digests into the staged copy; the checkout's copy is `private`, so
+npm refuses to publish it unstaged. When npm installs the package, its
+`postinstall` step (`install.js`) downloads one archive from that version's
+release and puts the binary in the package's own `vendor` folder; the
+launcher (`bin/langspan.js`) runs it. The package is not published yet;
+publishing adds the registry account and its credential as a boundary of its
+own, as for the TypeScript client.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Tampering**: an altered archive | The digest comes from the package, not from the release: the archive's SHA-256 must equal the one staged into the package before anything is extracted, so a release asset replaced after staging installs nothing. `stage.js` takes a `SHA256SUMS` only when it lists exactly one archive per target, all of one version. A test serves altered archives from a local HTTP server and checks that nothing is installed. | Whoever can publish the npm package can pin any digest; the registry's integrity hash and the account's controls are the boundary there. The digest is only as good as the maintainer's attestation check before staging. |
+| **Tampering**: a crafted archive writes outside the package | Only `NAME/langspan` is extracted, into a fresh temporary folder inside `vendor`, which is removed afterwards; the result must be a regular file, not a symlink, and is moved into place with a rename, so a failed install leaves no partial binary. An archive name in `SHA256SUMS` can hold no path separator. | `tar` itself parses the archive. |
+| **Spoofing**: the launcher runs something else | The launcher runs only `vendor/langspan` beside it, with the arguments as given and no shell. | A same-user process can replace the file, as it can any installed binary. |
+| **Information disclosure** | The install step sends one GET request for the archive and nothing else: no telemetry, no other call. A test records every request the local server receives. It runs no `langspan` command and writes nothing outside the package's folder, so it changes no host configuration. | GitHub sees the download, and the registry sees the package install. |
+| **Denial of service** | The download is capped at 256 MiB and 10 minutes, and `tar` at 60 seconds, the bounds of the install script. A failed download, an oversize one or a refused connection fails the install with a message that says what to do. | None known. |
+| **Elevation of privilege** | The install step runs as whoever runs npm, with no root of its own, and doesn't run `langspan setup`. A platform outside the four targets downloads nothing. | npm runs install scripts with the installing user's rights; `--ignore-scripts` skips it, and then the launcher says how to run it. |
 
 ## The person-touches report
 

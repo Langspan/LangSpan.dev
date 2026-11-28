@@ -1,8 +1,8 @@
 # ADR 0025: Distribution, lifecycle and store features beyond the first release
 
 **Status:** Decided 25 November 2026. Each row is "not now" or
-"not building", as stated, except G6 and J12, built and amended below, and
-I5's version check, built below.
+"not building", as stated, except G6 and J12, built and amended below,
+I5's version check, built below, and I6's npm package, built as its row says.
 
 ## Context
 
@@ -19,7 +19,7 @@ below as Missing or Partial.
 | Row | Capability | LangSpan today | Decision and reason |
 | --- | --- | --- | --- |
 | I5 | Signed self-update and rollback | `doctor` compares the coordinator's version with each hook's binary | Self-update not building. Updates come through the release and the package manager. A binary that replaces itself would make a network call the docs do not otherwise need. The version check is built ([issue #84](https://github.com/Langspan/LangSpan.dev/issues/84)); see below |
-| I6 (rest) | Windows, `npx`, plugin marketplaces | Source build; Unix sockets only | Not now. Windows needs a named-pipe transport and a process probe; marketplaces follow a first release |
+| I6 (rest) | Windows, `npx`, plugin marketplaces | Release archives, the install script and an npm package (not published); Unix sockets only | Not now for Windows and marketplaces. Windows needs a named-pipe transport and a process probe; marketplaces follow a first release. The npm package is built 28 November 2026 ([issue #85](https://github.com/Langspan/LangSpan.dev/issues/85)), now that releases exist: it pins each archive's digest when it is staged from a release and adds no download beyond the archive ([install guide](../install.md#use-npm)) |
 | I10 | Setup and hook installation through MCP tools | CLI only | Not building. Installation changes the owner's host configuration, so it stays an owner command, as with `remote enable` ([ADR 0006](0006-remote-awareness-through-git-refs.md)) |
 | G6 | Move and remove workspaces | `workspace add`, `list`, `move [--switch]`, `remove [--apply]` | Built 25 November 2026 ([issue #75](https://github.com/Langspan/LangSpan.dev/issues/75)), ahead of the condition below; see the amendment. Not yet run on a host |
 | J7 | Retention limits for the event log and publications | `langspan compact` and `retention_days` | Built ([issue #90](https://github.com/Langspan/LangSpan.dev/issues/90)): compaction into a checked snapshot, below |

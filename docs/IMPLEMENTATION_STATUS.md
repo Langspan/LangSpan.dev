@@ -270,7 +270,11 @@ archives, matching CycloneDX SBOMs, SHA256SUMS and a Sigstore provenance
 bundle; the checksums and attestations were last checked on v0.9.0
 ([threat model](security/threat-model.md#release-pipeline)). This describes
 published artifacts; it does not extend the native-host acceptance evidence
-above. No Homebrew tap has been published.
+above. No Homebrew tap has been published. The `langspan` npm package
+([install guide](install.md#use-npm), issue #85) is built and not
+published: its install step and launcher are tested against a local HTTP
+server serving staged archives, and the launcher against this build's
+binary, by `packaging/npm/test/`; no registry install has run.
 
 **Known open issues.**
 
