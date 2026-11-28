@@ -142,15 +142,25 @@ ok: 52911 events, head 9b1f…
 
 Write the head down somewhere else to check later that nothing before it
 changed. An edited, deleted or unchained row is named by sequence (`broken at
-event N`) and the command exits 1; `--json` gives `ok`, `events`, `head` and
-`broken_at`. The chain survives compaction. It shows a change; it does not
-stop your own account from making one. A store from before this build is
-chained the first time the coordinator of this build opens it; until then,
-`verify` says to start it.
+event N`) and the command exits 1; `--json` gives `ok`, `events`, `head`,
+`broken_at` and `unchained`. The chain survives compaction. It shows a
+change; it does not stop your own account from making one.
+
+A store from before this build has no digests until the coordinator of this
+build has run on it; until then, `verify` says to start it. The coordinator
+listens first and chains the old events in the background, 512 at a time
+between requests, so an upgrade doesn't hold up the hooks. It logs
+`event_log_chaining` on stderr as it starts and every 5 seconds, then
+`event_log_chained`. Events written meanwhile wait after the old ones.
+Meanwhile `verify` reports the events that check, then `N newer events are
+not chained yet` (`unchained` in `--json`), and exits 0. The daily
+compaction waits until the chain has caught up. The chain adds a column and
+a table, not a schema change, so a build that reads schema 4 still opens the
+store ([ADR 0038](../adr/0038-store-rollback.md)).
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
-…`), or where the chain breaks, as a problem to look at. LangSpan sends the
-head nowhere.
+…`), the events still being chained, or where the chain breaks, as a problem
+to look at. LangSpan sends the head nowhere.
 
 `langspan replay --at SEQ` rebuilds what the coordinator held when its log
 ended at event SEQ, from the store file alone: the newest compaction snapshot,

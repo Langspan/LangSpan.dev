@@ -490,6 +490,13 @@ fn event_log_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     }
     Some(match crate::store::chain::verify(&path) {
         Ok(verdict) => match &verdict.head {
+            Some(head) if verdict.unchained > 0 => (
+                true,
+                format!(
+                    "Event log: {} events chained, head {head}; the coordinator is chaining {} newer events in the background.",
+                    verdict.events, verdict.unchained
+                ),
+            ),
             Some(head) => (
                 true,
                 format!(

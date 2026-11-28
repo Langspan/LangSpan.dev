@@ -1074,9 +1074,9 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. The chain detects; it does not prevent. |
+| Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. Rows without a digest after the last chained row are reported as `unchained`, not as a break, because the coordinator chains them after an upgrade; a row appended that way is chained like the rest, as a rewrite of the newest rows already could be. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
-| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). The upgrade chains the whole log once, in one transaction, when this build first opens the store. |
+| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. The upgrade chains the whole log once, after the coordinator listens, 512 rows per transaction between requests (issue #700), so a request waits for one batch at most; the daily compaction waits until it is done. |
 
 
 ## The TypeScript client and the embedding API

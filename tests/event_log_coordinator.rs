@@ -296,3 +296,86 @@ fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
         "Event log: broken at event 2: its digest does not match the events before it (1 events before it checked). The log changed after it was written; `langspan events verify` checks it again. The coordinator keeps running: the chain shows a change, it does not prevent one."
     );
 }
+
+/// Issue #700, against the coordinator process, because what is verified is
+/// its loop: on a log whose newer events carry no digest, as an earlier
+/// build or an upgrade leaves it, the coordinator answers, chains them a
+/// batch at a time between requests, logs its progress, and leaves a log
+/// that checks. Until then `doctor` says they are being chained.
+#[test]
+fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
+    let world = World::new();
+    let mut coordinator = support::coordinator(&world.state_dir());
+    world.call(
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: world.0.join("work").to_str().unwrap().into(),
+        },
+    );
+    coordinator.stop();
+    // Three batches of 512, written without the socket round trips.
+    let mut store = langspan::store::Store::open(&world.store()).unwrap();
+    for n in 0..1_100 {
+        let command = session(&format!("codex.s{n}"));
+        let outcome = store.execute(&format!("s{n}"), &command, &command, 0);
+        assert!(!matches!(outcome.unwrap().outcome, Outcome::Error { .. }));
+    }
+    drop(store);
+    let waiting = Connection::open(world.store())
+        .unwrap()
+        .execute("UPDATE events SET digest = NULL WHERE seq > 5", [])
+        .unwrap();
+    assert!(waiting > 1_100, "{waiting}");
+    let verdict = verify(&world.store()).unwrap();
+    let (ok, text) = event_log_finding(&world);
+    assert!(ok, "{text}");
+    assert_eq!(
+        text,
+        format!(
+            "Event log: 5 events chained, head {}; the coordinator is chaining {waiting} newer events in the background.",
+            verdict.head.unwrap()
+        )
+    );
+
+    let log = world.0.join("daemon.log");
+    let mut coordinator = support::Owned::spawn(
+        std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["daemon", "--state-dir"])
+            .arg(world.state_dir())
+            .stdout(std::process::Stdio::null())
+            .stderr(fs::File::create(&log).unwrap()),
+    );
+    support::daemon_ready(&world.state_dir());
+    world.call("after", session("codex.after"));
+    support::wait_until(
+        "the coordinator to chain the log",
+        std::time::Duration::from_secs(60),
+        || verify(&world.store()).is_ok_and(|verdict| verdict.ok && verdict.unchained == 0),
+    );
+    coordinator.stop();
+    let verdict = verify(&world.store()).unwrap();
+    let rows: i64 = Connection::open(world.store())
+        .unwrap()
+        .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(verdict.events, u64::try_from(rows).unwrap());
+
+    let lines: Vec<Value> = fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let at = |event: &str| {
+        lines
+            .iter()
+            .position(|line| line["event"] == event)
+            .unwrap_or_else(|| panic!("no {event} line in {lines:?}"))
+    };
+    let (chaining, chained) = (at("event_log_chaining"), at("event_log_chained"));
+    assert!(chaining < chained, "{lines:?}");
+    assert_eq!(lines[chaining]["chained"], 0, "{lines:?}");
+    let total = lines[chained]["chained"].as_u64().unwrap();
+    assert!(total >= u64::try_from(waiting).unwrap(), "{lines:?}");
+}

@@ -213,6 +213,11 @@ impl Store {
                 ),
             });
         }
+        if apply {
+            // The gaps it records need the digests of the rows it deletes.
+            // The daily compaction waits for the chain instead (#700).
+            self.chain_all()?;
+        }
         let cutoff = (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS);
         let cutoff_sql = i64::try_from(cutoff).unwrap_or(i64::MAX);
         let previous = self.snapshot_seq;

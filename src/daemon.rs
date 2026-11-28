@@ -645,7 +645,7 @@ mod unix {
                 let mut next_compaction = Instant::now();
                 let mut next_watch = Instant::now() + WATCH_EVERY;
                 loop {
-                    match receiver.recv_timeout(Duration::from_millis(100)) {
+                    match receiver.recv_timeout(store.maintenance_wait(Duration::from_millis(100))) {
                         Ok(job) => {
                             panic_for_test(&job.request.request_id);
                             if graph_reader.is_none() {
@@ -687,7 +687,7 @@ mod unix {
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
                     let now = now_ms();
-                    match store.refresh(now) {
+                    match store.maintain(now) {
                         Ok(()) => { last_maintenance_error = None; }
                         Err(error) => {
                             let message = error.to_string();
@@ -753,7 +753,7 @@ mod unix {
                         }
                     }
                     if let Some(days) = retention_days
-                        && Instant::now() >= next_compaction
+                        && store.compaction_due(next_compaction)
                     {
                         next_compaction = Instant::now() + COMPACTION_EVERY;
                         compact_daily(&mut store, days);
