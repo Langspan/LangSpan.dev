@@ -97,15 +97,26 @@ fn tags(refs: &str) -> Vec<(String, u64, String)> {
 }
 
 /// The last release before `since_ms`: the commit nearest the tip of `line`
-/// (`git rev-list --first-parent` output) that a tag made before then names.
-/// A change it contains was released before `since_ms`, so nothing it
-/// reaches is needed for a later release.
+/// (`git rev-list --first-parent` output) that a tag made before then names,
+/// and older than every commit of `line` a tag made since then names. A
+/// change it contains was released before `since_ms`, so nothing it reaches
+/// is needed for a later release; a later tag on it or behind it would be
+/// left out with it.
 fn previous(since_ms: u64, tagged: &[(String, u64, String)], line: &str) -> Option<String> {
     let before: BTreeSet<&str> = (tagged.iter())
         .filter(|(_, at, _)| *at < since_ms)
         .map(|(_, _, commit)| commit.as_str())
         .collect();
-    let found = line.lines().find(|id| before.contains(id))?;
+    let on_line: BTreeSet<&str> = line.lines().collect();
+    let mut newer: BTreeSet<&str> = (tagged.iter())
+        .filter(|(_, at, commit)| *at >= since_ms && on_line.contains(commit.as_str()))
+        .map(|(_, _, commit)| commit.as_str())
+        .collect();
+    let found = line.lines().find(|id| {
+        let bound = before.contains(id) && newer.is_empty();
+        newer.remove(id);
+        bound
+    })?;
     found
         .bytes()
         .all(|b| b.is_ascii_hexdigit())
@@ -366,6 +377,45 @@ mod tests {
         assert_eq!(previous(500_000, &tagged, "aa\nff-not-on-line\n"), None);
         let named = tags("100\0x\0\0not-hex\n");
         assert_eq!(previous(500_000, &named, "x\n"), None);
+    }
+
+    /// A release candidate before the windows and the stable release since,
+    /// on one commit: that commit is not the bound, so the stable release
+    /// stays in the history. The same holds for a new tag behind the last
+    /// old one, and a new tag beside the line changes nothing.
+    #[test]
+    fn a_new_tag_on_or_behind_the_last_old_release_moves_the_bound_back() {
+        let line = "aa\ncc\nbb\n";
+        let same = tags("100\0bb\0\0v0\n200\0cc\0\0rc\n900\0t\0cc\0stable\n");
+        assert_eq!(previous(500_000, &same, line).as_deref(), Some("bb"));
+        let behind = tags("100\0bb\0\0v0\n200\0cc\0\0old\n900\0bb\0\0late\n");
+        assert_eq!(previous(500_000, &behind, line), None);
+        let beside = tags("200\0cc\0\0old\n900\0ff\0\0beside\n");
+        assert_eq!(previous(500_000, &beside, line).as_deref(), Some("cc"));
+    }
+
+    /// Two releases on one commit, the candidate before the windows: the
+    /// stable release is a deploy in them, and the change the candidate
+    /// released keeps the candidate's time, outside them.
+    #[test]
+    fn a_stable_release_on_a_candidate_s_commit_is_a_deploy() {
+        let refs = "1000\0a\0\0v0\n30000\0t\0b\0rc\n90000\0b\0\0v1\n";
+        let since = 60_000_000;
+        assert_eq!(previous(since, &tags(refs), "b\na\n").as_deref(), Some("a"));
+        // The log `read` asks for, which leaves out `a`.
+        let found = History::parse("b 20000 20000 a\0feat: b\n", refs).unwrap();
+        assert_eq!(
+            found.releases(since),
+            json!([{"tag": "v1", "t": minute(90_000_000)}])
+        );
+        let figures = found.figures(Span {
+            from: since,
+            to: 100_000_000,
+        });
+        assert_eq!(
+            (&figures["deploys"], &figures["lead_h"]),
+            (&json!(1), &Value::Null)
+        );
     }
 
     /// Against a real repository, because what is checked is which commits
