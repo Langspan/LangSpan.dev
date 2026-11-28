@@ -50,7 +50,8 @@ The rules this has to meet:
 - Enforcement fails closed where it guards the default branch.
 - No model judgment in a decision.
 - Nothing leaves the machine unless the owner turns it on.
-- No new network listener.
+- No network listener in protocol 1. A later one is opt-in and loopback
+  only.
 - The coordinator never needs source text.
 - Existing clients and stored records keep working.
 
@@ -123,10 +124,28 @@ what a session was told
 ([ADR 0037](0037-protocol-capabilities.md), `briefing_memory`) stays the one
 place that decides what a session still needs to hear.
 
-**Rejected for protocol 1:** a TCP, HTTP or WebSocket listener, even on
-loopback. A browser client reaches the coordinator only through a host that
-already runs locally as the owner and forwards frames; that bridge belongs to
-the embedder, not to the coordinator.
+**Socket now, WebSocket next.** Protocol 1 ships on the Unix socket alone.
+The owner decided on 28 November 2026 that version 1.1 adds an **opt-in
+loopback WebSocket**
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)), so a browser
+or another tool can connect without a bridge. It must meet these conditions:
+
+- It is off by default. Only the owner turns it on, in the configuration.
+- It listens on loopback only, never on another address.
+- Each client has its own token, issued and stored under the same owner-only
+  rules as the state directory. A connection without a valid token is
+  refused.
+- The coordinator checks the `Host` and `Origin` headers against an allowed
+  list and refuses anything else, so DNS rebinding cannot reach it.
+- It carries the same frames, ordering and resume rules as the socket. It
+  adds no command and grants nothing the socket does not.
+- Its pull request updates the threat model with a STRIDE section for the
+  new boundary, and the conformance suite
+  ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)) runs over
+  both transports.
+
+Until 1.1 lands, a browser client reaches the coordinator through a host
+that already runs locally as the owner and forwards frames.
 
 ### The unit: versioned keys with typed changes
 
@@ -158,8 +177,17 @@ and a **hash**:
   so a line region is current only while the file is, and its kind is
   always `replace`.
 
-**A write's base.** A write names, for each key, the `base_version` and
-`base_hash` it was made from, and a **change kind**:
+**A write's base and what is on disk.** A write names, for each key, two
+hashes and a **change kind**:
+
+- `base_version` and `base_hash`: the version the session's write was made
+  from, as the session last read or wrote it.
+- `observed_hash`: the key's hash on disk at the moment the client asks,
+  computed by the client from the file as it is then. This is ADR 0005's
+  "version on disk", kept separate from the session's known version, so an
+  unreported change stays detectable.
+
+The change kinds:
 
 | Kind | Meaning |
 | --- | --- |
@@ -175,20 +203,29 @@ and after the edit, applied in memory, as the hook already does to place a
 `MultiEdit` (ADR 0012). When it cannot tell, it sends `replace` for the file.
 That choice can only hold more, never less.
 
-**Staleness per key.** The coordinator compares each written key's
-`base_hash` with the key's current hash:
+**Staleness per key.** For each written key the coordinator first compares
+`observed_hash` with the hash it last recorded, then `base_hash` with
+`observed_hash`, in this order:
 
-- The hashes are equal. The key is current, whatever else changed in the
-  file.
-- The hashes differ. The [conflict table](#the-conflict-table) decides,
-  given each change recorded for the key, or for a key that encloses or is
-  enclosed by it, after `base_version`.
-- The hashes differ, and no recorded change explains the difference. A
-  shell command, an editor or a checkout changed the key outside any
-  reported write. That is a conflict, refused once as "changed outside any
-  reported edit" (ADR 0005).
-- The coordinator has no record of the key. The base is unknown. The key is
-  admitted and listed under `base_unknown`, as for a file today (ADR 0005).
+1. The coordinator has no record of the key. The base is unknown. The key is
+   admitted and listed under `base_unknown`, as for a file today (ADR 0005),
+   and `observed_hash` becomes its recorded hash.
+2. `observed_hash` differs from the recorded hash. A shell command, an editor
+   or a checkout changed the key outside any reported write. That is a
+   conflict, refused once as "changed outside any reported edit" (ADR 0005),
+   whatever `base_hash` says. The refusal records `observed_hash` as the
+   key's hash, as a `replace` with no session as its author, and as the
+   refused session's known base for the key. That session's next write of
+   the key is decided from that base, so the same change is refused once.
+3. `observed_hash` equals the recorded hash, and so does `base_hash`. The key
+   is current, whatever else changed in the file.
+4. `observed_hash` equals the recorded hash, and `base_hash` does not. The
+   [conflict table](#the-conflict-table) decides, given each change recorded
+   for the key, or for a key that encloses or is enclosed by it, after
+   `base_version`.
+
+A client that cannot hash the key on disk does not send the
+`versioned_keys` fields for it, and the key is decided per file as today.
 
 This removes the refusal that follows every peer write to another function of
 the same file. It needs no global lock. The coordinator's one writer orders
@@ -294,9 +331,30 @@ client must classify.
 Each event row carries `digest`: SHA-256 of the previous row's digest and this
 row's event JSON. `langspan events verify` names the first sequence that does
 not match, and `langspan replay --at SEQ` rebuilds the state at a sequence
-without writing to the store. In the protocol, an event page and a
-subscription frame carry each event's digest under the capability
-`chained_events`, so a client can check that what it received is continuous.
+without writing to the store.
+
+In the protocol, under the capability `chained_events`, an event page and a
+subscription frame carry three things for each event: its `digest`, the
+`prev_digest` it chains from, and the event's stored JSON exactly as hashed.
+A client can then check two different things:
+
+- **That one event belongs at its place in the chain.** It recomputes
+  `digest` from `prev_digest` and the stored JSON. This works for every
+  event received, filtered or not.
+- **That nothing between two events is missing or changed.** This holds only
+  over an unfiltered range, where each event's `prev_digest` is the digest of
+  the one before it. A subscription filters by key, and ADR 0037 filters
+  pages by the event types a client supports, so gaps are normal there. For
+  a gap from N to M, the client reads the range through an **unfiltered
+  page**: `events --after N` with `unfiltered: true` returns every event up
+  to M, types it does not support included, as stored JSON it need not
+  parse. The page is bounded by the frame size like any other, and the
+  client checks the links across it.
+
+A filtered stream therefore shows each event's integrity, not its
+continuity. Where compaction removed rows, the page carries the recorded
+digest of the last deleted row in their place, and the check resumes from
+it.
 
 ADR 0025 decided "not now" for row J9, because the store has one writer and
 is owner-only, and a chain shows tampering without preventing it. That row
@@ -316,9 +374,9 @@ an addition a capability:
 | Capability | Adds | Slice |
 | --- | --- | --- |
 | `subscriptions` | `subscribe`, its event, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
-| `versioned_keys` | structured keys, `base_version`, `base_hash`, change kinds | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
+| `versioned_keys` | structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
 | `composition_table` | `rebased_over`, `rekeyed`, the conflicting change in `stale_base` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
-| `chained_events` | `digest` on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
+| `chained_events` | `digest`, `prev_digest` and stored JSON on events in pages and frames; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
 
 None of the four has a "since" version, so only a client that names it gets
 it. Versions 3 to 10 keep their frozen shapes and vectors. The spec defines
@@ -330,6 +388,12 @@ protocol 2 and wire version 11.
 The composition table carries its own `table_version`. A cell change that
 only relaxes a conflict keeps protocol 1. The log records the table's hash,
 so a replay is exact.
+
+**Protocol 1.1** adds the opt-in loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)). It is a second
+transport for the same frames, so it changes no wire shape and needs no wire
+version. A coordinator conforms to 1.1 when it also passes the suite over
+that transport.
 
 ### Clients
 
@@ -371,18 +435,20 @@ The trust model does not change:
 
 Each slice that adds or widens a boundary updates
 [the threat model](../security/threat-model.md) in its own pull request:
-subscriptions (#628) and the embedding API (#632). This record changes no
-code and no boundary.
+subscriptions (#628), the embedding API (#632) and the loopback WebSocket
+(#653). This record changes no code and no boundary.
 
 ### Out of scope
 
 - Merging or rewriting source text, and any coordinator that reads it.
 - Model judgment in any decision.
-- A network listener, a hosted service, or a transport across machines.
-  Remote awareness stays on Git refs (ADR 0006, ADR 0041).
+- A listener on any address other than loopback, a hosted service, or a
+  transport across machines. Remote awareness stays on Git refs (ADR 0006,
+  ADR 0041). The loopback WebSocket of 1.1 is the only listener planned.
 - Filesystem fencing. Admission stays cooperative, and a write outside the
   hooks can bypass it.
-- Authentication beyond the operating system's user, and signing the log.
+- Authentication beyond the operating system's user, apart from the
+  per-client token of the 1.1 WebSocket, and signing the log.
 - How a host shows an update to its model, and the text of briefings.
 - Windows named pipes, which follow demand (ADR 0025).
 
@@ -395,10 +461,14 @@ code and no boundary.
 - **Merge text at the coordinator (operational transforms or CRDTs).** That
   needs source text at the coordinator, and it merges without review. Both
   break the rules this record has to meet.
-- **A loopback HTTP or WebSocket service.** It widens the trust boundary to
+- **A loopback WebSocket in protocol 1.** It widens the trust boundary to
   anything that can reach the port, and it needs authentication that the
-  socket's user check already gives. An embedder that needs a browser bridge
-  can run one.
+  socket's user check already gives. Deferred, not rejected: it comes in 1.1
+  (#653), opt-in, with a token per client and `Host` and `Origin` checks, so
+  version 1 ships on the boundary that already exists.
+- **A plain HTTP service.** Request and answer over HTTP cannot carry a
+  subscription's push without another mechanism. The WebSocket of 1.1 covers
+  both.
 - **Wire version 11 for protocol 1.** ADR 0037 exists to avoid one version
   per feature. Every slice here adds fields, so capabilities carry it, and
   versions 3 to 10 lose nothing.
@@ -443,16 +513,18 @@ vectors and tests. The slices:
    peer's change without polling, in an integration test with two real
    sessions.
 2. **The unit, [#629](https://github.com/Langspan/LangSpan.dev/issues/629).**
-   Structured keys, per-key versions and hashes, change kinds classified in
-   the hook, and the `versioned_keys` capability. A request without it is
-   decided as today.
+   Structured keys, per-key versions and hashes, the observed hash on disk,
+   change kinds classified in the hook, and the `versioned_keys` capability.
+   A test changes a recorded key outside any report and is refused once. A
+   request without the capability is decided as today.
 3. **Conflict rules, [#630](https://github.com/Langspan/LangSpan.dev/issues/630).**
    The table file, its loader with gap and contradiction checks, a test for
    every cell, and `rebased_over` and `rekeyed` in the answers. Starts after
    #629.
 4. **Audit log, [#91](https://github.com/Langspan/LangSpan.dev/issues/91).**
    The chain, `events verify`, `replay --at`, and `chained_events` in pages and
-   frames. It is independent of 1 to 3.
+   frames, with unfiltered pages. A test verifies a filtered subscription
+   across a gap by reading it unfiltered. It is independent of 1 to 3.
 5. **Spec and conformance, [#631](https://github.com/Langspan/LangSpan.dev/issues/631).**
    The normative spec, a JSON Schema per frame, scenario vectors from
    `langspan-core`, and a suite that runs against LangSpan and any other
@@ -460,6 +532,11 @@ vectors and tests. The slices:
 6. **Reach, [#632](https://github.com/Langspan/LangSpan.dev/issues/632).** The
    TypeScript client and the embedding API, each with the suite in its CI.
    Starts after #631.
+7. **Protocol 1.1, [#653](https://github.com/Langspan/LangSpan.dev/issues/653).**
+   The opt-in loopback WebSocket: off by default, enabled by the owner,
+   loopback only, a token per client, `Host` and `Origin` checks, the same
+   frames and resume rules, a threat-model update, and the suite run over
+   both transports. Starts after #628 and #631.
 
 The token cost work
 ([#624](https://github.com/Langspan/LangSpan.dev/issues/624)) is a child of the
