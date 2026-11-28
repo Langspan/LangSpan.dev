@@ -2,12 +2,12 @@
 use crate::sha256;
 use std::{fs, io, path::Path};
 
-pub const MAX_VERSION_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_VERSION_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The version of one workspace file as it is on disk now: its SHA-256, or
 /// missing. `None` when it cannot be established within bounds (a symlink, a
 /// special file, more than 4 MiB, unreadable); such a file's base is unknown.
-pub fn file_state(root: &Path, key: &str) -> Option<langspan_core::FileState> {
+pub(crate) fn file_state(root: &Path, key: &str) -> Option<langspan_core::FileState> {
     file_content(root, key).map(|content| version_of(content.as_deref()))
 }
 

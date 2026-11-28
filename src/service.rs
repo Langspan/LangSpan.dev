@@ -16,27 +16,28 @@ use std::{
 };
 
 /// The LaunchAgent label, also its file name without `.plist`.
-pub const LABEL: &str = "dev.langspan.coordinator";
+pub(crate) const LABEL: &str = "dev.langspan.coordinator";
 /// The systemd unit name.
-pub const UNIT: &str = "langspan.service";
+pub(crate) const UNIT: &str = "langspan.service";
 /// The marker line in every file this module writes.
-pub const MARKER: &str = "Written by `langspan setup`; `langspan uninstall --apply` removes it.";
+pub(crate) const MARKER: &str =
+    "Written by `langspan setup`; `langspan uninstall --apply` removes it.";
 /// The bound on one service-manager command.
-pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
-pub use crate::hosts::HOST_DIRS;
+pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) use crate::hosts::HOST_DIRS;
 /// The largest service file read.
 const MAX_FILE_BYTES: u64 = 64 << 10;
 
 /// Which service manager this platform uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Manager {
+pub(crate) enum Manager {
     Launchd,
     Systemd,
 }
 
 impl Manager {
     /// The one for the platform this binary was built for.
-    pub fn current() -> Option<Self> {
+    pub(crate) fn current() -> Option<Self> {
         if cfg!(target_os = "macos") {
             Some(Manager::Launchd)
         } else if cfg!(target_os = "linux") {
@@ -47,7 +48,7 @@ impl Manager {
     }
 
     /// Where the service file lives in `home`.
-    pub fn file(self, home: &UserHome) -> PathBuf {
+    pub(crate) fn file(self, home: &UserHome) -> PathBuf {
         match self {
             Manager::Launchd => home
                 .home
@@ -68,7 +69,7 @@ impl Manager {
     /// check the coordinator runs finds the same tools as one run from that
     /// shell, and each host directory override in `HOST_DIRS`, so the
     /// coordinator's host checks read the directories setup installed into.
-    pub fn render(
+    pub(crate) fn render(
         self,
         executable: &Path,
         state_dir: &Path,
@@ -104,7 +105,7 @@ impl Manager {
 
     /// The state directory a service file this module wrote names, or
     /// `None` for a file it did not write.
-    pub fn state_dir_of(self, text: &str) -> Option<PathBuf> {
+    pub(crate) fn state_dir_of(self, text: &str) -> Option<PathBuf> {
         if !text.contains(MARKER) {
             return None;
         }
@@ -280,7 +281,7 @@ fn xml_unescape(text: &str) -> String {
 
 /// The service file's text, if there is one, read with the bounds `install`
 /// uses.
-pub fn read(path: &Path) -> Result<Option<String>, crate::Error> {
+pub(crate) fn read(path: &Path) -> Result<Option<String>, crate::Error> {
     crate::install::read_text(path)
 }
 
@@ -289,7 +290,7 @@ pub fn read(path: &Path) -> Result<Option<String>, crate::Error> {
 /// absent). If the file differs from that just before the rename, nothing
 /// is written and the error says to run setup again, so an edit made while
 /// setup waited is never overwritten.
-pub fn write(path: &Path, planned: Option<&str>, text: &str) -> Result<(), crate::Error> {
+pub(crate) fn write(path: &Path, planned: Option<&str>, text: &str) -> Result<(), crate::Error> {
     let refuse_changed = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
         if now != planned.map(str::as_bytes) {
             return Err(format!(
@@ -306,7 +307,7 @@ pub fn write(path: &Path, planned: Option<&str>, text: &str) -> Result<(), crate
 
 /// Whether a login service this module wrote is installed in `home` for
 /// `state_dir`. Any failure to read it counts as not installed.
-pub fn installed_for(home: &UserHome, state_dir: &Path) -> bool {
+pub(crate) fn installed_for(home: &UserHome, state_dir: &Path) -> bool {
     let Some(manager) = Manager::current() else {
         return false;
     };
@@ -334,7 +335,7 @@ fn read_bounded(path: &Path) -> std::io::Result<Option<String>> {
 
 /// What a service-manager command did.
 #[derive(Debug)]
-pub struct Ran {
+pub(crate) struct Ran {
     pub success: bool,
     /// The start of its output, trimmed, for a message.
     pub said: String,
@@ -342,7 +343,7 @@ pub struct Ran {
 
 /// Runs `program` with `args`, bounded by `COMMAND_TIMEOUT`, with no
 /// standard input. A program that cannot be started is an error.
-pub fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
+pub(crate) fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
     use std::os::unix::process::CommandExt;
     let deadline = Instant::now() + COMMAND_TIMEOUT;
     let mut child = Command::new(program)
@@ -386,7 +387,7 @@ pub fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
 }
 
 /// The steps that start an installed service file, as `(program, args)`.
-pub fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<String>)> {
+pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<String>)> {
     match manager {
         Manager::Launchd => {
             let domain = format!("gui/{}", rustix::process::getuid().as_raw());
@@ -423,7 +424,7 @@ pub fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<String>
 }
 
 /// The steps that stop a service and keep it from starting at login.
-pub fn stop_commands(manager: Manager) -> Vec<(String, Vec<String>)> {
+pub(crate) fn stop_commands(manager: Manager) -> Vec<(String, Vec<String>)> {
     match manager {
         Manager::Launchd => vec![(
             "launchctl".into(),
@@ -446,7 +447,7 @@ pub fn stop_commands(manager: Manager) -> Vec<(String, Vec<String>)> {
 
 /// Whether the service manager for this user can be reached at all: for
 /// systemd, a user manager is running; launchd always is on macOS.
-pub fn manager_available(manager: Manager) -> Result<(), String> {
+pub(crate) fn manager_available(manager: Manager) -> Result<(), String> {
     match manager {
         Manager::Launchd => Ok(()),
         Manager::Systemd => match run("systemctl", &["--user", "show", "--property=Version"]) {
@@ -461,7 +462,7 @@ pub fn manager_available(manager: Manager) -> Result<(), String> {
 }
 
 /// Whether the service is loaded and running now.
-pub fn running(manager: Manager) -> bool {
+pub(crate) fn running(manager: Manager) -> bool {
     match manager {
         Manager::Launchd => run(
             "launchctl",

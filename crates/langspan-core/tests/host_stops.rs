@@ -60,6 +60,7 @@ fn tool_admission(state: &mut State, session: &str, id: &str, path: &str, now: u
             base: Vec::new(),
             regions: Vec::new(),
             overwrites: Vec::new(),
+            keys: Vec::new(),
         },
         now,
     );

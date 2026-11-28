@@ -21,6 +21,7 @@
         {"$ref": "#/$defs/admit"},
         {"$ref": "#/$defs/admit_tool"},
         {"$ref": "#/$defs/observe_source"},
+        {"$ref": "#/$defs/report_keys"},
         {"$ref": "#/$defs/observe_tool"},
         {"$ref": "#/$defs/complete"},
         {"$ref": "#/$defs/events"}
@@ -82,7 +83,18 @@
         "ttl_ms": {"type": "integer", "minimum": 1, "maximum": 60000},
         "operation": {"$ref": "common.schema.json#/$defs/tool_identity"},
         "base": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/observed_file"}, "maxItems": 64},
-        "regions": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path_regions"}, "maxItems": 64}
+        "regions": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path_regions"}, "maxItems": 64},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/keyed_write"}, "maxItems": 64}
+      }
+    },
+    "report_keys": {
+      "type": "object",
+      "required": ["op", "session_id", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "report_keys"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/key_report"}, "minItems": 1, "maxItems": 64}
       }
     },
     "observe_source": {

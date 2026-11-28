@@ -27,12 +27,26 @@
         {"$ref": "#/$defs/lease_completed"},
         {"$ref": "#/$defs/lease_expired"},
         {"$ref": "#/$defs/source_observed"},
+        {"$ref": "#/$defs/keys_recorded"},
         {"$ref": "#/$defs/operation_observed"},
         {"$ref": "#/$defs/write_refused"},
         {"$ref": "#/$defs/refusal_settled"},
         {"$ref": "#/$defs/clock_anchored"},
         {"$ref": "#/$defs/extension"}
       ]
+    },
+    "keys_recorded": {
+      "description": "Key versions and hashes (capability versioned_keys). With refused, what a refusal found and told the session, which becomes its base.",
+      "type": "object",
+      "required": ["type", "workspace_id", "session_id", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "keys_recorded"},
+        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "refused": {"const": true},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/recorded_key"}, "minItems": 1, "maxItems": 704}
+      }
     },
     "extension": {
       "description": "An event of a type outside protocol 1, which the reference coordinator logs for its other features. A client skips a type it does not know.",
@@ -42,7 +56,7 @@
         "type": {
           "type": "string",
           "minLength": 1,
-          "not": {"enum": ["booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "operation_observed", "write_refused", "refusal_settled"]}
+          "not": {"enum": ["booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
         }
       }
     },

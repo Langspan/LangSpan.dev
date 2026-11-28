@@ -20,6 +20,7 @@ mod event;
 mod flaky;
 mod history;
 mod ids;
+mod keys;
 mod lines;
 mod messages;
 mod notices;
@@ -81,6 +82,11 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
+pub(crate) use keys::Units;
+pub use keys::{
+    ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
+    MAX_RECORDED_KEYS, MISSING, RecordedKey, StaleKey, UnitKey,
+};
 pub use messages::*;
 pub use notices::*;
 pub use observation::*;
@@ -783,6 +789,9 @@ fn decide_checked(
             files,
             origin,
         } => admission::decide_observe_source(state, session_id, files, origin, now_ms),
+        Command::ReportKeys { session_id, keys } => {
+            keys::decide_report_keys(state, session_id, keys)
+        }
         Command::Policy { workspace_id } => admission::decide_policy(state, workspace_id),
         Command::SetPolicy {
             workspace_id,
@@ -1269,6 +1278,12 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
+        Event::KeysRecorded {
+            workspace_id,
+            session_id,
+            refused,
+            keys,
+        } => keys::apply_keys_recorded(state, workspace_id, session_id, *refused, keys)?,
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }

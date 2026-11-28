@@ -60,6 +60,7 @@ vectors! {
     StaleBase => "stale-base-outcome-v10.json",
     UnreadLines => "unread-lines-outcome-v10.json",
     SourceObserved => "source-observed-outcome-v10.json",
+    KeysReported => "keys-reported-outcome-v10.json",
     RemoteLink => "remote-link-outcome-v10.json",
     RemoteDisabled => "remote-disabled-outcome-v10.json",
     RemoteOutbox => "remote-outbox-outcome-v10.json",

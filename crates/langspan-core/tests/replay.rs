@@ -280,6 +280,7 @@ fn covering_line(event: &Event) -> usize {
         Event::IntentEnded { .. } => 94,
         Event::Reserved { .. } => 108,
         Event::LeaseGranted { .. } => 25,
+        Event::KeysRecorded { .. } => 109,
         Event::LeaseCompleted { .. } => 30,
         Event::LeaseExpired { .. } => 37,
         Event::OperationObserved { .. } => 28,
@@ -343,6 +344,6 @@ fn covering_line(event: &Event) -> usize {
         Event::UncoordinatedDelivered { .. } => 92,
         Event::HostNotInstalled { .. } => 15,
         Event::HostCleared { .. } => 16,
-        Event::RemoteMessageDelivered { .. } => 113,
+        Event::RemoteMessageDelivered { .. } => 114,
     }
 }

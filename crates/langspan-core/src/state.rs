@@ -13,8 +13,8 @@ use crate::{
     ClockAnchor, Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note,
     PathRefusal, PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage,
     ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning,
-    Trail, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace,
-    WorkspaceGit, WorkspaceId, WriteRun,
+    Trail, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal,
+    Workspace, WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -188,6 +188,10 @@ pub struct State {
     /// generation only. Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) unsettled: BTreeMap<String, Vec<UnsettledRefusal>>,
+    /// Versioned keys and the bases refusals recorded (ADR 0043, "The
+    /// unit"). Derived on replay; not part of the status reply.
+    #[serde(skip)]
+    pub(crate) units: Units,
 }
 
 /// What code outside the core may read of the derived fields, and the two
@@ -283,6 +287,9 @@ pub struct SnapshotRecord {
     /// Each workspace's trails of ended sessions (roadmap C9).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     trails: BTreeMap<String, Vec<Trail>>,
+    /// Versioned keys (ADR 0043).
+    #[serde(default, skip_serializing_if = "Units::is_empty")]
+    units: Units,
 }
 
 impl SnapshotRecord {
@@ -300,6 +307,7 @@ impl SnapshotRecord {
             unsettled: state.unsettled.clone(),
             renames: state.renames.clone(),
             trails: state.trails.clone(),
+            units: state.units.clone(),
         }
     }
     pub fn into_state(self) -> State {
@@ -315,6 +323,7 @@ impl SnapshotRecord {
         state.unsettled = self.unsettled;
         state.renames = self.renames;
         state.trails = self.trails;
+        state.units = self.units;
         state
     }
 }

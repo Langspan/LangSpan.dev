@@ -7,7 +7,7 @@ use serde_json::Value;
 
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.
-pub fn checkout_text(
+pub(crate) fn checkout_text(
     from_branch: Option<&str>,
     to_branch: Option<&str>,
     from_head: Option<&str>,
@@ -55,7 +55,7 @@ pub const UNCOORDINATED: &str = "LangSpan: edits not coordinated.";
 
 /// One uncoordinated change in words, the likely cause before the files, so
 /// that cutting the line at `PEER_LINE_LIMIT` loses paths, not the cause.
-pub fn uncoordinated_text(change: &langspan_core::UncoordinatedNotice) -> String {
+pub(crate) fn uncoordinated_text(change: &langspan_core::UncoordinatedNotice) -> String {
     let sessions: Vec<String> = change
         .sessions
         .iter()
@@ -324,7 +324,7 @@ fn retracted_line(retracted: &langspan_core::RetractedMessage) -> String {
 
 /// Room for the names of an automatic check's failing tests.
 const FAILURES_LIMIT: usize = 480;
-pub const FLAKY_LABEL: &str = "known to flip on unchanged code";
+pub(crate) const FLAKY_LABEL: &str = "known to flip on unchanged code";
 
 /// `2 failures named in its output: a (known to flip on unchanged code, 2
 /// of 14 runs), b.` Every failure stays a failure; when all of them are of
@@ -703,10 +703,10 @@ pub(crate) fn render_briefing_placed(
 /// skill quotes them (`skill::MESSAGES`), so changing one changes it too.
 pub const BRIEFING: &str = "LangSpan: other agent sessions are working in this repository.";
 pub(crate) const BRIEFING_CHANGES: &str = "LangSpan, changes since your last briefing";
-pub const CHECK_RESULT: &str = "LangSpan: the automatic check";
-pub const STALE_SOURCE: &str = "LangSpan stale source.";
-pub const UNREAD_LINES: &str = "LangSpan unread lines.";
-pub const CONFLICT: &str = "LangSpan coordination conflict.";
+pub(crate) const CHECK_RESULT: &str = "LangSpan: the automatic check";
+pub(crate) const STALE_SOURCE: &str = "LangSpan stale source.";
+pub(crate) const UNREAD_LINES: &str = "LangSpan unread lines.";
+pub(crate) const CONFLICT: &str = "LangSpan coordination conflict.";
 
 /// Room for the peer header, footer and one peer line.
 pub(crate) const PEERS_MINIMUM: usize = 1100;
@@ -1684,7 +1684,7 @@ pub(crate) fn reply_context_bytes(stdout: &str) -> usize {
 /// The keys of the items in `delivered`, a briefing recorded as told, that
 /// `placed` (what the hook's text showed in full) does not hold, at most
 /// `MAX_TOLD`: the core forgets them, so they are told again.
-pub fn unplaced_keys(
+pub(crate) fn unplaced_keys(
     delivered: &langspan_core::Briefing,
     placed: Option<&langspan_core::Briefing>,
 ) -> Vec<u64> {
@@ -1710,7 +1710,7 @@ pub(crate) const CODE_SKIPPED: &str =
 /// files, or its definition and whether that is still the code the note
 /// was written about (roadmap E1), then its tags. An anchored note never
 /// reads as current unless the index found its definition unchanged.
-pub fn note_about(note: &langspan_core::Note) -> String {
+pub(crate) fn note_about(note: &langspan_core::Note) -> String {
     about_note(
         &note.paths,
         note.anchor.as_ref(),
@@ -1720,7 +1720,7 @@ pub fn note_about(note: &langspan_core::Note) -> String {
 }
 
 /// `note_about` for a note's parts, as a recall returns them.
-pub fn about_note(
+pub(crate) fn about_note(
     paths: &[String],
     anchor: Option<&langspan_core::NoteAnchor>,
     state: Option<langspan_core::AnchorState>,
@@ -1769,7 +1769,7 @@ pub fn about_note(
     }
 }
 
-pub fn has_content(briefing: &langspan_core::Briefing) -> bool {
+pub(crate) fn has_content(briefing: &langspan_core::Briefing) -> bool {
     has_peer_content(briefing) || !briefing.checks.is_empty()
 }
 

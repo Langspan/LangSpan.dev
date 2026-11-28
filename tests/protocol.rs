@@ -264,7 +264,7 @@ fn v3_base_admission_and_stale_result_match_the_committed_golden_vectors() {
 
     let wire = include_bytes!("../fixtures/stale-base-response-v3.json");
     let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StaleBase { stale } = &response.outcome else {
+    let langspan_core::Outcome::StaleBase { stale, .. } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(stale[0].changed_by.as_deref(), Some("codex.bob"));
@@ -2945,10 +2945,31 @@ const NAMED_0_10: &[&str] = &[
     "withheld_events",
 ];
 
+/// 0.12.0 adds `reservations` (the next number of a named counter is reserved
+/// before it is used, #299).
+const NAMED_0_12: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "confirmed_briefings",
+    "inflight_partial",
+    "interface_notices",
+    "landing_rewrites",
+    "outline_reads",
+    "recap_since",
+    "refusal_outcomes",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "withheld_events",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 13] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 14] = [
     (
         "0.1.0",
         3,
@@ -3026,6 +3047,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 13] = [
         10,
         Some(NAMED_0_10),
         include_str!("../fixtures/event-types/0.11.0.txt"),
+    ),
+    (
+        "0.12.0",
+        10,
+        Some(NAMED_0_12),
+        include_str!("../fixtures/event-types/0.12.0.txt"),
     ),
 ];
 

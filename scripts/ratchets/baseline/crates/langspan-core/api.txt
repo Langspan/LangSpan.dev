@@ -40,6 +40,7 @@ CallBreak
 CallCount
 CallSite
 Callers
+ChangeKind
 ChangeRow
 ChangedPath
 CheckNotice
@@ -120,6 +121,10 @@ InterfaceGrade
 InterfaceImpact
 InterfaceNotice
 KeptTests
+KeyHash
+KeyReport
+KeyVersion
+KeyedWrite
 KnownVersion
 LINE_HORIZON_MS
 Landing
@@ -167,6 +172,8 @@ MAX_HOSTS
 MAX_IMPACT_DEPTH
 MAX_INFLIGHT_TOLD
 MAX_INTENT_SUMMARY_BYTES
+MAX_KEYS
+MAX_KEY_BASES
 MAX_KEY_DEPTH
 MAX_KNOWN
 MAX_LANDINGS
@@ -191,6 +198,7 @@ MAX_PROMPT_LINE_DIGEST
 MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
+MAX_RECORDED_KEYS
 MAX_REFUSALS
 MAX_REGIONS
 MAX_REGION_LINE
@@ -237,6 +245,7 @@ MESSAGE_LINE_LIMIT
 MIN_PRESENCE_WINDOW_MS
 MIN_RECENT_WINDOW_MS
 MIN_RETENTION_DAYS
+MISSING
 MapArea
 MapEdge
 Message
@@ -327,6 +336,7 @@ Recipient
 RecipientState
 RecipientStatus
 RecordedEvent
+RecordedKey
 RefusalCount
 RefusalKind
 RefusalOutcome
@@ -378,6 +388,7 @@ SinceQuery
 SnapshotRecord
 SourceOrigin
 StaleFile
+StaleKey
 StaleRead
 Stamp
 Standing
@@ -434,6 +445,7 @@ UNCOORDINATED_LINE_LIMIT
 UncoordinatedChange
 UncoordinatedNotice
 UninstalledHost
+UnitKey
 UnreadLines
 UnsettledRefusal
 WRITE_CHECK_DEFINITIONS

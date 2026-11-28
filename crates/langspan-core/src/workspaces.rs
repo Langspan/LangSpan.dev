@@ -286,6 +286,7 @@ pub(crate) fn apply_moved(
             activity.known.clear();
         }
     }
+    state.units.forget_workspace(id, &sessions);
     // What the old checkout's scans said; the next scan of the new root says
     // it again.
     state.workspace_git.remove(id);
@@ -371,6 +372,7 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.first_writes.remove(session);
         state.unsettled.remove(session);
     }
+    state.units.forget_workspace(id, &sessions);
     // A withdrawal names its workspace; one owed to a session of another
     // workspace goes too, so it cannot outlive the messages it withdraws.
     state.retracted_notices.retain(|_, notices| {

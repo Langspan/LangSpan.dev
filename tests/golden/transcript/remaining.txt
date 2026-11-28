@@ -260,6 +260,24 @@ $ langspan request {"version":10,"request_id":"r-v2","command":{"op":"admit_tool
 exit 4
 {"version":10,"request_id":"r-v2","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"stale_base","stale":[{"path":"src/lib.rs","read":{"type":"present","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"current":{"type":"present","digest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"changed_by":null}]}}
 
+## report keys
+$ langspan request {"version":10,"request_id":"r-vk1","command":{"op":"report_keys","session_id":"s2","keys":[{"key":{"type":"symbol","path":"src/lib.rs","symbol":["parse"]},"kind":"body_edit","hash":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","enclosing":[{"key":{"type":"file","path":"src/lib.rs"},"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}}
+exit 0
+Recorded 1 key version(s) for s2:
+  code:src/lib.rs::parse at version 1.
+$ langspan request {"version":10,"request_id":"r-vk1","command":{"op":"report_keys","session_id":"s2","keys":[{"key":{"type":"symbol","path":"src/lib.rs","symbol":["parse"]},"kind":"body_edit","hash":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","enclosing":[{"key":{"type":"file","path":"src/lib.rs"},"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}} --json
+exit 0
+{"version":10,"request_id":"r-vk1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"keys_reported","session_id":"s2","keys":[{"key":{"type":"symbol","path":"src/lib.rs","symbol":["parse"]},"version":1,"hash":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}]}}
+
+## admit tool, stale key
+$ langspan request {"version":10,"request_id":"r-vk2","command":{"op":"admit_tool","session_id":"s2","paths":["src/lib.rs"],"ttl_ms":30000,"operation":{"operation_id":"op-k2","source":"cli","tool":"Write","input_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},"base":[{"path":"src/lib.rs","state":{"type":"present","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}],"overwrites":[],"keys":[{"key":{"type":"symbol","path":"src/lib.rs","symbol":["parse"]},"kind":"body_edit","base_version":1,"base_hash":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","observed_hash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}]}}
+exit 4
+Stale source; no files admitted. Read these again first:
+  code:src/lib.rs::parse changed outside any reported edit; now version 2.
+$ langspan request {"version":10,"request_id":"r-vk2","command":{"op":"admit_tool","session_id":"s2","paths":["src/lib.rs"],"ttl_ms":30000,"operation":{"operation_id":"op-k2","source":"cli","tool":"Write","input_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},"base":[{"path":"src/lib.rs","state":{"type":"present","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}],"overwrites":[],"keys":[{"key":{"type":"symbol","path":"src/lib.rs","symbol":["parse"]},"kind":"body_edit","base_version":1,"base_hash":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","observed_hash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}]}} --json
+exit 4
+{"version":10,"request_id":"r-vk2","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"stale_base","stale":[],"keys":[{"key":{"type":"symbol","path":"src/lib.rs","symbol":["parse"]},"version":2,"hash":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","outside_report":true}]}}
+
 ## admit tool, unread lines
 $ langspan request {"version":10,"request_id":"r-v3","command":{"op":"admit_tool","session_id":"s3","paths":["src/lib.rs"],"ttl_ms":30000,"operation":{"operation_id":"op-3","source":"cli","tool":"Write","input_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},"base":[{"path":"src/lib.rs","state":{"type":"present","digest":"575559c10c24271808ede734922ae8bbcaa7ae1a1f2f201cad5e762da37ac26b"}}],"overwrites":[{"path":"src/lib.rs","session_id":"s1","lines":[{"start_line":2,"end_line":2}],"age_ms":2000}]}}
 exit 4
@@ -350,11 +368,11 @@ exit 0
 ## remote sent
 $ langspan request {"version":10,"request_id":"read","command":{"op":"remote_sent","workspace_id":"w","limit":10}}
 exit 0
-Sequence 1 at <time> (event 41):
+Sequence 1 at <time> (event 44):
 {}
 $ langspan request {"version":10,"request_id":"read","command":{"op":"remote_sent","workspace_id":"w","limit":10}} --json
 exit 0
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"remote_sent","sent":[{"seq":41,"sequence":1,"published_at_ms":"<ms>","payload":"{}"}],"more":false}}
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"remote_sent","sent":[{"seq":44,"sequence":1,"published_at_ms":"<ms>","payload":"{}"}],"more":false}}
 
 ## observe remote
 $ langspan request {"version":10,"request_id":"r-r2","command":{"op":"observe_remote","workspace_id":"w","publication":{"participant":"fedcba9876543210fedcba9876543210","name":"bob","sequence":1,"work":[]}}}

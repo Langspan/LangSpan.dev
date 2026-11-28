@@ -107,6 +107,7 @@ fn admit(state: &mut State, session: &str, id: &str, base: Vec<ObservedFile>, no
             base,
             regions: Vec::new(),
             overwrites: Vec::new(),
+            keys: Vec::new(),
         },
         now,
     )
@@ -162,7 +163,7 @@ fn a_whole_file_replacement_based_on_an_old_read_is_refused_after_the_holder_fin
         vec![file("src/api.rs", version("v2"))],
         30,
     );
-    let Outcome::StaleBase { stale } = outcome else {
+    let Outcome::StaleBase { stale, .. } = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!(stale.len(), 1);
@@ -217,7 +218,7 @@ fn a_change_made_outside_any_hook_is_still_caught_by_the_version_comparison() {
         vec![file("src/api.rs", version("vX"))],
         20,
     );
-    let Outcome::StaleBase { stale } = outcome else {
+    let Outcome::StaleBase { stale, .. } = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!(stale[0].changed_by, None, "no reported edit explains it");
@@ -349,7 +350,7 @@ fn stale_is_all_or_none_and_a_conflict_is_reported_first() {
         ],
         20,
     );
-    let Outcome::StaleBase { stale } = outcome else {
+    let Outcome::StaleBase { stale, .. } = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!(stale.len(), 1);
@@ -648,6 +649,7 @@ fn invalid_source_observations_and_bases_are_rejected_without_events() {
             base: vec![file("b.rs", version("v"))],
             regions: Vec::new(),
             overwrites: Vec::new(),
+            keys: Vec::new(),
         },
     ];
     for command in bad {
@@ -691,7 +693,7 @@ fn a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer() {
         vec![file("src/api.rs", version("v3"))],
         30,
     );
-    let Outcome::StaleBase { stale } = outcome else {
+    let Outcome::StaleBase { stale, .. } = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!(stale[0].current, version("v3"));
