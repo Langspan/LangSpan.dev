@@ -270,7 +270,7 @@ pub(crate) fn apply_moved(
     }
     validate_rebinding(state, workspace)?;
     let id = workspace.workspace_id.as_str();
-    state.workspaces.insert(id.to_owned(), workspace.clone());
+    state.workspaces.insert(id.into(), workspace.clone());
     // Other workspaces verified their boundary against the old root.
     for other in state.workspaces.values_mut() {
         if other.workspace_id != id {

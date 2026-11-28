@@ -324,7 +324,7 @@ impl Store {
                 snapshot
                     .sessions
                     .iter()
-                    .map(|(id, session)| (id.clone(), session.workspace_id.clone()))
+                    .map(|(id, session)| (id.to_string(), session.workspace_id.clone()))
                     .collect(),
                 None,
             )

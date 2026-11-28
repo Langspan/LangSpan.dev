@@ -360,6 +360,7 @@ SentPublication
 SentRecord
 Session
 SessionActivity
+SessionId
 SessionLiveness
 SettledOutcome
 ShownMessage
@@ -442,6 +443,7 @@ WiderCheck
 Workspace
 WorkspaceEnding
 WorkspaceGit
+WorkspaceId
 WorkspaceKept
 WorkspaceRow
 WorkspaceSummary

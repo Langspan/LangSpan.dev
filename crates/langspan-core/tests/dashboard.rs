@@ -369,7 +369,7 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
     for n in 0..120 {
         let session_id = format!("claude-code.{n:04}-{}", "s".repeat(100));
         state.sessions.insert(
-            session_id.clone(),
+            session_id.clone().into(),
             langspan_core::Session {
                 session_id: session_id.clone(),
                 workspace_id: "work".into(),
