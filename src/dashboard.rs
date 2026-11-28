@@ -58,6 +58,22 @@ const LIVE_CSS: &str = include_str!("dashboard-live-view.css");
 const LIVE_MODEL_MARKER: &str = "/*langspan:live-model*/";
 const LIVE_VIEW_MARKER: &str = "/*langspan:live-view*/";
 const LIVE_CSS_MARKER: &str = "/*langspan:live-view-css*/";
+/// The Value view (issue #658): its model, its renderer and its styles,
+/// placed the same way.
+const VALUE_PARTS: [(&str, &str); 3] = [
+    (
+        "/*langspan:value-model*/",
+        include_str!("dashboard-value.js"),
+    ),
+    (
+        "/*langspan:value-view*/",
+        include_str!("dashboard-value-view.js"),
+    ),
+    (
+        "/*langspan:value-view-css*/",
+        include_str!("dashboard-value.css"),
+    ),
+];
 
 pub struct Options {
     pub listen: SocketAddr,
@@ -103,11 +119,12 @@ pub fn page(demo: bool) -> Result<String, crate::Error> {
     ];
     if markers
         .iter()
+        .chain(VALUE_PARTS.iter().map(|(marker, _)| marker))
         .any(|marker| SHELL.matches(marker).count() != 1)
     {
         return Err(
-            "the dashboard page must have one brand-mark, demo, live-model, live-view and \
-             live-view-css marker each"
+            "the dashboard page must have one brand-mark, demo, live-model, live-view, \
+             live-view-css, value-model, value-view and value-view-css marker each"
                 .into(),
         );
     }
@@ -121,12 +138,15 @@ pub fn page(demo: bool) -> Result<String, crate::Error> {
     } else {
         "const DEMO_SCENES = null;"
     };
-    Ok(SHELL
+    let page = SHELL
         .replace(MARK_MARKER, &mark)
         .replace(DEMO_MARKER, scenes)
         .replace(LIVE_MODEL_MARKER, LIVE_MODEL)
         .replace(LIVE_VIEW_MARKER, LIVE_VIEW)
-        .replace(LIVE_CSS_MARKER, LIVE_CSS))
+        .replace(LIVE_CSS_MARKER, LIVE_CSS);
+    Ok(VALUE_PARTS
+        .iter()
+        .fold(page, |page, (marker, part)| page.replace(marker, part)))
 }
 
 pub fn default_listen() -> SocketAddr {
@@ -1095,6 +1115,33 @@ mod tests {
             assert_eq!(composed.matches("<script>").count(), 1);
             assert_eq!(composed.matches("<style>").count(), 1);
             assert!(composed.contains("data-live-view"));
+        }
+    }
+
+    /// The Value view's model, renderer and styles ride in the same two
+    /// blocks: none can end its block, and no marker is left in the page.
+    #[test]
+    fn the_page_carries_the_value_view_inside_its_two_blocks() {
+        for (marker, part) in VALUE_PARTS {
+            for bad in ["</script", "</style", "<script", "<!--"] {
+                assert!(
+                    !part.to_ascii_lowercase().contains(bad),
+                    "{marker}'s file would end its block early: {bad}"
+                );
+            }
+        }
+        for composed in [page(false).unwrap(), page(true).unwrap()] {
+            let script = &composed[composed.find("<script>").unwrap()..];
+            let style =
+                &composed[composed.find("<style>").unwrap()..composed.find("</style>").unwrap()];
+            assert!(script.contains("var LangSpanValue = (function"));
+            assert!(script.contains("function renderValue()"));
+            assert!(style.contains("#value-view {"));
+            for (marker, _) in VALUE_PARTS {
+                assert!(!composed.contains(marker), "{marker} left in the page");
+            }
+            assert_eq!(composed.matches("<script>").count(), 1);
+            assert_eq!(composed.matches("<style>").count(), 1);
         }
     }
 

@@ -11,8 +11,7 @@ langspan dashboard --open
 The page polls `GET /api/state` and `GET /api/events` every two seconds and
 has two views, switched by the Live and Value buttons under the header. Live
 opens first. The view is kept in the URL as `#live` or `#value`, so a link
-opens it; an old `#files` link opens Live. The Value view arrives with
-`/api/value`; until then it says so.
+opens it; an old `#files` link opens Live.
 
 **Live** shows recorded work as it happens, in the homepage hero's design.
 Each local session is a lane, named by its branch or else its workspace, with
@@ -65,6 +64,22 @@ coverage, and the install command for each agent host without LangSpan
 hooks. If the coordinator stops answering, the page keeps the last view,
 dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.
+
+**Value** draws `GET /api/value` (below), read once a minute while the view
+shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom: the
+last 24 hours' merged changes, lead time, change failure rate, recovery time,
+tokens per change, open issues and releases; then Delivery, Backlog, Cost
+beside the controlled test, LangSpan at work, Flow, and how these are
+measured, collapsed. Each figure shows its change from the 24 hours before:
+an arrow for the direction, green when better, red when worse and gray for
+agents working at once, which has no better direction. Each chart is drawn
+per 4-hour window with a dotted least-squares trend over the closed windows
+(at least 3) and, where one is set, its target, and each has a table of its
+numbers. A region shows a skeleton while loading, "No value yet" while
+empty, and the reason with **Read it again** when its source can't be read.
+While GitHub data is off, its figures keep their place with a dash or a gray
+chart and a **Connect GitHub** link; the button opens three steps to copy:
+install `gh`, `gh auth login`, and the command that turns GitHub data on.
 
 `langspan dashboard --demo` serves the same page with four fictional scenes,
 labeled "Simulated data", for demonstrations, in the Files panels the live
