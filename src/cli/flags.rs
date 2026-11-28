@@ -227,7 +227,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words == ["dashboard"],
         switches: &["--open", "--allow-network", "--demo"],
-        values: &["--listen"],
+        values: &["--listen", "--root", "--onto"],
         ..Flags::NONE
     },
     Flags {

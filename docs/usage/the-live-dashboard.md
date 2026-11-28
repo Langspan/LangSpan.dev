@@ -111,6 +111,32 @@ kind, an operation's `tool` and `result`, a read or write's `origin`, and a
 clock anchor's `wall_ms` and `clock_ms`. It needs the
 same token and `Host` as `/api/state` ([ADR 0013](../adr/0013-dashboard.md)).
 
+`GET /api/value` serves the figures of the Value view, version 1, with the
+same token and `Host` rule. It counts 4-hour windows aligned to UTC over the
+last seven days, and the last and previous 24 hours (the newest six windows
+and the six before them). Each of its sections names its source and its
+`state`, so a source that can't be read says why and the others still
+answer:
+
+- `coordination`: from the coordinator's event log, refused writes and how
+  many the same session later completed (it was granted a lease on one of
+  the refused paths), interface notices and those with dependents,
+  briefings, messages, and agents working at once. Each event is placed on
+  the wall clock through the newest `clock_anchored` row before it, as the
+  Live view places it; events before the first anchor count as `undated`.
+- `delivery`: from Git in the repository at `--root` (default: the current
+  directory), the first-parent commits of `--onto` (default: the branch
+  `origin/HEAD` names) as merged changes, its tags as releases, and lead
+  time from a change's first commit to the first tag that contains it.
+- `tokens`: tokens and tokens per merged change, counted from the Claude Code
+  transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them.
+- `github`: `off`. Change failure rate, recovery time, the backlog and pull
+  request flow need GitHub, which the dashboard does not read yet.
+
+The answer lists its confounders. The same log, history, transcripts and
+time give the same answer; `fixtures/value-v1.json` pins its shape. No
+figure is judged by a model, and nothing is sent over the network.
+
 `scripts/dashboard-browser-check.mjs` drives the real binary and a headless
 browser that speaks the DevTools protocol (`--browser PATH`; Node 22 or
 later, no packages) at 390, 768, 1024, 1280 and 1600 px in both themes. It checks hostile text, polling, refused tokens,
