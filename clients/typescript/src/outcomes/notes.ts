@@ -1,0 +1,152 @@
+// Outcomes: interface changes and notes; messages; recaps, trails and
+// reports; refusals, the conflict policy and waits (`Outcome` in
+// `crates/langspan-core/src/outcome.rs`, in its order).
+
+import type {
+  Conflict,
+  History,
+  InterfaceNotice,
+  Message,
+  MessageStatus,
+  Note,
+  PolicyRow,
+  Recall,
+  Recap,
+  RefusalCount,
+  Report,
+  ShownMessage,
+  StatusLine,
+  Today,
+  TrailView,
+} from "../records.ts";
+
+export interface InterfaceObservedOutcome {
+  type: "interface_observed";
+  notice: InterfaceNotice;
+}
+
+/**
+ * How many files of another worktree were added to the notice's `elsewhere`;
+ * zero when every one was already listed or it is full.
+ */
+export interface InterfaceDependentsObservedOutcome {
+  type: "interface_dependents_observed";
+  notice_id: string;
+  added: number;
+}
+
+export interface RememberedOutcome {
+  type: "remembered";
+  note: Note;
+}
+
+/** How many anchored notes an index pass moved to a new state. */
+export interface NoteAnchorsObservedOutcome {
+  type: "note_anchors_observed";
+  changed: number;
+}
+
+export interface ForgottenOutcome {
+  type: "forgotten";
+  note_id: string;
+  removed: boolean;
+}
+
+export interface MessageSentOutcome {
+  type: "message_sent";
+  message: Message;
+}
+
+/**
+ * `acknowledged` is false when the message was not owed to the session:
+ * already acknowledged, dropped, or never addressed to it.
+ */
+export interface MessageAcknowledgedOutcome {
+  type: "message_acknowledged";
+  message_id: string;
+  acknowledged: boolean;
+}
+
+export interface MessageShownOutcome {
+  type: "message_shown";
+  message: ShownMessage;
+}
+
+export interface MessageStatusOutcome {
+  type: "message_status";
+  status: MessageStatus;
+}
+
+/**
+ * Sessions that were still owed it and now are not, and sessions that had
+ * received it and will be told to disregard it.
+ */
+export interface MessageRetractedOutcome {
+  type: "message_retracted";
+  message_id: string;
+  withdrawn_unread: string[];
+  told_to_disregard: string[];
+}
+
+export interface RecapOutcome {
+  type: "recap";
+  recap: Recap;
+}
+
+export interface TrailsOutcome {
+  type: "trails";
+  workspace_id: string;
+  trails: TrailView[];
+  omitted?: number;
+}
+
+export interface RecallOutcome {
+  type: "recall";
+  recall: Recall;
+}
+
+export interface HistoryOutcome {
+  type: "history";
+  history: History;
+}
+
+export interface TodayOutcome {
+  type: "today";
+  today: Today;
+}
+
+export interface ReportOutcome {
+  type: "report";
+  report: Report;
+}
+
+export interface CountOutcome {
+  type: "count";
+  count: RefusalCount;
+}
+
+export interface StatusLineOutcome {
+  type: "status_line";
+  line: StatusLine;
+}
+
+export interface RefusalRecordedOutcome {
+  type: "refusal_recorded";
+  session_id: string;
+}
+
+export interface PolicyOutcome {
+  type: "policy";
+  workspace_id: string;
+  rows: PolicyRow[];
+}
+
+export interface HoldersOutcome {
+  type: "holders";
+  holders: Conflict[];
+}
+
+export interface WaitRecordedOutcome {
+  type: "wait_recorded";
+  session_id: string;
+}

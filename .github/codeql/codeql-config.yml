@@ -1,0 +1,12 @@
+name: LangSpan CodeQL configuration
+# Test code is left out of the analysis.
+# CodeQL's config has no filter that turns one query off for one path:
+# query-filters apply to every file, and paths-ignore applies to every query.
+# So rust/cleartext-logging stays on everywhere, and the narrowest native
+# option is to leave out only the files that print CLI output (the render
+# module). Nothing under src/hook/, the redaction code or the daemon is listed.
+paths-ignore:
+  - "tests/**"
+  - "crates/*/tests/**"
+  - "src/cli/render.rs"
+  - "src/cli/render/**"

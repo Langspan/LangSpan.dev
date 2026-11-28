@@ -595,6 +595,10 @@ const MAX_MOVES: usize = 256;
 pub(super) struct Reading<'a> {
     pub(super) deadline: Instant,
     pub(super) made: Option<&'a str>,
+    /// The files `commit --mine PATH...` named: in them, lines no session
+    /// wrote are this session's when no other session has changes there
+    /// (issue #685).
+    pub(super) named: Option<&'a BTreeSet<String>>,
 }
 
 /// What decides whether this session's writes account for every copy of a

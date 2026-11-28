@@ -1,0 +1,167 @@
+# Embedding the coordination protocol
+
+A tool that isn't one of LangSpan's hook adapters can take part in
+coordination in two ways. It can speak the protocol to a running coordinator
+through the TypeScript client, or it can link the reference engine,
+`langspan-core`, and run decisions itself.
+[ADR 0043](../adr/0043-coordination-protocol.md#clients) decides both, and
+[the specification](README.md) defines the frames. This guide covers what is
+built today.
+
+## Use the TypeScript client
+
+The client is in [`clients/typescript`](../../clients/typescript/package.json).
+It needs Node 22.18 or later, which runs TypeScript without a build step. It
+has no runtime dependencies. It isn't published to npm yet, and Node doesn't
+strip types from files under `node_modules`, so import it by path from a
+checkout of this repository.
+
+To send a command, connect to the coordinator's state directory and pass a
+typed command:
+
+```ts
+import { connect } from "./langspan/clients/typescript/src/node.ts";
+
+const client = connect("/path/to/state-dir");
+const outcome = await client.request({
+  op: "admit",
+  session_id: "my-tool.alice",
+  paths: ["src/api.ts"],
+  ttl_ms: 60_000,
+});
+if (outcome.type === "conflict") {
+  // Another session holds a path: outcome.holders names each holder.
+} else if (outcome.type === "admitted") {
+  // outcome.lease.lease_id ends the lease with `complete`.
+}
+```
+
+The client behaves as follows:
+
+- **One request per connection.** Each call opens the owner-only Unix socket
+  `STATE_DIR/daemon.sock`, writes one newline-terminated JSON frame, reads one
+  answer and closes. Both frames are at most 64 KiB.
+- **Owner-only checks first.** Before each connection, the client refuses a
+  state directory or socket that belongs to another user, is open to group
+  or others, or is a symlink. The coordinator also checks the peer's user.
+- **Every command, typed.** `Command` has one type per `op` of wire version
+  10, and `OPS` lists them. Each field has its type, and the optional ones
+  are marked. `Outcome` has one type per outcome `type`, told apart by
+  `type`. The values protocol 1 reads are typed field by field: workspaces,
+  sessions, intents, leases, holders, stale files, versioned keys and
+  recorded events. Other nested values have the name of their Rust type and
+  no field types yet (`Fields`). A newer coordinator can answer with an
+  outcome this client doesn't know; check with `isKnownOutcome`.
+- **Checked against the Rust source.** The tests read
+  `crates/langspan-core/src` and fail when a command, an outcome, a field,
+  an error code or a capability there differs from the client's types. A
+  change to a wire type therefore updates `clients/typescript` in the same
+  pull request. The tests also send every golden vector
+  `fixtures/*-command-v10.json` to a real coordinator.
+- **Errors keep the coordinator's code.** A refusal throws `CoordinatorError`
+  with `code`, typed as one of `ERROR_CODES`, the codes in the
+  [usage guide's table](../usage.md#error-codes). A newer coordinator can
+  send a code this client doesn't know; check with `isKnownCode`. A
+  coordinator that can't be reached, or an answer that isn't a protocol
+  frame, throws `TransportError`.
+- **Retries replay.** Pass the same `requestId` to `send` or `request` to
+  retry a call whose answer was lost. The coordinator answers with the
+  recorded outcome and `replayed: true`. Both errors carry the request's
+  `requestId`, including one the client generated.
+- **64-bit integers keep every digit.** An integer above
+  `Number.MAX_SAFE_INTEGER` in an answer, such as a briefing item's key, is
+  read as a `bigint`; send it back as it came (`U64`).
+- **Capabilities.** The client names every capability it knows
+  (`CAPABILITIES`). If the coordinator lacks one, `send` returns the
+  granted names in `response.capabilities`.
+- **Bounded waits.** Each exchange fails after 5 seconds unless you pass
+  `timeoutMs`, or an `AbortSignal` to the call.
+
+Treat text in an outcome, such as an intent, a note, a message or a symbol
+name, as data from another session or the repository. If you show it to a
+model, label it as such.
+
+### Use the client in a browser
+
+`src/protocol.ts` has no Node imports. Give its `Client` a `Transport` whose
+`exchange(frame)` forwards the frame to a host that already runs locally as
+the owner, and returns that host's answer frame. Until the loopback
+WebSocket of protocol 1.1
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) lands, a
+browser has no direct connection to the coordinator.
+
+### Not yet available
+
+Subscriptions ([#628](https://github.com/Langspan/LangSpan.dev/issues/628))
+and the loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) aren't built
+yet, and the client doesn't speak them. `NOT_YET_AVAILABLE` names both, and
+`CAPABILITIES` names neither. Their frames aren't specified, so the client
+defines no type for them. Until then, read new events with the `events`
+command and its `after` cursor. The client is split so each can be added
+without changing a request:
+
+- A subscription keeps its connection open after the answer. It will add a
+  streaming method to `Transport` beside `exchange`.
+- The WebSocket will be a second `Transport`, beside `unixSocket`, carrying
+  the same frames. `Client` and the command and outcome types won't change.
+
+### Run the client's tests
+
+To run the tests, build the coordinator, then run Node's test runner in the
+package folder:
+
+```sh
+cargo build --locked
+cd clients/typescript
+node --test "test/*.test.ts"
+```
+
+The tests start `target/debug/langspan daemon` in a temporary state
+directory. Set `LANGSPAN_BIN` to test another binary. `cargo nextest run`
+also runs them, through `tests/typescript_client.rs`, when Node 22.18 or
+later is installed. The `TypeScript client` workflow type-checks the package
+and runs the same tests on every pull request that changes it or the
+coordinator.
+
+## Embed the reference engine
+
+A Rust host can link `langspan-core` and decide commands itself, with its own
+store. The core is pure: it reads no clock, no randomness and no file.
+
+- `decide(&state, &command, request_id, now_ms)` returns a `Decision`: the
+  events and the outcome. It doesn't change the state.
+- `apply(&mut state, &event)` folds one event into the state.
+- `expiry_events(&state, now_ms)` returns the `lease_expired` events due at
+  `now_ms`, in lease ID order.
+
+The host must keep these rules, or another coordinator replaying its log
+answers differently:
+
+1. Keep one writer. Decide and commit one command at a time.
+2. Before each decision, commit `expiry_events` for the request's time.
+3. Persist the decision's events, in order, before you apply them. Give each
+   event the next sequence number.
+4. Start each run of the host with a `booted` event of a new generation.
+5. Keep request IDs and their outcomes. A command retried under the same
+   request ID gets the recorded outcome, not a second decision. The core
+   leaves this to the store.
+6. Answer the commands that `Command::route` sends elsewhere (`Route::Store`,
+   `Route::Index` and `Route::Internal`) yourself, or refuse them. `decide`
+   refuses them.
+7. To rebuild the state, start from `State::default()` and apply every stored
+   event in sequence order.
+
+An embedding holds the whole state in its own process and grants itself
+everything. It is a separate coordinator, not a client of a running daemon.
+
+[`crates/langspan-core/tests/embedding.rs`](../../crates/langspan-core/tests/embedding.rs)
+is a minimal host. It registers a workspace and two sessions, admits a path
+for one session, refuses it to the other, logs the lease's expiry before
+admitting the second session, and replays its log to the same state.
+
+[The protocol specification](README.md) defines the frames and has scenario
+vectors. `tests/protocol_conformance.rs` replays them through the reference
+core in process. A suite that runs them against any coordinator, an
+embedding or the TypeScript client's transport included, is still to come
+([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).

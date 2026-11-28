@@ -122,7 +122,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);
         }
-        ["commit"] => return commit_mine(&state_dir, &mut options, json),
+        ["commit", ..] => return commit_mine(&state_dir, &words[1..], &mut options, json),
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {

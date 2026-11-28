@@ -263,8 +263,19 @@ impl Fixture {
     /// Run `session`'s `langspan commit --mine` as a hooked shell call and
     /// return its output.
     fn commit_mine(&self, session: &str, call: &str, message: &str) -> std::process::Output {
+        self.commit_named(session, call, message, "")
+    }
+
+    /// `commit_mine`, naming `paths` (a shell word list) after the options.
+    fn commit_named(
+        &self,
+        session: &str,
+        call: &str,
+        message: &str,
+        paths: &str,
+    ) -> std::process::Output {
         let commit = format!(
-            "'{}' --state-dir '{}' commit --mine -m '{message}'",
+            "'{}' --state-dir '{}' commit --mine -m '{message}' {paths}",
             env!("CARGO_BIN_EXE_langspan"),
             self.state().display()
         );
@@ -490,6 +501,88 @@ fn commit_mine_after_a_long_command_commits_its_own_lines_and_leaves_the_editors
         fs::read_to_string(f.work().join("b.txt")).unwrap(),
         "Bob's line\n"
     );
+}
+
+/// Alice's generator (a loop, so its write set does not parse) creates
+/// gen/out.txt and appends to a.txt while Bob's shell command runs. The
+/// coordinator, Git and the overlap of two real shell runs are what is
+/// verified: the overlap leaves both files no session's.
+fn generate_during_bobs_command(f: &Fixture) {
+    let (held, bobs) = f.start_held(BOB, "bob-run", "true");
+    let post = f.run_shell(
+        ALICE,
+        "alice-gen",
+        "mkdir -p gen; for out in gen/out.txt; do printf 'generated\\n' > \"$out\"; done; for t in a.txt; do printf 'more\\n' >> \"$t\"; done",
+    );
+    assert_eq!(post.coverage, "contested", "{post:?}");
+    held.release();
+    f.bash(BOB, "PostToolUse", "bob-run", &bobs);
+}
+
+/// Issue #685: files a session's own command generated while another
+/// session's command ran are no session's, so `commit --mine` leaves them
+/// and says how to take them; naming them commits them, and says why.
+#[test]
+fn commit_mine_takes_named_files_its_command_generated_during_another_sessions_command() {
+    let f = Fixture::new();
+    generate_during_bobs_command(&f);
+
+    let plain = f.commit_mine(ALICE, "alice-1", "Alice: all");
+    let text = said(&plain);
+    assert!(plain.status.success(), "{text}");
+    assert!(text.contains("gen/out.txt (no session's)"), "{text}");
+    assert!(text.contains("is committed when you name it"), "{text}");
+
+    let unchanged = f.commit_named(ALICE, "alice-2", "Alice: b", "b.txt");
+    assert!(!unchanged.status.success());
+    assert!(
+        said(&unchanged).contains("b.txt has no uncommitted change"),
+        "{}",
+        said(&unchanged)
+    );
+    let outside = f.commit_named(ALICE, "alice-3", "Alice: out", "../state");
+    assert!(!outside.status.success());
+    assert!(
+        said(&outside).contains("is not a file in this checkout"),
+        "{}",
+        said(&outside)
+    );
+
+    let named = f.commit_named(ALICE, "alice-4", "Alice: generated", "gen/out.txt ./a.txt");
+    let text = said(&named);
+    assert!(named.status.success(), "{text}");
+    assert!(
+        text.contains("Taken whole because you named them") && text.contains("a.txt, gen/out.txt"),
+        "{text}"
+    );
+    let head = f.head_files();
+    assert_eq!(head, "Alice: generated\n\na.txt\ngen/out.txt\n", "{head}");
+    // The shared index learned the commit: nothing shows as staged undone.
+    assert_eq!(f.status(), "");
+}
+
+/// A named file that holds another session's uncommitted lines too is
+/// refused whole: lines no session wrote there may be that session's.
+#[test]
+fn commit_mine_refuses_a_named_file_another_session_has_uncommitted_lines_in() {
+    let f = Fixture::new();
+    f.write(BOB, "bob-1", "a.txt", "a line\nBob's line\n");
+    generate_during_bobs_command(&f);
+
+    let named = f.commit_named(ALICE, "alice-1", "Alice: generated", "a.txt");
+    let text = said(&named);
+    assert_eq!(named.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains(&format!(
+            "a.txt (the lines not this session's): you named it, but another session (claude-code.{BOB}) has uncommitted changes in it"
+        )),
+        "{text}"
+    );
+    assert!(
+        f.head_files().starts_with("start\n"),
+        "nothing is committed"
+    );
+    assert_eq!(f.status(), " M a.txt\n?? gen/\n");
 }
 
 /// Issue #98: Alice edits a.txt, Bob edits b.txt while Alice's formatter

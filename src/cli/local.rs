@@ -7,18 +7,21 @@ use crate::flags::number;
 use langspan::cli::options::no_unused_options;
 use std::{collections::BTreeMap, path::PathBuf};
 
-/// `commit --mine`: commit only this session's own changes (ADR 0026).
+/// `commit --mine [PATH...]`: commit only this session's own changes (ADR
+/// 0026), or only those of the named files (issue #685).
 pub(crate) fn commit_mine(
     state_dir: &std::path::Path,
+    paths: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR]"
+            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]"
                 .into(),
         );
     }
+    let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
     let message = options
         .remove("--message")
         .ok_or("a commit message is required: -m MESSAGE")?;
@@ -32,7 +35,7 @@ pub(crate) fn commit_mine(
         Some(session) => session,
         None => langspan::commit::running_session(state_dir, &root)?,
     };
-    let report = langspan::commit::commit_mine(state_dir, &root, &session, &message)?;
+    let report = langspan::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
     if json {
         println!("{}", serde_json::to_string(&report)?);
     } else {

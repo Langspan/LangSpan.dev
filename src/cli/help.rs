@@ -231,15 +231,18 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  case; with --path, only notes about PATH or the whole
                                  workspace. Best first, --limit 1 to 50 (default 10).
                                  Reads only; no briefing changes
-  commit --mine -m MESSAGE [--session ID] [--root DIR]
+  commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]
                                  Commit only this session's own uncommitted changes in
                                  a checkout other sessions share: whole files that are
                                  all its own, its hunks of files that hold others'
                                  too. Staged in a private index, committed with your
                                  identity and hooks; other changes stay as they are,
                                  staged or not. Refuses (exit 1) a hunk whose author is
-                                 not known. Without --session, the session whose shell
-                                 call is running it now
+                                 not known. With PATH..., only those files, and lines
+                                 no session wrote in them (a script's output) are this
+                                 session's unless another session has uncommitted
+                                 changes there. Without --session, the session whose
+                                 shell call is running it now
   adopt SESSION [--session ID] [--root DIR]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then
