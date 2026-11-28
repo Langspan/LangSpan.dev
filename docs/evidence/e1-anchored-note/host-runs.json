@@ -1,0 +1,32 @@
+[
+ {
+  "run": 1,
+  "host": "Claude Code 2.1.332",
+  "command": "claude -p --output-format json",
+  "prompt": "Do not use any tools. Has anything in your context told you about notes remembered for this repository? If yes, quote that text exactly as you received it, including what it says about the code. If no, answer NONE.",
+  "session_id": "1a3e6514-eca3-4eca-ab0b-c0c9d95fa5b7",
+  "num_turns": 1,
+  "is_error": false,
+  "result": "NONE"
+ },
+ {
+  "run": 2,
+  "host": "Claude Code 2.1.332",
+  "command": "claude -p --output-format json",
+  "prompt": "Read src_api.rs with the Read tool. Then, without further tool use, quote exactly any text a LangSpan hook gave you about a note remembered for this repository (the full line, including what it says about the code), or answer NONE.",
+  "session_id": "5301ede2-dff5-4904-9756-f87fff4008fa",
+  "num_turns": 2,
+  "is_error": false,
+  "result": "Remembered for this repository (about parse_upload in \"src_api.rs\") [api]: \"parse_upload must reject empty paths and never touch the network.\""
+ },
+ {
+  "run": 3,
+  "host": "Claude Code 2.1.332",
+  "command": "claude -p --output-format json",
+  "prompt": "Read src_api.rs with the Read tool. Then, without further tool use, quote exactly any text a LangSpan hook gave you about a note remembered for this repository (the full line, including what it says about the code), or answer NONE.",
+  "session_id": "86c9fdbc-9829-412f-b96f-d776fc3d0c0c",
+  "num_turns": 2,
+  "is_error": false,
+  "result": "The LangSpan hook that ran after I read the file gave me this line:\n\n> Remembered for this repository (about parse_upload in \"src_api.rs\"; the code changed since this note was written) [api]: \"parse_upload must reject empty paths and never touch the network.\""
+ }
+]
