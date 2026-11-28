@@ -38,16 +38,17 @@ simple command, or a chain joined by `;`, `&&` or `|`, of these forms:
 | `rm [-f] path…`, `touch path…`, `truncate -s N path…` | each `path` |
 | `echo`, `printf`, `cat`, `true`, and `sed` without `-i` | nothing |
 | `cat > path <<'EOF'` or `cat <<'EOF' > path`, alone, with one heredoc (see "A heredoc that rewrites a file" below) | `path` |
+| `NAME=value` alone, then `$NAME`, `${NAME}` or `"$NAME"` as a whole word later in the line (see "A variable given a literal path" below) | as if `value` were written there |
 
 and every target is a literal path that resolves to a file inside the
 workspace, are the targets admitted as one edit. A current holder of any of
 them makes the hook answer `deny`; a stale known version gives the once-only
 stale refusal of ADR 0005.
 
-Anything else gets no decision: variables, globs, `$(…)`, backticks,
+Anything else gets no decision: any other variable, globs, `$(…)`, backticks,
 backslashes, `~`, braces, subshells, `||`, `&`, `<`, any other heredoc (the
 parse stops at `<<`, so a body is never read as shell), comments, more than one line,
-assignments, `cd`, `eval`, `xargs`, loops, any other command (including
+any other assignment, `cd`, `eval`, `xargs`, loops, any other command (including
 `python3 fix.py` or `./x.sh`, whose targets are unknown), unsupported options,
 a `sed` script with any command other than `s`, `y`, `d` and `p` or an `s`
 flag of `w` or `e`, `-f` script files, `..`, a target outside the workspace
@@ -367,7 +368,7 @@ a shared checkout, one session's `cargo fmt --all` and a repository-wide
 golden update rewrote other live sessions' uncommitted lines. A notice read
 after the command ran came too late: the lines whose tokens changed, and any
 line joined from two sessions' lines, were already no one's, so `commit
---mine` left them for everyone. The same finding now holds the command
+--mine` left them for everyone (a joined line is now both's, ADR 0026). The same finding now holds the command
 instead: the pre-tool hook answers `deny` (coverage `denied_rewrite`) with
 the notice's list of sessions and files, says how to scope the command to
 the session's own files (`rustfmt FILE...`, `prettier --write FILE...`, or
@@ -557,6 +558,39 @@ and `a_heredoc_body_is_never_read_as_shell` (parser),
 (`tests/line_ownership.rs`, on the Claude Code, Codex and Cursor shell
 tools). The launch validation's scenario bench is not in this repository and
 was not re-run, and no real host has run a heredoc rewrite yet.
+
+## A variable given a literal path
+
+**Decision: built 28 November 2026 (issue #24).** Agents often name a file
+once and use it twice: `F=a.txt; sed -i s/a/b/ "$F"`. The value is in the
+command line, so the write set is still certain. A part of the command that
+is only assignments (`NAME=value`, with no quote before the `=`) keeps each
+value, and a later word that is only `$NAME`, `${NAME}` or `"$NAME"` is read
+as that value before the forms above are matched. Each of these still gives
+no decision:
+
+- a variable never assigned earlier in the line (its value would come from
+  the environment, such as `$HOME` or `$1`);
+- an assignment that does not always run in this shell: one after `&&` or
+  `|`, or before `|` (a pipeline's parts run in subshells). After `;` the
+  next part always runs, whatever came before;
+- a prefix assignment (`F=a.txt touch $F`), since the shell expands the
+  word before it assigns;
+- an empty value, or one with a character outside letters, digits and
+  `._-/+,:@%`, so the shell can neither split nor expand it where it is
+  used;
+- a variable inside a longer word (`"$F".bak`, `dir/$F`, `"$F x"`), or any
+  other expansion (`${F:-x}`, `$F` in a value);
+- a name the shell gives a meaning of its own: `IFS`, `RANDOM`, `SECONDS`
+  and the other Bash and zsh names that are read-only or change as they are
+  read (`plain_name` in [`src/shell/parse.rs`](../../src/shell/parse.rs)).
+
+A heredoc's command is not widened: a variable there gives no decision.
+Loops (`for f in a.txt b.txt`) and scripts are not part of this. Tests:
+`a_variable_assigned_a_literal_path_earlier_names_that_path` (parser) and
+`a_variable_assigned_a_literal_path_is_admitted_as_that_path`
+(`tests/shell_writes.rs`: a hold denied through the real hook and daemon,
+and the command run by `/bin/sh`). No real host has run one yet.
 
 ## Known limit: BSD `sed -i` on macOS
 

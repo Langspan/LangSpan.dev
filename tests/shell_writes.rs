@@ -260,6 +260,27 @@ fn a_literal_sed_on_a_held_file_is_denied_before_it_runs() {
     assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
 }
 
+/// Issue #24: a variable given a literal path earlier in the command line
+/// is admitted as that path. Real daemon and hook: the hold is the daemon's
+/// state, and the command the hook passes is run by the real `/bin/sh`.
+#[test]
+fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
+    let f = Fixture::new();
+    assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
+    let (denied, post) = f.bash_call(ALICE, "alice-1", "F=a.txt; sed -i s/a/b/ \"$F\"");
+    assert_eq!(denied.coverage, "denied", "{denied:?}");
+    assert!(post.is_none());
+    assert!(denied.reason.unwrap().contains("\"a.txt\""));
+    // A variable from the environment is not known: no decision, so the
+    // command runs and its change is compared after it.
+    let (pre, post) = f.bash_call(ALICE, "alice-2", "echo \"$HOME\" > /dev/null");
+    assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
+    assert!(post.is_some());
+    let (admitted, _) = f.bash_call(ALICE, "alice-3", "F=other.txt && printf x > $F");
+    assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
+    assert_eq!(fs::read_to_string(f.work().join("other.txt")).unwrap(), "x");
+}
+
 /// Issue #24: a heredoc rewrite from an old read is refused once as stale,
 /// naming the peer, and the same command again is admitted. Real
 /// daemon, Git and `/bin/sh`: the known version is the daemon's state, and

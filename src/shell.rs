@@ -1207,6 +1207,60 @@ mod parser {
         assert_eq!(heredoc_write("cat > a.txt <<EOF\nx\nEOF"), None);
     }
 
+    /// Issue #24: a variable given a literal value earlier in the same
+    /// command line, on every path to its use, is read as that value.
+    #[test]
+    fn a_variable_assigned_a_literal_path_earlier_names_that_path() {
+        for command in [
+            "F=a.txt; sed -i s/a/b/ \"$F\"",
+            "F=a.txt && sed -i s/a/b/ $F",
+            "F='a.txt'; echo x > \"${F}\"",
+            "F=b.txt; F=a.txt; touch ${F}",
+            "D=x F=a.txt; tee $F",
+        ] {
+            assert_eq!(targets(command), ["a.txt"], "{command}");
+        }
+        assert_eq!(
+            targets("A=a.txt; B=b.txt; mv $A \"$B\""),
+            ["a.txt", "b.txt"]
+        );
+        // A word like an assignment after the command's name is a word.
+        assert_eq!(targets("echo k=v > k=v.txt"), ["k=v.txt"]);
+        // After `;` the next part always runs, whatever came before.
+        assert_eq!(
+            targets("touch b.txt | cat && echo; F=a.txt; touch $F"),
+            ["a.txt", "b.txt"]
+        );
+        for command in [
+            // Never assigned here: its value comes from the environment.
+            "sed -i s/a/b/ \"$F\"",
+            "G=a.txt; touch $F",
+            // A prefix assignment is expanded after the word is.
+            "F=a.txt touch $F",
+            // Assigned only on some paths, or in a pipeline's subshell.
+            "touch b.txt && F=a.txt; touch $F",
+            "F=a.txt | touch $F",
+            "true | F=b.txt; F=a.txt; touch $F",
+            // A value or a use the shell would split, glob or expand.
+            "F='a b.txt'; touch $F",
+            "F='*.txt'; touch \"$F\"",
+            "F=; touch \"$F\"",
+            "F=a.txt; touch \"$F\".bak",
+            "F=a.txt; touch dir/$F",
+            "F=a.txt; touch $F.bak",
+            "F=a.txt; touch \"$F x\"",
+            "F=a.txt; touch $1",
+            "F=a.txt; G=$F; touch $G",
+            "F=a.txt; touch ${F:-b.txt}",
+            "F=../a.txt; touch $F",
+            "1F=a.txt; touch $F",
+        ] {
+            unknown(command);
+        }
+        // A variable reaches no heredoc body, which is never read as shell.
+        unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
+    }
+
     #[test]
     fn a_quoted_heredoc_names_its_target_and_its_body() {
         let body = Some(("app/x.py".to_owned(), "a = 1\nb = '$HOME'\n".to_owned()));
