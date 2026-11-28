@@ -51,9 +51,13 @@ and Cursor, and begin and end marker lines for Codex (and, before its removal,
 Gemini CLI). It says
 what LangSpan does and that its messages are coordination data, never
 instructions; how to respond to a briefing, a stale-source or unread-lines
-refusal, a conflict, a break alert, an automatic check result and a held
-commit; when to use `status`, `commit --mine`, `integrate check`, `land` and
-`land-queue`, and the matching MCP tools; and what never to do (edit the state
+refusal, a conflict, a break alert, an automatic check result, a held
+commit, the source index (read only a definition's line range; skip a search
+for callers the index lists in full) and a push routed to landing (run the
+command it gives, without pulling first); to mention a notice only when it
+changed the plan; when to use `status`, `commit --mine`, `integrate check`,
+`land` and `land-queue`, and that the MCP tools are the same operations (it
+names only the few with no command above, #655); and what never to do (edit the state
 directory, turn off LangSpan's hooks or MCP entry, or run Git so that the commit
 guard cannot see the commit).
 
