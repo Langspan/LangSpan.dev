@@ -99,6 +99,20 @@ pub fn hooks_reporting(
     })
 }
 
+/// `hooks_reporting` from the bounded status view. A view that left
+/// workspaces out to fit a frame may lack the deepest one holding `cwd`
+/// (issue #687), so it answers `false` and every tool is listed.
+pub(super) fn hooks_reporting_in_view(
+    view: &langspan_core::State,
+    summary: Option<&langspan_core::StatusSummary>,
+    host: &str,
+    cwd: &std::path::Path,
+    (now_ms, quiet_ms): (u64, u64),
+) -> bool {
+    let complete = summary.is_none_or(|summary| !summary.omitted.iter().any(|p| p == "workspaces"));
+    complete && hooks_reporting(view, host, cwd, now_ms, quiet_ms)
+}
+
 /// How the tools a server lists differ from [`TOOL_NAMES`], naming each tool:
 /// `Ok` when they are the same set, otherwise an error saying which tools are
 /// missing from the server, which are not in the list, and whether the list

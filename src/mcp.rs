@@ -74,11 +74,17 @@ impl McpAdapter {
         };
         match self.ask("mcp-tool-list".into(), Command::Status).await {
             Ok(Response {
-                outcome: Outcome::Status { state, .. },
+                outcome: Outcome::Status { state, summary },
                 ..
             // Activity is stamped with the daemon's clock, which this
             // process, on the same machine, reads too.
-            }) => hooks_reporting(&state, host, cwd, crate::clock::now_ms(), self.quiet_ms),
+            }) => tool_list::hooks_reporting_in_view(
+                &state,
+                summary.as_ref(),
+                host,
+                cwd,
+                (crate::clock::now_ms(), self.quiet_ms),
+            ),
             _ => false,
         }
     }
@@ -1247,6 +1253,50 @@ mod tests {
             );
         }
         state
+    }
+
+    /// In-process: the bounded view can leave out a nested workspace with no
+    /// session (issue #687); the outer one's hooks must not stand in for it.
+    #[test]
+    fn a_view_that_left_workspaces_out_lists_every_tool() {
+        use super::tool_list::hooks_reporting_in_view as reporting;
+        use std::path::Path;
+        let mut state = hooked_state();
+        state.sessions.remove("codex.b");
+        state.activity.remove("codex.b");
+        let nested = Path::new("/r/nested");
+        let at = (2_000, super::HOOK_QUIET_MS);
+        let (whole, whole_summary) = langspan_core::status_view(&state, 2_000);
+        assert!(!reporting(
+            &whole,
+            Some(&whole_summary),
+            "claude-code",
+            nested,
+            at
+        ));
+        assert!(reporting(
+            &whole,
+            Some(&whole_summary),
+            "claude-code",
+            Path::new("/r"),
+            at
+        ));
+
+        let (mut view, mut summary) = (whole.clone(), whole_summary.clone());
+        // As if only leaving the nested workspace out made it fit.
+        langspan_core::shrink_status(&mut view, &mut summary, |view, _| {
+            !view.workspaces.contains_key("inner")
+        });
+        assert!(view.sessions.contains_key("claude-code.a"));
+        // The view alone would find the outer workspace's hooks reporting.
+        assert!(super::hooks_reporting(
+            &view,
+            "claude-code",
+            nested,
+            at.0,
+            at.1
+        ));
+        assert!(!reporting(&view, Some(&summary), "claude-code", nested, at));
     }
 
     #[test]

@@ -491,7 +491,9 @@ core does with an eight-hour gap.
 - `status` returns a bounded view of current work in one frame: open
   admissions, live or recent sessions and their activity, with closed
   admissions counted per session. When even that exceeds the frame, activity
-  and other histories are left out first and named in its summary. The whole
+  and other histories are left out first and named in its summary, then
+  workspaces nothing shown refers to, then sessions least recently active
+  first, so that many sessions in one checkout still get an answer. The whole
   state, history included, is paged with `status --all`; a record larger
   than a page is given in ordered parts of its JSON. A caller that decides
   from a part the view may leave out (a retry's landing, a workspace's scan,

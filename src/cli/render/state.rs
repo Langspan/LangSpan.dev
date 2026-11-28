@@ -3,6 +3,16 @@
 use super::workspaces::context_line;
 use langspan_core::{LeaseStatus, State, StatusSummary};
 
+/// What the bounded view left out to fit one answer (issue #687), and where
+/// every workspace is when those were left out.
+fn left_out(parts: &[String]) -> String {
+    let mut line = format!("Left out to fit: {}.", parts.join(", "));
+    if parts.iter().any(|part| part == "workspaces") {
+        line.push_str(" Workspaces nothing shown refers to: langspan workspace list");
+    }
+    line
+}
+
 pub(super) fn print_status(
     state: &State,
     summary: &Option<StatusSummary>,
@@ -114,7 +124,7 @@ pub(super) fn print_status(
             );
         }
         if !summary.omitted.is_empty() {
-            println!("Left out to fit: {}.", summary.omitted.join(", "));
+            println!("{}", left_out(&summary.omitted));
         }
         if closed > 0
             || summary.omitted_sessions > 0
