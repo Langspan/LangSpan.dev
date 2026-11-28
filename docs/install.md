@@ -60,6 +60,19 @@ The package holds a launcher, an install step and the SHA-256 of each archive of
 
 A maintainer stages the package from a release's `SHA256SUMS` after checking each archive with `gh attestation verify`: `node packaging/npm/stage.js SHA256SUMS OUT`, then `npm publish OUT`. The checkout's copy is marked `private`, so npm refuses to publish it unstaged. The source is [`packaging/npm`](../packaging/npm).
 
+## Use the Claude Code plugin
+
+The `langspan` plugin gives Claude Code LangSpan's hooks and its MCP server without `langspan setup` changing your Claude Code settings. It doesn't include the binary: install `langspan` first with the script, npm or by hand, so that `langspan` is on your `PATH`. Then, in Claude Code:
+
+```text
+/plugin marketplace add Langspan/LangSpan.dev
+/plugin install langspan@langspan
+```
+
+The plugin registers the same ten hook events as a user-level `langspan setup` and serves `langspan mcp`; `/mcp` lists it as `plugin:langspan:langspan`. Its commands run the `langspan` on your `PATH` and name no state directory, so they use the default every other command uses: `LANGSPAN_STATE_DIR`, then `XDG_STATE_HOME/langspan`, then `~/.local/state/langspan`. Start the coordinator with that same default (`langspan setup --hosts codex`, for example, sets up another host and the login service without touching Claude Code).
+
+Use the plugin or `langspan setup` for Claude Code, not both: with both, each hook runs twice and Claude Code lists two LangSpan MCP servers. `langspan uninstall --hosts claude-code --apply` removes setup's Claude Code entries. The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
+
 <a id="install-and-connect"></a>
 
 ## Install by hand

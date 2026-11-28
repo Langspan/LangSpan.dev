@@ -14,7 +14,8 @@
         { "type": "toml", "path": "fuzz/Cargo.lock", "jsonpath": "$.package[?(@.name.value=='langspan')].version" },
         { "type": "toml", "path": "fuzz/Cargo.lock", "jsonpath": "$.package[?(@.name.value=='langspan-core')].version" },
         { "type": "toml", "path": "fuzz/Cargo.lock", "jsonpath": "$.package[?(@.name.value=='langspan-graph')].version" },
-        { "type": "generic", "path": "docs/IMPLEMENTATION_STATUS.md" }
+        { "type": "generic", "path": "docs/IMPLEMENTATION_STATUS.md" },
+        { "type": "json", "path": "packaging/claude-code-plugin/.claude-plugin/plugin.json", "jsonpath": "$.version" }
       ]
     }
   },

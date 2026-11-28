@@ -274,7 +274,12 @@ above. No Homebrew tap has been published. The `langspan` npm package
 ([install guide](install.md#use-npm), issue #85) is built and not
 published: its install step and launcher are tested against a local HTTP
 server serving staged archives, and the launcher against this build's
-binary, by `packaging/npm/test/`; no registry install has run.
+binary, by `packaging/npm/test/`; no registry install has run. The Claude
+Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
+#85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
+MCP server connected and its hooks admitted and completed a `Write`
+([evidence](evidence/claude-code-plugin/README.md)); no install from the
+marketplace has run.
 
 **Known open issues.**
 

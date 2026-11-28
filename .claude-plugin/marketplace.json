@@ -1,0 +1,12 @@
+{
+  "name": "langspan",
+  "owner": { "name": "LangSpan" },
+  "description": "LangSpan, coordination for coding agents that share a checkout.",
+  "plugins": [
+    {
+      "name": "langspan",
+      "source": "./packaging/claude-code-plugin",
+      "description": "LangSpan's Claude Code hooks and MCP server, run from the langspan on PATH."
+    }
+  ]
+}

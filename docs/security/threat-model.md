@@ -26,7 +26,7 @@ been written down since this index was added.
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub (proposed) | [Value view data and GitHub through `gh` (proposed)](#value-view-data-and-github-through-gh-proposed) | Not recorded: not built ([ADR 0045](../adr/0045-dashboard-value-view.md), issue #670). |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
-| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. |
+| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
@@ -1366,6 +1366,23 @@ own, as for the TypeScript client.
 | **Information disclosure** | The install step sends one GET request for the archive and nothing else: no telemetry, no other call. A test records every request the local server receives. It runs no `langspan` command and writes nothing outside the package's folder, so it changes no host configuration. | GitHub sees the download, and the registry sees the package install. |
 | **Denial of service** | The download is capped at 256 MiB and 10 minutes, and `tar` at 60 seconds, the bounds of the install script. A failed download, an oversize one or a refused connection fails the install with a message that says what to do. | None known. |
 | **Elevation of privilege** | The install step runs as whoever runs npm, with no root of its own, and doesn't run `langspan setup`. A platform outside the four targets downloads nothing. | npm runs install scripts with the installing user's rights; `--ignore-scripts` skips it, and then the launcher says how to run it. |
+
+## The Claude Code plugin
+
+[`packaging/claude-code-plugin`](../../packaging/claude-code-plugin) (issue #85)
+holds only a manifest and hook entries, no code and no binary. Claude Code
+copies it from this repository when a person runs `/plugin install`, and then
+runs its hook commands and its MCP server as that person, as it runs the
+entries `langspan setup` writes. `tests/claude_plugin.rs` holds its hooks equal
+to the user-level install's.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Spoofing**: another `langspan` runs | The commands are the user-level install's, run with the shell's `PATH`. | `setup` writes the binary's absolute path; the plugin can't know it, so an earlier `PATH` entry the user can write wins. Such a process already runs as the user. |
+| **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. The hook commands take no input from the plugin beyond their fixed words. | Whoever can push to the default branch can change what the hooks run, as they can change the binary. |
+| **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
+| **Denial of service** | The same host timeouts as the install: 5 seconds, and the between-step watcher's 21 minutes. With both the plugin and `setup`, each hook runs twice. | The install guide says to use one or the other; `doctor` doesn't detect both yet. |
+| **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
 
 ## The person-touches report
 
