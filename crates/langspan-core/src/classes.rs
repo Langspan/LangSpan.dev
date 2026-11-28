@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{State, TestResults};
+use crate::{SessionId, State, TestResults, WorkspaceId};
 
 /// Runs of consecutive writes kept per workspace, for naming who wrote
 /// between two trees. A writer whose writes all fell out of this window is
@@ -134,11 +134,12 @@ pub(crate) fn keep(
 /// recorded write or no baseline exists.
 pub(crate) fn compare(
     state: &State,
-    workspace_id: &str,
+    workspace_id: &WorkspaceId,
     name: &str,
     now: &KeptTests,
-    session_id: &str,
+    session_id: &SessionId,
 ) -> Option<Comparison> {
+    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
     let (writes_before, command_id) = (now.writes_before, &now.command_id);
     let now = &now.results;
     let first = *state.first_writes.get(session_id)?;
