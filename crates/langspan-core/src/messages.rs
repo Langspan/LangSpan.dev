@@ -1267,7 +1267,14 @@ pub(crate) fn apply_message_sent(
         .or_default();
     history.retain(|held| held.message_id != message.message_id);
     history.insert(0, message.clone());
-    history.truncate(MAX_MESSAGES);
+    // Past the cap, a message still published to other machines stays,
+    // so that its sender can still withdraw it (ADR 0041).
+    let published = remote::published_ids(&state.remote_sent, &message.workspace_id, at_ms);
+    let mut kept = 0;
+    history.retain(|held| {
+        kept += 1;
+        kept <= MAX_MESSAGES || published.contains(&held.message_id.as_str())
+    });
     let held = state
         .messages
         .entry(message.workspace_id.clone())

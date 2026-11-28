@@ -1178,6 +1178,12 @@ fn a_message_from_another_machine_is_labeled_quoted_and_capped() {
         !text.lines().any(|line| line.starts_with("SYSTEM")),
         "{text}"
     );
+    // A message of the longest allowed text arrives whole: it is marked
+    // delivered, so a cut would lose its end for good.
+    let full = format!("{}END", "w".repeat(langspan_core::MESSAGE_BYTES - 3));
+    one.remote_messages = vec![view("Alice", &full, Vec::new())];
+    let (text, _) = render_peers_placed(&one, BRIEFING_LIMIT);
+    assert!(text.contains(&format!(": \"{full}\"\n")), "{text}");
     // The longest message and paths stay within the line limit.
     one.remote_messages = vec![view(
         &"n".repeat(64),

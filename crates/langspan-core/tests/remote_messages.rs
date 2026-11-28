@@ -652,3 +652,213 @@ fn a_publication_with_an_invalid_message_is_rejected_whole() {
         Outcome::Error { .. }
     ));
 }
+
+const ERIN: &str = "claude-code.erin-session";
+
+/// `ready(Some(true))` plus a linked worktree "tree" of the same repository,
+/// with ERIN's session in it.
+fn with_worktree() -> (State, Vec<Event>) {
+    let (mut state, mut log) = ready(Some(true));
+    let commands = [
+        Command::WorkspaceRegister {
+            workspace_id: "tree".into(),
+            root: "/repos/work-tree".into(),
+        },
+        Command::ObserveWorkspaceGit {
+            workspace_id: "work".into(),
+            repository_id: "repo".into(),
+            branch_ref: Some("refs/heads/main".into()),
+        },
+        Command::ObserveWorkspaceGit {
+            workspace_id: "tree".into(),
+            repository_id: "repo".into(),
+            branch_ref: Some("refs/heads/feature".into()),
+        },
+        Command::SessionRegister {
+            session_id: ERIN.into(),
+            workspace_id: "tree".into(),
+            parent: None,
+            headless: false,
+        },
+    ];
+    for (n, command) in commands.into_iter().enumerate() {
+        ok(run(&mut state, &mut log, &format!("t{n}"), command, 0));
+    }
+    (state, log)
+}
+
+fn retract(workspace: &str, from: &str, id: &str) -> Command {
+    Command::RetractMessage {
+        workspace_id: workspace.into(),
+        from: Some(from.into()),
+        message_id: Some(id.into()),
+    }
+}
+
+/// A worktree's session sends through the publication of its repository
+/// (`already_published` refuses it a link of its own), and shares its quota.
+#[test]
+fn a_worktree_session_sends_through_its_repositorys_publication() {
+    let (mut state, mut log) = with_worktree();
+    let mut from_tree = send_as(ERIN, None, "From the worktree", &[], true);
+    if let Command::SendMessage { workspace_id, .. } = &mut from_tree {
+        *workspace_id = "tree".into();
+    }
+    ok(run(&mut state, &mut log, "t-1", from_tree.clone(), 10));
+    let published = outbox(&mut state, &mut log, 20).messages;
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0].text, "From the worktree");
+    for n in 0..7 {
+        ok(run(
+            &mut state,
+            &mut log,
+            &format!("w-{n}"),
+            send("From main", &[], true),
+            30 + n,
+        ));
+    }
+    let refused = run(&mut state, &mut log, "t-2", from_tree, 40);
+    assert_eq!(code(refused), "remote_messages_quota");
+    // Its sender withdraws it from the repository's publication.
+    ok(run(
+        &mut state,
+        &mut log,
+        "r",
+        retract("tree", ERIN, "t-1"),
+        50,
+    ));
+    let published = outbox(&mut state, &mut log, 60).messages;
+    assert_eq!(published.len(), 7);
+    assert!(published.iter().all(|message| message.text == "From main"));
+}
+
+/// A message still published stays retractable however many local
+/// messages follow it, by its sender only; once it leaves the window it
+/// ages out of the history as before.
+#[test]
+fn a_published_message_stays_retractable_past_the_local_history() {
+    let (mut state, mut log) = ready(Some(true));
+    ok(run(
+        &mut state,
+        &mut log,
+        "r-1",
+        send("Hold off", &[], true),
+        10,
+    ));
+    for n in 0..64 {
+        ok(run(
+            &mut state,
+            &mut log,
+            &format!("l-{n}"),
+            send_as(CAROL, None, "local", &[], false),
+            20,
+        ));
+    }
+    let refused = run(&mut state, &mut log, "x", retract("work", CAROL, "r-1"), 30);
+    assert_eq!(code(refused), "not_sender");
+    ok(run(
+        &mut state,
+        &mut log,
+        "y",
+        retract("work", ALICE, "r-1"),
+        30,
+    ));
+    assert!(outbox(&mut state, &mut log, 40).messages.is_empty());
+    // A later one, past its window and 64 newer messages, is gone.
+    ok(run(
+        &mut state,
+        &mut log,
+        "r-2",
+        send("Again", &[], true),
+        50,
+    ));
+    let later = 50 + REMOTE_MESSAGE_MS;
+    for n in 0..64 {
+        ok(run(
+            &mut state,
+            &mut log,
+            &format!("k-{n}"),
+            send_as(CAROL, None, "local", &[], false),
+            later,
+        ));
+    }
+    let refused = run(
+        &mut state,
+        &mut log,
+        "z",
+        retract("work", ALICE, "r-2"),
+        later,
+    );
+    assert_eq!(code(refused), "unknown_message");
+}
+
+/// A teammate's message takes the briefing as a local one does: an
+/// in-flight signature from another worktree waits, counted, and is not
+/// recorded as told until a briefing shows it.
+#[test]
+fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
+    let (mut state, mut log) = with_worktree();
+    for (session, path) in [(ERIN, "src/quota.rs"), (ALICE, "src/routes.rs")] {
+        ok(run(
+            &mut state,
+            &mut log,
+            &format!("o-{session}"),
+            Command::Observe {
+                session_id: session.into(),
+                operation_id: format!("op-{session}"),
+                source: "test".into(),
+                tool: "Edit".into(),
+                paths: vec![path.into()],
+                result: langspan_core::ToolResult::Succeeded,
+                lease_id: None,
+            },
+            100,
+        ));
+    }
+    ok(receive(
+        &mut state,
+        &mut log,
+        "o1",
+        theirs(1, vec![message("m-20", "Changing the upload API.")]),
+    ));
+    let prepared = || Command::BriefPrepared {
+        session_id: ALICE.into(),
+        max_peers: 8,
+        deliver: true,
+        mid_turn: false,
+        recent: false,
+        recent_window_ms: None,
+        mcp: false,
+        changes_only: false,
+        confirm: false,
+        remote_messages: true,
+        left: Vec::new(),
+        inflight: vec![langspan_core::InflightSymbol {
+            workspace_id: "tree".into(),
+            path: "src/quota.rs".into(),
+            name: "quota".into(),
+            kind: "function".into(),
+            signature: "pub fn quota(user: &User) -> u64".into(),
+            mentioned_in: vec!["src/routes.rs".into()],
+            renamed_from: None,
+        }],
+        inflight_partial: false,
+        mentioned: Default::default(),
+    };
+    let briefed = |outcome| match ok(outcome) {
+        Outcome::Briefing { briefing } => briefing,
+        other => panic!("{other:?}"),
+    };
+    let busy = briefed(run(&mut state, &mut log, "b1", prepared(), 1_000));
+    assert_eq!(texts(&busy), ["Changing the upload API."]);
+    assert!(busy.inflight.is_empty(), "{busy:?}");
+    assert_eq!(busy.omitted_inflight, 1);
+    assert!(
+        !log.iter()
+            .any(|event| matches!(event, Event::InflightDelivered { .. })),
+        "nothing shown is recorded as told"
+    );
+    let next = briefed(run(&mut state, &mut log, "b2", prepared(), 2_000));
+    assert!(next.remote_messages.is_empty());
+    assert_eq!(next.inflight.len(), 1, "{next:?}");
+}

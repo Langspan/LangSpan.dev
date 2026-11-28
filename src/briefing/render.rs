@@ -772,8 +772,8 @@ fn remote_message_line(view: &langspan_core::RemoteMessageView) -> String {
         line.push_str(&format!(", session {}", clean(from, 41)));
     }
     line.push_str(&format!(
-        ": {}",
-        quoted(&clean(&view.message.text, langspan_core::MESSAGE_BYTES))
+        ": {:?}",
+        clean(&view.message.text, langspan_core::MESSAGE_BYTES)
     ));
     if !view.message.paths.is_empty() {
         let paths: Vec<String> = view.message.paths.iter().map(|p| quoted(p)).collect();

@@ -1332,7 +1332,7 @@ pub(crate) fn decide_brief(
         }
         _ => (&[][..], false, &none),
     };
-    let (mut briefing, signature, inflight_keys) = brief(
+    let (mut briefing, mut signature, mut inflight_keys) = brief(
         state,
         session_id,
         *max_peers,
@@ -1344,6 +1344,7 @@ pub(crate) fn decide_brief(
     // Not part of the signature (see `Briefing::inflight_partial`).
     briefing.inflight_partial = inflight_partial;
     briefing.remote_messages = crate::remote::brief_remote(state, command, &briefing, now_ms)?;
+    crate::remote::defer_inflight(&mut briefing, &mut signature, &mut inflight_keys);
     // Not part of the signature: a prompt's briefing never carries
     // it, so it must not make the next one look new.
     if *recent {

@@ -406,25 +406,40 @@ pub fn messages_bytes(messages: &[RemoteMessage]) -> usize {
     )
 }
 
-/// The workspace's remote messages that may still be published or counted:
-/// sent within `REMOTE_MESSAGE_MS` on this clock, newest first. One stamped
-/// later than now (the clock restarted with the machine) counts as gone.
-fn live_sent<'a>(
-    state: &'a State,
-    workspace_id: &str,
-    now_ms: u64,
-) -> impl Iterator<Item = &'a RemoteSent> {
+/// The enabled link that publishes for `workspace_id`: its own, or the one
+/// of another worktree of its repository, which covers it
+/// (`already_published`).
+fn publishing_link<'a>(state: &'a State, workspace_id: &str) -> Option<&'a RemoteLink> {
     state
-        .remote_sent
+        .remote_links
         .get(workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
+        .filter(|link| link.enabled)
+        .or_else(|| {
+            state.remote_links.values().find(|link| {
+                link.enabled && related_workspace(state, workspace_id, &link.workspace_id)
+            })
+        })
+}
+
+/// The remote messages of the workspace and of the other worktrees of its
+/// repository, which one publication carries, that may still be published
+/// or counted: sent within `REMOTE_MESSAGE_MS` on this clock, newest first.
+/// One stamped later than now (the clock restarted with the machine) counts
+/// as gone.
+fn live_sent<'a>(state: &'a State, workspace_id: &str, now_ms: u64) -> Vec<&'a RemoteSent> {
+    let mut sent: Vec<&RemoteSent> = state
+        .remote_sent
         .iter()
-        .filter(move |sent| {
+        .filter(|(id, _)| related_workspace(state, workspace_id, id))
+        .flat_map(|(_, sent)| sent)
+        .filter(|sent| {
             sent.wall_ms.is_none()
                 && sent.at_ms <= now_ms
                 && now_ms - sent.at_ms < REMOTE_MESSAGE_MS
         })
+        .collect();
+    sent.sort_by_key(|sent| core::cmp::Reverse(sent.at_ms));
+    sent
 }
 
 /// At a restart, each sent message's time leaves the old generation's
@@ -465,16 +480,12 @@ pub(crate) fn remote_send(
     message: &Message,
     now_ms: u64,
 ) -> Result<RemoteMessage, CoreError> {
-    let link = state
-        .remote_links
-        .get(&message.workspace_id)
-        .filter(|link| link.enabled)
-        .ok_or_else(|| {
-            error(
-                "remote_not_enabled",
-                "This workspace publishes nothing to a remote. To send messages to other machines, the owner runs `langspan remote enable WORKSPACE --name NAME --share-messages on`.",
-            )
-        })?;
+    let link = publishing_link(state, &message.workspace_id).ok_or_else(|| {
+        error(
+            "remote_not_enabled",
+            "This workspace publishes nothing to a remote. To send messages to other machines, the owner runs `langspan remote enable WORKSPACE --name NAME --share-messages on`.",
+        )
+    })?;
     if !link.share_messages {
         return Err(error(
             "remote_messages_off",
@@ -497,7 +508,7 @@ pub(crate) fn remote_send(
             "The message holds text that looks like a secret, so it was not sent. Remove that text, or send without `--remote`.",
         ));
     }
-    let sent: Vec<&RemoteSent> = live_sent(state, &message.workspace_id, now_ms).collect();
+    let sent = live_sent(state, &message.workspace_id, now_ms);
     if sent.len() >= REMOTE_MESSAGES {
         let oldest = sent.iter().map(|sent| sent.at_ms).min().unwrap_or(now_ms);
         return Err(error(
@@ -582,6 +593,26 @@ pub(crate) fn apply_remote_sent(state: &mut State, message: &Message, at_ms: u64
         },
     );
     sent.truncate(2 * REMOTE_MESSAGES);
+}
+
+/// The IDs of the workspace's messages still published at `at_ms` (any
+/// time, without one): at most `2 * REMOTE_MESSAGES`.
+pub(crate) fn published_ids<'a>(
+    remote_sent: &'a BTreeMap<String, Vec<RemoteSent>>,
+    workspace_id: &str,
+    at_ms: Option<u64>,
+) -> Vec<&'a str> {
+    remote_sent
+        .get(workspace_id)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|sent| {
+            !sent.retracted
+                && at_ms.is_none_or(|at| sent.at_ms <= at && at - sent.at_ms < REMOTE_MESSAGE_MS)
+        })
+        .map(|sent| sent.message.message_id.as_str())
+        .collect()
 }
 
 pub(crate) fn apply_remote_retracted(state: &mut State, workspace_id: &str, message_id: &str) {
@@ -694,6 +725,25 @@ pub(crate) fn brief_remote(
             fits
         })
         .collect())
+}
+
+/// Like a local message (`quiet` in `brief`), a remote one takes the room:
+/// the in-flight notices wait for the next briefing, counted, and are
+/// neither signed nor recorded as told.
+pub(crate) fn defer_inflight(
+    briefing: &mut Briefing,
+    signature: &mut String,
+    inflight_keys: &mut Vec<String>,
+) {
+    if briefing.remote_messages.is_empty() || inflight_keys.is_empty() {
+        return;
+    }
+    for key in inflight_keys.drain(..) {
+        *signature = signature.replace(&format!("inflight|{key}\n"), "");
+    }
+    let deferred = u32::try_from(briefing.inflight.len()).unwrap_or(u32::MAX);
+    briefing.omitted_inflight = briefing.omitted_inflight.saturating_add(deferred);
+    briefing.inflight.clear();
 }
 
 /// One `remote_message_delivered` per remote message a delivered briefing
@@ -858,6 +908,7 @@ fn publication(state: &State, link: &RemoteLink, now_ms: u64) -> (Publication, S
     // pass `PUBLICATION_BYTES`: messages never cut the work summary.
     if link.share_messages {
         publication.messages = live_sent(state, &link.workspace_id, now_ms)
+            .into_iter()
             .filter(|sent| !sent.retracted)
             .take(REMOTE_MESSAGES)
             .map(|sent| sent.message.clone())
