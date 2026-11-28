@@ -110,9 +110,7 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         onto.as_deref().unwrap_or("origin/HEAD"),
         sources.root.display()
     );
-    // A week more, so a change released in the windows has its first commit.
-    let back = since.saturating_sub(7 * 86_400_000);
-    let git = onto.and_then(|onto| history::History::read(&sources.root, &onto, back));
+    let git = onto.and_then(|onto| history::History::read(&sources.root, &onto, since));
     let transcripts = (sources.claude_dir.clone())
         .and_then(|dir| tokens::transcripts(&dir, since).map_err(|error| error.to_string()));
     Read {

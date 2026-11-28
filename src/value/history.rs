@@ -96,6 +96,22 @@ fn tags(refs: &str) -> Vec<(String, u64, String)> {
     refs.lines().filter_map(read).collect()
 }
 
+/// The last release before `since_ms`: the commit nearest the tip of `line`
+/// (`git rev-list --first-parent` output) that a tag made before then names.
+/// A change it contains was released before `since_ms`, so nothing it
+/// reaches is needed for a later release.
+fn previous(since_ms: u64, tagged: &[(String, u64, String)], line: &str) -> Option<String> {
+    let before: BTreeSet<&str> = (tagged.iter())
+        .filter(|(_, at, _)| *at < since_ms)
+        .map(|(_, _, commit)| commit.as_str())
+        .collect();
+    let found = line.lines().find(|id| before.contains(id))?;
+    found
+        .bytes()
+        .all(|b| b.is_ascii_hexdigit())
+        .then(|| found.to_owned())
+}
+
 /// Each first-parent change from `tip`, with its release and lead time.
 fn history(
     tip: Option<&str>,
@@ -121,14 +137,22 @@ fn history(
             *entry = (*entry).min(*at);
             first
         });
+    // Oldest first, so each change's commits are those no earlier one brought.
+    let mut delivered = BTreeSet::new();
+    let mut firsts: Vec<u64> = (line.iter().rev())
+        .map(|(id, commit)| {
+            delivered.insert(id.as_str());
+            brought_in(commit, all, &mut delivered)
+        })
+        .collect();
+    firsts.reverse();
     // From the tip back, the earliest tag at or after each change contains it.
     let mut released = None::<u64>;
     let mut changes = Vec::new();
-    for (id, commit) in &line {
+    for ((id, commit), first) in line.iter().zip(firsts) {
         if let Some(at) = tag_at.get(id.as_str()) {
             released = Some(released.map_or(*at, |seen| seen.min(*at)));
         }
-        let first = brought_in(commit, all, &on_line);
         changes.push(Change {
             at: commit.committer_ms,
             kind: commit.kind,
@@ -139,13 +163,17 @@ fn history(
 }
 
 /// The earliest author time of `merge` and the commits its other parents
-/// brought in, stopping at the branch's own line.
-fn brought_in(merge: &Commit, all: &BTreeMap<String, Commit>, on_line: &BTreeSet<&str>) -> u64 {
+/// brought in, leaving out those in `delivered`: everything its first parent
+/// reaches, which the line's earlier changes brought. Adds what it finds.
+fn brought_in<'a>(
+    merge: &'a Commit,
+    all: &'a BTreeMap<String, Commit>,
+    delivered: &mut BTreeSet<&'a str>,
+) -> u64 {
     let mut earliest = merge.author_ms;
-    let mut seen = BTreeSet::new();
     let mut queue: Vec<&str> = merge.parents.iter().skip(1).map(String::as_str).collect();
     while let Some(id) = queue.pop() {
-        if on_line.contains(id) || !seen.insert(id) {
+        if !delivered.insert(id) {
             continue;
         }
         if let Some(commit) = all.get(id) {
@@ -157,29 +185,21 @@ fn brought_in(merge: &Commit, all: &BTreeMap<String, Commit>, on_line: &BTreeSet
 }
 
 impl History {
-    /// Read `onto`'s history in `root` back to `since_ms`, and its tags.
+    /// Read `onto`'s history in `root` and its tags: back to `since_ms`
+    /// while no tag is that new, and otherwise all of it after the last
+    /// release before `since_ms`, which a release since then and its lead
+    /// times need.
     pub(super) fn read(root: &Path, onto: &str, since_ms: u64) -> Result<Self, Error> {
         if onto.is_empty() || onto.starts_with('-') {
             return Err(format!("--onto {onto:?} is not a branch name").into());
         }
         let deadline = Instant::now() + GIT_TIMEOUT;
-        let since = format!("--since-as-filter=@{}", since_ms / 1000);
-        let args = [
-            "log",
-            "--topo-order",
-            "--format=%H %at %ct %P%x00%s",
-            &since,
-            "--end-of-options",
-            onto,
-            "--",
-        ];
         let fail = |error: git::GitError| {
             format!(
                 "cannot read the history of {onto} in {}: {error}; check that --onto names a branch there and --root the repository",
                 root.display()
             )
         };
-        let log = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
         let format =
             "--format=%(creatordate:unix)%00%(objectname)%00%(*objectname)%00%(refname:strip=2)";
         let refs = git::output(
@@ -189,10 +209,26 @@ impl History {
             GIT_LIMIT,
         )
         .map_err(fail)?;
-        Self::parse(
-            &String::from_utf8_lossy(&log),
-            &String::from_utf8_lossy(&refs),
-        )
+        let refs = String::from_utf8_lossy(&refs);
+        let tagged = tags(&refs);
+        let (mut since, mut after) = (
+            Some(format!("--since-as-filter=@{}", since_ms / 1000)),
+            None,
+        );
+        if tagged.iter().any(|(_, at, _)| *at >= since_ms) {
+            let args = ["rev-list", "--first-parent", "--end-of-options", onto, "--"];
+            let line = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
+            since = None;
+            after = previous(since_ms, &tagged, &String::from_utf8_lossy(&line))
+                .map(|commit| format!("^{commit}"));
+        }
+        let mut args = vec!["log", "--topo-order", "--format=%H %at %ct %P%x00%s"];
+        args.extend(since.as_deref());
+        args.extend(["--end-of-options", onto]);
+        args.extend(after.as_deref());
+        args.push("--");
+        let log = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
+        Self::parse(&String::from_utf8_lossy(&log), &refs)
     }
 
     /// The history from `log` and `refs`, the outputs `read` asks Git for.
@@ -294,6 +330,95 @@ mod tests {
             found.releases(30_000_000),
             json!([{"tag": "v2", "t": "1970-01-01T11:00Z"}])
         );
+    }
+
+    /// `t1` is merged by `m1`, then `t2` is added on the same topic branch
+    /// and merged by `m2`: `m2` brings only `t2`, so its first commit is
+    /// `t2`'s, not `t1`'s, which `m1` already delivered.
+    #[test]
+    fn a_branch_merged_twice_brings_only_its_new_commits() {
+        let log = "m2 50000 50000 m1 t2\0Merge again\n\
+                   t2 40000 40000 t1\0second on the topic\n\
+                   m1 30000 30000 a t1\0Merge\n\
+                   t1 10000 10000 a\0first on the topic\n\
+                   a 0 0\0start\n";
+        let (tip, all) = commits(log).unwrap();
+        let found = history(tip.as_deref(), &all, &tags("60000\0m2\0\0v\n"));
+        let leads: Vec<_> = found.changes.iter().map(|c| c.release).collect();
+        assert_eq!(
+            leads,
+            [
+                Some((60_000_000, 20_000_000)),
+                Some((60_000_000, 50_000_000)),
+                Some((60_000_000, 60_000_000))
+            ]
+        );
+    }
+
+    #[test]
+    fn the_last_release_before_the_windows_is_the_nearest_on_the_line() {
+        let tagged =
+            tags("100\0bb\0\0old\n200\0cc\0\0older-on-line\n900\0aa\0\0new\n50\0ff\0\0beside\n");
+        let line = "aa\ncc\nbb\n";
+        assert_eq!(previous(500_000, &tagged, line).as_deref(), Some("cc"));
+        assert_eq!(previous(150_000, &tagged, line).as_deref(), Some("bb"));
+        assert_eq!(previous(10_000, &tagged, line), None, "no tag that old");
+        assert_eq!(previous(500_000, &tagged, "aa\nff-not-on-line\n"), None);
+        let named = tags("100\0x\0\0not-hex\n");
+        assert_eq!(previous(500_000, &named, "x\n"), None);
+    }
+
+    /// Against a real repository, because what is checked is which commits
+    /// Git's `rev-list` and `log` give for the bound `read` asks for. A tag
+    /// made now on a commit a month old is a release in the windows, with
+    /// the lead times of the changes since the release before it, `v0`.
+    #[test]
+    fn a_new_release_of_old_commits_reads_back_to_the_release_before_it() {
+        let root = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ls-value-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let now = 1_795_638_600;
+        let git = |at: u64, args: &[&str]| {
+            let date = format!("@{at} +0000");
+            let output = std::process::Command::new("git")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_AUTHOR_DATE", &date)
+                .env("GIT_COMMITTER_DATE", &date)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        let day = 86_400;
+        git(now, &["init", "--quiet", "--initial-branch=main"]);
+        let commit = |at, message| git(at, &["commit", "--quiet", "--allow-empty", "-m", message]);
+        commit(now - 40 * day, "start");
+        git(now - 39 * day, &["tag", "-a", "-m", "v0", "v0"]);
+        commit(now - 30 * day, "feat: one");
+        commit(now - 20 * day, "fix: two");
+        git(now - 3600, &["tag", "-a", "-m", "v1", "v1"]);
+
+        let since = (now - 2 * day) * 1000;
+        let found = History::read(&root, "main", since).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            found.releases(since),
+            json!([{"tag": "v1", "t": minute((now - 3600) * 1000)}])
+        );
+        let all = Span {
+            from: 0,
+            to: now * 1000,
+        };
+        assert_eq!(found.merged(all), 2, "nothing v0 released is read");
+        let figures = found.figures(Span { from: since, ..all });
+        assert_eq!(figures["deploys"], 1);
+        assert_eq!(figures["lead_h"], json!(hours(20 * day * 1000 - 3_600_000)));
     }
 
     #[test]
