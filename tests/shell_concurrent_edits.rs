@@ -325,6 +325,15 @@ impl Fixture {
         self.bash(session, "PostToolUse", call, command)
     }
 
+    /// `session` runs `command`, a formatter that other sessions'
+    /// uncommitted files hold once (issue #689), by giving it again, as the
+    /// hold says to when the whole tree is to be rewritten.
+    fn run_held_shell(&self, session: &str, call: &str, command: &str) -> Run {
+        let held = self.bash(session, "PreToolUse", &format!("{call}-held"), command);
+        assert_eq!(held.coverage, "denied_rewrite", "{held:?}");
+        self.run_shell(session, call, command)
+    }
+
     /// A whole Claude Code `Edit` of `file`, returning its pre hook's run.
     /// The edit is made, and its post hook sent, only when it was admitted.
     fn edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) -> Run {
@@ -1276,7 +1285,7 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
 
     // Bob's command (a test run, say) is still going while Alice formats.
     let (bob, bob_command) = f.start_held(BOB, "bob-3", "true");
-    let post = f.run_shell(ALICE, "alice-3", &cargo_fmt());
+    let post = f.run_held_shell(ALICE, "alice-3", &cargo_fmt());
     let lib = fs::read_to_string(f.work().join("src/lib.rs")).unwrap();
     let alice_fn = "pub fn alice(x: u32, y: u32) -> u32 {\n    x + y\n}\n";
     let bob_fn = "pub fn bob(\n    first_argument: u32,\n    second_argument: u32,\n    third_argument: u32,\n    fourth_argument: u32,\n) -> u32 {\n    let z = first_argument;\n    z\n}\n";
@@ -1336,7 +1345,7 @@ fn a_new_file_another_sessions_formatter_reformats_stays_its_writers() {
         "tests/bob.rs",
         "#[test]\nfn bob_test(){assert_eq!(1,1);}\n",
     );
-    let post = f.run_shell(ALICE, "alice-1", &cargo_fmt());
+    let post = f.run_held_shell(ALICE, "alice-1", &cargo_fmt());
     assert_eq!(
         fs::read_to_string(f.work().join("tests/bob.rs")).unwrap(),
         "#[test]\nfn bob_test() {\n    assert_eq!(1, 1);\n}\n"
