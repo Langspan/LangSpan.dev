@@ -263,7 +263,7 @@ mod tests {
             .for_each(|line| tally.add(Some(line.as_bytes())));
         Read {
             git_source: "Git: first-parent commits and tags of main in /repo".into(),
-            git: history::History::parse(&history, &refs).map_err(|e| e.to_string()),
+            git: history::History::parse(&history, "c\nb\na\n", &refs).map_err(|e| e.to_string()),
             transcripts: Ok(tokens::Transcripts {
                 projects: "/claude/projects".into(),
                 files: 1,

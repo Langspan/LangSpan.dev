@@ -53,10 +53,9 @@ fn kind(subject: &str) -> Option<&'static str> {
     })
 }
 
-/// `git log --format=%H %at %ct %P%x00%s` output, tip first, by commit ID.
-fn commits(log: &str) -> Result<(Option<String>, BTreeMap<String, Commit>), Error> {
+/// `git log --format=%H %at %ct %P%x00%s` output, by commit ID.
+fn commits(log: &str) -> Result<BTreeMap<String, Commit>, Error> {
     let mut found = BTreeMap::new();
-    let mut tip = None;
     for line in log.lines() {
         let (head, subject) = line.split_once('\0').unwrap_or((line, ""));
         let mut words = head.split(' ');
@@ -75,10 +74,9 @@ fn commits(log: &str) -> Result<(Option<String>, BTreeMap<String, Commit>), Erro
                 .map_err(|_| "Git's log had a commit without a committer time")?,
             kind: kind(subject),
         };
-        tip.get_or_insert_with(|| id.to_owned());
         found.insert(id.to_owned(), commit);
     }
-    Ok((tip, found))
+    Ok(found)
 }
 
 /// `git for-each-ref` output of `%(creatordate:unix)`, the tag's object,
@@ -123,18 +121,18 @@ fn previous(since_ms: u64, tagged: &[(String, u64, String)], line: &str) -> Opti
         .then(|| found.to_owned())
 }
 
-/// Each first-parent change from `tip`, with its release and lead time.
+/// Each change on the first-parent `line` (`git rev-list --first-parent`
+/// output, tip first) that `all` holds, with its release and lead time. The
+/// line comes from Git, not from following parents in `all`: a time filter
+/// can leave out a first-parent commit and keep its newer ancestors.
 fn history(
-    tip: Option<&str>,
+    line: &str,
     all: &BTreeMap<String, Commit>,
     tagged: &[(String, u64, String)],
 ) -> History {
-    let mut line = Vec::new();
-    let mut next = tip;
-    while let Some(commit) = next.and_then(|id| all.get_key_value(id)) {
-        line.push(commit);
-        next = commit.1.parents.first().map(String::as_str);
-    }
+    let line: Vec<_> = (line.lines())
+        .filter_map(|id| all.get_key_value(id))
+        .collect();
     let on_line: BTreeSet<&str> = line.iter().map(|(id, _)| id.as_str()).collect();
     let mut releases: Vec<(String, u64)> = (tagged.iter())
         .filter(|(_, _, commit)| on_line.contains(commit.as_str()))
@@ -222,16 +220,16 @@ impl History {
         .map_err(fail)?;
         let refs = String::from_utf8_lossy(&refs);
         let tagged = tags(&refs);
+        let args = ["rev-list", "--first-parent", "--end-of-options", onto, "--"];
+        let line = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
+        let line = String::from_utf8_lossy(&line);
         let (mut since, mut after) = (
             Some(format!("--since-as-filter=@{}", since_ms / 1000)),
             None,
         );
         if tagged.iter().any(|(_, at, _)| *at >= since_ms) {
-            let args = ["rev-list", "--first-parent", "--end-of-options", onto, "--"];
-            let line = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
             since = None;
-            after = previous(since_ms, &tagged, &String::from_utf8_lossy(&line))
-                .map(|commit| format!("^{commit}"));
+            after = previous(since_ms, &tagged, &line).map(|commit| format!("^{commit}"));
         }
         let mut args = vec!["log", "--topo-order", "--format=%H %at %ct %P%x00%s"];
         args.extend(since.as_deref());
@@ -239,13 +237,13 @@ impl History {
         args.extend(after.as_deref());
         args.push("--");
         let log = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
-        Self::parse(&String::from_utf8_lossy(&log), &refs)
+        Self::parse(&String::from_utf8_lossy(&log), &line, &refs)
     }
 
-    /// The history from `log` and `refs`, the outputs `read` asks Git for.
-    pub(super) fn parse(log: &str, refs: &str) -> Result<Self, Error> {
-        let (tip, all) = commits(log)?;
-        Ok(history(tip.as_deref(), &all, &tags(refs)))
+    /// The history from `log`, the first-parent `line` and `refs`, the
+    /// outputs `read` asks Git for.
+    pub(super) fn parse(log: &str, line: &str, refs: &str) -> Result<Self, Error> {
+        Ok(history(line, &commits(log)?, &tags(refs)))
     }
 
     pub(super) fn merged(&self, span: Span) -> u64 {
@@ -295,6 +293,8 @@ mod tests {
                        c 7200 10800 a\0fixture\n\
                        x 3600 3600 a\0fix: beside the line\n\
                        a 0 0\0feat!: the first change\n";
+    /// `LOG`'s first-parent line, as `git rev-list --first-parent` gives it.
+    const LINE: &str = "s\nm\na\n";
 
     fn change(at: u64, kind: Option<&'static str>, release: Option<(u64, u64)>) -> Change {
         Change { at, kind, release }
@@ -306,9 +306,7 @@ mod tests {
 
     #[test]
     fn changes_releases_and_lead_times_follow_the_first_parent_line() {
-        let (tip, all) = commits(LOG).unwrap();
-        assert_eq!(tip.as_deref(), Some("s"));
-        let found = history(tip.as_deref(), &all, &tagged());
+        let found = history(LINE, &commits(LOG).unwrap(), &tagged());
         assert_eq!(
             found.changes,
             [
@@ -353,8 +351,8 @@ mod tests {
                    m1 30000 30000 a t1\0Merge\n\
                    t1 10000 10000 a\0first on the topic\n\
                    a 0 0\0start\n";
-        let (tip, all) = commits(log).unwrap();
-        let found = history(tip.as_deref(), &all, &tags("60000\0m2\0\0v\n"));
+        let all = commits(log).unwrap();
+        let found = history("m2\nm1\na\n", &all, &tags("60000\0m2\0\0v\n"));
         let leads: Vec<_> = found.changes.iter().map(|c| c.release).collect();
         assert_eq!(
             leads,
@@ -403,7 +401,7 @@ mod tests {
         let since = 60_000_000;
         assert_eq!(previous(since, &tags(refs), "b\na\n").as_deref(), Some("a"));
         // The log `read` asks for, which leaves out `a`.
-        let found = History::parse("b 20000 20000 a\0feat: b\n", refs).unwrap();
+        let found = History::parse("b 20000 20000 a\0feat: b\n", "b\na\n", refs).unwrap();
         assert_eq!(
             found.releases(since),
             json!([{"tag": "v1", "t": minute(90_000_000)}])
@@ -418,34 +416,90 @@ mod tests {
         );
     }
 
+    const NOW_S: u64 = 1_795_638_600;
+    const DAY_S: u64 = 86_400;
+
+    /// An empty temporary directory named for this test process and `name`.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let root = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ls-value-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    /// Runs Git in `root` with its author and committer dates at `at`.
+    fn git_at(root: &Path, at: u64, args: &[&str]) {
+        let date = format!("@{at} +0000");
+        let output = std::process::Command::new("git")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    /// The time filter leaves out `b`, a first-parent commit dated before
+    /// the windows, and keeps `a`, its newer parent: the line from Git
+    /// still reaches `a`.
+    #[test]
+    fn a_first_parent_commit_left_out_by_time_does_not_cut_the_line() {
+        let log = "c 9000 9000 b\0feat: tip\na 8000 8000 o\0fix: recent\n";
+        let found = History::parse(log, "c\nb\na\no\n", "").unwrap();
+        let figures = found.figures(Span {
+            from: 0,
+            to: 10_000_000,
+        });
+        assert_eq!(
+            (&figures["merged"], &figures["fix"]),
+            (&json!(2), &json!(1))
+        );
+    }
+
+    /// Against a real repository, because what is checked is which commits
+    /// Git's `--since-as-filter` leaves out: with no tag, a commit dated
+    /// before the windows between two recent ones on the first-parent line.
+    #[test]
+    fn a_tagless_history_keeps_recent_commits_behind_an_old_dated_one() {
+        let root = scratch("history-tagless");
+        let git = |at: u64, args: &[&str]| git_at(&root, at, args);
+        git(NOW_S, &["init", "--quiet", "--initial-branch=main"]);
+        let commit = |at, message| git(at, &["commit", "--quiet", "--allow-empty", "-m", message]);
+        commit(NOW_S - 40 * DAY_S, "start");
+        commit(NOW_S - DAY_S, "fix: recent");
+        commit(NOW_S - 20 * DAY_S, "feat: dated before the windows");
+        commit(NOW_S - 3600, "feat: tip");
+
+        let since = (NOW_S - 2 * DAY_S) * 1000;
+        let found = History::read(&root, "main", since).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let figures = found.figures(Span {
+            from: since,
+            to: NOW_S * 1000,
+        });
+        assert_eq!(
+            (&figures["merged"], &figures["fix"], &figures["feat"]),
+            (&json!(2), &json!(1), &json!(1))
+        );
+    }
+
     /// Against a real repository, because what is checked is which commits
     /// Git's `rev-list` and `log` give for the bound `read` asks for. A tag
     /// made now on a commit a month old is a release in the windows, with
     /// the lead times of the changes since the release before it, `v0`.
     #[test]
     fn a_new_release_of_old_commits_reads_back_to_the_release_before_it() {
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!("ls-value-history-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let now = 1_795_638_600;
-        let git = |at: u64, args: &[&str]| {
-            let date = format!("@{at} +0000");
-            let output = std::process::Command::new("git")
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_AUTHOR_DATE", &date)
-                .env("GIT_COMMITTER_DATE", &date)
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-                .arg("-C")
-                .arg(&root)
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{output:?}");
-        };
-        let day = 86_400;
+        let root = scratch("history");
+        let now = NOW_S;
+        let git = |at: u64, args: &[&str]| git_at(&root, at, args);
+        let day = DAY_S;
         git(now, &["init", "--quiet", "--initial-branch=main"]);
         let commit = |at, message| git(at, &["commit", "--quiet", "--allow-empty", "-m", message]);
         commit(now - 40 * day, "start");
@@ -473,8 +527,7 @@ mod tests {
 
     #[test]
     fn an_unreleased_change_has_no_lead_time_and_bad_lines_fail() {
-        let (tip, all) = commits(LOG).unwrap();
-        let found = history(tip.as_deref(), &all, &[]);
+        let found = history(LINE, &commits(LOG).unwrap(), &[]);
         assert!(found.changes.iter().all(|c| c.release.is_none()));
         let empty = found.figures(Span { from: 1, to: 2 });
         assert_eq!(
@@ -492,7 +545,7 @@ mod tests {
         }
         assert!(commits("abc 12\n").is_err());
         assert!(commits("abc x 12\n").is_err());
-        assert_eq!(commits("").unwrap(), (None, BTreeMap::new()));
+        assert_eq!(commits("").unwrap(), BTreeMap::new());
         let long = format!("1\0a\0\0{}\n", "t".repeat(500));
         assert_eq!(tags(&long)[0].0.len(), TAG_CHARS);
     }
