@@ -97,7 +97,7 @@ fn a_briefing_that_fits_places_everything_and_forgets_nothing() {
         peer("bob", &paths("a", 2, 4)),
         peer("carol", &paths("b", 1, 4)),
     ]);
-    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT);
+    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
     assert_placed_items_are_shown(&text, &placed);
     assert_eq!(placed, delivered);
     assert!(unplaced_keys(&delivered, Some(&placed)).is_empty());
@@ -115,7 +115,7 @@ fn a_peer_line_that_does_not_fit_is_not_placed() {
             .map(|n| peer(&format!("peer{n}"), &paths(&format!("p{n}_"), 3, 150)))
             .collect(),
     );
-    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT);
+    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
     assert!(text.contains("more session(s) not shown"), "{text}");
     assert!(placed.peers.len() < delivered.peers.len(), "{text}");
     assert_placed_items_are_shown(&text, &placed);
@@ -139,7 +139,7 @@ fn paths_past_a_cut_and_a_task_cut_short_are_not_placed() {
     let mut long = peer("bob", &paths("r", 30, 30));
     long.summary = Some("t".repeat(300));
     let delivered = briefing(vec![long]);
-    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT);
+    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
     let shown = &placed.peers[0];
     assert!(!shown.recent.is_empty(), "{text}");
     assert!(shown.recent.len() < 30, "{text}");
@@ -166,13 +166,13 @@ fn presence_without_room_is_not_placed() {
     };
     // Roomy: presence is shown and placed.
     let roomy = briefing(vec![looking("bob", 20)]);
-    let (text, placed) = render_briefing_placed(&roomy, BRIEFING_LIMIT);
+    let (text, placed) = render_briefing_placed(&roomy, BRIEFING_LIMIT, None);
     assert!(text.contains("looking at"), "{text}");
     assert_eq!(placed.peers[0].looking.len(), 1);
     assert!(unplaced_keys(&roomy, Some(&placed)).is_empty());
     // Crowded: the work lines take the room, presence is left out.
     let crowded = briefing((0..8).map(|n| looking(&format!("p{n}"), 100)).collect());
-    let (text, placed) = render_briefing_placed(&crowded, BRIEFING_LIMIT);
+    let (text, placed) = render_briefing_placed(&crowded, BRIEFING_LIMIT, None);
     assert_placed_items_are_shown(&text, &placed);
     let unshown = placed
         .peers
@@ -206,7 +206,7 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
             age_ms: 1_000,
         })
         .collect();
-    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT);
+    let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
     assert!(text.contains("more notice(s) not shown"), "{text}");
     assert!(placed.notes.len() < delivered.notes.len(), "{text}");
     assert!(!placed.stale_reads.is_empty(), "{text}");
@@ -239,7 +239,7 @@ fn peer_lines_left_out_for_a_check_result_are_not_placed() {
         interface: None,
         index_incomplete: false,
     }];
-    let (text, placed) = render_briefing_placed(&delivered, PEERS_MINIMUM);
+    let (text, placed) = render_briefing_placed(&delivered, PEERS_MINIMUM, None);
     assert!(text.contains(PEERS_NOT_SHOWN), "{text}");
     assert!(placed.peers.is_empty());
     assert_eq!(
