@@ -15,10 +15,10 @@ use langspan_graph::Language;
 use std::collections::BTreeSet;
 
 /// The alert's opening sentence, which the LangSpan skill quotes.
-pub const ALERT: &str =
+pub(crate) const ALERT: &str =
     "LangSpan: a call in this write may not fit a signature that another session changed recently.";
 /// The alert's whole text at most, in bytes.
-pub const ALERT_LIMIT: usize = 1200;
+pub(crate) const ALERT_LIMIT: usize = 1200;
 const ALERT_LINE_LIMIT: usize = 500;
 /// Places one `replace_all` may replace before the write is not checked.
 const MAX_PLACES: usize = 1000;
@@ -28,7 +28,10 @@ const MAX_PLACES: usize = 1000;
 /// once without `replace_all`, as the host would refuse it, or when the
 /// text would grow past the parser's bound: its size is worked out before
 /// each replacement is applied, so a bounded input cannot build a larger one.
-pub fn replaced(content: &str, replacements: &[Replacement]) -> Option<(String, BTreeSet<u32>)> {
+pub(crate) fn replaced(
+    content: &str,
+    replacements: &[Replacement],
+) -> Option<(String, BTreeSet<u32>)> {
     let mut text = content.to_owned();
     // Byte spans of written text, in the current text.
     let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -87,7 +90,7 @@ pub fn replaced(content: &str, replacements: &[Replacement]) -> Option<(String, 
 /// and removed lines must match exactly one place, under the same loose
 /// comparison region admission uses; a hunk with only added lines has no
 /// place. Otherwise `None`.
-pub fn patched(content: &str, hunks: &[Hunk]) -> Option<(String, BTreeSet<u32>)> {
+pub(crate) fn patched(content: &str, hunks: &[Hunk]) -> Option<(String, BTreeSet<u32>)> {
     let mut lines: Vec<(String, bool)> = crate::regions::file_lines(content)
         .into_iter()
         .map(|line| (line.to_owned(), false))
@@ -152,7 +155,7 @@ fn line_of(text: &str, offset: usize) -> u32 {
 /// The calls with a known argument count in `content` of `path`, on
 /// `lines` only when given, at most `room`. A file the parser refuses has
 /// none.
-pub fn call_sites(
+pub(crate) fn call_sites(
     path: &str,
     content: &str,
     lines: Option<&BTreeSet<u32>>,
@@ -196,14 +199,14 @@ fn takes(arity: &Arity) -> String {
 /// and quoted, each break is one line of at most `ALERT_LINE_LIMIT` bytes,
 /// and the whole stays within `ALERT_LIMIT`; a break that does not fit is
 /// counted, not cut. `None` when none fits.
-pub fn render(breaks: &[CallBreak]) -> Option<String> {
+pub(crate) fn render(breaks: &[CallBreak]) -> Option<String> {
     layout(breaks).map(|(text, _)| text)
 }
 
 /// The notices the alert for `breaks` shows at least one break of, in
 /// order. Only these are recorded as alerted, so a notice whose breaks
 /// were all left out for room is still told at a later write.
-pub fn shown_notices(breaks: &[CallBreak]) -> Vec<String> {
+pub(crate) fn shown_notices(breaks: &[CallBreak]) -> Vec<String> {
     let mut notices: Vec<String> = Vec::new();
     for index in layout(breaks).map(|(_, shown)| shown).unwrap_or_default() {
         let id = &breaks[index].notice_id;

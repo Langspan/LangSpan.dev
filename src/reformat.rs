@@ -43,11 +43,11 @@ use std::collections::BTreeMap;
 /// Tokens one file's comparison may examine. Past it the change is not
 /// split, and nothing in it is credited by this module: the caller's rules
 /// for a change that alters tokens apply to all of it.
-pub const MAX_WORK: usize = 4_000_000;
+pub(crate) const MAX_WORK: usize = 4_000_000;
 
 /// How a file's text is split into tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Language {
+pub(crate) enum Language {
     /// Rust.
     Rust,
     /// TypeScript and JavaScript.
@@ -64,7 +64,7 @@ pub enum Language {
 }
 
 /// The language of a workspace path, by its file name or extension.
-pub fn language(path: &str) -> Language {
+pub(crate) fn language(path: &str) -> Language {
     let name = path.rsplit('/').next().unwrap_or(path);
     if matches!(name, "Makefile" | "makefile" | "GNUmakefile") {
         return Language::Indented;
@@ -86,7 +86,7 @@ pub fn language(path: &str) -> Language {
 
 /// Who wrote one line of the file before the command, by the journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Author {
+pub(crate) enum Author {
     /// Every copy of the line is in `HEAD`: no session's uncommitted line.
     Committed,
     /// Every copy is uncommitted, and journaled as this one session's.
@@ -97,7 +97,7 @@ pub enum Author {
 
 /// What of a change is credited, and to whom.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Credited {
+pub(crate) struct Credited {
     /// Per session, the lines credited to it, as a journal entry records a
     /// write's lines. Sessions credited with nothing are absent.
     pub sessions: BTreeMap<String, Lines>,
@@ -106,7 +106,7 @@ pub struct Credited {
 }
 
 /// What a change is compared as.
-pub struct Change<'a> {
+pub(crate) struct Change<'a> {
     pub before: &'a [u8],
     pub after: &'a [u8],
     pub language: Language,
@@ -484,7 +484,7 @@ fn version_tokens(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
 /// `text`'s tokens, in order, as this module compares them: what a
 /// formatter may change (spacing, line breaks, a trailing comma) left out,
 /// and string literals kept whole, whitespace and all.
-pub fn tokens(text: &[u8], language: Language) -> Vec<&[u8]> {
+pub(crate) fn tokens(text: &[u8], language: Language) -> Vec<&[u8]> {
     version_tokens(text, language).concat()
 }
 
@@ -620,7 +620,7 @@ type Owner = Option<String>;
 /// not credited: the journal matches lines by content, so that copy could
 /// be taken for the other. `None` when the versions cannot be compared (not
 /// UTF-8, the work bound, or more credited lines than the journal keeps).
-pub fn authors(change: &Change<'_>, author: impl Fn(&str) -> Author) -> Option<Credited> {
+pub(crate) fn authors(change: &Change<'_>, author: impl Fn(&str) -> Author) -> Option<Credited> {
     authors_within(change, author, MAX_WORK)
 }
 

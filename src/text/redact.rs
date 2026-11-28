@@ -526,7 +526,7 @@ fn tilde(text: String, home: Option<&str>) -> String {
 
 #[cfg(test)]
 #[path = "../../tests/support/secret_shape.rs"]
-mod secret_shape;
+pub mod secret_shape;
 
 #[cfg(test)]
 mod tests {

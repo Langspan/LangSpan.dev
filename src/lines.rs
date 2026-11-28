@@ -35,7 +35,7 @@ const MAX_BYTE_WORK: usize = 64 * 1024 * 1024;
 /// (one-based) of the version before it became `added` lines. With
 /// `removed` zero, the lines are inserted before line `start`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LineChange {
+pub(crate) struct LineChange {
     pub start: u32,
     pub removed: u32,
     pub added: u32,
@@ -43,7 +43,7 @@ pub struct LineChange {
 
 /// The lines a change set removes or replaces, in the version before it,
 /// joined. An insertion changes no existing line.
-pub fn changed_ranges(changes: &[LineChange]) -> Vec<LineRange> {
+pub(crate) fn changed_ranges(changes: &[LineChange]) -> Vec<LineRange> {
     joined(
         changes
             .iter()
@@ -93,7 +93,7 @@ fn trivial(line: &[u8]) -> bool {
 /// writer first, read through `journal::written_lines`. A line several
 /// sessions added names each of them. A writer whose journaled write of the
 /// file has unknown lines is named with no lines when the edit changes any.
-pub fn overwritten(
+pub(crate) fn overwritten(
     entries: &[Entry],
     session_id: &str,
     path: &str,
@@ -155,7 +155,7 @@ pub fn overwritten(
 
 /// The line changes `edit` makes to `before` (`None`: the file does not
 /// exist), in file order, or `None` when they cannot be stated exactly.
-pub fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChange>> {
+pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChange>> {
     let content = match before {
         Some(bytes) if bytes.len() <= MAX_LOCATED_BYTES => std::str::from_utf8(bytes).ok()?,
         Some(_) => return None,

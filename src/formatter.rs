@@ -27,14 +27,14 @@ use std::{
 };
 
 /// The opening words of the notice.
-pub const NOTICE: &str = "LangSpan: this command may reformat files that another session in this checkout has not committed.";
+pub(crate) const NOTICE: &str = "LangSpan: this command may reformat files that another session in this checkout has not committed.";
 /// Files a notice names, at most; the rest are counted.
-pub const NAMED: usize = 8;
+pub(crate) const NAMED: usize = 8;
 /// Sessions a notice names, at most.
 const SESSIONS: usize = 4;
 
 /// What the hook tells the model, if anything, and its detail line.
-pub struct Notice {
+pub(crate) struct Notice {
     pub context: Option<String>,
     pub detail: String,
 }
@@ -51,7 +51,7 @@ impl Notice {
 /// The notice for `call`, a shell command `me` is about to run, with the
 /// workspace as `before` found it. `None` when the command runs no
 /// recognised formatter.
-pub fn notice(
+pub(crate) fn notice(
     config: &Config,
     me: &str,
     call: &ShellCall,

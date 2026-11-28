@@ -24,7 +24,7 @@ fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Er
 /// An owner-only directory, created if missing. A symlink, another owner or
 /// a mode open to others is refused.
 #[cfg(unix)]
-pub fn private_directory(path: &Path) -> Result<(), crate::Error> {
+pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => check_owner(&metadata, true)?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -42,12 +42,12 @@ pub fn private_directory(path: &Path) -> Result<(), crate::Error> {
 /// Whether `metadata`, read without following a link, is an owner-only
 /// directory of this user: the check `private_directory` makes.
 #[cfg(unix)]
-pub fn check_private_directory(metadata: &fs::Metadata) -> Result<(), crate::Error> {
+pub(crate) fn check_private_directory(metadata: &fs::Metadata) -> Result<(), crate::Error> {
     check_owner(metadata, true)
 }
 
 #[cfg(unix)]
-pub fn prepare_directory(path: &Path) -> Result<PathBuf, crate::Error> {
+pub(crate) fn prepare_directory(path: &Path) -> Result<PathBuf, crate::Error> {
     private_directory(path)?;
     let path = fs::canonicalize(path)?;
     check_socket_fits(&path)?;
@@ -59,7 +59,7 @@ pub fn prepare_directory(path: &Path) -> Result<PathBuf, crate::Error> {
 /// is resolved first, as the daemon resolves the whole path once it exists
 /// (on macOS `/var` becomes `/private/var`).
 #[cfg(unix)]
-pub fn check_socket_fits(path: &Path) -> Result<(), crate::Error> {
+pub(crate) fn check_socket_fits(path: &Path) -> Result<(), crate::Error> {
     let path = std::path::absolute(path)?;
     let mut existing = path.as_path();
     let mut rest = Vec::new();
@@ -91,7 +91,7 @@ pub fn check_socket_fits(path: &Path) -> Result<(), crate::Error> {
 }
 
 #[cfg(unix)]
-pub fn private_file(path: &Path, create: bool) -> Result<File, crate::Error> {
+pub(crate) fn private_file(path: &Path, create: bool) -> Result<File, crate::Error> {
     let file = OpenOptions::new()
         .read(true)
         .write(create)
@@ -105,7 +105,7 @@ pub fn private_file(path: &Path, create: bool) -> Result<File, crate::Error> {
 }
 
 #[cfg(unix)]
-pub fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
+pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => {
             private_file(path, false)?;
@@ -117,7 +117,7 @@ pub fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
 }
 
 #[cfg(unix)]
-pub fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
+pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     use std::os::unix::fs::FileTypeExt;
     let dir = fs::symlink_metadata(state_dir)?;
     check_owner(&dir, true)?;
