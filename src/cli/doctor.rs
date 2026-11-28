@@ -248,6 +248,9 @@ pub fn doctor(
             }
         }
     }
+    if let Some((ok, text)) = event_log_finding(state_dir) {
+        note(ok, text);
+    }
     if let Some(root) = root {
         use crate::install::{self, Vendor};
         let mut shell_hooks = false;
@@ -444,6 +447,12 @@ pub fn doctor(
     for text in gemini_leftovers(home, root) {
         note(false, text);
     }
+    Ok(report(&findings, json))
+}
+
+/// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
+/// when any needs attention.
+fn report(findings: &[(bool, String)], json: bool) -> u8 {
     let problems = findings.iter().filter(|(ok, _)| !ok).count();
     if json {
         let items: Vec<serde_json::Value> = findings
@@ -455,7 +464,7 @@ pub fn doctor(
             serde_json::json!({"problems": problems, "findings": items})
         );
     } else {
-        for (ok, text) in &findings {
+        for (ok, text) in findings {
             println!("{} {text}", if *ok { "ok" } else { "FIX" });
         }
         println!(
@@ -467,7 +476,40 @@ pub fn doctor(
             }
         );
     }
-    Ok(u8::from(problems > 0))
+    u8::from(problems > 0)
+}
+
+/// What `doctor` says about the event log's hash chain (roadmap J9): its
+/// head digest, for a person to write down elsewhere, or the first event
+/// that no longer checks. Read from the store file, beside the coordinator
+/// or without it. Nothing when no coordinator has made a store here yet.
+fn event_log_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let path = state_dir.join("state.sqlite3");
+    if !path.is_file() {
+        return None;
+    }
+    Some(match crate::store::chain::verify(&path) {
+        Ok(verdict) => match &verdict.head {
+            Some(head) => (
+                true,
+                format!(
+                    "Event log: {} events chained, head {head}. LangSpan sends this digest nowhere; write it down to check the log against later with `langspan events verify`.",
+                    verdict.events
+                ),
+            ),
+            None => (
+                false,
+                format!(
+                    "Event log: {}. The log changed after it was written; `langspan events verify` checks it again. The coordinator keeps running: the chain shows a change, it does not prevent one.",
+                    verdict.text()
+                ),
+            ),
+        },
+        Err(error) => (
+            false,
+            format!("Event log: its chain could not be checked: {error}"),
+        ),
+    })
 }
 
 /// What `doctor` says about each linked worktree of `root`'s repository with

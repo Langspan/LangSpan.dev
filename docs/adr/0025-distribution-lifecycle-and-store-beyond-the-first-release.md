@@ -23,7 +23,7 @@ below as Missing or Partial.
 | I10 | Setup and hook installation through MCP tools | CLI only | Not building. Installation changes the owner's host configuration, so it stays an owner command, as with `remote enable` ([ADR 0006](0006-remote-awareness-through-git-refs.md)) |
 | G6 | Move and remove workspaces | `workspace add`, `list`, `move [--switch]`, `remove [--apply]` | Built 25 November 2026 ([issue #75](https://github.com/Langspan/LangSpan.dev/issues/75)), ahead of the condition below; see the amendment. Not yet run on a host |
 | J7 | Retention limits for the event log and publications | `langspan compact` and `retention_days` | Built ([issue #90](https://github.com/Langspan/LangSpan.dev/issues/90)): compaction into a checked snapshot, below |
-| J9 | A hash-chained ledger with replay | Append-only events, no chain | Planned since 28 November 2026 ([ADR 0043](0043-coordination-protocol.md#the-audit-log), [issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)): a standard protocol needs a record a person or a second implementation can check. It was "not now" because the store has one writer and is owner-only; a chain still shows tampering and does not prevent it |
+| J9 | A hash-chained ledger with replay | `langspan events verify`, `langspan replay --at SEQ` and the head digest in `doctor` | Built 28 November 2026 ([ADR 0043](0043-coordination-protocol.md#the-audit-log), [issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)): a standard protocol needs a record a person or a second implementation can check. It was "not now" because the store has one writer and is owner-only; a chain still shows tampering and does not prevent it. Digests in event pages and frames (`chained_events`) are not built yet; see below |
 | J12 | Liveness on macOS | Process probe on Linux only, plus 30 minutes of activity | Not now. Activity age covers macOS until a probe is built |
 
 **Moving, switching and removing a workspace (row G6), amended 25 November
@@ -351,14 +351,14 @@ Decided and built 25 November 2026.
   (no `VACUUM`). Exporting removed events, the source index and remote refs
   are out of scope.
 
-## J9: the hash chain, first slice as built
+## J9: the hash chain and replay, as built
 
 Amended 28 November 2026. The owner made the audit log part of the
 standard-protocol epic ([#626](https://github.com/Langspan/LangSpan.dev/issues/626)),
 which replaces "not now" in row J9: a person must be able to show what the
-log said when a call was made. The first slice
-([issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)) is built;
-`replay --at SEQ` and the head in `doctor` follow.
+log said when a call was made. The chain, `events verify`, `replay --at SEQ`
+and the head in `doctor` are built
+([issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)).
 
 - **The link.** Each event row's new `digest` column is the SHA-256, in
   lowercase hex, of the previous row's digest in hex followed by this row's
@@ -380,9 +380,30 @@ log said when a call was made. The first slice
   refuses a store this build has not opened yet. The daemon keeps running on
   a broken chain: the chain detects a change after a person wrote the head
   down; it does not prevent one by the owner's own account.
+- **`langspan replay [--at SEQ] [--session ID] [--json]`** rebuilds the
+  state at event SEQ (default the newest) from the store file alone, as the
+  coordinator does when it starts: the newest compaction snapshot, then the
+  events after it up to SEQ, folded by `apply` (ADR 0043, "Determinism and
+  replay"). It reads in one read-only transaction, beside the coordinator or
+  without it, and writes nothing to the store. It prints the parts a session
+  would have been told: its peers, their open admissions and intents, the
+  workspace's notes, and the messages still owed to it (`--session`), or
+  those of every session. A sequence that compaction removed is refused with
+  the first one it can rebuild, never guessed. Replay does not check the
+  chain; `events verify` does.
+- **The head in `doctor`.** `doctor` prints `Event log: N events chained,
+  head DIGEST`, so a person can write it down elsewhere, or reports where the
+  chain breaks as a problem. LangSpan sends the head nowhere.
+- **Tests.** An integration test runs the coordinator binary over its socket,
+  across a restart, and compares the records it answers `status --all` with
+  after each command against the replay at that sequence; a property test
+  replays at random sequences against truncated copies of the log.
+- **Not built yet.** ADR 0043's `chained_events` capability, which carries
+  each event's digest in event pages and subscription frames, with unfiltered
+  pages, belongs to the same slice of that ADR and is not part of this.
 
 ## Roadmap
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
-LangSpan itself; the release does not wait for them. What would change it: Windows follows demand and a named-pipe transport design; G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043). Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.
+LangSpan itself; the release does not wait for them. What would change it: Windows follows demand and a named-pipe transport design; G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043), and J9 is built, as recorded above. Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.

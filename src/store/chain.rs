@@ -240,6 +240,12 @@ pub(super) fn record_gaps(
 /// Recompute the chain of the store at `path`, read-only, and report the
 /// first row whose digest is missing or wrong.
 pub fn verify(path: &Path) -> StoreResult<Verdict> {
+    check(&read_only(path)?)
+}
+
+/// The store at `path`, opened without write access, for a reader that
+/// runs beside the coordinator or without it.
+pub(super) fn read_only(path: &Path) -> StoreResult<Connection> {
     if !path.is_file() {
         return Err(format!(
             "no coordination store at {}: the coordinator has not run with this state directory",
@@ -249,7 +255,7 @@ pub fn verify(path: &Path) -> StoreResult<Verdict> {
     }
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     connection.busy_timeout(std::time::Duration::from_millis(250))?;
-    check(&connection)
+    Ok(connection)
 }
 
 fn check(connection: &Connection) -> StoreResult<Verdict> {

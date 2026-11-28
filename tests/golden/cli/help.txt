@@ -330,6 +330,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  file, without the coordinator; prints ok and the
                                  head digest, or the first sequence whose digest is
                                  wrong, and exits 1
+  replay [--at SEQ] [--session ID]
+                                 Rebuild the state at event SEQ (default the newest)
+                                 from the store file, without the coordinator and
+                                 writing nothing; prints the peers, admissions,
+                                 intents, notes and pending messages a session
+                                 (--session) or every session would have been told
   compact [--keep-days N] [--apply]
                                  Delete events and receipts older than N days (default
                                  90, 7..3650) after snapshotting the state they built.
