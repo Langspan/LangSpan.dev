@@ -61,6 +61,7 @@ vectors! {
     InterfaceNoticesTold => "interface-notices-told-event-v10.json",
     ReadOutlined => "read-outlined-event-v10.json",
     SourceObserved => "source-observed-event-v10.json",
+    KeysRecorded => "keys-recorded-event-v10.json",
     RemoteEnabled => "remote-enabled-event-v10.json",
     RemoteDisabled => "remote-disabled-event-v10.json",
     RemotePublished => "remote-published-event-v10.json",

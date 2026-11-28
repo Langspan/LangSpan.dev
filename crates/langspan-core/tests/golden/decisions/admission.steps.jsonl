@@ -41,3 +41,5 @@
 {"name":"admit-bob-after-expiry","now_ms":200000,"command":{"op":"admit","session_id":"codex.bob","paths":["src/ui.rs"],"ttl_ms":60000}}
 {"name":"intent-end-alice","now_ms":200100,"command":{"op":"intent_end","session_id":"claude-code.alice"}}
 {"name":"intent-end-unknown-session","now_ms":200200,"command":{"op":"intent_end","session_id":"codex.nobody"}}
+{"name":"report-keys-alice","now_ms":200300,"command":{"op":"report_keys","session_id":"claude-code.alice","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"kind":"body_edit","hash":"1111111111111111111111111111111111111111111111111111111111111111"}]}}
+{"name":"report-keys-invalid-hash","now_ms":200400,"command":{"op":"report_keys","session_id":"claude-code.alice","keys":[{"key":{"type":"file","path":"src/api.rs"},"kind":"replace","hash":"nothex"}]}}

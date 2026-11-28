@@ -53,6 +53,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
+    ("versioned_keys", None),
     ("withheld_events", None),
 ];
 
@@ -256,6 +257,15 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("renames") {
         without_renames(value);
     }
+    if !granted.has("versioned_keys") {
+        strip(value, is_lease, &["renamed_to"]);
+    }
+}
+
+/// A lease (`Lease`: an object with `lease_id`, `expires_at_ms` and `paths`).
+/// No other object has `renamed_to`, so a wider match strips nothing else.
+fn is_lease(fields: &Map<String, Value>) -> bool {
+    has_all(fields, &["lease_id", "expires_at_ms", "paths"])
 }
 
 /// What a client needs to read an event type (issue #331).
@@ -280,6 +290,7 @@ fn event_needs(event: &Event) -> Needs {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
+        E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
         // Added at version 4 without a new version (roadmap B28 and C9).
@@ -471,6 +482,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::CheckCalls { calls, renamed, .. } => {
             granted.has("rename_holds") || !calls.is_empty() || renamed.is_empty()
         }
+        Command::ReportKeys { .. } => granted.has("versioned_keys"),
         _ => true,
     }
 }
@@ -503,6 +515,8 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
             symbol_findings, ..
         } if !granted.has("symbol_findings") => *symbol_findings = None,
         Command::CheckCalls { renamed, .. } if !granted.has("rename_holds") => renamed.clear(),
+        // Decided per file, as ADR 0043 keeps a request without keys.
+        Command::AdmitTool { keys, .. } if !granted.has("versioned_keys") => keys.clear(),
         _ => {}
     }
 }
@@ -510,7 +524,7 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
 /// Why a request that does not fit a daemon of `version` is not sent.
 pub fn older_daemon(version: u16) -> String {
     format!(
-        "the running daemon speaks protocol version {version}, which cannot read this request (a rebased or adapted landing, a note's symbol or tags, a recap's since, or a rename check); restart the daemon after upgrading LangSpan"
+        "the running daemon speaks protocol version {version}, which cannot read this request (a rebased or adapted landing, a note's symbol or tags, a recap's since, a rename check, or a report of versioned keys); restart the daemon after upgrading LangSpan"
     )
 }
 

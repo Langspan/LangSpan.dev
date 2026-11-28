@@ -277,6 +277,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             base,
             regions,
             overwrites,
+            keys,
         } => Ok(Command::AdmitTool {
             session_id: session_id.clone(),
             paths: prepare_paths(state, session_id, paths)?,
@@ -285,6 +286,11 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             base: prepare_files(state, session_id, base)?,
             regions: prepare_regions(state, session_id, regions)?,
             overwrites: prepare_overwrites(state, session_id, overwrites)?,
+            keys: prepare_writes(state, session_id, keys)?,
+        }),
+        Command::ReportKeys { session_id, keys } => Ok(Command::ReportKeys {
+            session_id: session_id.clone(),
+            keys: prepare_reports(state, session_id, keys)?,
         }),
         Command::Holders {
             session_id,
@@ -422,6 +428,79 @@ fn prepare_regions(
             Ok(langspan_core::PathRegions {
                 path: key,
                 ..located.clone()
+            })
+        })
+        .collect()
+}
+
+/// A versioned key names its path as the client did; map it through the
+/// same canonical file-key checks, like regions.
+fn prepare_key(
+    state: &State,
+    session_id: &str,
+    key: &langspan_core::UnitKey,
+) -> Result<langspan_core::UnitKey, crate::Error> {
+    use langspan_core::UnitKey;
+    let path = prepare_paths(state, session_id, &[key.path().to_owned()])?
+        .pop()
+        .ok_or("versioned key has no file key")?;
+    Ok(match key {
+        UnitKey::File { .. } => UnitKey::File { path },
+        UnitKey::Symbol { symbol, .. } => UnitKey::Symbol {
+            path,
+            symbol: symbol.clone(),
+        },
+    })
+}
+
+fn prepare_writes(
+    state: &State,
+    session_id: &str,
+    writes: &[langspan_core::KeyedWrite],
+) -> Result<Vec<langspan_core::KeyedWrite>, crate::Error> {
+    if writes.len() > langspan_core::MAX_KEYS {
+        return Err("supply at most 64 versioned keys".into());
+    }
+    writes
+        .iter()
+        .map(|write| {
+            Ok(langspan_core::KeyedWrite {
+                key: prepare_key(state, session_id, &write.key)?,
+                ..write.clone()
+            })
+        })
+        .collect()
+}
+
+fn prepare_reports(
+    state: &State,
+    session_id: &str,
+    reports: &[langspan_core::KeyReport],
+) -> Result<Vec<langspan_core::KeyReport>, crate::Error> {
+    if reports.len() > langspan_core::MAX_KEYS
+        || reports
+            .iter()
+            .any(|report| report.enclosing.len() > langspan_core::MAX_KEY_DEPTH + 1)
+    {
+        return Err("report at most 64 keys, each with at most 9 enclosing keys".into());
+    }
+    reports
+        .iter()
+        .map(|report| {
+            let enclosing = report
+                .enclosing
+                .iter()
+                .map(|around| {
+                    Ok(langspan_core::KeyHash {
+                        key: prepare_key(state, session_id, &around.key)?,
+                        hash: around.hash.clone(),
+                    })
+                })
+                .collect::<Result<_, crate::Error>>()?;
+            Ok(langspan_core::KeyReport {
+                key: prepare_key(state, session_id, &report.key)?,
+                enclosing,
+                ..report.clone()
             })
         })
         .collect()

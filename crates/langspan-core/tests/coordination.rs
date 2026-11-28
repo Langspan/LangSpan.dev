@@ -677,6 +677,7 @@ fn corrupt_events_are_rejected_without_partially_mutating_state() {
                 operation: None,
                 base_unknown: Vec::new(),
                 regions: Vec::new(),
+                renamed_to: Vec::new(),
             },
         },
         Event::LeaseCompleted {
@@ -848,6 +849,7 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
                 base: Vec::new(),
                 regions: Vec::new(),
                 overwrites: Vec::new(),
+                keys: Vec::new(),
             },
             id,
             10,

@@ -105,3 +105,4 @@
 {"type":"clock_anchored","anchor":{"generation":2,"clock_ms":0,"wall_ms":1795000100000}}
 {"type":"session_registered","session":{"session_id":"bob","workspace_id":"work","generation":2}}
 {"type":"session_seen","session_id":"bob","at_ms":11,"generation":2}
+{"type":"keys_recorded","workspace_id":"work","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"hash":"1111111111111111111111111111111111111111111111111111111111111111","version":1,"kind":"body_edit"}]}

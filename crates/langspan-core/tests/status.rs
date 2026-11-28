@@ -20,6 +20,7 @@ fn lease(id: &str, session: &str, status: LeaseStatus) -> Lease {
         operation: None,
         base_unknown: Vec::new(),
         regions: Vec::new(),
+        renamed_to: Vec::new(),
     }
 }
 

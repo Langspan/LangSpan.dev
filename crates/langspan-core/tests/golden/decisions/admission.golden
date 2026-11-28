@@ -905,3 +905,53 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
+## report-keys-alice
+{
+  "events": [
+    {
+      "type": "keys_recorded",
+      "workspace_id": "app",
+      "session_id": "claude-code.alice",
+      "keys": [
+        {
+          "key": {
+            "type": "symbol",
+            "path": "src/api.rs",
+            "symbol": [
+              "parse"
+            ]
+          },
+          "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+          "version": 1,
+          "kind": "body_edit"
+        }
+      ]
+    }
+  ],
+  "outcome": {
+    "type": "keys_reported",
+    "session_id": "claude-code.alice",
+    "keys": [
+      {
+        "key": {
+          "type": "symbol",
+          "path": "src/api.rs",
+          "symbol": [
+            "parse"
+          ]
+        },
+        "version": 1,
+        "hash": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ]
+  }
+}
+## report-keys-invalid-hash
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_keys",
+    "message": "A key hash is 64 hexadecimal characters or \"missing\""
+  }
+}

@@ -369,6 +369,7 @@ cases! {
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
     SourceObserved => "observe source",
+    KeysReported => "report keys",
     RemoteLink => "remote enable",
     RemoteDisabled => "remote disable",
     RemoteOutbox => "remote outbox",
@@ -1135,6 +1136,18 @@ fn transcript_of_the_remaining_outcomes() {
         "r-v2",
         admit("op-2", "b", json!([])),
     );
+    let open = json!({"type": "symbol", "path": "src/lib.rs", "symbol": ["parse"]});
+    t.request(
+        "report keys",
+        "r-vk1",
+        json!({"op": "report_keys", "session_id": "s2", "keys": [{"key": open,
+            "kind": "body_edit", "hash": digest("d"),
+            "enclosing": [{"key": {"type": "file", "path": "src/lib.rs"}, "hash": digest("a")}]}]}),
+    );
+    let mut stale_key = admit("op-k2", "a", json!([]));
+    stale_key["keys"] = json!([{"key": open, "kind": "body_edit", "base_version": 1,
+        "base_hash": digest("d"), "observed_hash": digest("e")}]);
+    t.request("admit tool, stale key", "r-vk2", stale_key);
     // A session with no recorded version of the file, at its real content.
     t.run(&["session", "start", "s3", "w", "--request-id", "r-s3"]);
     let real = sha256_hex(&t.work().join("src/lib.rs"));

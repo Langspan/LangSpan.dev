@@ -115,6 +115,7 @@ impl Log {
                 }],
                 regions: Vec::new(),
                 overwrites: Vec::new(),
+                keys: Vec::new(),
                 ttl_ms: 30_000,
             },
             now,

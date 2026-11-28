@@ -217,6 +217,7 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
             operation: None,
             base_unknown: Vec::new(),
             regions: Vec::new(),
+            renamed_to: Vec::new(),
         },
     );
     let inputs = rank_inputs(&held, "work", Some("claude-code.alice"), &[], NOW);

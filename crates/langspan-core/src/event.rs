@@ -9,10 +9,10 @@ use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
     Landing, LandingAttempt, Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation,
-    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind, RemoteLink,
-    RemotePeer, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin,
-    Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, WaitResult,
-    Workspace, WorkspaceGit, WorktreeFile, is_false,
+    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey, RefusalKind,
+    RemoteLink, RemotePeer, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome,
+    SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
+    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -296,6 +296,17 @@ pub enum Event {
         origin: SourceOrigin,
         at_ms: u64,
         generation: u64,
+    },
+    /// Key versions and hashes (ADR 0043, "The unit"): from `session_id`'s
+    /// report, an admission of keys first seen, or with `refused`, what a
+    /// refusal found and told the session, which becomes its base.
+    /// Capability `versioned_keys`.
+    KeysRecorded {
+        workspace_id: String,
+        session_id: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        refused: bool,
+        keys: Vec<RecordedKey>,
     },
     // -----------------------------------------------------------------------
     // Remote publication
