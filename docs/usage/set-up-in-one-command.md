@@ -1,5 +1,11 @@
 # Set up in one command
 
+LangSpan's default is many agents in one checkout of a repository
+([ADR 0046](../adr/0046-shared-checkout-by-default.md)). Its hooks refuse
+overlapping edits there, and each agent commits only its own lines with
+`langspan commit --mine`
+([commits in a shared checkout](commits-in-a-shared-checkout.md)).
+
 With `langspan` on your PATH (a [release](install-a-release.md#install-a-release) or a [source
 build](build-from-source.md#build-from-source)), run:
 
@@ -40,8 +46,17 @@ Code first, as for [`install --apply`](connect-a-native-agent.md#all-repositorie
 `--home`, setup installs no login service. `langspan uninstall --apply` stops
 and removes the service with everything else. Right after setup no workspace
 is registered yet; that is normal, and `doctor` reports it as `ok`. The first
-hook of an agent session in a Git repository registers one. Setup's last line
-is the next step: `Try it: langspan demo`.
+hook of an agent session in a Git repository registers one. Setup ends on two
+lines: how to work, which is also the line `langspan install --apply` ends on,
+and the next step:
+
+```text
+Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
+Try it: langspan demo
+```
+
+To give each agent its own worktree instead, see
+[when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
 On a terminal, a command that fails prints `langspan: ` and what failed and
 what to do. Otherwise, and with `--json`, the error is one JSON line on

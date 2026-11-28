@@ -345,6 +345,8 @@ pub enum Mode {
     /// One line per file, no file's text: `setup` says how to apply it.
     Brief,
     Apply,
+    /// Apply, and leave how to work to setup's last lines.
+    ApplyInSetup,
 }
 
 /// The hosts `install` and `setup` choose without --hosts: those whose
@@ -386,7 +388,7 @@ pub fn user_install(
     mode: Mode,
 ) -> Result<usize, crate::Error> {
     use crate::{install as hooks, install::Vendor, user_install};
-    let apply = mode == Mode::Apply;
+    let apply = matches!(mode, Mode::Apply | Mode::ApplyInSetup);
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
     let share_prompt = switch(options, "--prompt-summary")?;
@@ -849,9 +851,8 @@ pub fn user_install(
     if changed > 0 && mode == Mode::DryRun {
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
-    for note in notes {
-        println!("{note}");
-    }
+    notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
+    notes.iter().for_each(|note| println!("{note}"));
     Ok(changed)
 }
 
@@ -1026,7 +1027,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     );
     if files == 0 && !service_changes && running {
         println!("Already set up; nothing to change.");
-        println!("{TRY_IT}");
+        next_steps();
         return Ok(0);
     }
     if !verbose {
@@ -1052,7 +1053,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
         }
     }
     if files > 0 {
-        user_install(true, options, Mode::Apply)?;
+        user_install(true, options, Mode::ApplyInSetup)?;
     }
     crate::autostart::prepare_state_dir(&state_dir)?;
     match service {
@@ -1097,12 +1098,22 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     println!("langspan doctor:");
     // Setup itself succeeded; what doctor finds is reported, not its exit.
     doctor(&state_dir, None, &home, false)?;
-    println!("{TRY_IT}");
+    next_steps();
     Ok(0)
 }
 
 /// Setup's last line: the next step, which needs no agent (issue #290).
 const TRY_IT: &str = "Try it: langspan demo";
+
+/// Setup's last two lines: how to work, then the next step.
+fn next_steps() {
+    println!("{ONE_CHECKOUT}");
+    println!("{TRY_IT}");
+}
+
+/// How to work, after `install --apply` and before setup's last line: one
+/// checkout is the default, worktrees the alternative (ADR 0046).
+const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.";
 
 /// Writes the login service file, unless it changed from `planned` since
 /// the plan was shown, and starts it, then waits up to five seconds for the

@@ -4,7 +4,7 @@
   <img alt="LangSpan" src="docs/assets/brand/langspan-lockup-light.svg" width="288" height="80">
 </picture></h1>
 
-LangSpan coordinates coding agents that work in one repository at the same time. Each agent learns what the others are editing, and LangSpan refuses edits that overlap. Keep your tools. Connect their work.
+LangSpan coordinates coding agents that work in one checkout of a repository at the same time. Each agent learns what the others are editing, and LangSpan refuses edits that overlap. Each agent commits only its own lines with `langspan commit --mine`. Keep your tools. Connect their work.
 
 **Recorded** · Codex session, 25 November 2026 · [Full text](https://github.com/Langspan/LangSpan.dev/blob/e35aed3/docs/evidence/codex-real-host/README.md#2-a-conflicting-edit)
 
@@ -87,7 +87,7 @@ Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigrav
 <details>
 <summary>Limits</summary>
 
-Coordination covers edits that go through the hooks. Interface notices match names and are advisory. The [coordination benchmark](benchmarks/coordination/README.md) has no published result yet.
+Coordination covers edits that go through the hooks. Interface notices match names and are advisory. The [coordination benchmark](benchmarks/coordination/README.md) has no published result yet. The one-checkout default rests on an unpublished run of one benchmark family with 5 agents ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)); 16 or more agents and the other families are not measured. In one checkout, one agent's unfinished edit can break another's build.
 
 Writes outside the hooks, and edits a host approves after a hold ends, can bypass coordination; your agent host's permissions and your review still apply. A hold doesn't establish that changes in different files are compatible. LangSpan runs on macOS and Linux (glibc 2.35 or later). The macOS binary isn't signed with an Apple Developer ID, so macOS rejects it after a browser download; use the install script or `curl`, or see the [install guide](docs/install.md#a-browser-download-on-macos). No Homebrew formula is published yet.
 
@@ -95,11 +95,14 @@ Writes outside the hooks, and edits a host approves after a hold ends, can bypas
 
 ### See coordination happen
 
-In one Git repository, open two agent sessions, such as Claude Code and Codex, or two Claude Code sessions.
+In one checkout of a Git repository, open two agent sessions, such as Claude Code and Codex, or two Claude Code sessions.
 
 1. Ask the first session to change a function, and leave its edit waiting at the permission prompt.
 2. Ask the second session to change the same function. LangSpan names the first session's work in the second session's context and refuses the overlapping edit, as in the recorded lines above.
 3. After the first edit completes or its reply ends, the hold is released and the second session can retry.
+4. Ask each session to commit with `langspan commit --mine`. Each commit takes only that session's lines.
+
+One checkout for many agents is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead). LangSpan then briefs each agent about the others' work but doesn't hold an edit in one worktree for another.
 
 Watch both sessions in LangSpan Live, the read-only dashboard, with `langspan dashboard --open`. To see the page before you run any agents, use `langspan dashboard --demo --open`, which shows labeled, simulated data.
 
