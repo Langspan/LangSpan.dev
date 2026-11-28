@@ -132,7 +132,11 @@ fn run(
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
-        .stdout(if answer { Stdio::piped() } else { Stdio::null() })
+        .stdout(if answer {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
@@ -242,7 +246,12 @@ fn fetch(gh: &Path, root: &Path, branch: Option<&str>, since_ms: u64) -> State {
         }
     };
     let signed_in = ["auth", "status", "--hostname", "github.com"];
-    match run(gh, &signed_in, deadline.min(Instant::now() + CALL_LIMIT), false) {
+    match run(
+        gh,
+        &signed_in,
+        deadline.min(Instant::now() + CALL_LIMIT),
+        false,
+    ) {
         Ok((Some(0), _)) => {}
         Ok(_) => return State::SignedOut,
         Err(error) => return State::Error(error.to_string()),
@@ -369,9 +378,15 @@ mod tests {
         let (code, out) = run(sh, &["-c", "printf ok; exit 3"], soon(), true).unwrap();
         assert_eq!((code, out.as_slice()), (Some(3), &b"ok"[..]));
         let (code, out) = run(sh, &["-c", "printf ok; exit 1"], soon(), false).unwrap();
-        assert_eq!((code, out.len()), (Some(1), 0), "an exit code alone is read");
+        assert_eq!(
+            (code, out.len()),
+            (Some(1), 0),
+            "an exit code alone is read"
+        );
         let started = Instant::now();
-        let error = run(sh, &["-c", "yes"], soon(), true).unwrap_err().to_string();
+        let error = run(sh, &["-c", "yes"], soon(), true)
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("over 8 MiB"), "{error}");
         let shortly = Instant::now() + Duration::from_millis(200);
         let error = run(sh, &["-c", "sleep 30"], shortly, false).unwrap_err();
