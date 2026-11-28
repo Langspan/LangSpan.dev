@@ -556,10 +556,10 @@ capability list when the release's requests name the same capabilities.
 When they name others, it writes a new `NAMED_X_Y` list (`NAMED_X_Y_Z` for
 a patch release) before `RELEASES`, whose comment says what it adds and
 drops. To finish the pull request, review the new snapshots and any new
-`NAMED_` list (add why it changed, with the issue) and merge it. Release
-please doesn't regenerate its pull request for that `test:` commit, so the
-merge starts `release-pr-refresh`, which updates the open release pull
-request's branch with main as the release app, and its checks run again.
+`NAMED_` list (add why it changed, with the issue) and merge it.
+release-please doesn't regenerate its pull request for that `test:` commit,
+so the merge starts `release-pr-refresh`, which updates the open release
+pull request's branch with main as the release app, and its checks run again.
 If the job fails, run the script by hand at the tag
 (`git checkout vVERSION`). When only the row is missing, the script has
 written everything else: add the row with the protocol version and the
