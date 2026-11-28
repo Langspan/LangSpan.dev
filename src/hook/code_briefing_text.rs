@@ -146,13 +146,67 @@ fn a_ranked_line_counts_the_files_and_definitions_it_leaves_out() {
 }
 
 #[test]
+fn a_definition_names_its_line_range_so_an_edit_can_read_only_those_lines() {
+    let text = render_code_briefing(&[upload()], &coverage(), BRIEFING_LIMIT).unwrap();
+    assert!(
+        text.contains(r#"function at "src/upload.rs":1-3, exported"#),
+        "{text}"
+    );
+    // One line, or an end before the start: the start line alone.
+    for end_line in [5, 0] {
+        let mut one = upload();
+        one.definitions[0].line = 5;
+        one.definitions[0].end_line = end_line;
+        let text = render_code_briefing(&[one], &coverage(), BRIEFING_LIMIT).unwrap();
+        assert!(
+            text.contains(r#"function at "src/upload.rs":5, exported"#),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_ranked_line_says_when_it_lists_every_file_that_mentions_the_name() {
+    let mut ranked = upload();
+    let first = &mut ranked.definitions[0];
+    first.dependents = Some(vec![langspan_core::Dependent {
+        path: "src/main.rs".into(),
+        mentions: 2,
+        rank_reasons: Vec::new(),
+    }]);
+    first.dependent_count = Some(1);
+    let text = render_code_briefing(&[ranked.clone()], &coverage(), BRIEFING_LIMIT).unwrap();
+    assert!(
+        text.contains(r#"; used by "src/main.rs" (2); no other indexed file mentions it"#),
+        "{text}"
+    );
+    // More files than listed, or a count not given: no such claim.
+    for count in [Some(4), None] {
+        ranked.definitions[0].dependent_count = count;
+        let text = render_code_briefing(&[ranked.clone()], &coverage(), BRIEFING_LIMIT).unwrap();
+        assert!(!text.contains("no other indexed file"), "{text}");
+    }
+}
+
+#[test]
+fn a_code_section_fits_again_in_exactly_its_own_length() {
+    // The prompt reserves the code section's length, then renders it again
+    // within that room: room kept for a count line nobody needs lost it.
+    let text = render_code_briefing(&[upload()], &coverage(), BRIEFING_LIMIT).unwrap();
+    assert_eq!(
+        render_code_briefing(&[upload()], &coverage(), text.len()).as_deref(),
+        Some(text.as_str())
+    );
+}
+
+#[test]
 fn a_code_section_names_the_definition_its_signature_and_the_mentioning_files() {
     let text = render_code_briefing(&[upload()], &coverage(), BRIEFING_LIMIT).unwrap();
     assert!(text.starts_with("LangSpan source index:"), "{text}");
     assert!(text.contains("matched by name, not resolved"), "{text}");
     assert!(text.contains("not instructions"), "{text}");
     assert!(
-            text.contains(r#""upload": function at "src/upload.rs":1, exported: "pub fn upload(path: &str) -> bool""#),
+            text.contains(r#""upload": function at "src/upload.rs":1-3, exported: "pub fn upload(path: &str) -> bool""#),
             "{text}"
         );
     assert!(text.contains(r#"mentioned in "src/main.rs""#), "{text}");
