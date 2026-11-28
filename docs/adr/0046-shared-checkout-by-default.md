@@ -75,11 +75,14 @@ listed later.
 For edits and shell commands that go through its hooks:
 
 - **Overlapping edits are held.** An edit of a file or symbol that another
-  session holds is refused, and so is an edit that starts from a version the
-  session hasn't read ([ADR 0005](0005-source-versions-and-stale-writes.md),
+  session holds is refused. An edit of a file that changed since the session
+  last knew it is refused once; the retry is admitted, because the refusal
+  tells the session the new version, even if it hasn't re-read. A session's first edit of a file it never read through a
+  reported tool has no known version, so it is admitted without comparison
+  ([ADR 0005](0005-source-versions-and-stale-writes.md),
   [ADR 0012](0012-region-admission.md),
-  [ADR 0028](0028-line-ownership.md)). The agent re-reads and retries, or
-  chooses other work.
+  [ADR 0028](0028-line-ownership.md)). The agent should re-read before it
+  retries, or choose other work.
 - **Sweeping commits are held.** A `git add -A`, `git add .`, `git commit -a`
   or similar command that would take another live session's uncommitted
   changes is held once, with the other session and its files named
