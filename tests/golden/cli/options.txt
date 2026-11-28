@@ -367,6 +367,18 @@ same: --json --apply --rebase --adapt-renames --state-dir --request-id --remote 
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan ship feat c1
+alone: exit 1: {"level":"error","message":"could not learn origin's default branch (`git ls-remote --symref origin HEAD`); nothing was shipped"}
+same: --json --state-dir --root --remote --home
+--apply
+  exit 1: {"level":"error","message":"ship has no dry run and takes no --apply: it pushes when run"}
+--help -h
+  exit 0: the help
+--sync
+  exit 1: {"level":"error","message":"ship --sync takes no commits: it merges the default branch into BRANCH"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan land-queue w --onto main
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --apply --state-dir --home

@@ -112,6 +112,56 @@ private index, no commit, and Git reads run with `--no-optional-locks`. The
 MCP tool `langspan_my_changes` does the same. Other worktrees and machines
 are not included.
 
+## Ship your commits to a pull-request branch
+
+Every session in a shared checkout commits to the one branch checked out
+there. A team that merges through pull requests needs each task's commits on
+a branch of its own. To put them there without a checkout:
+
+```sh
+langspan ship BRANCH COMMIT... [--remote NAME] [--root DIR] [--json]
+```
+
+```text
+Shipped 2 commit(s) to origin/feat/upload at 4f1c… (a new branch from origin/main). Your checkout was not changed. Open its pull request once with: gh pr create --head feat/upload
+```
+
+Name the commits `commit --mine` printed, oldest first. Each is
+cherry-picked in memory (`git merge-tree`) onto the remote's `BRANCH`, or
+onto its default branch when `BRANCH` does not exist yet, keeping its author
+and message, and the result is pushed as a fast-forward. A commit whose
+change the branch already has is left out, so shipping the same commits again
+pushes nothing. Nothing is checked out: your working tree, index, `HEAD`,
+branches and remote-tracking branches stay as they were, and other sessions'
+uncommitted work is not touched. The push is never forced. Ship refuses the
+remote's default branch (use [`land`](checks-and-landing.md) for that),
+`HEAD`, a full ref and merge commits, before anything is fetched.
+
+When a commit does not apply cleanly, nothing is pushed and the conflicting
+paths are listed (exit 1). Edit those files in the checkout so your change
+fits, commit with `commit --mine` and ship that commit too. When the remote
+refuses the push (the branch moved since the fetch, or a hook or protection
+rule refused it), the reason is what Git and the remote said; run ship again
+to build on the branch's new tip.
+
+To bring a pull-request branch that is behind the default branch up to date,
+the same way:
+
+```sh
+langspan ship BRANCH --sync [--remote NAME] [--root DIR] [--json]
+```
+
+It merges the remote's default branch into the remote's `BRANCH` in memory
+and pushes the merge as a fast-forward, or says the branch already contains
+it. On a conflict it pushes nothing and lists the paths; fix them in the
+checkout and ship a commit instead.
+
+`--json` gives `result` (`pushed`, `nothing_to_ship`, `conflict` or
+`refused`), `branch`, and as they apply `commit`, `onto`, `new_branch`,
+`commits`, `paths` and `said`. Naming the commits is required for now; a
+later version is to default to the session's own `commit --mine` commits
+since its last ship.
+
 ## Take over an ended session's uncommitted work
 
 A session that ends before it commits (its process crashed or was killed, the

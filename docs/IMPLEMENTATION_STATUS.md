@@ -170,6 +170,15 @@ Fixed on `main` since the validation:
   a `commit --mine` afterwards, real Git and a real daemon
   (`tests/commit_guard.rs`); the Claude Code run calling it before
   `commit --mine` is pending.
+- Issue #683, first part: `langspan ship BRANCH COMMIT...` cherry-picks the
+  named commits in memory onto the remote's pull-request branch (or its
+  default branch for a new one) and pushes a fast-forward, never forced and
+  never to the default branch; `ship BRANCH --sync` merges the default branch
+  into it the same way. On a conflict nothing is pushed and the paths are
+  named. Tested with real Git and a bare remote, including another session's
+  staged and unstaged edit left as it was (`tests/ship.rs`). Pending: the
+  default of the session's own commits since its last ship, an MCP tool, and
+  a run from a real host in a shared checkout.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the

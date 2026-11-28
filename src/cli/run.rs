@@ -3,7 +3,7 @@
 use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
-use crate::land::{integrate, landing_queue};
+use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
     adopt, commit_mine, demo, events_verify, notify, refusal_count, replay, status_line,
     status_mine, tokens,
@@ -123,6 +123,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
             return notify(&state_dir, action, &mut options, json);
         }
         ["commit", ..] => return commit_mine(&state_dir, &words[1..], &mut options, json),
+        ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {

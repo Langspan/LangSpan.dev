@@ -1,4 +1,5 @@
-//! `langspan integrate check`, `land`, `land-queue` and `land-cancel`.
+//! `langspan integrate check`, `land`, `ship`, `land-queue` and
+//! `land-cancel`.
 
 use crate::check::{check_name, unique};
 use crate::flags::number;
@@ -398,6 +399,92 @@ pub(crate) fn integrate(
                 combined.commit
             );
         }
+    }
+    Ok(report.exit_code())
+}
+
+/// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
+/// `langspan::integrate::ship`, with their results printed for a person.
+pub(crate) fn ship(
+    branch: &str,
+    commits: &[&str],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::integrate::ship::{self, Shipped};
+    if apply {
+        return Err("ship has no dry run and takes no --apply: it pushes when run".into());
+    }
+    let remote = options
+        .remove("--remote")
+        .unwrap_or_else(|| "origin".into());
+    let root = match options.remove("--root") {
+        Some(root) => std::path::PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    let sync = options.remove("--sync").is_some();
+    no_unused_options(options)?;
+    let report = if sync {
+        if !commits.is_empty() {
+            return Err(
+                "ship --sync takes no commits: it merges the default branch into BRANCH".into(),
+            );
+        }
+        ship::sync(&root, &remote, branch)?
+    } else {
+        let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+        ship::ship(&root, &remote, branch, &commits)?
+    };
+    if json {
+        println!("{}", serde_json::to_string(&report)?);
+        return Ok(report.exit_code());
+    }
+    match &report {
+        Shipped::Pushed { commit, onto, .. } if sync => println!(
+            "Merged {onto} into {remote}/{branch} at {commit}, a fast-forward. Your checkout was not changed."
+        ),
+        Shipped::Pushed {
+            commit,
+            onto,
+            new_branch,
+            commits,
+            ..
+        } => println!(
+            "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({}). Your checkout was not changed. Open its pull request once with: gh pr create --head {branch}",
+            if *new_branch {
+                format!("a new branch from {onto}")
+            } else {
+                "a fast-forward".into()
+            }
+        ),
+        Shipped::NothingToShip { onto, .. } if sync => {
+            println!("Nothing to merge: {remote}/{branch} already contains {onto}.")
+        }
+        Shipped::NothingToShip { onto, .. } => println!(
+            "Nothing to ship: {onto} already has the changes of these commits. Nothing was pushed."
+        ),
+        Shipped::Conflict {
+            onto,
+            commit,
+            paths,
+            ..
+        } => {
+            if sync {
+                println!("Merging {onto} into {remote}/{branch} conflicts in:");
+            } else {
+                println!("{commit} does not apply cleanly onto {onto}. Conflicting paths:");
+            }
+            for path in paths {
+                println!("  {path}");
+            }
+            println!(
+                "Nothing was pushed. Edit those files in your checkout so your change fits, commit with `langspan commit --mine` and ship that commit too."
+            );
+        }
+        Shipped::Refused { commit, said, .. } => println!(
+            "{remote} refused the push of {commit} to {branch}: {said}. Nothing was forced. If the branch moved meanwhile, run ship again to build on its new tip."
+        ),
     }
     Ok(report.exit_code())
 }

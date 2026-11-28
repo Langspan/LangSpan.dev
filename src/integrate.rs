@@ -4,6 +4,8 @@
 //! in the system temporary directory. The owner's working tree, index, HEAD
 //! and branches are never changed. See ADR 0007.
 
+pub mod ship;
+
 use crate::git;
 use std::{
     ffi::OsStr,

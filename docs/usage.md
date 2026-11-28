@@ -103,6 +103,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
 
+### [Ship your commits to a pull-request branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
+
 ### [Take over an ended session's uncommitted work](usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)
 
 ## [MCP](usage/mcp.md)
