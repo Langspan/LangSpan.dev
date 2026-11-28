@@ -87,10 +87,11 @@ impl Run {
             .execute(id, &command, &command, 1_000)
             .unwrap()
             .outcome;
-        // Only the code: an error's message can quote what was refused.
-        if let Outcome::Error { code, .. } = &outcome {
-            panic!("{id}: refused with {code}");
-        }
+        // Nothing of the outcome: an error can quote what was refused.
+        assert!(
+            !matches!(outcome, Outcome::Error { .. }),
+            "{id} was refused"
+        );
         // Each event the coordinator committed, folded onto the state it held
         // before: the state at every sequence, not only after each command.
         let (&last, before) = self.0.last_key_value().unwrap();
