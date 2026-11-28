@@ -795,7 +795,7 @@ fn the_main_checkouts_hook_leaves_a_worktree_with_its_own_install_to_that_instal
         );
     }
     // Only the worktree's own install registered a workspace.
-    let workspaces: Vec<String> = f.state().workspaces.into_keys().collect();
+    let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
     assert_eq!(workspaces, ["tree"]);
 
     // Without an install of its own, the main checkout's hook still covers
@@ -848,7 +848,7 @@ fn codex_in_a_worktree_with_its_own_install_is_coordinated_by_the_main_checkouts
     assert_eq!(bob.coverage, "admitted", "{}", bob.stdout);
     // The session is registered under the worktree's own install, not under
     // a workspace derived from the main checkout's.
-    let workspaces: Vec<String> = f.state().workspaces.into_keys().collect();
+    let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
     assert_eq!(workspaces, ["tree"]);
 
     // A conflicting edit from another Codex session in the worktree is refused.
@@ -917,7 +917,7 @@ fn an_unconfirmed_host_decides_in_a_worktree_with_its_own_install_rather_than_st
     assert_eq!(inherited.coverage, "admitted", "{}", inherited.stdout);
     let own = f.run(vendor, &tree, &[], &edit);
     assert_eq!(own.coverage, "admitted", "{}", own.stdout);
-    let workspaces: Vec<String> = f.state().workspaces.into_keys().collect();
+    let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
     assert_eq!(workspaces, ["tree"]);
     // Another session in the worktree is held off the file.
     install_hooks(&f, "claude-code", &tree);

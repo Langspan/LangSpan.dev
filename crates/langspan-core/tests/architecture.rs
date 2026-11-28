@@ -61,10 +61,12 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         .filter(|path| **path != src.join("lib.rs"))
         .map(|path| fs::read_to_string(path).expect("read a core source file"))
         .collect();
-    // Range bounds, `mem::take` and `iter::empty` for the status pages: pure.
+    // Range bounds, `mem::take` and `iter::empty` for the status pages, and
+    // `Borrow` so a map keyed by an ID is read with a `&str`: pure.
     let allowed_imports = [
         &allowed_imports[..],
         &[
+            "use std::borrow::Borrow;",
             "use std::collections::BTreeSet;",
             "use std::ops::Bound;",
             "use std::{iter, mem};",

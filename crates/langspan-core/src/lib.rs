@@ -19,6 +19,7 @@ mod error_code;
 mod event;
 mod flaky;
 mod history;
+mod ids;
 mod lines;
 mod messages;
 mod notices;
@@ -79,6 +80,7 @@ pub use history::{
     HISTORY_RELATED, HISTORY_RELATED_MS, History, HistoryEntry, HistoryMessage, HistoryNote,
     HistoryQuery, history as definition_history,
 };
+pub use ids::{SessionId, WorkspaceId};
 pub use messages::*;
 pub use notices::*;
 pub use observation::*;
