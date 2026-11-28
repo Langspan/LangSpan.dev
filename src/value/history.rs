@@ -47,7 +47,7 @@ pub(super) struct History {
 }
 
 /// `feat` or `fix` when `subject` starts with that type and `:`, `(` or `!`.
-fn kind(subject: &str) -> Option<&'static str> {
+pub(super) fn kind(subject: &str) -> Option<&'static str> {
     ["feat", "fix"].into_iter().find(|kind| {
         (subject.strip_prefix(kind)).is_some_and(|rest| rest.starts_with([':', '(', '!']))
     })

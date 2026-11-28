@@ -107,11 +107,17 @@ so one failing source never blanks the others. Issue #669 pins the fields.
   token counts per message. Text is parsed past and dropped.
 
 **GitHub data only through the person's own `gh`, and off by default.** Change
-failure rate, recovery time, the backlog and flow need GitHub. With
-`"dashboard_github": true` in the state directory's `config.json`, the
-dashboard server runs the installed `gh` CLI with read-only `gh api` GET
-requests for the repository its origin remote names: main's completed CI
-runs, issues and pull requests. Credentials stay with `gh`; LangSpan never
+failure rate, recovery time, the backlog and flow need GitHub. The switch is
+stored as LangSpan's other settings are, in Git's configuration
+(`git config langspan.dashboardGithub true` in the repository at `--root`,
+read with `git config --get` as the push route reads its setting), not in a
+new file (owner, 28 Nov 2026). With it on, the dashboard server runs the
+installed `gh` CLI with read-only `gh api` GET requests for the repository
+its origin remote names: main's completed CI runs, issues and pull requests.
+`/api/value` reports `github.state` as `no_cli` (`gh` not found), `off`,
+`signed_out` (`gh auth status` fails; only its exit code is read), `on` or
+`error` with the reason, and the command that turns it on, so the page can
+show which step is done. Credentials stay with `gh`; LangSpan never
 runs `gh auth token`, reads `gh`'s configuration or stores a credential. Of
 each answer it keeps numbers, times, states and label names; titles are
 matched against fixed patterns (Conventional Commits types, the backlog's
@@ -142,12 +148,12 @@ A window with no data is empty, not zero: "No value yet" until the first
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: another program answers as `gh` | `gh` is found on the dashboard's `PATH` once at start and run by its absolute path, never through a shell. The repository's owner and name come from the origin remote and must match `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+`, passed as one argument. | A same-user process can put another `gh` first on `PATH`, or answer with made-up data; the figures are the owner's own measurement, not evidence for anyone else. |
+| **Spoofing**: another program answers as `gh` | `gh` is found on the dashboard's `PATH` at each reading and run by its absolute path, never through a shell. The repository's owner and name come from the origin remote and must match `[A-Za-z0-9._-]+/[A-Za-z0-9._-]+`, passed as one argument. | A same-user process can put another `gh` first on `PATH`, or answer with made-up data; the figures are the owner's own measurement, not evidence for anyone else. |
 | **Tampering**: issue or pull request text steers the page or an agent | GitHub text is data: titles are matched against fixed patterns and dropped, labels compared to fixed names, and nothing from GitHub reaches the page as text, a model or a briefing. Values are parsed into typed fields at the edge; a field of the wrong type drops the item and is counted. | Anyone who can file an issue or name a pull request can change the counts, as they can on GitHub itself. |
 | **Repudiation** | The dashboard logs each `gh` call's endpoint, exit status and duration to stderr, not its output. Reads record nothing in the event log. | GitHub's own audit is the record of the requests. |
 | **Information disclosure** | Off by default. Only GET requests; `gh` uses its own sign-in, which LangSpan never reads. Nothing new leaves the machine besides the requests GitHub already serves to that sign-in; no repository content is sent. The page shows counts and times, never titles, bodies or logins. | GitHub sees which repository the dashboard reads and when. |
 | **Denial of service** | Each call has a 20-second limit and at most 8 MiB of output, with at most 1,000 items per kind; the process group is stopped at the limit. One refresh runs at a time, at most every 10 minutes, and `/api/value` serves the last good answer meanwhile. Standard input is closed and `GH_PROMPT_DISABLED=1` set, so `gh` never waits for a person. | GitHub's rate limit applies to the owner's sign-in; a refused call shows that source as failing. |
-| **Elevation of privilege** | `gh` runs as the owner with GET requests only; no route, argument or setting writes to GitHub. A failure fails closed: the source reports `failed` and its panels show the error state, never stale data as current. | `gh` holds whatever scopes the owner signed in with; LangSpan relies on sending only GET requests. |
+| **Elevation of privilege** | `gh` runs as the owner with GET requests only; no route, argument or setting writes to GitHub. A failure fails closed: the source reports `error` and its panels show the error state, never stale data as current. | `gh` holds whatever scopes the owner signed in with; LangSpan relies on sending only GET requests. |
 
 ## Alternatives rejected
 
@@ -186,7 +192,7 @@ A window with no data is empty, not zero: "No value yet" until the first
 - Git and GitHub times are other machines' wall clocks. They give durations,
   not an order across machines.
 - A new trust boundary, the `gh` child process, is recorded in the
-  [threat model](../security/threat-model.md#value-view-data-and-github-through-gh-proposed).
+  [threat model](../security/threat-model.md#value-view-data-and-github-through-gh).
 - Left open: where the controlled test's retained results are read from
   (benchmark output lives outside the repository), and a record of
   person-touches.

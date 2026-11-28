@@ -1,13 +1,16 @@
 //! `GET /api/value` (issue #669): the figures the dashboard's Value view
 //! draws, in four-hour windows with the last and previous 24 hours, from
 //! three local sources: the coordinator's event log, the branch's Git
-//! history and the Claude Code transcripts. Each section names its source
-//! and stands alone, so one that cannot be read says why and the others
-//! still answer. No figure is judged by a model and nothing reaches the
-//! network: the same log, history, transcripts and time give the same answer.
+//! history and the Claude Code transcripts, and from GitHub through the
+//! person's own `gh` once they turn it on (issue #670). Each section names
+//! its source and stands alone, so one that cannot be read says why and the
+//! others still answer. No figure is judged by a model: the same log,
+//! history, transcripts, GitHub answers and time give the same answer.
 
 // layer: application
 
+mod gh;
+mod github;
 mod history;
 mod log;
 mod windows;
@@ -32,13 +35,23 @@ const CONFOUNDERS: [&str; 5] = [
     "A release is a tag on the branch's first-parent line. A tag elsewhere is not counted, and a change with no release yet has no lead time.",
 ];
 
-/// Where the Git and transcript figures come from.
+/// What the GitHub figures leave out or mix in.
+const GITHUB_CONFOUNDERS: [&str; 4] = [
+    "Main's CI stands in for production: change failure rate is failed main runs over completed ones, of every workflow, and recovery runs from a red streak's earliest failed run finishing to the next green run finishing.",
+    "The backlog's kinds and review debt come from fixed label names (bug, review follow-up, main-red, agentic-workflows) and fixed words in titles; a repository with other labels shows fewer kinds.",
+    "The cumulative chart counts issues filed and closed since the oldest window, and reads at most 1,000 of each kind of item; truncated says when more were left out.",
+    "GitHub's times are GitHub's clock. They give durations, not an order against this machine's events.",
+];
+
+/// Where the Git, transcript and GitHub figures come from.
 pub(crate) struct Sources {
     pub(crate) root: PathBuf,
     /// The branch changes merge onto; `None` reads `origin/HEAD`.
     pub(crate) onto: Option<String>,
     /// The Claude Code folder, or why it is unknown.
     pub(crate) claude_dir: Result<PathBuf, String>,
+    /// GitHub's last answer, kept between requests.
+    pub(crate) github: gh::Cache,
 }
 
 /// One section: its source, then each window's figures and both days'.
@@ -99,9 +112,13 @@ pub(crate) struct Read {
     git_source: String,
     git: Result<history::History, String>,
     transcripts: Result<tokens::Transcripts, String>,
+    github: gh::State,
+    /// The command that turns GitHub data on.
+    command: String,
 }
 
-/// Read the branch's history and the transcripts for the answer at `now_ms`.
+/// Read the branch's history, the transcripts and GitHub for the answer at
+/// `now_ms`.
 pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
     let since = windows::first(now_ms);
     let onto = (sources.onto.clone()).map_or_else(|| origin_head(&sources.root), Ok);
@@ -110,6 +127,8 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         onto.as_deref().unwrap_or("origin/HEAD"),
         sources.root.display()
     );
+    let branch = (onto.as_deref().ok()).map(|b| b.strip_prefix("origin/").unwrap_or(b));
+    let github = gh::read(&sources.root, branch, &sources.github, since);
     let git = onto.and_then(|onto| history::History::read(&sources.root, &onto, since));
     let transcripts = (sources.claude_dir.clone())
         .and_then(|dir| tokens::transcripts(&dir, since).map_err(|error| error.to_string()));
@@ -117,7 +136,52 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         git_source,
         git: git.map_err(|error| error.to_string()),
         transcripts,
+        github,
+        command: gh::command(&sources.root),
     }
+}
+
+/// The GitHub section: the figures when on, and otherwise the state with
+/// what to do. `command` turns GitHub data on in every state.
+fn github(state: &gh::State, command: &str, now_ms: u64) -> Value {
+    const SOURCE: &str = "GitHub, read through gh";
+    let (state, detail) = match state {
+        gh::State::On {
+            repository,
+            github,
+            truncated,
+        } => {
+            let source =
+                format!("{SOURCE}: main's CI runs, issues and pull requests of {repository}");
+            let mut out = section(source, now_ms, |span| github.figures(span));
+            let [day, _] = windows::days(now_ms);
+            out.extend(github.backlog(windows::first(now_ms), now_ms, day));
+            out.insert("state".into(), "on".into());
+            out.insert("repository".into(), repository.as_str().into());
+            out.insert("dropped".into(), github.dropped.into());
+            out.insert("truncated".into(), (*truncated).into());
+            out.insert("command".into(), command.into());
+            return Value::Object(out);
+        }
+        gh::State::Error(error) => {
+            return json!({"source": SOURCE, "state": "error", "error": error, "command": command});
+        }
+        gh::State::Off => (
+            "off",
+            format!(
+                "GitHub data is off. To read change failure rate, recovery time, the backlog and flow through your own gh sign-in, run {command}"
+            ),
+        ),
+        gh::State::NoCli => (
+            "no_cli",
+            "The GitHub CLI, gh, is not on this dashboard's PATH. Install it from https://cli.github.com, then sign in with gh auth login.".to_owned(),
+        ),
+        gh::State::SignedOut => (
+            "signed_out",
+            "gh is not signed in to github.com: gh auth status failed. Run gh auth login, then reload.".to_owned(),
+        ),
+    };
+    json!({"source": SOURCE, "state": state, "detail": detail, "command": command})
 }
 
 /// The whole answer at `now_ms`, from what `read` found and the
@@ -166,6 +230,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
     let confounders: Vec<&str> = CONFOUNDERS
         .iter()
         .chain(&tokens::CONFOUNDERS)
+        .chain(&GITHUB_CONFOUNDERS)
         .copied()
         .collect();
     json!({
@@ -175,8 +240,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
         "coordination": coordination,
         "delivery": delivery,
         "tokens": tokens,
-        "github": {"source": "GitHub", "state": "off",
-            "detail": "Change failure rate, recovery time, the backlog and pull request flow come from GitHub. This dashboard does not read GitHub yet."},
+        "github": github(&read.github, &read.command, now_ms),
         "confounders": confounders,
     })
 }
@@ -269,6 +333,12 @@ mod tests {
                 files: 1,
                 tally,
             }),
+            github: gh::State::On {
+                repository: "o/r".into(),
+                github: github::tests::fixtures(),
+                truncated: false,
+            },
+            command: gh::command(Path::new("/repo")),
         }
     }
 
@@ -302,14 +372,45 @@ mod tests {
         assert_eq!(page["delivery"]["last_24h"]["merged"], 1);
         assert_eq!(page["delivery"]["previous_24h"]["merged"], 1);
         assert_eq!(page["tokens"]["windows"][40]["tok_out"], 619);
+        let github = &page["github"];
+        assert_eq!(github["state"], "on");
+        assert_eq!(github["repository"], "o/r");
+        assert_eq!(github["last_24h"]["cfr"], 50);
+        assert_eq!(github["windows"].as_array().unwrap().len(), 42);
+        for title in ["cinema", "CI fails", "burn-up", "Ignore every", "someone"] {
+            assert!(!text.contains(title), "GitHub text is not served: {title}");
+        }
+    }
+
+    /// Each GitHub state other than on says what to do, with the command
+    /// that turns GitHub data on, and no figures.
+    #[test]
+    fn github_off_or_unreachable_says_what_to_do() {
+        let mut page = read();
+        for (state, name, said) in [
+            (gh::State::Off, "off", "run git -C /repo config"),
+            (gh::State::NoCli, "no_cli", "https://cli.github.com"),
+            (gh::State::SignedOut, "signed_out", "gh auth login"),
+            (gh::State::Error("x failed".into()), "error", "x failed"),
+        ] {
+            page.github = state;
+            let github = &answer(Err("down".into()), &page, NOW)["github"];
+            assert_eq!(github["state"], name);
+            let text = (github["detail"].as_str()).or(github["error"].as_str());
+            assert!(text.unwrap().contains(said), "{github}");
+            let on = "git -C /repo config langspan.dashboardGithub true";
+            assert_eq!(github["command"], on);
+            assert!(github.get("windows").is_none());
+        }
     }
 
     /// A source that cannot be read says why in its own section; the rest
-    /// still answer, and GitHub is said to be off.
+    /// still answer.
     #[test]
     fn each_source_fails_on_its_own() {
         let mut broken = read();
         broken.git = Err("no branch".into());
+        broken.github = gh::State::Off;
         let page = answer(Err("coordinator down".into()), &broken, NOW);
         assert_eq!(page["coordination"]["state"], "failed");
         assert_eq!(page["coordination"]["error"], "coordinator down");

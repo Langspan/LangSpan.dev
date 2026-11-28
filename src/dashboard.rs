@@ -240,6 +240,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
             root: options.root,
             onto: options.onto,
             claude_dir: options.claude_dir,
+            github: Default::default(),
         },
     });
     let active = Arc::new(AtomicUsize::new(0));
