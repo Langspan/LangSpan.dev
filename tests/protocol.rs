@@ -2966,10 +2966,33 @@ const NAMED_0_12: &[&str] = &[
     "withheld_events",
 ];
 
+/// 0.13.0 adds `remote_messages` (messages to sessions on other machines,
+/// #65) and `versioned_keys` (structured keys with their versions, #629).
+const NAMED_0_13: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "confirmed_briefings",
+    "inflight_partial",
+    "interface_notices",
+    "landing_rewrites",
+    "outline_reads",
+    "recap_since",
+    "refusal_outcomes",
+    "remote_messages",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "versioned_keys",
+    "withheld_events",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 14] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 15] = [
     (
         "0.1.0",
         3,
@@ -3053,6 +3076,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 14] = [
         10,
         Some(NAMED_0_12),
         include_str!("../fixtures/event-types/0.12.0.txt"),
+    ),
+    (
+        "0.13.0",
+        10,
+        Some(NAMED_0_13),
+        include_str!("../fixtures/event-types/0.13.0.txt"),
     ),
 ];
 

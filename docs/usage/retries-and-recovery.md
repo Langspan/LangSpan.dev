@@ -78,6 +78,7 @@ events remain: upgrade the client to read them all.
 | 0.10.0 | 78 | none |
 | 0.11.0 | 78 | none |
 | 0.12.0 | 79 | adds `reserved` |
+| 0.13.0 | 81 | adds `keys_recorded`, `remote_message_delivered` |
 
 <!-- end generated -->
 
