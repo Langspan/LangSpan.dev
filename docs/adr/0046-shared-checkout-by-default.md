@@ -21,16 +21,35 @@ neither. Two measurements now favor one checkout.
 
 **The coordination benchmark.** In the push-contention family
 ([benchmark README](../../benchmarks/coordination/README.md#push-contention-push_contention)),
-5 agents, 3 seeds per setup, every task landed in every setup:
+5 agents, 3 seeds (1 to 3) per setup, so 3 trials per setup and 12 in all.
+Every trial passed the combined build and landed all 5 tasks. The agent was
+Claude Code 2.1.332 with model `claude-opus-5-5`, Git 2.56.0, Python 3.15.2,
+LangSpan commit `d7d5c9c1b9f23293cdd360aa6e5c89e356fe65ea`. The run was on the
+owner's Mac on 28 November 2026 (`bench-contention-4arm.sh`); the records
+don't name its hardware model.
 
-- A shared checkout used 30% fewer tokens than worktrees and landed every
-  task 29% sooner, with no rejected pushes.
-- LangSpan in a shared checkout (`langspan_shared`) landed every task 25%
-  sooner than LangSpan with worktrees (`langspan`).
+Totals over the 3 trials of each setup, tokens counting uncached input, cache
+reads, cache writes and output, from the host's usage report:
 
-The epic records these figures. The run's records and its results document
-are kept on the owner's machine, not in this repository. The epic doesn't
-name the hardware or the agent versions.
+| Setup | Tokens | Mean time until all tasks landed | Rejected pushes |
+|---|---|---|---|
+| `shared` | 989,114 | 28.8 s | 0 |
+| `worktrees` | 1,378,008 | 40.5 s | 4 |
+| `langspan_shared` | 1,957,821 | 36.7 s | 0 |
+| `langspan` | 1,706,957 | 49.0 s | 0 |
+
+- A shared checkout used 28% fewer tokens than worktrees and landed every
+  task 29% sooner, with no rejected pushes where worktrees had 4 in 41
+  attempts.
+- LangSpan in a shared checkout landed every task 25% sooner than LangSpan
+  with worktrees, and used 15% more tokens.
+
+This is 3 trials per setup, one machine and one agent, and no confidence
+interval is computed on these differences; the trials varied (worktrees
+landed after 34 to 47 s). The per-trial results are retained outside this
+repository, in the run's `results.md` and `matrix.jsonl` on the owner's
+machine, and aren't published yet. Read the figures as a small experiment,
+not a general speed or cost claim.
 
 **Our own development.** On the owner's Mac, 10 agents in one checkout ran
 in about half the machine's memory. Six agents in worktrees used all of it.
@@ -56,11 +75,14 @@ listed later.
 For edits and shell commands that go through its hooks:
 
 - **Overlapping edits are held.** An edit of a file or symbol that another
-  session holds is refused, and so is an edit that starts from a version the
-  session hasn't read ([ADR 0005](0005-source-versions-and-stale-writes.md),
+  session holds is refused. An edit of a file that changed since the session
+  last knew it is refused once; the retry is admitted, because the refusal
+  tells the session the new version, even if it hasn't re-read. A session's first edit of a file it never read through a
+  reported tool has no known version, so it is admitted without comparison
+  ([ADR 0005](0005-source-versions-and-stale-writes.md),
   [ADR 0012](0012-region-admission.md),
-  [ADR 0028](0028-line-ownership.md)). The agent re-reads and retries, or
-  chooses other work.
+  [ADR 0028](0028-line-ownership.md)). The agent should re-read before it
+  retries, or choose other work.
 - **Sweeping commits are held.** A `git add -A`, `git add .`, `git commit -a`
   or similar command that would take another live session's uncommitted
   changes is held once, with the other session and its files named

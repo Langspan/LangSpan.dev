@@ -487,6 +487,14 @@ coordinator conforms when it grants all four and passes the suite. A breaking
 change, such as withdrawing a capability or redefining a field, becomes
 protocol 2 and wire version 11.
 
+The mapping is built
+([#639](https://github.com/Langspan/LangSpan.dev/issues/639)): the table
+above names the four, and `tests/protocol_conformance.rs` fails when it or
+the spec's status table names others, or when one gains a "since" version.
+`docs/protocol/vectors/versioning.json` replays a version 3 client beside a
+protocol 1 client, each sent its own frame, and a client naming a capability
+the coordinator lacks, answered with what it was granted.
+
 The composition table carries its own `table_version`. A cell change that
 only relaxes a conflict keeps protocol 1. The log records the table's hash,
 so a replay is exact.

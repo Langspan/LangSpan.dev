@@ -20,6 +20,21 @@
           "now_ms": {"$ref": "common.schema.json#/$defs/count"},
           "request": {"$ref": "request.schema.json"},
           "reply": {"oneOf": [{"type": "null"}, {"$ref": "response.schema.json#/$defs/outcome"}]},
+          "frame": {
+            "description": "OPTIONAL. What the response frame carries for this request's version and capabilities: the outcome in that client's shape, and `capabilities` when the response names them. docs/protocol/README.md, 'Versioning'.",
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "required": ["outcome"],
+                "additionalProperties": false,
+                "properties": {
+                  "outcome": {"$ref": "response.schema.json#/$defs/outcome"},
+                  "capabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+                }
+              }
+            ]
+          },
           "log": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/recorded"}}
         }
       }

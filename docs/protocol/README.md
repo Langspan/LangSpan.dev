@@ -129,6 +129,20 @@ capability gates to a client it did not grant that capability. When a request
 names a capability the coordinator does not know, the response MUST carry
 `capabilities`, the names it granted.
 
+**Versioning.** Protocol 1 adds no wire version: it is wire version 10 with
+the four capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
+protocol 1 client names all four. None of them reaches a client that does
+not name it, so a client of versions 3 to 10 that names none is answered in
+its own version's shape and is never sent a protocol 1 field or event. It
+still shares admission with protocol 1 clients: a keyed lease holds its
+whole-file edit, and a key it changed without reporting is refused once to
+the next keyed writer as changed outside any report. A coordinator that
+does not know one of the four answers with `capabilities`, as for any name
+it does not know. The client MUST treat each capability left out of that
+list as not granted, and use the wire version 10 form of what it gates,
+such as an `admit_tool` without `keys`. A breaking change becomes protocol
+2 and wire version 11.
+
 **Retries.** A request ID identifies one operation. A client that retries an
 operation MUST send the same command under the same request ID. The
 coordinator MUST answer an identical retry of a command it recorded with the
@@ -620,15 +634,17 @@ Each file in [`vectors/`](vectors/) is one scenario
 | --- | --- |
 | `description` | What the scenario shows. |
 | `log` | The log before the first step, as `seq` and `event` entries. |
-| `steps` | The requests, in order. Each has `now_ms` (the coordinator's time when it decides the request), `request` (the request frame), `reply` (the expected outcome) and `log` (the entries the request appends, with their `seq`). |
+| `steps` | The requests, in order. Each has `now_ms` (the coordinator's time when it decides the request), `request` (the request frame), `reply` (the expected outcome) and `log` (the entries the request appends, with their `seq`). A step MAY have `frame`: the outcome as it is sent to a client of the request's version and capabilities, and the response's `capabilities` when it carries them. |
 
 To replay a vector against a coordinator:
 
 1. Start the coordinator from the vector's `log`.
 2. For each step, at time `now_ms`, send `request`.
 3. Check that the outcome equals `reply`, and that the entries the
-   coordinator appended equal the step's `log`. For an `error` outcome of
-   another coordinator than the reference, compare `code` only.
+   coordinator appended equal the step's `log`. When the step has `frame`,
+   check the response frame's `outcome` and `capabilities` against it. For
+   an `error` outcome of another coordinator than the reference, compare
+   `code` only.
 
 To add a vector, write its `request` steps with `"reply": null` and
 `"log": []`, run `LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --test
@@ -638,6 +654,10 @@ protocol_conformance`, which fills both from the reference, then review
 
 The vectors:
 
+- [`vectors/versioning.json`](vectors/versioning.json): a version 3 client
+  that names no capabilities beside a protocol 1 client, each answered in
+  its own shape; a name the coordinator does not know is answered with the
+  names it granted; the old client's unreported edit is refused once.
 - [`vectors/sessions.json`](vectors/sessions.json): registration, liveness,
   and refusals of an unknown workspace and a malformed request ID.
 - [`vectors/admission.json`](vectors/admission.json): all-or-none
