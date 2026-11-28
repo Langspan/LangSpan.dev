@@ -198,12 +198,12 @@ pub(crate) fn compare(
 
 /// Group `sessions` by what each is told, in the order each group's first
 /// session appears.
-pub(crate) fn group(
+pub(crate) fn group<K: Ord + Clone>(
     sessions: &[String],
-    mut told: impl FnMut(&str) -> Option<Comparison>,
-) -> Vec<(Option<Comparison>, Vec<String>)> {
-    let mut groups: Vec<(Option<Comparison>, Vec<String>)> = Vec::new();
-    let mut index = BTreeMap::<Option<Comparison>, usize>::new();
+    mut told: impl FnMut(&str) -> K,
+) -> Vec<(K, Vec<String>)> {
+    let mut groups: Vec<(K, Vec<String>)> = Vec::new();
+    let mut index = BTreeMap::<K, usize>::new();
     for session in sessions {
         let comparison = told(session);
         match index.get(&comparison) {

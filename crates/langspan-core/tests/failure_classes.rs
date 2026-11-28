@@ -122,6 +122,7 @@ fn record(
                     interface: None,
                     index_incomplete: false,
                     dependent_paths: Vec::new(),
+                    errors: Vec::new(),
                 })
             }),
             writes_before: tests.as_ref().map(|_| writes),
@@ -320,6 +321,7 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
                 interface: None,
                 index_incomplete: false,
                 dependent_paths: Vec::new(),
+                errors: Vec::new(),
             })),
             writes_before: Some(writes),
             command_id: Some("c".repeat(64)),
@@ -597,6 +599,7 @@ fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
                 })),
                 index_incomplete: false,
                 dependent_paths: Vec::new(),
+                errors: Vec::new(),
             })),
             writes_before: Some(writes),
             command_id: Some("c".repeat(64)),

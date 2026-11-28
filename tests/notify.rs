@@ -478,6 +478,7 @@ fn a_failed_automatic_check_and_a_waiting_handoff_each_get_a_notice() {
                         interface: None,
                         index_incomplete: false,
                         dependent_paths: Vec::new(),
+                        errors: Vec::new(),
                     })),
                     tests: None,
                     rerun: None,

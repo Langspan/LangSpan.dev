@@ -217,6 +217,15 @@ export interface CheckReport {
   interface?: InterfaceCause;
   index_incomplete?: boolean;
   dependent_paths?: string[];
+  /** Capability `build_errors` (issue #703). */
+  errors?: BuildError[];
+}
+
+/** An error a failing check's output named at a workspace file (`checks/report.rs`). */
+export interface BuildError {
+  path: string;
+  line: number;
+  message: string;
 }
 
 /** The tests a check's output named (`flaky.rs`). */

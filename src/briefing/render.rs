@@ -131,6 +131,10 @@ pub(crate) fn render_checks(checks: &[langspan_core::CheckNotice]) -> String {
                 clean(&notice.check_id, 64),
             ),
         };
+        if let Some(blame) = super::blame::render_blame(&notice.errors) {
+            section.push(' ');
+            section.push_str(&blame);
+        }
         if notice.index_incomplete {
             section.push_str(
                 " The source index had no complete scan, so no interface change could be found and the wider check did not run.",

@@ -414,6 +414,48 @@ wider command, makes its test fail. **Not observed on a host:** a real
 Claude Code or Codex session told that the wider check broke, and what it
 does next.
 
+## Whose edit broke the shared build (issue #703), built 28 November 2026
+
+In a shared checkout every session builds the same tree, so one session's
+unfinished edit stops everyone's build. On 28 November 2026 one session
+left a call to a function it had not written and ended; the other sessions
+in the checkout were blocked for over an hour, each guessing whether its
+own edits were the cause.
+
+**Decision.** When an automatic check fails, the daemon reads its output
+for the errors it names at workspace files: rustc's `error` line with its
+`-->` location, `path:line[:col]: error` (C compilers and many linters) and
+tsc's `path(line,col): error`. Warnings and notes are not read, and a path
+counts only when it names a regular file inside the workspace root (a
+symbolic link is not followed). At most 4 errors, one per file, each with
+its redacted line of at most 200 bytes, go with the record's report. The
+core compares each file with each session's recent edits (`touched`):
+
+- A running session that edited the file is told even when another
+  session's writes started the run: "Its errors are in files you edited:
+  `src/cli/run.rs:12` (...). Every session in this checkout builds this
+  tree, so fix it before other work and before you end your turn."
+- The other sessions told about the failure are told whose file it is
+  and that it is not theirs: leave it to that session, and wait or work on
+  what doesn't need the build.
+
+An edited file is evidence of an edit, not of which lines broke: two
+sessions that edited the same file are both told. The errors are advisory
+and gated by the `build_errors` capability ([ADR 0037](0037-protocol-capabilities.md)):
+a client without it is answered without them, and a daemon without it is
+asked to record the check without them.
+
+**Evidence.** Core tests (`crates/langspan-core/tests/build_errors.rs`) tell
+the editor and the other writer apart, name an ended editor without telling
+it, refuse unbounded errors and errors on a pass, and keep the older notice
+shape; breaking the rule that tells the editor makes the first fail. The
+daemon's reader is tested on real files (`src/auto_check/build_errors.rs`),
+the briefing text alone (`src/briefing/blame.rs`), and the wiring through
+the real hook, daemon and check process (`tests/auto_checks.rs`,
+`a_build_error_in_one_sessions_file_tells_it_to_fix_it_and_the_other_to_wait`).
+**Not observed on a host:** a real agent session told it broke the build,
+and whether it fixes the build before ending its turn.
+
 ## Not now, with reasons
 
 - **Selecting dependents' tests from the index.** The source index matches

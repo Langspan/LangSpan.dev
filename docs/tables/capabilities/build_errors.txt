@@ -1,0 +1,1 @@
+a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703)

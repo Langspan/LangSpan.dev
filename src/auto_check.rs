@@ -22,6 +22,8 @@
 //! Nothing here touches coordination state directly: the record goes to the
 //! state owner as a request, like any client's.
 
+mod build_errors;
+
 use crate::{integrate, registration::Registration, test_output};
 use langspan_core::{
     AutoCheck, CheckReport, CheckResult, Command, InterfaceCause, InterfaceChange,
@@ -287,6 +289,8 @@ pub struct Finished {
     rerun: Option<TestResults>,
     /// The workspace's recorded writes before the first run's tree.
     writes_before: u64,
+    /// For a failure: the errors its output named at workspace files.
+    errors: Vec<langspan_core::BuildError>,
 }
 
 struct Running {
@@ -811,6 +815,7 @@ fn report(
             interface,
             index_incomplete,
             dependent_paths,
+            errors: finished.errors,
         })),
         writes_before: finished.tests.as_ref().map(|_| finished.writes_before),
         // An automatic check's command holds no secret (`refuse_secrets`).
@@ -971,6 +976,10 @@ fn run_once(
             return Ended::Cancelled;
         }
     }
+    let errors = match result {
+        CheckResult::Failed { .. } => build_errors::read(root, &output.bytes, output.cut),
+        _ => Vec::new(),
+    };
     let finished = Box::new(Finished {
         tree: before,
         head,
@@ -981,6 +990,7 @@ fn run_once(
         tests,
         rerun,
         writes_before,
+        errors,
     });
     if held {
         Ended::Done(finished)
