@@ -109,6 +109,7 @@ impl Fixture {
                         base_unknown: Vec::new(),
                         regions: Vec::new(),
                         renamed_to: Vec::new(),
+                        rebased: Vec::new(),
                     },
                 };
                 for event in [granted, Event::LeaseCompleted { lease_id }] {
