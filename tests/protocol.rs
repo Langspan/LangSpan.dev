@@ -2989,10 +2989,35 @@ const NAMED_0_13: &[&str] = &[
     "withheld_events",
 ];
 
+/// 0.15.0 adds `build_errors`, `composition_table`, `subscriptions` (written by `write_the_release_row`).
+const NAMED_0_15: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "build_errors",
+    "composition_table",
+    "confirmed_briefings",
+    "inflight_partial",
+    "interface_notices",
+    "landing_rewrites",
+    "outline_reads",
+    "recap_since",
+    "refusal_outcomes",
+    "remote_messages",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "subscriptions",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "versioned_keys",
+    "withheld_events",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 16] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 17] = [
     (
         "0.1.0",
         3,
@@ -3088,6 +3113,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 16] = [
         10,
         Some(NAMED_0_13),
         include_str!("../fixtures/event-types/0.14.0.txt"),
+    ),
+    (
+        "0.15.0",
+        10,
+        Some(NAMED_0_15),
+        include_str!("../fixtures/event-types/0.15.0.txt"),
     ),
 ];
 

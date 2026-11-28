@@ -80,6 +80,7 @@ events remain: upgrade the client to read them all.
 | 0.12.0 | 79 | adds `reserved` |
 | 0.13.0 | 81 | adds `keys_recorded`, `remote_message_delivered` |
 | 0.14.0 | 81 | none |
+| 0.15.0 | 82 | adds `conflict_table_loaded` |
 
 <!-- end generated -->
 
