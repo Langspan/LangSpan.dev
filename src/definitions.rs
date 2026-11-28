@@ -93,10 +93,11 @@ struct Branch {
     added: BTreeSet<(Language, String)>,
 }
 
-/// TypeScript and TSX files call each other.
+/// TypeScript and TSX files call each other, and so do C files and headers.
 fn family(language: Language) -> Language {
     match language {
         Language::Tsx => Language::TypeScript,
+        Language::CHeader => Language::C,
         other => other,
     }
 }

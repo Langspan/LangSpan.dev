@@ -14,7 +14,7 @@ use std::{path::Path, time::Instant};
 /// parsed and every target is a file inside this workspace; otherwise there
 /// is no decision before it, and what it changed is compared after.
 /// `pre_tool_context`: the host gives the model context from the pre-tool
-/// reply, so a formatter notice can reach it (issue #126).
+/// reply, so a break alert can reach it (ADR 0029).
 #[allow(clippy::too_many_arguments)]
 pub fn shell_operation(
     source: &str,
@@ -70,8 +70,8 @@ pub fn shell_operation(
             cwd: cwd.map(str::to_owned),
         }),
         contents: Vec::new(),
-        // The context carries a formatter notice, and a break alert for a
-        // quoted heredoc's calls (`shell_pre`).
+        // The context carries a break alert for a quoted heredoc's calls
+        // (`shell_pre`).
         // A shell write's calls are checked only before it runs.
         pre_tool_context,
     }
@@ -96,6 +96,23 @@ pub(crate) fn shell_looked_at(root: &Path, call: &ShellCall) -> Vec<String> {
         }
     }
     keys
+}
+
+/// The deny reply for a held rewrite, the same on every host (as a held
+/// commit's is).
+fn held_rewrite(reason: String, detail: String) -> Reply {
+    Reply {
+        stdout: json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        })
+        .to_string(),
+        coverage: "denied_rewrite",
+        detail,
+    }
 }
 
 fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<String>, &'static str> {
@@ -148,13 +165,32 @@ impl Session<'_> {
         // for the admission decision.
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
+        let before = crate::shell::snapshot(self.root, snapshot_deadline);
+        // A formatter or golden update that would rewrite another live
+        // session's uncommitted files is held once (issue #689). A held
+        // command does not run, so no run is recorded.
+        let mut rewrite = None;
+        if let (Some(call), Ok(snapshot)) = (call, &before)
+            && let Some(hold) = crate::formatter::notice(
+                self.config,
+                &ids.session_id,
+                call,
+                snapshot,
+                self.deadline,
+            )
+        {
+            if let Some(reason) = hold.reason {
+                return held_rewrite(reason, hold.detail);
+            }
+            rewrite = Some(hold.detail);
+        }
         let mut record = crate::shell::Record {
             session_id: ids.session_id.clone(),
             workspace: Some(crate::shell::workspace_identity(self.root)),
             started_ms: crate::shell::now_ms(),
             started_clock_ms: Some(crate::clock::now_ms()),
             admitted: false,
-            before: crate::shell::snapshot(self.root, snapshot_deadline),
+            before,
             finished_ms: None,
             changed: None,
             unobserved: None,
@@ -212,29 +248,8 @@ impl Session<'_> {
         };
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);
         let mut reply = self.shell_decided(decided, note, started, &record);
-        for detail in [routed, guarded].into_iter().flatten() {
+        for detail in [routed, guarded, rewrite].into_iter().flatten() {
             reply.detail = format!("{}; {detail}", reply.detail);
-        }
-        // A formatter that may rewrite another session's uncommitted files:
-        // said once, never refused (issue #126). Only where the host gives
-        // the model pre-tool context, so the notice is not spent unread.
-        let formatter = match (call, &record.before) {
-            (Some(call), Ok(before)) if pre_tool_context => {
-                crate::formatter::notice(self.config, &ids.session_id, call, before, self.deadline)
-            }
-            _ => None,
-        };
-        if let Some(notice) = formatter {
-            reply.detail = format!("{}; {}", reply.detail, notice.detail);
-            if let Some(context) = notice.context.filter(|_| reply.stdout.is_empty()) {
-                reply.stdout = json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "additionalContext": context,
-                    }
-                })
-                .to_string();
-            }
         }
         // A quoted heredoc states the whole new content of its file, so its
         // calls are checked like a `Write` (ADR 0029). Nothing above denied

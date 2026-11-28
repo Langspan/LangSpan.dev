@@ -4,7 +4,7 @@
 // checks them against it. The rest are `Fields` for now: each alias keeps
 // its Rust type's name, so a later change can type it in place.
 
-import type { FileState, PathRegions, ToolIdentity, UnitKey } from "./values.ts";
+import type { FileState, PathRegions, Rebased, ToolIdentity, UnitKey } from "./values.ts";
 
 /**
  * A structure this client passes through without typing its fields yet.
@@ -51,6 +51,7 @@ export interface Lease {
   regions?: PathRegions[];
   /** A rename's new names, held beside the old one; capability `versioned_keys`. */
   renamed_to?: UnitKey[];
+  rebased_over?: Rebased[];
 }
 
 /** A current holder an admission met. */

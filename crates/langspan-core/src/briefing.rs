@@ -25,7 +25,7 @@ use crate::{
     UncoordinatedNotice, activity_mut, anchors, concerned_paths, current_session, error,
     fingerprint, fingerprint_u64, inflight_cost, inflight_key, inflight_notice, inflight_told,
     interface_impacts, is_false, is_zero, known_session, known_versions, last_peer_edit, left_work,
-    message_cost, owed_to, presence_setting, recent, related_workspace, reservations,
+    message_cost, owed_to, own_paths, presence_setting, recent, related_workspace, reservations,
     retracted_cost, takes_handoff, told_notices, trail, uncoordinated_owed,
     validate_known_workspace, work_paths,
 };
@@ -129,10 +129,7 @@ pub fn briefing_concern(
     now_ms: u64,
 ) -> Option<(String, BTreeSet<String>)> {
     let me = current_session(state, session_id).ok()?;
-    Some((
-        me.workspace_id.clone(),
-        concerned_paths(state, session_id, now_ms),
-    ))
+    Some((me.workspace_id.clone(), concerned_paths(state, me, now_ms)))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -299,8 +296,8 @@ fn brief(
             })
             .unwrap_or_default()
     };
-    let (my_claims, _, mine) = work_paths(session_id);
-    let my_claims: BTreeSet<String> = my_claims.into_iter().collect();
+    let my_claims: BTreeSet<String> = work_paths(session_id).0.into_iter().collect();
+    let mine = own_paths(state, me, now_ms);
     let my_targets = prompt_targets(session_id);
     // What a peer's work or task is compared with: this session's work and
     // the files its own task points at.
@@ -574,7 +571,7 @@ fn brief(
             ))
     });
     remote.truncate(BRIEF_PATHS);
-    let concerned = concerned_paths(state, session_id, now_ms);
+    let concerned = concerned_paths(state, me, now_ms);
     // A notice already told between steps is not told again (issue #214).
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, now_ms)

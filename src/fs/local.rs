@@ -104,6 +104,59 @@ pub(crate) fn private_file(path: &Path, create: bool) -> Result<File, crate::Err
     Ok(file)
 }
 
+/// An owner-only file's bytes, at most `limit` of them; `None` when it does
+/// not exist.
+#[cfg(unix)]
+pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, crate::Error> {
+    use std::io::Read;
+    let file = match private_file(path, false) {
+        Ok(file) => file,
+        Err(error)
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+    };
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("{} exceeds {limit} bytes", path.display()).into());
+    }
+    Ok(Some(bytes))
+}
+
+/// Replaces `directory/name` whole with `bytes`, owner-only, so a reader
+/// never sees half of it.
+#[cfg(unix)]
+pub(crate) fn replace_private(
+    directory: &Path,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), crate::Error> {
+    use std::io::Write;
+    private_directory(directory)?;
+    let temporary = directory.join(format!(".{name}.{}.tmp", std::process::id()));
+    let written = (|| -> Result<(), crate::Error> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, directory.join(name))?;
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
+}
+
 #[cfg(unix)]
 pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {

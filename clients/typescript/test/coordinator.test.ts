@@ -4,7 +4,6 @@
 // Build the binary first (`cargo build`); LANGSPAN_BIN names another one.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmod, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -23,43 +22,21 @@ import {
   isKnownOutcome,
 } from "../src/node.ts";
 import type { Command } from "../src/node.ts";
+import { startCoordinator } from "./daemon.ts";
+import type { Coordinator } from "./daemon.ts";
 
-const repo = new URL("../../../", import.meta.url);
-const bin = process.env.LANGSPAN_BIN ?? new URL("target/debug/langspan", repo).pathname;
-const fixtures = new URL("fixtures/", repo);
+const fixtures = new URL("../../../fixtures/", import.meta.url);
 
+let coordinator: Coordinator;
 let stateDir = "";
 let root = "";
-let daemon: ReturnType<typeof spawn>;
 
 before(async () => {
-  stateDir = await mkdtemp(join(tmpdir(), "langspan-ts-"));
-  root = await mkdtemp(join(tmpdir(), "langspan-ts-root-"));
-  daemon = spawn(bin, ["daemon", "--state-dir", stateDir], {
-    env: { ...process.env, LANGSPAN_AUTOSTART: "off" },
-    stdio: "ignore",
-  });
-  const client = connect(stateDir);
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    try {
-      await client.request({ op: "status" });
-      return;
-    } catch (error) {
-      if (!(error instanceof TransportError) || Date.now() > deadline || daemon.exitCode !== null) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-  }
+  coordinator = await startCoordinator();
+  ({ stateDir, root } = coordinator);
 });
 
-after(async () => {
-  if (daemon.exitCode === null) {
-    daemon.kill();
-    await once(daemon, "exit");
-  }
-  await rm(stateDir, { recursive: true, force: true });
-  await rm(root, { recursive: true, force: true });
-});
+after(() => coordinator.stop());
 
 const rejectsWith = (code: string) => (error: unknown) =>
   error instanceof CoordinatorError && error.code === code && isKnownCode(code);

@@ -658,6 +658,35 @@ public class Orders
         );
     }
 
+    /// A C function holds its comment; a macro directly above it is a
+    /// definition of its own, and an `#include` is in none.
+    #[test]
+    fn a_c_function_holds_its_comment_and_a_macro_above_it_is_its_own() {
+        const C: &str = "#include \"orders.h\"
+
+#define LIMIT 3
+/* Places one order. */
+int place(struct cart *cart)
+{
+    return LIMIT;
+}
+
+static int count(void)
+{
+    return 0;
+}
+";
+        let c = |edit: &Edit| locate("src/orders.c", C.as_bytes(), edit).map(|l| keys(&l));
+        assert_eq!(
+            c(&replace("return LIMIT;", "return 4;")).unwrap(),
+            ["place"]
+        );
+        assert_eq!(c(&replace("one order", "an order")).unwrap(), ["place"]);
+        assert_eq!(c(&replace("LIMIT 3", "LIMIT 4")).unwrap(), ["LIMIT"]);
+        assert_eq!(c(&replace("return 0;", "return 1;")).unwrap(), ["count"]);
+        assert_eq!(c(&replace("orders.h", "shop.h")), None);
+    }
+
     #[test]
     fn a_bracketed_statement_above_a_function_is_not_its_attribute() {
         const SCRIPT: &str =

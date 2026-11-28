@@ -62,9 +62,9 @@ events, not yet observed on a host:
   shell expands nothing, so the body is the file's new content and is checked
   like a `Write`. Any other shape (`>>`, `<<-`, an unquoted delimiter, a
   second heredoc or command, text after the closing line) is not checked.
-  This reading admits nothing: the command's admission is unchanged
-  ([ADR 0011](0011-shell-writes.md); a heredoc gets no decision before it
-  runs until roadmap B5).
+  This reading admits nothing: the command's admission is ADR 0011's, which
+  admits the target of `cat > path` with one heredoc before it runs
+  ([ADR 0011](0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
 
 `NotebookEdit` is not checked: a cell's lines are not the file's lines, and
 the cell's language is not in its input.
@@ -105,7 +105,10 @@ A Java constructor's count is checked against `new T(...)`. A C# parameter
 with a default is optional and `params T[] items` is variadic; a C# extension
 method (`this Cart cart`) has no count, since `cart.F()` and `Carts.F(cart)`
 are both member calls with different counts. A C# constructor's count is
-checked against `new T(...)`; a target-typed `new(...)` names no type. Two
+checked against `new T(...)`; a target-typed `new(...)` names no type. A C
+`(void)` list takes none and `...` is variadic; a C `()` list declares no
+parameters before C23, so it has no count, and nor does a function-like
+macro. Two
 definitions of one name in one file, a signature cut at its 240-byte bound, or
 any parameter shape not listed has no count, and its notice cannot alert.
 
@@ -235,8 +238,8 @@ the model before the write except by refusing it, which this does not do.
 On Gemini CLI the alert is the `AfterTool` reply's context instead, also read
 with the write's result; when both a break alert and a mid-turn briefing are
 due there, the alert is given and the briefing waits for the next completed
-call. When a shell command's reply already carries a formatter notice, the
-alert follows it in the same context. The text, bounds and once-per-notice
+call. (A formatter notice no longer shares the context: since issue #689 it
+holds the command instead, ADR 0011.) The text, bounds and once-per-notice
 rule are the same on every host.
 
 The text: a header saying the calls are matched by name, not resolved, and

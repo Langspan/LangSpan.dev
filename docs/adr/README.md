@@ -52,3 +52,4 @@ record's new number and isn't listed.
 - [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1
 - [ADR 0044](0044-reserved-numbers.md): Reserved numbers
 - [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources
+- [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode

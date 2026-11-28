@@ -24,8 +24,13 @@ impl Log {
         self.events.push(RecordedEvent { seq, event });
     }
 
+    /// As the store starts a generation: `booted` and the conflict table's
+    /// record, then the clock anchor, which an older build did not write.
     fn boot(&mut self, generation: u64, clock_ms: u64, wall_ms: Option<u64>) {
         self.record(Event::Booted { generation });
+        self.record(Event::ConflictTableLoaded {
+            sha256: "0".repeat(64),
+        });
         if let Some(wall_ms) = wall_ms {
             self.record(Event::ClockAnchored {
                 anchor: ClockAnchor {

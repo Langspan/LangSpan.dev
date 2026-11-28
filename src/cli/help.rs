@@ -126,11 +126,22 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
+  ship BRANCH COMMIT... [--remote NAME] [--root DIR]
+                                 Put your own commits (oldest first) on your pull-
+                                 request BRANCH without touching your checkout:
+                                 cherry-picked in memory onto the remote's BRANCH, or
+                                 its default branch when BRANCH is new, and pushed as
+                                 a fast-forward. Never forced, never to the default
+                                 branch. On a conflict nothing is pushed and the paths
+                                 are named (exit 1)
+  ship BRANCH --sync [--remote NAME] [--root DIR]
+                                 Merge the remote's default branch into its BRANCH in
+                                 memory and push the merge, as for ship
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID
                                  Stop the waiting landing ID; it pushes nothing
-  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#)
+  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;
                                  [--renamed]: under the newest name a recorded
@@ -318,6 +329,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  200 bytes. Sound off unless --sound on. Kept as notify
                                  and notify_sound in config.json; status names the
                                  notifier found on this PATH, or says none was
+  websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
+                                 ("websocket" in config.json), printed once and kept
+                                 only as a digest; revoke stops it at once
   statusline [--root DIR] [--deadline-ms N]
                                  One line for the person: current sessions of this
                                  repository and refusals since local midnight, as

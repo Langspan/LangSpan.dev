@@ -23,6 +23,7 @@ macro_rules! vectors {
 
 vectors! {
     Booted => "booted-event-v10.json",
+    ConflictTableLoaded => "conflict-table-loaded-event-v10.json",
     ClockAnchored => "clock-anchored-event-v10.json",
     WriteRefused => "write-refused-event-v10.json",
     WriteWaited => "write-waited-event-v10.json",

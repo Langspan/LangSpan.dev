@@ -257,6 +257,8 @@ fn a_starting_session_is_told_who_is_editing_what_and_only_again_when_it_changes
     let context = changed.context.unwrap();
     assert!(context.contains(r#"editing now: "b.txt""#), "{context}");
     assert!(context.contains(r#"edited: "a.txt" ("#), "{context}");
+    // A prompt in a continuing context is not told its session ID again.
+    assert!(!context.contains("Your LangSpan session ID"), "{context}");
 
     // A resumed or compacted context has lost the briefing: start delivers again.
     let resumed = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
@@ -311,11 +313,15 @@ fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_wo
             .coverage,
         "session_ended"
     );
+    // Nothing to brief: a starting context is still told its own session ID
+    // (issue #687).
     let after = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
+    let own = format!("Your LangSpan session ID is claude-code.{ALICE}.");
     assert_eq!(
-        (after.coverage.as_str(), after.stdout.as_str()),
-        ("no_briefing", "")
+        (after.coverage.as_str(), after.context.as_deref()),
+        ("no_briefing", Some(own.as_str()))
     );
+    assert!(context.starts_with(&format!("{own}\n\n")), "{context}");
     assert!(f.state().activity[&format!("claude-code.{BOB}")].ended);
     // Had a session left edits behind, they would still be reported, as an
     // ended session's.
@@ -359,7 +365,9 @@ fn a_session_starting_after_the_workspace_was_away_is_told_what_happened_since()
     assert_eq!(start.coverage, "briefed");
     let context = start.context.unwrap();
     assert!(
-        context.starts_with(&format!("{HEADER}ended: codex session {BOB}.\n\n")),
+        context.starts_with(&format!(
+            "Your LangSpan session ID is claude-code.{CAROL}.\n\n{HEADER}ended: codex session {BOB}.\n\n"
+        )),
         "{context}"
     );
     assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
@@ -663,6 +671,25 @@ fn news_since_the_last_prompt_reaches_the_model_after_its_next_tool_call() {
     claude_tool(&f, "PreToolUse", "Write", ALICE, "a2", input.clone());
     let quiet = claude_tool(&f, "PostToolUse", "Write", ALICE, "a2", input);
     assert_eq!(quiet.stdout, "", "unchanged news is not repeated");
+}
+
+/// Issue #686: in one checkout, a peer's finished edit to a file this
+/// session created arrives at this session's next tool call. A real daemon
+/// and real hooks: the order of the two sessions' calls is what is verified.
+#[test]
+fn a_peers_edit_to_a_file_this_session_created_reaches_it_at_its_next_tool_call() {
+    let mut f = Fixture::new();
+    f.start();
+    fs::create_dir(f.root().join("pkg")).unwrap();
+    claude_writes(&f, ALICE, "a1", "pkg/new.json", "{}\n");
+    // The first scan would otherwise make the branch news to Alice.
+    f.wait_for_repositories(1);
+    claude_writes(&f, BOB, "b1", "pkg/new.json", "{\"x\": 1}\n");
+    let input = json!({"file_path": f.root().join("b.txt"), "content": "x"});
+    claude_tool(&f, "PreToolUse", "Write", ALICE, "a2", input.clone());
+    let post = claude_tool(&f, "PostToolUse", "Write", ALICE, "a2", input);
+    let context = post.context.expect("Bob's edit arrives mid-turn");
+    assert!(context.contains("pkg/new.json"), "{context}");
 }
 
 #[test]
@@ -1598,7 +1625,14 @@ fn many_long_escaped_paths_keep_the_recent_section_within_its_wire_budget() {
     // A delivering start fits its frame too and is still briefed.
     let start = f.lifecycle("claude-code", "SessionStart", DAVE, &f.root());
     assert_eq!(start.coverage, "briefed", "{}", start.stdout);
-    assert!(start.context.unwrap().contains(RECENT));
+    let context = start.context.unwrap();
+    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    // This start is over-full: its own session ID comes first (issue #687),
+    // and the recent section, with no room left, is counted.
+    let own = format!("Your LangSpan session ID is claude-code.{DAVE}.\n\n");
+    assert!(context.starts_with(&own), "{context}");
+    assert!(!context.contains(RECENT), "{context}");
+    assert!(context.contains("more notice(s) not shown"), "{context}");
 }
 
 // Presence (roadmap A13): where peers are looking, from recorded Read and

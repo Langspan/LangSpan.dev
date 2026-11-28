@@ -96,3 +96,10 @@ path = "fuzz_targets/graph_csharp.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "graph_c"
+path = "fuzz_targets/graph_c.rs"
+test = false
+doc = false
+bench = false

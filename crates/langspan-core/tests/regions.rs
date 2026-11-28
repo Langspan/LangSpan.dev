@@ -419,6 +419,7 @@ fn a_replayed_lease_with_invalid_regions_is_rejected() {
                 ..located(V1, vec![lines(1, 2)])
             }],
             renamed_to: Vec::new(),
+            rebased: Vec::new(),
         },
     };
     let before = state.clone();

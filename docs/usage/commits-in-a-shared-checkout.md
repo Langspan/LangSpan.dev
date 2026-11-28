@@ -51,7 +51,8 @@ it; one that joins two sessions' lines into one makes a hunk whose owner is
 not known, and the command refuses. Run from an agent's shell (Claude Code
 `Bash`, Codex `Bash`, Cursor `Shell`), the
 session is the one running the command; from a terminal, pass `--session` (a
-briefing says "Your session ID is …"). It looks for the running command in its own state directory, so
+session's first briefing says "Your LangSpan session ID is …", and so
+does `status --mine`). It looks for the running command in its own state directory, so
 with hooks installed under `--state-dir`, pass the same `--state-dir`; when
 it finds no running session, the error names the directory it looked in and,
 if a LangSpan hook installed in the checkout names another one, that one.
@@ -92,6 +93,7 @@ langspan status --mine [--session ID] [--root DIR] [--json]
 ```
 
 ```text
+Uncommitted changes of this session (claude-code.…):
 shared.txt  mixed  lines 10-14 mine, line 22 no session's, lines 40-41 claude-code.…
 src/new.rs  mine   lines 1-30
 3 changed file(s) hold other sessions' lines.
@@ -111,6 +113,56 @@ are listed (`truncated` when there are more). It runs the same attribution as
 private index, no commit, and Git reads run with `--no-optional-locks`. The
 MCP tool `langspan_my_changes` does the same. Other worktrees and machines
 are not included.
+
+## Ship your commits to a pull-request branch
+
+Every session in a shared checkout commits to the one branch checked out
+there. A team that merges through pull requests needs each task's commits on
+a branch of its own. To put them there without a checkout:
+
+```sh
+langspan ship BRANCH COMMIT... [--remote NAME] [--root DIR] [--json]
+```
+
+```text
+Shipped 2 commit(s) to origin/feat/upload at 4f1c… (a new branch from origin/main). Your checkout was not changed. Open its pull request once with: gh pr create --head feat/upload
+```
+
+Name the commits `commit --mine` printed, oldest first. Each is
+cherry-picked in memory (`git merge-tree`) onto the remote's `BRANCH`, or
+onto its default branch when `BRANCH` does not exist yet, keeping its author
+and message, and the result is pushed as a fast-forward. A commit whose
+change the branch already has is left out, so shipping the same commits again
+pushes nothing. Nothing is checked out: your working tree, index, `HEAD`,
+branches and remote-tracking branches stay as they were, and other sessions'
+uncommitted work is not touched. The push is never forced. Ship refuses the
+remote's default branch (use [`land`](checks-and-landing.md) for that),
+`HEAD`, a full ref and merge commits, before anything is fetched.
+
+When a commit does not apply cleanly, nothing is pushed and the conflicting
+paths are listed (exit 1). Edit those files in the checkout so your change
+fits, commit with `commit --mine` and ship that commit too. When the remote
+refuses the push (the branch moved since the fetch, or a hook or protection
+rule refused it), the reason is what Git and the remote said; run ship again
+to build on the branch's new tip.
+
+To bring a pull-request branch that is behind the default branch up to date,
+the same way:
+
+```sh
+langspan ship BRANCH --sync [--remote NAME] [--root DIR] [--json]
+```
+
+It merges the remote's default branch into the remote's `BRANCH` in memory
+and pushes the merge as a fast-forward, or says the branch already contains
+it. On a conflict it pushes nothing and lists the paths; fix them in the
+checkout and ship a commit instead.
+
+`--json` gives `result` (`pushed`, `nothing_to_ship`, `conflict` or
+`refused`), `branch`, and as they apply `commit`, `onto`, `new_branch`,
+`commits`, `paths` and `said`. Naming the commits is required for now; a
+later version is to default to the session's own `commit --mine` commits
+since its last ship.
 
 ## Take over an ended session's uncommitted work
 
@@ -200,22 +252,31 @@ session edited through its edit tool while the command ran
 ([ADR 0011](../adr/0011-shell-writes.md)). A line two sessions both wrote (a
 blank line, a closing brace) goes with the lines around it in a hunk, so it
 does not stop either session's `commit --mine`
-([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)).
+([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)). So is a line a
+formatter joins from one session's line and another's: the first of the two
+to commit takes it with its own lines, and the other's commit takes the rest.
 
-Before such a command runs, the Bash pre-tool hook on Claude Code and Codex
-tells the session, once, which other live sessions have uncommitted changes in
-files it may rewrite: "LangSpan: this command may reformat files that another
-session in this checkout has not committed.", then each session and at most
-eight of its files, then how many more. The command is not refused, and the
-host's own permission prompt is unchanged. The hook recognises `cargo fmt` in
-any form (it formats every file of the workspace, even when files follow
-`--`), `rustfmt FILE...` (those files and the modules they declare) and
-`prettier --write PATH...` (directly or through `npx`, `pnpm exec` or `yarn`).
-A check such as `cargo fmt --check` or `prettier --check .` names nothing.
-The same files are not named again whichever formatter runs; a new file is.
-The hook's log line says why no notice was given (`formatter notice: …`). In a
-shared checkout, format only the files you changed, by name: `rustfmt FILE...`
-or `prettier --write FILE...`. The LangSpan skill says so too.
+A reformat that changes tokens still leaves lines nobody's. So before such a
+command runs, the Bash pre-tool
+hook holds it, once, when other live sessions have uncommitted changes in
+files it may rewrite: "LangSpan held this command: it may rewrite files that
+another live session in this checkout has not committed.", then each session
+and at most eight of its files, then how many more, then how to scope the
+command to your own files. The hold is a `deny` with coverage
+`denied_rewrite`, on every host. The hook recognises `cargo fmt` in any form
+(it formats every file of the workspace, even when files follow `--`),
+`rustfmt FILE...` (those files and the modules they declare), `prettier
+--write PATH...` (directly or through `npx`, `pnpm exec` or `yarn`), and
+`cargo test` or `cargo nextest run` with `LANGSPAN_UPDATE_GOLDEN` set and no
+test filter, `-E` or `--test` (a golden update can rewrite any file). A check
+such as `cargo fmt --check` or `prettier --check .`, or a golden update scoped
+to named tests, holds nothing. The same files do not hold a command again,
+whichever formatter runs, so running the same command again runs it; a new
+file holds it once more. The hook's log line says why nothing was held
+(`rewrite hold: …`). In a shared checkout, format only the files you changed,
+by name: `rustfmt FILE...` or `prettier --write FILE...`, and update only the
+golden files of your own tests (`LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run -E
+'test(NAME)'`). The LangSpan skill says so too.
 
 When a Git step fails, the error names the step, its exit status and what Git
 said (its last lines, at most 1 KiB, redacted as other relayed text is). The

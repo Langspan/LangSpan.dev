@@ -80,18 +80,24 @@ function body(sources: string[], header: RegExp): { attributes: string; lines: s
   return undefined;
 }
 
-/** The fields of the fields-and-attributes lines at `indent`. */
+/**
+ * The fields of the fields-and-attributes lines at `indent`, each under its
+ * wire name: serde's `rename` when the field has one. An attribute can span
+ * several lines.
+ */
 function fields(lines: string[], indent: string, structDefault: boolean, prefix = ""): Shape {
   const shape: Shape = new Map();
   let attributes = "";
   for (const line of lines) {
-    if (line.startsWith(`${indent}#[`)) attributes += line;
-    else if (line.trim().startsWith("//")) continue;
-    else {
-      const field = new RegExp(`^${indent}${prefix}(\\w+): (.+),$`).exec(line);
-      if (field) shape.set(field[1]!, wireField(field[2]!, attributes, structDefault));
-      attributes = "";
+    if (line.trim().startsWith("//")) continue;
+    const field = new RegExp(`^${indent}${prefix}(\\w+): (.+),$`).exec(line);
+    if (!field) {
+      attributes += line;
+      continue;
     }
+    const renamed = /\brename = "(\w+)"/.exec(attributes)?.[1];
+    shape.set(renamed ?? field[1]!, wireField(field[2]!, attributes, structDefault));
+    attributes = "";
   }
   return shape;
 }

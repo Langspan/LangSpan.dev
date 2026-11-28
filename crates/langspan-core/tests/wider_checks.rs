@@ -164,6 +164,7 @@ fn record_with(
             interface: interface.map(Box::new),
             index_incomplete: false,
             dependent_paths,
+            errors: Vec::new(),
         })),
         tests: None,
         rerun: None,
@@ -413,6 +414,7 @@ fn a_reported_grade_that_disagrees_with_the_result_does_not_apply() {
         interface_grade: grade,
         interface: Some(Box::new(cause(&["cli/src/main.rs"]))),
         index_incomplete: false,
+        errors: Vec::new(),
     };
     for grade in [Some(InterfaceGrade::Kept), None] {
         let event = Event::CheckReported {

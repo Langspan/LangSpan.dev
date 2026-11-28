@@ -39,6 +39,8 @@ order. The table below is generated: each row's fields are
 | --- | --- | --- |
 | `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags`; `recap`'s `tag` (roadmap E1) | 9 |
 | `briefing_memory` | a session activity's `told`, `told_at_ms` and `context`; a briefing's `unchanged`; a delivery's `told` and `told_at_ms`; the `context_added` and `told_forgotten` events; `brief`'s `changes_only` (issue #222) | 7 |
+| `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) | none |
+| `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
@@ -50,6 +52,7 @@ order. The table below is generated: each row's fields are
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) | none |
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) | 4 |
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) | none |
+| `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) | 6 |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) | none |
 | `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) | 4 |

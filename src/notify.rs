@@ -569,24 +569,10 @@ const CONFIG_LIMIT: u64 = 8192;
 fn read_config(
     state_dir: &Path,
 ) -> Result<serde_json::Map<String, serde_json::Value>, crate::Error> {
-    use std::io::Read;
-    let path = state_dir.join("config.json");
-    let file = match crate::local::private_file(&path, false) {
-        Ok(file) => file,
-        Err(error)
-            if error
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
-        {
-            return Ok(serde_json::Map::new());
-        }
-        Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+    let Some(bytes) = crate::local::read_private(&state_dir.join("config.json"), CONFIG_LIMIT)?
+    else {
+        return Ok(serde_json::Map::new());
     };
-    let mut bytes = Vec::new();
-    file.take(CONFIG_LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > CONFIG_LIMIT {
-        return Err("config.json exceeds 8 KiB".into());
-    }
     match serde_json::from_slice(&bytes)? {
         serde_json::Value::Object(map) => Ok(map),
         _ => Err("config.json must hold a JSON object".into()),
@@ -612,7 +598,6 @@ pub fn configure(
     on: bool,
     sound: Option<bool>,
 ) -> Result<(bool, bool), crate::Error> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
     crate::local::private_directory(state_dir)?;
     let mut config = read_config(state_dir)?;
     config.insert("notify".into(), on.into());
@@ -624,23 +609,7 @@ pub fn configure(
     if bytes.len() as u64 > CONFIG_LIMIT {
         return Err("config.json would exceed 8 KiB".into());
     }
-    let temporary = state_dir.join(format!(".config.json.{}.tmp", std::process::id()));
-    let written = (|| -> Result<(), crate::Error> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-            .open(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, state_dir.join("config.json"))?;
-        Ok(())
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    written?;
+    crate::local::replace_private(state_dir, "config.json", &bytes)?;
     configured(state_dir)
 }
 
@@ -694,6 +663,7 @@ mod tests {
                 interface_grade: None,
                 interface: None,
                 index_incomplete: false,
+                errors: Vec::new(),
             },
         };
         let notices = notices_for(

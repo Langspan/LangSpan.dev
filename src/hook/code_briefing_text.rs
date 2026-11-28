@@ -398,6 +398,7 @@ fn failed_check(tail: &str) -> langspan_core::CheckNotice {
         interface_grade: None,
         interface: None,
         index_incomplete: false,
+        errors: Vec::new(),
     }
 }
 

@@ -20,6 +20,7 @@
     "event": {
       "oneOf": [
         {"$ref": "#/$defs/booted"},
+        {"$ref": "#/$defs/conflict_table_loaded"},
         {"$ref": "#/$defs/workspace_registered"},
         {"$ref": "#/$defs/session_registered"},
         {"$ref": "#/$defs/session_liveness_observed"},
@@ -56,7 +57,7 @@
         "type": {
           "type": "string",
           "minLength": 1,
-          "not": {"enum": ["booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
+          "not": {"enum": ["booted", "conflict_table_loaded", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
         }
       }
     },
@@ -102,6 +103,16 @@
       "properties": {
         "type": {"const": "booted"},
         "generation": {"type": "integer", "minimum": 1}
+      }
+    },
+    "conflict_table_loaded": {
+      "description": "The SHA-256 of the conflict table that decides this generation's stale writes, committed with booted (capability composition_table).",
+      "type": "object",
+      "required": ["type", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "conflict_table_loaded"},
+        "sha256": {"$ref": "common.schema.json#/$defs/digest"}
       }
     },
     "workspace_registered": {

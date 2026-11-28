@@ -73,6 +73,13 @@ that came from a peer or the repository is cleaned and quoted. The core also
 stops adding peers once the result would pass 40 KiB, so a briefing always fits
 one 64 KiB frame.
 
+S's own work is what it holds, its declared intent, and every file it wrote in
+this daemon generation (the newest 32), however long ago (added 28 November
+2026, issue #686). In a shared checkout those writes stay uncommitted in S's
+tree, so a peer's later edit of one, or an interface change to a name one of
+them uses, reaches S at its next tool call. A peer's side is unchanged: S
+appears in P's briefing only for what S did within the 30 minutes above.
+
 **Not twice.** The core stores a 64-bit fingerprint of the last briefing
 delivered to each session, computed without ages. A prompt delivers only when
 it changed. The fingerprint also leaves out the branch of a peer in S's own
@@ -491,7 +498,9 @@ core does with an eight-hour gap.
 - `status` returns a bounded view of current work in one frame: open
   admissions, live or recent sessions and their activity, with closed
   admissions counted per session. When even that exceeds the frame, activity
-  and other histories are left out first and named in its summary. The whole
+  and other histories are left out first and named in its summary, then
+  workspaces nothing shown refers to, then sessions least recently active
+  first, so that many sessions in one checkout still get an answer. The whole
   state, history included, is paged with `status --all`; a record larger
   than a page is given in ordered parts of its JSON. A caller that decides
   from a part the view may leave out (a retry's landing, a workspace's scan,

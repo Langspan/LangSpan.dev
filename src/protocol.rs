@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::{self, BufRead, BufReader, Read};
 
+mod subscribe;
+pub(crate) use subscribe::{
+    Frame, ResyncReason, SUBSCRIPTIONS, SubscribeCommand, SubscribeRequest, encode_frame,
+};
+
 /// The version changes only for a breaking change: a field removed or
 /// redefined, or a capability withdrawn. A new wire field adds a line to
 /// `CAPABILITIES` instead (ADR 0037). Versions 3 to 10 are frozen shapes,
@@ -41,6 +46,8 @@ pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
+    ("build_errors", None),
+    ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
@@ -52,6 +59,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
+    ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
@@ -251,6 +259,10 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("symbol_findings") {
         strip(value, is_check, &["symbol_findings"]);
     }
+    // A check notice's (issue #703); no check record has `errors`.
+    if !granted.has("build_errors") {
+        strip(value, is_check, &["errors"]);
+    }
     if !granted.has("refusal_outcomes") {
         strip(value, is_counts, &["refusal_outcomes"]);
     }
@@ -266,6 +278,10 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     }
     if !granted.has("versioned_keys") {
         strip(value, is_lease, &["renamed_to"]);
+    }
+    if !granted.has("composition_table") {
+        strip(value, is_lease, &["rebased_over"]);
+        strip(value, is_key_version, &["change", "intent"]);
     }
     // Stored objects an earlier client reads with unknown fields refused
     // (ADR 0041): a link's choice, a sent message's flag and what a
@@ -296,9 +312,16 @@ fn is_publication(fields: &Map<String, Value>) -> bool {
 }
 
 /// A lease (`Lease`: an object with `lease_id`, `expires_at_ms` and `paths`).
-/// No other object has `renamed_to`, so a wider match strips nothing else.
+/// No other object has `renamed_to` or `rebased_over`, so a wider match
+/// strips nothing else.
 fn is_lease(fields: &Map<String, Value>) -> bool {
     has_all(fields, &["lease_id", "expires_at_ms", "paths"])
+}
+
+/// A key at a version (`StaleKey`, `KeyVersion`, `RecordedKey`: objects with
+/// `key`, `version` and `hash`). Only a stale key has `change` or `intent`.
+fn is_key_version(fields: &Map<String, Value>) -> bool {
+    has_all(fields, &["key", "version", "hash"])
 }
 
 /// What a client needs to read an event type (issue #331).
@@ -325,6 +348,7 @@ fn event_needs(event: &Event) -> Needs {
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
+        E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
@@ -553,6 +577,15 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
         && !granted.has("remote_messages")
     {
         *remote_messages = false;
+    }
+    // Advisory: the check's result and notice are recorded without them.
+    if let Command::RecordCheck {
+        report: Some(report),
+        ..
+    } = command
+        && !granted.has("build_errors")
+    {
+        report.errors.clear();
     }
     match command {
         Command::Brief { changes_only, .. } if !granted.has("briefing_memory") => {

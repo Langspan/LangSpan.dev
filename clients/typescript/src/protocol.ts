@@ -26,6 +26,8 @@ export const MAX_FRAME_BYTES = 65_536;
 export const CAPABILITIES = [
   "anchored_notes",
   "briefing_memory",
+  "build_errors",
+  "composition_table",
   "confirmed_briefings",
   "inflight_partial",
   "interface_notices",
@@ -37,6 +39,7 @@ export const CAPABILITIES = [
   "rename_holds",
   "renames",
   "reservations",
+  "subscriptions",
   "symbol_findings",
   "tolerant_responses",
   "trails",
@@ -45,13 +48,13 @@ export const CAPABILITIES = [
 ] as const;
 
 /**
- * Capabilities of protocol 1 that no coordinator grants yet, so this client
- * names none of them and has no type for their frames (ADR 0043,
- * "Versioning"). Each one's slice adds it to `CAPABILITIES` with its types.
+ * What the coordinator serves and this client does not speak yet (ADR 0043,
+ * "Transport"). The client names the `subscriptions` capability, which
+ * changes no answer to a request, and has no call or type for its frames.
  */
 export const NOT_YET_AVAILABLE = {
-  subscriptions: "#628: `subscribe` and its event and `resync` frames",
-  loopback_websocket: "#653: a second transport for the same frames, protocol 1.1",
+  subscribe: "#628: a held connection, `subscribe` and its `subscribed`, `event` and `resync` frames",
+  loopback_websocket: "#653: a `Transport` over the coordinator's opt-in loopback WebSocket",
 } as const;
 
 export interface Request {
@@ -86,11 +89,12 @@ export type Answer = Response & { outcome: Exclude<Outcome, ErrorOutcome> };
  * without the trailing newline. The Node adapter speaks the Unix socket; a
  * browser embedder supplies one that forwards frames to a local host.
  *
- * Not yet available (`NOT_YET_AVAILABLE`): subscriptions (#628) and the
- * loopback WebSocket (#653). A subscription keeps its connection open after
- * the answer, so it will be a second, streaming method beside `exchange`;
- * the WebSocket will be another `Transport` carrying the same frames.
- * Neither frame shape is specified yet, so this client defines neither.
+ * Not yet available here (`NOT_YET_AVAILABLE`): subscriptions (#628) and the
+ * loopback WebSocket (#653), which the coordinator serves. A subscription
+ * keeps its connection open after the answer, so it will be a second,
+ * streaming method beside `exchange`; the WebSocket will be another
+ * `Transport` carrying the same frames. docs/protocol/README.md,
+ * "Subscriptions", specifies the frames.
  */
 export interface Transport {
   exchange(frame: string, signal?: AbortSignal): Promise<string>;

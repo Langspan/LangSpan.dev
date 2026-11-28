@@ -146,11 +146,37 @@ fn text(output: &Output) -> String {
 
 /// The last line setup printed to stdout.
 fn last_line(output: &Output) -> String {
+    line_from_end(output, 0)
+}
+
+/// The line `back` lines before the last that setup printed to stdout.
+fn line_from_end(output: &Output, back: usize) -> String {
     String::from_utf8_lossy(&output.stdout)
         .lines()
-        .last()
+        .rev()
+        .nth(back)
         .unwrap_or_default()
         .to_owned()
+}
+
+/// How `install --apply` and `setup` tell you to work (ADR 0046).
+const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.";
+
+#[test]
+fn install_apply_ends_on_how_to_work_and_a_dry_run_does_not() {
+    // A process test: what the installed binary prints to a person, from a
+    // real home's host files.
+    let base = Base::new();
+    let home = base.home().to_string_lossy().into_owned();
+    let dry = base.run(&["install", "--home", &home], None);
+    assert!(dry.status.success(), "{}", text(&dry));
+    assert!(!text(&dry).contains(ONE_CHECKOUT), "{}", text(&dry));
+    let applied = base.run(&["install", "--home", &home, "--apply"], None);
+    assert!(applied.status.success(), "{}", text(&applied));
+    assert!(text(&applied).contains("Wrote "), "{}", text(&applied));
+    assert_eq!(last_line(&applied), ONE_CHECKOUT, "{}", text(&applied));
+    let removed = base.run(&["uninstall", "--home", &home, "--apply"], None);
+    assert!(!text(&removed).contains(ONE_CHECKOUT), "{}", text(&removed));
 }
 
 #[test]
@@ -243,6 +269,9 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     assert!(doctor.status.success(), "{}", text(&doctor));
     // Setup ends on the next step, after whatever doctor found (issue #290).
     assert_eq!(last_line(&output), "Try it: langspan demo", "{shown}");
+    // Once: install's own line is not printed again inside setup.
+    assert_eq!(line_from_end(&output, 1), ONE_CHECKOUT, "{shown}");
+    assert_eq!(shown.matches(ONE_CHECKOUT).count(), 1, "{shown}");
     assert!(
         base.home()
             .join(".claude/skills/langspan/SKILL.md")
@@ -263,6 +292,7 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     );
     assert!(!shown.contains("Wrote "), "{shown}");
     assert_eq!(last_line(&again), "Try it: langspan demo", "{shown}");
+    assert_eq!(line_from_end(&again, 1), ONE_CHECKOUT, "{shown}");
     assert_eq!(base.snapshot_of_setup(), before, "{shown}");
     assert_eq!(daemons_for(&base.0), coordinator, "{shown}");
 }

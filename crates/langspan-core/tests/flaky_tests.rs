@@ -165,6 +165,7 @@ fn record_as(
                 interface: None,
                 index_incomplete: false,
                 dependent_paths: Vec::new(),
+                errors: Vec::new(),
             })),
             tests: Some(tests),
             rerun,

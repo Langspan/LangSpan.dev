@@ -17,7 +17,7 @@ needs to know what each file defines and what each file mentions.
 Tree-sitter and returns the symbols it defines (name, kind, line range,
 signature text up to the body, whether exported by the language's own rule),
 the names it mentions and what it imports. Rust, Python, TypeScript/JavaScript
-(including TSX/JSX), Go, Java and C#, chosen by file extension. It does no I/O. Inputs
+(including TSX/JSX), Go, Java, C# and C, chosen by file extension. It does no I/O. Inputs
 over 1 MiB are refused; a file with a syntax error is indexed as far as it
 parsed and marked partial.
 
@@ -85,6 +85,36 @@ and
 `tests/break_alerts.rs`; and
 `stdio_check_write_reports_a_peers_csharp_signature_and_body_changes` in
 `tests/mcp.rs`.
+
+**C** (`.c`, and `.h` as `c_header`, added 28 November 2026 for roadmap D6,
+[issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Function
+definitions, prototypes and function-like macros are functions; a `struct`,
+`union` or `enum` with a body, and each `typedef` name, is a type; object-like
+macros, enumerators and file-scope objects that are themselves `const`
+(`const int A`, `const char *const NAME`, but not `const char *name`) are
+constants, one per declarator. C has no methods, interfaces or modules.
+Variables are not symbols, nor is anything declared in a function's body. The
+export rule follows linkage: in a `.c` file, a function or object is exported
+unless it is `static`, and a type, macro or enumerator is not, since it reaches
+no other file. In a header everything is exported, `static inline` functions
+included, because every file that includes it can use it. A `.h` file of a C++
+project parses as far as C allows and is marked partial. A function's
+signature is its declaration up to its body (`static int count(struct cart
+*c)`); a prototype's is the whole declaration; a macro's ends before its value,
+so changing `#define LIMIT 3` to `4` changes no signature; a typedef's leaves
+out the body of a struct it defines (`typedef struct order order_t`); a
+struct's is `struct order`, so a changed field is not an interface change. A
+function's or function-like macro's body is its block for a rename (D7). An
+import is an `#include` target: `"orders.h"` without its quotes, `<stdio.h>`
+with its brackets. A quoted one resolves to the file it names from the
+including file's directory; an include path (`-I`) is a build setting and is
+not read. References are identifiers, type names and field names. Calls are
+calls by name and through a struct (`s.f(x)`, `p->f(x)`, both member calls);
+a call through a dereferenced pointer (`(*f)(x)`) names no function. Tests:
+the C tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`,
+`renames.rs` and `resolve.rs`, and
+`a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session`
+in `tests/graph.rs`.
 
 **Everything is a name match.** Nothing resolves scopes, types, modules or
 imports. A mention of `open` matches every symbol called `open`. Every
@@ -621,7 +651,7 @@ the `HEAD` version lacks, or exports with a different signature, are the
 file's in-flight set. Signatures are compared by their tokens as a reformat
 is ([ADR 0011](0011-shell-writes.md)): spacing between tokens aside, but a
 string literal's whitespace counts. Every indexed language is split into
-words, Go, Java and C# by the TypeScript rules, so removing spacing never joins
+words, Go, Java, C# and C by the TypeScript rules, so removing spacing never joins
 two tokens (`chan int` is not `chanint`). Every outcome of reading a file
 for the index or for this comparison is terminal for that version or tried
 again with a bound. A `HEAD` blob over the parse bound, or one that does not

@@ -21,6 +21,7 @@ invalid_check
 invalid_check_report
 invalid_checkout
 invalid_command
+invalid_conflict_table
 invalid_content_digest
 invalid_coverage
 invalid_cursor
@@ -66,6 +67,7 @@ invalid_retention
 invalid_root
 invalid_sequence
 invalid_session
+invalid_subscription
 invalid_summary
 invalid_symbol
 invalid_symbols
@@ -126,6 +128,7 @@ stale_session
 status_part
 storage_error
 storage_operation
+subscriptions_full
 symbol_ambiguous
 symbol_not_found
 too_many_attempts

@@ -1,7 +1,9 @@
 //! The files a few literal shell forms will write, and the paths a command
 //! reads. Pure and conservative: anything outside the grammar is unknown.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::iter::Peekable;
+use std::str::Chars;
 
 /// A longer command is not parsed.
 pub const MAX_COMMAND_BYTES: usize = 8 * 1024;
@@ -12,15 +14,69 @@ pub const MAX_TARGETS: usize = 64;
 // Parser
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Word(String),
+    /// A word whose unquoted start is `NAME=`, which the shell takes as an
+    /// assignment when it comes before a command's name.
+    Assign(String),
+    /// A whole word that is only `$NAME`, `${NAME}` or `"$NAME"`.
+    Var(String),
     /// `;`, `&&` or `|`: the parts all run, so their writes are a union.
-    Separator,
+    Separator(Join),
     /// `>` or `>>`, with the file descriptor written before it, if any.
     Redirect(Option<u32>),
     /// `N>&M`: a descriptor copied, no file named.
     Duplicate,
+}
+
+/// How a part of a command is joined to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Join {
+    /// `;`: the next part runs whatever this one did.
+    Then,
+    /// `&&`: the next part runs only if this one succeeded.
+    And,
+    /// `|`: both run, each in a subshell of its own.
+    Pipe,
+}
+
+fn is_separator(token: &Token) -> bool {
+    matches!(token, Token::Separator(_))
+}
+
+/// A shell variable name the shell gives no meaning of its own: in Bash or
+/// zsh these are read-only, change as they are read, or change how a later
+/// word is split.
+fn plain_name(name: &str) -> bool {
+    const SPECIAL: &str = "IFS RANDOM SRANDOM SECONDS LINENO HISTCMD OPTIND OPTARG GROUPS \
+        FUNCNAME UID EUID GID EGID PPID SHELLOPTS EPOCHSECONDS EPOCHREALTIME status pipestatus";
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !SPECIAL.split(' ').any(|special| special == name)
+        && !name.starts_with("BASH")
+        && !name.starts_with("ZSH")
+}
+
+/// After a `$`: a variable `NAME` or `{NAME}`, then `close` if given, and
+/// then the end of the word. `chars` moves past it only if it is one.
+fn variable(chars: &mut Peekable<Chars<'_>>, close: Option<char>) -> Option<String> {
+    let mut probe = chars.clone();
+    let braced = probe.next_if_eq(&'{').is_some();
+    let mut name = String::new();
+    while let Some(c) = probe.next_if(|c| c.is_ascii_alphanumeric() || *c == '_') {
+        name.push(c);
+    }
+    let closed = (!braced || probe.next() == Some('}'))
+        && close.is_none_or(|close| probe.next() == Some(close))
+        && probe
+            .peek()
+            .is_none_or(|c| matches!(c, ' ' | '\t' | ';' | '&' | '|' | '>'));
+    if !closed || !plain_name(&name) {
+        return None;
+    }
+    *chars = probe;
+    Some(name)
 }
 
 /// The files a command will write, when the whole command is a sequence of
@@ -28,18 +84,76 @@ enum Token {
 /// writes no file (`echo`, `cat a`); `Err` means the write set is unknown.
 /// Paths are as written (`./` segments removed), not yet resolved.
 pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
+    // `cat > PATH` with one heredoc writes PATH alone; its body is skipped,
+    // never read as shell (issue #24).
+    if let Some((target, body, quoted)) = cat_heredoc(command)
+        && (quoted || !body.contains(['$', '`', '\\']))
+    {
+        return Ok(vec![target]);
+    }
     if command.len() > MAX_COMMAND_BYTES {
         return Err("command longer than the parsed limit");
     }
     let tokens = tokenize(command)?;
+    let joins: Vec<Join> = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Separator(join) => Some(*join),
+            _ => None,
+        })
+        .collect();
     let mut targets = BTreeSet::new();
-    for part in tokens.split(|token| *token == Token::Separator) {
-        simple_command(part, &mut targets)?;
+    let mut values = BTreeMap::new();
+    for (at, part) in tokens.split(is_separator).enumerate() {
+        if part.iter().all(|token| matches!(token, Token::Assign(_))) && !part.is_empty() {
+            // An assignment alone sets the shell's variable for what comes
+            // later, but only if it always runs, in this shell.
+            let before = at.checked_sub(1).and_then(|at| joins.get(at));
+            if !matches!(before, None | Some(Join::Then)) || joins.get(at) == Some(&Join::Pipe) {
+                return Err("a variable assigned only on some paths or in a pipeline");
+            }
+            assign(part, &mut values)?;
+            continue;
+        }
+        let part = part
+            .iter()
+            .map(|token| match token {
+                Token::Var(name) => values
+                    .get(name)
+                    .map(|value: &String| Token::Word(value.clone()))
+                    .ok_or("a variable not given a literal value earlier in the command"),
+                token => Ok(token.clone()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        simple_command(&part, &mut targets)?;
         if targets.len() > MAX_TARGETS {
             return Err("command names more than 64 write targets");
         }
     }
     Ok(targets.into_iter().collect())
+}
+
+/// Keeps each `NAME=value` of an assignment-only part. A value is kept only
+/// when the shell would neither split nor expand it where it is used, so
+/// `$NAME` there is exactly the value.
+fn assign(part: &[Token], values: &mut BTreeMap<String, String>) -> Result<(), &'static str> {
+    for token in part {
+        let Token::Assign(word) = token else {
+            return Err("a variable assignment");
+        };
+        let Some((name, value)) = word.split_once('=') else {
+            return Err("a variable assignment");
+        };
+        if value.is_empty()
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-/+,:@%".contains(&b))
+        {
+            return Err("a variable whose value is empty or not a plain word");
+        }
+        values.insert(name.to_owned(), value.to_owned());
+    }
+    Ok(())
 }
 
 /// At most this many words of one command are taken as paths it looked at.
@@ -98,20 +212,24 @@ pub fn looked_at(command: &str) -> Vec<String> {
     let Ok(tokens) = tokenize(command) else {
         return Vec::new();
     };
+    // A variable could name a program that moves the shell.
+    if tokens.iter().any(|token| matches!(token, Token::Var(_))) {
+        return Vec::new();
+    }
     let mut looked = Vec::new();
     // Set once a command may have changed the shell's directory.
     let mut moved = false;
-    for part in tokens.split(|token| *token == Token::Separator) {
+    for part in tokens.split(is_separator) {
         let mut words = Vec::new();
         let mut tokens = part.iter();
         while let Some(token) = tokens.next() {
             match token {
-                Token::Word(word) => words.push(word.as_str()),
+                Token::Word(word) | Token::Assign(word) => words.push(word.as_str()),
                 // A redirection's file is written, not read.
                 Token::Redirect(_) => {
                     tokens.next();
                 }
-                Token::Duplicate | Token::Separator => {}
+                Token::Duplicate | Token::Separator(_) | Token::Var(_) => {}
             }
         }
         let Some((&program, args)) = words.split_first() else {
@@ -154,53 +272,71 @@ pub fn looked_at(command: &str) -> Vec<String> {
     looked
 }
 
+/// The word being read.
+#[derive(Default)]
+struct Partial {
+    text: String,
+    /// A word exists once any of its characters or quotes has been read,
+    /// so `''` is an empty word rather than nothing.
+    started: bool,
+    quoted: bool,
+    /// The word began `NAME=` with no quote before the `=`.
+    assign: bool,
+}
+
+impl Partial {
+    fn end(&mut self, tokens: &mut Vec<Token>) {
+        let word = std::mem::take(self);
+        if word.started {
+            tokens.push(if word.assign {
+                Token::Assign(word.text)
+            } else {
+                Token::Word(word.text)
+            });
+        }
+    }
+}
+
 fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
     let mut tokens = Vec::new();
-    let mut word = String::new();
-    // A word exists once any of its characters or quotes has been read, so
-    // `''` is an empty word rather than nothing.
-    let mut in_word = false;
-    let mut quoted = false;
+    let mut word = Partial::default();
     let mut chars = command.chars().peekable();
-    let end_word =
-        |tokens: &mut Vec<Token>, word: &mut String, in_word: &mut bool, quoted: &mut bool| {
-            if *in_word {
-                tokens.push(Token::Word(std::mem::take(word)));
-            }
-            *in_word = false;
-            *quoted = false;
-        };
     while let Some(c) = chars.next() {
         match c {
-            ' ' | '\t' => end_word(&mut tokens, &mut word, &mut in_word, &mut quoted),
+            ' ' | '\t' => word.end(&mut tokens),
             '\n' | '\r' => return Err("a command of more than one line"),
             ';' => {
-                end_word(&mut tokens, &mut word, &mut in_word, &mut quoted);
-                tokens.push(Token::Separator);
+                word.end(&mut tokens);
+                tokens.push(Token::Separator(Join::Then));
             }
             '&' => {
-                end_word(&mut tokens, &mut word, &mut in_word, &mut quoted);
+                word.end(&mut tokens);
                 if chars.next_if_eq(&'&').is_none() {
                     return Err("a background command or `&>`");
                 }
-                tokens.push(Token::Separator);
+                tokens.push(Token::Separator(Join::And));
             }
             '|' => {
-                end_word(&mut tokens, &mut word, &mut in_word, &mut quoted);
+                word.end(&mut tokens);
                 if chars.peek().is_some_and(|next| matches!(next, '|' | '&')) {
                     return Err("`||` or `|&`");
                 }
-                tokens.push(Token::Separator);
+                tokens.push(Token::Separator(Join::Pipe));
             }
             '>' => {
                 // `2>` names a descriptor only when the digits stand alone.
-                let fd = if in_word && !quoted && word.bytes().all(|b| b.is_ascii_digit()) {
-                    let fd = word.parse::<u32>().map_err(|_| "a malformed redirection")?;
-                    word.clear();
-                    in_word = false;
+                let fd = if word.started
+                    && !word.quoted
+                    && word.text.bytes().all(|b| b.is_ascii_digit())
+                {
+                    let fd = word
+                        .text
+                        .parse::<u32>()
+                        .map_err(|_| "a malformed redirection")?;
+                    word = Partial::default();
                     Some(fd)
                 } else {
-                    end_word(&mut tokens, &mut word, &mut in_word, &mut quoted);
+                    word.end(&mut tokens);
                     None
                 };
                 chars.next_if_eq(&'>');
@@ -220,26 +356,32 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
                 }
             }
             '\'' => {
-                in_word = true;
-                quoted = true;
+                word.started = true;
+                word.quoted = true;
                 loop {
                     match chars.next() {
                         Some('\'') => break,
-                        Some(c) => word.push(c),
+                        Some(c) => word.text.push(c),
                         None => return Err("an unterminated quote"),
                     }
                 }
             }
+            '"' if !word.started && chars.peek() == Some(&'$') => {
+                chars.next();
+                let name = variable(&mut chars, Some('"'))
+                    .ok_or("an expansion or escape inside double quotes")?;
+                tokens.push(Token::Var(name));
+            }
             '"' => {
-                in_word = true;
-                quoted = true;
+                word.started = true;
+                word.quoted = true;
                 loop {
                     match chars.next() {
                         Some('"') => break,
                         Some('$' | '`' | '\\') => {
                             return Err("an expansion or escape inside double quotes");
                         }
-                        Some(c) => word.push(c),
+                        Some(c) => word.text.push(c),
                         None => return Err("an unterminated quote"),
                     }
                 }
@@ -247,6 +389,11 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
             // A heredoc, input redirection or process substitution stops the
             // parse here, before any body that follows is read as shell.
             '<' => return Err("input redirection, a heredoc or process substitution"),
+            '$' if !word.started => {
+                let name =
+                    variable(&mut chars, None).ok_or("a variable or command substitution")?;
+                tokens.push(Token::Var(name));
+            }
             '$' | '`' => return Err("a variable or command substitution"),
             '\\' => return Err("a backslash escape"),
             '*' | '?' | '[' | ']' | '{' | '}' | '~' => return Err("a glob or expansion"),
@@ -254,12 +401,15 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
             '!' | '#' => return Err("history expansion or a comment"),
             c if c.is_control() => return Err("a control character"),
             c => {
-                in_word = true;
-                word.push(c);
+                if c == '=' && !word.quoted && !word.assign && plain_name(&word.text) {
+                    word.assign = true;
+                }
+                word.started = true;
+                word.text.push(c);
             }
         }
     }
-    end_word(&mut tokens, &mut word, &mut in_word, &mut quoted);
+    word.end(&mut tokens);
     Ok(tokens)
 }
 
@@ -268,10 +418,11 @@ fn simple_command(tokens: &[Token], targets: &mut BTreeSet<String>) -> Result<()
     let mut tokens = tokens.iter();
     while let Some(token) = tokens.next() {
         match token {
-            Token::Word(word) => words.push(word.as_str()),
+            Token::Word(word) | Token::Assign(word) => words.push(word.as_str()),
             Token::Duplicate => {}
+            Token::Var(_) => return Err("a variable or command substitution"),
             Token::Redirect(fd) => {
-                let Some(Token::Word(target)) = tokens.next() else {
+                let Some(Token::Word(target) | Token::Assign(target)) = tokens.next() else {
                     return Err("a redirection without a file");
                 };
                 if !matches!(fd, None | Some(1) | Some(2)) {
@@ -281,7 +432,7 @@ fn simple_command(tokens: &[Token], targets: &mut BTreeSet<String>) -> Result<()
                     targets.insert(literal_path(target)?);
                 }
             }
-            Token::Separator => return Err("a separator inside one command"),
+            Token::Separator(_) => return Err("a separator inside one command"),
         }
     }
     let Some((&name, args)) = words.split_first() else {
@@ -565,6 +716,14 @@ fn literal_path(path: &str) -> Result<String, &'static str> {
 /// delimiter, a second heredoc or command, or text after the closing line.
 /// The path is as written, not yet resolved.
 pub fn heredoc_write(command: &str) -> Option<(String, String)> {
+    let (target, body, quoted) = cat_heredoc(command)?;
+    quoted.then_some((target, body))
+}
+
+/// `heredoc_write`'s form with the delimiter quoted or not: the target, the
+/// body as written, and whether the delimiter was quoted. An unquoted
+/// delimiter is a bare word of letters, digits and `_`.
+fn cat_heredoc(command: &str) -> Option<(String, String, bool)> {
     if command.len() > langspan_graph::MAX_SOURCE_BYTES + MAX_COMMAND_BYTES {
         return None;
     }
@@ -574,8 +733,20 @@ pub fn heredoc_write(command: &str) -> Option<(String, String)> {
     }
     let at = head.find("<<")?;
     let word = head[at + 2..].trim_start_matches([' ', '\t']);
-    let quote = word.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
-    let (delimiter, tail) = word[1..].split_once(quote)?;
+    let (delimiter, tail, quoted) = match word.strip_prefix(['\'', '"']) {
+        Some(quoted) => {
+            let quote = word.chars().next()?;
+            let (delimiter, tail) = quoted.split_once(quote)?;
+            (delimiter, tail, true)
+        }
+        None => {
+            let end = word
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(word.len());
+            let (delimiter, tail) = word.split_at(end);
+            (delimiter, tail, false)
+        }
+    };
     if delimiter.is_empty()
         || !delimiter
             .bytes()
@@ -610,7 +781,7 @@ pub fn heredoc_write(command: &str) -> Option<(String, String)> {
         body.push('\n');
     }
     match (lines.next(), lines.next()) {
-        (None, _) | (Some(""), None) => Some((target, body)),
+        (None, _) | (Some(""), None) => Some((target, body, quoted)),
         _ => None,
     }
 }

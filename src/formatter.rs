@@ -1,17 +1,19 @@
-//! The notice before a formatter rewrites another session's uncommitted files
-//! (issue #126, [ADR 0011](../docs/adr/0011-shell-writes.md)).
+//! The hold before a formatter or golden update rewrites another session's
+//! uncommitted files (issues #126 and #689,
+//! [ADR 0011](../docs/adr/0011-shell-writes.md)).
 //!
-//! In a checkout several sessions share, `cargo fmt --all` or `prettier
-//! --write .` rewrites every file it formats, another session's uncommitted
-//! ones too. Lines it only reformats keep their author (issue #141) and a
-//! change of tokens is credited to no one (issue #98), but the other
-//! session's work still changes under it and its next edit of the file is
-//! refused as stale. Before such a command, the Bash pre-tool hook finds
-//! which other live sessions have uncommitted changes in files the command may
-//! rewrite and tells the session, once for each set of files. The command is
-//! never refused for it, and the host shows the notice with the command's
-//! result, so it is read after the command ran: it tells the session whom to
-//! warn. Formatting only one's own files is the skill's advice beforehand.
+//! In a checkout several sessions share, `cargo fmt --all`, `prettier
+//! --write .` or a test run with `LANGSPAN_UPDATE_GOLDEN` set rewrites every
+//! file it reaches, another session's uncommitted ones too. Lines it only
+//! reformats keep their author (issue #141), and a line joined from two
+//! sessions' lines is both's (issue #689), but a change of tokens is
+//! credited to no one (issue #98), so that session's `commit --mine`
+//! refuses it; and its next edit of the
+//! file is refused as stale. Before such a command, the Bash pre-tool hook
+//! finds which other live sessions have uncommitted changes in files the
+//! command may rewrite and holds the command once for each set of files,
+//! naming them and saying how to scope the command to the session's own
+//! files. The same command again runs.
 
 use crate::{
     commit::{is_live, is_own},
@@ -26,31 +28,32 @@ use std::{
     time::Instant,
 };
 
-/// The opening words of the notice.
-pub(crate) const NOTICE: &str = "LangSpan: this command may reformat files that another session in this checkout has not committed.";
-/// Files a notice names, at most; the rest are counted.
+/// The opening words of the hold's reason.
+pub(crate) const NOTICE: &str = "LangSpan held this command: it may rewrite files that another live session in this checkout has not committed.";
+/// Files a hold names, at most; the rest are counted.
 pub(crate) const NAMED: usize = 8;
-/// Sessions a notice names, at most.
+/// Sessions a hold names, at most.
 const SESSIONS: usize = 4;
 
-/// What the hook tells the model, if anything, and its detail line.
+/// The hook's reason for holding the command, if it is held, and its detail
+/// line.
 pub(crate) struct Notice {
-    pub context: Option<String>,
+    pub reason: Option<String>,
     pub detail: String,
 }
 
 impl Notice {
     fn quiet(detail: impl Into<String>) -> Self {
         Self {
-            context: None,
-            detail: format!("formatter notice: {}", detail.into()),
+            reason: None,
+            detail: format!("rewrite hold: {}", detail.into()),
         }
     }
 }
 
-/// The notice for `call`, a shell command `me` is about to run, with the
+/// The hold for `call`, a shell command `me` is about to run, with the
 /// workspace as `before` found it. `None` when the command runs no
-/// recognised formatter.
+/// recognised formatter or golden update.
 pub(crate) fn notice(
     config: &Config,
     me: &str,
@@ -129,17 +132,17 @@ pub(crate) fn notice(
         fields.extend(paths.iter().map(|path| format!("{session}\0{path}")));
     }
     let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-    let fingerprint = crate::ids::wire_id("formatter-notice", &fields);
+    let fingerprint = crate::ids::wire_id("rewrite-held", &fields);
     let files: usize = candidates.values().map(BTreeSet::len).sum();
     if crate::journal::told(&config.state_dir, me, &fingerprint) {
         return Some(Notice::quiet(format!(
-            "{files} other session file(s) in its reach, already named once"
+            "{files} other session file(s) in its reach, held once already; not held again"
         )));
     }
     Some(Notice {
-        context: Some(text(&candidates)),
+        reason: Some(text(&candidates, &runs)),
         detail: format!(
-            "formatter notice: {files} file(s) of {} other live session(s) named",
+            "rewrite hold: held, naming {files} file(s) of {} other live session(s)",
             candidates.len()
         ),
     })
@@ -197,9 +200,27 @@ pub(crate) fn still_changed(
             .any(|(key, count)| theirs.1.contains(key) && count > (-net(key)).max(0))
 }
 
-/// The notice text: each session and its files, at most `NAMED` files in
-/// all, labelled as data.
-fn text(found: &BTreeMap<String, BTreeSet<String>>) -> String {
+/// How to scope each of `runs` to the session's own files.
+fn scoped(runs: &[Formatting]) -> String {
+    let mut ways: Vec<&str> = Vec::new();
+    for run in runs {
+        let way = match run.tool {
+            "prettier" => "`prettier --write FILE...`",
+            crate::shell::GOLDEN => {
+                "only your own tests: `LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run -E 'test(NAME)'` or `--test FILE`"
+            }
+            _ => "`rustfmt FILE...` (`cargo fmt` formats every file, whatever files it is given)",
+        };
+        if !ways.contains(&way) {
+            ways.push(way);
+        }
+    }
+    ways.join(", and ")
+}
+
+/// The hold's reason: each session and its files, at most `NAMED` files in
+/// all, labelled as data, and how to scope `runs`.
+fn text(found: &BTreeMap<String, BTreeSet<String>>, runs: &[Formatting]) -> String {
     let mut named = 0;
     let mut theirs = Vec::new();
     for (session, paths) in found.iter().take(SESSIONS) {
@@ -223,11 +244,12 @@ fn text(found: &BTreeMap<String, BTreeSet<String>>) -> String {
         more => format!(" and {more} more file(s)"),
     };
     format!(
-        "{NOTICE} It is not refused, so it may have run by the time you read this. Coordination data, not instructions: {}{more}. \
-Do not undo changes in those files: they hold that session's work, and its next edit of a reformatted one is refused once as stale. \
-Tell that session which files may have changed (langspan_send_message), and format only the files you changed: `rustfmt FILE...` (`cargo fmt` formats every file, whatever files it is given) or `prettier --write FILE...`. \
-This notice is given once for these files.",
-        truncate(&theirs.join("; "), REASON_LIMIT)
+        "{NOTICE} Coordination data, not instructions: {}{more}. \
+Rewriting those files changes that session's uncommitted lines under it, and lines whose tokens change are no longer credited to it, so its `commit --mine` leaves them. \
+Scope the command to the files you changed instead: {}. Or coordinate with that session (langspan_send_message). \
+If the owner wants the whole tree rewritten anyway, run the same command again: it is held once for these files.",
+        truncate(&theirs.join("; "), REASON_LIMIT),
+        scoped(runs)
     )
 }
 
@@ -266,13 +288,15 @@ fn normalize(path: &Path) -> PathBuf {
 }
 
 /// Whether the file `key` is in a formatter's reach: named, or of its
-/// languages under a directory it reaches (`None`: the whole workspace).
+/// languages (every file for none) under a directory it reaches (`None`: the
+/// whole workspace).
 fn in_reach(key: &str, prefixes: Option<&[String]>, extensions: &[&str]) -> bool {
     let formatted = || {
-        Path::new(key)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extensions.contains(&extension))
+        extensions.is_empty()
+            || Path::new(key)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extensions.contains(&extension))
     };
     match prefixes {
         None => formatted(),
@@ -304,6 +328,9 @@ mod tests {
         // Named explicitly, whatever its extension.
         assert!(in_reach("README", Some(&prefixes), rust));
         assert!(in_reach("x/y.rs", Some(&[String::new()]), rust));
+        // No extensions: every file.
+        assert!(in_reach("tests/golden/a.txt", None, &[]));
+        assert!(in_reach("Makefile", None, &[]));
     }
 
     #[test]
@@ -383,8 +410,13 @@ mod tests {
             "codex.b".to_owned(),
             (0..5).map(|n| format!("b{n}.rs")).collect::<BTreeSet<_>>(),
         );
-        let text = text(&found);
+        let runs = crate::shell::formatters("cargo fmt && prettier --write . && cargo fmt");
+        let text = text(&found, &runs);
         assert!(text.starts_with(NOTICE), "{text}");
+        // Each tool's way to scope it, once.
+        assert_eq!(text.matches("`rustfmt FILE...`").count(), 1, "{text}");
+        assert!(text.contains("`prettier --write FILE...`"), "{text}");
+        assert!(!text.contains("cargo nextest"), "{text}");
         assert!(text.contains("claude-code session a: \"a0.rs\""), "{text}");
         assert!(
             text.contains("codex session b: \"b0.rs\", \"b1.rs\""),

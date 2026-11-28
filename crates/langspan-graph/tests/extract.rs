@@ -460,6 +460,8 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
         Language::Go => "go",
         Language::Java => "java",
         Language::CSharp => "cs",
+        Language::C => "c",
+        Language::CHeader => "h",
     };
     for language in Language::ALL {
         assert_eq!(
@@ -818,6 +820,295 @@ fn a_csharp_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
     .unwrap();
     assert!(graph.partial);
     assert!(graph.symbols.iter().any(|symbol| symbol.name == "Fine"));
+}
+
+/// A C header as a library lays it out, with every kind of definition C
+/// has: functions (and function-like macros), types, constants. C has no
+/// methods, interfaces or modules.
+const ORDERS_H: &str = r#"#ifndef SHOP_ORDERS_H
+#define SHOP_ORDERS_H
+
+#include <stddef.h>
+#include "cart.h"
+
+#define MAX_ITEMS 8
+#define CLAMP(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
+
+/* An order in progress. */
+struct order {
+    int id;
+    size_t count;
+};
+
+typedef struct order order_t;
+
+typedef int (*order_cb)(struct order *order, void *data);
+
+enum status { OPEN, CLOSED = 2 };
+
+extern const int ORDER_LIMIT;
+
+struct order *place(struct cart *cart, int quantity);
+
+static inline int is_open(const struct order *order)
+{
+    return order->id > 0;
+}
+
+#endif
+"#;
+
+/// The source file that implements `ORDERS_H`.
+const ORDERS_C: &str = r#"#include "orders.h"
+
+#define LOCAL_LIMIT 4
+
+const int ORDER_LIMIT = 100;
+static const char *const PREFIX = "o-";
+const char *greeting = "hi";
+int placed;
+
+struct ledger { int total; };
+
+static int count_items(struct cart *cart);
+
+struct order *place(struct cart *cart, int quantity)
+{
+    static const int retries = 3;
+    struct order *order = new_order(count_items(cart), CLAMP(quantity, 1, MAX_ITEMS));
+    placed++;
+    return order;
+}
+
+static int count_items(struct cart *cart)
+{
+    return cart->size;
+}
+
+int (*picker(void))(int)
+{
+    return 0;
+}
+"#;
+
+fn found(graph: &FileGraph) -> Vec<(&str, SymbolKind, u32, u32, &str, bool)> {
+    graph
+        .symbols
+        .iter()
+        .map(|symbol| {
+            (
+                symbol.name.as_str(),
+                symbol.kind,
+                symbol.line,
+                symbol.end_line,
+                symbol.signature.as_str(),
+                symbol.exported,
+            )
+        })
+        .collect()
+}
+
+/// In a header everything is exported: every file that includes it can use
+/// it, `static inline` functions and macros included.
+#[test]
+fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+    let graph = extract(Language::CHeader, ORDERS_H.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    use SymbolKind::{Constant, Function, Type};
+    assert_eq!(
+        found(&graph),
+        [
+            // A macro's value is not part of its signature, as a Java
+            // constant's is not; its line ends before the next.
+            (
+                "SHOP_ORDERS_H",
+                Constant,
+                2,
+                2,
+                "#define SHOP_ORDERS_H",
+                true
+            ),
+            ("MAX_ITEMS", Constant, 7, 7, "#define MAX_ITEMS", true),
+            ("CLAMP", Function, 8, 8, "#define CLAMP(x, lo, hi)", true),
+            // A struct starts at `struct`, after its comment, and its
+            // fields are not part of its signature.
+            ("order", Type, 11, 14, "struct order", true),
+            (
+                "order_t",
+                Type,
+                16,
+                16,
+                "typedef struct order order_t",
+                true
+            ),
+            (
+                "order_cb",
+                Type,
+                18,
+                18,
+                "typedef int (*order_cb)(struct order *order, void *data)",
+                true
+            ),
+            ("CLOSED", Constant, 20, 20, "CLOSED", true),
+            ("OPEN", Constant, 20, 20, "OPEN", true),
+            ("status", Type, 20, 20, "enum status", true),
+            (
+                "ORDER_LIMIT",
+                Constant,
+                22,
+                22,
+                "extern const int ORDER_LIMIT",
+                true
+            ),
+            // A prototype is a header's interface.
+            (
+                "place",
+                Function,
+                24,
+                24,
+                "struct order *place(struct cart *cart, int quantity)",
+                true
+            ),
+            (
+                "is_open",
+                Function,
+                26,
+                29,
+                "static inline int is_open(const struct order *order)",
+                true
+            ),
+        ]
+    );
+    let imports: Vec<&str> = graph.imports.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(imports, ["<stddef.h>", "cart.h"]);
+    // `struct cart` and `order->id` mention names; `size_t`, like `int`, is
+    // a primitive type to the grammar.
+    assert!(refers(&graph, "cart") && refers(&graph, "id"));
+    for own in ["place", "is_open", "order_t", "CLAMP", "OPEN"] {
+        assert!(
+            !refers(&graph, own),
+            "{own}: a definition's own name is not a reference to it"
+        );
+    }
+    assert_eq!(
+        Language::for_path("include/shop/orders.h"),
+        Some(Language::CHeader)
+    );
+    assert_eq!(Language::for_path("src/orders.c"), Some(Language::C));
+    assert_eq!(
+        (Language::C.name(), Language::CHeader.name()),
+        ("c", "c_header")
+    );
+}
+
+/// In a source file, C's own rule: a function or object is exported when it
+/// has external linkage, so another translation unit can call or read it:
+/// not `static`. Types, macros and enumerators have no linkage and reach no
+/// other file from a `.c` file.
+#[test]
+fn c_source_exports_what_another_translation_unit_can_reach() {
+    let graph = extract(Language::C, ORDERS_C.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    use SymbolKind::{Constant, Function, Type};
+    assert_eq!(
+        found(&graph),
+        [
+            ("LOCAL_LIMIT", Constant, 3, 3, "#define LOCAL_LIMIT", false),
+            ("ORDER_LIMIT", Constant, 5, 5, "const int ORDER_LIMIT", true),
+            (
+                "PREFIX",
+                Constant,
+                6,
+                6,
+                "static const char *const PREFIX",
+                false
+            ),
+            // `greeting` points to constant text but can itself be changed,
+            // and `placed` is a variable: neither is a definition here.
+            ("ledger", Type, 10, 10, "struct ledger", false),
+            (
+                "count_items",
+                Function,
+                12,
+                12,
+                "static int count_items(struct cart *cart)",
+                false
+            ),
+            (
+                "place",
+                Function,
+                14,
+                20,
+                "struct order *place(struct cart *cart, int quantity)",
+                true
+            ),
+            (
+                "count_items",
+                Function,
+                22,
+                25,
+                "static int count_items(struct cart *cart)",
+                false
+            ),
+            // The name of a function returning a function pointer.
+            ("picker", Function, 27, 30, "int (*picker(void))(int)", true),
+        ]
+    );
+    // A constant inside a function body is local, not a definition.
+    assert!(graph.symbols.iter().all(|symbol| symbol.name != "retries"));
+    assert!(refers(&graph, "new_order") && refers(&graph, "MAX_ITEMS") && refers(&graph, "size"));
+    assert!(refers(&graph, "greeting") && refers(&graph, "placed"));
+    let place = &graph.symbols[5];
+    assert!(ORDERS_C[place.bytes.clone()].starts_with("struct order *place("));
+    assert!(ORDERS_C[place.bytes.clone()].ends_with('}'));
+    assert_eq!(graph.imports[0].name, "orders.h");
+}
+
+#[test]
+fn a_c_rewrap_is_not_a_signature_change_and_a_type_change_is() {
+    let changed = |before: &str, after: &str| {
+        let before = extract(Language::CHeader, before.as_bytes()).unwrap();
+        let after = extract(Language::CHeader, after.as_bytes()).unwrap();
+        diff(&before, &after)
+    };
+    let one_line = "struct order *place(struct cart *cart, int quantity, const char *note);\n";
+    // clang-format's rewrap: arguments aligned after the parenthesis, and
+    // the pointer star moved to the type.
+    let wrapped = "struct order* place(struct cart* cart,\n                    int quantity,\n                    const char* note);\n";
+    assert_eq!(changed(one_line, wrapped), [], "a rewrap");
+    let retyped = "struct order *place(struct cart *cart, long quantity, const char *note);\n";
+    assert_eq!(
+        changed(one_line, retyped),
+        [langspan_graph::SymbolChange {
+            name: "place".into(),
+            kind: SymbolKind::Function,
+            change: Change::SignatureChanged {
+                before: "struct order *place(struct cart *cart, int quantity, const char *note)"
+                    .into(),
+                after: "struct order *place(struct cart *cart, long quantity, const char *note)"
+                    .into(),
+            },
+        }]
+    );
+    // A macro's value, a struct's fields and a body are not interface
+    // changes; a function-like macro's parameters are.
+    let before = "#define LIMIT 1\n#define TWICE(x) ((x) * 2)\nstruct cart { int size; };\nstatic inline int f(int a) { return a; }\n";
+    let after = "#define LIMIT 2\n#define TWICE(x) ((x) + (x))\nstruct cart { long size; int n; };\nstatic inline int f(int a) { return a + 1; }\n";
+    assert_eq!(changed(before, after), []);
+    let changes = changed(before, &before.replace("TWICE(x)", "TWICE(x, y)"));
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].name, "TWICE");
+}
+
+#[test]
+fn a_c_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    let graph = extract(
+        Language::C,
+        b"int fine(void) { return 0; }\nint half( {{{\n",
+    )
+    .unwrap();
+    assert!(graph.partial);
+    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
 
 #[test]

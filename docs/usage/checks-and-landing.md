@@ -239,6 +239,16 @@ before the agents start, so every session has one), or output no parser
 recognises, the result is reported as before. The comparison never changes
 the record: `check status` and `land` see the same failure.
 
+When a failing check's errors name a file (rustc, `path:line: error` and
+tsc forms), LangSpan tells the session that edited that file, even if
+another session's writes started the run, and tells the others whose file
+it is ([ADR 0030](../adr/0030-automatic-checks-after-write-batches.md#whose-edit-broke-the-shared-build-issue-703-built-28-november-2026)):
+
+```text
+Its errors are in files you edited: src/cli/run.rs:12 ("error[E0425]: cannot find function `missing` in this scope"). Every session in this checkout builds this tree, so fix it before other work and before you end your turn.
+The error at src/cli/run.rs:12 (...) is in a file claude-code session alice edited, not one of yours: leave that file to its session, and wait for its fix or work on what doesn't need the build.
+```
+
 ### The wider check after an interface change
 
 A fast check often builds only the package a session changed, so a broken

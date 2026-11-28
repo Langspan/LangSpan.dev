@@ -33,7 +33,9 @@ with Codex `Stop` and `SessionEnd`; [line ownership](adr/0028-line-ownership.md)
 the [commit guard and `commit --mine`](adr/0026-commit-guard-and-commit-mine.md);
 [break alerts at write time](adr/0029-break-alerts-at-write-time.md) (argument
 counts, renames and removals; not same-count changes); [automatic checks after write batches](adr/0030-automatic-checks-after-write-batches.md)
-(off by default, not classified); remote awareness through Git refs (with
+(off by default, not classified; a failure's build errors tell the session
+that edited their file to fix it and the others to wait, issue #703, not yet
+observed on a host); remote awareness through Git refs (with
 `--publish-as-branch`); checks and landing with the landing queue, conflict
 hunks and followed file renames ([ADR 0007](adr/0007-check-evidence-integration-and-landing.md));
 the source index; notes, messages and handoffs; user-level installation;
@@ -48,7 +50,12 @@ the [observation spool](adr/0014-observation-spool.md);
 [release pipeline](adr/0031-releases.md); the
 [LangSpan skill](adr/0034-langspan-skill.md) (`install --skill`, off by
 default; tested with a temporary home; a real Codex read its `AGENTS.md` section and
-quoted its stale-source rule, `docs/evidence/codex-real-host/`). The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
+quoted its stale-source rule, `docs/evidence/codex-real-host/`);
+[protocol subscriptions](protocol/README.md#subscriptions) over the socket and
+an opt-in loopback WebSocket ([ADR 0043](adr/0043-coordination-protocol.md#transport),
+issues #628 and #653: a subscribed session is pushed a peer's change, tested
+with two sessions on a real coordinator over both transports; no hook or host
+subscribes yet, and no browser run is retained). The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
 
 **Roadmap and the launch bar.** A source-level capability review on
@@ -145,6 +152,18 @@ Fixed on `main` since the validation:
   hooks, a real daemon and real Git (`tests/formatter_notice.rs`); the
   formatters themselves are not run there. A real host reading the notice and
   the dogfood run in a shared checkout are pending.
+- Issue #689: that notice is now a hold. The hook denies such a command once
+  (coverage `denied_rewrite`) on every host, naming the files and how to scope
+  it (`rustfmt FILE...`, `prettier --write FILE...`, or only one's own tests),
+  and the same command again runs. A `cargo test` or `cargo nextest run` with
+  `LANGSPAN_UPDATE_GOLDEN` set and no test filter is held the same way; one
+  scoped with a filter, `-E` or `--test` is not
+  ([ADR 0011](adr/0011-shell-writes.md)). Tested with two sessions' real
+  hooks, a real daemon and real Git (`tests/formatter_notice.rs`). A line a
+  formatter joins from two sessions' lines is now credited to both, so each
+  session's `commit --mine` takes its part instead of both refusing it
+  ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md); tested in
+  `tests/commit_guard.rs`). No real host has run either yet.
 - Issue #99: `commit --mine` no longer reports a file as wholly another
   session's because that session made one write whose lines are not known.
   Such a file is still attributed hunk by hunk; a hunk whose lines that
@@ -170,6 +189,15 @@ Fixed on `main` since the validation:
   a `commit --mine` afterwards, real Git and a real daemon
   (`tests/commit_guard.rs`); the Claude Code run calling it before
   `commit --mine` is pending.
+- Issue #683, first part: `langspan ship BRANCH COMMIT...` cherry-picks the
+  named commits in memory onto the remote's pull-request branch (or its
+  default branch for a new one) and pushes a fast-forward, never forced and
+  never to the default branch; `ship BRANCH --sync` merges the default branch
+  into it the same way. On a conflict nothing is pushed and the paths are
+  named. Tested with real Git and a bare remote, including another session's
+  staged and unstaged edit left as it was (`tests/ship.rs`). Pending: the
+  default of the session's own commits since its last ship, an MCP tool, and
+  a run from a real host in a shared checkout.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the
@@ -251,12 +279,12 @@ above. No Homebrew tap has been published.
   listed in PR #50 (wait for the next CI failure's detail, a larger
   `--budget-ms` in the graph tests, or revisiting durable commits on the hook
   path under ADR 0001) are the owner's decision, pending.
-- **A heredoc that rewrites a file loses a peer's change.** `cat > path <<'EOF'`
-  from an old read gets no decision and is recorded after it runs as the
-  session's change, so another session's change since that read is
-  overwritten without a refusal. The scenario bench in the launch validation
-  failed this scenario. Planned
-  fix, not started ([ADR 0011](adr/0011-shell-writes.md#known-gap-a-heredoc-that-rewrites-a-file)).
+- **A heredoc that rewrites a file** (`cat > path <<'EOF'`) from an old read
+  is now refused once as stale before it runs (issue #24), tested with the
+  real hook, daemon and Git; the launch validation's scenario bench, which
+  failed it, was not re-run, and no real host has run one yet. Other
+  heredocs, scripts, loops and variables still get no decision
+  ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
 - **A session that ends with neither `Stop` nor `SessionEnd`** (a killed
   host, for example) keeps an unfinished shell run counting for two hours, a
   shell call's supported lifetime (ten minutes before PR #6, which a

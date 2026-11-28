@@ -22,6 +22,8 @@
 //! Nothing here touches coordination state directly: the record goes to the
 //! state owner as a request, like any client's.
 
+mod build_errors;
+
 use crate::{integrate, registration::Registration, test_output};
 use langspan_core::{
     AutoCheck, CheckReport, CheckResult, Command, InterfaceCause, InterfaceChange,
@@ -287,6 +289,8 @@ pub struct Finished {
     rerun: Option<TestResults>,
     /// The workspace's recorded writes before the first run's tree.
     writes_before: u64,
+    /// For a failure: the errors its output named at workspace files.
+    errors: Vec<langspan_core::BuildError>,
 }
 
 struct Running {
@@ -661,8 +665,9 @@ pub fn worker(
 /// switched to another checkout, or removed and registered again, is not
 /// checked, or reported on, for its old registration. The read itself is
 /// refused once that registration has ended. Unreachable counts as not
-/// enabled. A check at its size limits can be left out of the bounded view,
-/// so it is read complete then.
+/// enabled. A check at its size limits, or a workspace no session in it
+/// refers to, can be left out of the bounded view, so both are read
+/// complete then.
 fn still_enabled(
     record: &impl Fn(Option<&Registration>, String, Command) -> Option<Outcome>,
     check: &AutoCheck,
@@ -677,7 +682,7 @@ fn still_enabled(
             "the state owner is gone".into(),
         )),
     };
-    crate::client::status_with(ask, &["auto_checks"]).is_ok_and(|(state, _)| {
+    crate::client::status_with(ask, &["auto_checks", "workspaces"]).is_ok_and(|(state, _)| {
         state.auto_checks.get(&check.workspace_id) == Some(check)
             && state
                 .workspaces
@@ -810,6 +815,7 @@ fn report(
             interface,
             index_incomplete,
             dependent_paths,
+            errors: finished.errors,
         })),
         writes_before: finished.tests.as_ref().map(|_| finished.writes_before),
         // An automatic check's command holds no secret (`refuse_secrets`).
@@ -970,6 +976,10 @@ fn run_once(
             return Ended::Cancelled;
         }
     }
+    let errors = match result {
+        CheckResult::Failed { .. } => build_errors::read(root, &output.bytes, output.cut),
+        _ => Vec::new(),
+    };
     let finished = Box::new(Finished {
         tree: before,
         head,
@@ -980,6 +990,7 @@ fn run_once(
         tests,
         rerun,
         writes_before,
+        errors,
     });
     if held {
         Ended::Done(finished)
@@ -1180,6 +1191,54 @@ fn tail(bytes: &[u8], cut: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// In-process: the bounded view can leave out a workspace no session in
+    /// it refers to (issue #687), so the check reads it back complete.
+    #[test]
+    fn a_check_stays_enabled_when_the_bounded_view_left_its_workspace_out() {
+        let check = AutoCheck {
+            workspace_id: "w".into(),
+            name: "test".into(),
+            argv: vec!["true".into()],
+            timeout_s: 60,
+            on_interface_change: None,
+        };
+        let mut state = langspan_core::State::default();
+        state.workspaces.insert(
+            "w".into(),
+            langspan_core::Workspace {
+                workspace_id: "w".into(),
+                root: "/repo".into(),
+                verified_overlaps: Vec::new(),
+            },
+        );
+        state.auto_checks.insert("w".into(), check.clone());
+        let record = |_: Option<&Registration>, id: String, command: Command| {
+            if let Command::StatusRecords { after: None, .. } = command {
+                // Every record on one page: the store's paging is tested
+                // with it.
+                let (_, records) = langspan_core::status_records(&state, None).ok()?;
+                let records = records.map(|(_, record)| record).collect();
+                return Some(Outcome::StatusRecords {
+                    records,
+                    next: None,
+                });
+            }
+            let mut outcome = langspan_core::decide(&state, &command, &id, 1).outcome;
+            if let Outcome::Status {
+                state,
+                summary: Some(summary),
+            } = &mut outcome
+            {
+                // As if no part fitted one frame.
+                langspan_core::shrink_status(state, summary, |_, _| false);
+                assert!(summary.omitted.iter().any(|part| part == "workspaces"));
+            }
+            Some(outcome)
+        };
+        let of = Registration::of(&state, "w").unwrap();
+        assert!(still_enabled(&record, &check, &of));
+    }
 
     #[test]
     fn a_run_is_counted_until_its_guard_drops_and_cancel_all_cancels_each() {

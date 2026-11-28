@@ -253,7 +253,9 @@ pub fn arity(language: Language, signature: &str) -> Option<Arity> {
         return None;
     }
     let candidates: Vec<String> = match language {
-        Language::Rust | Language::Go => vec![format!("{signature} {{}}")],
+        Language::Rust | Language::Go | Language::C | Language::CHeader => {
+            vec![format!("{signature} {{}}")]
+        }
         Language::Python => vec![format!("{signature}:\n    pass\n")],
         Language::TypeScript | Language::Tsx => vec![
             format!("{signature} {{}}"),
@@ -307,6 +309,7 @@ fn is_function(language: Language, kind: &str) -> bool {
         Language::Java | Language::CSharp => {
             matches!(kind, "method_declaration" | "constructor_declaration")
         }
+        Language::C | Language::CHeader => kind == "function_definition",
     }
 }
 
@@ -373,6 +376,9 @@ fn parameters(language: Language, function: Node, source: &[u8]) -> Option<Arity
     if function.kind() == "arrow_function" && function.child_by_field_name("parameter").is_some() {
         add(true, &mut arity);
         return Some(arity);
+    }
+    if matches!(language, Language::C | Language::CHeader) {
+        return crate::c::arity(function, source);
     }
     let list = function.child_by_field_name("parameters")?;
     if language == Language::CSharp {

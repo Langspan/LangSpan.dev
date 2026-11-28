@@ -2,7 +2,7 @@
 //! imports. Call sites and parameter counts are in `calls.rs`.
 
 use crate::{
-    FileGraph, NAME_BYTES, Reference, SIGNATURE_BYTES, Symbol, SymbolKind, end_line, line,
+    FileGraph, NAME_BYTES, Reference, SIGNATURE_BYTES, Symbol, SymbolKind, between, end_line, line,
     one_line, text,
 };
 use tree_sitter::Node;
@@ -148,14 +148,6 @@ fn start(node: Node) -> Node {
         .children(&mut cursor)
         .find(|child| child.kind() != "attribute_list" && !child.kind().contains("comment"));
     first.unwrap_or(node)
-}
-
-fn between(source: &[u8], start: usize, end: usize) -> String {
-    let text = String::from_utf8_lossy(source.get(start..end.max(start)).unwrap_or(&[]));
-    one_line(
-        text.trim_end_matches(['{', ';', '=', ' ', '\n', '\t', '\r']),
-        SIGNATURE_BYTES,
-    )
 }
 
 /// A C# definition's signature: the declaration up to its body, without the

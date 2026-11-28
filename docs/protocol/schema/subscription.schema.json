@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "subscription.schema.json",
+  "title": "LangSpan protocol 1: subscription frames",
+  "description": "What a coordinator writes on a connection that subscribed, one frame per line or WebSocket message; $defs/request is the subscribe request. docs/protocol/README.md, 'Subscriptions'. Capability subscriptions.",
+  "oneOf": [
+    {"$ref": "#/$defs/subscribed"},
+    {"$ref": "#/$defs/event"},
+    {"$ref": "#/$defs/resync"}
+  ],
+  "$defs": {
+    "key_pattern": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {"$ref": "common.schema.json#/$defs/unit_key"},
+        "below": {"type": "boolean"}
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["version", "request_id", "command", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"const": 10},
+        "request_id": {"$ref": "common.schema.json#/$defs/id"},
+        "capabilities": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "command": {
+          "type": "object",
+          "required": ["op", "workspace_id", "session_id", "keys"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "subscribe"},
+            "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+            "session_id": {"$ref": "common.schema.json#/$defs/id"},
+            "keys": {"type": "array", "items": {"$ref": "#/$defs/key_pattern"}, "minItems": 1, "maxItems": 64},
+            "dependents": {"type": "integer", "minimum": 0, "maximum": 2},
+            "after_seq": {"$ref": "common.schema.json#/$defs/count"}
+          }
+        }
+      }
+    },
+    "subscribed": {
+      "type": "object",
+      "required": ["type", "version", "request_id", "after_seq"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "subscribed"},
+        "version": {"const": 10},
+        "request_id": {"$ref": "common.schema.json#/$defs/id"},
+        "after_seq": {"$ref": "common.schema.json#/$defs/count"},
+        "dependents": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "minItems": 1, "maxItems": 256},
+        "truncated": {"const": true}
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["type", "subscriptions", "seq", "event"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "event"},
+        "subscriptions": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/id"}, "minItems": 1, "maxItems": 64},
+        "seq": {"type": "integer", "minimum": 1},
+        "digest": {"$ref": "common.schema.json#/$defs/digest"},
+        "event": {"$ref": "event.schema.json#/$defs/event"}
+      }
+    },
+    "resync": {
+      "type": "object",
+      "required": ["type", "last_seq", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "resync"},
+        "last_seq": {"$ref": "common.schema.json#/$defs/count"},
+        "reason": {"enum": ["queue_full", "too_large"]}
+      }
+    }
+  }
+}

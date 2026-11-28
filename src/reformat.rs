@@ -38,7 +38,7 @@
 //! whitespace and blank lines never count.
 
 use crate::journal::{Lines, MAX_KEYS, line_key};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Tokens one file's comparison may examine. Past it the change is not
 /// split, and nothing in it is credited by this module: the caller's rules
@@ -603,18 +603,51 @@ fn split(
 /// The session a line is credited to, `None` for no session.
 type Owner = Option<String>;
 
+/// Who is credited with a group of lines that keeps its tokens, and which
+/// of the lines it removes each takes away (by position), given each removed
+/// line's writer and whether it has a token. The lines with a token decide
+/// (every line, in a group without any). Lines of several sessions joined or
+/// re-split (issue #689): each session takes away its own lines and is
+/// credited with every line the group gives, as with a line both wrote; a
+/// line that decides for none of them goes with the first. A deciding line
+/// of no session's makes the group no one's.
+fn group_owners(lines: &[(Owner, bool)]) -> Vec<(Owner, Vec<usize>)> {
+    let any_token = lines.iter().any(|(_, token)| *token);
+    let owners: BTreeSet<&Owner> = lines
+        .iter()
+        .filter(|(_, token)| *token || !any_token)
+        .map(|(owner, _)| owner)
+        .collect();
+    if owners.is_empty() || owners.contains(&&None) {
+        return vec![(None, (0..lines.len()).collect())];
+    }
+    let mut taken: Vec<(Owner, Vec<usize>)> = owners
+        .into_iter()
+        .map(|owner| (owner.clone(), Vec::new()))
+        .collect();
+    for (at, (owner, _)) in lines.iter().enumerate() {
+        let to = taken.iter().position(|(o, _)| o == owner).unwrap_or(0);
+        if let Some((_, rows)) = taken.get_mut(to) {
+            rows.push(at);
+        }
+    }
+    taken
+}
+
 /// Who is credited with the lines a change of `change.before` into
 /// `change.after` gives, where `author` says who wrote each line of
 /// `before`, by its line key.
 ///
-/// A group of lines that keeps its tokens is credited to the one session
-/// that wrote the lines it removes (those with a token; a group of lines
-/// without any goes by all its removed lines). A committed line counts as
-/// the command's session's unless the change `overlapped` another session's
-/// command; an unknown line, or lines of several sessions, credit the group
-/// to no session. The other lines of a change are the command's session's
-/// when nothing overlapped and every line they remove is committed or that
-/// session's own; otherwise no session's.
+/// A group of lines that keeps its tokens is credited to the sessions that
+/// wrote the lines it removes (those with a token; a group of lines without
+/// any goes by all its removed lines): each session with its own removed
+/// lines and every line the group gives, so a line joined from two
+/// sessions' lines is both's (issue #689). A committed line counts as the
+/// command's session's unless the change `overlapped` another session's
+/// command; an unknown line credits the group to no session. The other
+/// lines of a change are the command's session's when nothing overlapped
+/// and every line they remove is committed or that session's own; otherwise
+/// no session's.
 ///
 /// A credited line whose key the uncredited part also adds or removes is
 /// not credited: the journal matches lines by content, so that copy could
@@ -700,28 +733,24 @@ fn authors_within(
         .ok()?;
         let parts = split(removed, added, &mut left).ok()?;
         for (rows, cols) in &parts.groups {
-            let with_tokens: Vec<usize> =
-                rows.clone().filter(|r| !removed[*r].is_empty()).collect();
-            let deciding = if with_tokens.is_empty() {
-                rows.clone().collect()
-            } else {
-                with_tokens
-            };
-            let owners: Vec<Owner> = deciding
-                .iter()
-                .map(|r| resolve(removed_lines[*r]))
+            let lines: Vec<(&[u8], (Owner, bool))> = rows
+                .clone()
+                .map(|r| {
+                    let line = removed_lines[r];
+                    (line, (resolve(line), !removed[r].is_empty()))
+                })
                 .collect();
-            let owner = match owners.split_first() {
-                Some((first, rest)) if rest.iter().all(|o| o == first) => first.clone(),
-                _ => None,
-            };
-            credit(
-                &owner,
-                &mut rows
-                    .clone()
-                    .map(|r| (removed_lines[r], -1))
-                    .chain(cols.clone().map(|c| (added_lines[c], 1))),
-            );
+            let written: Vec<(Owner, bool)> = lines.iter().map(|(_, w)| w.clone()).collect();
+            for (owner, taken) in group_owners(&written) {
+                credit(
+                    &owner,
+                    &mut taken
+                        .iter()
+                        .filter_map(|k| lines.get(*k))
+                        .map(|(line, _)| (*line, -1))
+                        .chain(cols.clone().map(|c| (added_lines[c], 1))),
+                );
+            }
         }
         let others_own = !change.overlapped
             && parts
@@ -1226,8 +1255,9 @@ mod tests {
     }
 
     #[test]
-    fn a_group_of_several_sessions_or_unknown_lines_is_no_ones() {
-        // Alice's line and Bob's joined into one.
+    fn a_group_of_several_sessions_lines_is_each_ones_and_of_unknown_lines_no_ones() {
+        // Alice's line and Bob's joined into one (issue #689): each gives up
+        // its own line, and the joined line is both's.
         let joined = credit(
             "call(a,\nb);\n",
             "call(a, b);\n",
@@ -1235,7 +1265,46 @@ mod tests {
             false,
             &[("call(a,\n", session("alice")), ("b);\n", session("bob"))],
         );
-        assert!(joined.sessions.is_empty() && !joined.whole, "{joined:?}");
+        assert!(!joined.whole, "{joined:?}");
+        assert_eq!(joined.sessions.len(), 2, "{joined:?}");
+        for (who, line) in [("alice", "call(a,\n"), ("bob", "b);\n")] {
+            assert_eq!(
+                joined.sessions[who].added,
+                keys(&["call(a, b);\n"]),
+                "{who}"
+            );
+            assert_eq!(joined.sessions[who].removed, keys(&[line]), "{who}");
+        }
+        // Bob's line joined to a committed one, while nothing else ran: the
+        // committed line counts as the command's session's.
+        let with_committed = credit(
+            "call(a,\nb);\n",
+            "call(a, b);\n",
+            Language::Rust,
+            false,
+            &[("b);\n", session("bob"))],
+        );
+        assert_eq!(with_committed.sessions[ME].removed, keys(&["call(a,\n"]));
+        assert_eq!(with_committed.sessions["bob"].removed, keys(&["b);\n"]));
+        // A blank line inside the group goes with the first session only.
+        let blank = credit(
+            "call(a,\n\nb);\n",
+            "call(a, b);\n",
+            Language::Rust,
+            false,
+            &[("call(a,\n", session("alice")), ("b);\n", session("bob"))],
+        );
+        assert_eq!(blank.sessions["alice"].removed, keys(&["\n", "call(a,\n"]));
+        assert_eq!(blank.sessions["bob"].removed, keys(&["b);\n"]));
+        // A line of no known session's: the group is no one's.
+        let partly_unknown = credit(
+            "call(a,\nb);\n",
+            "call(a, b);\n",
+            Language::Rust,
+            false,
+            &[("call(a,\n", session("alice")), ("b);\n", Author::Unknown)],
+        );
+        assert!(partly_unknown.sessions.is_empty() && !partly_unknown.whole);
         let unknown = credit(
             "f(a,b);\n",
             "f(a, b);\n",

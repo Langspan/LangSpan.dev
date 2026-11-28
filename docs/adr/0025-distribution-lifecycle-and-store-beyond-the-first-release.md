@@ -366,9 +366,15 @@ and the head in `doctor` are built
   person can recompute any link with `printf '%s%s' PREV JSON | shasum -a 256`.
 - **No schema change (ADR 0038).** A column and a `chain_gaps` table, not a
   new marker: an earlier build still opens the store and writes rows without
-  a digest. When this build next opens it, it chains every row after the
-  newest chained one; an upgrade chains the whole log once. A row without a
-  digest before a chained one is left for `verify` to name.
+  a digest. Opening reads only the newest row. The coordinator listens, then
+  chains every row after the newest chained one in the background, 512 rows
+  per transaction between requests, with a progress line on stderr; rows
+  written meanwhile wait after them, and the daily compaction waits too, so
+  each deleted run has the digest its gap records. An upgrade chains the
+  whole log once, without holding up the coordinator (issue #700: chaining
+  270,280 events before listening took minutes). A row without a digest
+  before a chained one is left for `verify` to name; rows without one after
+  the last chained row are reported as `unchained`, not as a break.
 - **Across compaction.** Before a compaction deletes rows, it records the
   digest of the last row of each run it deletes in `chain_gaps`, keyed by
   that row's sequence, so the rows it keeps, and those written after, still

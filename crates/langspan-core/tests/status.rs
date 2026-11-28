@@ -21,6 +21,7 @@ fn lease(id: &str, session: &str, status: LeaseStatus) -> Lease {
         base_unknown: Vec::new(),
         regions: Vec::new(),
         renamed_to: Vec::new(),
+        rebased: Vec::new(),
     }
 }
 
@@ -180,6 +181,101 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
     // The least recently active go first.
     assert!(!view.sessions.contains_key("session-359"));
     assert!(view.workspaces.contains_key("w"));
+}
+
+/// Sixteen sessions in one checkout, each holding an admission and told a
+/// thousand in-flight signatures, beside 300 old worktrees registered once.
+fn shared_checkout() -> State {
+    let mut state = base();
+    for index in 0..16u64 {
+        let id = format!("session-{index:02}");
+        session(&mut state, &id, Some(NOW - index));
+        state.activity.get_mut(&id).unwrap().inflight_told = (0..1024)
+            .map(|signature| format!("{signature:064x}"))
+            .collect();
+        let lease_id = format!("open-{index:02}");
+        state
+            .leases
+            .insert(lease_id.clone(), lease(&lease_id, &id, LeaseStatus::Active));
+    }
+    for index in 0..300 {
+        let id = format!("old-worktree-{index:03}");
+        state.workspaces.insert(
+            id.as_str().into(),
+            Workspace {
+                workspace_id: id.as_str().into(),
+                root: format!("/Users/someone/worktrees/{id}"),
+                verified_overlaps: Vec::new(),
+            },
+        );
+        state.writes.insert(id.clone(), 7);
+        state.scan_coverage.insert(id, Default::default());
+    }
+    state
+}
+
+#[test]
+fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
+    let state = shared_checkout();
+    let (mut view, mut summary) = status_view(&state, NOW);
+    assert!(
+        size(&view, &summary) > 48 * 1024,
+        "the fixture must start too large"
+    );
+    shrink_status(&mut view, &mut summary, |state, summary| {
+        size(state, summary) <= 48 * 1024
+    });
+    assert!(size(&view, &summary) <= 48 * 1024);
+    assert_eq!(view.sessions.len(), 16, "every session holding work stays");
+    assert_eq!(view.leases.len(), 16);
+    assert_eq!(summary.omitted_open, 0);
+    assert_eq!(view.workspaces.keys().collect::<Vec<_>>(), ["w"]);
+    assert!(view.writes.is_empty() && view.scan_coverage.is_empty());
+    for part in ["activity.inflight_told", "workspaces"] {
+        assert!(summary.omitted.iter().any(|name| name == part), "{part}");
+    }
+
+    // A caller that needs every workspace reads them back.
+    langspan_core::restore_status(&mut view, &mut summary, &state, &["workspaces"]);
+    assert_eq!(view.workspaces.len(), 301);
+    assert_eq!(view.writes.len(), 300);
+    assert!(!summary.omitted.iter().any(|name| name == "workspaces"));
+}
+
+#[test]
+fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
+    let mut state = shared_checkout();
+    // Each intent is about 9 KiB, never left out while its session is shown:
+    // sixteen cannot fit one frame.
+    for index in 0..16u64 {
+        let id = format!("session-{index:02}");
+        state.intents.insert(
+            id.clone(),
+            langspan_core::Intent {
+                session_id: id.clone(),
+                workspace_id: "w".into(),
+                paths: (0..64)
+                    .map(|path| format!("src/{id}/{path:0120}.rs"))
+                    .collect(),
+                summary: "refresh sessions".into(),
+                generation: 2,
+            },
+        );
+    }
+    let (mut view, mut summary) = status_view(&state, NOW);
+    shrink_status(&mut view, &mut summary, |state, summary| {
+        size(state, summary) <= 48 * 1024
+    });
+    assert!(size(&view, &summary) <= 48 * 1024);
+    assert!(summary.omitted_open > 0);
+    assert!(!view.sessions.is_empty());
+    assert_eq!(summary.omitted_sessions, 16 - view.sessions.len() as u64);
+    // The most recently active stay: session-00 was seen last.
+    assert!(view.sessions.contains_key("session-00"));
+    assert!(!view.sessions.contains_key("session-15"));
+    for id in view.intents.keys() {
+        assert!(view.sessions.contains_key(id.as_str()), "{id}");
+    }
 }
 
 #[test]

@@ -103,6 +103,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
 
+### [Ship your commits to a pull-request branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
+
 ### [Take over an ended session's uncommitted work](usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)
 
 ## [MCP](usage/mcp.md)
@@ -166,6 +168,7 @@ time:
 | `invalid_check_report` | No | A check report's sessions, classes, interface details or output are invalid. |
 | `invalid_checkout` | No | A checkout change names nothing that changed. |
 | `invalid_command` | No | A checkout run's command is too long or has control characters. |
+| `invalid_conflict_table` | No | The conflict table this build ships has a gap or a contradiction, so the coordinator refuses to start or to decide a stale write; the message names the cell. Report it as a LangSpan bug. |
 | `invalid_content_digest` | No | A file content digest is not 64 hexadecimal characters. |
 | `invalid_coverage` | No | A coverage record names too many paths. |
 | `invalid_cursor` | No | The status cursor was not given by this coordinator. |
@@ -211,6 +214,7 @@ time:
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
 | `invalid_sequence` | No | A publication record does not carry the next sequence. |
 | `invalid_session` | No | A session names itself as its parent. |
+| `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `dependents` past 2, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_symbols` | No | A write check names too many symbols. |
@@ -271,6 +275,7 @@ time:
 | `status_part` | No | A status record part is applied only as its whole record. |
 | `storage_error` | Same ID | The state database could not be read or written. |
 | `storage_operation` | No | The core refuses a command the daemon's stores answer. |
+| `subscriptions_full` | Same ID | The connection holds 64 subscriptions, or the coordinator 64 open connections; close one, or read `events --after`. |
 | `symbol_ambiguous` | No | The name is defined more than once; name its file. |
 | `symbol_not_found` | No | No indexed definition has that name. |
 | `too_many_attempts` | No | A push turn records at most 3 landing attempts. |

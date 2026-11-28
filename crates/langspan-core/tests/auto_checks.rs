@@ -136,6 +136,7 @@ fn record(state: &mut State, id: &str, tree: char, sessions: &[&str], tail: &str
                 interface: None,
                 index_incomplete: false,
                 dependent_paths: Vec::new(),
+                errors: Vec::new(),
             })),
             tests: None,
             rerun: None,
@@ -383,6 +384,7 @@ fn several_waiting_results_are_delivered_one_per_briefing_newest_first() {
                     interface: None,
                     index_incomplete: false,
                     dependent_paths: Vec::new(),
+                    errors: Vec::new(),
                 })),
                 tests: None,
                 rerun: None,
@@ -437,6 +439,7 @@ fn a_report_that_disagrees_with_its_record_or_has_none_does_not_apply() {
         interface_grade: None,
         interface: None,
         index_incomplete: false,
+        errors: Vec::new(),
     };
     let report = |notice: &langspan_core::CheckNotice| Event::CheckReported {
         session_ids: vec!["alice".into()],

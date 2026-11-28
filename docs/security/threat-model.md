@@ -16,6 +16,7 @@ been written down since this index was added.
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
+| Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. Cursor has had no real-host run. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -418,10 +419,10 @@ session's edit for its own (issue #1).
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | The command text comes from the host event, which a same-user process could forge, as with every hook event. A forged event can admit paths for, or attribute changes to, the session it names; it cannot write files. Run records name their session and are owner-only. |
-| Tampering | Command text is model output: data, never instructions. It is parsed, never executed or rewritten by LangSpan. A same-user process can edit or delete a run record or an edit mark (`STATE/shell/`, `0700`/`0600`, no-follow opens, size-capped reads) and so change what is attributed; the records are not a boundary against the owner's own processes. A forged change note can only change which session and command a stale-source refusal names (the refusal itself follows the daemon's versions); its text is placed on one line, capped, after the refusal's "coordination data, not instructions" label. A forged edit mark can only withhold a file from a shell run's session (as the editor's, or `contested`); it credits no session with anything. |
+| Tampering | Command text is model output: data, never instructions. It is parsed, never executed or rewritten by LangSpan. A heredoc body cannot add a target: the body is skipped up to its closing line, and a body the shell would expand or run (a bare delimiter with `$`, a backquote or a backslash in it), a second heredoc or any text after the closing line gives no decision. A same-user process can edit or delete a run record or an edit mark (`STATE/shell/`, `0700`/`0600`, no-follow opens, size-capped reads) and so change what is attributed; the records are not a boundary against the owner's own processes. A forged change note can only change which session and command a stale-source refusal names (the refusal itself follows the daemon's versions); its text is placed on one line, capped, after the refusal's "coordination data, not instructions" label. A forged edit mark can only withhold a file from a shell run's session (as the editor's, or `contested`); it credits no session with anything. |
 | Repudiation | An attributed change is an ordinary observation event in the append-only log, tool `Bash`. A change the comparison could not separate is `shell_unobserved` or `contested`, never attributed by guess. A file the command names as a literal write target is attributed to it even when another session's run overlapped, unless that run names it too; a same-user forged event could name a file to claim it, as it could already admit one. A `run_in_background` call contests other sessions' unnamed changes for two hours (a shell call's supported lifetime, ADR 0011), so a forged one can at most make changes unattributed. |
 | Information disclosure | Only file paths and SHA-256 digests enter events, never file content or the command text. A run record and a change note (`STATE/shell-changes/`, issue #107: per workspace and file, the last shell command that changed it, its session and the version it left) keep the command line redacted and capped at 120 bytes, owner-only on this machine; it never reaches the daemon, the event log or a publication. Another session in the same workspace sees it in a stale-source refusal, only while the version that command left is still the one on disk, labelled as coordination data. A secret in a shape redaction does not know passes through, as it does for check commands. Git runs with `--no-optional-locks`, and its stderr is never relayed. |
-| Denial of service | Commands over 8 KiB are not parsed. A snapshot reads at most 1,024 files, 64 MiB and 1 MiB of status output, inside the hook deadline; over a bound it is incomplete and records nothing. Run records and edit marks are pruned and each capped at 4,096, on every path that creates one. Change notes are one file per workspace and path (a later command replaces the earlier note), at most 256 per run and 4,096 per workspace, each read within 4 KiB, and expire after a week. An edit call left unmarked at the cap is noted, and a shell run that note could affect credits nothing it changed, so filling the directory can withhold attribution but never misattribute. A run, or an edit call, whose result never arrives can mark another session's overlapping changes `contested` for at most two hours, or until its session's reply ends. A run whose result arrives later than that is credited with nothing. |
+| Denial of service | Commands over 8 KiB are not parsed, except `cat > PATH` with one heredoc (issue #24): its first line is held to 8 KiB and its body, at most 1 MiB more, is only scanned for the closing line, never read as shell. A snapshot reads at most 1,024 files, 64 MiB and 1 MiB of status output, inside the hook deadline; over a bound it is incomplete and records nothing. Run records and edit marks are pruned and each capped at 4,096, on every path that creates one. Change notes are one file per workspace and path (a later command replaces the earlier note), at most 256 per run and 4,096 per workspace, each read within 4 KiB, and expire after a week. An edit call left unmarked at the cap is noted, and a shell run that note could affect credits nothing it changed, so filling the directory can withhold attribution but never misattribute. A run, or an edit call, whose result never arrives can mark another session's overlapping changes `contested` for at most two hours, or until its session's reply ends. A run whose result arrives later than that is credited with nothing. |
 | Elevation of privilege | The only new decision is `deny`, and only for literal targets inside the workspace with a current holder or a stale version. A parse failure, an incomplete snapshot, a merge or rebase in progress, or any other failure gives no decision; the host's own permission flow is untouched. |
 | Isolation claim | Shell coverage is partial and cooperative. Writes outside the workspace, in ignored files, by background processes after the call returns, or by unhooked programs during it are not separated; see the ADR's "Never covered". |
 
@@ -477,7 +478,15 @@ never content, and makes no permission decision: a forged journal entry can at
 most add a path to one notice, and a missing one leaves a notice out. It is
 given once per set of files (the guard's "told" record), so it cannot repeat
 into every call; an unreachable coordinator gives no notice. Formatters run by
-scripts or `npm run` are not recognised.
+scripts or `npm run` are not recognised. Since issue #689 the notice is a
+hold: the hook denies the command once, with the same text as its reason, and
+the same command again runs. That moves no boundary (the commit guard already
+denies on the same inputs), but a forged journal entry can now cost the
+session one retry of a formatter or golden update; it cannot stop the command,
+since a second run is not held for the same files. A failure to decide (no
+coordinator, an incomplete snapshot) holds nothing: the hold protects
+attribution, not the default branch, so it is not a safety control that must
+fail closed.
 
 ## Removing an earlier Gemini CLI install
 
@@ -661,6 +670,22 @@ commits), both from repository text.
 | Denial of service | Rename detection compares at most 64 changed source files of at most 1 MiB each, reads a branch diff of at most 8 MiB, parses at most 16 further files to look for another definition, and lists at most 16 renames of 32 uses; past a bound it says the list is incomplete instead of reading more. A rebase replays at most 64 commits, each of at most 1 MiB. All of it runs within the landing's 120 s Git deadline. |
 | Elevation of privilege | Nothing runs that a landing did not already run: the check command is still the only program executed, and the push still uses the owner's credentials and pre-push hooks. An agent that calls `langspan_land` with `apply` and `adapt_renames` can publish a mechanical rewrite of its branch without asking; the host's permission prompt for the tool remains the gate, as for any landing. |
 
+### Shipping commits to a pull-request branch
+
+`langspan ship BRANCH COMMIT...` and `ship BRANCH --sync` (issue #683) push
+to a remote from the CLI, with no check and no coordinator: the caller names
+the commits and the branch. They run in the calling process, through the
+same Git steps as a rebase landing.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A shipped commit keeps its original author, date and message, read from Git's commit object; the committer is the owner's Git identity. The command does not check that the named commits are the caller's session's: any commit in the repository can be named. |
+| Tampering | Branch, remote and commit names are passed to Git as arguments, never through a shell, and refused if they could be read as an option or a revision expression, as for `land`. The default branch is what the remote's `HEAD` names (`git ls-remote --symref`); shipping to it, to `HEAD` or to a full ref is refused before anything is fetched, so ship cannot publish to the default branch. Merge commits are refused. Each commit is merged in the object database with `git merge-tree` and the settings combining sets itself; the result is written as objects and one ref under `refs/langspan/land/`. Nothing is checked out: the owner's working tree, index, `HEAD`, branches and remote-tracking refs are unchanged, so other sessions' uncommitted work in a shared checkout is never touched. The push is a plain `git push` of `COMMIT:refs/heads/BRANCH`, never forced: if the branch moved since the fetch, the remote refuses and nothing is retried. |
+| Repudiation | Nothing is recorded by LangSpan; the pushed commits and the remote's own logs are the record. |
+| Information disclosure | Conflicting paths are repository text, printed one per line as data (at most 64). The remote's refusal text is relayed as `git::said` bounds it: at most 1 KiB of its last six lines, control characters removed, redacted. |
+| Denial of service | All Git steps of one run share a 300 s deadline. Concurrent runs in one clone fetch into the same LangSpan ref; one that cannot lock it fails with an error and pushes nothing. |
+| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, with no prompt (SSH in batch mode, no askpass), as for `land`. An agent with a shell tool can already push; ship adds a way that cannot force and cannot reach the default branch. |
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the
@@ -692,6 +717,22 @@ index-derived file names to more sessions.
 | Information disclosure | The sessions working on a mentioning file now receive the wider check's output tail, which was before sent only to the sessions whose writes triggered the check. All are sessions of the same workspace on the same machine. Nothing is published to a remote. |
 | Denial of service | At most 16 ungraded changes per workspace; the wider run shares the one-run-per-workspace rule, the debounce, its own 1 to 3,600 s limit and the tree-change cancellation, and is never rerun for flaky-test learning. Each boundary in a workspace with a wider command reads the index's coverage once, a bounded query of a local file. |
 | Elevation of privilege | **The wider command runs outside the agent host**, as the regular command does: as the daemon's user, not in the host's sandbox. Setting it is the owner's grant, from the CLI or another client of the owner-only socket; there is no MCP tool, and a command that looks like it holds a secret is refused by the daemon. |
+
+### Whose edit broke the shared build
+
+Issue #703 (ADR 0030) reads file paths and error lines out of a failing
+check's output, checks each path on disk, and tells more sessions: the
+running sessions that edited a named file, beside those whose writes
+started the run.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A path counts as a session's only through that session's own recorded edits (`touched`), which come from its hooks on the owner-only socket. A same-user client can send `record_check` with errors naming any workspace file, and so tell its editors that they broke the build; like any false check report, it cannot change a record's result or what `land` accepts. |
+| Tampering (prompt injection) | Paths and error lines are repository-controlled text. The daemon keeps at most 4 errors, one per file, each line redacted, without control characters and at most 200 bytes; the core refuses anything else. The briefing cleans and caps each path (128 bytes) and line (120 bytes, quoted) inside a 440-byte part of the check section's 1,200-byte cap, before the output's data-not-instructions label. Crafted output can still name a file and an error that are not the real cause, and so send its editor to look at it. |
+| Repudiation | The errors and whom each was attributed to are in the `check_reported` events, one per group of sessions told the same. |
+| Information disclosure | The sessions that edited a named file now receive the failing check's output tail too; all are sessions of the same workspace on the same machine. A session told that another's file is broken learns that session's ID, as a briefing already shows. Nothing is published to a remote. |
+| Denial of service | The reader goes once over the output the worker already keeps (at most 4 MiB, then its last 8 KiB) and stops at 4 errors; each candidate path costs resolving it and the workspace root, then one `lstat`. At most 16 sessions are told per result, as before. |
+| Elevation of privilege | Nothing new runs: the reader only resolves and stats paths, refuses absolute paths outside the root and parent components, and keeps no path that resolves through a symbolic link, a linked parent directory included. |
 
 ### Tests that flip on unchanged code
 
@@ -790,7 +831,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, and C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
+| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
 | Tampering (prompt injection) | Symbol names and signatures are repository text. In a briefing they pass through the same cleaning, quoting and caps as peer text; a signature is at most 240 bytes. In query results they are returned as data fields, and the tool descriptions say they are not instructions. |
 | Information disclosure | The index holds names, signatures, line numbers and content digests, not file bodies. It is an owner-only file beside the event store. Nothing in it is published to teammates. |
 | Denial of service | 200 files and 2 s per indexing pass, one pass at a time, on its own thread. Queries are bounded to 200 rows. A repository over the observer's 4,096-file bound is indexed for the files its partial scan versioned; the rest keep what was last indexed. A file between 1 and 4 MiB is marked too large for its digest and not retried, so such files cannot fill every pass. The index keeps at most 4,096 paths the last scan did not read, rewritten only when they change. |
@@ -990,7 +1031,7 @@ and no hook sends it yet.
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing / tampering | Hashes and kinds are the client's word. A same-user process can report a false hash and so make another session's next write of that key stale (refused once) or current. It cannot hold or release another session's lease. A rename's new name is held with the renaming lease. The daemon maps every key's path through the same file-key checks as the admission. |
-| Elevation of privilege (a wrong kind) | A wrongly classified kind can at most admit a write that should conflict within one key's text. Step 4 of the ADR refuses every stale key until the conflict table (#630) relaxes a cell, and a client that is unsure sends `replace` for the file. |
+| Elevation of privilege (a wrong kind) | A wrongly classified kind can at most admit a write that should conflict within one key's text. Step 4 of the ADR refuses a stale key unless the conflict table (#630) commutes or rekeys it, and a client that is unsure sends `replace` for the file. A rekey follows a peer's reported rename only from the state the rename started from, through at most 8 renames, so a false rename report can at most move one stale body edit to a name that session reported in the same file. |
 | Tampering (prompt injection) | Symbol names are repository text. The core refuses names with control characters or over 128 bytes; the CLI prints them in a key's display form. |
 | Information disclosure | The store keeps paths, symbol names, versions and SHA-256 hashes of definitions and files, not content. A hash confirms a guess of a definition's text. |
 | Denial of service | At most 64 keys per request and 9 enclosing keys per reported key, checked by the daemon and the core; at most 4,096 key records per workspace and 256 refusal bases per session, the oldest dropped first. A dropped record makes that key's next write's base unknown, as for a file today. |
@@ -1058,9 +1099,9 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. The chain detects; it does not prevent. |
+| Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. Rows without a digest after the last chained row are reported as `unchained`, not as a break, because the coordinator chains them after an upgrade; a row appended that way is chained like the rest, as a rewrite of the newest rows already could be. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
-| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). The upgrade chains the whole log once, in one transaction, when this build first opens the store. |
+| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. The upgrade chains the whole log once, after the coordinator listens, 512 rows per transaction between requests (issue #700), so a request waits for one batch at most; the daily compaction waits until it is done. |
 
 
 ## The TypeScript client and the embedding API
@@ -1082,7 +1123,53 @@ host keeps.
 | Repudiation | Unchanged: the coordinator records the client's commands like any other caller's, and a retry under the same request ID replays its recorded outcome. |
 | Information disclosure | Outcomes carry peer and repository text (intents, notes, messages, symbol names). The client returns it as data. The guide tells hosts to label it as such before a model sees it. |
 | Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
-| Elevation of privilege | The client grants nothing a socket request doesn't, and names no capability that isn't built: subscriptions (#628) and the loopback WebSocket (#653) each update this section when they land. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it needs a local host that forwards frames, and that host's own boundary is the embedder's. |
+| Elevation of privilege | The client grants nothing a socket request doesn't. It doesn't subscribe yet. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it uses the owner's [opt-in WebSocket](#subscriptions-and-the-loopback-websocket), or a local host that forwards frames, whose own boundary is the embedder's. |
+
+**The package.** `npm pack` in `clients/typescript` builds a tarball: the
+JavaScript and type declarations `tsc` compiles from `src`, the README and
+the license. The tarball has no dependencies and no install script. Nothing
+publishes it: the package is marked `private`, which npm refuses to publish,
+and no workflow holds a registry credential.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Tampering | The JavaScript in the tarball is the compiler's output, so a changed `typescript` package could change it. `npm ci` installs the compiler from the committed lockfile, checks each package against its integrity hash, and runs no install script. The `TypeScript client` workflow packs the client, installs the tarball into a project of its own and runs it against this commit's coordinator. Publishing to a registry adds a boundary of its own (the registry account, its credential and the provenance of a release); it gets its own review before `private` is removed. |
+| Information disclosure | `files` limits the tarball to `dist`; npm adds `package.json`, the README and the license. The package test fails if the installed package holds `src`, `test` or `node_modules`. |
+
+## Subscriptions and the loopback WebSocket
+
+[ADR 0043](../adr/0043-coordination-protocol.md#transport), issues #628 and
+#653. A `subscribe` request keeps its socket connection open, and the
+coordinator pushes each committed event that touches a subscribed key. The
+fan-out reads committed rows on a read-only store connection of its own, off
+the state owner's thread. The same frames are served over an opt-in loopback
+WebSocket, LangSpan's second TCP listener after the dashboard. Both reach the
+same operations as a socket request; the WebSocket's caller is checked by a
+token per client instead of the socket peer's user.
+
+**Subscriptions on either transport.**
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A socket subscriber is checked like any socket peer: the kernel's peer user must be the owner. A subscription names a session to leave out of its own frames; the name is not checked against the state and grants nothing, so naming another session only changes what this client is sent. |
+| Tampering | A subscription records nothing and decides nothing: it cannot change state, and its requests are parsed into typed structures with unknown fields refused. A frame carries an event exactly as an event page shows it, after the same redaction of check output. Each event frame carries its chain `digest`, which a client can check against `events verify`. |
+| Repudiation | Subscribing is not recorded, as reads are not. The events a client was pushed are in the log under their `seq`. |
+| Information disclosure | A subscriber sees the admissions, reported writes and disk changes of the keys it names, by any session of the workspace it names: what `events --after` already shows the same caller. An event type the client did not name a capability for is left out. Symbol names, paths and session IDs in a frame are repository and peer text: data, never instructions. |
+| Denial of service | The coordinator holds at most 64 open connections, apart from the request slots the hooks use, so subscribers never take a hook's slot. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB on either transport. |
+| Elevation of privilege | An open subscription is not liveness: it neither extends nor releases a lease. Requests on a held connection go through the same checks as a request on its own connection, owner grants included. |
+
+**The WebSocket listener.** Off unless `config.json` has `websocket` with an
+`address`; `origins` lists the browser origins allowed.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | Each client has its own 256-bit token from `/dev/urandom`, issued by `langspan websocket token NAME`, printed once and kept only as its SHA-256 digest in `websocket-clients.json`, owner-only in the state directory. The client offers it as the subprotocol `langspan.token.TOKEN`, because a browser can set no other header; every digest is compared in constant time. The file is read at each handshake, so `langspan websocket revoke NAME` stops a token at once; a file that is not owner-only, or does not read, refuses every handshake (500). Anyone who learns a token can connect until it is revoked: it is printed to the owner's terminal, and a browser client holds it as the page that uses it does. |
+| Spoofing (DNS rebinding, other origins) | Checked before a frame is read, `Host` first: it must name the address the connection arrived at, or `localhost` with its port (421), with the dashboard's own check. An `Origin`, which every browser sends, must be one listed in `websocket.origins` exactly (403); a page on any other origin, `null` included, is refused even with a valid token. A client that is not a browser sends no `Origin` and still needs a token. |
+| Tampering | Frames are parsed into the same typed requests as the socket's. A client frame must be masked and unfragmented, with no extension bits; a binary, fragmented or oversized frame ends the connection. The server sends text frames, pongs and a close only. |
+| Repudiation | A refused handshake is logged to stderr with its status and reason, never the token. Connections are otherwise not recorded, as socket connections are not. |
+| Information disclosure | Loopback only: the coordinator refuses to start with any other address, `0.0.0.0` and `::` included, so nothing off the machine can connect. Plain `ws://` on loopback; another user of the machine can connect to the port, but needs a token, which only the owner's files and terminal hold. What a client can read is what a socket client can. |
+| Denial of service | The 64-connection limit counts each WebSocket connection from its accept, before the handshake, which must arrive within the I/O timeout and within 8 KiB. A message is at most 64 KiB. At most 32 client tokens. |
+| Elevation of privilege | It adds no command and grants nothing the socket does not. Owner-grant commands still need `"owner_grants": true`, read again for each one. A token issued for one client is not tied to an origin: the `Host` and `Origin` checks, not the token, keep other web pages out. |
 
 ### Replay and the head in `doctor`
 

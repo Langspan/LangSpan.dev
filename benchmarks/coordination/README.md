@@ -519,6 +519,14 @@ the oracle tells the arms apart:
   (`repair.succeeded` is `true`), while a tree with Git's conflict markers,
   or with the hedge's kept defaults, stays broken (`false`).
 
+A dry run in the `langspan` arm also holds the context LangSpan's hooks add
+to a ceiling (`DRY_RUN_BUDGET_BYTES_PER_TURN` and
+`DRY_RUN_BUDGET_LARGEST_TURN_BYTES` in `test_driver.py`): 4,096 bytes per turn
+and 12,288 in the largest turn, against the 2,458 and 6,737 measured across its
+18 runs. These runs contend on shared files on purpose, so the ceiling is far
+above the 256 bytes a typical session gets. Lower it when the briefings shrink,
+and don't raise it to make a run pass.
+
 A dry run shows that the harness and the oracle work; it says nothing about
 agents.
 

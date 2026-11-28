@@ -265,6 +265,7 @@ fn each_changed_event_is_refused_with_the_committed_error() {
 fn covering_line(event: &Event) -> usize {
     match event {
         Event::Booted { .. } => 1,
+        Event::ConflictTableLoaded { .. } => 115,
         Event::ClockAnchored { .. } => 2,
         Event::WriteRefused { .. } => 27,
         Event::WriteWaited { .. } => 26,

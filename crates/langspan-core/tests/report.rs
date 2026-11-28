@@ -51,7 +51,12 @@ impl Log {
             state: State::default(),
             events: Vec::new(),
         };
+        // As the store starts a generation, the conflict table's record
+        // between `booted` and the clock anchor.
         log.record(Event::Booted { generation: 1 });
+        log.record(Event::ConflictTableLoaded {
+            sha256: "0".repeat(64),
+        });
         log.record(Event::ClockAnchored {
             anchor: ClockAnchor {
                 generation: 1,
@@ -254,6 +259,8 @@ fn a_codex_sessions_first_edit_of_an_existing_file_is_base_unknown() {
     let total = host(&report, "codex");
     assert_eq!(total.not_reported, ["reads_reported"]);
     assert_eq!(report.sessions[0].host, "codex");
+    // The events of the start have no time by design: none is undated.
+    assert_eq!(report.undated, 0);
 }
 
 #[test]

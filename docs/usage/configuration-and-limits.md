@@ -91,6 +91,44 @@ coordinator's own compaction under `retention_days` doesn't need the setting.
 A build before this setting refuses to start with a `config.json` that has
 `owner_grants`.
 
+## Subscriptions and the loopback WebSocket
+
+A client that holds a connection can subscribe to keys and be pushed each
+peer change as it is committed, instead of asking at each hook
+([the spec](../protocol/README.md#subscriptions)). A socket connection whose
+first request is `subscribe` stays open. The coordinator holds at most 64
+such connections, apart from the hooks' request slots, each with at most 64
+subscriptions and a queue of 256 frames; a client that falls behind is sent
+one `resync` frame and closed, and reads the rest with `events --after`. A
+client that stops reading for the I/O timeout is closed. A client that
+reconnects is sent the events it missed when it names the last one it has
+and is at most 4,096 events behind; further behind, it reads
+`events --after` first.
+
+A browser or another tool that cannot open a Unix socket can use the same
+frames over a WebSocket on loopback. It is off unless `config.json` has:
+
+```json
+{"websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}}
+```
+
+`address` must be loopback (`127.0.0.1` or `[::1]`; port 0 picks a free one,
+logged as `websocket_ready`); any other address keeps the coordinator from
+starting. `origins` lists, exactly, the browser origins allowed (at most 16);
+a browser page from any other origin is refused. Each client needs its own
+token:
+
+```sh
+langspan websocket token web    # prints the token once; run again to replace it
+langspan websocket revoke web   # stops it at once
+```
+
+The client offers the subprotocols `langspan.v1` and `langspan.token.TOKEN`.
+At most 32 clients have tokens; only their SHA-256 digests are kept, in
+`websocket-clients.json` in the state directory. The `websocket` setting is
+read when the coordinator starts; tokens at each connection. A build before
+it refuses to start with a `config.json` that has `websocket`.
+
 ## Retention
 
 Events and receipts are kept until they are compacted
@@ -142,15 +180,25 @@ ok: 52911 events, head 9b1f…
 
 Write the head down somewhere else to check later that nothing before it
 changed. An edited, deleted or unchained row is named by sequence (`broken at
-event N`) and the command exits 1; `--json` gives `ok`, `events`, `head` and
-`broken_at`. The chain survives compaction. It shows a change; it does not
-stop your own account from making one. A store from before this build is
-chained the first time the coordinator of this build opens it; until then,
-`verify` says to start it.
+event N`) and the command exits 1; `--json` gives `ok`, `events`, `head`,
+`broken_at` and `unchained`. The chain survives compaction. It shows a
+change; it does not stop your own account from making one.
+
+A store from before this build has no digests until the coordinator of this
+build has run on it; until then, `verify` says to start it. The coordinator
+listens first and chains the old events in the background, 512 at a time
+between requests, so an upgrade doesn't hold up the hooks. It logs
+`event_log_chaining` on stderr as it starts and every 5 seconds, then
+`event_log_chained`. Events written meanwhile wait after the old ones.
+Meanwhile `verify` reports the events that check, then `N newer events are
+not chained yet` (`unchained` in `--json`), and exits 0. The daily
+compaction waits until the chain has caught up. The chain adds a column and
+a table, not a schema change, so a build that reads schema 4 still opens the
+store ([ADR 0038](../adr/0038-store-rollback.md)).
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
-…`), or where the chain breaks, as a problem to look at. LangSpan sends the
-head nowhere.
+…`), the events still being chained, or where the chain breaks, as a problem
+to look at. LangSpan sends the head nowhere.
 
 `langspan replay --at SEQ` rebuilds what the coordinator held when its log
 ended at event SEQ, from the store file alone: the newest compaction snapshot,

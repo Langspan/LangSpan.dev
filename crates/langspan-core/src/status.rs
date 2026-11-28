@@ -286,10 +286,17 @@ macro_rules! activity {
     };
 }
 
-/// Parts of the view left out, in this order, while it does not fit: the
-/// bulkiest histories first, current coordination last. Each name is the one
-/// `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 19] = [
+/// Parts of the view left out, in this order, while it does not fit: each
+/// session's briefing bookkeeping and the bulkiest histories first, current
+/// coordination last. Each name is the one `StatusSummary::omitted` gives.
+const TRIMS: [Trim; 25] = [
+    // What each session was told or given, kept for its next briefing; at
+    // most a thousand in-flight signatures per session (issue #687).
+    activity!("activity.inflight_told", inflight_told),
+    activity!("activity.notices_told", notices_told),
+    activity!("activity.outlined", outlined),
+    activity!("activity.stopped_prompts", stopped_prompts),
+    activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
     // `check flaky` reads it through its own command.
     field!("test_learning", test_learning),
@@ -339,7 +346,43 @@ const TRIMS: [Trim; 19] = [
     field!("workspace_git", workspace_git),
     // Only one at the limits of its command is larger than a frame.
     field!("auto_checks", auto_checks),
+    // Every worktree registered once stays registered (issue #687). A
+    // workspace nothing in the view refers to goes, with its write count
+    // and scan coverage; `workspace list` pages every one.
+    Trim {
+        name: "workspaces",
+        trim: |state| {
+            let used = referenced_workspaces(state);
+            let before = state.workspaces.len() + state.writes.len() + state.scan_coverage.len();
+            state.workspaces.retain(|id, _| used.contains(id.as_str()));
+            state.writes.retain(|id, _| used.contains(id.as_str()));
+            state
+                .scan_coverage
+                .retain(|id, _| used.contains(id.as_str()));
+            state.workspaces.len() + state.writes.len() + state.scan_coverage.len() < before
+        },
+        restore: |view, full| {
+            view.workspaces = full.workspaces.clone();
+            view.writes = full.writes.clone();
+            view.scan_coverage = full.scan_coverage.clone();
+        },
+    },
 ];
+
+/// The workspaces a session, open admission, link, turn, landing queue or
+/// scan failure in `view` belongs to.
+fn referenced_workspaces(view: &State) -> BTreeSet<String> {
+    let sessions = view.sessions.values().map(|session| &session.workspace_id);
+    let leases = view.leases.values().map(|lease| &lease.workspace_id);
+    sessions
+        .chain(leases)
+        .chain(view.remote_links.keys())
+        .chain(view.turns.keys())
+        .chain(view.turn_queues.keys())
+        .chain(view.scan_failures.keys())
+        .cloned()
+        .collect()
+}
 
 fn take<T: Default + PartialEq>(value: &mut T) -> bool {
     mem::take(value) != T::default()
@@ -366,8 +409,9 @@ pub fn restore_status(
 /// Leave parts of the view out until `fits` accepts it, each counted or named
 /// in the summary: the histories in `TRIMS`, then sessions with nothing open,
 /// least recently active first, then per-session counts, and open admissions
-/// only if they alone are larger than a frame. Workspaces, links, turns and
-/// scan health are never left out.
+/// only if they alone are larger than a frame, then the sessions that held
+/// them. Links, turns and scan failures, and the workspaces they are in, are
+/// never left out.
 pub fn shrink_status(
     view: &mut State,
     summary: &mut StatusSummary,
@@ -384,6 +428,42 @@ pub fn shrink_status(
             }
         }
     }
+    shed_idle_sessions(view, summary, &mut fits);
+    while !fits(view, summary) && !summary.closed_admissions.is_empty() {
+        for _ in 0..summary.closed_admissions.len().div_ceil(8) {
+            let Some((_, count)) = summary.closed_admissions.pop_last() else {
+                break;
+            };
+            summary.other_closed += count;
+        }
+    }
+    while !fits(view, summary) && !view.leases.is_empty() {
+        for _ in 0..view.leases.len().div_ceil(8) {
+            if view.leases.pop_last().is_some() {
+                summary.omitted_open += 1;
+            }
+        }
+    }
+    // Sessions whose admissions were left out hold nothing in the view now,
+    // and their workspaces may no longer be referred to.
+    shed_idle_sessions(view, summary, &mut fits);
+    for part in TRIMS.iter().filter(|part| part.name == "workspaces") {
+        if !fits(view, summary)
+            && (part.trim)(view)
+            && !summary.omitted.iter().any(|name| name == part.name)
+        {
+            summary.omitted.push(part.name.into());
+        }
+    }
+}
+
+/// Leave out sessions holding no open admission in `view`, least recently
+/// active first, until `fits` accepts it.
+fn shed_idle_sessions(
+    view: &mut State,
+    summary: &mut StatusSummary,
+    fits: &mut impl FnMut(&State, &StatusSummary) -> bool,
+) {
     let holding: BTreeSet<String> = view
         .leases
         .values()
@@ -414,23 +494,9 @@ pub fn shrink_status(
             view.session_liveness.remove(&id);
             view.activity.remove(&id);
             view.check_notices.remove(&id);
+            view.presence.remove(&id);
             summary.last_hook_age_ms.remove(&id);
             summary.omitted_sessions += 1;
-        }
-    }
-    while !fits(view, summary) && !summary.closed_admissions.is_empty() {
-        for _ in 0..summary.closed_admissions.len().div_ceil(8) {
-            let Some((_, count)) = summary.closed_admissions.pop_last() else {
-                break;
-            };
-            summary.other_closed += count;
-        }
-    }
-    while !fits(view, summary) && !view.leases.is_empty() {
-        for _ in 0..view.leases.len().div_ceil(8) {
-            if view.leases.pop_last().is_some() {
-                summary.omitted_open += 1;
-            }
         }
     }
 }

@@ -232,6 +232,43 @@ pub(crate) fn notify(
     Ok(0)
 }
 
+/// `websocket token|revoke NAME`: a client token for the opt-in loopback
+/// WebSocket (issue #653). The token is printed once; only its digest is
+/// kept, and the coordinator reads the list again at each handshake.
+pub(crate) fn websocket(
+    state_dir: &std::path::Path,
+    action: &str,
+    name: &str,
+    options: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    if action == "token" {
+        let token = langspan::daemon::issue_token(state_dir, name)?;
+        if json {
+            println!("{}", serde_json::json!({"client": name, "token": token}));
+        } else {
+            println!("token for {name}: {token}");
+            println!(
+                "Offer it as the WebSocket subprotocol langspan.token.TOKEN beside langspan.v1. It is shown only now; `langspan websocket token {name}` replaces it."
+            );
+        }
+        return Ok(0);
+    }
+    let revoked = langspan::daemon::revoke_token(state_dir, name)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"client": name, "revoked": revoked})
+        );
+    } else if revoked {
+        println!("revoked the token for {name}");
+    } else {
+        println!("{name} had no token");
+    }
+    Ok(0)
+}
+
 /// `adopt SESSION`: take over an ended session's uncommitted lines (issue
 /// #161). The adopting session is `--session`, or the one running this
 /// command through its shell tool.

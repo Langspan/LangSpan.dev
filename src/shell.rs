@@ -15,6 +15,7 @@ mod git_commands;
 mod git_push;
 mod parse;
 mod snapshot;
+pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
 pub(crate) use git_push::{GitPush, git_push};
@@ -1118,7 +1119,7 @@ mod parser {
             "echo x |& tee a.txt",
             "echo x &> a.txt",
             "cat < a.txt > b.txt",
-            "cat <<EOF > a.txt\nit's here\nEOF",
+            "cat <<EOF > a.txt\nit's $HOME\nEOF",
             "echo x > a.txt\necho y > b.txt",
             "echo x > ../outside.txt",
             "echo x > a\\ b.txt",
@@ -1155,11 +1156,109 @@ mod parser {
     #[test]
     fn a_heredoc_body_is_never_read_as_shell() {
         // An apostrophe in the body must not open a quote that swallows the
-        // rest: the parse stops at `<<`, before the body.
+        // rest, and a command in the body names nothing: the body is skipped.
+        assert_eq!(targets("cat <<'EOF' > a.txt\ndon't\nEOF"), ["a.txt"]);
+        assert_eq!(targets("cat > a.txt <<'EOF'\nx; rm x\n> y\nEOF"), ["a.txt"]);
+        // A heredoc of any other shape stops the parse at `<<`.
         assert_eq!(
-            write_targets("cat <<'EOF' > a.txt\ndon't\nEOF"),
+            write_targets("cat <<'EOF' > a.txt; rm x\nbody\nEOF"),
             Err("input redirection, a heredoc or process substitution")
         );
+    }
+
+    /// Issue #24 (ADR 0011): `cat`, one literal `>` target and one heredoc
+    /// write that target, before the command runs.
+    #[test]
+    fn a_cat_heredoc_names_its_target_and_each_disqualifier_gives_no_decision() {
+        for command in [
+            "cat > notes.md <<'EOF'\n# Notes\n- old content\nEOF",
+            "cat <<'EOF' > notes.md\n$HOME `date` \\\nEOF\n",
+            "cat > ./notes.md <<\"EOF\"\nx\nEOF",
+            // An unquoted delimiter expands nothing in a body without `$`,
+            // a backquote or a backslash.
+            "cat > notes.md <<EOF\nplain text\nEOF",
+            "cat <<EOF > notes.md\nEOF",
+        ] {
+            assert_eq!(targets(command), ["notes.md"], "{command}");
+        }
+        for command in [
+            // An unquoted delimiter whose body the shell would expand.
+            "cat > a.txt <<EOF\n$HOME\nEOF",
+            "cat > a.txt <<EOF\n`rm x`\nEOF",
+            "cat > a.txt <<EOF\nx\\\nEOF\nEOF",
+            // A second heredoc, text after the closing line, or the line
+            // not exactly the delimiter.
+            "cat > a.txt <<'EOF' <<'TWO'\nx\nEOF\ny\nTWO",
+            "cat > a.txt <<'EOF'\nx\nEOF\nrm b.txt",
+            "cat > a.txt <<'EOF'\nx\n EOF",
+            "cat > a.txt <<'EOF'\nx",
+            // Forms not in the first fix.
+            "cat >> a.txt <<'EOF'\nx\nEOF",
+            "cat > a.txt <<-'EOF'\nx\nEOF",
+            "cat > a.txt <<-EOF\nx\nEOF",
+            "cat > a.txt <<EOF>b.txt\nx\nEOF",
+            "tee a.txt <<'EOF'\nx\nEOF",
+            "cat > ../a.txt <<'EOF'\nx\nEOF",
+        ] {
+            unknown(command);
+        }
+        // Only an unquoted delimiter is widened: the break check still
+        // reads the body of a quoted one alone.
+        assert_eq!(heredoc_write("cat > a.txt <<EOF\nx\nEOF"), None);
+    }
+
+    /// Issue #24: a variable given a literal value earlier in the same
+    /// command line, on every path to its use, is read as that value.
+    #[test]
+    fn a_variable_assigned_a_literal_path_earlier_names_that_path() {
+        for command in [
+            "F=a.txt; sed -i s/a/b/ \"$F\"",
+            "F=a.txt && sed -i s/a/b/ $F",
+            "F='a.txt'; echo x > \"${F}\"",
+            "F=b.txt; F=a.txt; touch ${F}",
+            "D=x F=a.txt; tee $F",
+        ] {
+            assert_eq!(targets(command), ["a.txt"], "{command}");
+        }
+        assert_eq!(
+            targets("A=a.txt; B=b.txt; mv $A \"$B\""),
+            ["a.txt", "b.txt"]
+        );
+        // A word like an assignment after the command's name is a word.
+        assert_eq!(targets("echo k=v > k=v.txt"), ["k=v.txt"]);
+        // After `;` the next part always runs, whatever came before.
+        assert_eq!(
+            targets("touch b.txt | cat && echo; F=a.txt; touch $F"),
+            ["a.txt", "b.txt"]
+        );
+        for command in [
+            // Never assigned here: its value comes from the environment.
+            "sed -i s/a/b/ \"$F\"",
+            "G=a.txt; touch $F",
+            // A prefix assignment is expanded after the word is.
+            "F=a.txt touch $F",
+            // Assigned only on some paths, or in a pipeline's subshell.
+            "touch b.txt && F=a.txt; touch $F",
+            "F=a.txt | touch $F",
+            "true | F=b.txt; F=a.txt; touch $F",
+            // A value or a use the shell would split, glob or expand.
+            "F='a b.txt'; touch $F",
+            "F='*.txt'; touch \"$F\"",
+            "F=; touch \"$F\"",
+            "F=a.txt; touch \"$F\".bak",
+            "F=a.txt; touch dir/$F",
+            "F=a.txt; touch $F.bak",
+            "F=a.txt; touch \"$F x\"",
+            "F=a.txt; touch $1",
+            "F=a.txt; G=$F; touch $G",
+            "F=a.txt; touch ${F:-b.txt}",
+            "F=../a.txt; touch $F",
+            "1F=a.txt; touch $F",
+        ] {
+            unknown(command);
+        }
+        // A variable reaches no heredoc body, which is never read as shell.
+        unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
     }
 
     #[test]

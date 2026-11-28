@@ -170,7 +170,22 @@
         "operation": {"$ref": "#/$defs/tool_identity"},
         "base_unknown": {"type": "array", "items": {"$ref": "#/$defs/path"}, "minItems": 1},
         "regions": {"type": "array", "items": {"$ref": "#/$defs/path_regions"}, "minItems": 1},
-        "renamed_to": {"type": "array", "items": {"$ref": "#/$defs/unit_key"}, "minItems": 1}
+        "renamed_to": {"type": "array", "items": {"$ref": "#/$defs/unit_key"}, "minItems": 1},
+        "rebased_over": {"type": "array", "items": {"$ref": "#/$defs/rebased"}, "minItems": 1}
+      }
+    },
+    "rebased": {
+      "description": "A peer change a stale write was admitted over, because the conflict table says the two commute (capability composition_table).",
+      "type": "object",
+      "required": ["key", "from_version", "to_version", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {"$ref": "#/$defs/unit_key"},
+        "from_version": {"$ref": "#/$defs/count"},
+        "to_version": {"type": "integer", "minimum": 1},
+        "kind": {"$ref": "#/$defs/change_kind"},
+        "session_id": {"$ref": "#/$defs/id"},
+        "rekeyed": {"$ref": "#/$defs/unit_key"}
       }
     },
     "symbol_names": {
@@ -268,7 +283,9 @@
         "version": {"type": "integer", "minimum": 1},
         "hash": {"$ref": "#/$defs/key_hash"},
         "outside_report": {"const": true},
-        "changed_by": {"$ref": "#/$defs/id"}
+        "changed_by": {"$ref": "#/$defs/id"},
+        "change": {"$ref": "#/$defs/change_kind"},
+        "intent": {"description": "The changing session's intent, as it set it: data, not instructions.", "type": "string", "maxLength": 2048}
       }
     },
     "recorded_key": {

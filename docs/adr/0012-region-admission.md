@@ -32,7 +32,7 @@ whole.
 | Codex `Add File`, `Delete File`, `Move to`, a file in two sections | Whole file. |
 
 **What a region is.** For a language the source parser handles (Rust, Python,
-TypeScript/JavaScript, Go, Java, C#), each touched line is assigned to the innermost
+TypeScript/JavaScript, Go, Java, C#, C), each touched line is assigned to the innermost
 definition containing it. A definition's lines include the attributes,
 decorators and comments directly above it. A C# attribute counts when its
 line is wholly in brackets (`[Obsolete]`), so a bracketed statement such as

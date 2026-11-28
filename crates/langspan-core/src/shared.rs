@@ -312,12 +312,30 @@ pub(crate) fn work_paths(
     (editing, recent, all)
 }
 
-/// Files session `id` works on or has read: what a changed interface could
+/// What session `me` works on, seen from its own side: its `work_paths`
+/// and every file it wrote in this generation (the newest `MAX_TOUCHED`),
+/// however long ago. In a shared checkout those writes stay uncommitted in
+/// its tree, so a peer's later edit of one is news to it (issue #686); a
+/// peer is still shown only what it did within the horizon.
+pub(crate) fn own_paths(state: &State, me: &Session, now_ms: u64) -> BTreeSet<String> {
+    let (_, _, mut own) = work_paths(state, &me.session_id, now_ms);
+    own.extend(
+        state
+            .activity
+            .get(&me.session_id)
+            .filter(|activity| activity.generation == state.generation)
+            .into_iter()
+            .flat_map(|activity| activity.touched.iter().map(|touch| touch.path.clone())),
+    );
+    own
+}
+
+/// Files session `me` works on or has read: what a changed interface could
 /// break for it.
-pub(crate) fn concerned_paths(state: &State, id: &str, now_ms: u64) -> BTreeSet<String> {
-    let (_, _, mut concerned) = work_paths(state, id, now_ms);
+pub(crate) fn concerned_paths(state: &State, me: &Session, now_ms: u64) -> BTreeSet<String> {
+    let mut concerned = own_paths(state, me, now_ms);
     concerned.extend(
-        known_versions(state, id)
+        known_versions(state, &me.session_id)
             .iter()
             .map(|version| version.path.clone()),
     );

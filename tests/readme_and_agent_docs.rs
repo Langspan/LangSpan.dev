@@ -104,6 +104,62 @@ fn the_readme_reaches_setup_within_its_first_words() {
     );
 }
 
+/// "One checkout" appears within this many words of the README's and the
+/// quickstart page's start.
+const ONE_CHECKOUT_WITHIN_WORDS: usize = 60;
+
+#[test]
+fn the_readme_and_the_quickstart_lead_with_one_checkout() {
+    // ADR 0046: many agents in one checkout is the default; worktrees are
+    // the alternative, so they come up only after it.
+    for doc in ["README.md", "docs/usage/set-up-in-one-command.md"] {
+        let markdown = read(doc);
+        let text = rendered_words(&markdown).join(" ").to_lowercase();
+        let one = text.find("one checkout");
+        let lead = text
+            .split(' ')
+            .take(ONE_CHECKOUT_WITHIN_WORDS)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            lead.contains("one checkout"),
+            "{doc} must say \"one checkout\" within its first {ONE_CHECKOUT_WITHIN_WORDS} words"
+        );
+        assert!(
+            text.find("worktree")
+                .is_none_or(|worktree| one < Some(worktree)),
+            "{doc} names worktrees before one checkout"
+        );
+        assert!(
+            text.contains("langspan commit --mine"),
+            "{doc} must say how each agent commits only its own lines"
+        );
+        assert!(
+            markdown.contains("adr/0046-shared-checkout-by-default.md"),
+            "{doc} must link ADR 0046"
+        );
+    }
+}
+
+#[test]
+fn the_install_guide_says_one_checkout_before_worktrees() {
+    // Issue #704: the install guide's first-run steps name the one-checkout
+    // default (ADR 0046) and mention a worktree only after it.
+    let markdown = read("docs/install.md");
+    let text = rendered_words(&markdown).join(" ").to_lowercase();
+    let one = text.find("one checkout");
+    assert!(one.is_some(), "docs/install.md must say \"one checkout\"");
+    assert!(
+        text.find("worktree")
+            .is_none_or(|worktree| one < Some(worktree)),
+        "docs/install.md names worktrees before one checkout"
+    );
+    assert!(
+        markdown.contains("adr/0046-shared-checkout-by-default.md"),
+        "docs/install.md must link ADR 0046"
+    );
+}
+
 /// The first fenced `sh` block after `heading` in `markdown`, without fences.
 fn sh_block_after(markdown: &str, heading: &str) -> String {
     let rest = &markdown[markdown

@@ -100,6 +100,18 @@ export interface StaleKey {
   hash: string;
   outside_report?: boolean;
   changed_by?: string;
+  change?: ChangeKind;
+  intent?: string;
+}
+
+export interface Rebased {
+  key: UnitKey;
+  from_version: number;
+  to_version: number;
+  kind: ChangeKind;
+  session_id?: string;
+  /** For a rename the write followed: the key the write now names. */
+  rekeyed?: UnitKey;
 }
 
 export interface LineRange {
@@ -205,6 +217,15 @@ export interface CheckReport {
   interface?: InterfaceCause;
   index_incomplete?: boolean;
   dependent_paths?: string[];
+  /** Capability `build_errors` (issue #703). */
+  errors?: BuildError[];
+}
+
+/** An error a failing check's output named at a workspace file (`checks/report.rs`). */
+export interface BuildError {
+  path: string;
+  line: number;
+  message: string;
 }
 
 /** The tests a check's output named (`flaky.rs`). */

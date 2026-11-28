@@ -380,7 +380,8 @@
             },
             "version": 1,
             "hash": "5222222222222222222222222222222222222222222222222222222222222222",
-            "changed_by": "claude-code.alice"
+            "changed_by": "claude-code.alice",
+            "change": "body_edit"
           }
         ]
       },

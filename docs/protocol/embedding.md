@@ -12,9 +12,16 @@ built today.
 
 The client is in [`clients/typescript`](../../clients/typescript/package.json).
 It needs Node 22.18 or later, which runs TypeScript without a build step. It
-has no runtime dependencies. It isn't published to npm yet, and Node doesn't
-strip types from files under `node_modules`, so import it by path from a
-checkout of this repository.
+has no runtime dependencies. It isn't published to npm yet. Node doesn't
+strip types from files under `node_modules`, so use it in one of two ways:
+
+- Import it by path from a checkout of this repository, as the example below
+  does.
+- Build the package and install the tarball. Run `npm ci` and then `npm pack`
+  in `clients/typescript`. The tarball holds JavaScript, type declarations
+  and the license. After `npm install PATH_TO_TARBALL` in your project,
+  import `@langspan/client`, or `@langspan/client/protocol` for the part
+  without Node imports.
 
 To send a command, connect to the coordinator's state directory and pass a
 typed command:
@@ -58,6 +65,14 @@ The client behaves as follows:
   change to a wire type therefore updates `clients/typescript` in the same
   pull request. The tests also send every golden vector
   `fixtures/*-command-v10.json` to a real coordinator.
+- **Checked against the scenario vectors.** `test/conformance.test.ts`
+  replays every [scenario vector](README.md#scenario-vectors) through the
+  client against a running coordinator, one coordinator per vector. Each
+  step's outcome must equal the vector's `reply`, an error must carry the
+  vector's code, and the events the client then reads must be the ones the
+  steps log. [What a running coordinator
+  changes](#what-a-running-coordinator-changes) lists what the run compares
+  by presence.
 - **Errors keep the coordinator's code.** A refusal throws `CoordinatorError`
   with `code`, typed as one of `ERROR_CODES`, the codes in the
   [usage guide's table](../usage.md#error-codes). A newer coordinator can
@@ -85,21 +100,24 @@ model, label it as such.
 
 `src/protocol.ts` has no Node imports. Give its `Client` a `Transport` whose
 `exchange(frame)` forwards the frame to a host that already runs locally as
-the owner, and returns that host's answer frame. Until the loopback
-WebSocket of protocol 1.1
-([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) lands, a
-browser has no direct connection to the coordinator.
+the owner, and returns that host's answer frame. The coordinator also
+serves an opt-in loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653),
+[the spec](README.md#transport)) that a browser can open directly; this
+client has no `Transport` for it yet.
 
 ### Not yet available
 
-Subscriptions ([#628](https://github.com/Langspan/LangSpan.dev/issues/628))
-and the loopback WebSocket
-([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) aren't built
-yet, and the client doesn't speak them. `NOT_YET_AVAILABLE` names both, and
-`CAPABILITIES` names neither. Their frames aren't specified, so the client
-defines no type for them. Until then, read new events with the `events`
-command and its `after` cursor. The client is split so each can be added
-without changing a request:
+The coordinator serves subscriptions
+([#628](https://github.com/Langspan/LangSpan.dev/issues/628)) and the
+loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)), and
+[the spec](README.md#subscriptions) has their frames. The client doesn't
+speak either yet: `NOT_YET_AVAILABLE` names both. It names the
+`subscriptions` capability, which changes no answer to a request, and
+defines no call or type for the frames. Until then, read new events with the
+`events` command and its `after` cursor, or open a held connection yourself.
+The client is split so each can be added without changing a request:
 
 - A subscription keeps its connection open after the answer. It will add a
   streaming method to `Transport` beside `exchange`.
@@ -121,8 +139,40 @@ The tests start `target/debug/langspan daemon` in a temporary state
 directory. Set `LANGSPAN_BIN` to test another binary. `cargo nextest run`
 also runs them, through `tests/typescript_client.rs`, when Node 22.18 or
 later is installed. The `TypeScript client` workflow type-checks the package
-and runs the same tests on every pull request that changes it or the
-coordinator.
+and runs the same tests on every pull request that changes it, the
+coordinator, the golden vectors or the protocol's schemas and scenario
+vectors.
+
+The workflow also runs `npm run test:package`. That test packs the client,
+installs the tarball into a temporary project, type-checks a use of both
+entry points against the shipped declarations, and runs it from that
+project's `node_modules` against a real coordinator. It needs the dev tools
+that `npm ci` installs. Without them it prints a `skipped:` line.
+
+### What a running coordinator changes
+
+The scenario vectors pin the reference core's answers at a given time. A
+running coordinator reads its own clock and its own machine, so the client's
+conformance run differs from an exact replay in these ways:
+
+- **Times.** A field named `*_ms` or `ms_*` is compared for presence, not
+  value.
+- **Expiry.** Before a step that logs `lease_expired`, the run waits out
+  that lease's time to live in real time. The `expiry` vector takes about
+  5 seconds for this reason.
+- **The workspace root.** The run registers a real temporary folder in place
+  of the vector's root.
+- **Liveness status.** The reference coordinator probes an observed process
+  itself. The vectors' processes are made up, so it answers `exited`, and the
+  run compares `status` for presence.
+- **The log.** A running coordinator also logs `clock_anchored` and
+  extension events, so its sequence numbers differ. The run compares the
+  protocol 1 events the steps appended, in order, without `seq`.
+- **Error messages.** The run compares an error's `code`. A coordinator may
+  word the message differently from the reference.
+
+To run the vectors against another coordinator that serves the same socket,
+set `LANGSPAN_BIN` to its binary. It must accept `daemon --state-dir DIR`.
 
 ## Embed the reference engine
 
@@ -162,6 +212,6 @@ admitting the second session, and replays its log to the same state.
 
 [The protocol specification](README.md) defines the frames and has scenario
 vectors. `tests/protocol_conformance.rs` replays them through the reference
-core in process. A suite that runs them against any coordinator, an
-embedding or the TypeScript client's transport included, is still to come
-([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).
+core in process, and the TypeScript client's tests replay them against a
+running coordinator. A suite that runs them against an embedding is still to
+come ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).

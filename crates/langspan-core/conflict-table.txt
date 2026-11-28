@@ -1,0 +1,43 @@
+# The conflict table of ADR 0043 ("The conflict table"): what a stale write
+# meets in each change recorded after its base.
+#
+# One row per relation and recorded change kind; one column per stale
+# write kind. A relation is between the written key and the changed key:
+# same; encloses (the changed key encloses the written one); enclosed (the
+# written key encloses the changed one); disjoint. A cell is commute, rekey
+# (only where the recorded change is a rename) or conflict.
+#
+# The coordinator refuses to start with a table that has a gap or a
+# contradiction. A cell moves from conflict to commute only with a test
+# and evidence that the two changes compose; that change edits this file
+# and the ADR.
+
+relation  recorded          body_edit  signature_change  rename    add       remove    replace
+
+same      body_edit         conflict   conflict          conflict  conflict  conflict  conflict
+same      signature_change  conflict   conflict          conflict  conflict  conflict  conflict
+same      rename            rekey      conflict          conflict  conflict  conflict  conflict
+same      add               conflict   conflict          conflict  conflict  conflict  conflict
+same      remove            conflict   conflict          conflict  conflict  commute   conflict
+same      replace           conflict   conflict          conflict  conflict  conflict  conflict
+
+encloses  body_edit         conflict   conflict          conflict  conflict  conflict  conflict
+encloses  signature_change  conflict   conflict          conflict  conflict  conflict  conflict
+encloses  rename            rekey      rekey             rekey     rekey     rekey     rekey
+encloses  add               conflict   conflict          conflict  conflict  conflict  conflict
+encloses  remove            conflict   conflict          conflict  conflict  conflict  conflict
+encloses  replace           conflict   conflict          conflict  conflict  conflict  conflict
+
+enclosed  body_edit         conflict   conflict          conflict  conflict  conflict  conflict
+enclosed  signature_change  conflict   conflict          conflict  conflict  conflict  conflict
+enclosed  rename            conflict   conflict          conflict  conflict  conflict  conflict
+enclosed  add               conflict   conflict          conflict  conflict  conflict  conflict
+enclosed  remove            conflict   conflict          conflict  conflict  conflict  conflict
+enclosed  replace           conflict   conflict          conflict  conflict  conflict  conflict
+
+disjoint  body_edit         commute    commute           commute   commute   commute   commute
+disjoint  signature_change  commute    commute           commute   commute   commute   commute
+disjoint  rename            commute    commute           commute   commute   commute   commute
+disjoint  add               commute    commute           commute   commute   commute   commute
+disjoint  remove            commute    commute           commute   commute   commute   commute
+disjoint  replace           commute    commute           commute   commute   commute   commute

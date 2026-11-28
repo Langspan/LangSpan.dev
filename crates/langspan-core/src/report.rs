@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dashboard::host_and_prefix;
 use crate::refusal_outcome::Settler;
-use crate::today::{Placement, event_facts};
+use crate::today::{Placement, before_anchor, event_facts};
 use crate::{
     ANTIGRAVITY_HOST, CLAUDE_CODE_HOST, CODEX_HOST, CURSOR_HOST, ClockAnchor, Event, LeaseRelation,
     RecordedEvent, SHELL_TOOL, SourceOrigin, TodayWindow, ToolResult, is_false, is_zero,
@@ -357,7 +357,7 @@ pub fn report(query: &ReportQuery<'_>) -> Report {
         if let Some(known) = known.as_mut() {
             known_sessions(known, event);
         }
-        if wall.is_none() && !matches!(event, Event::Booted { .. }) {
+        if wall.is_none() && !before_anchor(event) {
             undated = undated.saturating_add(1);
         }
         let counted = wall.is_some() && session.is_some() && in_window;

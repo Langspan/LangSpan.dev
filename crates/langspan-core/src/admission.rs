@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS,
+    Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
     RefusalKind, Session, State, ToolIdentity, UnitKey, activity_mut, current_session, error,
     is_hex_digest, known_session, known_versions, last_peer_edit, lines, look, normalized_files,
     normalized_paths, policy, presence_setting, recent, status_line, validate_batch,
@@ -46,6 +46,14 @@ pub struct Lease {
     /// Capability `versioned_keys`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed_to: Vec<UnitKey>,
+    /// The peer changes a stale write was admitted over, because the
+    /// conflict table says they commute. Capability `composition_table`.
+    #[serde(
+        rename = "rebased_over",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub rebased: Vec<Rebased>,
 }
 
 /// Part of one file an edit was located in, by the hook, from the file as it
@@ -841,6 +849,7 @@ pub(crate) fn decide_admit(
         base_unknown,
         regions,
         renamed_to: check.renamed_to,
+        rebased: check.rebased,
     };
     let granted = Event::LeaseGranted {
         lease: lease.clone(),

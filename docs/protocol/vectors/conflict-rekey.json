@@ -1,0 +1,469 @@
+{
+  "description": "A rekey. Alice edits Store::open, then renames it to Store::start. Bob's body edit of Store::open from the version Alice renamed follows the rename: it is admitted, and the lease lists the rename with the key the write now names. A client with composition_table is sent rebased_over and rekeyed.",
+  "log": [
+    {
+      "seq": 1,
+      "event": {
+        "type": "booted",
+        "generation": 1
+      }
+    },
+    {
+      "seq": 2,
+      "event": {
+        "type": "conflict_table_loaded",
+        "sha256": "4b7e0c9f1a2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-1",
+        "command": {
+          "op": "workspace_register",
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "reply": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "log": [
+        {
+          "seq": 3,
+          "event": {
+            "type": "workspace_registered",
+            "workspace": {
+              "workspace_id": "app",
+              "root": "/work/app"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-2",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 4,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-3",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 5,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r-4",
+        "capabilities": [
+          "versioned_keys"
+        ],
+        "command": {
+          "op": "report_keys",
+          "session_id": "claude-code.alice",
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/store.rs",
+                "symbol": [
+                  "Store",
+                  "open"
+                ]
+              },
+              "kind": "body_edit",
+              "hash": "1111111111111111111111111111111111111111111111111111111111111111"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "keys_reported",
+        "session_id": "claude-code.alice",
+        "keys": [
+          {
+            "key": {
+              "type": "symbol",
+              "path": "src/store.rs",
+              "symbol": [
+                "Store",
+                "open"
+              ]
+            },
+            "version": 1,
+            "hash": "1111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ]
+      },
+      "log": [
+        {
+          "seq": 6,
+          "event": {
+            "type": "keys_recorded",
+            "workspace_id": "app",
+            "session_id": "claude-code.alice",
+            "keys": [
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/store.rs",
+                  "symbol": [
+                    "Store",
+                    "open"
+                  ]
+                },
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "version": 1,
+                "kind": "body_edit"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 3000,
+      "request": {
+        "version": 10,
+        "request_id": "r-5",
+        "capabilities": [
+          "versioned_keys"
+        ],
+        "command": {
+          "op": "report_keys",
+          "session_id": "claude-code.alice",
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/store.rs",
+                "symbol": [
+                  "Store",
+                  "open"
+                ]
+              },
+              "kind": "rename",
+              "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+              "renamed_to": [
+                "Store",
+                "start"
+              ]
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "keys_reported",
+        "session_id": "claude-code.alice",
+        "keys": [
+          {
+            "key": {
+              "type": "symbol",
+              "path": "src/store.rs",
+              "symbol": [
+                "Store",
+                "open"
+              ]
+            },
+            "version": 2,
+            "hash": "missing"
+          },
+          {
+            "key": {
+              "type": "symbol",
+              "path": "src/store.rs",
+              "symbol": [
+                "Store",
+                "start"
+              ]
+            },
+            "version": 3,
+            "hash": "1111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ]
+      },
+      "log": [
+        {
+          "seq": 7,
+          "event": {
+            "type": "keys_recorded",
+            "workspace_id": "app",
+            "session_id": "claude-code.alice",
+            "keys": [
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/store.rs",
+                  "symbol": [
+                    "Store",
+                    "open"
+                  ]
+                },
+                "hash": "missing",
+                "version": 2,
+                "kind": "rename"
+              },
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/store.rs",
+                  "symbol": [
+                    "Store",
+                    "start"
+                  ]
+                },
+                "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "version": 3,
+                "kind": "add"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4000,
+      "request": {
+        "version": 10,
+        "request_id": "r-6",
+        "capabilities": [
+          "versioned_keys",
+          "composition_table"
+        ],
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.bob",
+          "paths": [
+            "src/store.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-6",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "keys": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/store.rs",
+                "symbol": [
+                  "Store",
+                  "open"
+                ]
+              },
+              "kind": "body_edit",
+              "base_version": 1,
+              "base_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+              "observed_hash": "missing"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-6",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "paths": [
+            "src/store.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 34000,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-6",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "rebased_over": [
+            {
+              "key": {
+                "type": "symbol",
+                "path": "src/store.rs",
+                "symbol": [
+                  "Store",
+                  "open"
+                ]
+              },
+              "from_version": 1,
+              "to_version": 2,
+              "kind": "rename",
+              "session_id": "claude-code.alice",
+              "rekeyed": {
+                "type": "symbol",
+                "path": "src/store.rs",
+                "symbol": [
+                  "Store",
+                  "start"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "frame": {
+        "outcome": {
+          "type": "admitted",
+          "lease": {
+            "lease_id": "r-6",
+            "session_id": "claude-code.bob",
+            "workspace_id": "app",
+            "paths": [
+              "src/store.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 34000,
+            "status": "active",
+            "operation": {
+              "operation_id": "op-6",
+              "source": "claude-code",
+              "tool": "Edit",
+              "input_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            },
+            "rebased_over": [
+              {
+                "key": {
+                  "type": "symbol",
+                  "path": "src/store.rs",
+                  "symbol": [
+                    "Store",
+                    "open"
+                  ]
+                },
+                "from_version": 1,
+                "to_version": 2,
+                "kind": "rename",
+                "session_id": "claude-code.alice",
+                "rekeyed": {
+                  "type": "symbol",
+                  "path": "src/store.rs",
+                  "symbol": [
+                    "Store",
+                    "start"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "log": [
+        {
+          "seq": 8,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-6",
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "paths": [
+                "src/store.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 34000,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-6",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+              },
+              "rebased_over": [
+                {
+                  "key": {
+                    "type": "symbol",
+                    "path": "src/store.rs",
+                    "symbol": [
+                      "Store",
+                      "open"
+                    ]
+                  },
+                  "from_version": 1,
+                  "to_version": 2,
+                  "kind": "rename",
+                  "session_id": "claude-code.alice",
+                  "rekeyed": {
+                    "type": "symbol",
+                    "path": "src/store.rs",
+                    "symbol": [
+                      "Store",
+                      "start"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

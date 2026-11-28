@@ -1,13 +1,17 @@
 # Look up symbols and affected files
 
 The source index finds definitions and name mentions in Rust, Python,
-TypeScript/JavaScript (including TSX/JSX), Go, Java and C#; `langspan doctor`
+TypeScript/JavaScript (including TSX/JSX), Go, Java, C# and C; `langspan doctor`
 lists them. A Java definition is exported when another package can reach it:
 `public` or `protected`, or a member of an interface that is not `private`.
 A C# definition is exported when another assembly can reach it: `public`,
 `protected` or `protected internal`, a member of an interface that is not
 `private` or `internal`, or an enum member. C# properties are methods, and
 namespaces are not symbols.
+A C function or `const` object in a `.c` file is exported unless it is
+`static`; everything in a header (`.h`) is exported, since every file that
+includes it can use it. A `.h` file of a C++ project parses only as far as C
+allows and is marked partial.
 It updates after complete Git
 scans and can lag changes on disk. Replace `PROJECT` with a registered workspace,
 `upload` with the name to look up, and `src/api.rs` with the file to inspect:
@@ -121,7 +125,8 @@ definition was found:
 - `path`: the calling file imports the file that defines the name. Relative
   imports in TypeScript and JavaScript (`./store` is `src/store.ts`,
   `src/store/index.ts` or the `.ts` file a `./store.js` is built from), Python
-  modules, and Rust `crate::`, `super::` and `self::` paths are resolved.
+  modules, Rust `crate::`, `super::` and `self::` paths, and a C
+  `#include "..."` from the including file's directory are resolved.
 - `name`: every function, method or type of the name. Go, Java and C# imports
   name packages and namespaces, not files, so their steps are always found
   by name.

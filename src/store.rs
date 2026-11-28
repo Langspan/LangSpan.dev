@@ -10,7 +10,7 @@ use langspan_core::{
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The scan failure recorded when a workspace's root or Git directory now
 /// names another checkout. Admission reads it back from the state.
@@ -44,6 +44,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 #[macro_use]
 mod sql;
 pub mod chain;
+mod event_reader;
 mod messages;
 mod paging;
 mod reads;
@@ -53,6 +54,7 @@ mod report_reader;
 mod retention;
 mod scan;
 
+pub(crate) use event_reader::{Committed, EventReader};
 use paging::workspace_page;
 pub use report_reader::ReportReader;
 use sql::{
@@ -84,6 +86,21 @@ fn release(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
+/// The events that start `generation`: `booted`, the SHA-256 of the conflict
+/// table that decides its stale writes (ADR 0043), and its clock anchor. The
+/// coordinator does not start with a table it cannot check.
+fn boot_events(generation: u64, anchor: ClockAnchor) -> StoreResult<[Event; 3]> {
+    langspan_core::ConflictTable::shipped()?;
+    let table = crate::ids::sha256::digest(langspan_core::CONFLICT_TABLE.as_bytes());
+    Ok([
+        Event::Booted { generation },
+        Event::ConflictTableLoaded {
+            sha256: crate::ids::sha256::hex(&table),
+        },
+        Event::ClockAnchored { anchor },
+    ])
+}
+
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Debug, Clone)]
@@ -108,8 +125,9 @@ pub struct Store {
     /// commits, so that a test can kill the daemon there.
     compaction_pause: Option<Duration>,
     tap: Option<Tap>,
-    /// The digest the next event chains from (`chain`).
-    head: String,
+    /// The digest the next event chains from, or the rows still to chain
+    /// (`chain`).
+    head: chain::Head,
     /// The newest events `today` and `report` read: `TODAY_EVENTS`, which
     /// a test lowers to cross it with a short log.
     today_events: usize,
@@ -268,8 +286,9 @@ impl Store {
         let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection)?;
         // After the store proved readable, so a store this build refuses
         // is left as it was (ADR 0038).
-        chain::migrate(&connection)?;
-        let head = chain::extend(&connection)?;
+        // No row is chained here: the coordinator listens first (#700).
+        let added = chain::migrate(&connection)?;
+        let head = chain::start(&connection, added)?;
         let generation = state
             .generation
             .checked_add(1)
@@ -294,13 +313,7 @@ impl Store {
             clock_ms: crate::clock::now_ms(),
             wall_ms: (store.wall_ms)(),
         };
-        store.commit(
-            &[
-                Event::Booted { generation },
-                Event::ClockAnchored { anchor },
-            ],
-            None,
-        )?;
+        store.commit(&boot_events(generation, anchor)?, None)?;
         Ok(store)
     }
 
@@ -330,6 +343,55 @@ impl Store {
         if !events.is_empty() {
             self.commit(&events, None)?;
         }
+        Ok(())
+    }
+
+    /// The coordinator's work between requests: [`Self::refresh`], then one
+    /// batch of the rows that wait to be chained, if any.
+    pub fn maintain(&mut self, now_ms: u64) -> StoreResult<()> {
+        self.refresh(now_ms)?;
+        self.chain_step().map(drop)
+    }
+
+    /// How long the coordinator may wait for a request before it calls
+    /// [`Self::maintain`] again: not at all while rows wait to be chained,
+    /// unless the last batch failed, and `idle` otherwise.
+    pub(crate) fn maintenance_wait(&self, idle: Duration) -> Duration {
+        match &self.head {
+            chain::Head::Pending(backfill) if !backfill.failed => Duration::ZERO,
+            _ => idle,
+        }
+    }
+
+    /// Whether rows wait to be chained.
+    pub(crate) fn chain_pending(&self) -> bool {
+        self.head.chained().is_none()
+    }
+
+    /// Whether the daily compaction scheduled at `at` runs now: once its
+    /// time has come and no row waits to be chained, since a compaction
+    /// would first chain them all at once (#700).
+    pub(crate) fn compaction_due(&self, at: Instant) -> bool {
+        Instant::now() >= at && !self.chain_pending()
+    }
+
+    /// Chain one batch of the rows that wait; whether any still waits.
+    fn chain_step(&mut self) -> StoreResult<bool> {
+        let chain::Head::Pending(backfill) = &mut self.head else {
+            return Ok(false);
+        };
+        let stepped = chain::step(&self.connection, backfill);
+        backfill.failed = stepped.is_err();
+        if let Some(head) = stepped? {
+            self.head = chain::Head::Chained(head);
+        }
+        Ok(self.chain_pending())
+    }
+
+    /// Chain every row that waits, now: before a compaction, whose gaps
+    /// need the digests of the rows it deletes.
+    fn chain_all(&mut self) -> StoreResult<()> {
+        while self.chain_step()? {}
         Ok(())
     }
 
@@ -543,10 +605,11 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut head = self.head.clone();
+        // While older rows wait to be chained, new rows wait after them.
+        let mut head = self.head.chained().map(str::to_owned);
         for event in events {
             let json = serde_json::to_string(event)?;
-            head = chain::link(&head, &json);
+            head = head.map(|head| chain::link(&head, &json));
             transaction.execute(
                 "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
                 params![json, recorded_at, head],
@@ -587,7 +650,9 @@ impl Store {
         }
         transaction.commit()?;
         self.state = next_state;
-        self.head = head;
+        if let Some(head) = head {
+            self.head = chain::Head::Chained(head);
+        }
         if let Some(tap) = &mut self.tap {
             let room = TAP_LIMIT.saturating_sub(tap.events.len());
             let keep = tap.keep;
@@ -679,6 +744,39 @@ mod tests {
     use super::sql::*;
     use super::*;
     use langspan_core::HISTORY_EVENTS;
+
+    /// Issue #700: while rows wait to be chained, the coordinator maintains
+    /// the store again without waiting for a request, and holds the daily
+    /// compaction back; once they are chained, both return to normal. A
+    /// real file: the rows an earlier build left are set up on disk.
+    #[test]
+    fn the_owner_keeps_chaining_and_holds_compaction_while_rows_wait() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-chain-wait-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("state.sqlite");
+        drop(Store::open(&path).unwrap());
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE events SET digest = NULL", [])
+            .unwrap();
+        let idle = Duration::from_millis(100);
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
+        assert!(!store.compaction_due(Instant::now()));
+        // One step looks back for the newest chained row, one chains.
+        store.maintain(1).unwrap();
+        assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
+        store.maintain(1).unwrap();
+        assert_eq!(store.maintenance_wait(idle), idle);
+        assert!(store.compaction_due(Instant::now()));
+        drop(store);
+        assert!(chain::verify(&path).unwrap().ok);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     /// Issue #259, at the store: events the client does not read count
     /// against neither the page's bytes nor its limit, and those after the

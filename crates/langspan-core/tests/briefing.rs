@@ -2903,3 +2903,53 @@ fn another_peer_on_the_same_task_is_told_after_the_first_one_ended() {
     let carols = brief_changes(&mut state, "bob", "b2", 500);
     assert!(told_same_task(&carols, "carol"), "{carols:?}");
 }
+
+// Issue #686: in one checkout, a file a session wrote stays its own after the
+// briefing horizon, so a peer's later edit of it, or of a name it uses, is told.
+
+#[test]
+fn a_peers_edit_of_a_file_this_session_wrote_long_ago_is_told() {
+    let mut state = ready();
+    edited(&mut state, "alice", "clients/ts/package.json", HOUR);
+    let later = HOUR + BRIEF_HORIZON_MS + MINUTE;
+    edited(&mut state, "bob", "clients/ts/package.json", later);
+    let briefing = brief_changes(&mut state, "alice", "a1", later + 1);
+    assert_eq!(
+        peer(&briefing, "bob").overlap,
+        ["clients/ts/package.json"],
+        "{briefing:?}"
+    );
+    // The peer's side is still its work within the horizon: Alice's old
+    // edit is not shown to Bob as work she is doing.
+    let bobs = brief_changes(&mut state, "bob", "b1", later + 2);
+    assert!(
+        bobs.peers.iter().all(|peer| peer.session_id != "alice"),
+        "{bobs:?}"
+    );
+}
+
+#[test]
+fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
+    let mut state = ready();
+    edited(&mut state, "alice", "src/api.rs", HOUR);
+    let later = HOUR + BRIEF_HORIZON_MS + MINUTE;
+    edited(&mut state, "bob", "src/store.rs", later);
+    ok(run(
+        &mut state,
+        "interface-686",
+        Command::ObserveInterface {
+            workspace_id: "main".into(),
+            path: "src/store.rs".into(),
+            changes: vec![signature_change(
+                "save",
+                "fn save(x: &Item)",
+                "fn save(x: &Item, sync: bool)",
+            )],
+            dependents: vec!["src/api.rs".into()],
+        },
+        later + 1,
+    ));
+    let briefing = brief_changes(&mut state, "alice", "a1", later + 2);
+    assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
+    assert_eq!(briefing.interface_changes[0].affected, ["src/api.rs"]);
+}

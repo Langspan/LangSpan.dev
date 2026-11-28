@@ -114,7 +114,8 @@ fn every_event_written_links_the_previous_digest_and_its_json() {
 fn changing_one_byte_of_an_old_event_names_that_event() {
     let directory = Directory::new();
     populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
-    let (seq, json, _) = rows(&directory.store())[2].clone();
+    // The first row after the three boot events: the workspace.
+    let (seq, json, _) = rows(&directory.store())[3].clone();
     let edited = json.replacen("work", "wark", 1);
     assert_ne!(edited, json);
     Connection::open(directory.store())
@@ -126,7 +127,7 @@ fn changing_one_byte_of_an_old_event_names_that_event() {
         .unwrap();
     let verdict = verify(&directory.store()).unwrap();
     assert_eq!((verdict.ok, verdict.broken_at), (false, Some(seq as u64)));
-    assert_eq!(verdict.events, 2, "the two events before it checked");
+    assert_eq!(verdict.events, 3, "the three events before it checked");
     assert_eq!(verdict.head, None);
 }
 
@@ -144,14 +145,31 @@ fn deleting_a_row_in_the_middle_names_the_next_event() {
     assert_eq!(verdict.broken_at, Some(next as u64));
 }
 
+/// Chain every row of the store at `path` that waits, as the coordinator
+/// does: a batch each time it maintains the store between requests.
+fn chain_rest(store: &mut Store, path: &Path) {
+    for _ in 0..100 {
+        if verify(path).unwrap().unchained == 0 {
+            return;
+        }
+        store.maintain(1).unwrap();
+    }
+    panic!("rows still wait after 100 batches");
+}
+
+fn chain_all(path: &Path, wall: &Arc<AtomicU64>) {
+    chain_rest(&mut open(path, wall), path);
+}
+
 /// A row an earlier build wrote has no digest. After the newest chained row
-/// the next start chains it; before a chained row it stays a break, and a
-/// start does not hide it.
+/// it waits to be chained, which `verify` says, and the coordinator chains
+/// it; before a chained row it stays a break, and a start does not hide it.
 #[test]
 fn rows_without_a_digest_are_chained_at_the_end_and_reported_in_the_middle() {
     let directory = Directory::new();
     let wall = Arc::new(AtomicU64::new(1));
     populated(&directory.store(), &wall);
+    let head = ok(&directory.store()).head;
     let connection = Connection::open(directory.store()).unwrap();
     connection
         .execute(
@@ -159,49 +177,134 @@ fn rows_without_a_digest_are_chained_at_the_end_and_reported_in_the_middle() {
             [],
         )
         .unwrap();
-    let inserted = connection.last_insert_rowid() as u64;
+    let waiting = ok(&directory.store());
     assert_eq!(
-        verify(&directory.store()).unwrap().broken_at,
-        Some(inserted)
+        (waiting.head.clone(), waiting.unchained),
+        (head, 1),
+        "{waiting:?}"
     );
-    drop(open(&directory.store(), &wall));
-    ok(&directory.store());
+    assert!(
+        waiting
+            .text()
+            .ends_with("; 1 newer events are not chained yet (the coordinator chains them in the background; verify again once it has run)"),
+        "{}",
+        waiting.text()
+    );
+    chain_all(&directory.store(), &wall);
+    assert_eq!(ok(&directory.store()).unchained, 0);
 
     let middle = rows(&directory.store())[1].0;
     connection
         .execute("UPDATE events SET digest = NULL WHERE seq = ?1", [middle])
         .unwrap();
-    drop(open(&directory.store(), &wall));
+    chain_all(&directory.store(), &wall);
     assert_eq!(
         verify(&directory.store()).unwrap().broken_at,
         Some(middle as u64)
     );
 }
 
-/// The upgrade reads the log in batches of 512 rows, so its memory does not
-/// grow with the log: a log of several batches, with a boundary falling
-/// inside it, is chained whole and checks.
-#[test]
-fn an_upgrade_chains_a_log_longer_than_one_batch() {
-    let directory = Directory::new();
-    let wall = Arc::new(AtomicU64::new(1));
-    populated(&directory.store(), &wall);
-    let mut store = open(&directory.store(), &wall);
+/// A log of three batches, as an earlier build left it: no digests.
+fn unchained_log(path: &Path, wall: &Arc<AtomicU64>) {
+    populated(path, wall);
+    let mut store = open(path, wall);
     for n in 0..1_100 {
         session(&mut store, &format!("s{n}"));
     }
     drop(store);
-    // As an earlier build left them: no digests.
-    Connection::open(directory.store())
+    Connection::open(path)
         .unwrap()
-        .execute("UPDATE events SET digest = NULL", [])
+        .execute_batch("ALTER TABLE events DROP COLUMN digest")
         .unwrap();
-    drop(open(&directory.store(), &wall));
+}
+
+fn unchained_rows(path: &Path) -> usize {
+    rows(path).iter().filter(|row| row.2.is_none()).count()
+}
+
+/// Issue #700: opening a store from before the chain reads only its newest
+/// row and chains nothing, so the coordinator listens at once however long
+/// the log is. Each step chains one batch of 512 rows in its own
+/// transaction; rows written meanwhile wait after the old ones; a restart
+/// part way resumes after the last batch; the whole log then checks, and
+/// the schema marker is still 4, so a build that reads marker 4 still
+/// opens the store (ADR 0038). A real file, because what is verified is
+/// what each step leaves on disk.
+#[test]
+fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
+    let directory = Directory::new();
+    let wall = Arc::new(AtomicU64::new(1));
+    unchained_log(&directory.store(), &wall);
+    let mut store = open(&directory.store(), &wall);
+    let count = event_count(&directory.store());
+    assert!(count > 1_100, "{count}");
+    assert_eq!(unchained_rows(&directory.store()) as u64, count);
+    let waiting = ok(&directory.store());
+    assert_eq!((waiting.events, waiting.unchained), (0, count));
+
+    session(&mut store, "while-chaining");
+    let count = event_count(&directory.store());
+    assert_eq!(unchained_rows(&directory.store()) as u64, count);
+    store.maintain(1).unwrap();
     assert_eq!(
-        ok(&directory.store()).events,
-        event_count(&directory.store())
+        unchained_rows(&directory.store()) as u64,
+        count - 512,
+        "one batch"
     );
-    assert!(rows(&directory.store()).iter().all(|row| row.2.is_some()));
+    drop(store);
+
+    // A restart part way: the column exists, so the next start looks back
+    // for the newest chained row and resumes after it.
+    let mut store = open(&directory.store(), &wall);
+    assert_eq!(
+        unchained_rows(&directory.store()) as u64,
+        count - 512 + 3,
+        "the new boot waits too"
+    );
+    chain_rest(&mut store, &directory.store());
+    session(&mut store, "after");
+    drop(store);
+    let verdict = ok(&directory.store());
+    assert_eq!(
+        (verdict.events, verdict.unchained),
+        (event_count(&directory.store()), 0)
+    );
+    let version: i64 = Connection::open(directory.store())
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 4);
+}
+
+/// A compaction records the digest of each run it deletes, so one asked for
+/// while old rows wait chains them first. Otherwise a run from the chained
+/// rows into the waiting ones would leave no gap, and the rows it keeps
+/// would not check.
+#[test]
+fn a_compaction_while_rows_wait_chains_them_first() {
+    let directory = Directory::new();
+    let start = 1_700_000_000_000;
+    let wall = Arc::new(AtomicU64::new(start));
+    unchained_log(&directory.store(), &wall);
+    wall.store(start + 30 * DAY_MS, Ordering::Relaxed);
+    let mut store = open(&directory.store(), &wall);
+    session(&mut store, "new");
+    store.maintain(start + 30 * DAY_MS).unwrap();
+    assert!(
+        unchained_rows(&directory.store()) > 512,
+        "one batch of three"
+    );
+    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+        panic!("expected a compaction report");
+    };
+    assert!(report.events > 512, "{report:?}");
+    chain_rest(&mut store, &directory.store());
+    drop(store);
+    let verdict = ok(&directory.store());
+    assert_eq!(
+        (verdict.events, verdict.unchained),
+        (event_count(&directory.store()), 0)
+    );
 }
 
 /// Compaction deletes old rows; the chain of the rows it keeps, and of the
@@ -346,9 +449,13 @@ fn every_golden_store_is_chained_when_this_build_opens_it() {
             "{}: verify wrote to the store",
             fixture.display()
         );
-        drop(Store::open(&directory.store()).unwrap());
+        chain_rest(
+            &mut Store::open(&directory.store()).unwrap(),
+            &directory.store(),
+        );
         let verdict = ok(&directory.store());
-        assert_eq!(verdict.events, before + 2, "{}", fixture.display());
+        // The boot: `booted`, `conflict_table_loaded`, `clock_anchored`.
+        assert_eq!(verdict.events, before + 3, "{}", fixture.display());
     }
 }
 
@@ -378,6 +485,7 @@ fn events_verify_prints_the_verdict_and_exits_1_when_broken() {
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(answer["ok"], true);
     assert_eq!(answer["head"].as_str().map(str::len), Some(64));
+    assert_eq!(answer["unchained"], 0);
 
     Connection::open(directory.store())
         .unwrap()

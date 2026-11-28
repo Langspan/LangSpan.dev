@@ -1319,7 +1319,7 @@ pub(crate) fn decide_between_steps(
         && stops.is_none_or(|stops| stops == now_stops);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) = if open {
         let alerted = activity.map_or(&[][..], |activity| activity.alerted.as_slice());
-        let concerned = concerned_paths(state, session_id, now_ms);
+        let concerned = concerned_paths(state, me, now_ms);
         interface_impacts(state, me, &concerned, now_ms)
             .filter(|(id, _)| {
                 !alerted.contains(id)

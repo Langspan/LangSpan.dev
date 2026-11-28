@@ -109,6 +109,7 @@ impl Fixture {
                         base_unknown: Vec::new(),
                         regions: Vec::new(),
                         renamed_to: Vec::new(),
+                        rebased: Vec::new(),
                     },
                 };
                 for event in [granted, Event::LeaseCompleted { lease_id }] {
@@ -714,6 +715,93 @@ fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
         "{text}"
     );
     assert!(!text.contains("no scan has completed yet"), "{text}");
+}
+
+// A real coordinator over its socket: the failure was the daemon's own frame
+// encoding refusing the reply (issue #687), which only the wire path has.
+#[test]
+fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
+    let mut f = Fixture::new();
+    {
+        let mut store = Store::open(&f.state_dir().join("state.sqlite3")).unwrap();
+        let mut register = |id: String, root: String| {
+            let command = Command::WorkspaceRegister {
+                workspace_id: id.clone(),
+                root,
+            };
+            let outcome = store.execute(&id, &command, &command, 1).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        };
+        register("w".into(), f.workspace());
+        // Every worktree an agent ever used stays registered.
+        for index in 0..400 {
+            let root = f.root.join(format!("worktrees/old-worktree-{index:03}"));
+            fs::create_dir_all(&root).unwrap();
+            register(
+                format!("old-worktree-{index:03}"),
+                root.to_str().unwrap().into(),
+            );
+        }
+    }
+    for entry in fs::read_dir(f.state_dir()).unwrap() {
+        fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    f.start();
+    for index in 0..16 {
+        let session = format!("agent-{index:02}");
+        f.call(
+            &format!("register-{session}"),
+            Command::SessionRegister {
+                session_id: session.clone(),
+                workspace_id: "w".into(),
+                parent: None,
+                headless: false,
+            },
+        );
+        let admitted = f.call(
+            &format!("admit-{session}"),
+            Command::Admit {
+                session_id: session.clone(),
+                paths: vec![format!("src/{session}.rs")],
+                ttl_ms: 60_000,
+            },
+        );
+        assert!(
+            matches!(admitted.outcome, Outcome::Admitted { .. }),
+            "{:?}",
+            admitted.outcome
+        );
+    }
+
+    let response = f.call("read", Command::Status);
+    assert!(frame_bytes(&response) < MAX_FRAME_BYTES);
+    let Outcome::Status { state, summary } = &response.outcome else {
+        panic!("status failed: {:?}", response.outcome);
+    };
+    assert_eq!(state.sessions.len(), 16);
+    assert_eq!(state.leases.len(), 16);
+    assert!(state.workspaces.contains_key("w"));
+    assert!(
+        summary
+            .as_ref()
+            .unwrap()
+            .omitted
+            .iter()
+            .any(|name| name == "workspaces"),
+        "the fixture must make status leave workspaces out"
+    );
+    let (code, text) = f.cli(&["status"]);
+    assert_eq!(code, 0, "{text}");
+    for index in 0..16 {
+        assert!(
+            text.contains(&format!("Session agent-{index:02} in w")),
+            "{text}"
+        );
+    }
+    assert!(text.contains("langspan workspace list"), "{text}");
+    // A caller that needs every root reads them all back.
+    let (whole, _) = client::status_from(&f.state_dir(), &["workspaces"]).unwrap();
+    assert_eq!(whole.workspaces.len(), 401);
 }
 
 #[test]

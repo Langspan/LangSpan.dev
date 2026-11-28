@@ -238,6 +238,7 @@ fn peer_lines_left_out_for_a_check_result_are_not_placed() {
         interface_grade: None,
         interface: None,
         index_incomplete: false,
+        errors: Vec::new(),
     }];
     let (text, placed) = render_briefing_placed(&delivered, PEERS_MINIMUM, None);
     assert!(text.contains(PEERS_NOT_SHOWN), "{text}");

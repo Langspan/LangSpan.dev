@@ -1799,3 +1799,42 @@ fn real_pytest_output_is_classified() {
         "{context}"
     );
 }
+
+/// Issue #703, through the real hook, daemon and check process: the output
+/// reading, the attribution and the briefing text are each verified alone;
+/// this is their wiring. Alice leaves `a.txt` broken; Bob's later write
+/// runs the check, whose error names `a.txt`. Bob learns it is Alice's
+/// edit, and Alice that it is hers.
+#[test]
+fn a_build_error_in_one_sessions_file_tells_it_to_fix_it_and_the_other_to_wait() {
+    const BOB: &str = "00000000-0000-4000-8000-0000000000b2";
+    let f = Fixture::new(100);
+    f.write_file_batch(ALICE, "call-a", "a.txt", "broken\n");
+    f.enable(
+        60,
+        r#"echo run >> "$0"; echo "a.txt:1:1: error: expected item, found broken"; exit 1"#,
+    );
+    f.write_file_batch(BOB, "call-b", "b.txt", "fine\n");
+    f.wait_for_checks(1);
+    let prompt = |session: &str, id: &str| {
+        f.run(
+            "claude-code",
+            json!({"session_id": session, "cwd": f.root(), "hook_event_name": "UserPromptSubmit",
+                   "prompt": "carry on", "prompt_id": id, "permission_mode": "default"}),
+        )
+        .context()
+        .expect("the result is delivered")
+    };
+    let bob = prompt(BOB, "p-bob");
+    assert!(
+        bob.contains(&format!(
+            "The error at a.txt:1 (\"error: expected item, found broken\") is in a file claude-code session {ALICE} edited, not one of yours"
+        )),
+        "{bob}"
+    );
+    let alice = prompt(ALICE, "p-alice");
+    assert!(
+        alice.contains("Its errors are in files you edited: a.txt:1"),
+        "{alice}"
+    );
+}

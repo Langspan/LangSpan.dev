@@ -183,6 +183,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| matches!(before, ["ship", _, ..]),
+        switches: &["--sync"],
+        values: &["--remote", "--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
         values: &["--onto"],
         ..Flags::NONE

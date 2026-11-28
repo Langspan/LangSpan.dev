@@ -17,6 +17,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// The digest the first chained row chains from.
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -40,11 +41,20 @@ pub struct Verdict {
     pub head: Option<String>,
     /// The first sequence whose digest is missing or wrong.
     pub broken_at: Option<u64>,
+    /// Rows after the last that checked that have no digest yet, all of
+    /// them: the coordinator chains them in the background after an
+    /// upgrade, or after an earlier build wrote them. `head` is the digest
+    /// of the rows before them.
+    pub unchained: u64,
 }
 
 impl Verdict {
     pub fn text(&self) -> String {
         match (&self.head, self.broken_at) {
+            (Some(head), _) if self.unchained > 0 => format!(
+                "ok: {} events, head {head}; {} newer events are not chained yet (the coordinator chains them in the background; verify again once it has run)",
+                self.events, self.unchained
+            ),
             (Some(head), _) => format!("ok: {} events, head {head}", self.events),
             (None, Some(seq)) => format!(
                 "broken at event {seq}: its digest does not match the events before it ({} events before it checked)",
@@ -55,11 +65,15 @@ impl Verdict {
     }
 }
 
-/// Add the chain's column and table if this store lacks them. A column and
-/// a table, not a schema change (ADR 0038): an earlier build writes rows
-/// without a digest, which [`extend`] chains the next time this build opens.
-pub(super) fn migrate(connection: &Connection) -> StoreResult<()> {
-    if !has_digests(connection)? {
+/// Add the chain's column and table if this store lacks them, and say
+/// whether the column is new, so no row is chained yet. A column and a
+/// table, not a schema change (ADR 0038; the marker stays 4): an earlier
+/// build writes rows without a digest, which [`step`] chains after this
+/// build next opens the store.
+pub(super) fn migrate(connection: &Connection) -> StoreResult<bool> {
+    let added = !has_digests(connection)?;
+    if added {
+        // Constant time in SQLite: no row is rewritten.
         connection.execute_batch("ALTER TABLE events ADD COLUMN digest TEXT")?;
     }
     connection.execute_batch(
@@ -69,7 +83,7 @@ pub(super) fn migrate(connection: &Connection) -> StoreResult<()> {
             digest TEXT NOT NULL
          )",
     )?;
-    Ok(())
+    Ok(added)
 }
 
 fn has_digests(connection: &Connection) -> StoreResult<bool> {
@@ -128,54 +142,191 @@ fn gaps(connection: &Connection) -> StoreResult<BTreeMap<u64, Gap>> {
     Ok(gaps)
 }
 
-/// Rows `extend` reads at a time, so an upgrade's memory does not grow
-/// with the log.
+/// Rows one [`step`] reads and chains, in one transaction: a request the
+/// coordinator answers between steps waits for one batch at most, and an
+/// upgrade's memory does not grow with the log.
 const BATCH: i64 = 512;
 
-/// Chain the rows after the newest chained row, which are rows from before
-/// the upgrade or rows an earlier build wrote, and return the head. A row
-/// without a digest before a chained one stays as it is, for `verify`.
-pub(super) fn extend(connection: &Connection) -> StoreResult<String> {
-    // One transaction: one sync for an upgrade's pass over the whole log.
-    let connection = connection.unchecked_transaction()?;
-    let gaps = gaps(&connection)?;
-    let last: Option<(i64, String)> = connection
+/// How often a progress line is written while rows wait to be chained.
+const REPORT_EVERY: Duration = Duration::from_secs(5);
+
+/// Where the chain stands when the store opens, and after each [`step`].
+pub(super) enum Head {
+    /// Every row is chained: the digest the next event chains from.
+    Chained(String),
+    /// Rows from before the upgrade, or rows an earlier build wrote, wait to
+    /// be chained, a batch at a time, while the coordinator answers (issue
+    /// #700). New rows are written without a digest meanwhile and chained
+    /// after them, in order.
+    Pending(Backfill),
+}
+
+impl Head {
+    /// The digest the next event chains from, when every row is chained.
+    pub(super) fn chained(&self) -> Option<&str> {
+        match self {
+            Head::Chained(head) => Some(head),
+            Head::Pending(_) => None,
+        }
+    }
+}
+
+/// The rows still to chain.
+pub(super) struct Backfill {
+    at: Position,
+    /// Rows chained since the store opened, and its newest sequence then,
+    /// for the progress line.
+    chained: u64,
+    newest: u64,
+    reported: Option<Instant>,
+    /// The last step failed: the coordinator tries again at its usual pace
+    /// instead of at once.
+    pub(super) failed: bool,
+}
+
+enum Position {
+    /// Looking back from `before` for the newest chained row.
+    Seeking { before: u64 },
+    /// Chaining the rows after `after`, whose digest is `head`.
+    Chaining { after: u64, head: String },
+}
+
+/// Where the chain stands, from the newest row alone, so opening a store of
+/// any size reads and writes no other row. `added` says the digest column
+/// is new, so no row is chained yet.
+pub(super) fn start(connection: &Connection, added: bool) -> StoreResult<Head> {
+    let newest: Option<(i64, Option<String>)> = connection
         .query_row(
-            "SELECT seq, digest FROM events WHERE digest IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT seq, digest FROM events ORDER BY seq DESC LIMIT 1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let (mut after, mut head) = match last {
+    let (seq, digest) = match newest {
+        None => (0, Some(GENESIS.to_string())),
         Some((seq, digest)) => (u64::try_from(seq)?, digest),
-        None => (0, GENESIS.to_string()),
     };
-    let mut select = connection
-        .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
-    loop {
-        let rows: Vec<(i64, String)> = select
-            .query_map(params![i64::try_from(after)?, BATCH], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<Result<_, _>>()?;
-        if rows.is_empty() {
-            break;
-        }
-        for (seq, json) in rows {
-            let seq_u = u64::try_from(seq)?;
-            // A gap that does not follow `head` stays a break, for `verify`.
-            let from = gap(&gaps, after, seq_u).map_or(head.as_str(), |(_, gap)| &gap.digest);
-            head = link(from, &json);
-            connection.execute(
-                "UPDATE events SET digest = ?1 WHERE seq = ?2",
-                params![head, seq],
-            )?;
-            after = seq_u;
-        }
+    if let Some(digest) = digest {
+        return Ok(Head::Chained(tail(&gaps(connection)?, seq, digest)));
     }
-    drop(select);
-    connection.commit()?;
-    Ok(gap(&gaps, after, u64::MAX).map_or(head, |(_, gap)| gap.digest.clone()))
+    let at = if added {
+        Position::Chaining {
+            after: 0,
+            head: GENESIS.to_string(),
+        }
+    } else {
+        Position::Seeking { before: seq }
+    };
+    Ok(Head::Pending(Backfill {
+        at,
+        chained: 0,
+        newest: seq,
+        reported: None,
+        failed: false,
+    }))
+}
+
+/// The head after the row at `after` whose digest is `head`: a compaction
+/// that deleted the rows after it leaves the digest of the run's last row.
+fn tail(gaps: &BTreeMap<u64, Gap>, after: u64, head: String) -> String {
+    gap(gaps, after, u64::MAX).map_or(head, |(_, gap)| gap.digest.clone())
+}
+
+/// Chain one batch of the rows after the newest chained row, and return the
+/// head once none waits. Each batch commits on its own, so a coordinator
+/// stopped part way resumes after the last batch it committed. A row
+/// without a digest before a chained one stays as it is, for `verify`.
+pub(super) fn step(
+    connection: &Connection,
+    backfill: &mut Backfill,
+) -> StoreResult<Option<String>> {
+    let done = match &mut backfill.at {
+        Position::Seeking { before } => {
+            let rows: Vec<(i64, Option<String>)> = connection
+                .prepare_cached(
+                    "SELECT seq, digest FROM events WHERE seq < ?1 ORDER BY seq DESC LIMIT ?2",
+                )?
+                .query_map(params![i64::try_from(*before)?, BATCH], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?
+                .collect::<Result<_, _>>()?;
+            let found = rows
+                .iter()
+                .find_map(|(seq, digest)| Some((*seq, digest.clone()?)));
+            // A short batch reached the first row.
+            let more = i64::try_from(rows.len())? == BATCH;
+            match (found, rows.last()) {
+                (Some((seq, head)), _) => {
+                    backfill.at = Position::Chaining {
+                        after: u64::try_from(seq)?,
+                        head,
+                    }
+                }
+                (None, Some((seq, _))) if more => *before = u64::try_from(*seq)?,
+                (None, _) => {
+                    backfill.at = Position::Chaining {
+                        after: 0,
+                        head: GENESIS.to_string(),
+                    }
+                }
+            }
+            None
+        }
+        Position::Chaining { after, head } => {
+            let transaction = connection.unchecked_transaction()?;
+            let gaps = gaps(&transaction)?;
+            let rows: Vec<(i64, String)> = transaction
+                .prepare_cached(
+                    "SELECT seq, event_json FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+                )?
+                .query_map(params![i64::try_from(*after)?, BATCH], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?
+                .collect::<Result<_, _>>()?;
+            for (seq, json) in &rows {
+                let seq_u = u64::try_from(*seq)?;
+                // A gap that does not follow `head` stays a break, for `verify`.
+                let from = gap(&gaps, *after, seq_u).map_or(head.as_str(), |(_, gap)| &gap.digest);
+                let digest = link(from, json);
+                transaction.execute(
+                    "UPDATE events SET digest = ?1 WHERE seq = ?2",
+                    params![digest, seq],
+                )?;
+                (*after, *head) = (seq_u, digest);
+            }
+            transaction.commit()?;
+            backfill.chained += u64::try_from(rows.len())?;
+            // Only this connection writes, so a short batch is the last.
+            (i64::try_from(rows.len())? < BATCH).then(|| tail(&gaps, *after, head.clone()))
+        }
+    };
+    report(backfill, done.is_some());
+    Ok(done)
+}
+
+/// A structured line on stderr when chaining starts, every
+/// [`REPORT_EVERY`] while it runs, and when it is done.
+fn report(backfill: &mut Backfill, done: bool) {
+    if !done
+        && backfill
+            .reported
+            .is_some_and(|at| at.elapsed() < REPORT_EVERY)
+    {
+        return;
+    }
+    backfill.reported = Some(Instant::now());
+    let line = if done {
+        serde_json::json!({"level":"info","event":"event_log_chained","chained":backfill.chained})
+    } else {
+        serde_json::json!({
+            "level": "info",
+            "event": "event_log_chaining",
+            "chained": backfill.chained,
+            "newest": backfill.newest,
+            "detail": "chaining the events written before this build, in the background; the coordinator answers meanwhile",
+        })
+    };
+    eprintln!("{line}");
 }
 
 /// Before a compaction deletes the rows `removed` selects, record each run
@@ -276,6 +427,25 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
             Some(expected) if stored.as_deref() == Some(expected.as_str()) => {
                 (after, head, events) = (seq, expected, events + 1);
             }
+            _ if stored.is_none() => {
+                // Waiting for the coordinator only if no row from here on
+                // has a digest; otherwise this row is a break.
+                let (rows, chained): (i64, i64) = read.query_row(
+                    "SELECT count(*), count(digest) FROM events WHERE seq >= ?1",
+                    [i64::try_from(seq)?],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                if chained > 0 {
+                    return Ok(broken(events, seq));
+                }
+                return Ok(Verdict {
+                    ok: true,
+                    events,
+                    head: Some(head),
+                    broken_at: None,
+                    unchained: u64::try_from(rows)?,
+                });
+            }
             _ => return Ok(broken(events, seq)),
         }
     }
@@ -289,6 +459,7 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
         events,
         head: Some(head.to_string()),
         broken_at: None,
+        unchained: 0,
     })
 }
 
@@ -298,6 +469,7 @@ fn broken(events: u64, seq: u64) -> Verdict {
         events,
         head: None,
         broken_at: Some(seq),
+        unchained: 0,
     }
 }
 
@@ -336,8 +508,15 @@ mod tests {
                 )
                 .unwrap();
         }
-        extend(&connection).unwrap();
+        extend(&connection);
         connection
+    }
+
+    /// Chain every row that waits, as the coordinator does a step at a time.
+    fn extend(connection: &Connection) {
+        if let Head::Pending(mut backfill) = start(connection, false).unwrap() {
+            while step(connection, &mut backfill).unwrap().is_none() {}
+        }
     }
 
     /// Delete the rows up to the snapshot at 5 that `removed` selects, as
@@ -369,7 +548,7 @@ mod tests {
         connection
             .execute("INSERT INTO events(event_json) VALUES ('{\"n\":6}')", [])
             .unwrap();
-        extend(&connection).unwrap();
+        extend(&connection);
         assert!(check(&connection).unwrap().ok);
     }
 

@@ -178,6 +178,27 @@ fn csharp_method_calls_and_constructor_calls_count_their_arguments() {
     );
 }
 
+#[test]
+fn c_calls_count_their_arguments_and_say_whether_they_go_through_a_struct() {
+    let source = "int submit(struct cart *cart)\n{\n    struct order *order = place(cart, MAX(1, 2));\n    hooks.notify(order);\n    hooks->log(\"placed %d\",\n        order->id);\n    (*callback)(order);\n    return count(/* none */);\n}\n";
+    for language in [Language::C, Language::CHeader] {
+        assert_eq!(
+            found(language, source),
+            [
+                call("place", 3, Some(2), false),
+                // A function-like macro is called as a function is.
+                call("MAX", 3, Some(2), false),
+                call("notify", 4, Some(1), true),
+                call("log", 5, Some(2), true),
+                call("count", 8, Some(0), false),
+            ],
+            "a call through a dereferenced pointer names no function"
+        );
+    }
+    let calls = calls(Language::C, source.as_bytes()).unwrap();
+    assert_eq!(calls[3].lines, (5, 6), "a call spans its lines");
+}
+
 fn counts(language: Language, signature: &str) -> Option<(u32, Option<u32>, bool)> {
     arity(language, signature).map(|Arity { min, max, receiver }| (min, max, receiver))
 }
@@ -332,6 +353,30 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
         (CSharp, "public record Line(string Sku, int Quantity)", None),
         (CSharp, "public const int Limit", None),
         (CSharp, "public int Count { get; set; }", None),
+        (
+            C,
+            "struct order *place(struct cart *cart, int quantity)",
+            Some((2, Some(2), false)),
+        ),
+        (
+            CHeader,
+            "extern int log_line(const char *format, ...)",
+            Some((1, None, false)),
+        ),
+        // `(void)` takes none; a parameter needs no name in a prototype.
+        (C, "static int count(void)", Some((0, Some(0), false))),
+        (CHeader, "int sum(int, int *)", Some((2, Some(2), false))),
+        (C, "int (*picker(int kind))(int)", Some((1, Some(1), false))),
+        // `f()` declares no parameters before C23 and so accepts any call.
+        (C, "int legacy()", None),
+        // A function-like macro, a type and two declarators have no count.
+        (CHeader, "#define CLAMP(x, lo, hi)", None),
+        (
+            CHeader,
+            "typedef int (*order_cb)(struct order *order)",
+            None,
+        ),
+        (CHeader, "int f(int a), g(int b)", None),
         // Two definitions of one name, or a signature cut at its bound,
         // have no single count.
         (Rust, "pub fn f(a: u8) | pub fn f(a: u8, b: u8)", None),
