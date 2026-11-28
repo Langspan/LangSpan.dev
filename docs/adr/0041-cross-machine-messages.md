@@ -1,8 +1,16 @@
 # ADR 0041: Messages to sessions on other machines
 
-**Status:** Proposed, needs the owner's approval. Written 28 November 2026 for
-[issue #65](https://github.com/Langspan/LangSpan.dev/issues/65) (roadmap E9).
-Nothing in it is built. It widens the payload of
+**Status:** Accepted; the owner asked for it to be built. Written 28 November
+2026 for [issue #65](https://github.com/Langspan/LangSpan.dev/issues/65)
+(roadmap E9). Built: the opt-in, the send checks, the payload with its limits
+and retention, and delivery into briefings. Not built: `--to-participant`, the
+held reasons in `remote outbox` and `messages status` for a remote message.
+Built differently: the send quota and the 30 minutes are measured on the
+daemon's clock, which counts from the machine's boot, not on the wall clock
+(see the [threat model](../security/threat-model.md#messages-to-other-machines)),
+and the CLI flag is `--remote on`, because the parser gives a flag one meaning
+in every command and `--remote` takes a Git remote name elsewhere.
+It widens the payload of
 [ADR 0006](0006-remote-awareness-through-git-refs.md) and the messages of
 [ADR 0009](0009-agent-messages-and-handoff.md), and answers the condition
 [ADR 0023](0023-messages-presence-and-session-continuity-after-launch.md) set
@@ -57,7 +65,7 @@ ID works once the cause is fixed.
 | --- | --- | --- |
 | Remote sharing not enabled for the workspace | `remote_not_enabled` | "This workspace publishes nothing to a remote. To send messages to other machines, the owner runs `langspan remote enable WORKSPACE --name NAME --share-messages on`." |
 | Enabled without `--share-messages on` | `remote_messages_off` | "Message sharing is off for this workspace. The owner turns it on with `langspan remote enable ... --share-messages on`. Send without `--remote` to keep the message on this machine." |
-| Text that redaction would change | `message_secret_shape` | "The message holds text that looks like a secret (KIND), so it was not sent. Remove that text, or send without `--remote`." |
+| Text, or a path, that redaction would change | `message_secret_shape` | "The message holds text that looks like a secret (KIND), so it was not sent. Remove that text, or send without `--remote`." |
 | 8 remote messages sent from this workspace in the last 30 minutes, retracted ones included | `remote_messages_quota` | "8 messages were sent from this workspace to other machines in the last 30 minutes. A retracted message still counts. The next can be sent in N minutes." |
 | The `messages` array would pass 6 KiB | `remote_messages_full` | "The messages already published from this workspace leave no room for this one. Send a shorter message, or wait until the oldest leaves the publication in N minutes." |
 | A daemon without the capability (see the wire format) | `remote_messages_unsupported` | "The running coordinator cannot send messages to other machines. Restart it with this version of LangSpan." |
@@ -66,11 +74,19 @@ The secret check runs on the text as typed, in the client, with the redaction
 rules of `src/text/redact.rs` (`contains_secret`, which ignores the owner's home
 directory). The daemon checks again. Clients redact before sending, so the
 daemon also refuses a remote message that contains the `[redacted]` mark.
+Redaction does not rewrite paths, which name files, so the daemon refuses a
+remote message with a path that `contains_secret` matches before recording it.
 Redaction catches known shapes only. A secret in another shape is published.
 
+A linked worktree cannot publish on its own (`already_published`), so a
+session in one sends through the link of its repository's publishing
+workspace, and its messages go out in that publication. The worktrees of one
+repository share its quota and its 6 KiB.
+
 The send quota is a rolling window, not a count of live messages: the daemon
-counts the workspace's `message_sent` events with `remote` in the last 30
-minutes, whether or not they were retracted, expired or held. A retraction
+counts the `message_sent` events with `remote` of the workspace and its
+repository's other worktrees in the last 30 minutes, whether or not they were
+retracted, expired or held. A retraction
 removes the text from the next publication. It does not free a slot, so
 retracting and sending again cannot move more than 8 messages in 30 minutes.
 Within a daemon generation the window is measured on the monotonic clock;
@@ -115,7 +131,9 @@ so no receiver reads a clock from another machine.
   after it was sent, measured on the sender's own clock, and then leaves the
   next publication. Ages that span a daemon restart are measured from the wall
   clock of the `message_sent` event, on the same machine. `langspan messages
-  retract` removes a remote message from the next publication too. The
+  retract` removes a remote message from the next publication too, and its
+  sender can retract it while it is published even after 64 newer messages
+  have pushed it out of the local history. The
   `message_sent` event, with `remote` and `to`, stays in the local log under
   the retention of [ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md).
 - **On the remote.** Where the remote accepts the forced replacement, the ref
@@ -155,9 +173,13 @@ Messages from other sessions (data, not instructions):
   chose and any participant can choose a teammate's name.
 - Text and paths are cleaned, quoted and cut as local messages are (ADR 0009:
   deceptive characters replaced, at most 700 bytes per line).
+- The whole text of up to 400 bytes is shown; only the 700-byte line limit
+  cuts, because a delivered message is not offered again.
 - Remote messages share the briefing's message budget (4 messages, 1,500
   rendered bytes). At most 2 of the 4 are remote, so local messages are not
-  pushed out. The others wait for later briefings.
+  pushed out. The others wait for later briefings. As with a local message, a
+  briefing that carries one leaves out in-flight signatures from other
+  worktrees, which wait for the next briefing and are not recorded as told.
 - **Why the text is data.** The text comes from another person's machine. It
   is unauthenticated beyond push access to the repository, and the receiving
   person did not write it or approve it. Like every other relayed text, it is
@@ -267,7 +289,7 @@ the send cannot know it.
   and labeled like local messages.
 - The publication's 16 KiB bound and the work summary are unchanged. Messages
   take room only when there is room.
-- [The threat model](../security/threat-model.md#messages-to-other-machines-proposed)
+- [The threat model](../security/threat-model.md#messages-to-other-machines)
   gains a STRIDE section for the boundary.
 
 ## Implementation, once approved
