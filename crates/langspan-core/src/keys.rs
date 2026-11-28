@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Composition, ConflictTable, CoreError, Decision, Event, MAX_KEY_DEPTH, Outcome, Relation,
-    State, current_session, error, is_hex_digest, is_zero_u64, known_session, valid_symbol_key,
-    validate_known_workspace, validate_relative_path,
+    SessionId, State, WorkspaceId, current_session, error, is_hex_digest, is_zero_u64,
+    known_session, valid_symbol_key, validate_known_workspace, validate_relative_path,
 };
 
 /// The hash of a key that does not exist.
@@ -535,11 +535,12 @@ fn decide_stale<'a>(
 /// Decide each written key in the order of ADR 0043's "Staleness per key".
 pub(crate) fn check_writes(
     state: &State,
-    session_id: &str,
-    workspace_id: &str,
+    session_id: &SessionId,
+    workspace_id: &WorkspaceId,
     paths: &[String],
     writes: &[KeyedWrite],
 ) -> Result<KeyCheck, CoreError> {
+    let (session_id, workspace_id) = (session_id.as_str(), workspace_id.as_str());
     validate_count(writes.len())?;
     let mut check = KeyCheck::default();
     if writes.is_empty() {
@@ -801,11 +802,12 @@ fn renamed_to(entry: &RecordedKey, next: Option<&RecordedKey>) -> Option<UnitKey
 
 pub(crate) fn apply_keys_recorded(
     state: &mut State,
-    workspace_id: &str,
-    session_id: &str,
+    workspace_id: &WorkspaceId,
+    session_id: &SessionId,
     refused: bool,
     keys: &[RecordedKey],
 ) -> Result<(), CoreError> {
+    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
     known_session(state, session_id)?;
     validate_known_workspace(state, workspace_id)?;
     let bad = |message: &str| Err(error("invalid_event", message));

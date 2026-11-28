@@ -9,9 +9,9 @@
 //! stop: `RefusalSettled` says which, and how long the retry took.
 
 use crate::{
-    CoreError, Decision, Event, ObservedFile, Outcome, REFUSAL_PATHS, RefusalKind, SourceOrigin,
-    State, error, is_hex_digest, is_zero, known_session, normalized_files, normalized_paths,
-    validate_id, validate_known_workspace,
+    CoreError, Decision, Event, ObservedFile, Outcome, REFUSAL_PATHS, RefusalKind, SessionId,
+    SourceOrigin, State, WorkspaceId, error, is_hex_digest, is_zero, known_session,
+    normalized_files, normalized_paths, validate_id, validate_known_workspace,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -394,12 +394,13 @@ pub(crate) fn decide_wait(
 
 pub(crate) fn validate_waited(
     state: &State,
-    session_id: &str,
-    workspace_id: &str,
+    session_id: &SessionId,
+    workspace_id: &WorkspaceId,
     paths: &[String],
     holder_session_id: Option<&String>,
     waited_ms: u64,
 ) -> Result<(), CoreError> {
+    let (session_id, workspace_id) = (session_id.as_str(), workspace_id.as_str());
     known_session(state, session_id)?;
     validate_known_workspace(state, workspace_id)?;
     normalized_paths(paths)?;

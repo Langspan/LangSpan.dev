@@ -36,6 +36,28 @@ pub struct BranchObservation {
     pub generation: u64,
 }
 
+/// A branch's head commit and its tree, which exist together or not at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchTip<'a> {
+    pub head_oid: &'a str,
+    pub tree_oid: &'a str,
+}
+
+impl BranchObservation {
+    /// The tip the flat `head_oid` and `tree_oid` wire fields describe: `None`
+    /// for an absent or unborn reference, an error when only one is present.
+    pub fn tip(&self) -> Result<Option<BranchTip<'_>>, CoreError> {
+        match (&self.head_oid, &self.tree_oid) {
+            (Some(head_oid), Some(tree_oid)) => Ok(Some(BranchTip { head_oid, tree_oid })),
+            (None, None) => Ok(None),
+            _ => Err(error(
+                "invalid_branch_oids",
+                "Supply head and tree together; omit both only for an absent or unborn reference",
+            )),
+        }
+    }
+}
+
 /// Bounded metadata for the store's most recent completed workspace scan. A
 /// missing summary means no baseline, distinct from a scan with zero files.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

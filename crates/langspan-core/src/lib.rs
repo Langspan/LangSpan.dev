@@ -1041,10 +1041,10 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             ..
         } => remote::apply_remote_message_delivered(
             state,
-            workspace_id,
+            &WorkspaceId::from(workspace_id.as_str()),
             participant,
             message_id,
-            session_id,
+            &SessionId::from(session_id.as_str()),
         )?,
         Event::RemoteForgotten {
             workspace_id,
@@ -1283,8 +1283,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             ..
         } => policy::validate_waited(
             state,
-            session_id,
-            workspace_id,
+            &SessionId::from(session_id.as_str()),
+            &WorkspaceId::from(workspace_id.as_str()),
             paths,
             holder_session_id.as_ref(),
             *waited_ms,
@@ -1328,7 +1328,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
             refused,
             keys,
-        } => keys::apply_keys_recorded(state, workspace_id, session_id, *refused, keys)?,
+        } => keys::apply_keys_recorded(
+            state,
+            &WorkspaceId::from(workspace_id.as_str()),
+            &SessionId::from(session_id.as_str()),
+            *refused,
+            keys,
+        )?,
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }

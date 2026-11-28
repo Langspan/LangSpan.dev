@@ -768,11 +768,12 @@ pub(crate) fn delivered(briefing: &Briefing) -> impl Iterator<Item = Event> + '_
 
 pub(crate) fn apply_remote_message_delivered(
     state: &mut State,
-    workspace_id: &str,
+    workspace_id: &WorkspaceId,
     participant: &str,
     message_id: &str,
-    session_id: &str,
+    session_id: &SessionId,
 ) -> Result<(), CoreError> {
+    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
     validate_participant(participant, "-")?;
     validate_request_id(message_id)?;
     validate_id(session_id, "session ID")?;
