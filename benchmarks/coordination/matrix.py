@@ -64,7 +64,7 @@ def driver_argv(trial, output, agent, langspan):
     argv = [sys.executable, "-I", "-B", str(HERE / "driver.py"), "--arm", trial["arm"], "--family", trial["family"],
             "--sessions", str(trial["sessions"]), "--seed", str(trial["seed"]), "--agent", agent,
             "--run", "--output", str(output / trial["name"])]
-    if trial["arm"] == "langspan" and langspan is not None:
+    if trial["arm"] in driver.LANGSPAN_ARMS and langspan is not None:
         argv += ["--langspan", str(langspan)]
     return argv
 
@@ -241,6 +241,23 @@ def push_cells(record):
     return [found["attempts"], found["rejections"], found.get("retries"), "not all landed" if after is None else after]
 
 
+HELD_COLUMNS = ("Writes held", "Saved after a hold")
+
+
+def held_cells(record):
+    """A trial's writes LangSpan held and those saved after a hold
+    (driver.held_writes); outside a LangSpan arm, not applicable."""
+    found = driver.held_writes(record)
+    status = (record.get("refusals") or {}).get("status") or "not_applicable"
+    return list(found) if found else [status.replace("_", " ")] * 2
+
+
+def group_held_cells(group):
+    if group["arm"] not in driver.LANGSPAN_ARMS:
+        return ["not applicable"] * 2
+    return [group["writes_held"], group["saved_after_hold"]]
+
+
 def group_push_cells(group):
     """A condition's push columns, as push_cells has them per trial."""
     if group["push_attempts"] is None:
@@ -277,9 +294,10 @@ def report(named, missing):
                      "%d of %d" % (record["tasks_accepted"], record["tasks_total"]),
                      writes, fixed, tokens(record["cost"]["run"]), record["turns"], record["elapsed_s"],
                      repair["status"] + (": " + repair["integrated_tests"] if repair["status"] == "ran" else ""),
-                     *push_cells(record)])
+                     *held_cells(record), *push_cells(record)])
     lines += table(["Trial", "Status", "Excluded", "Combined build", "Tasks accepted", "Stale-name writes admitted",
-                    "Last stale caller fixed (s)", "Tokens", "Turns", "Elapsed (s)", "Repair", *PUSH_COLUMNS], rows)
+                    "Last stale caller fixed (s)", "Tokens", "Turns", "Elapsed (s)", "Repair", *HELD_COLUMNS,
+                    *PUSH_COLUMNS], rows)
     if missing:
         lines += ["", "No record (the trial stopped before writing one; its directory, if it made one, is kept): "
                   + ", ".join(sorted(missing)) + "."]
@@ -298,10 +316,10 @@ def report(named, missing):
                      group["trials"], excluded, proportion(group["passed_without_repair"], group["compared"]),
                      proportion(group["correct_results"], group["compared"]), group["stale_writes_admitted"],
                      fixed or "none", tokens(group["run"]), tokens(group["repair"]), tokens(group["total"]),
-                     *group_push_cells(group)])
+                     *group_held_cells(group), *group_push_cells(group)])
     lines += table(["Agent", "Family", "N", "Stagger (s)", "Arm", "Trials", "Excluded", "Combined build passed",
                     "Correct results", "Stale-name writes admitted", "Last stale caller fixed (s)", "Tokens, run",
-                    "Tokens, repair", "Tokens, total", *PUSH_COLUMNS], rows)
+                    "Tokens, repair", "Tokens, total", *HELD_COLUMNS, *PUSH_COLUMNS], rows)
     lines += ["", "No result here is a LangSpan advantage unless the counts above show it.",
               "", "## Versions and seeds", ""]
     for label, key in (("Agent CLI", "agent_cli"), ("Requested model", "requested_model"), ("Models", "models"),
