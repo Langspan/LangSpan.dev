@@ -1125,6 +1125,17 @@ host keeps.
 | Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
 | Elevation of privilege | The client grants nothing a socket request doesn't. It doesn't subscribe yet. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it uses the owner's [opt-in WebSocket](#subscriptions-and-the-loopback-websocket), or a local host that forwards frames, whose own boundary is the embedder's. |
 
+**The package.** `npm pack` in `clients/typescript` builds a tarball: the
+JavaScript and type declarations `tsc` compiles from `src`, the README and
+the license. The tarball has no dependencies and no install script. Nothing
+publishes it: the package is marked `private`, which npm refuses to publish,
+and no workflow holds a registry credential.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Tampering | The JavaScript in the tarball is the compiler's output, so a changed `typescript` package could change it. `npm ci` installs the compiler from the committed lockfile, checks each package against its integrity hash, and runs no install script. The `TypeScript client` workflow packs the client, installs the tarball into a project of its own and runs it against this commit's coordinator. Publishing to a registry adds a boundary of its own (the registry account, its credential and the provenance of a release); it gets its own review before `private` is removed. |
+| Information disclosure | `files` limits the tarball to `dist`; npm adds `package.json`, the README and the license. The package test fails if the installed package holds `src`, `test` or `node_modules`. |
+
 ## Subscriptions and the loopback WebSocket
 
 [ADR 0043](../adr/0043-coordination-protocol.md#transport), issues #628 and

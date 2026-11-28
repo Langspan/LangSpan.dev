@@ -12,9 +12,16 @@ built today.
 
 The client is in [`clients/typescript`](../../clients/typescript/package.json).
 It needs Node 22.18 or later, which runs TypeScript without a build step. It
-has no runtime dependencies. It isn't published to npm yet, and Node doesn't
-strip types from files under `node_modules`, so import it by path from a
-checkout of this repository.
+has no runtime dependencies. It isn't published to npm yet. Node doesn't
+strip types from files under `node_modules`, so use it in one of two ways:
+
+- Import it by path from a checkout of this repository, as the example below
+  does.
+- Build the package and install the tarball. Run `npm ci` and then `npm pack`
+  in `clients/typescript`. The tarball holds JavaScript, type declarations
+  and the license. After `npm install PATH_TO_TARBALL` in your project,
+  import `@langspan/client`, or `@langspan/client/protocol` for the part
+  without Node imports.
 
 To send a command, connect to the coordinator's state directory and pass a
 typed command:
@@ -135,6 +142,12 @@ later is installed. The `TypeScript client` workflow type-checks the package
 and runs the same tests on every pull request that changes it, the
 coordinator, the golden vectors or the protocol's schemas and scenario
 vectors.
+
+The workflow also runs `npm run test:package`. That test packs the client,
+installs the tarball into a temporary project, type-checks a use of both
+entry points against the shipped declarations, and runs it from that
+project's `node_modules` against a real coordinator. It needs the dev tools
+that `npm ci` installs. Without them it prints a `skipped:` line.
 
 ### What a running coordinator changes
 
