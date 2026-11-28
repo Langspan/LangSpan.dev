@@ -459,6 +459,11 @@ the check prints the new number; lower the row by hand in the same pull
 request. Return a typed error instead, as `client::ClientError` and
 `git::GitError` do (issue #368).
 
+`scripts/ratchets/str-ids.tsv`, in the same form, holds the count of
+production `fn` signatures with a `workspace_id: &str` or `session_id: &str`
+parameter. Only a crate with a row is measured; today that is
+`langspan-core`. Take `&WorkspaceId` or `&SessionId` instead (issue #370).
+
 The test files have one number of their own, checked by the same test in
 Rust rather than by the script: how many files under `tests/`, outside
 `tests/support/`, define their own `fn git(` or `fn hook(`. It may not go

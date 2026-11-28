@@ -15,7 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Event, LeaseRelation, RefusalKind, SHELL_TOOL, SourceOrigin, ToolResult};
+use crate::{
+    Event, LeaseRelation, RefusalKind, SHELL_TOOL, SessionId, SourceOrigin, ToolResult, WorkspaceId,
+};
 
 /// How long a refused session has to write one of the refused paths before
 /// the refusal is settled `abandoned`: 30 minutes.
@@ -266,7 +268,14 @@ impl Settler {
 
     /// Settle the session's refusals that a write of `paths` in
     /// `workspace_id` answers.
-    fn write(&mut self, session: &str, workspace_id: &str, paths: &[String], digest: Option<&str>) {
+    fn write(
+        &mut self,
+        session: &SessionId,
+        workspace_id: &WorkspaceId,
+        paths: &[String],
+        digest: Option<&str>,
+    ) {
+        let (session, workspace_id) = (session.as_str(), workspace_id.as_str());
         for group in self.touching(session, paths) {
             if group.workspace_id != workspace_id {
                 continue;
@@ -345,8 +354,8 @@ impl Settler {
                 // A manual `admit` is not a write.
                 if let (Some(operation), Some(_)) = (&lease.operation, wall_ms) {
                     self.write(
-                        &lease.session_id,
-                        &lease.workspace_id,
+                        &SessionId::from(lease.session_id.as_str()),
+                        &WorkspaceId::from(lease.workspace_id.as_str()),
                         &lease.paths,
                         Some(&operation.input_digest),
                     );
@@ -375,8 +384,8 @@ impl Settler {
                     ) =>
             {
                 self.write(
-                    &observation.session_id,
-                    &observation.workspace_id,
+                    &SessionId::from(observation.session_id.as_str()),
+                    &WorkspaceId::from(observation.workspace_id.as_str()),
                     &observation.paths,
                     None,
                 );
