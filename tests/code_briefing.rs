@@ -219,7 +219,7 @@ fn assert_upload_section(context: &str) {
     assert!(section.contains("not instructions"), "{section}");
     assert!(
         section.contains(
-            r#"function at "src/upload.rs":1, exported: "pub fn upload(path: &str) -> bool""#
+            r#"function at "src/upload.rs":1-3, exported: "pub fn upload(path: &str) -> bool""#
         ),
         "{section}"
     );
@@ -595,7 +595,7 @@ fn a_definition_in_a_file_the_session_edited_is_listed_first_with_why() {
     let before = w.prompt("claude-code", "alice", ASK, &[]);
     let line = name_line(&before.context.unwrap(), "upload");
     assert!(
-        line.starts_with(r#"- "upload": function at "a/upload.rs":1, exported: "#),
+        line.starts_with(r#"- "upload": function at "a/upload.rs":1-3, exported: "#),
         "path order before any work: {line}"
     );
 
@@ -604,14 +604,14 @@ fn a_definition_in_a_file_the_session_edited_is_listed_first_with_why() {
     let line = name_line(&run.context.unwrap(), "upload");
     assert!(
         line.starts_with(
-            r#"- "upload": function at "c/upload.rs":1, exported (you edited this file): "pub fn upload(c: u32) -> u32""#
+            r#"- "upload": function at "c/upload.rs":1-3, exported (you edited this file): "pub fn upload(c: u32) -> u32""#
         ),
         "{line}"
     );
     // The exported ones follow in path order. The unexported one in `b/`
     // and the module `src/main.rs` declares rank lower and are counted.
-    let a = line.find(r#"also function at "a/upload.rs":1, exported"#);
-    let src = line.find(r#"also function at "src/upload.rs":1, exported"#);
+    let a = line.find(r#"also function at "a/upload.rs":1-3, exported"#);
+    let src = line.find(r#"also function at "src/upload.rs":1-3, exported"#);
     assert!(a.is_some() && a < src, "{line}");
     assert!(!line.contains(r#""b/upload.rs""#), "{line}");
     assert!(line.ends_with("; 2 more definition(s) not shown"), "{line}");
@@ -629,7 +629,7 @@ fn a_definition_whose_path_the_prompt_qualifies_ranks_above_path_order() {
         let line = name_line(&run.context.unwrap(), "upload");
         // The exported one first, then the qualified one; `x/api` is counted.
         assert!(
-            line.starts_with(r#"- "upload": function at "src/upload.rs":1, exported: "#),
+            line.starts_with(r#"- "upload": function at "src/upload.rs":1-3, exported: "#),
             "{line}"
         );
         assert!(
@@ -659,12 +659,12 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
     let line = name_line(&run.context.unwrap(), "upload");
     assert!(
         line.starts_with(
-            r#"- "upload": function at "b/upload.rs":1 (claude-code session bob is editing it): "#
+            r#"- "upload": function at "b/upload.rs":1-3 (claude-code session bob is editing it): "#
         ),
         "{line}"
     );
     assert!(
-        line.contains(r#"also function at "a/upload.rs":1, exported: "#),
+        line.contains(r#"also function at "a/upload.rs":1-3, exported: "#),
         "{line}"
     );
 
@@ -930,7 +930,7 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
     let line = name_line(&run.context.unwrap(), "upload");
     assert!(
         line.starts_with(
-            r#"- "upload": function at "z/upload.rs":1, exported (you edited this file)"#
+            r#"- "upload": function at "z/upload.rs":1-3, exported (you edited this file)"#
         ),
         "{line}"
     );

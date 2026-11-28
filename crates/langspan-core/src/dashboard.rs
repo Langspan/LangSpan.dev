@@ -723,7 +723,7 @@ fn overlaps(state: &State, touches: Vec<Touch>) -> Vec<OverlapRow> {
     // The workspace shown for a group is the first registered one in it.
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     for id in state.workspaces.keys().rev() {
-        names.insert(overlap_group(state, id), id.clone());
+        names.insert(overlap_group(state, id.as_str()), id.to_string());
     }
     for peer in state.remote_peers.values() {
         names

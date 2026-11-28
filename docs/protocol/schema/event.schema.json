@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "event.schema.json",
+  "title": "LangSpan protocol 1: event",
+  "description": "One entry of the event log as an event page carries it, or the event alone (#/$defs/event). The reference coordinator logs further event types for features outside protocol 1, admitted here as extension events by their type alone; docs/protocol/README.md, 'The log'.",
+  "oneOf": [
+    {"$ref": "#/$defs/recorded"},
+    {"$ref": "#/$defs/event"}
+  ],
+  "$defs": {
+    "recorded": {
+      "type": "object",
+      "required": ["seq", "event"],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {"type": "integer", "minimum": 1},
+        "event": {"$ref": "#/$defs/event"}
+      }
+    },
+    "event": {
+      "oneOf": [
+        {"$ref": "#/$defs/booted"},
+        {"$ref": "#/$defs/workspace_registered"},
+        {"$ref": "#/$defs/session_registered"},
+        {"$ref": "#/$defs/session_liveness_observed"},
+        {"$ref": "#/$defs/lease_granted"},
+        {"$ref": "#/$defs/lease_completed"},
+        {"$ref": "#/$defs/lease_expired"},
+        {"$ref": "#/$defs/source_observed"},
+        {"$ref": "#/$defs/keys_recorded"},
+        {"$ref": "#/$defs/operation_observed"},
+        {"$ref": "#/$defs/write_refused"},
+        {"$ref": "#/$defs/refusal_settled"},
+        {"$ref": "#/$defs/clock_anchored"},
+        {"$ref": "#/$defs/extension"}
+      ]
+    },
+    "keys_recorded": {
+      "description": "Key versions and hashes (capability versioned_keys). With refused, what a refusal found and told the session, which becomes its base.",
+      "type": "object",
+      "required": ["type", "workspace_id", "session_id", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "keys_recorded"},
+        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "refused": {"const": true},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/recorded_key"}, "minItems": 1, "maxItems": 704}
+      }
+    },
+    "extension": {
+      "description": "An event of a type outside protocol 1, which the reference coordinator logs for its other features. A client skips a type it does not know.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "not": {"enum": ["booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
+        }
+      }
+    },
+    "clock_anchored": {
+      "type": "object",
+      "required": ["type", "anchor"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "clock_anchored"},
+        "anchor": {
+          "type": "object",
+          "required": ["generation", "clock_ms", "wall_ms"],
+          "additionalProperties": false,
+          "properties": {
+            "generation": {"type": "integer", "minimum": 1},
+            "clock_ms": {"$ref": "common.schema.json#/$defs/count"},
+            "wall_ms": {"$ref": "common.schema.json#/$defs/count"}
+          }
+        }
+      }
+    },
+    "refusal_settled": {
+      "type": "object",
+      "required": ["type", "session_id", "workspace_id", "kind", "paths", "refused_at_ms", "outcome", "at_ms", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "refusal_settled"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held"]},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "refused_at_ms": {"$ref": "common.schema.json#/$defs/count"},
+        "outcome": {"enum": ["retried_admitted", "moved_on", "stopped"]},
+        "ms_to_next_admitted": {"$ref": "common.schema.json#/$defs/count"},
+        "at_ms": {"$ref": "common.schema.json#/$defs/count"},
+        "generation": {"$ref": "common.schema.json#/$defs/count"}
+      }
+    },
+    "booted": {
+      "type": "object",
+      "required": ["type", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "booted"},
+        "generation": {"type": "integer", "minimum": 1}
+      }
+    },
+    "workspace_registered": {
+      "type": "object",
+      "required": ["type", "workspace"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "workspace_registered"},
+        "workspace": {"$ref": "common.schema.json#/$defs/workspace"}
+      }
+    },
+    "session_registered": {
+      "type": "object",
+      "required": ["type", "session"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "session_registered"},
+        "session": {"$ref": "common.schema.json#/$defs/session"}
+      }
+    },
+    "session_liveness_observed": {
+      "type": "object",
+      "required": ["type", "liveness"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "session_liveness_observed"},
+        "liveness": {"$ref": "common.schema.json#/$defs/liveness"}
+      }
+    },
+    "lease_granted": {
+      "type": "object",
+      "required": ["type", "lease"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "lease_granted"},
+        "lease": {"$ref": "common.schema.json#/$defs/lease"}
+      }
+    },
+    "lease_completed": {
+      "type": "object",
+      "required": ["type", "lease_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "lease_completed"},
+        "lease_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "lease_expired": {
+      "type": "object",
+      "required": ["type", "lease_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "lease_expired"},
+        "lease_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "source_observed": {
+      "type": "object",
+      "required": ["type", "session_id", "files", "origin", "at_ms", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "source_observed"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "files": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/observed_file"}, "minItems": 1},
+        "origin": {"$ref": "common.schema.json#/$defs/source_origin"},
+        "at_ms": {"$ref": "common.schema.json#/$defs/count"},
+        "generation": {"$ref": "common.schema.json#/$defs/count"}
+      }
+    },
+    "operation_observed": {
+      "type": "object",
+      "required": ["type", "observation"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "operation_observed"},
+        "observation": {"$ref": "common.schema.json#/$defs/observation"}
+      }
+    },
+    "write_refused": {
+      "type": "object",
+      "required": ["type", "session_id", "workspace_id", "kind", "paths", "at_ms", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "write_refused"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held"]},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "peer_session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "input_digest": {"$ref": "common.schema.json#/$defs/digest"},
+        "at_ms": {"$ref": "common.schema.json#/$defs/count"},
+        "generation": {"$ref": "common.schema.json#/$defs/count"}
+      }
+    }
+  }
+}

@@ -1328,7 +1328,7 @@ pub(crate) fn apply_workspace_registered(
     validate_workspace(state, workspace)?;
     state
         .workspaces
-        .insert(workspace.workspace_id.clone(), workspace.clone());
+        .insert(workspace.workspace_id.clone().into(), workspace.clone());
     Ok(())
 }
 
@@ -1348,7 +1348,7 @@ pub(crate) fn apply_session_registered(
     }
     state
         .sessions
-        .insert(session.session_id.clone(), session.clone());
+        .insert(session.session_id.clone().into(), session.clone());
     Ok(())
 }
 

@@ -737,6 +737,10 @@ Asking who was given a message (`langspan messages status`, `langspan_message_st
 
 Withdrawing a message (`langspan messages retract`, `langspan_retract_message`, issue #66) adds no boundary: it uses the same socket and the same session labels.
 
+## Reserved numbers
+
+A reservation ([ADR 0044](../adr/0044-reserved-numbers.md)) is a key and a number one session records and other sessions of the same repository are shown. It adds no boundary: it crosses the same socket, and LangSpan reads no repository file to choose the number. The key is 1 to 64 bytes of `[a-z0-9._-]`, refused otherwise at the core, so a briefing line built from it carries no quoting or instructions; the session and workspace IDs in the line are cleaned. A same-user client can reserve under any registered session, or take numbers to push a counter ahead; the effect is a gap in the numbering, never a held or refused write. At most 256 keys per repository and 16 claims per key are kept, and a briefing names at most 8 claims.
+
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | Only the session named as sender, or the owner (no session), may withdraw a message, and that name is as unauthenticated as a sender's: a local process that can reach the socket can withdraw any message by naming its sender or none. |
@@ -1014,6 +1018,21 @@ daemon's own environment, only delays the commit (at most 10 s) for a test.
 | Information disclosure | Retention reduces what is kept. The snapshot holds the derived state only (what `status --all` shows), which the events already held. SQLite reuses the freed pages without overwriting them at once, so removed text can remain in the file's free space until it is reused. |
 | Denial of service | A compaction runs in the single writer and blocks other requests while it replays the events after the previous snapshot (0.6 s for 500,000 small events in one measurement). The daemon runs it only when configured, once a day. An unacknowledged message, open admission or push turn holds the snapshot before it, so old events can remain; the report names what holds it. |
 | Elevation of privilege | Compaction makes no admission or decision and changes no state the daemon holds: the snapshot must equal it. |
+
+## The event log's hash chain
+
+[ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)
+(J9): each event row carries the SHA-256 of the previous digest and its JSON,
+and `langspan events verify` recomputes it. No new listener, file or network
+call: `verify` opens the owner-only store read-only, in the CLI's own process,
+and prints the head digest only to its own stdout. A broken chain is reported,
+never acted on; nothing reaches agents, and nothing is held or refused.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. The chain detects; it does not prevent. |
+| Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
+| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). The upgrade chains the whole log once, in one transaction, when this build first opens the store. |
 
 ## Worktrees, processes and passive observations
 

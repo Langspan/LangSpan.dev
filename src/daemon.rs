@@ -1128,11 +1128,11 @@ mod unix {
             .and_then(|cursor| {
                 state
                     .workspaces
-                    .range((Excluded(cursor.to_owned()), Unbounded))
+                    .range::<str, _>((Excluded(cursor), Unbounded))
                     .next()
             })
             .or_else(|| state.workspaces.iter().next());
-        next.map(|(id, workspace)| (id.clone(), PathBuf::from(&workspace.root)))
+        next.map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
     /// An unchanged process observation younger than this is not recorded
     /// again, nor re-probed when a hook reports it.

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "response.schema.json",
+  "title": "LangSpan protocol 1: response frame",
+  "description": "The one answer to a request, on one line. docs/protocol/README.md, 'Responses'. A client ignores fields it does not know (tolerant_responses); this schema lists the fields of protocol 1.",
+  "type": "object",
+  "required": ["version", "request_id", "replayed", "generation", "lease_valid", "outcome"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "minimum": 3, "maximum": 10},
+    "request_id": {"type": "string"},
+    "replayed": {"type": "boolean"},
+    "generation": {"$ref": "common.schema.json#/$defs/count"},
+    "lease_valid": {"type": ["boolean", "null"]},
+    "outcome": {"$ref": "#/$defs/outcome"},
+    "capabilities": {"type": "array", "items": {"type": "string"}},
+    "withheld": {"type": "integer", "minimum": 1}
+  },
+  "$defs": {
+    "outcome": {
+      "oneOf": [
+        {"$ref": "#/$defs/workspace"},
+        {"$ref": "#/$defs/session"},
+        {"$ref": "#/$defs/session_liveness"},
+        {"$ref": "#/$defs/admitted"},
+        {"$ref": "#/$defs/conflict"},
+        {"$ref": "#/$defs/stale_base"},
+        {"$ref": "#/$defs/source_observed"},
+        {"$ref": "#/$defs/keys_reported"},
+        {"$ref": "#/$defs/observed"},
+        {"$ref": "#/$defs/completed"},
+        {"$ref": "#/$defs/events"},
+        {"$ref": "#/$defs/error"}
+      ]
+    },
+    "workspace": {
+      "type": "object",
+      "required": ["type", "workspace"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "workspace"},
+        "workspace": {"$ref": "common.schema.json#/$defs/workspace"}
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": ["type", "session"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "session"},
+        "session": {"$ref": "common.schema.json#/$defs/session"}
+      }
+    },
+    "session_liveness": {
+      "type": "object",
+      "required": ["type", "liveness"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "session_liveness"},
+        "liveness": {"$ref": "common.schema.json#/$defs/liveness"}
+      }
+    },
+    "admitted": {
+      "type": "object",
+      "required": ["type", "lease"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "admitted"},
+        "lease": {"$ref": "common.schema.json#/$defs/lease"}
+      }
+    },
+    "conflict": {
+      "type": "object",
+      "required": ["type", "holders"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "conflict"},
+        "holders": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/holder"}, "minItems": 1}
+      }
+    },
+    "stale_base": {
+      "type": "object",
+      "required": ["type", "stale"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "stale_base"},
+        "stale": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/stale_file"}},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/stale_key"}, "minItems": 1}
+      }
+    },
+    "keys_reported": {
+      "type": "object",
+      "required": ["type", "session_id", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "keys_reported"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/key_version"}, "minItems": 1}
+      }
+    },
+    "source_observed": {
+      "type": "object",
+      "required": ["type", "session_id", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "source_observed"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "files": {"$ref": "common.schema.json#/$defs/count"}
+      }
+    },
+    "observed": {
+      "type": "object",
+      "required": ["type", "observation"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "observed"},
+        "observation": {"$ref": "common.schema.json#/$defs/observation"}
+      }
+    },
+    "completed": {
+      "type": "object",
+      "required": ["type", "lease_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "completed"},
+        "lease_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "events": {
+      "type": "object",
+      "required": ["type", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "events"},
+        "events": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/recorded"}}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["type", "code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "error"},
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string"}
+      }
+    }
+  }
+}

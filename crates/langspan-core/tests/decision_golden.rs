@@ -368,8 +368,9 @@ cases! {
         SetPresence, SessionStop, SessionEnd, Adopt,
     ],
     "admission" => [
-        IntentSet, IntentEnd, Admit, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
-        SetPolicy, ObserveSource, ReportKeys, OutlineRead, Observe, ObserveTool, ObserveToolBatch, Complete,
+        IntentSet, IntentEnd, Reserve, Admit, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
+        SetPolicy, ObserveSource, ReportKeys, OutlineRead, Observe, ObserveTool, ObserveToolBatch,
+        Complete,
     ],
     "observation" => [
         ObserveWorkspaceGit, ObserveBranch, ObserveDisk, ObserveScan, ObserveUncoordinated,

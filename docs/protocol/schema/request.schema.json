@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "request.schema.json",
+  "title": "LangSpan protocol 1: request frame",
+  "description": "One request: a JSON object on one line, at most 65,535 bytes before its newline. docs/protocol/README.md, 'Requests'.",
+  "type": "object",
+  "required": ["version", "request_id", "command"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "minimum": 3, "maximum": 10},
+    "request_id": {"$ref": "common.schema.json#/$defs/id"},
+    "command": {"$ref": "#/$defs/command"},
+    "capabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "command": {
+      "oneOf": [
+        {"$ref": "#/$defs/workspace_register"},
+        {"$ref": "#/$defs/session_register"},
+        {"$ref": "#/$defs/observe_session_liveness"},
+        {"$ref": "#/$defs/admit"},
+        {"$ref": "#/$defs/admit_tool"},
+        {"$ref": "#/$defs/observe_source"},
+        {"$ref": "#/$defs/report_keys"},
+        {"$ref": "#/$defs/observe_tool"},
+        {"$ref": "#/$defs/complete"},
+        {"$ref": "#/$defs/events"}
+      ]
+    },
+    "workspace_register": {
+      "type": "object",
+      "required": ["op", "workspace_id", "root"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "workspace_register"},
+        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+        "root": {"type": "string", "minLength": 1}
+      }
+    },
+    "session_register": {
+      "type": "object",
+      "required": ["op", "session_id", "workspace_id"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "session_register"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
+        "parent": {"$ref": "common.schema.json#/$defs/id"},
+        "headless": {"type": "boolean"}
+      }
+    },
+    "observe_session_liveness": {
+      "type": "object",
+      "required": ["op", "session_id", "process", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "observe_session_liveness"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "process": {"$ref": "common.schema.json#/$defs/process"},
+        "status": {"$ref": "common.schema.json#/$defs/liveness_status"}
+      }
+    },
+    "admit": {
+      "type": "object",
+      "required": ["op", "session_id", "paths", "ttl_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "admit"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "ttl_ms": {"type": "integer", "minimum": 1, "maximum": 60000}
+      }
+    },
+    "admit_tool": {
+      "description": "Admission of one tool call. The reference coordinator also reads 'overwrites', a feature outside protocol 1.",
+      "type": "object",
+      "required": ["op", "session_id", "paths", "ttl_ms", "operation"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "admit_tool"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "ttl_ms": {"type": "integer", "minimum": 1, "maximum": 60000},
+        "operation": {"$ref": "common.schema.json#/$defs/tool_identity"},
+        "base": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/observed_file"}, "maxItems": 64},
+        "regions": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path_regions"}, "maxItems": 64},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/keyed_write"}, "maxItems": 64}
+      }
+    },
+    "report_keys": {
+      "type": "object",
+      "required": ["op", "session_id", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "report_keys"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/key_report"}, "minItems": 1, "maxItems": 64}
+      }
+    },
+    "observe_source": {
+      "type": "object",
+      "required": ["op", "session_id", "files", "origin"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "observe_source"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "files": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/observed_file"}, "minItems": 1, "maxItems": 64},
+        "origin": {"enum": ["read", "write", "snapshot"]}
+      }
+    },
+    "observe_tool": {
+      "type": "object",
+      "required": ["op", "session_id", "operation", "paths", "result", "lease_id"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "observe_tool"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "operation": {"$ref": "common.schema.json#/$defs/tool_identity"},
+        "paths": {"$ref": "common.schema.json#/$defs/paths"},
+        "result": {"$ref": "common.schema.json#/$defs/tool_result"},
+        "lease_id": {"type": ["string", "null"]}
+      }
+    },
+    "complete": {
+      "type": "object",
+      "required": ["op", "session_id", "lease_id"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "complete"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "lease_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "events": {
+      "type": "object",
+      "required": ["op", "after", "limit"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"const": "events"},
+        "after": {"$ref": "common.schema.json#/$defs/count"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 1000}
+      }
+    }
+  }
+}

@@ -1,0 +1,385 @@
+//! The event log's hash chain (roadmap J9, issue #91).
+//!
+//! Each event row's `digest` is the SHA-256, in lowercase hex, of the
+//! previous row's digest in hex followed by this row's `event_json`, so
+//! `printf '%s%s' PREV JSON | shasum -a 256` recomputes it. The first row
+//! chains from [`GENESIS`]. A compaction that deletes rows records, in
+//! `chain_gaps`, the digest of the last row of each run it deleted, keyed by
+//! that row's sequence, so the rows it keeps still check, and the digest of
+//! the row the run followed (`from`), so a kept row deleted later before the
+//! gap still breaks the chain. The chain shows that the log changed after a
+//! person wrote its head down; it does not stop the owner's account from
+//! changing it, and `chain_gaps` itself is outside it.
+
+use super::StoreResult;
+use crate::sha256;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The digest the first chained row chains from.
+pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// The digest of a row holding `event_json` after a row whose digest is `previous`.
+pub fn link(previous: &str, event_json: &str) -> String {
+    sha256::hex(&sha256::digest(
+        [previous.as_bytes(), event_json.as_bytes()]
+            .concat()
+            .as_slice(),
+    ))
+}
+
+/// What `events verify` found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Verdict {
+    pub ok: bool,
+    /// Rows that checked, before the first that did not.
+    pub events: u64,
+    /// The digest the next event chains from; `None` when the chain broke.
+    pub head: Option<String>,
+    /// The first sequence whose digest is missing or wrong.
+    pub broken_at: Option<u64>,
+}
+
+impl Verdict {
+    pub fn text(&self) -> String {
+        match (&self.head, self.broken_at) {
+            (Some(head), _) => format!("ok: {} events, head {head}", self.events),
+            (None, Some(seq)) => format!(
+                "broken at event {seq}: its digest does not match the events before it ({} events before it checked)",
+                self.events
+            ),
+            (None, None) => "broken".into(),
+        }
+    }
+}
+
+/// Add the chain's column and table if this store lacks them. A column and
+/// a table, not a schema change (ADR 0038): an earlier build writes rows
+/// without a digest, which [`extend`] chains the next time this build opens.
+pub(super) fn migrate(connection: &Connection) -> StoreResult<()> {
+    if !has_digests(connection)? {
+        connection.execute_batch("ALTER TABLE events ADD COLUMN digest TEXT")?;
+    }
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS chain_gaps (
+            seq INTEGER PRIMARY KEY NOT NULL,
+            from_digest TEXT NOT NULL,
+            digest TEXT NOT NULL
+         )",
+    )?;
+    Ok(())
+}
+
+fn has_digests(connection: &Connection) -> StoreResult<bool> {
+    let found: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM pragma_table_info('events') WHERE name = 'digest'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+/// The rows a compaction deleted, ending at the row whose sequence keys it.
+struct Gap {
+    /// The digest of the kept row the run followed, or [`GENESIS`].
+    from: String,
+    /// The digest of the run's last row: the next kept row chains from it.
+    digest: String,
+}
+
+/// The greatest gap recorded after `after` and before `before`: the run of
+/// rows deleted, possibly over several compactions, between two kept rows.
+fn gap(gaps: &BTreeMap<u64, Gap>, after: u64, before: u64) -> Option<(u64, &Gap)> {
+    gaps.range(after.saturating_add(1)..before)
+        .next_back()
+        .map(|(seq, gap)| (*seq, gap))
+}
+
+/// What the row after `after` chains from, given `head`, the digest of the
+/// row at `after`; `None` when a gap between them did not follow that row,
+/// which is a kept row deleted after the compaction.
+fn previous<'a>(
+    gaps: &'a BTreeMap<u64, Gap>,
+    after: u64,
+    before: u64,
+    head: &'a str,
+) -> Option<&'a str> {
+    match gap(gaps, after, before) {
+        Some((_, gap)) if gap.from == head => Some(&gap.digest),
+        Some(_) => None,
+        None => Some(head),
+    }
+}
+
+fn gaps(connection: &Connection) -> StoreResult<BTreeMap<u64, Gap>> {
+    let mut statement = connection.prepare("SELECT seq, from_digest, digest FROM chain_gaps")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
+    })?;
+    let mut gaps = BTreeMap::new();
+    for row in rows {
+        let (seq, from, digest) = row?;
+        gaps.insert(u64::try_from(seq)?, Gap { from, digest });
+    }
+    Ok(gaps)
+}
+
+/// Rows `extend` reads at a time, so an upgrade's memory does not grow
+/// with the log.
+const BATCH: i64 = 512;
+
+/// Chain the rows after the newest chained row, which are rows from before
+/// the upgrade or rows an earlier build wrote, and return the head. A row
+/// without a digest before a chained one stays as it is, for `verify`.
+pub(super) fn extend(connection: &Connection) -> StoreResult<String> {
+    // One transaction: one sync for an upgrade's pass over the whole log.
+    let connection = connection.unchecked_transaction()?;
+    let gaps = gaps(&connection)?;
+    let last: Option<(i64, String)> = connection
+        .query_row(
+            "SELECT seq, digest FROM events WHERE digest IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (mut after, mut head) = match last {
+        Some((seq, digest)) => (u64::try_from(seq)?, digest),
+        None => (0, GENESIS.to_string()),
+    };
+    let mut select = connection
+        .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+    loop {
+        let rows: Vec<(i64, String)> = select
+            .query_map(params![i64::try_from(after)?, BATCH], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        if rows.is_empty() {
+            break;
+        }
+        for (seq, json) in rows {
+            let seq_u = u64::try_from(seq)?;
+            // A gap that does not follow `head` stays a break, for `verify`.
+            let from = gap(&gaps, after, seq_u).map_or(head.as_str(), |(_, gap)| &gap.digest);
+            head = link(from, &json);
+            connection.execute(
+                "UPDATE events SET digest = ?1 WHERE seq = ?2",
+                params![head, seq],
+            )?;
+            after = seq_u;
+        }
+    }
+    drop(select);
+    connection.commit()?;
+    Ok(gap(&gaps, after, u64::MAX).map_or(head, |(_, gap)| gap.digest.clone()))
+}
+
+/// Before a compaction deletes the rows `removed` selects, record each run
+/// of them: the digest of its last row and of the kept row before it. A
+/// gap an earlier compaction left between the run and the next kept row,
+/// which followed the run's last row, now follows the run's kept row
+/// instead, so the two become one gap. `removed` selects no row above its
+/// `?1`, the snapshot's sequence, so only rows up to it are read, one at a
+/// time.
+pub(super) fn record_gaps(
+    transaction: &Transaction<'_>,
+    removed: &str,
+    arguments: impl rusqlite::Params,
+) -> StoreResult<()> {
+    let existing = gaps(transaction)?;
+    let mut statement = transaction.prepare(&format!(
+        "SELECT seq, digest, ({removed}) FROM events WHERE seq <= ?1 ORDER BY seq"
+    ))?;
+    let mut rows = statement.query(arguments)?;
+    // The digest of the last kept row, and the last deleted row of the run
+    // that follows it, if any.
+    let mut kept: Option<String> = Some(GENESIS.to_string());
+    let mut run: Option<(i64, Option<String>)> = None;
+    // Ends the run before the kept row at `next`.
+    let end_run = |kept: &Option<String>, run: &mut Option<(i64, Option<String>)>, next: u64| {
+        if let (Some(from), Some((seq, Some(digest)))) = (kept, run.take()) {
+            // A later gap that did not follow the run stays a break.
+            let (seq, digest) = match gap(&existing, u64::try_from(seq)?, next) {
+                Some((later, old)) if old.from == digest => {
+                    (i64::try_from(later)?, old.digest.clone())
+                }
+                _ => (seq, digest),
+            };
+            transaction.execute(
+                "INSERT OR REPLACE INTO chain_gaps(seq, from_digest, digest) VALUES (?1, ?2, ?3)",
+                params![seq, from, digest],
+            )?;
+        }
+        StoreResult::Ok(())
+    };
+    let mut last = 0;
+    while let Some(row) = rows.next()? {
+        let (seq, digest): (i64, Option<String>) = (row.get(0)?, row.get(1)?);
+        last = seq;
+        // A NULL condition deletes nothing, as in the DELETE itself.
+        if row.get::<_, Option<bool>>(2)? == Some(true) {
+            run = Some((seq, digest));
+        } else {
+            end_run(&kept, &mut run, u64::try_from(seq)?)?;
+            kept = digest;
+        }
+    }
+    // Rows after the snapshot's sequence are kept.
+    let next: Option<i64> = transaction.query_row(
+        "SELECT MIN(seq) FROM events WHERE seq > ?1",
+        [last],
+        |row| row.get(0),
+    )?;
+    end_run(&kept, &mut run, next.map_or(Ok(u64::MAX), u64::try_from)?)
+}
+
+/// Recompute the chain of the store at `path`, read-only, and report the
+/// first row whose digest is missing or wrong.
+pub fn verify(path: &Path) -> StoreResult<Verdict> {
+    if !path.is_file() {
+        return Err(format!(
+            "no coordination store at {}: the coordinator has not run with this state directory",
+            path.display()
+        )
+        .into());
+    }
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.busy_timeout(std::time::Duration::from_millis(250))?;
+    check(&connection)
+}
+
+fn check(connection: &Connection) -> StoreResult<Verdict> {
+    if !has_digests(connection)? {
+        return Err("this store's events carry no digests yet: start the coordinator with this build once, then verify again".into());
+    }
+    let read = connection.unchecked_transaction()?;
+    let gaps = gaps(&read)?;
+    let mut statement = read.prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")?;
+    let mut rows = statement.query([])?;
+    let (mut after, mut head, mut events) = (0u64, GENESIS.to_string(), 0u64);
+    while let Some(row) = rows.next()? {
+        let seq = u64::try_from(row.get::<_, i64>(0)?)?;
+        let json: String = row.get(1)?;
+        let stored: Option<String> = row.get(2)?;
+        let expected = previous(&gaps, after, seq, &head).map(|from| link(from, &json));
+        match expected {
+            Some(expected) if stored.as_deref() == Some(expected.as_str()) => {
+                (after, head, events) = (seq, expected, events + 1);
+            }
+            _ => return Ok(broken(events, seq)),
+        }
+    }
+    // A gap after the last row must follow it too.
+    let Some(head) = previous(&gaps, after, u64::MAX, &head) else {
+        let seq = gap(&gaps, after, u64::MAX).map_or(after, |(seq, _)| seq);
+        return Ok(broken(events, seq));
+    };
+    Ok(Verdict {
+        ok: true,
+        events,
+        head: Some(head.to_string()),
+        broken_at: None,
+    })
+}
+
+fn broken(events: u64, seq: u64) -> Verdict {
+    Verdict {
+        ok: false,
+        events,
+        head: None,
+        broken_at: Some(seq),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The digest is reproducible outside LangSpan: SHA-256 (checked against
+    /// the FIPS vectors in `ids/sha256.rs`) of the previous digest's hex
+    /// followed by the JSON, with no separator.
+    #[test]
+    fn a_link_is_the_sha256_of_the_previous_hex_and_the_json() {
+        let json = r#"{"type":"booted","generation":1}"#;
+        let input = format!("{}{json}", "0".repeat(64));
+        let first = link(GENESIS, json);
+        assert_eq!(first, sha256::hex(&sha256::digest(input.as_bytes())));
+        assert_eq!(first.len(), 64);
+        assert_ne!(link(&first, json), first, "each link depends on the last");
+    }
+
+    /// Five chained rows in an in-memory store: the gap logic is pure SQL
+    /// over one connection, so no file, daemon or retention policy is needed.
+    fn chained() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL)",
+            )
+            .unwrap();
+        migrate(&connection).unwrap();
+        for n in 1..=5 {
+            connection
+                .execute(
+                    "INSERT INTO events(event_json) VALUES (?1)",
+                    [format!("{{\"n\":{n}}}")],
+                )
+                .unwrap();
+        }
+        extend(&connection).unwrap();
+        connection
+    }
+
+    /// Delete the rows up to the snapshot at 5 that `removed` selects, as
+    /// retention does.
+    fn compact(connection: &mut Connection, removed: &str) {
+        let transaction = connection.transaction().unwrap();
+        record_gaps(&transaction, removed, params![5]).unwrap();
+        transaction
+            .execute(&format!("DELETE FROM events WHERE {removed}"), params![5])
+            .unwrap();
+        transaction.commit().unwrap();
+    }
+
+    /// A later compaction deleting the kept row an earlier gap followed
+    /// joins the two runs: rows 4 and 5 still check, and once row 5 goes
+    /// too the store still checks to its head.
+    #[test]
+    fn a_compaction_deleting_an_earlier_gaps_predecessor_joins_the_gaps() {
+        let mut connection = chained();
+        let head = check(&connection).unwrap().head;
+        compact(&mut connection, "seq = 3 AND ?1 > 0");
+        assert!(check(&connection).unwrap().ok);
+        compact(&mut connection, "seq <= 2 AND ?1 > 0");
+        let verdict = check(&connection).unwrap();
+        assert_eq!((verdict.ok, verdict.events), (true, 2), "{verdict:?}");
+        compact(&mut connection, "seq >= 4 AND ?1 > 0");
+        assert_eq!(check(&connection).unwrap().head, head);
+        // Then a new row chains from that head.
+        connection
+            .execute("INSERT INTO events(event_json) VALUES ('{\"n\":6}')", [])
+            .unwrap();
+        extend(&connection).unwrap();
+        assert!(check(&connection).unwrap().ok);
+    }
+
+    /// A gap that did not follow the row the new run ended at is not
+    /// joined, so the break it records is still reported.
+    #[test]
+    fn a_compaction_does_not_join_a_gap_that_did_not_follow_the_run() {
+        let mut connection = chained();
+        compact(&mut connection, "seq = 3 AND ?1 > 0");
+        connection
+            .execute(
+                "UPDATE chain_gaps SET from_digest = ?1",
+                [link(GENESIS, "x")],
+            )
+            .unwrap();
+        compact(&mut connection, "seq <= 2 AND ?1 > 0");
+        assert_eq!(check(&connection).unwrap().broken_at, Some(4));
+    }
+}

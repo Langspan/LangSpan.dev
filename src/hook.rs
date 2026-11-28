@@ -44,6 +44,7 @@ pub use prompt::{
     prompt_identifiers, prompt_line, prompt_line_digests, prompt_qualifiers, prompt_summary,
     prompt_target_paths,
 };
+pub(crate) use push_route::PUSH_ROUTED;
 pub use reads::*;
 #[cfg(test)]
 use render::interface_change_text;

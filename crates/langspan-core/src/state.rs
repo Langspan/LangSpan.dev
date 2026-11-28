@@ -8,19 +8,19 @@ use serde::{Deserialize, Serialize};
 // already allows.
 use crate::{
     Adoption, AutoCheck, BTreeMap, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun,
-    ClockAnchor, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage, ScanCoverage,
-    ScanFailure, Session, SessionActivity, SessionLiveness, TestLearning, Trail, Turn, TurnWaiter,
-    UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal, Workspace, WorkspaceGit,
-    WriteRun,
+    ClockAnchor, Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note,
+    PathRefusal, PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage,
+    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning,
+    Trail, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal,
+    Workspace, WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct State {
     pub generation: u64,
-    pub workspaces: BTreeMap<String, Workspace>,
-    pub sessions: BTreeMap<String, Session>,
+    pub workspaces: BTreeMap<WorkspaceId, Workspace>,
+    pub sessions: BTreeMap<SessionId, Session>,
     pub intents: BTreeMap<String, Intent>,
     pub leases: BTreeMap<String, Lease>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -112,6 +112,9 @@ pub struct State {
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adoptions: BTreeMap<String, Adoption>,
+    /// Reserved numbers per repository, then key (ADR 0044); not in `status`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) reservations: BTreeMap<String, BTreeMap<String, Counter>>,
     /// Recorded renames per workspace, newest first, at most `MAX_RENAMES`
     /// (roadmap D7): what `graph symbol --renamed` follows. A name defined
     /// again is dropped. Derived on replay; not part of the status reply.

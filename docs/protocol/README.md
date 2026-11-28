@@ -1,0 +1,563 @@
+# LangSpan coordination protocol, version 1
+
+This document specifies the contract between a LangSpan **coordinator** and
+its **clients**. A coordinator is the LangSpan daemon or any other program
+that decides admissions for a coordination domain. A client is a hook, the
+command line, the MCP adapter, an editor or any other program that sends it
+requests. [ADR 0043](../adr/0043-coordination-protocol.md) records the
+decisions behind this document; where the two disagree, the ADR wins and this
+document is a bug.
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
+"SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY" and "OPTIONAL" in this
+document are to be interpreted as described in BCP 14
+([RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and
+[RFC 8174](https://www.rfc-editor.org/rfc/rfc8174)) when, and only when, they
+appear in all capitals, as shown here.
+
+## Status
+
+Protocol 1 is wire version 10 plus four capabilities (ADR 0043,
+"Versioning"). The reference coordinator answers wire version 10 today and
+grants one of the four:
+
+| Capability | Status | What it adds | Slice |
+| --- | --- | --- | --- |
+| `subscriptions` | Not built | `subscribe`, its event frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
+| `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
+| `composition_table` | Not built | `rebased_over`, `rekeyed`, the conflicting change in `stale_base` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
+| `chained_events` | Not built | `digest`, `prev_digest` and stored JSON on events; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
+
+This document specifies the frames that exist today in full, with schemas
+and scenario vectors. It names the frames of the capabilities not built yet
+in [Frames not built yet](#frames-not-built-yet), without schemas or vectors.
+Each slice adds its own when it lands. A coordinator conforms to protocol 1
+when it grants all four capabilities and passes the scenario vectors. No
+coordinator conforms yet, the reference included.
+
+The suite in `tests/protocol_conformance.rs` replays the vectors against the
+reference coordinator's decision core, so this document cannot drift from the
+code without a failing test. That test also fails when the reference
+coordinator gains one of the four capabilities while this table still says
+"Not built".
+
+## Scope
+
+Protocol 1 covers framing and the version handshake, workspaces and
+sessions, process liveness, all-or-none admission of files and regions,
+leases with completion and expiry, stale bases, reports of a completed tool
+call and of a file version a session read or wrote, and the event log with
+its pages.
+
+The reference coordinator also answers many other commands: briefings,
+messages, notes, checks and landing, turns, the source index, remote
+awareness and reports. Those stay features of the reference implementation,
+outside protocol 1. A coordinator MAY implement them. A protocol 1 client
+MUST NOT depend on them.
+
+## Transport
+
+The transport is a Unix domain stream socket.
+
+- The coordinator MUST create the socket with mode `0600` inside a directory
+  of mode `0700`, both owned by the user it runs as.
+- The coordinator MUST refuse a connection whose peer runs as another user.
+- The coordinator MUST NOT listen on a network address in protocol 1.
+- One connection carries exactly one request and one response. The client
+  writes one request frame. The coordinator writes one response frame and
+  closes the connection.
+
+A frame is one JSON object (RFC 8259) encoded as UTF-8 and followed by one
+newline byte (`0x0A`). A frame is at most 65,536 bytes including that newline.
+
+- A client MUST NOT send a frame of more than 65,536 bytes.
+- A coordinator MUST answer `invalid_frame` to a request that has more than
+  65,536 bytes before its first newline, or that ends without a newline.
+- A coordinator MUST answer `read_timeout` when the request frame does not
+  arrive within its I/O timeout. The reference coordinator's I/O timeout is
+  configurable from 100 to 5,000 milliseconds, with 2,000 as the default.
+- A coordinator MUST NOT write a response frame of more than 65,536 bytes. It
+  cuts an answer to fit, as each outcome below describes.
+
+## Requests
+
+A request frame is an object with these fields
+([`schema/request.schema.json`](schema/request.schema.json)):
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer, REQUIRED | The wire version the client speaks, from 3 to 10. Protocol 1 clients MUST send 10. |
+| `request_id` | string, REQUIRED | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Identifies the request for an identical retry. |
+| `command` | object, REQUIRED | The operation. Its `op` field names it; [Commands](#commands) lists each. |
+| `capabilities` | array of strings, OPTIONAL | The capabilities the client reads (ADR 0037). |
+
+The coordinator MUST refuse a request with a field that its version does not
+define, or a command with a field that its `op` does not define, with
+`invalid_request`. It MUST answer `unsupported_version` to a `version`
+outside the range it answers.
+
+**Capabilities.** When a request names `capabilities`, the coordinator grants
+the named capabilities it knows and ignores the names it does not know. When
+a request names none, the coordinator grants the capabilities of the
+request's version (ADR 0037). A coordinator MUST NOT send a field that a
+capability gates to a client it did not grant that capability. When a request
+names a capability the coordinator does not know, the response MUST carry
+`capabilities`, the names it granted.
+
+**Retries.** A request ID identifies one operation. A client that retries an
+operation MUST send the same command under the same request ID. The
+coordinator MUST answer an identical retry of a command it recorded with the
+recorded outcome and `replayed: true`, without deciding it again. It MUST
+refuse a different command under a recorded request ID with
+`request_id_conflict`. Reads are never recorded, so a read is answered
+afresh.
+
+## Responses
+
+A response frame is an object with these fields
+([`schema/response.schema.json`](schema/response.schema.json)):
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer | The request's version when the coordinator answers it; otherwise the coordinator's own. |
+| `request_id` | string | The request's ID, or `""` when the request could not be read. |
+| `replayed` | boolean | `true` when the outcome is a recorded one, answered again for an identical retry. |
+| `generation` | integer | The coordinator's current generation. `0` when the request was refused before the coordinator's state was read. |
+| `lease_valid` | boolean or `null` | For an outcome that names a lease (`admitted`, `completed`, an `observed` naming one), whether that lease is active, of the current generation and unexpired at the time of the answer. Otherwise `null`. |
+| `outcome` | object | What happened. Its `type` field names it. |
+| `capabilities` | array of strings | Present only as [Requests](#requests) says. |
+| `withheld` | integer | Present only for a client granted `withheld_events`: how many events of the page it was not sent because it cannot read their type. |
+
+A client MUST ignore a response field it does not know, in the response, its
+outcome and each object only responses carry (capability
+`tolerant_responses`, ADR 0015).
+
+**Errors.** An `error` outcome has a `code` and a `message`. The code is
+stable: a client MAY act on it. The message is for people: it says what
+failed and what to do, and a coordinator MAY word it differently from the
+reference. The vectors pin the reference's messages; a conformance run of
+another coordinator compares codes only.
+
+## Determinism
+
+The coordinator's decisions are a pure function of its log, the command, the
+request ID and the time (ADR 0043, "Determinism and replay").
+
+- A coordinator MUST order every change through one writer. Each change is
+  one or more events appended to the log, each with the next `seq`, starting
+  at 1.
+- A coordinator MUST persist a decision's events and its receipt before it
+  applies them or answers.
+- Before deciding a request, the coordinator MUST log a `lease_expired` event
+  for each active lease of the current generation whose `expires_at_ms` is at
+  or before the request's time, in lease ID order. Then it decides the
+  request against the resulting state.
+- Two coordinators that hold the same log and receive the same request at
+  the same time MUST append the same events and answer the same outcome.
+- A coordinator MUST NOT read a clock, a random source or a file while it
+  decides. Time is the coordinator's monotonic clock in milliseconds, read
+  once per request. A coordinator MUST NOT compare it with another machine's
+  clock.
+
+A coordinator starts each run with a `booted` event that names a generation
+one greater than the last. Sessions and leases belong to the generation that
+registered or granted them.
+
+## Shared values
+
+[`schema/common.schema.json`](schema/common.schema.json) defines these.
+
+| Value | Form |
+| --- | --- |
+| ID | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Workspace, session, operation, source, tool and process start-token IDs are IDs. A coordinator MUST refuse another with `invalid_id`. |
+| Path | A file path below the workspace root, as the filesystem resolves it: segments separated by `/`, none empty, `.` or `..`; no `\` or NUL; at most 512 bytes. A coordinator MUST refuse another with `invalid_path`. |
+| Path set | 1 to 64 distinct paths. A coordinator MUST sort them and drop repeats before it records them. It MUST refuse more than 64 with `too_many_paths`. |
+| Digest | SHA-256 as 64 lower-case hexadecimal characters. |
+| File state | `{"type":"missing"}`, or `{"type":"present","digest":D}` with an OPTIONAL `kind` of `regular` (the default, left out) or `symlink`. |
+| Observed file | `path` and `state`: a file version as a client saw it on disk. |
+| Tool identity | `operation_id`, `source` (the host), `tool` (the host's tool name), `input_digest` (a digest of the tool call's canonical input). It identifies one tool call. |
+| Region | A `symbol`, with `key` (1 to 8 names, outermost first, each 1 to 128 bytes without control characters), `digest`, `start_line` and `end_line`; or `lines`, with `start_line` and `end_line`. Lines are 1 to 2,000,000, one-based and inclusive. |
+| Path regions | `path`, `digest` (the file version the regions were located in) and 1 to 64 `regions`. |
+
+**Leases.** A lease has `lease_id` (the request ID of the admission that
+granted it), `session_id`, `workspace_id`, `paths`, `generation`,
+`expires_at_ms`, `status` (`active`, `completed`, `expired` or
+`invalidated`) and, for a tool admission, `operation`. It carries
+`base_unknown`, the admitted paths with no recorded version for the session,
+and `regions`, when either is not empty.
+
+**Holders.** A holder names a lease that blocks an admission: `lease_id`,
+`session_id`, the conflicting `paths`, and `regions` for those it holds by
+region.
+
+## Commands
+
+Each section gives the command's fields, its outcome and the events it logs.
+Every command that names a session MUST be refused with `session_not_found`
+when the session is not registered.
+
+### `workspace_register`
+
+Fields: `workspace_id` (ID) and `root` (the workspace's absolute,
+canonical root path, not empty, without NUL).
+
+The coordinator records the workspace and answers `workspace` with it. It
+logs `workspace_registered`. It MUST refuse with `workspace_conflict` a
+workspace ID already bound to another root, a root another workspace holds,
+and a root nested in or enclosing another workspace's root unless it has
+verified that the two are distinct worktrees.
+
+### `session_register`
+
+Fields: `session_id` (ID), `workspace_id` (ID), OPTIONAL `parent` (the ID of
+the session that started this one) and OPTIONAL `headless` (`true` for a
+session started without a person at the terminal).
+
+The coordinator binds the session to the workspace in the current
+generation, answers `session` with the record, and logs `session_registered`.
+It MUST refuse an unregistered workspace with `workspace_not_found`, and a
+session that names itself as its parent with `invalid_session`.
+
+### `observe_session_liveness`
+
+Fields: `session_id`, `process` (`pid`, a positive integer, and
+`start_token`, an ID that identifies the process start and the machine's
+boot) and `status` (`alive`, `exited` or `unknown`).
+
+The coordinator records the observation at the request's time, answers
+`session_liveness` with it, and logs `session_liveness_observed`. Liveness
+MUST NOT extend, release or reactivate a lease. A coordinator MUST refuse an
+observation of another process than the one already observed for the session
+in this generation with `process_identity_mismatch`.
+
+### `admit`
+
+Fields: `session_id`, `paths` (a path set) and `ttl_ms` (1 to 60,000).
+
+The coordinator admits all of the paths or none of them. A lease **holds** a
+path when it is active, of the current generation and the same workspace,
+unexpired at the request's time, and names the path. A session's own lease
+holds a path against its own `admit` too: a manual admission is exclusive.
+
+- When no lease holds one of the paths, the coordinator grants a lease with
+  `lease_id` equal to the request ID and `expires_at_ms` equal to the
+  request's time plus `ttl_ms`. It answers `admitted` and logs
+  `lease_granted`.
+- Otherwise it answers `conflict` with each blocking holder, in lease ID
+  order, and logs nothing. A refused admission MUST NOT reserve any of its
+  paths.
+
+A coordinator MUST refuse a `ttl_ms` outside 1 to 60,000 with `invalid_ttl`,
+a request ID that already names a lease with `lease_id_reused`, and a
+session of an earlier generation with `stale_session`.
+
+### `admit_tool`
+
+Fields: those of `admit`, plus:
+
+| Field | Meaning |
+| --- | --- |
+| `operation` | The tool identity of the call to admit. REQUIRED. |
+| `base` | OPTIONAL. Observed files: each admitted file as the client read it from disk just before asking. A path left out is admitted with an unknown base. |
+| `regions` | OPTIONAL. Path regions: where in each file the edit was located. A path left out, or whose `digest` is not the version its `base` names, is held whole. |
+| `keys` | OPTIONAL, capability `versioned_keys`. Up to 64 [keyed writes](#versioned-keys). A path with a key is decided per key instead of by step 2's file versions. |
+
+The reference coordinator also reads `overwrites`, a feature outside
+protocol 1.
+
+A coordinator MUST refuse a `base` entry for a path the admission does not
+name with `invalid_base`. The coordinator decides in this order:
+
+1. **Conflict.** A lease holds a path as for `admit`, with two differences.
+   The session's own earlier tool admissions never hold against its tool
+   call. A lease that is [separate](#separate-leases) from this admission on
+   a path does not hold it. When a lease holds one of the paths, the
+   coordinator answers `conflict` with each blocking holder, in lease ID
+   order. It logs `write_refused` with kind `conflict`, naming the first
+   holder's session as `peer_session_id`.
+2. **Stale base.** For each file in `base` for which the session has a
+   recorded version (its last `observe_source` of the file, or a refusal
+   below), the coordinator compares that version with the file state in
+   `base`. When any differ, it answers `stale_base` and admits nothing. For
+   each stale file it names `read` (the session's version), `current` (the
+   version in `base`) and `changed_by`: the other session of the workspace
+   that last reported writing that file, when its reported version is the
+   one now on disk, and otherwise `null`. It logs `source_observed` with
+   origin `refused`, recording each stale file's current version as the
+   session's, then `write_refused` with kind `stale_base`. A retry from that
+   version is therefore admitted: a change is refused once (ADR 0005,
+   ADR 0022). Each stale key of `keys`, decided as
+   [Versioned keys](#versioned-keys) says, is refused in the same answer,
+   under `keys`.
+3. **Admitted.** Otherwise it grants the lease as `admit` does, with
+   `operation` and `regions`. When the request has a `base`, `base_unknown`
+   lists each admitted path that is not in `base`, or has no recorded
+   version for the session, apart from a path whose base is `missing`.
+
+The reference coordinator also lets the owner set a workspace to wait for a
+holder instead of refusing at once. That policy is outside protocol 1; under
+it, the coordinator logs no `write_refused` for a conflict.
+
+After a refusal, the session's next admitted tool write logs
+`refusal_settled` (see [The log](#the-log)).
+
+#### Separate leases
+
+Two leases on one path are separate only when both name regions located in
+that path and every pair of their regions is one of these:
+
+- two symbol regions, neither key equal to the other nor enclosing it (a key
+  encloses every key it is a prefix of);
+- two line regions located in the same file version whose ranges share no
+  line.
+
+Every other pair conflicts: a path held whole on either side, a symbol with
+a line region, line regions of different file versions, and overlapping
+line ranges. A lease's `renamed_to` keys count as symbol regions of their
+path: a rename holds its new name too.
+
+#### Versioned keys
+
+Capability `versioned_keys` (ADR 0043, "The unit"). A **key** is
+`{"type":"file","path":P}` or `{"type":"symbol","path":P,"symbol":[N, ...]}`
+with 1 to 8 names, outermost first. A file key encloses every symbol key of
+its path; a symbol key encloses every key whose names it is a prefix of. A
+**key hash** is a digest, or `missing`. The coordinator keeps, per workspace,
+each key's **version**, a number it assigns in order to every recorded
+change, and its last reported hash.
+
+A **keyed write** has `key`, `kind` (`body_edit`, `signature_change`,
+`rename`, `add`, `remove` or `replace`; a file key takes only `replace`,
+`add` or `remove`), OPTIONAL `base_version` (left out for none), `base_hash`,
+`observed_hash` (the key's hash on disk as the client asks) and, for a
+`rename` only, `renamed_to` (the new names, in the same file). Each key, and
+each new name, MUST appear once, in a path the admission names; a
+coordinator MUST refuse any other with `invalid_keys`.
+
+When the session's last refusal of the key recorded a later version than
+`base_version`, that version and its hash are the base. Then each key is
+decided in this order:
+
+1. **No record.** The base is unknown: the key is admitted, its path is
+   listed in `base_unknown`, and `observed_hash` is recorded as its hash at
+   the next version.
+2. **Changed outside any report.** `observed_hash` differs from the recorded
+   hash. The key is stale with `outside_report: true`. The refusal records
+   `observed_hash` at the next version as a `replace` by no session.
+3. **Current.** `base_hash` equals the recorded hash, and no key enclosing
+   this one changed after the base. The key is admitted.
+4. **Otherwise stale.** Until the composition table (`composition_table`)
+   lands, every other case is stale. `changed_by` names the session of the
+   last change after the base to this key or one enclosing or enclosed by
+   it, else the key's own last author.
+
+A rename is also decided against its new name: one the coordinator records
+as present, or that changed after the base, is stale. A stale key names
+`key`, `version` and `hash`, the values now recorded, which become the
+session's base for the key, so the same change is refused once. The refusal
+logs `keys_recorded` with `refused: true` before `write_refused`. An
+admission logs `keys_recorded` for the keys it saw first.
+
+### `observe_source`
+
+Fields: `session_id`, `files` (1 to 64 observed files) and `origin`
+(`read`: the host reported that the session read the files; `write`: the
+host reported that the session's own write succeeded; `snapshot`: the session
+was about to edit files it had no recorded version of, on a host that
+reports no reads).
+
+The coordinator records each file state as the session's version, answers
+`source_observed` with `session_id` and `files` (how many it recorded), and
+logs `source_observed` with the request's time. Origin `refused` is logged
+only by the coordinator.
+
+This command is protocol 1's report of a completed write: a client SHOULD
+send `origin: write` with the file states after the session's write
+succeeded.
+
+### `report_keys`
+
+Capability `versioned_keys`. Fields: `session_id` and `keys`, 1 to 64 reports
+of a completed write. Each has `key`, `kind`, `hash` (the key's hash after
+the write; a rename's is its new name's), `renamed_to` for a `rename`, and
+OPTIONAL `enclosing`: up to 9 keys that strictly enclose `key`, each with its
+`hash` after the write. A client SHOULD send every enclosing key it can hash.
+
+The coordinator records each reported key at the next version, as a change
+of its kind by the session. A rename records its old key as `missing` and
+its new key as an `add`. For each enclosing key it already records, and that
+the report does not change, it records the new hash at the key's current
+version, without a change. A later write of an enclosing key from its old
+hash is therefore stale and names the reporter. It answers `keys_reported`
+with each recorded key's `key`, `version` and `hash`, and logs
+`keys_recorded`. A coordinator MUST refuse a malformed report, or an
+enclosing key that does not enclose its key, with `invalid_keys`.
+
+### `observe_tool`
+
+Fields: `session_id`, `operation` (a tool identity), `paths`, `result`
+(`succeeded`, `failed` or `interrupted`) and `lease_id` (the lease the call
+was admitted under, or `null`).
+
+The coordinator records the report as evidence and answers `observed` with
+the observation. It logs `operation_observed`. An observation never grants,
+renews, completes or reactivates a lease. Its `lease_relation` says how it
+relates to the named lease when it is recorded: `current`, `completed`,
+`expired`, `invalidated`, `not_admitted` (no lease named, or none found),
+`scope_mismatch` (a path the lease did not cover) or `input_mismatch` (a
+tool identity different from the lease's). `concurrent_holders` lists the
+other active leases that held one of the paths.
+
+### `complete`
+
+Fields: `session_id` and `lease_id`.
+
+The coordinator marks the lease completed, answers `completed` with the
+lease ID, and logs `lease_completed`. It MUST refuse:
+
+| Code | When |
+| --- | --- |
+| `lease_not_found` | No lease has this ID. |
+| `not_holder` | The lease belongs to another session. |
+| `stale_lease` | The lease belongs to an earlier generation, or was invalidated. |
+| `lease_expired` | The lease expired, or its `expires_at_ms` is at or before the request's time. |
+| `lease_not_active` | The lease was already completed. |
+
+### `events`
+
+Fields: `after` (a `seq`, 0 for the start) and `limit` (1 to 1,000).
+
+The coordinator answers `events` with up to `limit` entries of the log with
+a `seq` greater than `after`, in `seq` order. Each entry is `seq` and
+`event`. It MUST leave out the events of a type the client cannot read under
+its granted capabilities; those count against neither `limit` nor the
+page's size. It MAY return fewer than `limit` entries to keep the frame
+within its limit. An empty page means that no later event the client reads
+exists yet. A client reads the next page from the last `seq` it received.
+The command is a read: it logs nothing and is never recorded.
+
+A coordinator MUST refuse a `limit` outside 1 to 1,000 with
+`invalid_limit`.
+
+## The log
+
+[`schema/event.schema.json`](schema/event.schema.json) defines the event
+types protocol 1 logs. The reference coordinator logs further types for its
+other features, and an event page carries them to a client that reads them;
+a version 10 client that names no capabilities reads most of them. The
+schema admits such an extension event by its `type` alone, a string that
+names no type below. A client MUST skip an event whose type it does not
+know, and still read the rest of the page.
+
+| Event | Fields | Logged when |
+| --- | --- | --- |
+| `booted` | `generation` | A coordinator run starts. |
+| `clock_anchored` | `anchor`: `generation`, `clock_ms` (the coordinator's monotonic clock), `wall_ms` (milliseconds since the Unix epoch) | Right after `booted`, so the run's times can be placed on the wall clock. |
+| `workspace_registered` | `workspace` | `workspace_register` succeeds. |
+| `session_registered` | `session` | `session_register` succeeds. |
+| `session_liveness_observed` | `liveness`: `session_id`, `process`, `status`, `observed_at_ms`, `generation` | `observe_session_liveness` succeeds. |
+| `lease_granted` | `lease` | An admission succeeds. |
+| `lease_completed` | `lease_id` | `complete` succeeds. |
+| `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
+| `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
+| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` (1 to 704: `key`, `hash`, `version`, OPTIONAL `kind`) | `report_keys` succeeds, an admission sees a key first, or a stale key is refused (`refused`). An entry with a `kind` is a change at the next version; one without records a hash at the key's version, or a key's first hash at the next version. Capability `versioned_keys`. |
+| `operation_observed` | `observation` | `observe_tool` succeeds. |
+| `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines` or `commit_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, `at_ms`, `generation` | A tool admission is refused. |
+| `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |
+
+The state at `seq` N is the fold of events 1 to N. A coordinator MAY store
+its state in any form, as long as it answers as this document says.
+
+## Frames not built yet
+
+These frames are part of protocol 1 as ADR 0043 decides them. No coordinator
+sends or reads them yet. Each has no schema and no vector until its slice
+lands.
+
+- **`subscribe`** (`subscriptions`, #628). A command that keeps its
+  connection open after the answer. It names a session, key patterns,
+  OPTIONAL dependents at most 2 edges deep through the source index, and
+  `after_seq`. The coordinator then writes one frame per committed event
+  that touches a subscribed key, in log order, each with its `seq`. It
+  writes a frame only after its event is stored, at least once and in
+  order. A subscription has a queue of at most 256 frames, and a coordinator
+  allows at most 64 subscriptions. When a queue fills or a write misses the
+  I/O timeout, the coordinator writes one `resync` frame with the last `seq`
+  it sent and closes the connection. An open subscription is not liveness.
+- **The composition table** (`composition_table`, #630). `rebased_over` and
+  `rekeyed` in an admission's answer, and the conflicting change's kind,
+  session and intent in `stale_base`.
+- **Chained events** (`chained_events`, #91). `digest`, `prev_digest` and
+  the stored JSON on each event of a page or a subscription frame, and
+  `unfiltered: true` on `events`.
+
+## Scenario vectors
+
+Each file in [`vectors/`](vectors/) is one scenario
+([`schema/vector.schema.json`](schema/vector.schema.json)):
+
+| Field | Meaning |
+| --- | --- |
+| `description` | What the scenario shows. |
+| `log` | The log before the first step, as `seq` and `event` entries. |
+| `steps` | The requests, in order. Each has `now_ms` (the coordinator's time when it decides the request), `request` (the request frame), `reply` (the expected outcome) and `log` (the entries the request appends, with their `seq`). |
+
+To replay a vector against a coordinator:
+
+1. Start the coordinator from the vector's `log`.
+2. For each step, at time `now_ms`, send `request`.
+3. Check that the outcome equals `reply`, and that the entries the
+   coordinator appended equal the step's `log`. For an `error` outcome of
+   another coordinator than the reference, compare `code` only.
+
+To add a vector, write its `request` steps with `"reply": null` and
+`"log": []`, run `LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --test
+protocol_conformance`, which fills both from the reference, then review
+`git diff docs/protocol` and list the file below. A committed vector has no
+`null` reply: the suite compares each with what the reference answers.
+
+The vectors:
+
+- [`vectors/sessions.json`](vectors/sessions.json): registration, liveness,
+  and refusals of an unknown workspace and a malformed request ID.
+- [`vectors/admission.json`](vectors/admission.json): all-or-none
+  admission, completion by the holder only, admission after completion.
+- [`vectors/expiry.json`](vectors/expiry.json): expiry at its time, logged
+  before the next decision; liveness does not extend a lease.
+- [`vectors/stale-base.json`](vectors/stale-base.json): a stale base
+  refused once with the writer named, then admitted; an unknown base.
+- [`vectors/regions.json`](vectors/regions.json): two sessions on separate
+  symbols of one file; an enclosing symbol and a whole-file edit conflict.
+- [`vectors/versioned-keys.json`](vectors/versioned-keys.json): a nested
+  write refreshes the enclosing keys, so a stale write of one names the
+  writer; a rename holds its new name.
+
+The reference suite replays each vector through the wire decoder and the
+decision core in process, as the store applies them, and checks every
+request, outcome and event against the schemas. It does not yet run against
+a coordinator over a socket, nor cover the envelope's `replayed`,
+`generation` and `lease_valid` or the `events` command; the daemon's own
+tests (`tests/daemon_contract.rs`) cover those through a real socket. A
+suite that runs over the socket against any coordinator is the rest of
+[#631](https://github.com/Langspan/LangSpan.dev/issues/631).
+
+## Schemas
+
+The schemas use JSON Schema draft 2020-12. The suite checks them with the
+subset that `tests/support/json_schema.rs` implements, which fails on any
+keyword outside it.
+
+- [`schema/request.schema.json`](schema/request.schema.json): a request
+  frame and each command.
+- [`schema/response.schema.json`](schema/response.schema.json): a response
+  frame and each outcome.
+- [`schema/event.schema.json`](schema/event.schema.json): a log entry and
+  each event.
+- [`schema/common.schema.json`](schema/common.schema.json): the shared
+  values.
+- [`schema/vector.schema.json`](schema/vector.schema.json): a scenario
+  vector.
+
+A schema says what a frame looks like. Rules it cannot state, such as the
+character set of an ID or the order of a path set, are in this document, and
+the coordinator enforces them with the codes above.
