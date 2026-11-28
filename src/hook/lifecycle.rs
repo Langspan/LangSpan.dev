@@ -436,6 +436,7 @@ fn lifecycle(
     // workspaces) it is first looked at without delivery, and delivered
     // only if it fits the room, every in-flight line included. Otherwise it
     // waits for the next event. A delivered briefing that has grown since its preview is shown whole.
+    let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
     let preview = if room >= BRIEFING_LIMIT {
         None
     } else {
@@ -450,10 +451,7 @@ fn lifecycle(
     let mut delivered = None;
     let briefing = match preview {
         Some(None) => None,
-        Some(Some(preview))
-            if compose_context_within(Some(&preview), code_part(), room)
-                .is_none_or(|text| text.len() > room || !shows_all_inflight(&preview, &text)) =>
-        {
+        Some(Some(preview)) if !fits_whole(&preview, code_part(), room, own) => {
             targets_note.push_str("; peer briefing deferred: no room left in this reply");
             None
         }
@@ -468,10 +466,8 @@ fn lifecycle(
     let deliver = briefing.is_some();
     // The code section is about this prompt, so it is sent whether or not
     // the peer briefing changed. It is never remembered as delivered.
-    let (context, placed) = match compose_context_placed(briefing.as_ref(), code_part(), room) {
-        Some((text, placed)) => (Some(text), placed),
-        None => (None, None),
-    };
+    let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
+        .map_or((None, None), |(text, placed)| (Some(text), placed));
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = match (since_section, context) {
@@ -901,7 +897,8 @@ impl Session<'_> {
         };
         let shown = briefing.changed && has_content(&briefing);
         let (text, placed) = if shown {
-            let (text, placed) = render_briefing_placed(&briefing, BRIEFING_LIMIT);
+            let (text, placed) =
+                render_briefing_placed(&briefing, BRIEFING_LIMIT, self.root.to_str());
             (Some(text), Some(placed))
         } else {
             (None, None)

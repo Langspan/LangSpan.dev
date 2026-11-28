@@ -568,7 +568,10 @@ const INFLIGHT_SIGNATURE_BYTES: usize = 240;
 /// One in-flight symbol of another worktree (roadmap C7), as one line of at
 /// most `INFLIGHT_BYTES` less its newline. Every value is repository or
 /// session data, cleaned and quoted.
-pub(crate) fn inflight_line(notice: &langspan_core::InflightNotice) -> String {
+pub(crate) fn inflight_line(
+    notice: &langspan_core::InflightNotice,
+    own_root: Option<&str>,
+) -> String {
     let by = match notice.session.as_deref() {
         Some(session) => {
             let (host, id) = session.split_once('.').unwrap_or(("agent", session));
@@ -586,7 +589,7 @@ pub(crate) fn inflight_line(notice: &langspan_core::InflightNotice) -> String {
     let line = truncate(
         &format!(
             "In flight in worktree {} ({by}, not committed): {} {}{} in {}: {}. Your files that mention it: {}",
-            quoted(&notice.worktree),
+            super::worktree::text(&notice.worktree, own_root),
             clean(&notice.kind, 16),
             quoted(&notice.name),
             // Roadmap D7: a rename names the old name too.
@@ -612,17 +615,6 @@ pub(crate) fn inflight_line(notice: &langspan_core::InflightNotice) -> String {
 /// What a briefing says when the source index has not finished a first scan
 /// of a worktree it compares (issue #262).
 pub(crate) const INFLIGHT_PARTIAL: &str = "The source index has not finished scanning every worktree of this repository yet, so work in flight in another worktree may be missing here.";
-
-/// Whether `text` holds the line of every in-flight notice in `briefing`.
-/// Delivering a briefing records its notices as told, so one whose line
-/// did not fit must wait for a later briefing instead (review comment
-/// 4704149464).
-pub(crate) fn shows_all_inflight(briefing: &langspan_core::Briefing, text: &str) -> bool {
-    briefing
-        .inflight
-        .iter()
-        .all(|notice| text.contains(&inflight_line(notice)))
-}
 
 /// One interface change in words, its names and signatures quoted.
 pub(crate) fn interface_change_text(change: &langspan_core::InterfaceChange) -> String {
@@ -662,21 +654,23 @@ pub(crate) fn interface_change_text(change: &langspan_core::InterfaceChange) -> 
 /// An automatic check's results first: each is delivered once, so they are
 /// always shown, and the peer lines take the room that is left.
 fn render_briefing_within(briefing: &langspan_core::Briefing, limit: usize) -> String {
-    render_briefing_placed(briefing, limit).0
+    render_briefing_placed(briefing, limit, None).0
 }
 
 /// `render_briefing_within`, with the briefing cut to what the text shows
-/// in full (`render_peers_placed`).
+/// in full (`render_peers_placed`). `own_root` is the reader's worktree
+/// root, from which a peer's worktree is named when that is shorter.
 pub(crate) fn render_briefing_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
+    own_root: Option<&str>,
 ) -> (String, langspan_core::Briefing) {
     let checks = render_checks(&briefing.checks);
     if !has_peer_content(briefing) {
         return (checks, none_placed(briefing));
     }
     if checks.is_empty() {
-        return render_peers_placed(briefing, limit);
+        return render_peers_placed(briefing, limit, own_root);
     }
     let room = limit.saturating_sub(checks.len() + 1);
     // Messages, withdrawals and uncoordinated changes are used up when
@@ -695,7 +689,7 @@ pub(crate) fn render_briefing_placed(
             none_placed(briefing),
         );
     }
-    let (peers, placed) = render_peers_placed(briefing, room);
+    let (peers, placed) = render_peers_placed(briefing, room, own_root);
     (format!("{checks}\n{peers}"), placed)
 }
 
@@ -848,6 +842,7 @@ fn place_reserved(
 pub(crate) fn render_peers_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
+    own_root: Option<&str>,
 ) -> (String, langspan_core::Briefing) {
     let mut placed = briefing.clone();
     let list = |paths: &[String]| {
@@ -870,16 +865,8 @@ pub(crate) fn render_peers_placed(
         )
     };
     let mut skipped = 0_usize;
-    let pointer = format!(
-        "({} unchanged item(s) not repeated; langspan_brief or `langspan brief {} --request-id NEW_ID` shows all.)",
-        briefing.unchanged,
-        clean(&briefing.session_id, 128)
-    );
-    let footer = if delta {
-        pointer.as_str()
-    } else {
-        "A file another session is editing in this checkout is held until that edit finishes. Work in another worktree or on another machine is never held; shared files there can conflict when the branches integrate. Re-read a listed file before changing it."
-    };
+    let (footer, command) = super::closing::lines(briefing);
+    let (footer, whole_limit) = (footer.as_str(), limit);
     // An ended session's trail at the head (roadmap C9), after that
     // session's own handoff, which then is not repeated below. Both are
     // used up when delivered, and the core keeps room for them.
@@ -982,7 +969,7 @@ pub(crate) fn render_peers_placed(
     // only for a briefing without messages, within their own share.
     let mut inflight_bytes = 0;
     for notice in &briefing.inflight {
-        let mut line = inflight_line(notice);
+        let mut line = inflight_line(notice, own_root);
         line.push('\n');
         if inflight_bytes + line.len() > langspan_core::INFLIGHT_BYTES
             || text.len() + line.len() + footer.len() + 96 > limit
@@ -1175,7 +1162,8 @@ pub(crate) fn render_peers_placed(
         if peer.same_workspace {
             line.push_str(" in this checkout");
         } else if !peer.place_told {
-            line.push_str(&format!(" in worktree {}", quoted(&peer.workspace_root)));
+            let place = super::worktree::text(&peer.workspace_root, own_root);
+            line.push_str(&format!(" in worktree {place}"));
         }
         if let Some(branch) = peer.branch_ref.as_ref().filter(|_| !peer.place_told) {
             line.push_str(&format!(
@@ -1384,6 +1372,10 @@ pub(crate) fn render_peers_placed(
         text.push_str(&format!("({omitted} more session(s) not shown.)\n"));
     }
     text.push_str(footer);
+    // Only in room left over, so it never takes a line's place.
+    if text.len() + command.len() <= whole_limit {
+        text.push_str(&command);
+    }
     (text, placed)
 }
 
@@ -1623,7 +1615,7 @@ pub fn compose_context(
     peers: Option<&langspan_core::Briefing>,
     code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,
 ) -> Option<String> {
-    compose_context_within(peers, code, BRIEFING_LIMIT)
+    compose_context_within(peers, code, BRIEFING_LIMIT, None)
 }
 
 /// `compose_context` within `limit` bytes, for one part of a reply that
@@ -1633,8 +1625,9 @@ pub(crate) fn compose_context_within(
     peers: Option<&langspan_core::Briefing>,
     code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,
     limit: usize,
+    own_root: Option<&str>,
 ) -> Option<String> {
-    compose_context_placed(peers, code, limit).map(|(text, _)| text)
+    compose_context_placed(peers, code, limit, own_root).map(|(text, _)| text)
 }
 
 /// `compose_context_within`, with the peer briefing cut to what the text
@@ -1643,6 +1636,7 @@ pub(crate) fn compose_context_placed(
     peers: Option<&langspan_core::Briefing>,
     code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,
     limit: usize,
+    own_root: Option<&str>,
 ) -> Option<(String, Option<langspan_core::Briefing>)> {
     let render_code = |limit: usize| {
         code.and_then(|(matches, coverage)| render_code_briefing(matches, coverage, limit))
@@ -1651,14 +1645,14 @@ pub(crate) fn compose_context_placed(
         return render_code(limit).map(|text| (text, None));
     };
     let Some(share) = render_code(CODE_SHARE.min(limit)).map(|text| text.len() + 2) else {
-        let (text, placed) = render_briefing_placed(peers, limit);
+        let (text, placed) = render_briefing_placed(peers, limit, own_root);
         return Some((text, Some(placed)));
     };
     // Peer lines yield to the code section's reservation. Messages do not:
     // a delivered message is acknowledged, so it is always shown in full
     // (the core bounds them to fit), and the code section, rebuilt at every
     // prompt, takes whatever room is left. If none is left it says so.
-    let (peer_text, placed) = render_briefing_placed(peers, limit.saturating_sub(share));
+    let (peer_text, placed) = render_briefing_placed(peers, limit.saturating_sub(share), own_root);
     let room = limit.saturating_sub(peer_text.len() + 2);
     let text = match render_code(room) {
         Some(code_text) => format!("{peer_text}\n\n{code_text}"),

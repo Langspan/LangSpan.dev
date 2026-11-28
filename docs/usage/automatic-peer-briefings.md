@@ -14,12 +14,21 @@ A briefing of changes only opens with "LangSpan, changes since your last
 briefing" and ends with one line that counts what it left out:
 
 ```text
-(4 unchanged item(s) not repeated; langspan_brief or `langspan brief claude-code.SESSION --request-id NEW_ID` shows all.)
+(4 unchanged item(s) not repeated; langspan_brief shows all.)
+```
+
+The command for the full view from a shell is said once, at the end of the
+full view, when the briefing has room left for it:
+
+```text
+`langspan brief claude-code.SESSION --request-id NEW_ID` shows this view again.
 ```
 
 It names a peer in another worktree by its session alone once it has said
 where that peer works (its worktree and branch) in this context. A new branch,
-or the full view at a new, resumed or compacted session, says it again.
+or the full view at a new, resumed or compacted session, says it again. A
+worktree is named from yours when that is shorter, such as
+`in worktree "../s1" from yours`, and by its full path otherwise.
 
 Three items are told again after they were told, once each time the session
 reads or edits one of their files: another session's hold on a file in this
