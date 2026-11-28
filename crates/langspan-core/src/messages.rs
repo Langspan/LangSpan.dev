@@ -703,6 +703,14 @@ fn validate_message(message: &Message) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The messages held in `me`'s workspace that `me` is still owed, as a
+/// briefing at a turn's start delivers them: a handoff only to a session
+/// that takes one.
+pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
+    (state.messages.get(&me.workspace_id).into_iter().flatten())
+        .filter(move |message| owed_to(message, &me.session_id, takes_handoff(state, me, message)))
+}
+
 /// Whether `me` may take `message` if it is a handoff. A handoff is meant
 /// for the next session a person works in, so a headless session (`claude
 /// -p`) takes one only when a headless session wrote it: then the next

@@ -381,6 +381,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before == ["replay"],
+        values: &["--at", "--session"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["compact"],
         values: &["--keep-days"],
         apply: true,

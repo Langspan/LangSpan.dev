@@ -1,6 +1,6 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`, `count`,
-//! `events verify`, `notify` and `demo`.
+//! `events verify`, `replay`, `notify` and `demo`.
 
 use crate::check::unique;
 use crate::flags::number;
@@ -117,6 +117,33 @@ pub(crate) fn events_verify(
         println!("{}", verdict.text());
     }
     Ok(if verdict.ok { 0 } else { 1 })
+}
+
+/// `replay [--at SEQ] [--session ID]`: what the coordinator held at an
+/// event, rebuilt read-only from the log without the coordinator (J9).
+pub(crate) fn replay(
+    state_dir: &std::path::Path,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let at = match options.remove("--at") {
+        Some(at) => Some(
+            at.parse::<u64>()
+                .map_err(|_| format!("--at takes an event's sequence number, not {at:?}"))?,
+        ),
+        None => None,
+    };
+    let session = options.remove("--session");
+    no_unused_options(options)?;
+    let (at, state) = langspan::store::rebuild::state_at(&state_dir.join("state.sqlite3"), at)
+        .map_err(|error| format!("could not replay the event log: {error}"))?;
+    let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
+    if json {
+        println!("{}", serde_json::to_string(&told)?);
+    } else {
+        println!("{}", told.text());
+    }
+    Ok(0)
 }
 
 /// `tokens --onto BRANCH [--days N] [--root DIR]`: Claude Code tokens per

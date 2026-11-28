@@ -1084,6 +1084,24 @@ host keeps.
 | Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
 | Elevation of privilege | The client grants nothing a socket request doesn't, and names no capability that isn't built: subscriptions (#628) and the loopback WebSocket (#653) each update this section when they land. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it needs a local host that forwards frames, and that host's own boundary is the embedder's. |
 
+### Replay and the head in `doctor`
+
+`langspan replay --at SEQ` and `doctor` read the same store file the same
+way: read-only, in the CLI's own process, without the coordinator. Replay
+folds the log's events into a state with the core's `apply` and prints part
+of it to the person who ran it; `doctor` runs `verify` and prints the head.
+Neither adds a listener, a network call or a file of its own, and nothing they
+print reaches an agent.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | Replay prints what other sessions wrote (intents, notes, messages, paths, session IDs) as data: each is stripped of control and bidirectional characters, cut to a bound and quoted in the text output. `--json` carries the stored values for a program to read. |
+| Tampering | Replay never writes to the store. A read-only connection to a store no process holds open can leave SQLite's empty `-wal` and its `-shm` index beside it, created with the store file's owner-only mode; neither holds content, and the coordinator opens them as its own. Replay trusts the log it folds: an edited log replays as edited, so `events verify` and a head written down elsewhere check the log, not replay. An event that does not parse stops the replay with an error instead of being skipped. |
+| Repudiation | Replay shows what the log held at a sequence, not who wrote it or what an agent did with it. |
+| Information disclosure | Replay prints notes and messages that `status --all` already shows to the same owner-only account; the head digest reveals nothing of the events. |
+| Denial of service | Replay reads from the newest snapshot to SEQ in one read transaction, and `doctor` reads the whole log once for the head. Neither blocks the daemon's writes (WAL); each costs a pass over the log in its own process. |
+| Elevation of privilege | Replay decides nothing and holds nothing: it calls `apply`, never `decide`, and the state it builds lives only in its own process. |
+
 ## Worktrees, processes and passive observations
 
 **Worktree separation.** Ordinary overlapping roots and same-root aliases remain

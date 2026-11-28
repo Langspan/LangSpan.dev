@@ -47,6 +47,7 @@ pub mod chain;
 mod messages;
 mod paging;
 mod reads;
+pub mod rebuild;
 mod replay;
 mod report_reader;
 mod retention;
@@ -640,7 +641,7 @@ impl Store {
     /// snapshot's sequence.
     fn recover(connection: &Connection) -> StoreResult<(State, u64)> {
         let (mut state, snapshot_seq) = retention::snapshot(connection)?;
-        retention::replay_after(connection, &mut state, snapshot_seq, |_, _| Ok(()))?;
+        retention::replay_after(connection, &mut state, snapshot_seq, None, |_, _| Ok(()))?;
 
         // Receipts only answer retries. One this build cannot read (written
         // by another version, or damaged) does not stop the store opening:

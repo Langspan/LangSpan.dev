@@ -493,6 +493,7 @@ live_sessions
 message_status
 messages_bytes
 open_intents
+owed_messages
 owner_grant_effect
 rank_definitions
 rank_dependents
