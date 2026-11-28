@@ -176,9 +176,15 @@ and a **hash**:
   or normalized. ADR 0012's digest removes trailing whitespace, so it hides
   a change inside a multiline string literal; it stays a recorded
   description and never decides admission. For a file, it is SHA-256 of the
-  bytes, or `missing`. A line region uses its `file_hash`. Line numbers mean nothing in another version of the file,
-  so a line region is current only while the file is, and its kind is
-  always `replace`.
+  bytes, or `missing`.
+- A line region has no version or hash of its own. Line numbers mean
+  nothing in another version of the file, so a line region is current only
+  while the file is: it is decided per file as today (ADR 0005), its
+  `file_hash` only locates its lines, and its kind is always `replace`. A
+  new `file_hash` therefore never makes a key the coordinator has no record
+  of, and a file that changed after the session's base stays stale.
+- A write records a change only for the keys it names. A write to
+  `Store::close` records none for `Store` or for `file:src/store.rs`.
 
 **A write's base and what is on disk.** A write names, for each key, two
 hashes and a **change kind**:
@@ -206,9 +212,9 @@ and after the edit, applied in memory, as the hook already does to place a
 `MultiEdit` (ADR 0012). When it cannot tell, it sends `replace` for the file.
 That choice can only hold more, never less.
 
-**Staleness per key.** For each written key the coordinator first compares
-`observed_hash` with the hash it last recorded, then `base_hash` with
-`observed_hash`, in this order:
+**Staleness per key.** For each written symbol or file key the coordinator
+first compares `observed_hash` with the hash it last recorded, then
+`base_hash` with `observed_hash`, in this order:
 
 1. The coordinator has no record of the key. The base is unknown. The key is
    admitted and listed under `base_unknown`, as for a file today (ADR 0005),
@@ -220,12 +226,16 @@ That choice can only hold more, never less.
    key's hash, as a `replace` with no session as its author, and as the
    refused session's known base for the key. That session's next write of
    the key is decided from that base, so the same change is refused once.
-3. `observed_hash` equals the recorded hash, and so does `base_hash`. The key
-   is current, whatever else changed in the file.
-4. `observed_hash` equals the recorded hash, and `base_hash` does not. The
+3. `observed_hash` equals the recorded hash, so does `base_hash`, and no
+   change is recorded after `base_version` for a key that encloses this one.
+   The key is current, whatever else changed in the file.
+4. Otherwise (`observed_hash` equals the recorded hash, and `base_hash`
+   differs or an enclosing key changed after `base_version`), the
    [conflict table](#the-conflict-table) decides, given each change recorded
    for the key, or for a key that encloses or is enclosed by it, after
-   `base_version`.
+   `base_version`. A peer's `signature_change` to a class whose method's
+   bytes did not change is an `encloses` change, so a write to the method
+   conflicts.
 
 A client that cannot hash the key on disk does not send the
 `versioned_keys` fields for it, and the key is decided per file as today.
