@@ -203,6 +203,15 @@ impl Units {
     pub(crate) fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// The workspace's records and its sessions' bases describe a checkout
+    /// it no longer has. The clock stays, so no version is assigned twice.
+    pub(crate) fn forget_workspace(&mut self, workspace_id: &str, sessions: &[String]) {
+        self.records.remove(workspace_id);
+        for session in sessions {
+            self.bases.remove(session);
+        }
+    }
 }
 
 fn invalid(message: &str) -> CoreError {
@@ -313,6 +322,20 @@ fn changed_by(records: &[KeyRecord], key: &UnitKey, base_version: u64) -> Option
         .and_then(|other| other.author.clone())
 }
 
+/// The version and hash a write of `key` is decided from: the client's, or
+/// the session's last refusal of the key when that is later.
+fn base_of<'a>(
+    bases: Option<&'a [KeyVersion]>,
+    key: &UnitKey,
+    version: u64,
+    hash: &'a str,
+) -> (u64, &'a str) {
+    bases
+        .and_then(|bases| bases.iter().find(|base| base.key == *key))
+        .filter(|base| base.version > version)
+        .map_or((version, hash), |base| (base.version, base.hash.as_str()))
+}
+
 /// What the keys of an admission come to.
 #[derive(Debug, Default)]
 pub(crate) struct KeyCheck {
@@ -359,17 +382,12 @@ pub(crate) fn check_writes(
         .get(workspace_id)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let bases = state.units.bases.get(session_id);
+    let bases = state.units.bases.get(session_id).map(Vec::as_slice);
     let (mut first, mut told) = (state.units.clock, state.units.clock);
     for write in writes {
         check.paths.insert(write.key.path().to_owned());
-        // A refusal's record is the base, unless the client knows a later one.
-        let (base_version, base_hash) = bases
-            .and_then(|bases| bases.iter().find(|base| base.key == write.key))
-            .filter(|base| base.version > write.base_version)
-            .map_or((write.base_version, write.base_hash.as_str()), |base| {
-                (base.version, base.hash.as_str())
-            });
+        let (base_version, base_hash) =
+            base_of(bases, &write.key, write.base_version, &write.base_hash);
         let stale = |record: &KeyRecord| StaleKey {
             key: write.key.clone(),
             version: record.version,
@@ -423,22 +441,23 @@ pub(crate) fn check_writes(
         }
     }
     // A rename is decided against its new name too: one the coordinator
-    // knows to exist, or that changed after the base, is stale.
+    // knows to exist, or that changed after the base, is stale. A refusal
+    // that named the new name is the base for it.
     for (write, destination) in writes
         .iter()
         .filter(|write| write.renamed_to.is_some())
         .zip(&destinations)
     {
+        let (base_version, _) = base_of(bases, destination, write.base_version, MISSING);
         if let Some(found) = record(records, destination)
-            && (found.hash != MISSING
-                || last_change(records, destination, write.base_version).is_some())
+            && (found.hash != MISSING || last_change(records, destination, base_version).is_some())
         {
             check.stale.push(StaleKey {
                 key: destination.clone(),
                 version: found.version,
                 hash: found.hash.clone(),
                 outside_report: false,
-                changed_by: changed_by(records, destination, write.base_version),
+                changed_by: changed_by(records, destination, base_version),
             });
             check.told.push(RecordedKey {
                 key: destination.clone(),
@@ -614,11 +633,17 @@ pub(crate) fn apply_keys_recorded(
                 }
             }
         }
-        if refused {
+    }
+    // A refusal told the session each key as it now stands, so the base is
+    // the clock: it acknowledges every change so far, an enclosing key's or
+    // a hash refreshed at its version included, and the same change is
+    // refused once.
+    if refused {
+        for entry in keys {
             bases.retain(|base| base.key != entry.key);
             bases.push(KeyVersion {
                 key: entry.key.clone(),
-                version: entry.version,
+                version: clock,
                 hash: entry.hash.clone(),
             });
         }

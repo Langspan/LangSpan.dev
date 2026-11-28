@@ -645,3 +645,192 @@ fn a_full_workspace_drops_its_oldest_record_only_after_the_whole_report_applies(
         other => panic!("expected admission, got {other:?}"),
     }
 }
+
+#[test]
+fn a_refusal_for_a_hash_refreshed_without_a_new_version_is_refused_once() {
+    let mut state = ready();
+    let bob = reports(
+        &mut state,
+        "bob",
+        "b0",
+        vec![KeyReport {
+            kind: ChangeKind::Replace,
+            ..report(file_key(), F1, vec![])
+        }],
+    );
+    // Alice's method edit refreshes the file's hash to F2 at its version.
+    reports(
+        &mut state,
+        "alice",
+        "a1",
+        vec![report(
+            symbol(&["Store", "close"]),
+            H3,
+            vec![(file_key(), F2)],
+        )],
+    );
+    let file_write = || KeyedWrite {
+        kind: ChangeKind::Replace,
+        ..write(file_key(), bob[0], F1, F2)
+    };
+    let refused = admit(&mut state, "bob", "b1", F2, vec![file_write()]);
+    assert_eq!(stale_keys(&refused)[0].version, bob[0], "same version");
+    // The unchanged retry, from a client that reports no reads.
+    admitted(&admit(&mut state, "bob", "b2", F2, vec![file_write()]));
+}
+
+#[test]
+fn a_refusal_for_an_enclosing_change_is_refused_once() {
+    let mut state = ready();
+    let bob = reports(
+        &mut state,
+        "bob",
+        "b0",
+        vec![report(symbol(&["Store", "open"]), H1, vec![])],
+    );
+    // Alice changes Store's signature; Store::open's bytes stay H1.
+    reports(
+        &mut state,
+        "alice",
+        "a1",
+        vec![KeyReport {
+            kind: ChangeKind::SignatureChange,
+            ..report(symbol(&["Store"]), S2, vec![])
+        }],
+    );
+    let method = || write(symbol(&["Store", "open"]), bob[0], H1, H1);
+    let refused = admit(&mut state, "bob", "b1", F1, vec![method()]);
+    let stale = stale_keys(&refused);
+    assert_eq!(stale[0].changed_by.as_deref(), Some("alice"));
+    // Bob adopts what the refusal returned, which is what he already had.
+    assert_eq!((stale[0].version, stale[0].hash.as_str()), (bob[0], H1));
+    admitted(&admit(&mut state, "bob", "b2", F1, vec![method()]));
+}
+
+#[test]
+fn a_refusal_for_a_removed_rename_destination_is_refused_once() {
+    let mut state = ready();
+    let alice = reports(
+        &mut state,
+        "alice",
+        "a0",
+        vec![report(symbol(&["Store", "open"]), H1, vec![])],
+    );
+    // Bob removes Store::start after Alice's base.
+    reports(
+        &mut state,
+        "bob",
+        "b0",
+        vec![KeyReport {
+            kind: ChangeKind::Remove,
+            ..report(symbol(&["Store", "start"]), "missing", vec![])
+        }],
+    );
+    let renaming = || KeyedWrite {
+        base_version: alice[0],
+        ..rename(&["Store", "open"], &["Store", "start"])
+    };
+    let refused = admit(&mut state, "alice", "a1", F1, vec![renaming()]);
+    assert_eq!(stale_keys(&refused)[0].key, symbol(&["Store", "start"]));
+    // Still missing, and acknowledged: the retry is admitted.
+    admitted(&admit(&mut state, "alice", "a2", F1, vec![renaming()]));
+    // A destination that exists again is refused, acknowledgement or not.
+    reports(
+        &mut state,
+        "bob",
+        "b1",
+        vec![KeyReport {
+            kind: ChangeKind::Add,
+            ..report(symbol(&["Store", "start"]), H2, vec![])
+        }],
+    );
+    let exists = admit(&mut state, "alice", "a3", F1, vec![renaming()]);
+    assert_eq!(stale_keys(&exists)[0].hash, H2);
+}
+
+/// Bob's write of Store::open, whose bytes in this checkout are H2.
+fn bob_writes_open(state: &mut State, id: &str) -> Outcome {
+    admit(
+        state,
+        "bob",
+        id,
+        F2,
+        vec![write(symbol(&["Store", "open"]), 0, H2, H2)],
+    )
+}
+
+fn base_unknown(outcome: &Outcome) {
+    match outcome {
+        Outcome::Admitted { lease } => assert_eq!(lease.base_unknown, [PATH]),
+        other => panic!("expected an unknown base, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_workspace_moved_to_another_checkout_forgets_its_keys() {
+    let mut state = ready();
+    reports(
+        &mut state,
+        "alice",
+        "a0",
+        vec![report(symbol(&["Store", "open"]), H1, vec![])],
+    );
+    run(
+        &mut state,
+        "move",
+        Command::WorkspaceMove {
+            workspace_id: "work".into(),
+            root: "/repos/elsewhere".into(),
+            switch: false,
+        },
+    );
+    // H2 in the new checkout is an unknown base, not an outside change.
+    base_unknown(&bob_writes_open(&mut state, "b1"));
+}
+
+#[test]
+fn a_workspace_registered_again_under_a_removed_id_starts_without_keys() {
+    let mut state = ready();
+    let first = reports(
+        &mut state,
+        "alice",
+        "a0",
+        vec![report(symbol(&["Store", "open"]), H1, vec![])],
+    );
+    apply(
+        &mut state,
+        &Event::WorkspaceRemoved {
+            workspace_id: "work".into(),
+        },
+    )
+    .unwrap();
+    run(
+        &mut state,
+        "w2",
+        Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: "/repos/work".into(),
+        },
+    );
+    for session in ["alice", "bob"] {
+        run(
+            &mut state,
+            &format!("s2-{session}"),
+            Command::SessionRegister {
+                session_id: session.into(),
+                workspace_id: "work".into(),
+                parent: None,
+                headless: false,
+            },
+        );
+    }
+    base_unknown(&bob_writes_open(&mut state, "b1"));
+    // The clock continues: a new change takes a later version.
+    let later = reports(
+        &mut state,
+        "alice",
+        "a1",
+        vec![report(symbol(&["Store", "open"]), H3, vec![])],
+    );
+    assert!(later[0] > first[0], "{later:?} after {first:?}");
+}

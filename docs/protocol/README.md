@@ -353,8 +353,13 @@ decided in this order:
 
 A rename is also decided against its new name: one the coordinator records
 as present, or that changed after the base, is stale. A stale key names
-`key`, `version` and `hash`, the values now recorded, which become the
-session's base for the key, so the same change is refused once. The refusal
+`key`, `version` and `hash`, the values now recorded. The coordinator keeps
+the hash, at the version clock after the refusal, as the session's base for
+the key, the new name included, so the same change is refused once: the base
+acknowledges every change recorded so far, an enclosing key's or a hash
+refreshed at its version among them. A workspace moved to another root, or
+removed, drops its key records and its sessions' bases; the clock goes on.
+The refusal
 logs `keys_recorded` with `refused: true` before `write_refused`. An
 admission logs `keys_recorded` for the keys it saw first.
 

@@ -226,6 +226,9 @@ first compares `observed_hash` with the hash it last recorded, then
    key's hash, as a `replace` with no session as its author, and as the
    refused session's known base for the key. That session's next write of
    the key is decided from that base, so the same change is refused once.
+   Every refusal records such a base, at the version clock after it, so it
+   also covers an enclosing key's change and a hash refreshed at its
+   version.
 3. `observed_hash` equals the recorded hash, so does `base_hash`, and no
    change is recorded after `base_version` for a key that encloses this one.
    The key is current, whatever else changed in the file.
