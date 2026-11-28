@@ -6,6 +6,7 @@
 pub mod doctor;
 pub mod options;
 pub mod render;
+pub mod replay;
 pub mod setup;
 
 use langspan_core::{Command, Outcome};
