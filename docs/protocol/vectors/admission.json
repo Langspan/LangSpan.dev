@@ -1,0 +1,360 @@
+{
+  "description": "All-or-none admission. Bob asks for two files while Alice holds one of them, and is refused without reserving the other, so Carol is then admitted to it. Bob cannot complete Alice's lease. Once Alice completes hers, Bob is admitted to the file she held.",
+  "log": [
+    {
+      "seq": 1,
+      "event": {
+        "type": "booted",
+        "generation": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-1",
+        "command": {
+          "op": "workspace_register",
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "reply": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "log": [
+        {
+          "seq": 2,
+          "event": {
+            "type": "workspace_registered",
+            "workspace": {
+              "workspace_id": "app",
+              "root": "/work/app"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-2",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 3,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-3",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 4,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-4",
+        "command": {
+          "op": "session_register",
+          "session_id": "codex.carol",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "codex.carol",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 5,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "codex.carol",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r-5",
+        "command": {
+          "op": "admit",
+          "session_id": "claude-code.alice",
+          "paths": [
+            "src/api.rs"
+          ],
+          "ttl_ms": 30000
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-5",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "paths": [
+            "src/api.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 32000,
+          "status": "active"
+        }
+      },
+      "log": [
+        {
+          "seq": 6,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-5",
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "paths": [
+                "src/api.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 32000,
+              "status": "active"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2100,
+      "request": {
+        "version": 10,
+        "request_id": "r-6",
+        "command": {
+          "op": "admit",
+          "session_id": "claude-code.bob",
+          "paths": [
+            "src/api.rs",
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000
+        }
+      },
+      "reply": {
+        "type": "conflict",
+        "holders": [
+          {
+            "lease_id": "r-5",
+            "session_id": "claude-code.alice",
+            "paths": [
+              "src/api.rs"
+            ]
+          }
+        ]
+      },
+      "log": []
+    },
+    {
+      "now_ms": 2200,
+      "request": {
+        "version": 10,
+        "request_id": "r-7",
+        "command": {
+          "op": "admit",
+          "session_id": "codex.carol",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "ttl_ms": 30000
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-7",
+          "session_id": "codex.carol",
+          "workspace_id": "app",
+          "paths": [
+            "src/lib.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 32200,
+          "status": "active"
+        }
+      },
+      "log": [
+        {
+          "seq": 7,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-7",
+              "session_id": "codex.carol",
+              "workspace_id": "app",
+              "paths": [
+                "src/lib.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 32200,
+              "status": "active"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2300,
+      "request": {
+        "version": 10,
+        "request_id": "r-8",
+        "command": {
+          "op": "complete",
+          "session_id": "claude-code.bob",
+          "lease_id": "r-5"
+        }
+      },
+      "reply": {
+        "type": "error",
+        "code": "not_holder",
+        "message": "Only the session holding this lease can complete it"
+      },
+      "log": []
+    },
+    {
+      "now_ms": 2400,
+      "request": {
+        "version": 10,
+        "request_id": "r-9",
+        "command": {
+          "op": "complete",
+          "session_id": "claude-code.alice",
+          "lease_id": "r-5"
+        }
+      },
+      "reply": {
+        "type": "completed",
+        "lease_id": "r-5"
+      },
+      "log": [
+        {
+          "seq": 8,
+          "event": {
+            "type": "lease_completed",
+            "lease_id": "r-5"
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2500,
+      "request": {
+        "version": 10,
+        "request_id": "r-10",
+        "command": {
+          "op": "admit",
+          "session_id": "claude-code.bob",
+          "paths": [
+            "src/api.rs"
+          ],
+          "ttl_ms": 30000
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-10",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "paths": [
+            "src/api.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 32500,
+          "status": "active"
+        }
+      },
+      "log": [
+        {
+          "seq": 9,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-10",
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "paths": [
+                "src/api.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 32500,
+              "status": "active"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

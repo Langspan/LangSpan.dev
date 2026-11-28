@@ -1,0 +1,670 @@
+{
+  "description": "Region admission. Alice and Bob hold two different symbols of one file at once. Carol's edit of a symbol that encloses Alice's conflicts, and so does Dave's edit of the whole file, which names no regions.",
+  "log": [
+    {
+      "seq": 1,
+      "event": {
+        "type": "booted",
+        "generation": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-1",
+        "command": {
+          "op": "workspace_register",
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "reply": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "log": [
+        {
+          "seq": 2,
+          "event": {
+            "type": "workspace_registered",
+            "workspace": {
+              "workspace_id": "app",
+              "root": "/work/app"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-2",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 3,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-3",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 4,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-4",
+        "command": {
+          "op": "session_register",
+          "session_id": "codex.carol",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "codex.carol",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 5,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "codex.carol",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-5",
+        "command": {
+          "op": "session_register",
+          "session_id": "codex.dave",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "codex.dave",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 6,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "codex.dave",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r-6",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.alice",
+          "paths": [
+            "src/store.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-alice-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "base": [
+            {
+              "path": "src/store.rs",
+              "state": {
+                "type": "present",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ],
+          "regions": [
+            {
+              "path": "src/store.rs",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "regions": [
+                {
+                  "type": "symbol",
+                  "key": [
+                    "Store",
+                    "open"
+                  ],
+                  "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "start_line": 10,
+                  "end_line": 20
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-6",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "paths": [
+            "src/store.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 32000,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-alice-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "base_unknown": [
+            "src/store.rs"
+          ],
+          "regions": [
+            {
+              "path": "src/store.rs",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "regions": [
+                {
+                  "type": "symbol",
+                  "key": [
+                    "Store",
+                    "open"
+                  ],
+                  "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "start_line": 10,
+                  "end_line": 20
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "log": [
+        {
+          "seq": 7,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-6",
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "paths": [
+                "src/store.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 32000,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-alice-1",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "1111111111111111111111111111111111111111111111111111111111111111"
+              },
+              "base_unknown": [
+                "src/store.rs"
+              ],
+              "regions": [
+                {
+                  "path": "src/store.rs",
+                  "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "regions": [
+                    {
+                      "type": "symbol",
+                      "key": [
+                        "Store",
+                        "open"
+                      ],
+                      "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                      "start_line": 10,
+                      "end_line": 20
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2100,
+      "request": {
+        "version": 10,
+        "request_id": "r-7",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "claude-code.bob",
+          "paths": [
+            "src/store.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-bob-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "base": [
+            {
+              "path": "src/store.rs",
+              "state": {
+                "type": "present",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ],
+          "regions": [
+            {
+              "path": "src/store.rs",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "regions": [
+                {
+                  "type": "symbol",
+                  "key": [
+                    "Store",
+                    "close"
+                  ],
+                  "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                  "start_line": 22,
+                  "end_line": 30
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "r-7",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app",
+          "paths": [
+            "src/store.rs"
+          ],
+          "generation": 1,
+          "expires_at_ms": 32100,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-bob-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "base_unknown": [
+            "src/store.rs"
+          ],
+          "regions": [
+            {
+              "path": "src/store.rs",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "regions": [
+                {
+                  "type": "symbol",
+                  "key": [
+                    "Store",
+                    "close"
+                  ],
+                  "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                  "start_line": 22,
+                  "end_line": 30
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "log": [
+        {
+          "seq": 8,
+          "event": {
+            "type": "lease_granted",
+            "lease": {
+              "lease_id": "r-7",
+              "session_id": "claude-code.bob",
+              "workspace_id": "app",
+              "paths": [
+                "src/store.rs"
+              ],
+              "generation": 1,
+              "expires_at_ms": 32100,
+              "status": "active",
+              "operation": {
+                "operation_id": "op-bob-1",
+                "source": "claude-code",
+                "tool": "Edit",
+                "input_digest": "2222222222222222222222222222222222222222222222222222222222222222"
+              },
+              "base_unknown": [
+                "src/store.rs"
+              ],
+              "regions": [
+                {
+                  "path": "src/store.rs",
+                  "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "regions": [
+                    {
+                      "type": "symbol",
+                      "key": [
+                        "Store",
+                        "close"
+                      ],
+                      "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                      "start_line": 22,
+                      "end_line": 30
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2200,
+      "request": {
+        "version": 10,
+        "request_id": "r-8",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "codex.carol",
+          "paths": [
+            "src/store.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-carol-1",
+            "source": "codex",
+            "tool": "Edit",
+            "input_digest": "3333333333333333333333333333333333333333333333333333333333333333"
+          },
+          "base": [
+            {
+              "path": "src/store.rs",
+              "state": {
+                "type": "present",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ],
+          "regions": [
+            {
+              "path": "src/store.rs",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "regions": [
+                {
+                  "type": "symbol",
+                  "key": [
+                    "Store"
+                  ],
+                  "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "start_line": 5,
+                  "end_line": 40
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "conflict",
+        "holders": [
+          {
+            "lease_id": "r-6",
+            "session_id": "claude-code.alice",
+            "paths": [
+              "src/store.rs"
+            ],
+            "regions": [
+              {
+                "path": "src/store.rs",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "regions": [
+                  {
+                    "type": "symbol",
+                    "key": [
+                      "Store",
+                      "open"
+                    ],
+                    "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    "start_line": 10,
+                    "end_line": 20
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "lease_id": "r-7",
+            "session_id": "claude-code.bob",
+            "paths": [
+              "src/store.rs"
+            ],
+            "regions": [
+              {
+                "path": "src/store.rs",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "regions": [
+                  {
+                    "type": "symbol",
+                    "key": [
+                      "Store",
+                      "close"
+                    ],
+                    "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "start_line": 22,
+                    "end_line": 30
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "log": [
+        {
+          "seq": 9,
+          "event": {
+            "type": "write_refused",
+            "session_id": "codex.carol",
+            "workspace_id": "app",
+            "kind": "conflict",
+            "paths": [
+              "src/store.rs"
+            ],
+            "peer_session_id": "claude-code.alice",
+            "input_digest": "3333333333333333333333333333333333333333333333333333333333333333",
+            "at_ms": 2200,
+            "generation": 1
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2300,
+      "request": {
+        "version": 10,
+        "request_id": "r-9",
+        "command": {
+          "op": "admit_tool",
+          "session_id": "codex.dave",
+          "paths": [
+            "src/store.rs"
+          ],
+          "ttl_ms": 30000,
+          "operation": {
+            "operation_id": "op-dave-1",
+            "source": "codex",
+            "tool": "Write",
+            "input_digest": "4444444444444444444444444444444444444444444444444444444444444444"
+          },
+          "base": [
+            {
+              "path": "src/store.rs",
+              "state": {
+                "type": "present",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "conflict",
+        "holders": [
+          {
+            "lease_id": "r-6",
+            "session_id": "claude-code.alice",
+            "paths": [
+              "src/store.rs"
+            ],
+            "regions": [
+              {
+                "path": "src/store.rs",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "regions": [
+                  {
+                    "type": "symbol",
+                    "key": [
+                      "Store",
+                      "open"
+                    ],
+                    "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    "start_line": 10,
+                    "end_line": 20
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "lease_id": "r-7",
+            "session_id": "claude-code.bob",
+            "paths": [
+              "src/store.rs"
+            ],
+            "regions": [
+              {
+                "path": "src/store.rs",
+                "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "regions": [
+                  {
+                    "type": "symbol",
+                    "key": [
+                      "Store",
+                      "close"
+                    ],
+                    "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "start_line": 22,
+                    "end_line": 30
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "log": [
+        {
+          "seq": 10,
+          "event": {
+            "type": "write_refused",
+            "session_id": "codex.dave",
+            "workspace_id": "app",
+            "kind": "conflict",
+            "paths": [
+              "src/store.rs"
+            ],
+            "peer_session_id": "claude-code.alice",
+            "input_digest": "4444444444444444444444444444444444444444444444444444444444444444",
+            "at_ms": 2300,
+            "generation": 1
+          }
+        }
+      ]
+    }
+  ]
+}

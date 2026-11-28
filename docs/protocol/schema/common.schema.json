@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.schema.json",
+  "title": "LangSpan protocol 1: shared types",
+  "description": "Values that requests, answers and events share. docs/protocol/README.md defines each field.",
+  "$defs": {
+    "id": {
+      "description": "1 to 128 ASCII letters, digits, dots, underscores or hyphens. The coordinator refuses any other with invalid_id or invalid_request_id.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "path": {
+      "description": "A file path below the workspace root: segments separated by '/', none empty, '.' or '..', without '\\' or NUL, at most 512 bytes.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "paths": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/path"},
+      "minItems": 1,
+      "maxItems": 64
+    },
+    "digest": {
+      "description": "SHA-256 as 64 lower-case hexadecimal characters.",
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "count": {"type": "integer", "minimum": 0},
+    "line": {"type": "integer", "minimum": 1, "maximum": 2000000},
+    "file_state": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {"type": {"const": "missing"}}
+        },
+        {
+          "type": "object",
+          "required": ["type", "digest"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "present"},
+            "digest": {"$ref": "#/$defs/digest"},
+            "kind": {"enum": ["regular", "symlink"]}
+          }
+        }
+      ]
+    },
+    "observed_file": {
+      "type": "object",
+      "required": ["path", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "state": {"$ref": "#/$defs/file_state"}
+      }
+    },
+    "tool_identity": {
+      "type": "object",
+      "required": ["operation_id", "source", "tool", "input_digest"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {"$ref": "#/$defs/id"},
+        "source": {"$ref": "#/$defs/id"},
+        "tool": {"$ref": "#/$defs/id"},
+        "input_digest": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "region": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "key", "digest", "start_line", "end_line"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "symbol"},
+            "key": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1, "maxLength": 128},
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "digest": {"$ref": "#/$defs/digest"},
+            "start_line": {"$ref": "#/$defs/line"},
+            "end_line": {"$ref": "#/$defs/line"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "start_line", "end_line"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "lines"},
+            "start_line": {"$ref": "#/$defs/line"},
+            "end_line": {"$ref": "#/$defs/line"}
+          }
+        }
+      ]
+    },
+    "path_regions": {
+      "type": "object",
+      "required": ["path", "digest", "regions"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "digest": {"$ref": "#/$defs/digest"},
+        "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}, "minItems": 1, "maxItems": 64}
+      }
+    },
+    "workspace": {
+      "type": "object",
+      "required": ["workspace_id", "root"],
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {"$ref": "#/$defs/id"},
+        "root": {"type": "string", "minLength": 1},
+        "verified_overlaps": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": ["session_id", "workspace_id", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {"$ref": "#/$defs/id"},
+        "workspace_id": {"$ref": "#/$defs/id"},
+        "generation": {"$ref": "#/$defs/count"},
+        "parent": {"$ref": "#/$defs/id"},
+        "headless": {"const": true}
+      }
+    },
+    "process": {
+      "type": "object",
+      "required": ["pid", "start_token"],
+      "additionalProperties": false,
+      "properties": {
+        "pid": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "start_token": {"$ref": "#/$defs/id"}
+      }
+    },
+    "liveness_status": {"enum": ["alive", "exited", "unknown"]},
+    "liveness": {
+      "type": "object",
+      "required": ["session_id", "process", "status", "observed_at_ms", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {"$ref": "#/$defs/id"},
+        "process": {"$ref": "#/$defs/process"},
+        "status": {"$ref": "#/$defs/liveness_status"},
+        "observed_at_ms": {"$ref": "#/$defs/count"},
+        "generation": {"$ref": "#/$defs/count"}
+      }
+    },
+    "lease": {
+      "type": "object",
+      "required": ["lease_id", "session_id", "workspace_id", "paths", "generation", "expires_at_ms", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "lease_id": {"type": "string", "minLength": 1},
+        "session_id": {"$ref": "#/$defs/id"},
+        "workspace_id": {"$ref": "#/$defs/id"},
+        "paths": {"$ref": "#/$defs/paths"},
+        "generation": {"$ref": "#/$defs/count"},
+        "expires_at_ms": {"$ref": "#/$defs/count"},
+        "status": {"enum": ["active", "completed", "expired", "invalidated"]},
+        "operation": {"$ref": "#/$defs/tool_identity"},
+        "base_unknown": {"type": "array", "items": {"$ref": "#/$defs/path"}, "minItems": 1},
+        "regions": {"type": "array", "items": {"$ref": "#/$defs/path_regions"}, "minItems": 1}
+      }
+    },
+    "holder": {
+      "type": "object",
+      "required": ["lease_id", "session_id", "paths"],
+      "additionalProperties": false,
+      "properties": {
+        "lease_id": {"type": "string", "minLength": 1},
+        "session_id": {"$ref": "#/$defs/id"},
+        "paths": {"$ref": "#/$defs/paths"},
+        "regions": {"type": "array", "items": {"$ref": "#/$defs/path_regions"}, "minItems": 1}
+      }
+    },
+    "stale_file": {
+      "type": "object",
+      "required": ["path", "read", "current", "changed_by"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "read": {"$ref": "#/$defs/file_state"},
+        "current": {"$ref": "#/$defs/file_state"},
+        "changed_by": {"type": ["string", "null"]}
+      }
+    },
+    "tool_result": {"enum": ["succeeded", "failed", "interrupted"]},
+    "observation": {
+      "type": "object",
+      "required": ["observation_id", "session_id", "workspace_id", "operation_id", "source", "tool", "paths", "result", "lease_id", "lease_relation", "concurrent_holders", "observed_at_ms", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "observation_id": {"type": "string", "minLength": 1},
+        "session_id": {"$ref": "#/$defs/id"},
+        "workspace_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "source": {"$ref": "#/$defs/id"},
+        "tool": {"$ref": "#/$defs/id"},
+        "paths": {"$ref": "#/$defs/paths"},
+        "result": {"$ref": "#/$defs/tool_result"},
+        "lease_id": {"type": ["string", "null"]},
+        "lease_relation": {"enum": ["current", "completed", "expired", "invalidated", "not_admitted", "scope_mismatch", "input_mismatch"]},
+        "concurrent_holders": {"type": "array", "items": {"$ref": "#/$defs/holder"}},
+        "observed_at_ms": {"$ref": "#/$defs/count"},
+        "generation": {"$ref": "#/$defs/count"}
+      }
+    },
+    "source_origin": {"enum": ["read", "write", "refused", "snapshot"]}
+  }
+}

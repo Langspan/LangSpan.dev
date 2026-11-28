@@ -1,0 +1,161 @@
+{
+  "description": "A workspace and a session are registered, and the session's process is observed alive. A session of a workspace nobody registered and a request ID outside its alphabet are refused with stable codes and record nothing.",
+  "log": [
+    {
+      "seq": 1,
+      "event": {
+        "type": "booted",
+        "generation": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-1",
+        "command": {
+          "op": "workspace_register",
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "reply": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "app",
+          "root": "/work/app"
+        }
+      },
+      "log": [
+        {
+          "seq": 2,
+          "event": {
+            "type": "workspace_registered",
+            "workspace": {
+              "workspace_id": "app",
+              "root": "/work/app"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1000,
+      "request": {
+        "version": 10,
+        "request_id": "r-2",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.alice",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.alice",
+          "workspace_id": "app",
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 3,
+          "event": {
+            "type": "session_registered",
+            "session": {
+              "session_id": "claude-code.alice",
+              "workspace_id": "app",
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 1500,
+      "request": {
+        "version": 10,
+        "request_id": "r-3",
+        "command": {
+          "op": "observe_session_liveness",
+          "session_id": "claude-code.alice",
+          "process": {
+            "pid": 4242,
+            "start_token": "boot-1.start-77"
+          },
+          "status": "alive"
+        }
+      },
+      "reply": {
+        "type": "session_liveness",
+        "liveness": {
+          "session_id": "claude-code.alice",
+          "process": {
+            "pid": 4242,
+            "start_token": "boot-1.start-77"
+          },
+          "status": "alive",
+          "observed_at_ms": 1500,
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 4,
+          "event": {
+            "type": "session_liveness_observed",
+            "liveness": {
+              "session_id": "claude-code.alice",
+              "process": {
+                "pid": 4242,
+                "start_token": "boot-1.start-77"
+              },
+              "status": "alive",
+              "observed_at_ms": 1500,
+              "generation": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r-4",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.bob",
+          "workspace_id": "elsewhere"
+        }
+      },
+      "reply": {
+        "type": "error",
+        "code": "workspace_not_found",
+        "message": "Workspace is not registered; register it before attaching a session"
+      },
+      "log": []
+    },
+    {
+      "now_ms": 2000,
+      "request": {
+        "version": 10,
+        "request_id": "r 5",
+        "command": {
+          "op": "session_register",
+          "session_id": "claude-code.bob",
+          "workspace_id": "app"
+        }
+      },
+      "reply": {
+        "type": "error",
+        "code": "invalid_request_id",
+        "message": "request ID must contain 1 to 128 ASCII letters, digits, dots, underscores or hyphens"
+      },
+      "log": []
+    }
+  ]
+}
