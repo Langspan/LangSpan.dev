@@ -11,10 +11,11 @@
 #
 # Writes tests/fixtures/store-VERSION/ and fixtures/event-types/VERSION.txt,
 # rewrites the generated docs tables, and last adds the release's row to
-# RELEASES in tests/protocol.rs (issue #590): a copy of the newest row, when
-# the release reads the same event types, speaks the same protocol version
-# and names the same capabilities. Otherwise it fails saying what differs,
-# with everything else written, and the row is added by hand.
+# RELEASES in tests/protocol.rs (issues #590, #662): its version, protocol
+# version and frozen list, and the newest row's capability list, or a new
+# NAMED_ list before RELEASES when the release names other capabilities.
+# If the row cannot be written it fails saying why, with everything else
+# written, and the row is added by hand.
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "usage: $0 VERSION" >&2; exit 2; }
@@ -48,7 +49,7 @@ EOF
 python3 -I -B scripts/gen-docs.py
 echo "wrote tests/fixtures/store-$version and $list"
 
-by_hand="add the $version row to RELEASES in tests/protocol.rs by hand, with the protocol version and the capabilities its requests name"
+by_hand="add the $version row to RELEASES in tests/protocol.rs by hand, with the protocol version and a NAMED_ list of the capabilities its requests name"
 cargo test --locked --test protocol write_the_release_row -- --ignored --exact || {
   echo "the $version row was not written: $by_hand" >&2
   exit 1

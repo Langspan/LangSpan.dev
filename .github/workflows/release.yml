@@ -8,7 +8,8 @@ name: Release
 # draft and publish it. verify-published then downloads each archive, checks
 # it and runs the demonstration again; withdraw handles a failure.
 # release-fixtures and release-fixtures-pr open the pull request that adds
-# the release's golden stores and frozen event-type list.
+# the release's golden stores and frozen event-type list, and when it merges
+# release-pr-refresh updates the open release pull request with main.
 #
 # A draft first, so the assets are attached before anyone sees the release.
 # A release is immutable only when the repository setting "Enable release
@@ -90,6 +91,64 @@ jobs:
           fi
           gh workflow run check.yml --ref "$branch"
           gh workflow run content.yml --ref "$branch"
+
+  # Issue #662: release-please doesn't regenerate its pull request for a
+  # `test:` commit that changes no release notes, so after a release's
+  # fixtures pull request merges, the open release pull request keeps a head
+  # without them and its checks keep failing. When this push merged a
+  # release-fixtures/ branch, update the release branch with main, as the
+  # release app so its checks run. It runs after release-please, which may
+  # have rewritten the branch already; then there is nothing to update.
+  release-pr-refresh:
+    name: Update the release pull request after the fixtures merge
+    needs: release-please
+    if: github.repository == 'Langspan/LangSpan.dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # which pull request this push merged
+      pull-requests: read
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: merged
+        name: Whether this push merged a release-fixtures pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          heads=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.merged_at != null) | .head.ref')
+          if grep -q '^release-fixtures/v' <<< "$heads"; then
+            echo "fixtures=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "fixtures=false" >> "$GITHUB_OUTPUT"
+          fi
+      - id: app-token
+        if: steps.merged.outputs.fixtures == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write # merge main into the release branch
+          permission-pull-requests: write # update the release pull request
+      - name: Update the release pull request's branch with main
+        if: steps.merged.outputs.fixtures == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --base main --state open \
+            --head release-please--branches--main--components--langspan \
+            --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+          if [ -z "$pr" ]; then
+            echo "No release pull request is open; nothing to update."
+            exit 0
+          fi
+          gh pr update-branch "$pr"
 
   # The licence notices of every crate linked into the binaries, once for all
   # four targets. Each archive carries the file.
@@ -371,9 +430,9 @@ jobs:
           git push "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "HEAD:refs/heads/$branch"
           gh pr create --base main --head "$branch" \
             --title "test: golden stores and frozen event-type list of $TAG" --body "$(cat <<EOF
-          The release workflow wrote these with \`bash scripts/release-fixtures.sh $version\` on $TAG: the golden stores from that tag's demonstration and build (\`scripts/golden-stores.sh\`), their state snapshots (\`LANGSPAN_UPDATE_GOLDEN=1\` on \`tests/golden_stores.rs\`), the frozen event-type list, the generated table naming it, and the $version row in \`RELEASES\` (\`tests/protocol.rs\`), copied from the newest row because $version reads the same event types, speaks the same protocol version and names the same capabilities.
+          The release workflow wrote these with \`bash scripts/release-fixtures.sh $version\` on $TAG: the golden stores from that tag's demonstration and build (\`scripts/golden-stores.sh\`), their state snapshots (\`LANGSPAN_UPDATE_GOLDEN=1\` on \`tests/golden_stores.rs\`), the frozen event-type list, the generated table naming it, and the $version row in \`RELEASES\` (\`tests/protocol.rs\`), written by \`write_the_release_row\` from the tag's protocol version and the capabilities its requests name: the newest row's capability list when they are the same, otherwise a new \`NAMED_\` list before \`RELEASES\`.
 
-          To finish: review the new state snapshots and merge this. The next release pull request fails until this lands (docs/development-process.md, Releases).
+          To finish: review the new state snapshots, and any new \`NAMED_\` list (its comment says what it adds and drops; say why, with the issue), and merge this. Merging it updates the open release pull request's branch with main. The next release pull request fails until this lands (docs/development-process.md, Releases).
           EOF
           )"
 
