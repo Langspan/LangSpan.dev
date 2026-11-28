@@ -41,6 +41,7 @@ pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
+    ("build_errors", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
@@ -251,6 +252,10 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     }
     if !granted.has("symbol_findings") {
         strip(value, is_check, &["symbol_findings"]);
+    }
+    // A check notice's (issue #703); no check record has `errors`.
+    if !granted.has("build_errors") {
+        strip(value, is_check, &["errors"]);
     }
     if !granted.has("refusal_outcomes") {
         strip(value, is_counts, &["refusal_outcomes"]);
@@ -566,6 +571,15 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
         && !granted.has("remote_messages")
     {
         *remote_messages = false;
+    }
+    // Advisory: the check's result and notice are recorded without them.
+    if let Command::RecordCheck {
+        report: Some(report),
+        ..
+    } = command
+        && !granted.has("build_errors")
+    {
+        report.errors.clear();
     }
     match command {
         Command::Brief { changes_only, .. } if !granted.has("briefing_memory") => {

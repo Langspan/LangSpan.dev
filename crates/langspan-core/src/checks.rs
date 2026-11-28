@@ -11,14 +11,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Arity, CoreError, Decision, Event, InterfaceChange, InterfaceNotice, KeptTests, MAX_ARITY,
-    MAX_FIXED_NAMED, MAX_TEST_NAME_BYTES, MAX_WRITERS_NAMED, NOTICE_DEPENDENTS, Outcome, SessionId,
-    State, TestFailure, TestResults, WorkspaceId, classes, concerned_paths, error, flaky, is_false,
-    is_hex_digest, is_zero, known_session, validate_id, validate_known_workspace, validate_notice,
-    validate_relative_path, validate_request_id,
+    MAX_TEST_NAME_BYTES, NOTICE_DEPENDENTS, Outcome, State, TestFailure, TestResults, classes,
+    concerned_paths, error, flaky, is_false, is_hex_digest, is_zero, validate_id,
+    validate_known_workspace, validate_notice, validate_relative_path, validate_request_id,
 };
 
+mod report;
 mod turn_queue;
 
+pub use crate::checks::report::{
+    BuildError, ErrorBlame, MAX_BUILD_ERROR_MESSAGE_BYTES, MAX_BUILD_ERRORS,
+};
+use crate::checks::report::{report_events, validate_check_report};
 pub(crate) use crate::checks::turn_queue::{line, still_waiting, waiting_for};
 use crate::checks::turn_queue::{queue_for_turn, turn_key};
 
@@ -301,6 +305,11 @@ pub struct CheckReport {
     /// Used to choose recipients and not kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependent_paths: Vec<String>,
+    /// For a failed check: the errors its output named, at most
+    /// [`MAX_BUILD_ERRORS`]. The sessions that edited those files are told
+    /// too (issue #703).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<BuildError>,
 }
 
 /// Mentioning files a wider check's report may name to choose its
@@ -352,6 +361,10 @@ pub struct CheckNotice {
     /// See [`CheckReport::index_incomplete`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub index_incomplete: bool,
+    /// The report's build errors, each with whether this session edited
+    /// its file and which other sessions did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<ErrorBlame>,
 }
 
 /// A push of an integrated result that LangSpan made at the owner's command.
@@ -788,85 +801,6 @@ fn concerned_sessions(
         .collect()
 }
 
-/// The sessions are this workspace's, the tail is bounded, and the notice
-/// names a record of that workspace.
-fn validate_check_report(
-    state: &State,
-    workspace_id: &str,
-    event: &Event,
-) -> Result<(), CoreError> {
-    let Event::CheckReported {
-        session_ids,
-        notice,
-    } = event
-    else {
-        return Err(error("invalid_event", "Not a check report"));
-    };
-    if session_ids.is_empty() || session_ids.len() > MAX_CHECK_REPORT_SESSIONS {
-        return Err(error(
-            "invalid_check_report",
-            &format!("A check report names 1 to {MAX_CHECK_REPORT_SESSIONS} sessions"),
-        ));
-    }
-    for session_id in session_ids {
-        if known_session(state, session_id)?.workspace_id != workspace_id {
-            return Err(error(
-                "invalid_check_report",
-                "A check report names only sessions of the checked workspace",
-            ));
-        }
-    }
-    if notice.tail.len() > MAX_CHECK_TAIL_BYTES || notice.tail.contains('\0') {
-        return Err(error(
-            "invalid_check_report",
-            &format!("A check's output tail is at most {MAX_CHECK_TAIL_BYTES} bytes without NUL"),
-        ));
-    }
-    validate_request_id(&notice.check_id)?;
-    validate_oid(&notice.tree_oid)?;
-    // A comparison (issue #69) is whole: a baseline, and a class for every
-    // failure, or neither.
-    let compared = notice.baseline_check_id.is_some();
-    if let Some(baseline) = &notice.baseline_check_id {
-        validate_request_id(baseline)?;
-    }
-    let names_ok = notice.fixed.len() <= MAX_FIXED_NAMED
-        && notice.fixed.iter().all(|test| {
-            !test.is_empty()
-                && test.len() <= MAX_TEST_NAME_BYTES
-                && !test.chars().any(char::is_control)
-        });
-    if !names_ok
-        || notice.writers.len() > MAX_WRITERS_NAMED
-        || (!compared && !(notice.fixed.is_empty() && notice.writers.is_empty()))
-        || notice
-            .failures
-            .iter()
-            .any(|failure| failure.class.is_some() != compared)
-    {
-        return Err(error(
-            "invalid_check_report",
-            &format!(
-                "A check report compared with a baseline classes every failure and names at most {MAX_FIXED_NAMED} fixed tests and {MAX_WRITERS_NAMED} writers; one not compared has none of them"
-            ),
-        ));
-    }
-    for writer in &notice.writers {
-        validate_id(writer, "session ID")?;
-    }
-    if let Some(cause) = &notice.interface {
-        validate_interface_cause(cause)?;
-    }
-    // A grade is the wider check's result, and only a wider check has one.
-    if notice.interface_grade != interface_grade(notice.interface.as_deref(), &notice.result) {
-        return Err(error(
-            "invalid_check_report",
-            "An interface grade is kept for a passed wider check and broke for a failed one",
-        ));
-    }
-    Ok(())
-}
-
 /// The grade of a wider check with `interface`, from its result.
 fn interface_grade(
     interface: Option<&InterfaceCause>,
@@ -1053,49 +987,17 @@ pub(crate) fn decide_record_check(
         index_incomplete: report
             .as_ref()
             .is_some_and(|report| report.index_incomplete),
+        errors: Vec::new(),
     };
     if let Some(report) = report {
-        let mut session_ids = report.session_ids.clone();
-        validate_dependent_paths(report)?;
-        if let Some(cause) = &report.interface {
-            validate_interface_cause(cause)?;
-            // The sessions working on any mentioning file are told
-            // too, not only those on the files the notice shows,
-            // decided here so that replay gives the same set.
-            let mut paths = cause.dependents.clone();
-            paths.extend(report.dependent_paths.iter().cloned());
-            for peer in concerned_sessions(state, &check.workspace_id, &paths, now_ms) {
-                if session_ids.len() >= MAX_CHECK_REPORT_SESSIONS {
-                    break;
-                }
-                if !session_ids.contains(&peer) {
-                    session_ids.push(peer);
-                }
-            }
-        }
-        validate_check_report(
+        events.extend(report_events(
             state,
-            &check.workspace_id,
-            &Event::CheckReported {
-                session_ids: session_ids.clone(),
-                notice: notice(None),
-            },
-        )?;
-        // Each session's failures are compared with its own baseline:
-        // one report per group of sessions told the same.
-        let workspace = WorkspaceId::from(workspace_id.as_str());
-        let groups = classes::group(&session_ids, |session| {
-            let session = SessionId::from(session);
-            classes::compare(state, &workspace, name, kept.as_ref()?, &session)
-        });
-        for (comparison, session_ids) in groups {
-            let reported = Event::CheckReported {
-                session_ids,
-                notice: notice(comparison.as_ref()),
-            };
-            validate_check_report(state, &check.workspace_id, &reported)?;
-            events.push(reported);
-        }
+            &check,
+            report,
+            kept.as_ref(),
+            notice,
+            now_ms,
+        )?);
     }
     Ok(Decision {
         events,

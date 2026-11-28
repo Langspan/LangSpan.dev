@@ -717,6 +717,22 @@ index-derived file names to more sessions.
 | Denial of service | At most 16 ungraded changes per workspace; the wider run shares the one-run-per-workspace rule, the debounce, its own 1 to 3,600 s limit and the tree-change cancellation, and is never rerun for flaky-test learning. Each boundary in a workspace with a wider command reads the index's coverage once, a bounded query of a local file. |
 | Elevation of privilege | **The wider command runs outside the agent host**, as the regular command does: as the daemon's user, not in the host's sandbox. Setting it is the owner's grant, from the CLI or another client of the owner-only socket; there is no MCP tool, and a command that looks like it holds a secret is refused by the daemon. |
 
+### Whose edit broke the shared build
+
+Issue #703 (ADR 0030) reads file paths and error lines out of a failing
+check's output, checks each path on disk, and tells more sessions: the
+running sessions that edited a named file, beside those whose writes
+started the run.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A path counts as a session's only through that session's own recorded edits (`touched`), which come from its hooks on the owner-only socket. A same-user client can send `record_check` with errors naming any workspace file, and so tell its editors that they broke the build; like any false check report, it cannot change a record's result or what `land` accepts. |
+| Tampering (prompt injection) | Paths and error lines are repository-controlled text. The daemon keeps at most 4 errors, one per file, each line redacted, without control characters and at most 200 bytes; the core refuses anything else. The briefing cleans and caps each path (128 bytes) and line (120 bytes, quoted) inside a 440-byte part of the check section's 1,200-byte cap, before the output's data-not-instructions label. Crafted output can still name a file and an error that are not the real cause, and so send its editor to look at it. |
+| Repudiation | The errors and whom each was attributed to are in the `check_reported` events, one per group of sessions told the same. |
+| Information disclosure | The sessions that edited a named file now receive the failing check's output tail too; all are sessions of the same workspace on the same machine. A session told that another's file is broken learns that session's ID, as a briefing already shows. Nothing is published to a remote. |
+| Denial of service | The reader goes once over the output the worker already keeps (at most 4 MiB, then its last 8 KiB) and stops at 4 errors; each candidate path costs resolving it and the workspace root, then one `lstat`. At most 16 sessions are told per result, as before. |
+| Elevation of privilege | Nothing new runs: the reader only resolves and stats paths, refuses absolute paths outside the root and parent components, and keeps no path that resolves through a symbolic link, a linked parent directory included. |
+
 ### Tests that flip on unchanged code
 
 Learning which tests flip (issue #70, ADR 0030) widens three things: a quick

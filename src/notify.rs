@@ -694,6 +694,7 @@ mod tests {
                 interface_grade: None,
                 interface: None,
                 index_incomplete: false,
+                errors: Vec::new(),
             },
         };
         let notices = notices_for(
