@@ -6,7 +6,10 @@
 //! documents fails here. A document split into pages (`docs/usage.md` and the
 //! pages under `docs/usage/`) is read as one. The threat model also names
 //! releases (`vX.Y.Z`); each must be a release in `CHANGELOG.md`, which must
-//! list the crate's own version.
+//! list the crate's own version. The status page's current summary names the
+//! crate's version (`CARGO_PKG_VERSION`, from `Cargo.toml`), and every release
+//! it names is in `CHANGELOG.md`; release-please bumps that summary in each
+//! release PR.
 
 use std::fs;
 use std::path::Path;
@@ -264,6 +267,139 @@ fn the_threat_model_names_only_published_releases() {
         problems.is_empty(),
         "Name only published releases:\n{}",
         problems.join("\n")
+    );
+}
+
+const STATUS: &str = "docs/IMPLEMENTATION_STATUS.md";
+
+/// The version the status page's `## Current summary` heading names, as
+/// "## Current summary: version X.Y.Z, DATE"; `None` without that heading.
+fn summary_version(text: &str) -> Option<&str> {
+    let heading = text
+        .lines()
+        .find_map(|line| line.strip_prefix("## Current summary"))?;
+    let words: Vec<&str> = heading.split_whitespace().collect();
+    let at = words.iter().position(|word| *word == "version")?;
+    words
+        .get(at + 1)
+        .map(|word| word.trim_end_matches([',', '.']))
+}
+
+fn status_problems(text: &str, crate_version: &str, released: &[String]) -> Vec<String> {
+    let mut problems = match summary_version(text) {
+        Some(version) if version == crate_version => Vec::new(),
+        Some(version) => vec![format!(
+            "{STATUS} summarises version {version}; Cargo.toml is at {crate_version}"
+        )],
+        None => vec![format!(
+            "{STATUS} has no `## Current summary: version X.Y.Z, DATE` heading"
+        )],
+    };
+    problems.extend(release_problems(STATUS, text, released));
+    problems
+}
+
+#[test]
+fn the_status_check_refuses_another_version() {
+    let released = ["v0.9.0".to_string(), "v0.10.0".to_string()];
+    let current = "# Status\n\n## Current summary: version 0.10.0, 28 November 2026\n";
+    assert!(status_problems(current, "0.10.0", &released).is_empty());
+    assert_eq!(
+        status_problems(current, "0.11.0", &released),
+        [format!(
+            "{STATUS} summarises version 0.10.0; Cargo.toml is at 0.11.0"
+        )]
+    );
+    assert_eq!(
+        status_problems(
+            "## Current summary, 25 November 2026\n",
+            "0.10.0",
+            &released
+        ),
+        [format!(
+            "{STATUS} has no `## Current summary: version X.Y.Z, DATE` heading"
+        )]
+    );
+    assert_eq!(
+        status_problems(
+            &format!("{current}Published as v0.12.0.\n"),
+            "0.10.0",
+            &released
+        ),
+        [format!(
+            "{STATUS} names v0.12.0, which is not a release in CHANGELOG.md"
+        )]
+    );
+}
+
+#[test]
+fn the_status_page_summarises_the_crate_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let changelog = fs::read_to_string(root.join("CHANGELOG.md")).expect("read CHANGELOG.md");
+    let text = fs::read_to_string(root.join(STATUS)).expect("read the status page");
+    let problems = status_problems(&text, env!("CARGO_PKG_VERSION"), &released(&changelog));
+    assert!(
+        problems.is_empty(),
+        "Bring the status page up to date with the code:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// The marker release-please's generic updater looks for: it rewrites the
+/// version on each line that carries it.
+const RELEASE_MARKER: &str = "x-release-please-version";
+
+/// Lines of the status page that state `version` (not as a `vX.Y.Z` release
+/// name) without the release marker, which a release PR would leave behind.
+fn unmarked_version_lines<'a>(text: &'a str, version: &str) -> Vec<&'a str> {
+    text.lines()
+        .filter(|line| {
+            line.match_indices(version)
+                .any(|(at, _)| !line.get(..at).unwrap_or("").ends_with('v'))
+        })
+        .filter(|line| !line.contains(RELEASE_MARKER))
+        .collect()
+}
+
+#[test]
+fn the_marker_finder_skips_release_names_and_marked_lines() {
+    let text = format!(
+        "## Current summary: version 0.11.0, 28 November 2026 <!-- {RELEASE_MARKER} -->\n\
+         The crate is at 0.11.0.\nReleases to v0.11.0.\n"
+    );
+    assert_eq!(
+        unmarked_version_lines(&text, "0.11.0"),
+        ["The crate is at 0.11.0."]
+    );
+}
+
+/// A release PR bumps `Cargo.toml`, so it must bump the status page's
+/// summary too, or main goes red the moment it merges (#644).
+/// `release-please-config.json` lists the page as a generic extra file, and
+/// every line stating the crate's version carries the marker.
+#[test]
+fn the_release_pr_bumps_the_status_page() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let config: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root.join("release-please-config.json"))
+            .expect("read release-please-config.json"),
+    )
+    .expect("release-please-config.json parses");
+    let entry = serde_json::json!({ "type": "generic", "path": STATUS });
+    let listed = config["packages"]["."]["extra-files"]
+        .as_array()
+        .is_some_and(|extra| extra.contains(&entry));
+    assert!(
+        listed,
+        "release-please-config.json doesn't bump {STATUS}: add {entry} to extra-files"
+    );
+    let text = fs::read_to_string(root.join(STATUS)).expect("read the status page");
+    let unmarked = unmarked_version_lines(&text, env!("CARGO_PKG_VERSION"));
+    assert!(
+        unmarked.is_empty(),
+        "End each line of {STATUS} that states the crate's version with \
+         `<!-- {RELEASE_MARKER} -->` so a release PR updates it:\n{}",
+        unmarked.join("\n")
     );
 }
 
