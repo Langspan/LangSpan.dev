@@ -67,7 +67,7 @@ every other option
 
 ## langspan dashboard --json
 alone: exit 1: {"level":"error","message":"--json is not valid for `dashboard`; its JSON is served at /api/state"}
-same: --json --open --allow-network --demo --state-dir --listen
+same: --json --open --allow-network --demo --state-dir --root --onto --listen
 --apply
   exit 1: {"level":"error","message":"--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`"}
 --help -h

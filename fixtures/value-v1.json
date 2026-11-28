@@ -1,0 +1,1362 @@
+{
+  "version": 1,
+  "asof": "2026-11-25T20:30Z",
+  "window_hours": 4,
+  "coordination": {
+    "source": "the coordinator's event log",
+    "state": "ok",
+    "windows": [
+      {
+        "t": "2026-11-19T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-19T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-19T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-19T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-19T16:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-19T20:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-20T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-20T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-20T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-20T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-20T16:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-20T20:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-21T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-21T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-21T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-21T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-21T16:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-21T20:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-22T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-22T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-22T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-22T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-22T16:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-22T20:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-23T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-23T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-23T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-23T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-23T16:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-23T20:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-24T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-24T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-24T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-24T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-24T16:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-24T20:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-25T00:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-25T04:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-25T08:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-25T12:00Z",
+        "partial": false,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      },
+      {
+        "t": "2026-11-25T16:00Z",
+        "partial": false,
+        "refused": 2,
+        "settled": 1,
+        "iface": 1,
+        "iface_all": 2,
+        "briefings": 1,
+        "messages": 1,
+        "agents": 2,
+        "conc": 0.1
+      },
+      {
+        "t": "2026-11-25T20:00Z",
+        "partial": true,
+        "refused": 0,
+        "settled": 0,
+        "iface": 0,
+        "iface_all": 0,
+        "briefings": 0,
+        "messages": 0,
+        "agents": 0,
+        "conc": 0.0
+      }
+    ],
+    "last_24h": {
+      "refused": 2,
+      "settled": 1,
+      "iface": 1,
+      "iface_all": 2,
+      "briefings": 1,
+      "messages": 1,
+      "agents": 2,
+      "conc": 0.0
+    },
+    "previous_24h": {
+      "refused": 0,
+      "settled": 0,
+      "iface": 0,
+      "iface_all": 0,
+      "briefings": 0,
+      "messages": 0,
+      "agents": 0,
+      "conc": 0.0
+    },
+    "events": 10,
+    "complete": true,
+    "undated": 1,
+    "refusal_kinds": {
+      "stale_base": 2
+    }
+  },
+  "delivery": {
+    "source": "Git: first-parent commits and tags of main in /repo",
+    "state": "ok",
+    "windows": [
+      {
+        "t": "2026-11-19T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-19T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-19T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-19T12:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-19T16:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-19T20:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-20T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-20T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-20T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-20T12:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-20T16:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-20T20:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-21T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-21T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-21T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-21T12:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-21T16:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-21T20:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-22T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-22T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-22T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-22T12:00Z",
+        "partial": false,
+        "merged": 1,
+        "feat": 0,
+        "fix": 0,
+        "rework": 0,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-22T16:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-22T20:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-23T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-23T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-23T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-23T12:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-23T16:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-23T20:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-24T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-24T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-24T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-24T12:00Z",
+        "partial": false,
+        "merged": 1,
+        "feat": 1,
+        "fix": 0,
+        "rework": 0,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-24T16:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-24T20:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-25T00:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-25T04:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-25T08:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-25T12:00Z",
+        "partial": false,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      },
+      {
+        "t": "2026-11-25T16:00Z",
+        "partial": false,
+        "merged": 1,
+        "feat": 0,
+        "fix": 1,
+        "rework": 100,
+        "deploys": 1,
+        "lead_h": 27.0
+      },
+      {
+        "t": "2026-11-25T20:00Z",
+        "partial": true,
+        "merged": 0,
+        "feat": 0,
+        "fix": 0,
+        "rework": null,
+        "deploys": 0,
+        "lead_h": null
+      }
+    ],
+    "last_24h": {
+      "merged": 1,
+      "feat": 0,
+      "fix": 1,
+      "rework": 100,
+      "deploys": 1,
+      "lead_h": 27.0
+    },
+    "previous_24h": {
+      "merged": 1,
+      "feat": 1,
+      "fix": 0,
+      "rework": 0,
+      "deploys": 0,
+      "lead_h": null
+    },
+    "releases": [
+      {
+        "tag": "v0.1.0",
+        "t": "2026-11-25T17:30Z"
+      }
+    ]
+  },
+  "tokens": {
+    "source": "Claude Code transcripts under /claude/projects, counted as langspan tokens counts them",
+    "state": "ok",
+    "windows": [
+      {
+        "t": "2026-11-19T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-19T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-19T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-19T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-19T16:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-19T20:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-20T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-20T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-20T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-20T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-20T16:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-20T20:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-21T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-21T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-21T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-21T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-21T16:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-21T20:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-22T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-22T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-22T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-22T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": 0
+      },
+      {
+        "t": "2026-11-22T16:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-22T20:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-23T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-23T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-23T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-23T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-23T16:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-23T20:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-24T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-24T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-24T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-24T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": 0
+      },
+      {
+        "t": "2026-11-24T16:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-24T20:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-25T00:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-25T04:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-25T08:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-25T12:00Z",
+        "partial": false,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      },
+      {
+        "t": "2026-11-25T16:00Z",
+        "partial": false,
+        "tok_in": 61997,
+        "tok_cache": 124981,
+        "tok_out": 619,
+        "per_change": 187597
+      },
+      {
+        "t": "2026-11-25T20:00Z",
+        "partial": true,
+        "tok_in": 0,
+        "tok_cache": 0,
+        "tok_out": 0,
+        "per_change": null
+      }
+    ],
+    "last_24h": {
+      "tok_in": 61997,
+      "tok_cache": 124981,
+      "tok_out": 619,
+      "per_change": 187597
+    },
+    "previous_24h": {
+      "tok_in": 0,
+      "tok_cache": 0,
+      "tok_out": 0,
+      "per_change": 0
+    },
+    "files": 1,
+    "messages": 4,
+    "unread_lines": 0
+  },
+  "github": {
+    "source": "GitHub",
+    "state": "off",
+    "detail": "Change failure rate, recovery time, the backlog and pull request flow come from GitHub. This dashboard does not read GitHub yet."
+  },
+  "confounders": [
+    "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
+    "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
+    "Events recorded before the coordinator's first clock anchor have no wall time. They are counted as undated and left out of the windows.",
+    "A session counts as working for 10 minutes after each timed tool step (a read, an operation or a refused write), as the Live view counts it. A lease alone has no time and is not counted.",
+    "A release is a tag on the branch's first-parent line. A tag elsewhere is not counted, and a change with no release yet has no lead time.",
+    "Tokens are every Claude Code session in this folder, including work on other repositories and work never merged.",
+    "A merged change is one first-parent commit; changes differ in size and difficulty.",
+    "The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone; the coordination benchmark is the controlled measurement.",
+    "Other hosts' sessions and deleted transcripts are not counted."
+  ]
+}

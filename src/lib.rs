@@ -94,6 +94,7 @@ mod report;
 pub mod status_line;
 pub mod today;
 pub mod tokens;
+mod value;
 
 // hook
 pub mod antigravity;

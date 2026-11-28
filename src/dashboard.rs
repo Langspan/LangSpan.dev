@@ -8,7 +8,7 @@
 //! requests without a body are read, each within a deadline; and at most
 //! `MAX_CONNECTIONS` are served at once. See ADR 0013.
 
-use crate::{client, count, protocol::Request};
+use crate::{client, count, protocol::Request, value};
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{
     fs,
@@ -65,6 +65,12 @@ pub struct Options {
     pub open: bool,
     /// Serve the simulated demonstration instead of the coordinator's view.
     pub demo: bool,
+    /// The repository `/api/value` reads the history of.
+    pub root: PathBuf,
+    /// Its branch; `None` reads `origin/HEAD`.
+    pub onto: Option<String>,
+    /// The Claude Code folder, or why it is unknown.
+    pub claude_dir: Result<PathBuf, String>,
 }
 
 /// The kit's artwork as inline markup: every line after the header as the
@@ -155,6 +161,9 @@ struct Context {
     /// The local month last counted and its day starts, found once a month
     /// per run.
     month: Mutex<Option<(count::Month, Vec<u64>)>>,
+    /// The coordinator's log as `/api/value` has folded it so far.
+    log: Mutex<value::Log>,
+    sources: value::Sources,
 }
 
 /// Bind, print the URL, and serve until the process is stopped.
@@ -206,6 +215,12 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
         page,
         demo: options.demo,
         month: Mutex::new(None),
+        log: Mutex::new(value::Log::default()),
+        sources: value::Sources {
+            root: options.root,
+            onto: options.onto,
+            claude_dir: options.claude_dir,
+        },
     });
     let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
@@ -434,7 +449,10 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
             "the Host header does not name this dashboard's address; open the URL langspan dashboard printed",
         );
     }
-    if !matches!(request.path.as_str(), "/" | "/api/state" | "/api/events") {
+    if !matches!(
+        request.path.as_str(),
+        "/" | "/api/state" | "/api/events" | "/api/value"
+    ) {
         return Reply::text(404, "not found");
     }
     let supplied = request
@@ -474,7 +492,44 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
     if request.path == "/api/events" {
         return events(context, &request.query);
     }
+    if request.path == "/api/value" {
+        return value_reply(context);
+    }
     state(context)
+}
+
+/// How long one `/api/value` request may spend reading the log; the next
+/// request carries on where it stopped.
+const LOG_DEADLINE: Duration = Duration::from_secs(10);
+
+/// `/api/value` (issue #669): the log read on from where the last request
+/// stopped, then the figures.
+fn value_reply(context: &Context) -> Reply {
+    let now_ms = crate::store::wall_now_ms();
+    let sources = value::read(&context.sources, now_ms);
+    let Ok(mut log) = context.log.lock() else {
+        return Reply::text(
+            500,
+            "the value view's log was poisoned; restart langspan dashboard",
+        );
+    };
+    let deadline = Instant::now() + LOG_DEADLINE;
+    let read = loop {
+        let after = log.next;
+        let request = Request::new("read", Command::Events { after, limit: 1000 });
+        match client::call(&context.state_dir, &request).map(|r| r.outcome) {
+            Ok(Outcome::Events { events }) if events.is_empty() => break Ok(true),
+            Ok(Outcome::Events { events }) => events.iter().for_each(|event| log.add(event)),
+            Ok(Outcome::Error { code, message }) => break Err(format!("{code}: {message}")),
+            Ok(_) => break Err("the coordinator answered with something other than events; restart the daemon after upgrading LangSpan".into()),
+            Err(error) => break Err(error.to_string()),
+        }
+        if Instant::now() >= deadline {
+            break Ok(false);
+        }
+    };
+    let log = read.map(|complete| (&mut *log, complete));
+    json_reply(200, &value::answer(log, &sources, now_ms))
 }
 
 /// The coordinator's view through the ordinary socket client.

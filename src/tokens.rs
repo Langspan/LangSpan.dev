@@ -38,7 +38,7 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(20);
 const DAY_MS: i64 = 86_400_000;
 
 /// What the figures leave out or mix in; every answer carries them.
-const CONFOUNDERS: [&str; 4] = [
+pub(crate) const CONFOUNDERS: [&str; 4] = [
     "Tokens are every Claude Code session in this folder, including work on other repositories and work never merged.",
     "A merged change is one first-parent commit; changes differ in size and difficulty.",
     "The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone; the coordination benchmark is the controlled measurement.",
@@ -48,24 +48,37 @@ const CONFOUNDERS: [&str; 4] = [
 /// One message's usage counts, as Claude Code records them.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(default)]
-struct Usage {
+pub(crate) struct Usage {
     input_tokens: u64,
     cache_creation_input_tokens: u64,
-    cache_read_input_tokens: u64,
-    output_tokens: u64,
+    pub(crate) cache_read_input_tokens: u64,
+    pub(crate) output_tokens: u64,
 }
 
 impl Usage {
     /// Input not served from the cache: fresh input and cache writes.
-    fn uncached_input(&self) -> u64 {
+    pub(crate) fn uncached_input(&self) -> u64 {
         self.input_tokens
             .saturating_add(self.cache_creation_input_tokens)
     }
 
-    fn total(&self) -> u64 {
+    pub(crate) fn total(&self) -> u64 {
         self.uncached_input()
             .saturating_add(self.cache_read_input_tokens)
             .saturating_add(self.output_tokens)
+    }
+
+    pub(crate) fn plus(self, other: &Self) -> Self {
+        Self {
+            input_tokens: self.input_tokens.saturating_add(other.input_tokens),
+            cache_creation_input_tokens: self
+                .cache_creation_input_tokens
+                .saturating_add(other.cache_creation_input_tokens),
+            cache_read_input_tokens: self
+                .cache_read_input_tokens
+                .saturating_add(other.cache_read_input_tokens),
+            output_tokens: self.output_tokens.saturating_add(other.output_tokens),
+        }
     }
 
     fn max(self, other: Self) -> Self {
@@ -98,16 +111,16 @@ struct Message {
 
 /// Each message's earliest time and usage, by message ID.
 #[derive(Debug, Default)]
-struct Tally {
-    messages: BTreeMap<String, (u64, Usage)>,
+pub(crate) struct Tally {
+    pub(crate) messages: BTreeMap<String, (u64, Usage)>,
     /// Lines with a usage that could not be read: not JSON (a line still
     /// being written), over the line limit, or without a message ID or time.
-    unread_lines: u64,
+    pub(crate) unread_lines: u64,
 }
 
 impl Tally {
     /// Count one transcript line; `None` is a line over the limit.
-    fn add(&mut self, line: Option<&[u8]>) {
+    pub(crate) fn add(&mut self, line: Option<&[u8]>) {
         let Some(line) = line else {
             self.unread_lines += 1;
             return;
@@ -226,14 +239,7 @@ fn trend(
     let mut usage: BTreeMap<i64, Usage> = BTreeMap::new();
     for (at, counted) in tally.messages.values() {
         let sum = usage.entry(day_of(*at)).or_default();
-        sum.input_tokens = sum.input_tokens.saturating_add(counted.input_tokens);
-        sum.cache_creation_input_tokens = sum
-            .cache_creation_input_tokens
-            .saturating_add(counted.cache_creation_input_tokens);
-        sum.cache_read_input_tokens = sum
-            .cache_read_input_tokens
-            .saturating_add(counted.cache_read_input_tokens);
-        sum.output_tokens = sum.output_tokens.saturating_add(counted.output_tokens);
+        *sum = sum.plus(counted);
     }
     let mut changes: BTreeMap<i64, (u64, BTreeSet<String>)> = BTreeMap::new();
     for merge in merged {
@@ -301,25 +307,7 @@ pub fn measure(
     let first = last - (days - 1);
     // A day before the window's first, so no local day is cut short.
     let since_ms = u64::try_from((first - 1) * DAY_MS).unwrap_or(0);
-    let projects = claude_dir.join("projects");
-    if !projects.is_dir() {
-        return Err(format!(
-            "no Claude Code transcripts at {}: set CLAUDE_CONFIG_DIR to the folder Claude Code signs in with",
-            projects.display()
-        )
-        .into());
-    }
-    let since = UNIX_EPOCH + Duration::from_millis(since_ms);
-    let mut files = Vec::new();
-    collect(&projects, since, 0, &mut files)?;
-    files.sort();
-    let mut tally = Tally::default();
-    for file in &files {
-        let opened = std::fs::File::open(file)
-            .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
-        each_line(BufReader::new(opened), |line| tally.add(line))
-            .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
-    }
+    let read = transcripts(claude_dir, since_ms)?;
     // `--since-as-filter`, not `--since`: commit dates can go backwards, and
     // `--since` stops the walk at the first older one. `--no-renames` keeps a
     // renamed instruction file's old path; `-z` writes paths unquoted.
@@ -348,15 +336,51 @@ pub fn measure(
             root.display()
         )
     })?;
-    let days = trend(&tally, &merges(&log)?, (first, last), day_of);
+    let days = trend(&read.tally, &merges(&log)?, (first, last), day_of);
     Ok(Trend {
         onto: onto.to_owned(),
-        transcripts: projects.display().to_string(),
-        files: files.len(),
-        messages: tally.messages.len(),
-        unread_lines: tally.unread_lines,
+        transcripts: read.projects.display().to_string(),
+        files: read.files,
+        messages: read.tally.messages.len(),
+        unread_lines: read.tally.unread_lines,
         days,
         confounders: CONFOUNDERS,
+    })
+}
+
+/// What `transcripts` read.
+pub(crate) struct Transcripts {
+    pub(crate) projects: PathBuf,
+    pub(crate) files: usize,
+    pub(crate) tally: Tally,
+}
+
+/// Each message's usage in the `.jsonl` transcripts under `claude_dir`'s
+/// `projects` folder changed at or after `since_ms`.
+pub(crate) fn transcripts(claude_dir: &Path, since_ms: u64) -> Result<Transcripts, Error> {
+    let projects = claude_dir.join("projects");
+    if !projects.is_dir() {
+        return Err(format!(
+            "no Claude Code transcripts at {}: set CLAUDE_CONFIG_DIR to the folder Claude Code signs in with",
+            projects.display()
+        )
+        .into());
+    }
+    let since = UNIX_EPOCH + Duration::from_millis(since_ms);
+    let mut files = Vec::new();
+    collect(&projects, since, 0, &mut files)?;
+    files.sort();
+    let mut tally = Tally::default();
+    for file in &files {
+        let opened = std::fs::File::open(file)
+            .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+        each_line(BufReader::new(opened), |line| tally.add(line))
+            .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    }
+    Ok(Transcripts {
+        projects,
+        files: files.len(),
+        tally,
     })
 }
 

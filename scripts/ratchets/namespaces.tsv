@@ -79,6 +79,7 @@ namespace	briefing	application
 namespace	today	application
 namespace	count	application
 namespace	tokens	application
+namespace	value	application
 namespace	report	application
 namespace	status_line	application
 namespace	notify	application
@@ -102,6 +103,9 @@ allow	landing	rewrite
 allow	count	today
 allow	tokens	today
 allow	dashboard	count
+allow	dashboard	value
+allow	value	today
+allow	value	tokens
 allow	report	today
 allow	cursor	hook
 allow	hook	spool

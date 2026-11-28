@@ -22,12 +22,23 @@ pub(crate) async fn dashboard(
     let open = options.remove("--open").is_some();
     let allow_network = options.remove("--allow-network").is_some();
     let demo = options.remove("--demo").is_some();
+    let root = match options.remove("--root") {
+        Some(root) => PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    let onto = options.remove("--onto");
     no_unused_options(&options)?;
+    let claude_dir = langspan::install::detect::UserHome::new(None)
+        .map(|home| home.files(langspan::install::Vendor::ClaudeCode).config_dir)
+        .map_err(|error| error.to_string());
     let options = langspan::dashboard::Options {
         listen,
         open,
         allow_network,
         demo,
+        root,
+        onto,
+        claude_dir,
     };
     if json {
         return Err("--json is not valid for `dashboard`; its JSON is served at /api/state".into());
