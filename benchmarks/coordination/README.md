@@ -84,8 +84,9 @@ again after a rejection, with the same Git commands allowed. The combined
 result is what `origin main` holds. The stand-in tries at most as many
 pushes as there are sessions, at least three: each refusal means a peer
 landed, so that many always land. `matrix.py run --families push_contention`
-runs it live in the three compared arms, and `--arms shared worktrees
-langspan` picks others.
+runs it live in the three compared arms, and `--arms shared langspan_shared
+worktrees langspan` compares the four checkout setups: clones, worktrees with
+LangSpan, one checkout, and one checkout with LangSpan.
 
 In `langspan` the sessions keep their worktrees of `work/shared`, which is a
 clone of `work/origin.git` here, each on its own branch `bench/sN`, and its
@@ -107,11 +108,40 @@ Landing's push turn is per workspace, so the sessions' landings do not wait
 for each other; each fetches, combines and pushes again when `main` moved.
 MCP is off in every arm, so the MCP landing tool is not used.
 
-Not built yet: the `langspan_shared` arm (the same checkout with LangSpan's
-hooks). In one checkout every session has the same LangSpan workspace, and
-the harness attributes hook logs, refusals, notices and context to a session
-by workspace, so that attribution has to change first. No live-model pilot of
-the shared arm has run; it needs the owner's approval, as in #513.
+### LangSpan in the shared checkout (`langspan_shared`)
+
+The `langspan_shared` arm ([#543](https://github.com/Langspan/LangSpan.dev/issues/543))
+is the `shared` arm's one checkout, `work/trunk` on `main`, with LangSpan's
+Claude Code project hooks and skill installed there once, for the workspace
+`bench-trunk`, and one coordinator serving every session. Like `shared`, it
+runs only when `--arms` names it. Its prompt is the shared arm's, except that
+it asks the session to commit only its own changes with `langspan commit
+--mine -m MESSAGE` instead of naming its files to `git add` and `git commit`.
+Its sessions have the LangSpan arm's commands, the push commands and the
+landing command, the same Bash, Edit, Glob, Grep, Read and Write tools as
+every arm, and the same denials. With landing on, LangSpan's hook routes each
+`git push origin main` to `langspan land`, as in the `langspan` arm's
+push contention, and the pushes are counted the same way. The stand-in
+commits with `langspan commit --mine --session` and its own session, runs
+every Bash call through the hooks, and follows a routed push.
+
+All the sessions share one workspace, so the record tells them apart by
+session, not workspace. Each session's transcript names its host session
+ID, and every hook payload carries the same ID: the refusals, interface
+notices and context added are each attributed to the session whose
+transcript names the ID. An ID that no transcript names falls back to the
+workspace, which in the other arms names one session as before. Each
+session's hook log `hooks-sN.jsonl` is split from the checkout's one log,
+`hooks-trunk.jsonl`, which is kept as well. A coordinator scan of the one
+checkout belongs to no session, and has session `null`.
+
+Writes LangSpan held (its refusals) and those saved after a hold (the same
+session later admitted to a path it was refused, as after re-reading the
+file) are columns of the results document for every arm with LangSpan, and
+`not applicable` for the others.
+
+No live-model pilot of either shared arm has run; it needs the owner's
+approval, as in #513.
 
 ### The same limits in every arm
 
@@ -354,6 +384,9 @@ caller. A group figure is `null` when any trial it counts lacks it.
 `push_attempts`, `push_rejections` and `push_retries` are summed over the
 group's trials, and `null` unless every trial reports them; `landed_after_s`
 lists each trial's time to all landed ([shared checkout](#the-shared-checkout-shared)).
+`writes_held` and `saved_after_hold` are summed likewise, and `null` unless
+every trial has the coordinator's event log, which only an arm with
+LangSpan has.
 It reads version 8, 9 and 10 records; a version 8 record has no push counts,
 and a version 9 record has no retries or time to all landed (unknown).
 

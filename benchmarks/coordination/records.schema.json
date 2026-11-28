@@ -107,7 +107,8 @@
             "coarse_claims",
             "langspan",
             "comparable_tool",
-            "shared"
+            "shared",
+            "langspan_shared"
           ]
         },
         "repetition": {
