@@ -208,14 +208,21 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
             .split_once(&format!("data-region=\"{region}\">"))
             .unwrap_or_else(|| panic!("no {region} region"));
         assert!(
-            after.trim_start().starts_with("<div class=\"vv-skeleton\">")
+            after
+                .trim_start()
+                .starts_with("<div class=\"vv-skeleton\">")
                 || after.starts_with("<li class=\"vv-skeleton\">"),
             "{region} does not start as a skeleton"
         );
     }
     // The policy allows no style attribute, and the claims table is gone.
     assert!(!markup.contains(" style=") && !markup.contains("vv-claims"));
-    for markup_sink in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"] {
+    for markup_sink in [
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+    ] {
         assert!(!VALUE_VIEW.contains(markup_sink), "{markup_sink}");
     }
     assert_eq!(VALUE_VIEW.matches("fetch(").count(), 1);
