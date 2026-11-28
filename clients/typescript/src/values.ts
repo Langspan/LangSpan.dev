@@ -100,6 +100,16 @@ export interface StaleKey {
   hash: string;
   outside_report?: boolean;
   changed_by?: string;
+  change?: ChangeKind;
+  intent?: string;
+}
+
+export interface Rebased {
+  key: UnitKey;
+  from_version: number;
+  to_version: number;
+  kind: ChangeKind;
+  session_id?: string;
 }
 
 export interface LineRange {
