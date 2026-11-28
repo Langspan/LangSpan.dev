@@ -8,8 +8,8 @@
 <title>LangSpan Live</title>
 <style>
 /* Design tokens and patterns copied from the LangSpan marketing site's
-   assets/site.css (palette, type stacks, line, radius, button, eyebrow,
-   focus and motion conventions), so the dashboard and the site read as one
+   assets/site.css (palette, type stacks, line, radius, button, focus and
+   motion conventions), so the dashboard and the site read as one
    product. The dark theme uses the site's dark-section tokens (--cap-*,
    --proof-*). Status colors for checks, refusals and teammates are not in
    the site; they are derived here for at least 4.5:1 contrast on each
@@ -25,7 +25,7 @@
   --accent-text: var(--coral-ink); --accent-tint: #f6eee6; --hover: #efede7;
   --good: #2d6a35; --good-tint: #e8f0e4; --bad: #a8281f; --bad-tint: #f8e7e4;
   --peer: #0b6469; --peer-tint: #e1f0f0; --warn: #7a5200; --warn-tint: #f5ecd9;
-  --focus: var(--coral-ink);
+  --focus: var(--coral-ink); --selection: #edb7a4; --rule-hover: #a7a59c; --pressed: #e4e2da;
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -34,16 +34,17 @@
   --accent-text: #e8a58d; --accent-tint: #3d2e27; --hover: #2a2a27;
   --good: #c4d7b3; --good-tint: #2c3428; --bad: #f0928a; --bad-tint: #3a1f1c;
   --peer: #8dc5c8; --peer-tint: #1c2e2f; --warn: #e0b45c; --warn-tint: #33291a;
-  --focus: #e8a58d;
+  --focus: #e8a58d; --selection: #7a3f2c; --rule-hover: #77766d; --pressed: #33332f;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+html, body { overflow-x: clip; }
 body { margin: 0; background: var(--surface); color: var(--text); font-family: var(--sans);
   font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p, dl, dd, ol, ul, figure { margin: 0; }
 ol, ul { padding: 0; list-style: none; }
-h1, h2, h3 { font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+h1, h2, h3 { font-weight: 650; letter-spacing: -.02em; line-height: 1.2; text-wrap: balance; }
 h1 { font-size: 24px; letter-spacing: -.035em; }
 h2 { font-size: 16px; }
 h3 { font-size: 13px; letter-spacing: -.01em; }
@@ -53,7 +54,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: i
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible,
 [tabindex]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 [hidden] { display: none !important; }
-::selection { background: #edb7a4; color: var(--ink); }
+::selection { background: var(--selection); color: var(--text); }
 code, .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -63,16 +64,16 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhe
 .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7;
   stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 
-/* Site patterns: eyebrow with a coral dash, outline button. */
-.eyebrow { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.5;
-  font-weight: 650; letter-spacing: .015em; color: var(--text-muted); }
-.coral-dash { width: 24px; height: 2px; background: var(--coral); flex: none; }
+/* Site pattern: outline button. */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 36px; padding: 6px 14px; font-size: 13px; line-height: 1.4; font-weight: 650;
   border-radius: 7px; border: 1px solid var(--rule-strong); background: transparent;
   transition: background-color 150ms ease-out, border-color 150ms ease-out; white-space: nowrap; }
-.button:hover { background: var(--raised); border-color: #a7a59c; }
+.button:hover { background: var(--raised); border-color: var(--rule-hover); }
+.button:active { background: var(--pressed); }
 .button[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+.button:disabled, .control:disabled { cursor: not-allowed; opacity: .55; }
+.button:disabled:hover { background: transparent; border-color: var(--rule-strong); }
 .control { min-height: 36px; border: 1px solid var(--rule-strong); border-radius: 7px;
   background: var(--raised); padding: 6px 10px; font-size: 13px; max-width: 100%; }
 input.control { min-width: 0; width: 190px; }
@@ -102,7 +103,6 @@ input.control { min-width: 0; width: 190px; }
 .page { width: min(1680px, calc(100% - 48px)); margin-inline: auto; padding: 22px 0 40px; }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px;
   flex-wrap: wrap; margin-bottom: 18px; }
-.intro .eyebrow { margin-bottom: 8px; }
 .context { color: var(--text-muted); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
 .demo-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .demo-controls input[type="range"] { accent-color: var(--coral-ink); width: 130px; }
@@ -132,7 +132,7 @@ input.control { min-width: 0; width: 190px; }
   padding: 14px 16px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
 .panel-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .panel-title .icon { color: var(--accent-text); }
-.panel-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.panel-sub { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .filters label { font-size: 12px; color: var(--text-muted); }
 .filter { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
@@ -143,7 +143,7 @@ input.control { min-width: 0; width: 190px; }
 
 /* Traffic scope */
 .scope { overflow: auto; max-height: min(72vh, 900px); scrollbar-width: thin; position: relative; }
-.scope.is-stale { opacity: .6; }
+.scope.is-stale, #live-view.is-stale .live-canvas { opacity: .6; }
 .grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .grid th, .grid td { border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule);
   padding: 0; vertical-align: middle; font-weight: inherit; text-align: left; }
@@ -237,11 +237,21 @@ input.control { min-width: 0; width: 190px; }
 .item-button:hover { outline: 1px solid var(--rule-strong); }
 .caveat { font-size: 12px; color: var(--text-muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.chip { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--sunken); overflow-wrap: anywhere; }
+.chip { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--sunken); overflow-wrap: anywhere; }
 .quote { font-style: italic; }
 
-/* Health */
+/* Health: a collapsed section under the Live canvas. */
 .health { margin-top: 18px; }
+.health > summary { cursor: pointer; list-style: none; border-bottom: 0; }
+.health > summary::-webkit-details-marker { display: none; }
+.health[open] > summary { border-bottom: 1px solid var(--rule); }
+.health > summary .disclose { margin-left: auto; color: var(--text-muted); }
+.health:not([open]) > summary .disclose { transform: rotate(-90deg); }
+.health > summary:hover { background: var(--hover); border-radius: 12px; }
+/* A card's file, one click deeper in its details popover. */
+.live .pop .pop-more { margin-top: 8px; border-top: 1px solid var(--rule); padding-top: 8px; display: grid; gap: 10px; }
+.live .pop .pop-more > summary { cursor: pointer; font-weight: 600; font-size: 12px; min-height: 24px; }
+.live .pop .pop-more .facts { font-size: 12px; }
 .health-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0; }
 .health-card { padding: 14px 16px; border-bottom: 1px solid var(--rule); min-width: 0; }
 .health-card h3 { margin-bottom: 8px; display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
@@ -250,6 +260,7 @@ input.control { min-width: 0; width: 190px; }
 details.explain { padding: 12px 16px; font-size: 13px; }
 details.explain summary { cursor: pointer; font-weight: 600; }
 details.explain dl { margin-top: 10px; }
+details.counts { margin-top: 18px; }
 .footer { width: min(1680px, calc(100% - 48px)); margin: 0 auto; padding: 0 0 32px; font-size: 12px;
   color: var(--text-muted); display: flex; gap: 8px 24px; flex-wrap: wrap; justify-content: space-between; }
 
@@ -338,7 +349,6 @@ details.explain dl { margin-top: 10px; }
 <main class="page" id="main">
   <div class="intro">
     <div>
-      <p class="eyebrow"><span class="coral-dash"></span><span id="eyebrow">Read-only coordination view</span></p>
       <h1>Shared work, in view</h1>
       <p class="context" id="context">Waiting for the coordinator.</p>
     </div>
@@ -353,8 +363,8 @@ details.explain dl { margin-top: 10px; }
   </div>
   <div id="banner" class="banner" hidden></div>
   <div class="views" id="views" role="group" aria-label="View" hidden>
-    <button class="button" type="button" id="view-live" aria-pressed="false" aria-controls="live-view">Live</button>
-    <button class="button" type="button" id="view-files" aria-pressed="true" aria-controls="files-view">Files</button>
+    <button class="button" type="button" id="view-live" aria-pressed="true" aria-controls="live-view">Live</button>
+    <button class="button" type="button" id="view-value" aria-pressed="false" aria-controls="value-view">Value</button>
   </div>
   <figure class="live" id="live-view" data-live-view hidden>
     <div class="live-band">
@@ -382,7 +392,12 @@ details.explain dl { margin-top: 10px; }
     </div>
     </div>
   </figure>
-  <div id="files-view">
+  <section class="panel" id="value-view" aria-labelledby="value-heading" hidden>
+    <div class="panel-head"><h2 id="value-heading">Value</h2></div>
+    <p class="empty">The Value view arrives with /api/value.</p>
+  </section>
+  <!-- The Files panels: the demo shows them; the Live view's popovers reuse their facts. -->
+  <div id="files-view" hidden>
   <section aria-labelledby="kpi-heading">
     <h2 id="kpi-heading" class="sr-only">Counts from the current view</h2>
     <ul class="kpis" id="kpis"></ul>
@@ -429,17 +444,17 @@ details.explain dl { margin-top: 10px; }
       </section>
     </div>
   </div>
-  <section class="panel health" aria-labelledby="health-heading">
-    <div class="panel-head">
-      <div class="panel-title" id="health-title-icon"><div><h2 id="health-heading">Coordinator health</h2><p class="panel-sub" id="health-sub"></p></div></div>
-    </div>
-    <div class="health-grid" id="health"></div>
-    <details class="explain">
-      <summary>How the counts are made</summary>
-      <dl class="facts" id="definitions"></dl>
-    </details>
-  </section>
+  <details class="panel explain counts">
+    <summary>How the counts are made</summary>
+    <dl class="facts" id="definitions"></dl>
+  </details>
   </div>
+  <details class="panel health" id="health-more">
+    <summary class="panel-head">
+      <span class="panel-title" id="health-title-icon"><span><h2 id="health-heading">Coordinator health</h2><span class="panel-sub" id="health-sub"></span></span></span>
+    </summary>
+    <div class="health-grid" id="health"></div>
+  </details>
 </main>
 <footer class="footer">
   <span>Read-only. This page shows what this coordinator reports, within its limits, and changes nothing.</span>
@@ -996,28 +1011,31 @@ function renderFeed(d) {
   byId('feed-foot').replaceChildren(...notes);
 }
 
-function participantItems(col) {
+// An item that selects in the inspector, or plain text where nothing would
+// show the selection (a Live card's popover).
+const itemOf = (plain, action, key) => plain ? el('div', 'item') : button('item item-button', action, key);
+function participantItems(col, plain) {
   const items = [];
   for (const key of col.members) {
     const row = model.rowsByKey.get(key);
-    if (row) items.push(add(button('item item-button', 'session', key), el('span', null, row.label), el('span', 'muted', ' · ' + str(row.state).replace(/_/g, ' '))));
+    if (row) items.push(add(itemOf(plain, 'session', key), el('span', null, row.label), el('span', 'muted', ' · ' + str(row.state).replace(/_/g, ' '))));
   }
   for (const label of col.unmatched) items.push(add(el('div', 'item'), el('span', null, label), el('span', 'muted', ' · not matched to one listed session')));
   if (!col.overlap) {
     for (const [key, kind] of col.touches) {
       const row = model.rowsByKey.get(key);
-      if (row) items.push(add(button('item item-button', 'session', key), el('span', null, row.label), el('span', 'muted', ' · ' + kind)));
+      if (row) items.push(add(itemOf(plain, 'session', key), el('span', null, row.label), el('span', 'muted', ' · ' + kind)));
     }
   }
   return items;
 }
-function inspectPath(col, d) {
+function inspectPath(col, d, plain) {
   const out = [];
   const overlap = col.overlap;
   const participants = overlap ? strings(overlap.agents).length + count(overlap.more_agents) : col.touches.size;
   out.push(facts([['Path', el('code', null, col.path)], ['Workspaces', [...col.workspaces].join(', ') || 'not recorded'],
     ['Signals', signalText(col)], ['Sessions', overlap ? String(participants) + (overlap.more_agents === undefined && strings(overlap.agents).length >= 8 ? ' or more' : '') : String(participants)]]));
-  const items = participantItems(col);
+  const items = participantItems(col, plain);
   out.push(block('users', overlap ? 'Sessions that touched it in the last 30 minutes' : 'Sessions listing it',
     items.length ? add(el('div', 'items'), ...items) : el('p', 'caveat', 'No listed session.'),
     overlap && count(overlap.more_agents) ? el('p', 'caveat', count(overlap.more_agents) + ' more not listed.') : null,
@@ -1047,9 +1065,17 @@ function inspectPath(col, d) {
   // group: linked worktrees share it, unrelated repositories do not.
   const related = model.records.filter((r) => (r.kind === 'message' || r.kind === 'note') && r.paths.includes(col.path)
     && model.workspaceGroup(r.object.workspace_id) === col.group);
-  if (related.length) out.push(block('message', 'Messages and notes about it', add(el('div', 'items'), ...related.map((r) => add(button('item item-button', 'record', r.key), el('div', null, r.title), el('div', 'muted', r.detail))))));
+  if (related.length) out.push(block('message', 'Messages and notes about it', add(el('div', 'items'), ...related.map((r) => add(itemOf(plain, 'record', r.key), el('div', null, r.title), el('div', 'muted', r.detail))))));
   out.push(el('p', 'caveat', 'Checks apply to whole recorded trees, not single files.'));
   return out;
+}
+// A Live card's file, one click deeper in its popover: the inspector's facts
+// for the path in the card's repository.
+function fileMore(card, lane) {
+  if (!card.code || !model) return [];
+  const col = model.columnsByKey.get(JSON.stringify([model.workspaceGroup(lane.workspace), card.code]));
+  return [add(el('details', 'pop-more'), el('summary', null, 'More about this file'),
+    ...(col ? inspectPath(col, view, true) : [el('p', 'caveat', 'The coordinator’s current view has nothing more about this file: no session lists it now.')]))];
 }
 function inspectSession(row) {
   const out = [];
@@ -1259,7 +1285,7 @@ function banner(text, demo) {
   node.className = 'banner' + (demo ? ' is-demo' : '');
   node.replaceChildren();
   if (text) add(node, text);
-  byId('scope').classList.toggle('is-stale', !!text && !demo && lastSuccess > 0);
+  for (const id of ['scope', 'live-view']) byId(id).classList.toggle('is-stale', !!text && !demo && lastSuccess > 0);
 }
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -1277,6 +1303,7 @@ byId('theme').addEventListener('click', () => {
 for (const [id, name] of [['scope-title-icon', 'scope'], ['inspector-title-icon', 'inspect'], ['feed-title-icon', 'check'], ['health-title-icon', 'health']]) {
   byId(id).prepend(icon(name));
 }
+byId('health-more').querySelector('summary').append(icon('down', 'disclose'));
 function choose(action, key) {
   if (action === 'group') {
     if (ui.collapsed.has(key)) ui.collapsed.delete(key); else ui.collapsed.add(key);
@@ -1350,16 +1377,24 @@ function tick() { refresh().then(refreshLive).finally(() => window.setTimeout(ti
 const FEED_PAGES = 50, FEED_KEEP = 4000, FEED_TRIM = 6000, FEED_WINDOW_MS = 10 * 60 * 1000;
 const feed = { events: [], next: 0, started: false };
 let liveView = null;
+// The view lives in the URL as #live or #value; an old #files link, or any
+// other, lands on Live. Coordinator health shows with Live only.
+const VIEWS = { live: 'live', value: 'value', files: 'live' };
 let viewChoice = null;
 function showView(which) {
+  viewChoice = which;
   byId('view-live').setAttribute('aria-pressed', String(which === 'live'));
-  byId('view-files').setAttribute('aria-pressed', String(which === 'files'));
+  byId('view-value').setAttribute('aria-pressed', String(which === 'value'));
   byId('live-view').hidden = which !== 'live';
-  byId('files-view').hidden = which !== 'files';
+  byId('value-view').hidden = which !== 'value';
+  byId('health-more').hidden = which !== 'live';
+  if (location.hash !== '#' + which) history.replaceState(null, '', '#' + which);
   if (which === 'live' && liveView) liveView.relayout();
 }
-byId('view-live').addEventListener('click', () => { viewChoice = 'live'; showView('live'); });
-byId('view-files').addEventListener('click', () => { viewChoice = 'files'; showView('files'); });
+const hashView = () => VIEWS[location.hash.slice(1)] || 'live';
+byId('view-live').addEventListener('click', () => showView('live'));
+byId('view-value').addEventListener('click', () => showView('value'));
+window.addEventListener('hashchange', () => { if (viewChoice) showView(hashView()); });
 async function eventsPage(after, limit = 1000) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 8000);
@@ -1403,7 +1438,7 @@ async function refreshLive() {
   const events = LangSpanLive.withAnchor(feed.events, view.clock_anchor, feed.generation);
   const now = LangSpanLive.daemonNow(events, Date.now());
   const timing = LangSpanLive.pace(LangSpanLive.model(view, events), events, { now_ms: now });
-  if (liveView) liveView.update(timing); else liveView = LangSpanLiveView.mount(byId('live-view'), timing);
+  if (liveView) liveView.update(timing); else liveView = LangSpanLiveView.mount(byId('live-view'), timing, { more: fileMore });
   const empty = byId('live-empty');
   empty.hidden = timing.cards.length > 0 && !failed;
   empty.textContent = failed ? 'The event feed could not be read: ' + failed + '. Trying again in 2 s.'
@@ -1417,7 +1452,7 @@ async function refreshLive() {
   byId('live-repo').textContent = workspaces.length ? some(workspaces) : 'No workspace';
   byId('live-branch').textContent = branches.length ? some(branches) : 'no branch recorded';
   byId('live-agents').textContent = plural(timing.working.length, 'agent');
-  if (!viewChoice) showView(timing.cards.length ? 'live' : 'files');
+  if (!viewChoice) showView(hashView());
 }
 
 // ---- Demo: the same renderer over fictional, labeled scenes -------------------
@@ -1428,7 +1463,7 @@ function startDemo() {
   const range = byId('demo-scene');
   range.max = String(scenes.length - 1);
   byId('demo-controls').hidden = false;
-  byId('eyebrow').textContent = 'Simulated data';
+  byId('files-view').hidden = false;
   setStatus('demo', 'Simulated data');
   banner('Simulated data: fictional sessions that show how the page reads. Not a coordinator and not a measured result.', true);
   const show = (n) => {

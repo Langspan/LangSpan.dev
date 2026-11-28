@@ -307,7 +307,9 @@ var LangSpanLiveView = (function () {
   }
 
   /* ---------- Drawing: the hero's markup, pools and interactions ---------- */
-  function mount(root, initial) {
+  // options.more(card, lane), when given, returns nodes a card's popover
+  // shows after its recorded fields; the hero passes none.
+  function mount(root, initial, options = {}) {
     const $ = (s) => root.querySelector(s);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)");
     const forcedStatic = new URLSearchParams(location.search).get("motion") === "static";
@@ -709,7 +711,7 @@ var LangSpanLiveView = (function () {
           if (!V.live) extra.push(["What LangSpan told the agent", "“… Read each file again, then make the edit against its current content.”"]);
           if (after.length) extra.push(["What happened next", after.map((x) => (x.time ? x.time + " · " : "") + (x.kind === "read" ? "read the file again" : "saved its edit")).join("; ")]);
         }
-        return [kind, rows(c.rows.concat(extra))];
+        return [kind, rows(c.rows.concat(extra)), ...(options.more ? options.more(c, lane) : [])];
       }
       if (type === "wire") {
         const w = V.WIRES[+id], to = V.byId[w.to], from = w.from ? V.byId[w.from] : null;
@@ -757,6 +759,8 @@ var LangSpanLiveView = (function () {
       if (b) { touched(); if (opener === b && !pop.hidden) closePop(true); else openPop(b); }
     });
     $("[data-pop-close]").addEventListener("click", () => { touched(); closePop(true); });
+    // A disclosure opened inside the popover changes its height: place it again.
+    pop.addEventListener("toggle", () => { if (opener) placePop(opener); }, true);
     document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("[data-detail-open]")) closePop(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { e.preventDefault(); closePop(true); } });
 
