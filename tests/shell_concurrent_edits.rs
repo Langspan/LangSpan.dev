@@ -750,17 +750,21 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
     assert!(f.credited(ALICE, "Bash").is_empty());
     f.bash(BOB, "PostToolUse", "bob-1", &bob_command);
 
-    // `commit --mine` commits nothing while a hunk's owner is not known, and
-    // names that hunk: line 5 alone, so line 1 is Alice's.
+    // `commit --mine` commits line 1, Alice's, and leaves out and names the
+    // hunk whose owner is not known: line 5 alone (issue #688, exit 3).
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: formatted");
-    assert!(!ran.status.success(), "{}", said(&ran));
+    assert_eq!(ran.status.code(), Some(3), "{}", said(&ran));
     let refused = said(&ran);
     assert!(
         refused.contains("a.txt (line 5): part of it was written by this session and part by another session or by none")
             && !refused.contains("line 1"),
         "{refused}"
     );
-    assert_eq!(f.head_files(), "five lines\n\na.txt\n");
+    assert_eq!(f.head_files(), "Alice: formatted\n\na.txt\n");
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:a.txt"]),
+        "fn alice(x, y) {}\ntwo\nthree\nfour\nfive\n"
+    );
     assert_eq!(
         fs::read_to_string(f.work().join("a.txt")).unwrap(),
         "fn alice(x, y) {}\ntwo\nthree\nfour\nfn other(x, z) {}\n"

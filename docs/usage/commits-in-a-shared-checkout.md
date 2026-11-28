@@ -35,8 +35,10 @@ list), the hunk is split between them and only the session's own lines are
 committed. If a hunk mixes the session's lines with lines no session wrote,
 or one session's line there replaced another's, or the two sessions' lines
 there could be in more than one order (one session changed "A B C" to "B X"
-and the other removed B: X could go above B or below it), nothing is
-committed (exit 1) and the hunk is named, with the reason. Nothing is
+and the other removed B: X could go above B or below it), that hunk is left
+out and named, with the reason and the other sessions that wrote some of it.
+The session's other hunks and files are still committed (result `partial`,
+exit 3); with nothing else of its own, nothing is committed (exit 1). Nothing is
 committed either if the partial patch would not keep the session's lines in
 their one place among the other session's, or does not apply exactly to the
 version in the index. Lines are matched by content, not position, so sessions
@@ -48,7 +50,7 @@ wrote it, or the session's earlier write of that line may already have been
 committed through Git; that hunk is then named, with the reason. A
 formatter that only reflows lines keeps each line with the session that wrote
 it; one that joins two sessions' lines into one makes a hunk whose owner is
-not known, and the command refuses. Run from an agent's shell (Claude Code
+not known, and that hunk is left out. Run from an agent's shell (Claude Code
 `Bash`, Codex `Bash`, Cursor `Shell`), the
 session is the one running the command; from a terminal, pass `--session` (a
 session's first briefing says "Your LangSpan session ID is …", and so
