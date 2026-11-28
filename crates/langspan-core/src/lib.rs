@@ -13,6 +13,7 @@ mod briefing;
 mod checks;
 mod classes;
 mod command;
+mod conflict;
 mod count;
 mod dashboard;
 mod error_code;
@@ -59,6 +60,7 @@ pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
 };
 pub use command::Command;
+pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
 pub use count::{
     COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
     count_refusals, validate_count_days,
@@ -85,7 +87,7 @@ pub use ids::{SessionId, WorkspaceId};
 pub(crate) use keys::Units;
 pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
-    MAX_RECORDED_KEYS, MISSING, RecordedKey, StaleKey, UnitKey,
+    MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
 };
 pub use messages::*;
 pub use notices::*;
@@ -1299,6 +1301,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             told,
             told_at_ms,
         } => briefing::apply_briefing_delivered(state, session_id, signature, told, told_at_ms)?,
+        Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => {
             if *generation <= state.generation {
                 return Err(error(

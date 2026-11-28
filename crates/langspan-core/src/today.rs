@@ -244,6 +244,15 @@ pub(crate) fn retention_cut(retained_from_ms: Option<u64>, from_ms: u64) -> Opti
     retained_from_ms.filter(|cutoff| *cutoff > from_ms)
 }
 
+/// The events a daemon commits as it starts, before its clock anchor: they
+/// have no time by design, so they are not counted as an earlier build's.
+pub(crate) fn before_anchor(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Booted { .. } | Event::ConflictTableLoaded { .. }
+    )
+}
+
 /// Places the events of the log, read oldest first, on the wall clock.
 pub(crate) struct Placement {
     anchor: Option<ClockAnchor>,
@@ -363,7 +372,7 @@ pub fn today(state: &State, query: &TodayQuery<'_>) -> Today {
         let event = &recorded.event;
         let session = event_facts(event).0;
         let Some(wall) = placement.place(event) else {
-            if !matches!(event, Event::Booted { .. }) {
+            if !before_anchor(event) {
                 undated = undated.saturating_add(1);
             }
             continue;

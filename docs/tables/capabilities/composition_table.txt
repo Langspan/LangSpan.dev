@@ -1,0 +1,1 @@
+a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630)

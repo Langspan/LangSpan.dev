@@ -678,6 +678,7 @@ fn corrupt_events_are_rejected_without_partially_mutating_state() {
                 base_unknown: Vec::new(),
                 regions: Vec::new(),
                 renamed_to: Vec::new(),
+                rebased: Vec::new(),
             },
         },
         Event::LeaseCompleted {

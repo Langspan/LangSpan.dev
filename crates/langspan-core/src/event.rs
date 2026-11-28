@@ -24,6 +24,12 @@ pub enum Event {
     Booted {
         generation: u64,
     },
+    /// The conflict table a generation decides stale writes by (ADR 0043),
+    /// committed with `booted`, so a replay knows which rules decided it.
+    ConflictTableLoaded {
+        /// SHA-256 of the table's bytes, in lowercase hexadecimal.
+        sha256: String,
+    },
     /// The daemon's clock read with the wall clock as a generation started,
     /// so its times can be placed on a day (the status line, `langspan today`).
     ClockAnchored {

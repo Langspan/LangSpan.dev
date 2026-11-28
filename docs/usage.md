@@ -168,6 +168,7 @@ time:
 | `invalid_check_report` | No | A check report's sessions, classes, interface details or output are invalid. |
 | `invalid_checkout` | No | A checkout change names nothing that changed. |
 | `invalid_command` | No | A checkout run's command is too long or has control characters. |
+| `invalid_conflict_table` | No | The conflict table this build ships has a gap or a contradiction, so the coordinator refuses to start or to decide a stale write; the message names the cell. Report it as a LangSpan bug. |
 | `invalid_content_digest` | No | A file content digest is not 64 hexadecimal characters. |
 | `invalid_coverage` | No | A coverage record names too many paths. |
 | `invalid_cursor` | No | The status cursor was not given by this coordinator. |

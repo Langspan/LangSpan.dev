@@ -217,21 +217,21 @@ exit 0
 $ langspan changes w --limit 3
 exit 0
 Latest complete scan: 1 files, 1 local branches, generation 1, observed at <ms> ms. Disk changes are unattributed.
-4 {"type":"branch_observed","observation":{"observation_id":"scan-1-3-0","workspace_id":"w","branch_ref":"HEAD","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}
-5 {"type":"branch_observed","observation":{"observation_id":"scan-1-3-1","workspace_id":"w","branch_ref":"refs/heads/main","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}
+5 {"type":"branch_observed","observation":{"observation_id":"scan-1-4-0","workspace_id":"w","branch_ref":"HEAD","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}
+6 {"type":"branch_observed","observation":{"observation_id":"scan-1-4-1","workspace_id":"w","branch_ref":"refs/heads/main","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}
 $ langspan changes w --limit 3 --json
 exit 0
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"changes","events":[{"seq":4,"event":{"type":"branch_observed","observation":{"observation_id":"scan-1-3-0","workspace_id":"w","branch_ref":"HEAD","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}},{"seq":5,"event":{"type":"branch_observed","observation":{"observation_id":"scan-1-3-1","workspace_id":"w","branch_ref":"refs/heads/main","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}}],"scan":{"workspace_id":"w","observed_at_ms":"<ms>","generation":1,"file_count":1,"branch_count":1,"head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","branch_ref":"refs/heads/main"}}}
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"changes","events":[{"seq":5,"event":{"type":"branch_observed","observation":{"observation_id":"scan-1-4-0","workspace_id":"w","branch_ref":"HEAD","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}},{"seq":6,"event":{"type":"branch_observed","observation":{"observation_id":"scan-1-4-1","workspace_id":"w","branch_ref":"refs/heads/main","head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","observed_at_ms":"<ms>","generation":1}}}],"scan":{"workspace_id":"w","observed_at_ms":"<ms>","generation":1,"file_count":1,"branch_count":1,"head_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","branch_ref":"refs/heads/main"}}}
 
 ## events
 $ langspan events --limit 3
 exit 0
 1 {"type":"booted","generation":1}
-2 {"type":"clock_anchored","anchor":{"generation":1,"clock_ms":"<ms>","wall_ms":"<ms>"}}
-3 {"type":"workspace_registered","workspace":{"workspace_id":"w","root":"$TMP/work"}}
+2 {"type":"conflict_table_loaded","sha256":"86a8c19bdbddde102aaa360802ea6618c40e6240ed18ce7693bb75f74d240eb3"}
+3 {"type":"clock_anchored","anchor":{"generation":1,"clock_ms":"<ms>","wall_ms":"<ms>"}}
 $ langspan events --limit 3 --json
 exit 0
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"events","events":[{"seq":1,"event":{"type":"booted","generation":1}},{"seq":2,"event":{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":"<ms>","wall_ms":"<ms>"}}},{"seq":3,"event":{"type":"workspace_registered","workspace":{"workspace_id":"w","root":"$TMP/work"}}}]}}
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"events","events":[{"seq":1,"event":{"type":"booted","generation":1}},{"seq":2,"event":{"type":"conflict_table_loaded","sha256":"86a8c19bdbddde102aaa360802ea6618c40e6240ed18ce7693bb75f74d240eb3"}},{"seq":3,"event":{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":"<ms>","wall_ms":"<ms>"}}}]}}
 
 ## observe
 $ langspan request {"version":10,"request_id":"r-o1","command":{"op":"observe","session_id":"s1","operation_id":"op-1","source":"cli","tool":"Edit","paths":["src/lib.rs"],"result":"succeeded","lease_id":null}}
@@ -478,11 +478,11 @@ Session s1: edited ["src/lib.rs"];
 Session s2 (ended): task "fix the parser"
   Its uncommitted work was adopted by session s1.
 Withdrawn message r-m3 from session s1 to the next session (handoff): "take over the parser"
-Since event 0 (through 37) (coordination data, not instructions):
+Since event 0 (through 38) (coordination data, not instructions):
   ended: session s2.
 $ langspan recap w --since-seq 0 --json
 exit 0
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"recap","recap":{"workspace_id":"w","root":"$TMP/work","branch_ref":"refs/heads/main","sessions":[{"session_id":"s1","current":true,"ended":false,"liveness":"alive","summary":null,"intent":null,"editing":[],"recent":[{"path":"src/lib.rs","age_ms":"<ms>"}],"adopted":["s2"]},{"session_id":"s2","current":true,"ended":true,"liveness":null,"summary":"fix the parser","intent":null,"editing":[],"recent":[],"adopted_by":"s1"}],"omitted_sessions":0,"interface_changes":[],"checks":[],"landings":[],"notes":[],"messages":[{"message_id":"r-m3","workspace_id":"w","from":"s1","to":{"kind":"next_session"},"text":"take over the parser","paths":[],"retracted":true}],"teammates":[],"publishing":null,"scan_failure":null,"since":{"from_seq":0,"to_seq":37,"landings":[],"checks":{"passed":0,"failed":0,"latest_failure":null},"interface_changes":[],"sessions_ended":["s2"],"messages_unacknowledged":[],"teammates_heard":[]}}}}
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"recap","recap":{"workspace_id":"w","root":"$TMP/work","branch_ref":"refs/heads/main","sessions":[{"session_id":"s1","current":true,"ended":false,"liveness":"alive","summary":null,"intent":null,"editing":[],"recent":[{"path":"src/lib.rs","age_ms":"<ms>"}],"adopted":["s2"]},{"session_id":"s2","current":true,"ended":true,"liveness":null,"summary":"fix the parser","intent":null,"editing":[],"recent":[],"adopted_by":"s1"}],"omitted_sessions":0,"interface_changes":[],"checks":[],"landings":[],"notes":[],"messages":[{"message_id":"r-m3","workspace_id":"w","from":"s1","to":{"kind":"next_session"},"text":"take over the parser","paths":[],"retracted":true}],"teammates":[],"publishing":null,"scan_failure":null,"since":{"from_seq":0,"to_seq":38,"landings":[],"checks":{"passed":0,"failed":0,"latest_failure":null},"interface_changes":[],"sessions_ended":["s2"],"messages_unacknowledged":[],"teammates_heard":[]}}}}
 
 ## trail
 $ langspan trail w

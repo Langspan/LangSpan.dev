@@ -41,6 +41,7 @@ pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
+    ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
@@ -267,6 +268,10 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("versioned_keys") {
         strip(value, is_lease, &["renamed_to"]);
     }
+    if !granted.has("composition_table") {
+        strip(value, is_lease, &["rebased_over"]);
+        strip(value, is_key_version, &["change", "intent"]);
+    }
     // Stored objects an earlier client reads with unknown fields refused
     // (ADR 0041): a link's choice, a sent message's flag and what a
     // teammate's publication carries.
@@ -296,9 +301,16 @@ fn is_publication(fields: &Map<String, Value>) -> bool {
 }
 
 /// A lease (`Lease`: an object with `lease_id`, `expires_at_ms` and `paths`).
-/// No other object has `renamed_to`, so a wider match strips nothing else.
+/// No other object has `renamed_to` or `rebased_over`, so a wider match
+/// strips nothing else.
 fn is_lease(fields: &Map<String, Value>) -> bool {
     has_all(fields, &["lease_id", "expires_at_ms", "paths"])
+}
+
+/// A key at a version (`StaleKey`, `KeyVersion`, `RecordedKey`: objects with
+/// `key`, `version` and `hash`). Only a stale key has `change` or `intent`.
+fn is_key_version(fields: &Map<String, Value>) -> bool {
+    has_all(fields, &["key", "version", "hash"])
 }
 
 /// What a client needs to read an event type (issue #331).
@@ -325,6 +337,7 @@ fn event_needs(event: &Event) -> Needs {
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
+        E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),

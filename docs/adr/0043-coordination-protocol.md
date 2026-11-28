@@ -267,7 +267,8 @@ Where this section is silent, the reference takes the cautious choice:
   definition under the name it is about to take. A rename stays in its file.
   A reported rename records the old key as `missing` and the new one as an
   `add`.
-- Until the conflict table lands (#630), step 4 refuses every stale key.
+- Step 4 is decided by [the conflict table](#the-conflict-table), as built
+  for #630 below.
 - Line regions keep ADR 0012 and ADR 0005 unchanged. Only symbol and file
   keys carry versions.
 
@@ -300,8 +301,8 @@ Each cell holds one of three results:
 The loader refuses a table with a gap (a missing cell) or a contradiction (a
 cell given twice, or `rekey` where the recorded change is not a `rename`).
 The coordinator does not start with a refused table. It never falls back to
-an unchecked rule. The table's SHA-256 is recorded in the `booted` event that
-starts each daemon generation, so a replay knows which rules decided it.
+an unchecked rule. The table's SHA-256 is recorded with the `booted` event
+that starts each daemon generation, so a replay knows which rules decided it.
 
 The first table chooses conflict wherever the composition is not known to be
 safe. The cells for the `same` relation:
@@ -343,6 +344,34 @@ line regions whose ranges intersect without either enclosing the other
 (12–30 and 25–40). The reference is `separate` in
 `crates/langspan-core/src/admission.rs`. The table decides only what a
 **stale** write meets after the fact.
+
+**As built ([#630](https://github.com/Langspan/LangSpan.dev/issues/630)).**
+Where this section is silent, the reference takes the cautious choice:
+
+- The table is `crates/langspan-core/conflict-table.txt`, built into the
+  coordinator. A header names the six write kinds; each row gives a relation,
+  a recorded kind and a cell per column. The store loads and checks it as it
+  opens, and the daemon does not start when the table is refused.
+- Its SHA-256 is a `conflict_table_loaded` event committed in the same
+  transaction as `booted`, not a field of `booted`. A new field there would
+  have changed every construction of the event in the code and its tests;
+  the record and its guarantee are the same.
+- The coordinator keeps a key's last change only, so the table meets the
+  last recorded change of each key in the written key's file after the base.
+  An earlier change that a later one hid can only make the decision
+  stricter, never looser, except where a `remove` follows it, and a removal
+  over a removal is safe whatever came before.
+- A write commutes only when every cell commutes and at least one change is
+  to a related key; otherwise nothing explains the stale base, and it is
+  refused.
+- A refusal names the first change, in version order, whose cell does not
+  commute, another session's when there is one: a rename before the add of
+  its new name, and a peer before the writer's own earlier change.
+- A `rekey` cell refuses, as a conflict, until a write follows a rename to
+  its new key and the answer carries `rekeyed`. The refusal names the
+  rename.
+- The capability `composition_table` gates the new fields and the event;
+  the decisions are the same for a client without it.
 
 ### Determinism and replay
 
@@ -567,7 +596,9 @@ vectors and tests. The slices:
 3. **Conflict rules, [#630](https://github.com/Langspan/LangSpan.dev/issues/630).**
    The table file, its loader with gap and contradiction checks, a test for
    every cell, and `rebased_over` and `rekeyed` in the answers. Starts after
-   #629.
+   #629. Built, except `rekeyed`: `crates/langspan-core/conflict-table.txt`,
+   `crates/langspan-core/tests/conflict_table.rs` and
+   `docs/protocol/vectors/conflict-table.json`.
 4. **Audit log, [#91](https://github.com/Langspan/LangSpan.dev/issues/91).**
    The chain, `events verify`, `replay --at`, and `chained_events` in pages and
    frames, with unfiltered pages. A test verifies a filtered subscription

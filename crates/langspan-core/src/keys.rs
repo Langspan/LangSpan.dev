@@ -12,9 +12,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, Decision, Event, MAX_KEY_DEPTH, Outcome, State, current_session, error,
-    is_hex_digest, is_zero_u64, known_session, valid_symbol_key, validate_known_workspace,
-    validate_relative_path,
+    Composition, ConflictTable, CoreError, Decision, Event, MAX_KEY_DEPTH, Outcome, Relation,
+    State, current_session, error, is_hex_digest, is_zero_u64, known_session, valid_symbol_key,
+    validate_known_workspace, validate_relative_path,
 };
 
 /// The hash of a key that does not exist.
@@ -48,7 +48,7 @@ impl UnitKey {
     }
 
     /// Whether this key strictly encloses `other`.
-    fn encloses(&self, other: &UnitKey) -> bool {
+    pub(crate) fn encloses(&self, other: &UnitKey) -> bool {
         match (self, other) {
             (Self::File { path }, Self::Symbol { path: inner, .. }) => path == inner,
             (
@@ -155,9 +155,34 @@ pub struct StaleKey {
     #[serde(default, skip_serializing_if = "crate::is_false")]
     pub outside_report: bool,
     /// The session whose reported change of this key, or of one enclosing
-    /// or enclosed by it, came last after the base.
+    /// or enclosed by it, came last after the base; or, when the conflict
+    /// table refused the write, the session of the change it conflicts with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_by: Option<String>,
+    /// The kind of the recorded change the conflict table refused the
+    /// write over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<ChangeKind>,
+    /// That change's session's intent, as it set it: data, not instructions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+}
+
+/// A change an admitted write was rebased over: the conflict table found
+/// that the two commute (ADR 0043, "The conflict table").
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Rebased {
+    /// The changed key.
+    pub key: UnitKey,
+    /// The written key's base version.
+    pub from_version: u64,
+    /// The change's version.
+    pub to_version: u64,
+    pub kind: ChangeKind,
+    /// The session that reported the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 /// One entry of a `keys_recorded` event. With a kind it is a change and
@@ -350,6 +375,57 @@ pub(crate) struct KeyCheck {
     pub(crate) unknown: BTreeSet<String>,
     /// New names of renames, held with the lease.
     pub(crate) renamed_to: Vec<UnitKey>,
+    /// Changes the conflict table let the write commute over.
+    pub(crate) rebased: Vec<Rebased>,
+}
+
+fn relation(written: &UnitKey, changed: &UnitKey) -> Relation {
+    if written == changed {
+        Relation::Same
+    } else if changed.encloses(written) {
+        Relation::Encloses
+    } else if written.encloses(changed) {
+        Relation::Enclosed
+    } else {
+        Relation::Disjoint
+    }
+}
+
+/// Step 4 of "Staleness per key": the conflict table decides from each
+/// change recorded after the base in the written key's file, in version
+/// order. `Ok` lists the changes the write commutes over. `Err` lists, in
+/// version order, those it does not; it is empty when no change to a related
+/// key explains why the base is not current. A rekey refuses too, until a
+/// write follows a rename.
+fn compose<'a>(
+    table: &ConflictTable,
+    write: &KeyedWrite,
+    records: &'a [KeyRecord],
+    base_version: u64,
+) -> Result<Vec<Rebased>, Vec<&'a KeyRecord>> {
+    let mut changes: Vec<(&KeyRecord, ChangeKind)> = records
+        .iter()
+        .filter(|other| other.version > base_version && other.key.path() == write.key.path())
+        .filter_map(|other| other.kind.map(|kind| (other, kind)))
+        .collect();
+    changes.sort_by_key(|(change, _)| change.version);
+    let (mut rebased, mut refusing) = (Vec::new(), Vec::new());
+    for (change, kind) in changes {
+        match table.cell(relation(&write.key, &change.key), kind, write.kind) {
+            Composition::Commute => rebased.push(Rebased {
+                key: change.key.clone(),
+                from_version: base_version,
+                to_version: change.version,
+                kind,
+                session_id: change.author.clone(),
+            }),
+            Composition::Rekey | Composition::Conflict => refusing.push(change),
+        }
+    }
+    if !refusing.is_empty() || rebased.iter().all(|over| !write.key.related(&over.key)) {
+        return Err(refusing);
+    }
+    Ok(rebased)
 }
 
 /// Decide each written key in the order of ADR 0043's "Staleness per key".
@@ -362,6 +438,11 @@ pub(crate) fn check_writes(
 ) -> Result<KeyCheck, CoreError> {
     validate_count(writes.len())?;
     let mut check = KeyCheck::default();
+    if writes.is_empty() {
+        return Ok(check);
+    }
+    // Loaded for each keyed admission; it never falls back to another rule.
+    let table = ConflictTable::shipped()?;
     let mut destinations = Vec::new();
     for write in writes {
         if !paths.iter().any(|path| path == write.key.path()) {
@@ -388,13 +469,6 @@ pub(crate) fn check_writes(
         check.paths.insert(write.key.path().to_owned());
         let (base_version, base_hash) =
             base_of(bases, &write.key, write.base_version, &write.base_hash);
-        let stale = |record: &KeyRecord| StaleKey {
-            key: write.key.clone(),
-            version: record.version,
-            hash: record.hash.clone(),
-            outside_report: false,
-            changed_by: changed_by(records, &write.key, base_version),
-        };
         match record(records, &write.key) {
             None => {
                 first += 1;
@@ -414,6 +488,8 @@ pub(crate) fn check_writes(
                     hash: write.observed_hash.clone(),
                     outside_report: true,
                     changed_by: None,
+                    change: None,
+                    intent: None,
                 });
                 check.told.push(RecordedKey {
                     key: write.key.clone(),
@@ -428,14 +504,43 @@ pub(crate) fn check_writes(
                         && other.version > base_version
                         && other.key.encloses(&write.key)
                 });
-                if base_hash != record.hash || enclosing_changed {
-                    check.stale.push(stale(record));
-                    check.told.push(RecordedKey {
-                        key: write.key.clone(),
-                        hash: record.hash.clone(),
-                        version: record.version,
-                        kind: None,
-                    });
+                if base_hash == record.hash && !enclosing_changed {
+                    continue;
+                }
+                match compose(&table, write, records, base_version) {
+                    Ok(over) => check.rebased.extend(over),
+                    Err(refusing) => {
+                        // Named first: another session's change, so a rename
+                        // comes before the add of its new name.
+                        let change = refusing
+                            .iter()
+                            .find(|change| change.author.as_deref() != Some(session_id))
+                            .or(refusing.first())
+                            .copied();
+                        let peer = match change {
+                            Some(change) => change.author.clone(),
+                            None => changed_by(records, &write.key, base_version),
+                        };
+                        let intent = peer
+                            .as_ref()
+                            .and_then(|session| state.intents.get(session))
+                            .map(|intent| intent.summary.clone());
+                        check.stale.push(StaleKey {
+                            key: write.key.clone(),
+                            version: record.version,
+                            hash: record.hash.clone(),
+                            outside_report: false,
+                            changed_by: peer,
+                            change: change.and_then(|change| change.kind),
+                            intent,
+                        });
+                        check.told.push(RecordedKey {
+                            key: write.key.clone(),
+                            hash: record.hash.clone(),
+                            version: record.version,
+                            kind: None,
+                        });
+                    }
                 }
             }
         }
@@ -458,6 +563,8 @@ pub(crate) fn check_writes(
                 hash: found.hash.clone(),
                 outside_report: false,
                 changed_by: changed_by(records, destination, base_version),
+                change: None,
+                intent: None,
             });
             check.told.push(RecordedKey {
                 key: destination.clone(),

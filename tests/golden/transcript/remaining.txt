@@ -368,11 +368,11 @@ exit 0
 ## remote sent
 $ langspan request {"version":10,"request_id":"read","command":{"op":"remote_sent","workspace_id":"w","limit":10}}
 exit 0
-Sequence 1 at <time> (event 44):
+Sequence 1 at <time> (event 45):
 {}
 $ langspan request {"version":10,"request_id":"read","command":{"op":"remote_sent","workspace_id":"w","limit":10}} --json
 exit 0
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"remote_sent","sent":[{"seq":44,"sequence":1,"published_at_ms":"<ms>","payload":"{}"}],"more":false}}
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"remote_sent","sent":[{"seq":45,"sequence":1,"published_at_ms":"<ms>","payload":"{}"}],"more":false}}
 
 ## observe remote
 $ langspan request {"version":10,"request_id":"r-r2","command":{"op":"observe_remote","workspace_id":"w","publication":{"participant":"fedcba9876543210fedcba9876543210","name":"bob","sequence":1,"work":[]}}}

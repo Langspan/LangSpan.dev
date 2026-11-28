@@ -20,13 +20,13 @@ appear in all capitals, as shown here.
 
 Protocol 1 is wire version 10 plus four capabilities (ADR 0043,
 "Versioning"). The reference coordinator answers wire version 10 today and
-grants one of the four:
+grants two of the four:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
 | `subscriptions` | Not built | `subscribe`, its event frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
-| `composition_table` | Not built | `rebased_over`, `rekeyed`, the conflicting change in `stale_base` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
+| `composition_table` | Built in the coordinator, except `rekeyed`: a rekey cell refuses for now | [The conflict table](#the-conflict-table): a lease's `rebased_over`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | Not built | `digest`, `prev_digest` and stored JSON on events; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
 
 This document specifies the frames that exist today in full, with schemas
@@ -347,10 +347,8 @@ decided in this order:
    `observed_hash` at the next version as a `replace` by no session.
 3. **Current.** `base_hash` equals the recorded hash, and no key enclosing
    this one changed after the base. The key is admitted.
-4. **Otherwise stale.** Until the composition table (`composition_table`)
-   lands, every other case is stale. `changed_by` names the session of the
-   last change after the base to this key or one enclosing or enclosed by
-   it, else the key's own last author.
+4. **Otherwise**, [the conflict table](#the-conflict-table) decides from each
+   change recorded after the base to a key in the same file.
 
 A rename is also decided against its new name: one the coordinator records
 as present, or that changed after the base, is stale. A stale key names
@@ -363,6 +361,36 @@ removed, drops its key records and its sessions' bases; the clock goes on.
 The refusal
 logs `keys_recorded` with `refused: true` before `write_refused`. An
 admission logs `keys_recorded` for the keys it saw first.
+
+#### The conflict table
+
+The rules for step 4 are data: one cell for each relation between the
+written key and a changed key (`same`; `encloses`, the changed key encloses
+the written one; `enclosed`, the written key encloses the changed one;
+`disjoint`), each recorded change kind and each stale write kind. A cell is
+`commute`, `rekey` or `conflict`. The reference ships
+[`conflict-table.txt`](../../crates/langspan-core/conflict-table.txt), the
+first table of ADR 0043: every cell conflicts except a `remove` over a
+`remove` of the same key and every `disjoint` cell, which commute, and a
+`rename` of the same key under a `body_edit`, or of an enclosing key under
+any write, which rekeys.
+
+A coordinator MUST refuse to start with a table that has a gap or a
+contradiction (a cell given twice, or `rekey` where the recorded change is
+not a `rename`), and MUST NOT decide from any other rule. It logs
+`conflict_table_loaded`, with the table's `sha256`, after each `booted`.
+
+The coordinator takes the changes in version order. When every cell
+commutes and at least one change is to a related key, the key is admitted,
+and the lease's `rebased_over` lists each change: `key`, `from_version` (the
+base), `to_version`, `kind` and the reporting `session_id`. Otherwise the key
+is stale. A rekey refuses for now: the reference does not yet follow a
+rename to its new key (`rekeyed`). The stale key's `change` is the kind of
+the first change that did not commute, another session's when there is one;
+`changed_by` is its session and `intent` that session's intent, as data.
+With no such change, `changed_by` names the session of the last change after
+the base to this key or one enclosing or enclosed by it, else the key's own
+last author.
 
 ### `observe_source`
 
@@ -490,9 +518,8 @@ lands.
   allows at most 64 subscriptions. When a queue fills or a write misses the
   I/O timeout, the coordinator writes one `resync` frame with the last `seq`
   it sent and closes the connection. An open subscription is not liveness.
-- **The composition table** (`composition_table`, #630). `rebased_over` and
-  `rekeyed` in an admission's answer, and the conflicting change's kind,
-  session and intent in `stale_base`.
+- **Rekeyed writes** (`composition_table`, #630). `rekeyed` in an
+  admission's answer, when a write follows a rename to its new key.
 - **Chained events** (`chained_events`, #91). `digest`, `prev_digest` and
   the stored JSON on each event of a page or a subscription frame, and
   `unfiltered: true` on `events`.
@@ -537,6 +564,9 @@ The vectors:
 - [`vectors/versioned-keys.json`](vectors/versioned-keys.json): a nested
   write refreshes the enclosing keys, so a stale write of one names the
   writer; a rename holds its new name.
+- [`vectors/conflict-table.json`](vectors/conflict-table.json): a remove
+  over a peer's remove commutes and lists what it was rebased over; a body
+  edit over a peer's body edit conflicts and names its kind.
 
 The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every

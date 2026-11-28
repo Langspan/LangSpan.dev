@@ -27,6 +27,7 @@ Briefing
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
+CONFLICT_TABLE
 CONTEXT_DEFINITIONS
 CONTEXT_FILES
 CONTEXT_NAMES
@@ -55,7 +56,9 @@ CheckoutRun
 ClockAnchor
 Command
 CompactionReport
+Composition
 Conflict
+ConflictTable
 ContestedPath
 ContextUse
 CoreError
@@ -323,6 +326,7 @@ REPORT_SESSIONS
 RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
+Rebased
 Recall
 RecalledNote
 Recap
@@ -341,6 +345,7 @@ RefusalCount
 RefusalKind
 RefusalOutcome
 Region
+Relation
 RemoteLink
 RemoteMessage
 RemoteMessageView
