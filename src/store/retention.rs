@@ -47,9 +47,8 @@ pub(super) fn replay_after(
     to: Option<u64>,
     mut before: impl FnMut(u64, &mut State) -> StoreResult<()>,
 ) -> StoreResult<()> {
-    let mut statement = connection.prepare(
-        "SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq",
-    )?;
+    let mut statement = connection
+        .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq")?;
     let to = to.map_or(Ok(i64::MAX), i64::try_from)?;
     let mut rows = statement.query([i64::try_from(from)?, to])?;
     while let Some(row) = rows.next()? {
@@ -355,12 +354,18 @@ impl Store {
     fn verified_snapshot(&self, target: u64) -> StoreResult<Result<String, Vec<String>>> {
         let (mut state, from) = snapshot(&self.connection)?;
         let mut taken = None;
-        replay_after(&self.connection, &mut state, from, None, |sequence, state| {
-            if taken.is_none() && sequence > target {
-                taken = Some(restored(state)?);
-            }
-            Ok(())
-        })?;
+        replay_after(
+            &self.connection,
+            &mut state,
+            from,
+            None,
+            |sequence, state| {
+                if taken.is_none() && sequence > target {
+                    taken = Some(restored(state)?);
+                }
+                Ok(())
+            },
+        )?;
         let json = match taken {
             Some(json) => json,
             None => restored(&mut state)?,

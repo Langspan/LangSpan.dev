@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! Replaying the event log (issue #91, ADR 0043 "Determinism and replay"):
 //! the state rebuilt from the log alone at a sequence is the state the
 //! coordinator held when its log ended there, and rebuilding it writes
@@ -44,7 +46,16 @@ impl Drop for Directory {
     }
 }
 
+/// The store at `path`, created owner-only first as the daemon creates it,
+/// so SQLite gives its log and index the same mode.
 fn open(path: &Path, wall: &Arc<AtomicU64>) -> Store {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)
+        .unwrap();
     let wall = wall.clone();
     let mut store =
         Store::open_with_wall_clock(path, Box::new(move || wall.load(Ordering::Relaxed))).unwrap();
@@ -55,7 +66,9 @@ fn open(path: &Path, wall: &Arc<AtomicU64>) -> Store {
 fn head(path: &Path) -> u64 {
     let connection = Connection::open(path).unwrap();
     connection
-        .query_row("SELECT max(seq) FROM events", [], |row| row.get::<_, i64>(0))
+        .query_row("SELECT max(seq) FROM events", [], |row| {
+            row.get::<_, i64>(0)
+        })
         .unwrap() as u64
 }
 
@@ -70,8 +83,14 @@ impl Run {
     }
 
     fn execute(&mut self, path: &Path, store: &mut Store, id: &str, command: Command) {
-        let outcome = store.execute(id, &command, &command, 1_000).unwrap().outcome;
-        assert!(!matches!(outcome, Outcome::Error { .. }), "{id}: {outcome:?}");
+        let outcome = store
+            .execute(id, &command, &command, 1_000)
+            .unwrap()
+            .outcome;
+        assert!(
+            !matches!(outcome, Outcome::Error { .. }),
+            "{id}: {outcome:?}"
+        );
         // Each event the coordinator committed, folded onto the state it held
         // before: the state at every sequence, not only after each command.
         let (&last, before) = self.0.last_key_value().unwrap();
@@ -176,19 +195,35 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
     run
 }
 
-/// Every file in `directory`, by name, with its size and the SHA-256 of
-/// its bytes.
-fn files(directory: &Path) -> BTreeMap<String, (usize, String)> {
-    fs::read_dir(directory)
+/// The store's database file and its write-ahead log, by name, with each
+/// one's size and the SHA-256 of its bytes: what holds the store's content.
+/// The `-shm` file is SQLite's index of the log, which any reader, even a
+/// read-only one, creates or updates to take its read lock.
+fn content(directory: &Path) -> BTreeMap<String, (usize, String)> {
+    ["state.sqlite3", "state.sqlite3-wal"]
+        .into_iter()
+        .filter_map(|name| {
+            let bytes = fs::read(directory.join(name)).ok()?;
+            let digest = langspan::store::chain::link("", &String::from_utf8_lossy(&bytes));
+            Some((name.to_string(), (bytes.len(), digest)))
+        })
+        .collect()
+}
+
+/// Every file the store left in `directory` is owner-only, whichever
+/// process created it.
+fn owner_only(directory: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let modes: BTreeMap<String, String> = fs::read_dir(directory)
         .unwrap()
         .map(|entry| {
             let entry = entry.unwrap();
+            let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
             let name = entry.file_name().to_string_lossy().into_owned();
-            let bytes = fs::read(entry.path()).unwrap();
-            let digest = langspan::store::chain::link("", &String::from_utf8_lossy(&bytes));
-            (name, (bytes.len(), digest))
+            (name, format!("{mode:o}"))
         })
-        .collect()
+        .collect();
+    assert!(modes.values().all(|mode| mode == "600"), "{modes:?}");
 }
 
 #[test]
@@ -202,7 +237,10 @@ fn replay_at_every_sequence_of_a_two_session_run_gives_the_state_the_coordinator
         assert!(replayed == *state, "the replay at {seq} differs");
     }
     let (&last, state) = run.0.last_key_value().unwrap();
-    assert_eq!(state_at(&directory.store(), None).unwrap(), (last, state.clone()));
+    assert_eq!(
+        state_at(&directory.store(), None).unwrap(),
+        (last, state.clone())
+    );
 }
 
 #[test]
@@ -211,16 +249,40 @@ fn replay_writes_nothing_to_the_store_closed_or_open() {
     let wall = Arc::new(AtomicU64::new(START_MS));
     let run = two_sessions(&directory.store(), &wall);
     let middle = *run.0.keys().nth(run.0.len() / 2).unwrap();
-    let before = files(&directory.0);
+    let before = content(&directory.0);
+    assert!(!before.contains_key("state.sqlite3-wal"), "{before:?}");
     state_at(&directory.store(), Some(middle)).unwrap();
     state_at(&directory.store(), None).unwrap();
-    assert_eq!(files(&directory.0), before, "replay changed a closed store");
+    // A read-only reader may leave an empty log behind, never a frame.
+    let after = content(&directory.0);
+    assert_eq!(
+        after["state.sqlite3"], before["state.sqlite3"],
+        "replay changed a closed store"
+    );
+    assert!(
+        after
+            .get("state.sqlite3-wal")
+            .is_none_or(|(size, _)| *size == 0),
+        "{after:?}"
+    );
+    owner_only(&directory.0);
     // While the coordinator holds the store open, with its WAL file present.
     let store = open(&directory.store(), &wall);
-    let before = files(&directory.0);
+    let before = content(&directory.0);
     state_at(&directory.store(), Some(middle)).unwrap();
-    assert_eq!(files(&directory.0), before, "replay changed an open store");
+    assert_eq!(
+        content(&directory.0),
+        before,
+        "replay changed an open store"
+    );
     drop(store);
+    owner_only(&directory.0);
+    // And the log still checks to its head.
+    assert!(
+        langspan::store::chain::verify(&directory.store())
+            .unwrap()
+            .ok
+    );
 }
 
 #[test]
@@ -273,6 +335,14 @@ fn what_a_session_was_told_is_its_peers_admissions_intents_notes_and_messages() 
         .unwrap();
     let (at, state) = state_at(&directory.store(), Some(at)).unwrap();
     let told = Told::of(&state, at, Some("codex.bob")).unwrap();
+    let json = serde_json::to_value(&told).unwrap();
+    assert_eq!(json["at"], at);
+    assert_eq!(json["session"], "codex.bob");
+    assert_eq!(json["admissions"][0]["paths"][0], "src/api.rs");
+    assert_eq!(
+        json["messages"][0]["text"],
+        "refresh now returns a new token"
+    );
     assert_eq!(
         told.text(),
         format!(
@@ -286,15 +356,29 @@ fn what_a_session_was_told_is_its_peers_admissions_intents_notes_and_messages() 
     );
     // Alice is not owed her own message, and sees bob as her peer.
     let told = Told::of(&state, at, Some("claude-code.alice")).unwrap();
-    assert!(told.text().ends_with("messages pending: none"), "{}", told.text());
-    assert!(told.text().contains("peers: codex session bob\n"), "{}", told.text());
-    let json = serde_json::to_value(&told).unwrap();
-    assert_eq!(json["at"], at);
-    assert_eq!(json["admissions"][0]["paths"][0], "src/api.rs");
-    let error = Told::of(&state, at, Some("gemini.nobody")).unwrap_err();
+    assert!(
+        told.text().ends_with("messages pending: none"),
+        "{}",
+        told.text()
+    );
+    assert!(
+        told.text().contains("peers: codex session bob\n"),
+        "{}",
+        told.text()
+    );
+    assert!(
+        told.text().contains("admissions: none\n"),
+        "{}",
+        told.text()
+    );
+    let error = Told::of(&state, at, Some("gemini.nobody"))
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         error,
-        format!("no session gemini.nobody was registered at event {at}; leave out --session to list them all")
+        format!(
+            "no session gemini.nobody was registered at event {at}; leave out --session to list them all"
+        )
     );
 }
 
@@ -348,7 +432,13 @@ fn the_replay_command_prints_what_a_session_was_told_and_refuses_a_sequence_past
             .output()
             .unwrap()
     };
-    let output = langspan(&["replay", "--at", &last.to_string(), "--session", "codex.bob"]);
+    let output = langspan(&[
+        "replay",
+        "--at",
+        &last.to_string(),
+        "--session",
+        "codex.bob",
+    ]);
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(
@@ -362,5 +452,8 @@ fn the_replay_command_prints_what_a_session_was_told_and_refuses_a_sequence_past
     let output = langspan(&["replay", "--at", &(last + 1).to_string()]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let error = String::from_utf8(output.stderr).unwrap();
-    assert!(error.contains(&format!("the event log ends at event {last}")), "{error}");
+    assert!(
+        error.contains(&format!("the event log ends at event {last}")),
+        "{error}"
+    );
 }

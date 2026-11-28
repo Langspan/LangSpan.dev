@@ -123,6 +123,11 @@ logging a `compacted` line.
   still place every remaining event on a day.
 - `remote sent` lists every publication within the window and says from which
   date it is complete.
+- Ages are wall-clock times recorded with each event and receipt; records
+  from before this version count from the upgrade.
+- The freed space is reused by SQLite; the file does not shrink.
+- The daemon does nothing else while it compacts: about 0.6 s for 500,000
+  small events on one laptop (see the ADR).
 
 ## Checking the event log
 
@@ -142,8 +147,31 @@ event N`) and the command exits 1; `--json` gives `ok`, `events`, `head` and
 stop your own account from making one. A store from before this build is
 chained the first time the coordinator of this build opens it; until then,
 `verify` says to start it.
-- Ages are wall-clock times recorded with each event and receipt; records
-  from before this version count from the upgrade.
-- The freed space is reused by SQLite; the file does not shrink.
-- The daemon does nothing else while it compacts: about 0.6 s for 500,000
-  small events on one laptop (see the ADR).
+
+`langspan doctor` shows the same head (`Event log: N events chained, head
+…`), or where the chain breaks, as a problem to look at. LangSpan sends the
+head nowhere.
+
+`langspan replay --at SEQ` rebuilds what the coordinator held when its log
+ended at event SEQ, from the store file alone: the newest compaction snapshot,
+then each event after it, folded as the coordinator folds them when it
+starts. It runs beside the coordinator or without it and writes nothing to
+the store. It prints the parts a session would have been told; `--session ID`
+narrows them to that session's workspace and peers:
+
+```text
+$ langspan replay --at 52310 --session codex.7c2e…
+at event 52310, as told to codex session 7c2e… in workspace app
+peers: claude-code session 4f1a…
+admissions: claude-code session 4f1a… editing src/api.rs
+intents: claude-code session 4f1a…: "change the session handler" (src/api.rs)
+notes: none
+messages pending: none
+```
+
+Without `--at` it rebuilds the newest event. `--json` gives the same parts in
+full (`at`, `session`, `workspace_id`, `peers`, `admissions`, `intents`,
+`notes`, `messages`). Events a compaction removed cannot be replayed: the
+command says from which event it can rebuild. Replay folds what the log says;
+run `events verify` to check the log itself first. Peers' text is cleaned and
+cut, and is data to read, not instructions.

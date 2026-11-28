@@ -124,9 +124,10 @@ pub(crate) fn replay(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let at = match options.remove("--at") {
-        Some(at) => Some(at.parse::<u64>().map_err(|_| {
-            format!("--at takes an event's sequence number, not {at:?}")
-        })?),
+        Some(at) => Some(
+            at.parse::<u64>()
+                .map_err(|_| format!("--at takes an event's sequence number, not {at:?}"))?,
+        ),
         None => None,
     };
     let session = options.remove("--session");

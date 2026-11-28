@@ -113,7 +113,6 @@ pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
 pub use sessions::*;
 pub(crate) use shared::*;
-pub use shared::owed_to;
 pub use since::{
     AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
     SinceFrom, SinceInterface, SinceLanding, SinceMessage, SinceQuery, since,

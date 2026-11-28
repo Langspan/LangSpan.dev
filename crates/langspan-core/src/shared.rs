@@ -63,7 +63,7 @@ pub(crate) fn inflight_key(item: &InflightSymbol) -> String {
 
 /// Whether `session_id` is still owed `message`. A handoff is owed to any
 /// other session until one takes it; `handoffs` is false mid-turn.
-pub fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bool {
+pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bool {
     message.from.as_deref() != Some(session_id)
         && !message.acknowledged.iter().any(|held| held == session_id)
         && match &message.to {

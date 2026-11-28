@@ -475,6 +475,7 @@ known_sessions
 live_sessions
 message_status
 open_intents
+owed_messages
 owner_grant_effect
 rank_definitions
 rank_dependents

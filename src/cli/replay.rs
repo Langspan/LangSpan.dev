@@ -3,7 +3,7 @@
 //! data: it is cleaned, cut and quoted, never followed.
 
 use crate::text::{clean, quoted, session_label};
-use langspan_core::{Intent, Lease, LeaseStatus, Message, Note, Session, State, owed_to};
+use langspan_core::{Intent, Lease, LeaseStatus, Message, Note, Session, State, owed_messages};
 use serde::Serialize;
 
 /// The parts of the state at one event that reach a session: its peers,
@@ -25,7 +25,7 @@ pub struct Told {
 }
 
 impl Told {
-    pub fn of(state: &State, at: u64, session: Option<&str>) -> Result<Self, String> {
+    pub fn of(state: &State, at: u64, session: Option<&str>) -> Result<Self, crate::Error> {
         let me = match session {
             None => None,
             Some(id) => Some(state.sessions.get(id).ok_or_else(|| {
@@ -59,12 +59,10 @@ impl Told {
                 .filter(|(workspace, _)| here(workspace))
                 .flat_map(|(_, notes)| notes.iter().cloned())
                 .collect(),
-            messages: (state.messages.iter())
-                .filter(|(workspace, _)| here(workspace))
-                .flat_map(|(_, held)| held.iter())
-                .filter(|message| me.is_none_or(|me| owed_to(message, &me.session_id, true)))
-                .cloned()
-                .collect(),
+            messages: match me {
+                Some(me) => owed_messages(state, me).cloned().collect(),
+                None => state.messages.values().flatten().cloned().collect(),
+            },
         })
     }
 
@@ -96,14 +94,22 @@ impl Told {
         };
         let label = |session: &str| session_label(session);
         text += &line(
-            if self.session.is_some() { "peers" } else { "sessions" },
-            self.peers.iter().map(|peer| label(&peer.session_id)).collect(),
+            if self.session.is_some() {
+                "peers"
+            } else {
+                "sessions"
+            },
+            self.peers
+                .iter()
+                .map(|peer| label(&peer.session_id))
+                .collect(),
         );
         text += &line(
             "admissions",
             (self.admissions.iter())
                 .map(|lease| {
-                    let paths: Vec<String> = lease.paths.iter().map(|path| clean(path, 200)).collect();
+                    let paths: Vec<String> =
+                        lease.paths.iter().map(|path| clean(path, 200)).collect();
                     format!("{} editing {}", label(&lease.session_id), paths.join(", "))
                 })
                 .collect(),
@@ -113,7 +119,11 @@ impl Told {
             (self.intents.iter())
                 .map(|intent| {
                     let summary = quoted(&intent.summary);
-                    format!("{}: {summary}{}", label(&intent.session_id), paths(&intent.paths))
+                    format!(
+                        "{}: {summary}{}",
+                        label(&intent.session_id),
+                        paths(&intent.paths)
+                    )
                 })
                 .collect(),
         );
@@ -128,7 +138,11 @@ impl Told {
             (self.messages.iter())
                 .map(|message| {
                     let from = message.from.as_deref().map_or("the owner".into(), label);
-                    format!("from {from}: {}{}", quoted(&message.text), paths(&message.paths))
+                    format!(
+                        "from {from}: {}{}",
+                        quoted(&message.text),
+                        paths(&message.paths)
+                    )
                 })
                 .collect(),
         );
