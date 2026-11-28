@@ -351,6 +351,7 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::Admit { session_id, .. }
         | Command::AdmitTool { session_id, .. }
         | Command::ObserveSource { session_id, .. }
+        | Command::ReportKeys { session_id, .. }
         | Command::ObservePresence { session_id, .. }
         | Command::SetPresence { session_id, .. }
         | Command::AckMessage { session_id, .. }

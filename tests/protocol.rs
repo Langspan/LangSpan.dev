@@ -264,7 +264,7 @@ fn v3_base_admission_and_stale_result_match_the_committed_golden_vectors() {
 
     let wire = include_bytes!("../fixtures/stale-base-response-v3.json");
     let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StaleBase { stale } = &response.outcome else {
+    let langspan_core::Outcome::StaleBase { stale, .. } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(stale[0].changed_by.as_deref(), Some("codex.bob"));

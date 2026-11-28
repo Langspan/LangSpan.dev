@@ -101,6 +101,7 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
         base,
         regions,
         overwrites: Vec::new(),
+        keys: Vec::new(),
     }
 }
 
@@ -417,6 +418,7 @@ fn a_replayed_lease_with_invalid_regions_is_rejected() {
                 path: "src/other.rs".into(),
                 ..located(V1, vec![lines(1, 2)])
             }],
+            renamed_to: Vec::new(),
         },
     };
     let before = state.clone();

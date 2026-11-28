@@ -26,6 +26,7 @@
         {"$ref": "#/$defs/conflict"},
         {"$ref": "#/$defs/stale_base"},
         {"$ref": "#/$defs/source_observed"},
+        {"$ref": "#/$defs/keys_reported"},
         {"$ref": "#/$defs/observed"},
         {"$ref": "#/$defs/completed"},
         {"$ref": "#/$defs/events"},
@@ -83,7 +84,18 @@
       "additionalProperties": false,
       "properties": {
         "type": {"const": "stale_base"},
-        "stale": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/stale_file"}, "minItems": 1}
+        "stale": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/stale_file"}},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/stale_key"}, "minItems": 1}
+      }
+    },
+    "keys_reported": {
+      "type": "object",
+      "required": ["type", "session_id", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "keys_reported"},
+        "session_id": {"$ref": "common.schema.json#/$defs/id"},
+        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/key_version"}, "minItems": 1}
       }
     },
     "source_observed": {

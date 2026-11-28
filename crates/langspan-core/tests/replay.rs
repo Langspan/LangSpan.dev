@@ -280,6 +280,7 @@ fn covering_line(event: &Event) -> usize {
         Event::IntentEnded { .. } => 94,
         Event::Reserved { .. } => 108,
         Event::LeaseGranted { .. } => 25,
+        Event::KeysRecorded { .. } => 109,
         Event::LeaseCompleted { .. } => 30,
         Event::LeaseExpired { .. } => 37,
         Event::OperationObserved { .. } => 28,

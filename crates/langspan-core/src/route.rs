@@ -92,6 +92,7 @@ impl Command {
             | Command::Admit { .. }
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
+            | Command::ReportKeys { .. }
             | Command::RemoteEnable { .. }
             | Command::RemoteDisable { .. }
             | Command::RemotePublished { .. }

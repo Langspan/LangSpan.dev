@@ -126,3 +126,4 @@
 {"id":"ses-bob-2","at_ms":10,"command":{"op":"session_register","session_id":"bob","workspace_id":"work"}}
 {"id":"seen-bob","at_ms":11,"command":{"op":"session_seen","session_id":"bob"}}
 {"id":"reserve-bob","at_ms":12,"command":{"op":"reserve","session_id":"bob","key":"adr","after":39}}
+{"id":"keys-bob","at_ms":13,"command":{"op":"report_keys","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"kind":"body_edit","hash":"1111111111111111111111111111111111111111111111111111111111111111"}]}}

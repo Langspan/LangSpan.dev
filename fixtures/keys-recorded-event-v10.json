@@ -1,0 +1,1 @@
+{"type":"keys_recorded","workspace_id":"work","session_id":"claude-code.alice","refused":true,"keys":[{"key":{"type":"symbol","path":"src/store.rs","symbol":["Store","open"]},"hash":"2222222222222222222222222222222222222222222222222222222222222222","version":3,"kind":"replace"},{"key":{"type":"file","path":"src/store.rs"},"hash":"missing","version":1}]}
