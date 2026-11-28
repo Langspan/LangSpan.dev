@@ -34,10 +34,9 @@ Pick the model and effort for an agent task by the first row that matches.
 
 | Step | When the task is | Model | Effort |
 | --- | --- | --- | --- |
-| 1 | Simple, well-scoped and high-volume: fixtures, golden files, labels, small docs | Haiku | low |
-| 2 | A large feature that one agent owns end to end | Fable | high |
-| 3 | Security, a design decision, or a bug in coordination, landing or the store | Opus | high |
-| 4 | Everything else (the default) | Sonnet | medium |
+| 1 | A large feature that one agent owns end to end | Fable | high |
+| 2 | Security, a design decision, or a bug in coordination, landing or the store | Opus | high |
+| 3 | Everything else, including mechanical work such as fixtures and golden files (the default) | Sonnet | medium |
 
 A `model:` label on the issue names the tier and overrides this table.
 
