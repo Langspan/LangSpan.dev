@@ -550,12 +550,18 @@ stores' state snapshots with `LANGSPAN_UPDATE_GOLDEN=1` on
 `tests/golden_stores.rs`; copies the sorted `type` of each
 `fixtures/*-event-v10.json` into `fixtures/event-types/VERSION.txt`; and runs
 `python3 scripts/gen-docs.py`. Last, the ignored test `write_the_release_row`
-adds the release's row to `RELEASES` in `tests/protocol.rs`, a copy of the
-newest row, when the release reads the same event types, speaks the same
-protocol version and names the same capabilities; otherwise it fails saying
-which differ (issue #590). To finish the pull request, review the new
-snapshots and merge it. If the job fails, run the script by hand at the
-tag (`git checkout vVERSION`). When only the row is missing, the script has
+adds the release's row to `RELEASES` in `tests/protocol.rs` (issues #590,
+#662): the tag's protocol version and frozen list, and the newest row's
+capability list when the release's requests name the same capabilities.
+When they name others, it writes a new `NAMED_X_Y` list (`NAMED_X_Y_Z` for
+a patch release) before `RELEASES`, whose comment says what it adds and
+drops. To finish the pull request, review the new snapshots and any new
+`NAMED_` list (add why it changed, with the issue) and merge it.
+release-please doesn't regenerate its pull request for that `test:` commit,
+so the merge starts `release-pr-refresh`, which updates the open release
+pull request's branch with main as the release app, and its checks run again.
+If the job fails, run the script by hand at the tag
+(`git checkout vVERSION`). When only the row is missing, the script has
 written everything else: add the row with the protocol version and the
 capabilities the release's requests name. Then open the pull request
 yourself, saying how the stores were made.
