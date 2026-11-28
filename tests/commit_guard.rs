@@ -2503,10 +2503,12 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
 }
 
 /// A formatter that joins one session's line with another's makes a line
-/// neither wrote. `commit --mine` cannot tell whose it is: it refuses,
-/// naming the file, and commits and stages nothing.
+/// both wrote (issue #689). Each session's `commit --mine` takes its own
+/// part: the first to commit takes the joined line with the line it
+/// replaced, and the other's commit then takes the rest. Neither is left
+/// with lines no one wrote.
 #[test]
-fn a_formatter_joining_two_sessions_lines_into_one_is_refused_not_guessed() {
+fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "shared.txt", "line 10\n", "alice(a,\n");
     f.edit(BOB, "bob-1", "shared.txt", "line 11\n", "b) // Bob\n");
@@ -2519,16 +2521,31 @@ fn a_formatter_joining_two_sessions_lines_into_one_is_refused_not_guessed() {
         joined.contains("line 9\nalice(a, b) // Bob\nline 12"),
         "{joined}"
     );
-    let index = fs::read(f.work().join(".git/index")).unwrap();
 
     let output = f.commit_mine(ALICE, "Alice");
-    let text = said(&output);
-    assert!(!output.status.success(), "{text}");
-    assert!(text.contains("nothing was committed"), "{text}");
-    assert!(text.contains("shared.txt"), "{text}");
-    assert_eq!(f.subjects(), "start\n");
-    assert_eq!(fs::read(f.work().join(".git/index")).unwrap(), index);
+    assert!(output.status.success(), "{}", said(&output));
+    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    assert_eq!(
+        committed,
+        numbered().replace("line 10\n", "alice(a, b) // Bob\n"),
+        "{committed}"
+    );
     assert_eq!(f.read("shared.txt"), joined);
+    // What is left is Bob's part: his line 11, which the join removed.
+    let left = git(&f.work(), &["diff", "-U0"]);
+    let changed: Vec<&str> = left
+        .lines()
+        .filter(|line| {
+            line.starts_with(['+', '-']) && !line.starts_with("+++") && !line.starts_with("---")
+        })
+        .collect();
+    assert_eq!(changed, ["-line 11"], "{left}");
+
+    let output = f.commit_mine(BOB, "Bob");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), joined);
+    assert_eq!(f.subjects(), "Bob\nAlice\nstart\n");
+    assert_eq!(f.status(), "");
 }
 
 // ---------------------------------------------------------------------------

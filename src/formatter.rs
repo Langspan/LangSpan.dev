@@ -5,9 +5,10 @@
 //! In a checkout several sessions share, `cargo fmt --all`, `prettier
 //! --write .` or a test run with `LANGSPAN_UPDATE_GOLDEN` set rewrites every
 //! file it reaches, another session's uncommitted ones too. Lines it only
-//! reformats keep their author (issue #141), but a change of tokens, or a
-//! line joined from two sessions' lines, is credited to no one (issue #98),
-//! so that session's `commit --mine` refuses it; and its next edit of the
+//! reformats keep their author (issue #141), and a line joined from two
+//! sessions' lines is both's (issue #689), but a change of tokens is
+//! credited to no one (issue #98), so that session's `commit --mine`
+//! refuses it; and its next edit of the
 //! file is refused as stale. Before such a command, the Bash pre-tool hook
 //! finds which other live sessions have uncommitted changes in files the
 //! command may rewrite and holds the command once for each set of files,

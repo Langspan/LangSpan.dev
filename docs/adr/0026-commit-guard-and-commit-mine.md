@@ -282,10 +282,17 @@ reformatted line stays the session's that wrote it: `commit --mine` takes
 the runner's reformatted hunk and leaves the other's, which that session's
 own `commit --mine` then takes (test
 `a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runners`).
-A reflow that joins one session's line with another's makes a line neither
-wrote; its hunk is not known, and `commit --mine` refuses with nothing
-committed (test
-`a_formatter_joining_two_sessions_lines_into_one_is_refused_not_guessed`).
+A reflow that joins one session's line with another's makes a line both
+wrote (changed 28 November 2026, issue #689; it was refused before, leaving
+the line no one's and both sessions' `commit --mine` stuck on it). Each
+session gives up its own line and is credited with the joined one, as with
+any line two sessions wrote: it goes with the lines around it. The first
+session to commit takes the joined line with the line it replaced, the
+other session's part of the code included, and the other's commit takes the
+rest (test
+`a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both`).
+A line of no known session's in the joined group still credits it to no
+one.
 
 A failed Git step, in `commit --mine` or in the guard's own reads, is
 reported with the step, its exit status and Git's standard error as

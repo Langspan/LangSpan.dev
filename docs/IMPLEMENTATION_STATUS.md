@@ -152,7 +152,11 @@ Fixed on `main` since the validation:
   `LANGSPAN_UPDATE_GOLDEN` set and no test filter is held the same way; one
   scoped with a filter, `-E` or `--test` is not
   ([ADR 0011](adr/0011-shell-writes.md)). Tested with two sessions' real
-  hooks, a real daemon and real Git (`tests/formatter_notice.rs`).
+  hooks, a real daemon and real Git (`tests/formatter_notice.rs`). A line a
+  formatter joins from two sessions' lines is now credited to both, so each
+  session's `commit --mine` takes its part instead of both refusing it
+  ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md); tested in
+  `tests/commit_guard.rs`). No real host has run either yet.
 - Issue #99: `commit --mine` no longer reports a file as wholly another
   session's because that session made one write whose lines are not known.
   Such a file is still attributed hunk by hunk; a hunk whose lines that

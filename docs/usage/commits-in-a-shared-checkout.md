@@ -252,10 +252,12 @@ session edited through its edit tool while the command ran
 ([ADR 0011](../adr/0011-shell-writes.md)). A line two sessions both wrote (a
 blank line, a closing brace) goes with the lines around it in a hunk, so it
 does not stop either session's `commit --mine`
-([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)).
+([ADR 0026](../adr/0026-commit-guard-and-commit-mine.md)). So is a line a
+formatter joins from one session's line and another's: the first of the two
+to commit takes it with its own lines, and the other's commit takes the rest.
 
-A reformat that changes tokens, or joins one session's line with another's,
-still leaves lines nobody's. So before such a command runs, the Bash pre-tool
+A reformat that changes tokens still leaves lines nobody's. So before such a
+command runs, the Bash pre-tool
 hook holds it, once, when other live sessions have uncommitted changes in
 files it may rewrite: "LangSpan held this command: it may rewrite files that
 another live session in this checkout has not committed.", then each session
