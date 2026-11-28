@@ -59,12 +59,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
-      # Dev-only, pinned, install scripts off (docs/dependencies.md). The
-      # client itself has no dependencies.
+      # Dev-only, from the committed package-lock.json with its integrity
+      # hashes, install scripts off (docs/dependencies.md). The client
+      # itself has no dependencies.
       - name: Type-check the client
         working-directory: clients/typescript
         run: |
-          npm install --no-save --no-package-lock --ignore-scripts typescript@5.9.3 @types/node@22.18.0
+          npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install tsc -p .
       - name: Run the client's tests
         working-directory: clients/typescript
