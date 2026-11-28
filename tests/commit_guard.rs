@@ -848,6 +848,145 @@ fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothin
     assert_eq!(f.read("shared.txt"), content);
 }
 
+/// Issue #688: one hunk it cannot attribute does not hold back the rest.
+/// Real hooks, coordinator and Git: what is verified is the commit Git made,
+/// the shared index after it, and the journal it keeps for the hunk left out.
+#[test]
+fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_attribute() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
+    f.edit(
+        ALICE,
+        "alice-18",
+        "shared.txt",
+        "line 18\n",
+        "line 18, by Alice\n",
+    );
+    // Lines 2-3: Alice's and Bob's lines in one hunk that cannot be split.
+    replace_alices_line(&f);
+    f.edit(BOB, "bob-b", "b.txt", "beta", "beta, by Bob");
+    let content = f.read("shared.txt");
+
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_json("Alice"));
+    let ran = ran.unwrap();
+    assert_eq!(ran.status.code(), Some(3), "{}", said(&ran));
+    let report: Value = serde_json::from_str(&stdout_of(&ran)).unwrap();
+    assert_eq!(report["result"], "partial", "{report}");
+    assert_eq!(report["paths"], json!(["a.txt", "shared.txt"]), "{report}");
+    assert_eq!(report["refused"][0]["path"], "shared.txt", "{report}");
+    assert_eq!(report["refused"].as_array().unwrap().len(), 1, "{report}");
+    let reason = report["refused"][0]["reason"].as_str().unwrap();
+    assert!(reason.contains(&format!("claude-code.{BOB}")), "{report}");
+    assert_eq!(
+        report["left"],
+        json!([{"path": "b.txt", "sessions": [format!("claude-code.{BOB}")]}]),
+        "{report}"
+    );
+    assert!(report.get("index").is_none(), "{report}");
+
+    // Committed: a.txt and Alice's line 18; never Bob's lines or the mixed hunk.
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
+    let only_18 = numbered().replace("line 18\n", "line 18, by Alice\n");
+    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_18);
+    assert_eq!(f.read("shared.txt"), content);
+    assert_eq!(f.status(), " M b.txt\n M shared.txt\n");
+    assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
+    // Alice's lines in the hunk left out are still known as hers.
+    let mine = f.status_mine(ALICE, "alice-status");
+    assert_eq!(mine["files"][0]["path"], "shared.txt", "{mine}");
+    assert_eq!(mine["files"][0]["owner"], "unknown", "{mine}");
+
+    // Run again: nothing else is hers, so nothing is committed (exit 1).
+    let (_, again) = f.bash_call(ALICE, "alice-again", &f.commit_mine_command("again"));
+    let again = again.unwrap();
+    let text = said(&again);
+    assert_eq!(again.status.code(), Some(1), "{text}");
+    assert!(text.contains("nothing was committed"), "{text}");
+    assert_eq!(f.subjects(), "Alice\nstart\n");
+}
+
+/// Review of #695: after a partial commit the journal keeps Alice's claims
+/// only for lines not committed, so a line she committed does not make
+/// Bob's later copy of it hers. Real hooks, journal and Git: what is
+/// verified is what the next commit takes after the first one's journal
+/// rewrite.
+#[test]
+fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_sessions() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-x", "shared.txt", "line 10\n", "line 10\nX\n");
+    // Lines 2-3, Alice's and the owner's by hand, are refused, so the
+    // commit is partial.
+    f.edit(
+        ALICE,
+        "alice-2",
+        "shared.txt",
+        "line 2\n",
+        "line 2, Alice\n",
+    );
+    let by_hand = f
+        .read("shared.txt")
+        .replace("line 3\n", "line 3, by hand\n");
+    fs::write(f.work().join("shared.txt"), by_hand).unwrap();
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_json("Alice"));
+    let ran = ran.unwrap();
+    let report: Value = serde_json::from_str(&stdout_of(&ran)).unwrap();
+    assert_eq!(report["result"], "partial", "{report}");
+    assert!(git(&f.work(), &["show", "HEAD:shared.txt"]).contains("line 10\nX\n"));
+
+    // Alice inserts W; Bob inserts X and Z below it: one hunk `+W +X +Z`,
+    // where only W is Alice's.
+    f.reread_and_edit(ALICE, "alice-w", "shared.txt", "line 14\n", "line 14\nW\n");
+    f.reread_and_edit(BOB, "bob-xz", "shared.txt", "W\n", "W\nX\nZ\n");
+    let (_, again) = f.bash_call(ALICE, "alice-again", &f.commit_mine_json("again"));
+    let again = again.unwrap();
+    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    assert_eq!(
+        committed.matches("X\n").count(),
+        1,
+        "{}\n{committed}",
+        said(&again)
+    );
+    assert!(committed.contains("line 14\nW\nline 15\n"), "{committed}");
+}
+
+/// The text of a partial commit says what was committed, what was left out
+/// and why, and how to commit it. Real Git: the hunk is the owner's edit.
+#[test]
+fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
+    f.edit(
+        ALICE,
+        "alice-2",
+        "shared.txt",
+        "line 2\n",
+        "line 2, by Alice\n",
+    );
+    // The owner changes the next line by hand: part Alice's, part nobody's.
+    let content = f
+        .read("shared.txt")
+        .replace("line 3\n", "line 3, by hand\n");
+    fs::write(f.work().join("shared.txt"), &content).unwrap();
+
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_command("Alice"));
+    let ran = ran.unwrap();
+    let text = said(&ran);
+    assert_eq!(ran.status.code(), Some(3), "{text}");
+    assert!(
+        text.contains("Committed this session's changes of 1 file(s) as "),
+        "{text}"
+    );
+    let left_out = "Left out, because LangSpan could not tell whose they are:\n";
+    assert!(
+        text.contains(&format!("{left_out}  shared.txt (lines 2-3): ")),
+        "{text}"
+    );
+    assert!(text.contains("langspan status --mine"), "{text}");
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
+    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), numbered());
+    assert_eq!(f.status(), " M shared.txt\n");
+}
+
 #[test]
 fn commit_mine_with_an_explicit_session_needs_no_hook_and_says_when_nothing_is_its_own() {
     let f = Fixture::new();
@@ -989,6 +1128,44 @@ fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_ch
     assert!(text.contains("another session"), "{text}");
     assert!(text.contains(BOB), "{text}");
     assert!(!f.head_files().contains("bin.dat"), "{}", f.head_files());
+}
+
+/// Review of #695: in a named file, a hunk that joins this session's edit
+/// with lines a generator added next to it, unjournaled, is taken whole, as
+/// is a new file the session wrote and a generator then extended. Needs the
+/// real journal, Git's diff and the CLI process.
+#[test]
+fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.write(ALICE, "alice-2", "new.txt", "written\n");
+    for file in ["a.txt", "new.txt"] {
+        let mut grown = f.read(file);
+        grown.push_str("generated\n");
+        fs::write(f.work().join(file), grown).unwrap();
+    }
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(f.state())
+        .args(["commit", "--mine", "--json", "--session"])
+        .arg(format!("claude-code.{ALICE}"))
+        .arg("--root")
+        .arg(f.work())
+        .args(["-m", "mixed", "a.txt", "new.txt"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let text = said(&output);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("\"committed\""), "{text}");
+    assert!(
+        text.contains("\"claimed\":[\"a.txt\",\"new.txt\"]"),
+        "{text}"
+    );
+    assert!(!f.status().contains("a.txt"), "{}", f.status());
+    assert!(!f.status().contains("new.txt"), "{}", f.status());
 }
 
 impl Fixture {

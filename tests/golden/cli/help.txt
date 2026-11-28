@@ -246,7 +246,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  all its own, its hunks of files that hold others'
                                  too. Staged in a private index, committed with your
                                  identity and hooks; other changes stay as they are,
-                                 staged or not. Refuses (exit 1) a hunk whose author is
+                                 staged or not. Skips (exit 3) a hunk whose author is
                                  not known. With PATH..., only those files, and lines
                                  no session wrote in them (a script's output) are this
                                  session's unless another session has uncommitted

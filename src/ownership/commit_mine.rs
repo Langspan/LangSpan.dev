@@ -2,12 +2,12 @@
 
 use super::attribution::{Owner, Reading, file_owners, is_own, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
-use super::commit_diff::{FileDiff, apply_exactly, in_one_order, patch};
+use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::status_mine::{current_head, private_name};
 use crate::journal::{self, Entry};
 use serde::Serialize;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Component, Path, PathBuf},
     time::{Duration, Instant},
@@ -29,9 +29,19 @@ pub struct Refusal {
     pub reason: String,
 }
 
+impl Refusal {
+    fn line(&self) -> String {
+        format!("  {} ({}): {}", self.path, self.lines, self.reason)
+    }
+}
+
+/// What to do with a change `commit --mine` cannot attribute.
+const COMMIT_YOURSELF: &str = "Commit them yourself with paths you name (git commit -m \"...\" -- PATH...) once you know they are yours, or ask the owner.";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MineReport {
-    /// `committed`, `nothing_to_commit` or `refused`.
+    /// `committed`, `partial` (committed, with `refused` left out),
+    /// `nothing_to_commit` or `refused`.
     pub result: &'static str,
     pub session_id: String,
     pub commit: Option<String>,
@@ -57,6 +67,8 @@ impl MineReport {
     pub fn exit_code(&self) -> u8 {
         match self.result {
             "refused" => 1,
+            // Committed, but some of this session's changes are left.
+            "partial" => 3,
             _ => 0,
         }
     }
@@ -65,12 +77,19 @@ impl MineReport {
     pub fn text(&self) -> String {
         let mut out = Vec::new();
         match self.result {
-            "committed" => out.push(format!(
-                "Committed this session's changes of {} file(s) as {}: {}.",
-                self.paths.len(),
-                self.commit.as_deref().unwrap_or("?"),
-                self.paths.join(", ")
-            )),
+            "committed" | "partial" => {
+                out.push(format!(
+                    "Committed this session's changes of {} file(s) as {}: {}.",
+                    self.paths.len(),
+                    self.commit.as_deref().unwrap_or("?"),
+                    self.paths.join(", ")
+                ));
+                if !self.refused.is_empty() {
+                    out.push("Left out, because LangSpan could not tell whose they are:".into());
+                    out.extend(self.refused.iter().map(Refusal::line));
+                    out.push(COMMIT_YOURSELF.into());
+                }
+            }
             "nothing_to_commit" => out.push(format!(
                 "Nothing of this session's is uncommitted ({}); nothing was committed.",
                 self.session_id
@@ -79,13 +98,8 @@ impl MineReport {
                 out.push(
                     "LangSpan could not tell whose these changes are, so nothing was committed and nothing was staged:".into(),
                 );
-                for refusal in &self.refused {
-                    out.push(format!(
-                        "  {} ({}): {}",
-                        refusal.path, refusal.lines, refusal.reason
-                    ));
-                }
-                out.push("Commit them yourself with paths you name (git commit -m \"...\" -- PATH...) once you know they are yours, or ask the owner.".into());
+                out.extend(self.refused.iter().map(Refusal::line));
+                out.push(COMMIT_YOURSELF.into());
             }
         }
         if !self.claimed.is_empty() {
@@ -229,13 +243,9 @@ fn plan(
                 });
                 continue;
             }
-            if owners.contains(&Owner::Nobody) {
+            let lines = claims.get(file.path.as_str());
+            if take_unwritten(me, &file, &mut owners, attributed.whole, lines) {
                 planned.claimed.push(file.path.clone());
-            }
-            for owner in &mut owners {
-                if *owner == Owner::Nobody {
-                    *owner = Owner::Own;
-                }
             }
         }
         let mut own = Vec::new();
@@ -251,7 +261,13 @@ fn plan(
                         Some(hunk) if !attributed.whole => lines_of(hunk),
                         _ => "the whole file".into(),
                     },
-                    reason: (*reason).into(),
+                    reason: match attributed.foreign.get(index) {
+                        Some(theirs) if !theirs.is_empty() => format!(
+                            "{reason}; some of its lines are another session's ({})",
+                            theirs.iter().cloned().collect::<Vec<_>>().join(", ")
+                        ),
+                        _ => (*reason).into(),
+                    },
                 }),
             }
         }
@@ -278,13 +294,60 @@ fn plan(
             });
             continue;
         }
-        planned.left.push(Left {
-            path: file.path.clone(),
-            sessions: others.into_iter().collect(),
-        });
+        // A hunk refused is reported there, not as left.
+        if owners
+            .iter()
+            .any(|o| matches!(o, Owner::Others(_) | Owner::Nobody))
+        {
+            planned.left.push(Left {
+                path: file.path.clone(),
+                sessions: others.into_iter().collect(),
+            });
+        }
         planned.staged.push((file, Choice::Hunks(own)));
     }
     planned
+}
+
+/// In a named file no other session changed: its hunks no session wrote,
+/// and those of this session's lines and no session's (review of #695), as
+/// this session's; whether any was taken. A hunk with a line another session
+/// wrote too, even shared with this one, is not.
+fn take_unwritten(
+    me: &str,
+    file: &FileDiff,
+    owners: &mut [Owner],
+    whole: bool,
+    lines: Option<&journal::FileLines<'_>>,
+) -> bool {
+    let mut taken = false;
+    for (index, owner) in owners.iter_mut().enumerate() {
+        let take = match owner {
+            Owner::Nobody => true,
+            Owner::Unknown(_) => whole || only_mine(me, file.hunks.get(index), lines),
+            _ => false,
+        };
+        if take {
+            *owner = Owner::Own;
+            taken = true;
+        }
+    }
+    taken
+}
+
+/// Whether no line of `hunk` is another session's, even shared with this
+/// one: its lines are this session's or no session's.
+fn only_mine(me: &str, hunk: Option<&Hunk>, lines: Option<&journal::FileLines<'_>>) -> bool {
+    let (Some(hunk), Some(lines)) = (hunk, lines) else {
+        return hunk.is_some();
+    };
+    let claimants = |keys: &[String], by: &BTreeMap<&str, BTreeSet<&str>>| {
+        keys.iter()
+            .filter_map(|key| by.get(key.as_str()))
+            .flatten()
+            .all(|session| is_own(me, session))
+    };
+    claimants(&hunk.removed, &lines.removed) && claimants(&hunk.added, &lines.added)
 }
 
 pub(super) fn git_in(
@@ -868,7 +931,7 @@ pub fn commit_mine(
     // At most two attempts: if HEAD moves under the first, this session's
     // changes are planned again on top of the commit that moved it.
     let mut moved = false;
-    let (report, commit) = loop {
+    let (report, commit, taken) = loop {
         let mut files = diff(&root, &[&head], &[], deadline)?;
         files.extend(untracked(&root, &root, &[], deadline)?);
         if !named.is_empty() {
@@ -898,7 +961,8 @@ pub fn commit_mine(
             index: None,
             moved,
         };
-        if !report.refused.is_empty() {
+        // What it cannot attribute is left out; the rest is committed.
+        if !report.refused.is_empty() && planned.staged.is_empty() {
             report.paths.clear();
             report.claimed.clear();
             return Ok(report);
@@ -908,7 +972,7 @@ pub fn commit_mine(
             return Ok(report);
         }
         match commit_on(&root, &git_dir, &head, &planned.staged, message, deadline) {
-            Ok(commit) => break (report, commit),
+            Ok(commit) => break (report, commit, taken_lines(&planned.staged)),
             Err(Attempt::Moved) if !moved => {
                 moved = true;
                 head = current_head(&root, deadline)?;
@@ -932,10 +996,21 @@ pub fn commit_mine(
             .map(|short| String::from_utf8_lossy(&short).trim().to_owned())
             .unwrap_or_else(|_| commit.clone()),
     );
-    report.result = "committed";
+    report.result = if report.refused.is_empty() {
+        "committed"
+    } else {
+        "partial"
+    };
     // The shared index learns the commit: this session's changes, on top of
     // whatever else is staged there, so they do not show as staged undone.
-    let committed: BTreeSet<String> = report.paths.iter().cloned().collect();
+    let committed: Committed = report
+        .paths
+        .iter()
+        .map(|path| {
+            let refused = report.refused.iter().filter(|r| r.path == *path);
+            (path.clone(), refused.map(|r| r.lines.clone()).collect())
+        })
+        .collect();
     let reading = Reading {
         deadline,
         made: Some(&commit),
@@ -953,32 +1028,68 @@ pub fn commit_mine(
         .map(|entry| entry.session_id.clone())
         .filter(|session| is_own(session_id, session))
         .collect();
-    journal::forget(state_dir, &root, &sessions, &committed);
+    // A file with a hunk left out keeps its entries for the lines left out:
+    // they say whose those are.
+    let (whole, partly): (Committed, Committed) = committed
+        .into_iter()
+        .partition(|(_, left_out)| left_out.is_empty());
+    journal::forget(state_dir, &root, &sessions, &whole.into_keys().collect());
+    for path in partly.keys() {
+        if let Some(lines) = taken.get(path) {
+            journal::discount(state_dir, &root, &sessions, path, lines);
+        }
+    }
     Ok(report)
 }
 
+/// Each committed file, with the lines of its hunks the commit left out.
+type Committed = BTreeMap<String, BTreeSet<String>>;
+
+/// The lines the commit took of each file it took only some hunks of.
+fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, journal::Lines> {
+    staged
+        .iter()
+        .filter_map(|(file, choice)| match choice {
+            Choice::Hunks(own) => {
+                let hunks = own.iter().filter_map(|index| file.hunks.get(*index));
+                let (mut added, mut removed) = (Vec::new(), Vec::new());
+                for hunk in hunks {
+                    added.extend(hunk.added.iter().cloned());
+                    removed.extend(hunk.removed.iter().cloned());
+                }
+                Some((file.path.clone(), journal::Lines { added, removed }))
+            }
+            Choice::Whole => None,
+        })
+        .collect()
+}
+
 /// After the commit: stage the committed changes in the shared index too,
-/// leaving everything else in it as it was.
+/// leaving everything else in it as it was. The hunks left out are refused
+/// again there and stay unstaged.
 fn update_shared_index(
     root: &Path,
     git_dir: &Path,
     me: &str,
-    committed: &BTreeSet<String>,
+    committed: &Committed,
     entries: &[Entry],
     reading: Reading,
 ) -> Result<(), String> {
     let deadline = reading.deadline;
     let pathspecs: Vec<String> = committed
-        .iter()
+        .keys()
         .map(|path| format!(":(literal){path}"))
         .collect();
     let mut files = diff(root, &[], &pathspecs, deadline)?;
     files.extend(
         untracked(root, root, &pathspecs, deadline)?
             .into_iter()
-            .filter(|file| committed.contains(&file.path)),
+            .filter(|file| committed.contains_key(&file.path)),
     );
-    let planned = plan(me, root, files, entries, reading);
+    let mut planned = plan(me, root, files, entries, reading);
+    planned
+        .refused
+        .retain(|r| !committed.get(&r.path).is_some_and(|l| l.contains(&r.lines)));
     if let Some(refusal) = planned.refused.first() {
         return Err(format!(
             "{} ({}) does not split the same way against it: {}",
@@ -1018,6 +1129,33 @@ mod tests {
             assert!(error.contains("is not a file in this checkout"), "{error}");
         }
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A named file's hunk is taken only when none of its lines is another
+    /// session's, alone or shared with this one (review of #695).
+    #[test]
+    fn only_mine_refuses_a_line_another_session_wrote_too() {
+        let hunk = Hunk {
+            old_start: 1,
+            old_len: 1,
+            new_start: 1,
+            new_len: 2,
+            removed: vec!["old".into()],
+            added: vec!["mine".into(), "generated".into()],
+            body: Vec::new(),
+            piece: None,
+        };
+        let mut lines = journal::FileLines::default();
+        lines.removed.insert("old", BTreeSet::from(["me"]));
+        lines.added.insert("mine", BTreeSet::from(["me", "me.sub"]));
+        assert!(only_mine("me", Some(&hunk), Some(&lines)));
+        assert!(only_mine("me", Some(&hunk), None));
+        assert!(!only_mine("me", None, Some(&lines)));
+        lines.added.insert("mine", BTreeSet::from(["me", "bob"]));
+        assert!(!only_mine("me", Some(&hunk), Some(&lines)));
+        lines.added.insert("mine", BTreeSet::from(["me"]));
+        lines.removed.insert("old", BTreeSet::from(["bob"]));
+        assert!(!only_mine("me", Some(&hunk), Some(&lines)));
     }
 
     /// `..` after a symlinked directory leaves the directory the link points
