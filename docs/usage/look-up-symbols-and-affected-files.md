@@ -65,10 +65,13 @@ tools/bench.rs:40 function upload — fn upload()
 At a prompt the code briefing ranks the same way, with the paths and
 qualifiers the prompt names (`store` in `store::upload`, `upload.rs`) ranked
 after exported definitions. The top definition comes first with why, and
-`used by` its ranked dependents:
+`used by` its ranked dependents. Each definition carries its line range, so
+an agent can read only those lines before an edit, and a list that names
+every file mentioning the name ends `no other indexed file mentions it`, so
+an agent can skip a search for callers:
 
 ```text
-- "upload": function at "src/store/upload.rs":14, exported (you edited this file): "pub fn upload(path: &Path) -> Result<()>"; used by "src/api/routes.rs" (3, codex session bob is editing it), "src/cli.rs" (1); also function at "tools/bench.rs":40: "fn upload()"
+- "upload": function at "src/store/upload.rs":14-31, exported (you edited this file): "pub fn upload(path: &Path) -> Result<()>"; used by "src/api/routes.rs" (3, codex session bob is editing it), "src/cli.rs" (1); no other indexed file mentions it; also function at "tools/bench.rs":40-42: "fn upload()"
 ```
 
 `references` finds mentions of the name. `impact` lists the file's

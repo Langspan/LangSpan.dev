@@ -7,10 +7,11 @@ use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
     InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
     RemoteLink, RemotePeer, RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity,
-    SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
+    SessionId, SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
     WorkspaceGit, error,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::{iter, mem};
@@ -147,9 +148,9 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
                 None => session.generation == *generation,
             }
     };
-    let shown_sessions: BTreeMap<String, Session> = sessions
+    let shown_sessions: BTreeMap<SessionId, Session> = sessions
         .iter()
-        .filter(|(id, session)| shown(id, session))
+        .filter(|(id, session)| shown(id.as_str(), session))
         .map(|(id, session)| (id.clone(), session.clone()))
         .collect();
     summary.omitted_sessions = (sessions.len() - shown_sessions.len()) as u64;
@@ -382,13 +383,13 @@ pub fn shrink_status(
     let mut idle: Vec<(u64, String)> = view
         .sessions
         .keys()
-        .filter(|id| !holding.contains(*id))
+        .filter(|id| !holding.contains(id.as_str()))
         .map(|id| {
             let last = view
                 .activity
-                .get(id)
+                .get(id.as_str())
                 .map_or(0, SessionActivity::last_seen_ms);
-            (last, id.clone())
+            (last, id.to_string())
         })
         .collect();
     // Newest last, so that the oldest are popped from the front in chunks.
@@ -601,8 +602,10 @@ impl StatusRecord {
                     "a record part is applied only as the whole record its parts make",
                 ));
             }
-            Self::Workspace { key, workspace } => drop(state.workspaces.insert(key, workspace)),
-            Self::Session { key, session } => drop(state.sessions.insert(key, session)),
+            Self::Workspace { key, workspace } => {
+                drop(state.workspaces.insert(key.into(), workspace))
+            }
+            Self::Session { key, session } => drop(state.sessions.insert(key.into(), session)),
             Self::Intent { key, intent } => drop(state.intents.insert(key, intent)),
             Self::Lease { key, lease } => drop(state.leases.insert(key, lease)),
             Self::SessionLiveness { key, liveness } => {
@@ -735,9 +738,9 @@ fn parse_cursor(text: &str) -> Result<Cursor, CoreError> {
 
 type Page<'a> = Box<dyn Iterator<Item = (StatusPosition, StatusRecord)> + 'a>;
 
-fn entries<'a, V: Clone + 'a>(
+fn entries<'a, K: Ord + Borrow<str> + Clone + Into<String> + 'a, V: Clone + 'a>(
     kind: usize,
-    map: &'a BTreeMap<String, V>,
+    map: &'a BTreeMap<K, V>,
     after: Option<&Cursor>,
     record: fn(String, V) -> StatusRecord,
 ) -> Page<'a> {
@@ -759,9 +762,9 @@ fn entries<'a, V: Clone + 'a>(
             StatusPosition {
                 kind,
                 index: 0,
-                key: key.clone(),
+                key: key.clone().into(),
             },
-            record(key.clone(), value.clone()),
+            record(key.clone().into(), value.clone()),
         )
     }))
 }

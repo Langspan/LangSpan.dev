@@ -75,7 +75,7 @@ pub fn doctor(
                 hosts: state
                     .sessions
                     .keys()
-                    .filter_map(|id| id.split_once('.').map(|(host, _)| host.to_owned()))
+                    .filter_map(|id| id.as_str().split_once('.').map(|(host, _)| host.to_owned()))
                     .collect(),
             });
             note(
