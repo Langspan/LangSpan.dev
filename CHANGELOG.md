@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.12.0](https://github.com/Langspan/LangSpan.dev/compare/v0.11.0...v0.12.0) (2026-11-28)
+
+
+### Features
+
+* a hash-chained event log with replay and verify ([#91](https://github.com/Langspan/LangSpan.dev/issues/91)) ([#649](https://github.com/Langspan/LangSpan.dev/issues/649)) ([c539547](https://github.com/Langspan/LangSpan.dev/commit/c539547f5b95911bef824a49b110f6976730c264))
+* tell a session when main moves under its work ([#558](https://github.com/Langspan/LangSpan.dev/issues/558)) ([#618](https://github.com/Langspan/LangSpan.dev/issues/618)) ([9930ad4](https://github.com/Langspan/LangSpan.dev/commit/9930ad469ad8d1534421842a27ed69f73426e6d9))
+
+
+### Bug fixes
+
+* the status page names 0.11.0, and each release PR bumps it ([#644](https://github.com/Langspan/LangSpan.dev/issues/644)) ([#654](https://github.com/Langspan/LangSpan.dev/issues/654)) ([72b96a3](https://github.com/Langspan/LangSpan.dev/commit/72b96a3cad95c90b3fd6961b9a15a104f29907c1))
+
+
+### Performance
+
+* cut the context LangSpan adds to each session ([#624](https://github.com/Langspan/LangSpan.dev/issues/624)) ([#650](https://github.com/Langspan/LangSpan.dev/issues/650)) ([94e3704](https://github.com/Langspan/LangSpan.dev/commit/94e37041b238ecea3ec9b414b907d693349e7086))
+* give the LangSpan arm its skill as system prompt text, not the Skill tool ([#624](https://github.com/Langspan/LangSpan.dev/issues/624)) ([#634](https://github.com/Langspan/LangSpan.dev/issues/634)) ([1289a43](https://github.com/Langspan/LangSpan.dev/commit/1289a43fcadca43ccee3ca16f9081bad75775424))
+
 ## [0.11.0](https://github.com/Langspan/LangSpan.dev/compare/v0.10.0...v0.11.0) (2026-11-28)
 
 
