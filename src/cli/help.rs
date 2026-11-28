@@ -329,6 +329,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  200 bytes. Sound off unless --sound on. Kept as notify
                                  and notify_sound in config.json; status names the
                                  notifier found on this PATH, or says none was
+  websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
+                                 ("websocket" in config.json), printed once and kept
+                                 only as a digest; revoke stops it at once
   statusline [--root DIR] [--deadline-ms N]
                                  One line for the person: current sessions of this
                                  repository and refusals since local midnight, as

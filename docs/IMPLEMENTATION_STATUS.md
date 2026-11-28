@@ -50,7 +50,12 @@ the [observation spool](adr/0014-observation-spool.md);
 [release pipeline](adr/0031-releases.md); the
 [LangSpan skill](adr/0034-langspan-skill.md) (`install --skill`, off by
 default; tested with a temporary home; a real Codex read its `AGENTS.md` section and
-quoted its stale-source rule, `docs/evidence/codex-real-host/`). The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
+quoted its stale-source rule, `docs/evidence/codex-real-host/`);
+[protocol subscriptions](protocol/README.md#subscriptions) over the socket and
+an opt-in loopback WebSocket ([ADR 0043](adr/0043-coordination-protocol.md#transport),
+issues #628 and #653: a subscribed session is pushed a peer's change, tested
+with two sessions on a real coordinator over both transports; no hook or host
+subscribes yet, and no browser run is retained). The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
 
 **Roadmap and the launch bar.** A source-level capability review on

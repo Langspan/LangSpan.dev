@@ -20,17 +20,17 @@ appear in all capitals, as shown here.
 
 Protocol 1 is wire version 10 plus four capabilities (ADR 0043,
 "Versioning"). The reference coordinator answers wire version 10 today and
-grants two of the four:
+grants three of the four:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
-| `subscriptions` | Not built | `subscribe`, its event frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
+| `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
 | `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
 | `composition_table` | Built in the coordinator | [The conflict table](#the-conflict-table): a lease's `rebased_over` and its `rekeyed`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | Not built | `digest`, `prev_digest` and stored JSON on events; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
 
 This document specifies the frames that exist today in full, with schemas
-and scenario vectors. It names the frames of the capabilities not built yet
+and, for the request and answer frames, scenario vectors. It names the frames of the capabilities not built yet
 in [Frames not built yet](#frames-not-built-yet), without schemas or vectors.
 Each slice adds its own when it lands. A coordinator conforms to protocol 1
 when it grants all four capabilities and passes the scenario vectors. No
@@ -58,15 +58,39 @@ MUST NOT depend on them.
 
 ## Transport
 
-The transport is a Unix domain stream socket.
+The transport is a Unix domain stream socket, and, when the owner turns it
+on, a WebSocket on loopback. Both carry the same frames.
 
 - The coordinator MUST create the socket with mode `0600` inside a directory
   of mode `0700`, both owned by the user it runs as.
 - The coordinator MUST refuse a connection whose peer runs as another user.
-- The coordinator MUST NOT listen on a network address in protocol 1.
-- One connection carries exactly one request and one response. The client
-  writes one request frame. The coordinator writes one response frame and
-  closes the connection.
+- The coordinator MUST NOT listen on a network address other than the
+  WebSocket below.
+- A socket connection carries exactly one request and one response, unless
+  its request is [`subscribe`](#subscriptions). The client writes one
+  request frame. The coordinator writes one response frame and closes the
+  connection.
+
+**The WebSocket** (RFC 6455) is for a browser or another tool that cannot
+open a Unix socket. It adds no command and grants nothing the socket does
+not.
+
+- A coordinator MUST NOT listen on it unless its owner configured it, and
+  MUST NOT listen on any address that is not loopback (`127.0.0.0/8` or
+  `::1`). The reference refuses to start with such an address.
+- A client offers the subprotocols `langspan.v1` and `langspan.token.TOKEN`,
+  where `TOKEN` is a client token the owner issued. The coordinator answers
+  `langspan.v1`.
+- The coordinator MUST refuse the handshake, before it reads any frame,
+  when the `Host` header does not name the address the client connected to
+  (or `localhost` with that port), when an `Origin` header is not one the
+  owner listed, or when the token is missing, unknown or revoked. The
+  reference answers 421, 403 and 401.
+- Each text message is one frame, without the newline. A client MUST mask
+  its frames and MUST NOT fragment them; a message is at most 65,536 bytes.
+  The coordinator answers pings and closes on any other frame.
+- A WebSocket connection is held: it carries any number of requests, each
+  answered in order, and the frames of its subscriptions.
 
 A frame is one JSON object (RFC 8259) encoded as UTF-8 and followed by one
 newline byte (`0x0A`). A frame is at most 65,536 bytes including that newline.
@@ -513,22 +537,76 @@ know, and still read the rest of the page.
 The state at `seq` N is the fold of events 1 to N. A coordinator MAY store
 its state in any form, as long as it answers as this document says.
 
+## Subscriptions
+
+Capability `subscriptions`
+([`schema/subscription.schema.json`](schema/subscription.schema.json)). A
+`subscribe` request has the fields of a request, and MUST name
+`subscriptions` in `capabilities`. Its command:
+
+| Field | Meaning |
+| --- | --- |
+| `workspace_id`, `session_id` | The workspace whose changes it watches, and the subscribing session, whose own changes are not sent. |
+| `keys` | 1 to 64 patterns, each a `key` (a [versioned key](#report_keys)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
+| `dependents` | OPTIONAL, 0 to 2: also watch each file that depends on the keys' files through the source index, up to that many edges. |
+| `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
+
+A socket connection whose first request is `subscribe` is held, as every
+WebSocket connection is: it then carries further requests, `subscribe`
+among them, until the client closes it. A coordinator allows at most 64
+subscriptions on one connection and MAY bound its held connections; the
+reference holds at most 64, apart from the connections that carry one
+request each. A refused `subscribe` is answered with an `error` response
+(`invalid_subscription`, `subscriptions_full`, or the code of an invalid
+key) and leaves the connection open.
+
+The coordinator writes these frames:
+
+- **`subscribed`**: `request_id`, `version`, `after_seq` (where the stream
+  starts), OPTIONAL `dependents` (the files watched through the source
+  index) and `truncated` (a bound cut them).
+- **`event`**: `subscriptions` (the request IDs it matched), `seq`,
+  `digest` (its link in the event log's chain) and `event`. One frame per
+  committed event that a subscription on the connection watches: an
+  admission (`lease_granted`, by its symbols, or its files when it holds
+  lines or a whole file), a reported write or keys first seen
+  (`keys_recorded`, except one with `refused`, which records what a refusal
+  told its session and changed nothing) or a file seen changed on disk
+  (`disk_observed`).
+- **`resync`**: `last_seq` and `reason` (`queue_full`, or `too_large` for
+  an event that does not fit one frame). Every matching event up to
+  `last_seq` was sent. The coordinator closes the connection after it; the
+  client reads the rest with `events` after `last_seq`, then subscribes
+  again.
+
+The rules:
+
+- A coordinator MUST write an `event` frame only after its event is stored,
+  in `seq` order, and MUST NOT let a slow subscriber delay a decision.
+- Delivery is at least once. A client that resubscribes with `after_seq`
+  receives every matching event after it, or is refused: a coordinator MUST
+  NOT start a stream after an `after_seq` it cannot follow without a gap. A
+  client refused for being too far behind reads `events` after its `seq`
+  first; one whose events are no longer kept reads the state again and
+  subscribes without `after_seq`. A client MUST ignore a `seq` it already
+  has.
+- A connection's queue holds at most 256 frames. When it fills, the
+  coordinator writes a `resync` and closes the connection. When a write
+  misses its I/O timeout, the coordinator closes the connection without
+  another frame, since part of one may have been written. A client that
+  loses its connection, for that reason or any other, subscribes again
+  with `after_seq` set to the last `seq` it read.
+- An event of a type the client cannot read under its capabilities is not
+  sent.
+- An open subscription is not liveness: it neither extends nor releases a
+  lease.
+
 ## Frames not built yet
 
 These frames are part of protocol 1 as ADR 0043 decides them. No coordinator
 sends or reads them yet. Each has no schema and no vector until its slice
 lands.
 
-- **`subscribe`** (`subscriptions`, #628). A command that keeps its
-  connection open after the answer. It names a session, key patterns,
-  OPTIONAL dependents at most 2 edges deep through the source index, and
-  `after_seq`. The coordinator then writes one frame per committed event
-  that touches a subscribed key, in log order, each with its `seq`. It
-  writes a frame only after its event is stored, at least once and in
-  order. A subscription has a queue of at most 256 frames, and a coordinator
-  allows at most 64 subscriptions. When a queue fills or a write misses the
-  I/O timeout, the coordinator writes one `resync` frame with the last `seq`
-  it sent and closes the connection. An open subscription is not liveness.
 - **Chained events** (`chained_events`, #91). `digest`, `prev_digest` and
   the stored JSON on each event of a page or a subscription frame, and
   `unfiltered: true` on `events`.
@@ -581,11 +659,15 @@ The vectors:
 
 The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
-request, outcome and event against the schemas. It does not yet run against
-a coordinator over a socket, nor cover the envelope's `replayed`,
-`generation` and `lease_valid` or the `events` command; the daemon's own
-tests (`tests/daemon_contract.rs`) cover those through a real socket. A
-suite that runs over the socket against any coordinator is the rest of
+request, outcome and event against the schemas. `tests/transport_conformance.rs`
+sends each vector's requests to a running reference coordinator over the
+socket and over the WebSocket, checks every reply against the response
+schema, and requires the two transports to answer each step alike; a running
+coordinator reads its own clock, so that suite compares times by presence.
+Neither yet covers the envelope's `replayed`, `generation` and `lease_valid`
+or the `events` command against the vectors; the daemon's own tests
+(`tests/daemon_contract.rs`) cover those through a real socket. A suite that
+runs against any coordinator is the rest of
 [#631](https://github.com/Langspan/LangSpan.dev/issues/631).
 
 The TypeScript client's tests (`clients/typescript/test/conformance.test.ts`)
@@ -607,6 +689,8 @@ keyword outside it.
   frame and each outcome.
 - [`schema/event.schema.json`](schema/event.schema.json): a log entry and
   each event.
+- [`schema/subscription.schema.json`](schema/subscription.schema.json): the
+  `subscribe` request and the frames that follow it.
 - [`schema/common.schema.json`](schema/common.schema.json): the shared
   values.
 - [`schema/vector.schema.json`](schema/vector.schema.json): a scenario

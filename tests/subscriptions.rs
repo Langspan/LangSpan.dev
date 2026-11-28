@@ -1,0 +1,325 @@
+//! Subscriptions over both transports (ADR 0043, "Transport"; issues #628
+//! and #653): a session that subscribes is pushed a peer's change as it is
+//! committed, in log order, resumes after the last event it has, and is
+//! sent a resync when it falls behind. Each test runs a real coordinator
+//! and real socket and WebSocket connections: the operating system's
+//! sockets, the coordinator's threads and its store are what they verify.
+#![cfg(unix)]
+
+#[path = "support/json_schema.rs"]
+mod json_schema;
+mod support;
+#[path = "support/transports.rs"]
+mod transports;
+
+/// `frame` meets the subscription frames' schema.
+fn meets_schema(frame: &Value) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/protocol/schema");
+    if let Err(why) = json_schema::Schemas::at(&dir).check("subscription.schema.json", frame) {
+        panic!("{frame} does not meet subscription.schema.json: {why}");
+    }
+}
+
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use transports::{BOTH, Client, Coordinator, Transport, config_for, request, subscribe, whole};
+
+/// A coordinator serving `transport`, a workspace `app` with two sessions,
+/// and bob's connection subscribed to every key of `src/a.rs`: the
+/// `subscribed` frame.
+fn subscribed(transport: Transport, after_seq: Option<u64>) -> (Coordinator, Client, Value) {
+    let coordinator = Coordinator::start(config_for(transport));
+    coordinator.workspace("app", &["src/a.rs", "src/b.rs"]);
+    coordinator.session("alice", "app");
+    coordinator.session("bob", "app");
+    let (client, frame) = subscribe_bob(&coordinator, transport, after_seq);
+    (coordinator, client, frame)
+}
+
+fn subscribe_bob(
+    coordinator: &Coordinator,
+    transport: Transport,
+    after_seq: Option<u64>,
+) -> (Client, Value) {
+    let mut client = Client::open(coordinator, transport);
+    client.send(&subscribe(
+        "s-1",
+        "app",
+        "bob",
+        whole("src/a.rs"),
+        after_seq,
+    ));
+    let frame = client.frame();
+    assert_eq!(frame["type"], "subscribed", "{frame}");
+    assert_eq!(frame["request_id"], "s-1", "{frame}");
+    (client, frame)
+}
+
+#[test]
+fn a_subscribed_session_is_pushed_a_peers_change_without_polling() {
+    for transport in BOTH {
+        let (coordinator, mut client, frame) = subscribed(transport, None);
+        let start = frame["after_seq"].as_u64().unwrap();
+        // Not delivered: another file, and bob's own change.
+        coordinator.edit("e-1", "alice", "src/b.rs");
+        coordinator.edit("e-2", "bob", "src/a.rs");
+        let asked = Instant::now();
+        let seq = coordinator.edit("e-3", "alice", "src/a.rs");
+        let event = client.frame();
+        let waited = asked.elapsed();
+        assert_eq!(event["type"], "event", "{transport:?}: {event}");
+        assert_eq!(event["seq"], seq, "{transport:?}: {event}");
+        assert!(seq > start, "{transport:?}");
+        assert_eq!(event["subscriptions"], json!(["s-1"]), "{event}");
+        assert_eq!(event["event"]["type"], "lease_granted", "{event}");
+        assert_eq!(event["event"]["lease"]["session_id"], "alice", "{event}");
+        assert_eq!(
+            event["event"]["lease"]["paths"],
+            json!(["src/a.rs"]),
+            "{event}"
+        );
+        assert_eq!(event["digest"].as_str().map(str::len), Some(64), "{event}");
+        meets_schema(&frame);
+        meets_schema(&event);
+        // A bound far from the 50 ms target that load cannot shorten.
+        assert!(waited < Duration::from_secs(5), "{transport:?}: {waited:?}");
+    }
+}
+
+#[test]
+fn a_subscriber_that_reconnects_after_its_last_seq_receives_what_it_missed_in_order() {
+    for transport in BOTH {
+        let (coordinator, mut client, _) = subscribed(transport, None);
+        let first = coordinator.edit("e-1", "alice", "src/a.rs");
+        assert_eq!(client.frame()["seq"], first);
+        drop(client);
+        let missed = [
+            coordinator.edit("e-2", "alice", "src/a.rs"),
+            coordinator.edit("e-3", "alice", "src/a.rs"),
+        ];
+        let (mut client, frame) = subscribe_bob(&coordinator, transport, Some(first));
+        assert_eq!(frame["after_seq"], first, "{frame}");
+        for seq in missed {
+            let event = client.frame();
+            assert_eq!(event["seq"], seq, "{transport:?}: {event}");
+        }
+        let live = coordinator.edit("e-4", "alice", "src/a.rs");
+        assert_eq!(client.frame()["seq"], live, "{transport:?}");
+    }
+}
+
+/// The client's queue in the coordinator holds 256 frames; the kernel's
+/// socket buffer holds some more. Past both, one resync and the close.
+#[test]
+fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
+    let coordinator = Coordinator::start(json!({"io_timeout_ms": 5000}));
+    coordinator.workspace("app", &["src/a.rs"]);
+    coordinator.session("alice", "app");
+    coordinator.session("bob", "app");
+    let (mut client, _) = subscribe_bob(&coordinator, Transport::Socket, None);
+    let mut sent = Vec::new();
+    for n in 0..400 {
+        sent.push(coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"));
+    }
+    let mut delivered = Vec::new();
+    let resync = loop {
+        let frame = client.frame();
+        match frame["type"].as_str() {
+            Some("event") => delivered.push(frame["seq"].as_u64().unwrap()),
+            Some("resync") => break frame,
+            _ => panic!("{frame}"),
+        }
+    };
+    assert_eq!(
+        client.next(),
+        None,
+        "the connection closes after the resync"
+    );
+    assert_eq!(resync["reason"], "queue_full", "{resync}");
+    meets_schema(&resync);
+    let last = resync["last_seq"].as_u64().unwrap();
+    assert!(
+        delivered.len() < sent.len(),
+        "{} of {}",
+        delivered.len(),
+        sent.len()
+    );
+    // Every matching event up to `last_seq` was sent, in order; the rest
+    // are read after it.
+    let through: Vec<u64> = sent.iter().copied().filter(|seq| *seq <= last).collect();
+    assert_eq!(delivered, through);
+    assert!(sent.iter().any(|seq| *seq > last));
+}
+
+/// The kernel's socket buffer fills well before the queue does; the write
+/// that waits on it misses the shortest I/O timeout, and the connection
+/// ends with no frame after the events the buffer held.
+#[test]
+fn a_subscriber_that_stops_reading_past_the_io_timeout_is_closed() {
+    let coordinator = Coordinator::start(json!({"io_timeout_ms": 100}));
+    coordinator.workspace("app", &["src/a.rs"]);
+    coordinator.session("alice", "app");
+    coordinator.session("bob", "app");
+    let (mut client, _) = subscribe_bob(&coordinator, Transport::Socket, None);
+    let sent: Vec<u64> = (0..200)
+        .map(|n| coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"))
+        .collect();
+    let mut delivered = Vec::new();
+    while let Some(frame) = client.next() {
+        assert_eq!(frame["type"], "event", "{frame}");
+        delivered.push(frame["seq"].as_u64().unwrap());
+    }
+    assert!(
+        delivered.len() < sent.len(),
+        "{} of {}",
+        delivered.len(),
+        sent.len()
+    );
+    assert_eq!(delivered[..], sent[..delivered.len()]);
+}
+
+#[test]
+fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
+    for transport in BOTH {
+        let coordinator = Coordinator::start(config_for(transport));
+        coordinator.workspace("app", &["src/a.rs"]);
+        let mut client = Client::open(&coordinator, transport);
+        let mut without = subscribe("s-1", "app", "bob", whole("src/a.rs"), None);
+        without["capabilities"] = json!(["versioned_keys"]);
+        let bad_path = subscribe("s-2", "app", "bob", whole("../a.rs"), None);
+        let too_deep = {
+            let mut frame = subscribe("s-3", "app", "bob", whole("src/a.rs"), None);
+            frame["command"]["dependents"] = 3.into();
+            frame
+        };
+        // An event this log never had: the stream cannot start after it.
+        let past = subscribe("s-0", "app", "bob", whole("src/a.rs"), Some(1_000_000));
+        for (frame, code) in [
+            (without, "invalid_subscription"),
+            (bad_path, "invalid_path"),
+            (too_deep, "invalid_subscription"),
+            (past, "invalid_subscription"),
+        ] {
+            client.send(&frame);
+            let reply = client.frame();
+            assert_eq!(reply["outcome"]["code"], code, "{transport:?}: {reply}");
+            assert_eq!(reply["request_id"], frame["request_id"], "{reply}");
+            if frame["request_id"] == "s-0" {
+                let message = reply["outcome"]["message"].as_str().unwrap();
+                assert!(message.contains("past the newest event"), "{message}");
+            }
+        }
+        client.send(&subscribe("s-4", "app", "bob", whole("src/a.rs"), None));
+        assert_eq!(client.frame()["type"], "subscribed");
+        // A later subscription starts where the connection is.
+        client.send(&subscribe("s-5", "app", "bob", whole("src/a.rs"), Some(0)));
+        assert_eq!(client.frame()["outcome"]["code"], "invalid_subscription");
+        client.send(&subscribe("s-4", "app", "bob", whole("src/b.rs"), None));
+        assert_eq!(client.frame()["outcome"]["code"], "invalid_subscription");
+    }
+}
+
+#[test]
+fn a_held_connection_answers_requests_and_both_transports_answer_alike() {
+    let mut answers = Vec::new();
+    for transport in BOTH {
+        let (coordinator, mut client, frame) = subscribed(transport, None);
+        let after = frame["after_seq"].as_u64().unwrap();
+        client.send(&request(
+            "events-1",
+            json!({"op":"events","after":after - 2,"limit":2}),
+        ));
+        let page = client.frame();
+        assert_eq!(page["request_id"], "events-1", "{transport:?}: {page}");
+        let direct = coordinator.call(&request(
+            "events-1",
+            json!({"op":"events","after":after - 2,"limit":2}),
+        ));
+        assert_eq!(page, direct, "{transport:?}");
+        answers.push(page["outcome"]["events"].as_array().unwrap().len());
+    }
+    assert_eq!(answers, [2, 2]);
+}
+
+#[test]
+fn a_connection_holds_at_most_64_subscriptions() {
+    let coordinator = Coordinator::start(json!({}));
+    coordinator.workspace("app", &["src/a.rs"]);
+    let mut client = Client::open(&coordinator, Transport::Socket);
+    for n in 0..64 {
+        client.send(&subscribe(
+            &format!("s-{n}"),
+            "app",
+            "bob",
+            whole("src/a.rs"),
+            None,
+        ));
+        assert_eq!(client.frame()["type"], "subscribed", "{n}");
+    }
+    client.send(&subscribe("s-64", "app", "bob", whole("src/a.rs"), None));
+    assert_eq!(client.frame()["outcome"]["code"], "subscriptions_full");
+}
+
+#[test]
+fn the_coordinator_holds_at_most_64_connections_and_hooks_still_get_answers() {
+    let coordinator = Coordinator::start(json!({}));
+    coordinator.workspace("app", &["src/a.rs"]);
+    let held: Vec<Client> = (0..64)
+        .map(|n| {
+            let mut client = Client::open(&coordinator, Transport::Socket);
+            client.send(&subscribe(
+                &format!("s-{n}"),
+                "app",
+                "bob",
+                whole("src/a.rs"),
+                None,
+            ));
+            assert_eq!(client.frame()["type"], "subscribed", "{n}");
+            client
+        })
+        .collect();
+    let mut refused = Client::open(&coordinator, Transport::Socket);
+    refused.send(&subscribe("s-65", "app", "bob", whole("src/a.rs"), None));
+    assert_eq!(refused.frame()["outcome"]["code"], "subscriptions_full");
+    let status = coordinator.call(&request("status-1", json!({"op":"status"})));
+    assert_eq!(status["outcome"]["type"], "status", "{status}");
+    drop(held);
+}
+
+/// The source index is built by the coordinator's own scans of a real
+/// checkout, so the test waits for it to name the caller.
+#[test]
+fn a_file_that_depends_on_a_subscribed_key_is_watched_whole() {
+    let coordinator = Coordinator::start(json!({}));
+    coordinator.workspace_of(
+        "app",
+        &[
+            ("src/api.rs", "pub fn upload() {}\n"),
+            ("src/caller.rs", "pub fn run() { upload(); }\n"),
+        ],
+    );
+    coordinator.session("alice", "app");
+    let upload = json!([{"key":{"type":"symbol","path":"src/api.rs","symbol":["upload"]}}]);
+    let mut request = subscribe("s-1", "app", "bob", upload, None);
+    request["command"]["dependents"] = 1.into();
+    let mut held = None;
+    support::wait_until(
+        "the source index to name src/caller.rs as a dependent",
+        Duration::from_secs(60),
+        || {
+            let mut client = Client::open(&coordinator, Transport::Socket);
+            client.send(&request);
+            let frame = client.frame();
+            assert_eq!(frame["type"], "subscribed", "{frame}");
+            let found = frame["dependents"] == json!(["src/caller.rs"]);
+            if found {
+                meets_schema(&frame);
+                held = Some(client);
+            }
+            found
+        },
+    );
+    let mut client = held.unwrap();
+    let seq = coordinator.edit("e-1", "alice", "src/caller.rs");
+    assert_eq!(client.frame()["seq"], seq);
+}

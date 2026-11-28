@@ -93,21 +93,24 @@ model, label it as such.
 
 `src/protocol.ts` has no Node imports. Give its `Client` a `Transport` whose
 `exchange(frame)` forwards the frame to a host that already runs locally as
-the owner, and returns that host's answer frame. Until the loopback
-WebSocket of protocol 1.1
-([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) lands, a
-browser has no direct connection to the coordinator.
+the owner, and returns that host's answer frame. The coordinator also
+serves an opt-in loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653),
+[the spec](README.md#transport)) that a browser can open directly; this
+client has no `Transport` for it yet.
 
 ### Not yet available
 
-Subscriptions ([#628](https://github.com/Langspan/LangSpan.dev/issues/628))
-and the loopback WebSocket
-([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) aren't built
-yet, and the client doesn't speak them. `NOT_YET_AVAILABLE` names both, and
-`CAPABILITIES` names neither. Their frames aren't specified, so the client
-defines no type for them. Until then, read new events with the `events`
-command and its `after` cursor. The client is split so each can be added
-without changing a request:
+The coordinator serves subscriptions
+([#628](https://github.com/Langspan/LangSpan.dev/issues/628)) and the
+loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)), and
+[the spec](README.md#subscriptions) has their frames. The client doesn't
+speak either yet: `NOT_YET_AVAILABLE` names both. It names the
+`subscriptions` capability, which changes no answer to a request, and
+defines no call or type for the frames. Until then, read new events with the
+`events` command and its `after` cursor, or open a held connection yourself.
+The client is split so each can be added without changing a request:
 
 - A subscription keeps its connection open after the answer. It will add a
   streaming method to `Transport` beside `exchange`.

@@ -268,8 +268,8 @@ impl Drop for Slot {
     }
 }
 
-struct Reply {
-    status: u16,
+pub(crate) struct Reply {
+    pub(crate) status: u16,
     content_type: &'static str,
     body: Vec<u8>,
     allow: bool,
@@ -356,8 +356,8 @@ fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, Reply> {
     }
 }
 
-struct Parsed {
-    method: String,
+pub(crate) struct Parsed {
+    pub(crate) method: String,
     path: String,
     query: String,
     /// Lower-case names.
@@ -365,7 +365,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(key, _)| key == name)
@@ -373,7 +373,7 @@ impl Parsed {
     }
 }
 
-fn parse_head(head: &[u8]) -> Result<Parsed, Reply> {
+pub(crate) fn parse_head(head: &[u8]) -> Result<Parsed, Reply> {
     let bad = || Reply::text(400, "malformed request");
     let text = std::str::from_utf8(head).map_err(|_| bad())?;
     let mut lines = text.split("\r\n");
@@ -412,13 +412,13 @@ fn parse_head(head: &[u8]) -> Result<Parsed, Reply> {
 }
 
 /// The `Host` values a browser sends for the address it connected to.
-fn host_allowed(host: &str, arrived: SocketAddr) -> bool {
+pub(crate) fn host_allowed(host: &str, arrived: SocketAddr) -> bool {
     let port = arrived.port();
     host == arrived.to_string()
         || (arrived.ip().is_loopback() && host == format!("localhost:{port}"))
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())
@@ -896,7 +896,7 @@ fn content_security_policy(page: &str) -> Result<String, crate::Error> {
     ))
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::new();
     for chunk in bytes.chunks(3) {
@@ -917,7 +917,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// 256 bits from the operating system, as hex. No randomness, no dashboard.
-fn random_token() -> Result<String, crate::Error> {
+pub(crate) fn random_token() -> Result<String, crate::Error> {
     let mut bytes = [0u8; 32];
     fs::File::open("/dev/urandom")
         .and_then(|mut source| source.read_exact(&mut bytes))

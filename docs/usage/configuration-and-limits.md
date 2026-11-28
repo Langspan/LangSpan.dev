@@ -91,6 +91,44 @@ coordinator's own compaction under `retention_days` doesn't need the setting.
 A build before this setting refuses to start with a `config.json` that has
 `owner_grants`.
 
+## Subscriptions and the loopback WebSocket
+
+A client that holds a connection can subscribe to keys and be pushed each
+peer change as it is committed, instead of asking at each hook
+([the spec](../protocol/README.md#subscriptions)). A socket connection whose
+first request is `subscribe` stays open. The coordinator holds at most 64
+such connections, apart from the hooks' request slots, each with at most 64
+subscriptions and a queue of 256 frames; a client that falls behind is sent
+one `resync` frame and closed, and reads the rest with `events --after`. A
+client that stops reading for the I/O timeout is closed. A client that
+reconnects is sent the events it missed when it names the last one it has
+and is at most 4,096 events behind; further behind, it reads
+`events --after` first.
+
+A browser or another tool that cannot open a Unix socket can use the same
+frames over a WebSocket on loopback. It is off unless `config.json` has:
+
+```json
+{"websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}}
+```
+
+`address` must be loopback (`127.0.0.1` or `[::1]`; port 0 picks a free one,
+logged as `websocket_ready`); any other address keeps the coordinator from
+starting. `origins` lists, exactly, the browser origins allowed (at most 16);
+a browser page from any other origin is refused. Each client needs its own
+token:
+
+```sh
+langspan websocket token web    # prints the token once; run again to replace it
+langspan websocket revoke web   # stops it at once
+```
+
+The client offers the subprotocols `langspan.v1` and `langspan.token.TOKEN`.
+At most 32 clients have tokens; only their SHA-256 digests are kept, in
+`websocket-clients.json` in the state directory. The `websocket` setting is
+read when the coordinator starts; tokens at each connection. A build before
+it refuses to start with a `config.json` that has `websocket`.
+
 ## Retention
 
 Events and receipts are kept until they are compacted

@@ -44,6 +44,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 #[macro_use]
 mod sql;
 pub mod chain;
+mod event_reader;
 mod messages;
 mod paging;
 mod reads;
@@ -53,6 +54,7 @@ mod report_reader;
 mod retention;
 mod scan;
 
+pub(crate) use event_reader::{Committed, EventReader};
 use paging::workspace_page;
 pub use report_reader::ReportReader;
 use sql::{

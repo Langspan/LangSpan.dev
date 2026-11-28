@@ -321,6 +321,50 @@ fn a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness() {
     assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
 }
 
+/// A held connection is a client that is still there (issue #628): the
+/// coordinator does not stop for idleness while a subscriber is attached,
+/// and does once it leaves. A real coordinator and socket: the process's
+/// own idle exit is what this checks.
+#[cfg(debug_assertions)]
+#[test]
+fn a_coordinator_with_a_subscriber_attached_does_not_stop_for_idleness() {
+    use std::io::{BufRead, BufReader, Write};
+    let root = Root::new();
+    let mut daemon = start(&root.0, Some(1000));
+    let socket = fs::canonicalize(root.0.join("state"))
+        .unwrap()
+        .join("daemon.sock");
+    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let subscribe = serde_json::json!({
+        "version": 10,
+        "request_id": "s-1",
+        "capabilities": ["subscriptions"],
+        "command": {
+            "op": "subscribe",
+            "workspace_id": "app",
+            "session_id": "bob",
+            "keys": [{"key": {"type": "file", "path": "src/a.rs"}}],
+        },
+    });
+    writeln!(stream, "{subscribe}").unwrap();
+    let mut frame = String::new();
+    BufReader::new(&stream).read_line(&mut frame).unwrap();
+    assert!(frame.contains(r#""type":"subscribed""#), "{frame}");
+    // Without the held connection it stops within the 1 s limit and the
+    // next 1 s watch.
+    support::holds_for(
+        "the coordinator keeps running with a subscriber attached",
+        Duration::from_secs(4),
+        || daemon.child().try_wait().unwrap().is_none(),
+    );
+    drop(stream);
+    let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
+    assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
+}
+
 /// With the idle exit turned off, an idle coordinator keeps running. A
 /// release build has none at all (a unit test in `src/daemon.rs`).
 #[test]

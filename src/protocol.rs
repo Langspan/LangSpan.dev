@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::{self, BufRead, BufReader, Read};
 
+mod subscribe;
+pub(crate) use subscribe::{
+    Frame, ResyncReason, SUBSCRIPTIONS, SubscribeCommand, SubscribeRequest, encode_frame,
+};
+
 /// The version changes only for a breaking change: a field removed or
 /// redefined, or a capability withdrawn. A new wire field adds a line to
 /// `CAPABILITIES` instead (ADR 0037). Versions 3 to 10 are frozen shapes,
@@ -54,6 +59,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
+    ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),

@@ -50,7 +50,7 @@ The rules this has to meet:
 - Enforcement fails closed where it guards the default branch.
 - No model judgment in a decision.
 - Nothing leaves the machine unless the owner turns it on.
-- No network listener in protocol 1. A later one is opt-in and loopback
+- No network listener unless the owner turns it on, and then on loopback
   only.
 - The coordinator never needs source text.
 - Existing clients and stored records keep working.
@@ -105,13 +105,21 @@ The delivery rules:
   thread, so a slow subscriber never delays a decision.
 - **At least once, in order, resumable.** A client that reconnects with
   `after_seq` receives every matching event it missed. A client ignores a
-  `seq` it already has.
-- **Bounded.** Each subscription has a queue of at most 256 frames, and the
-  daemon allows at most 64 subscriptions. When a queue fills, the daemon
+  `seq` it already has. The daemon refuses an `after_seq` it cannot follow
+  without a gap: one past its newest event, one whose later events a
+  compaction removed, and one more than 4,096 events behind, since every
+  subscriber waits while the fan-out reads that far back. That client reads
+  the gap through `events --after` first.
+- **Bounded.** A connection that subscribed is held open and carries at
+  most 64 subscriptions, with one queue of at most 256 frames. The daemon
+  holds at most 64 such connections, apart from the request slots the hooks
+  use, so subscribers never crowd out a hook. When a queue fills, the daemon
   writes one `resync` frame with the last `seq` it sent and closes the
   connection. The client then reads the gap through `events --after`. Every
   write to a subscriber has the daemon's I/O timeout. A subscriber that
-  misses it is closed in the same way.
+  misses it is closed without a `resync`, because part of a frame may
+  already be written; it resumes from the last `seq` it read, as after a
+  restart.
 - **Not presence.** An open subscription is not liveness. It neither extends
   nor releases a lease.
 - **Latency.** **Target:** a frame leaves the daemon within 50 ms of the
@@ -124,28 +132,38 @@ what a session was told
 ([ADR 0037](0037-protocol-capabilities.md), `briefing_memory`) stays the one
 place that decides what a session still needs to hear.
 
-**Socket now, WebSocket next.** Protocol 1 ships on the Unix socket alone.
-The owner decided on 28 November 2026 that version 1.1 adds an **opt-in
-loopback WebSocket**
+**One transport design, two listeners.** The owner decided on 28 November
+2026 that protocol 1 serves the same transport over the Unix socket, always
+on, and an **opt-in loopback WebSocket**
 ([#653](https://github.com/Langspan/LangSpan.dev/issues/653)), so a browser
-or another tool can connect without a bridge. It must meet these conditions:
+or another tool can connect without a bridge. Both were built together in
+[#628](https://github.com/Langspan/LangSpan.dev/issues/628). The WebSocket
+meets these conditions:
 
-- It is off by default. Only the owner turns it on, in the configuration.
-- It listens on loopback only, never on another address.
-- Each client has its own token, issued and stored under the same owner-only
-  rules as the state directory. A connection without a valid token is
-  refused.
-- The coordinator checks the `Host` and `Origin` headers against an allowed
-  list and refuses anything else, so DNS rebinding cannot reach it.
+- It is off by default. Only the owner turns it on, with `websocket` in
+  `config.json`.
+- It listens on loopback only. The daemon refuses to start with any other
+  address.
+- Each client has its own token, issued by `langspan websocket token NAME`
+  and kept only as a SHA-256 digest in an owner-only file in the state
+  directory. A browser cannot set a header on a WebSocket, so the client
+  offers the token as a second subprotocol, `langspan.token.TOKEN`, beside
+  `langspan.v1`. A connection without a valid token is refused. The file is
+  read again at each handshake, so a revoked token stops at once.
+- The coordinator checks that `Host` names the address the client connected
+  to and that an `Origin`, when sent, is one the owner listed. It refuses
+  anything else before it reads a frame, so DNS rebinding cannot reach it.
+  A client that is not a browser sends no `Origin` and still needs a token.
 - It carries the same frames, ordering and resume rules as the socket. It
-  adds no command and grants nothing the socket does not.
-- Its pull request updates the threat model with a STRIDE section for the
-  new boundary, and the conformance suite
-  ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)) runs over
+  adds no command and grants nothing the socket does not. Each text message
+  is one frame. A WebSocket connection is held, like a socket connection
+  that subscribed, and carries requests as well as subscriptions.
+- The threat model has a STRIDE section for it, and the conformance vectors
+  ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)) run over
   both transports.
 
-Until 1.1 lands, a browser client reaches the coordinator through a host
-that already runs locally as the owner and forwards frames.
+The WebSocket framing is written in the daemon, on the standard library and
+the existing `tokio` and SHA-1 code, with no new dependency.
 
 ### The unit: versioned keys with typed changes
 
@@ -473,11 +491,12 @@ The composition table carries its own `table_version`. A cell change that
 only relaxes a conflict keeps protocol 1. The log records the table's hash,
 so a replay is exact.
 
-**Protocol 1.1** adds the opt-in loopback WebSocket
-([#653](https://github.com/Langspan/LangSpan.dev/issues/653)). It is a second
-transport for the same frames, so it changes no wire shape and needs no wire
-version. A coordinator conforms to 1.1 when it also passes the suite over
-that transport.
+The opt-in loopback WebSocket
+([#653](https://github.com/Langspan/LangSpan.dev/issues/653)) is part of
+protocol 1, by the owner's decision of 28 November 2026; it was planned as
+1.1. It is a second transport for the same frames, so it changes no wire
+shape and needs no wire version. A coordinator that offers it passes the
+suite over it too.
 
 ### Clients
 
@@ -501,7 +520,9 @@ The trust model does not change:
 - **Owner-only.** The socket and state directory belong to the owner, and the
   daemon checks the peer's user. A subscription is a longer connection by the
   same user. It grants nothing a request does not grant. Owner grants stay
-  behind `"owner_grants": true` ([ADR 0039](0039-caller-authority.md)).
+  behind `"owner_grants": true` ([ADR 0039](0039-caller-authority.md)). The
+  opt-in WebSocket replaces the user check with a token per client and the
+  `Host` and `Origin` checks, and reaches the same operations.
 - **No source text in a decision.** The coordinator decides from paths,
   symbol names, line numbers, hashes and kinds. A client parses and hashes
   on its own machine. Names and paths are metadata taken from the
@@ -515,12 +536,13 @@ The trust model does not change:
   write the client cannot classify is a `replace`. Landing on the default
   branch keeps its own checks ([ADR 0007](0007-check-evidence-integration-and-landing.md)).
 - **Bounded.** The limits are the frame size, the keys per request, the
-  subscriptions, the queue per subscription and the I/O timeouts.
+  subscriptions per connection, the held connections, the queue per
+  connection and the I/O timeouts.
 
 Each slice that adds or widens a boundary updates
 [the threat model](../security/threat-model.md) in its own pull request:
-subscriptions (#628), the embedding API (#632) and the loopback WebSocket
-(#653). This record changes no code and no boundary.
+subscriptions and the loopback WebSocket (#628, #653) and the embedding API
+(#632).
 
 ### Out of scope
 
@@ -528,11 +550,11 @@ subscriptions (#628), the embedding API (#632) and the loopback WebSocket
 - Model judgment in any decision.
 - A listener on any address other than loopback, a hosted service, or a
   transport across machines. Remote awareness stays on Git refs (ADR 0006,
-  ADR 0041). The loopback WebSocket of 1.1 is the only listener planned.
+  ADR 0041). The opt-in loopback WebSocket is the only listener.
 - Filesystem fencing. Admission stays cooperative, and a write outside the
   hooks can bypass it.
 - Authentication beyond the operating system's user, apart from the
-  per-client token of the 1.1 WebSocket, and signing the log.
+  per-client token of the WebSocket, and signing the log.
 - How a host shows an update to its model, and the text of briefings.
 - Windows named pipes, which follow demand (ADR 0025).
 
@@ -545,14 +567,18 @@ subscriptions (#628), the embedding API (#632) and the loopback WebSocket
 - **Merge text at the coordinator (operational transforms or CRDTs).** That
   needs source text at the coordinator, and it merges without review. Both
   break the rules this record has to meet.
-- **A loopback WebSocket in protocol 1.** It widens the trust boundary to
-  anything that can reach the port, and it needs authentication that the
-  socket's user check already gives. Deferred, not rejected: it comes in 1.1
-  (#653), opt-in, with a token per client and `Host` and `Origin` checks, so
-  version 1 ships on the boundary that already exists.
+- **The socket alone in protocol 1, the WebSocket in 1.1.** A WebSocket
+  widens the trust boundary to anything that can reach the port, and needs
+  authentication that the socket's user check already gives, so it was first
+  deferred. The owner moved it into protocol 1 on 28 November 2026 (#653),
+  so a browser needs no bridge. It stays opt-in and loopback only, with a
+  token per client and `Host` and `Origin` checks.
+- **A WebSocket library.** A crate would bring HTTP parsing, extensions and
+  fragmentation that a loopback listener of one-frame text messages does not
+  need. The framing is about 150 lines on `tokio`, with the handshake parser,
+  `Host` check and constant-time compare the dashboard already has.
 - **A plain HTTP service.** Request and answer over HTTP cannot carry a
-  subscription's push without another mechanism. The WebSocket of 1.1 covers
-  both.
+  subscription's push without another mechanism. The WebSocket covers both.
 - **Wire version 11 for protocol 1.** ADR 0037 exists to avoid one version
   per feature. Every slice here adds fields, so capabilities carry it, and
   versions 3 to 10 lose nothing.
@@ -591,11 +617,16 @@ subscriptions (#628), the embedding API (#632) and the loopback WebSocket
 Each slice lands in its own pull request, behind its capability, with golden
 vectors and tests. The slices:
 
-1. **Transport, [#628](https://github.com/Langspan/LangSpan.dev/issues/628).**
+1. **Transport, [#628](https://github.com/Langspan/LangSpan.dev/issues/628)
+   and [#653](https://github.com/Langspan/LangSpan.dev/issues/653).**
    `subscribe`, its frames and limits, and the `subscriptions` capability,
-   with a threat-model update. Done when a subscribed session receives a
-   peer's change without polling, in an integration test with two real
-   sessions.
+   served over the owner-only socket and the opt-in loopback WebSocket
+   (off by default, a token per client, `Host` and `Origin` checks), with a
+   threat-model update and the conformance vectors run over both
+   transports. Done when a subscribed session receives a peer's change
+   without polling, in an integration test with two real sessions. Built:
+   `tests/subscriptions.rs`, `tests/websocket.rs` and
+   `tests/transport_conformance.rs`.
 2. **The unit, [#629](https://github.com/Langspan/LangSpan.dev/issues/629).**
    Structured keys, per-key versions and hashes, the observed hash on disk,
    change kinds classified in the hook, and the `versioned_keys` capability.
@@ -619,11 +650,9 @@ vectors and tests. The slices:
 6. **Reach, [#632](https://github.com/Langspan/LangSpan.dev/issues/632).** The
    TypeScript client and the embedding API, each with the suite in its CI.
    Starts after #631.
-7. **Protocol 1.1, [#653](https://github.com/Langspan/LangSpan.dev/issues/653).**
-   The opt-in loopback WebSocket: off by default, enabled by the owner,
-   loopback only, a token per client, `Host` and `Origin` checks, the same
-   frames and resume rules, a threat-model update, and the suite run over
-   both transports. Starts after #628 and #631.
+
+The WebSocket was slice 7, protocol 1.1, until the owner's decision of 28
+November 2026 moved it into slice 1.
 
 The token cost work
 ([#624](https://github.com/Langspan/LangSpan.dev/issues/624)) is a child of the

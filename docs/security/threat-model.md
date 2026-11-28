@@ -16,6 +16,7 @@ been written down since this index was added.
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
+| Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. Cursor has had no real-host run. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -1122,7 +1123,42 @@ host keeps.
 | Repudiation | Unchanged: the coordinator records the client's commands like any other caller's, and a retry under the same request ID replays its recorded outcome. |
 | Information disclosure | Outcomes carry peer and repository text (intents, notes, messages, symbol names). The client returns it as data. The guide tells hosts to label it as such before a model sees it. |
 | Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
-| Elevation of privilege | The client grants nothing a socket request doesn't, and names no capability that isn't built: subscriptions (#628) and the loopback WebSocket (#653) each update this section when they land. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it needs a local host that forwards frames, and that host's own boundary is the embedder's. |
+| Elevation of privilege | The client grants nothing a socket request doesn't. It doesn't subscribe yet. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it uses the owner's [opt-in WebSocket](#subscriptions-and-the-loopback-websocket), or a local host that forwards frames, whose own boundary is the embedder's. |
+
+## Subscriptions and the loopback WebSocket
+
+[ADR 0043](../adr/0043-coordination-protocol.md#transport), issues #628 and
+#653. A `subscribe` request keeps its socket connection open, and the
+coordinator pushes each committed event that touches a subscribed key. The
+fan-out reads committed rows on a read-only store connection of its own, off
+the state owner's thread. The same frames are served over an opt-in loopback
+WebSocket, LangSpan's second TCP listener after the dashboard. Both reach the
+same operations as a socket request; the WebSocket's caller is checked by a
+token per client instead of the socket peer's user.
+
+**Subscriptions on either transport.**
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A socket subscriber is checked like any socket peer: the kernel's peer user must be the owner. A subscription names a session to leave out of its own frames; the name is not checked against the state and grants nothing, so naming another session only changes what this client is sent. |
+| Tampering | A subscription records nothing and decides nothing: it cannot change state, and its requests are parsed into typed structures with unknown fields refused. A frame carries an event exactly as an event page shows it, after the same redaction of check output. Each event frame carries its chain `digest`, which a client can check against `events verify`. |
+| Repudiation | Subscribing is not recorded, as reads are not. The events a client was pushed are in the log under their `seq`. |
+| Information disclosure | A subscriber sees the admissions, reported writes and disk changes of the keys it names, by any session of the workspace it names: what `events --after` already shows the same caller. An event type the client did not name a capability for is left out. Symbol names, paths and session IDs in a frame are repository and peer text: data, never instructions. |
+| Denial of service | The coordinator holds at most 64 open connections, apart from the request slots the hooks use, so subscribers never take a hook's slot. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB on either transport. |
+| Elevation of privilege | An open subscription is not liveness: it neither extends nor releases a lease. Requests on a held connection go through the same checks as a request on its own connection, owner grants included. |
+
+**The WebSocket listener.** Off unless `config.json` has `websocket` with an
+`address`; `origins` lists the browser origins allowed.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | Each client has its own 256-bit token from `/dev/urandom`, issued by `langspan websocket token NAME`, printed once and kept only as its SHA-256 digest in `websocket-clients.json`, owner-only in the state directory. The client offers it as the subprotocol `langspan.token.TOKEN`, because a browser can set no other header; every digest is compared in constant time. The file is read at each handshake, so `langspan websocket revoke NAME` stops a token at once; a file that is not owner-only, or does not read, refuses every handshake (500). Anyone who learns a token can connect until it is revoked: it is printed to the owner's terminal, and a browser client holds it as the page that uses it does. |
+| Spoofing (DNS rebinding, other origins) | Checked before a frame is read, `Host` first: it must name the address the connection arrived at, or `localhost` with its port (421), with the dashboard's own check. An `Origin`, which every browser sends, must be one listed in `websocket.origins` exactly (403); a page on any other origin, `null` included, is refused even with a valid token. A client that is not a browser sends no `Origin` and still needs a token. |
+| Tampering | Frames are parsed into the same typed requests as the socket's. A client frame must be masked and unfragmented, with no extension bits; a binary, fragmented or oversized frame ends the connection. The server sends text frames, pongs and a close only. |
+| Repudiation | A refused handshake is logged to stderr with its status and reason, never the token. Connections are otherwise not recorded, as socket connections are not. |
+| Information disclosure | Loopback only: the coordinator refuses to start with any other address, `0.0.0.0` and `::` included, so nothing off the machine can connect. Plain `ws://` on loopback; another user of the machine can connect to the port, but needs a token, which only the owner's files and terminal hold. What a client can read is what a socket client can. |
+| Denial of service | The 64-connection limit counts each WebSocket connection from its accept, before the handshake, which must arrive within the I/O timeout and within 8 KiB. A message is at most 64 KiB. At most 32 client tokens. |
+| Elevation of privilege | It adds no command and grants nothing the socket does not. Owner-grant commands still need `"owner_grants": true`, read again for each one. A token issued for one client is not tied to an origin: the `Host` and `Origin` checks, not the token, keep other web pages out. |
 
 ### Replay and the head in `doctor`
 

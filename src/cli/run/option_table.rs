@@ -111,6 +111,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "status --mine",
     "status --all",
     "notify status",
+    "websocket revoke web",
     "statusline",
     "events",
     "events verify",

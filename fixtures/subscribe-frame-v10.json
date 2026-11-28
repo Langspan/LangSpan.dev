@@ -1,0 +1,1 @@
+{"version":10,"request_id":"sub-1","command":{"op":"subscribe","workspace_id":"app","session_id":"claude-code.bob","keys":[{"key":{"type":"symbol","path":"src/store.rs","symbol":["Store"]},"below":true},{"key":{"type":"file","path":"src/api.rs"}}],"dependents":1,"after_seq":12},"capabilities":["subscriptions","versioned_keys"]}

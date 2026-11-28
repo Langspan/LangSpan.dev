@@ -6,7 +6,7 @@ use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
     adopt, commit_mine, demo, events_verify, notify, refusal_count, replay, status_line,
-    status_mine, tokens,
+    status_mine, tokens, websocket,
 };
 use crate::request::request;
 use crate::serve::{daemon, dashboard, mcp};
@@ -121,6 +121,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["tokens"] => return tokens(&mut options, json),
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);
+        }
+        ["websocket", action @ ("token" | "revoke"), name] if command.is_empty() => {
+            return websocket(&state_dir, action, name, &options, json);
         }
         ["commit", paths @ ..] => return commit_mine(&state_dir, paths, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),

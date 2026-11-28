@@ -6,6 +6,8 @@ use std::path::PathBuf;
 pub use crate::registration::Registration;
 
 #[cfg(unix)]
+mod connection;
+#[cfg(unix)]
 mod index_queries;
 #[cfg(unix)]
 mod index_worker;
@@ -15,6 +17,12 @@ mod prepare;
 mod remote_worker;
 #[cfg(unix)]
 mod report_worker;
+#[cfg(unix)]
+mod subscriptions;
+#[cfg(unix)]
+mod websocket;
+#[cfg(unix)]
+pub use websocket::tokens::{issue_token, revoke_token};
 
 #[cfg(not(unix))]
 pub async fn run(_state_dir: PathBuf) -> Result<(), crate::Error> {
@@ -24,19 +32,21 @@ pub async fn run(_state_dir: PathBuf) -> Result<(), crate::Error> {
 #[cfg(unix)]
 mod unix {
     use super::Registration;
+    use super::connection::{Context, MAX_HELD, accept_socket};
     use super::index_queries::{
         check_write, checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map,
         graph_path, graph_query, observe_elsewhere, outline_read, prepare_anchors, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, TRANSFER_WAIT, Transfer, forward_transfer, index_worker, is_transfer, open_index,
+        IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
     };
     use super::prepare::{prepare, prepare_move};
     use super::remote_worker::{host_worker, remote_worker};
     use super::report_worker::{forward_report, is_report, start_report_reader};
+    use super::subscriptions::Hub;
     use crate::{
         auto_check, local, notify,
-        protocol::{self, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response},
+        protocol::{self, PROTOCOL_VERSION, Request, Response},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State, validate_request_id};
@@ -50,17 +60,15 @@ mod unix {
         time::{Duration, Instant},
     };
     use tokio::{
-        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::{UnixListener, UnixStream},
+        net::UnixListener,
         sync::{Semaphore, oneshot},
-        time::timeout,
     };
 
     #[derive(Debug, Clone, Deserialize)]
     #[serde(default, deny_unknown_fields)]
-    struct Config {
-        io_timeout_ms: u64,
-        request_timeout_ms: u64,
+    pub(super) struct Config {
+        pub(super) io_timeout_ms: u64,
+        pub(super) request_timeout_ms: u64,
         max_clients: usize,
         /// How often each publishing workspace is fetched and, if due,
         /// published.
@@ -96,7 +104,9 @@ mod unix {
         outline_min_bytes: u64,
         /// Owner-grant commands are carried out only while this is on
         /// (issue #335, ADR 0039). Read again for each one, never at start.
-        owner_grants: bool,
+        pub(super) owner_grants: bool,
+        /// The opt-in loopback WebSocket (issue #653): off unless set.
+        websocket: Option<super::websocket::Settings>,
     }
     impl Default for Config {
         fn default() -> Self {
@@ -118,11 +128,12 @@ mod unix {
                 outline_min_lines: OUTLINE_MIN_LINES,
                 outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
+                websocket: None,
             }
         }
     }
     impl Config {
-        fn read(directory: &Path) -> Result<Self, crate::Error> {
+        pub(super) fn read(directory: &Path) -> Result<Self, crate::Error> {
             let path = directory.join("config.json");
             let result = match local::private_file(&path, false) {
                 Ok(file) => {
@@ -167,6 +178,10 @@ mod unix {
                         .into(),
                 );
             }
+            // Fail closed: a WebSocket on another address never starts.
+            if let Some(websocket) = &result.websocket {
+                websocket.check()?;
+            }
             Ok(result)
         }
         fn notice_settings(&self) -> notify::Settings {
@@ -184,6 +199,13 @@ mod unix {
         /// A worker's report about one registration of a workspace: refused,
         /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
+    }
+    impl Job {
+        /// A client's request, answered on `reply`.
+        pub(super) fn new(request: Request, reply: oneshot::Sender<Response>) -> Self {
+            let of = None;
+            Self { request, reply, of }
+        }
     }
 
     /// How often the daemon compacts when `retention_days` is set.
@@ -286,12 +308,12 @@ mod unix {
 
     /// When a client last connected or finished, for the idle limit.
     #[derive(Clone)]
-    struct Activity(Arc<std::sync::Mutex<Instant>>);
+    pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
     impl Activity {
         fn new() -> Self {
             Self(Arc::new(std::sync::Mutex::new(Instant::now())))
         }
-        fn touch(&self) {
+        pub(super) fn touch(&self) {
             *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
         }
         fn idle_for(&self) -> Duration {
@@ -551,8 +573,9 @@ mod unix {
                     }
                 }
             })?;
-        // After the owner's store, whose tables it reads.
+        // After the owner's store, whose tables they read.
         let report_sender = start_report_reader(&directory)?;
+        let hub = Hub::start(&directory)?;
         let graph_path = directory.join("graph.sqlite3");
         local::private_file(&graph_path, true)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexJob>(1);
@@ -612,8 +635,9 @@ mod unix {
         let slots = Arc::new(Semaphore::new(config.max_clients));
         // A write check reads the line journal under the state directory.
         let owner_directory = directory.clone();
-        let owner_slots = slots.clone();
-        let owner_activity = activity.clone();
+        let held = Arc::new(Semaphore::new(MAX_HELD));
+        let (owner_slots, owner_held) = (slots.clone(), held.clone());
+        let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
         let max_clients = config.max_clients;
         std::thread::Builder::new()
             .name("langspan-owner".into())
@@ -776,9 +800,11 @@ mod unix {
                             stop(&check_runs, "warn", reason, &detail, 1);
                         }
                         // A running automatic check is activity too: its
-                        // result is still to be recorded.
+                        // result is still to be recorded. So is a held
+                        // connection: its client is still there.
                         if let Some(limit) = idle_limit
                             && owner_slots.available_permits() == max_clients
+                            && owner_held.available_permits() == MAX_HELD
                             && !check_runs.any()
                             && owner_activity.idle_for() >= limit
                         {
@@ -786,6 +812,7 @@ mod unix {
                         }
                     }
                     // Facts already committed, whoever asked for them.
+                    owner_hub.committed();
                     let tapped = store.take_tapped();
                     for notice in notify::notices_for(store.state(), &tapped) {
                         raise(notice);
@@ -840,30 +867,15 @@ mod unix {
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, every))?;
         }
+        let websocket = config.websocket.clone();
+        let context = Context::new(sender, config, directory, hub, (slots, held), activity);
+        // Bound before `daemon_ready`, so a refused address stops the start.
+        super::websocket::start(websocket, &context).await?;
         eprintln!(
             "{}",
             serde_json::json!({"level":"info","event":"daemon_ready","generation":generation})
         );
-        loop {
-            let (stream, _) = listener.accept().await?;
-            activity.touch();
-            if !local::peer_is_owner(&stream) {
-                continue;
-            }
-            let Ok(permit) = slots.clone().try_acquire_owned() else {
-                drop(stream);
-                continue;
-            };
-            let sender = sender.clone();
-            let config = config.clone();
-            let activity = activity.clone();
-            let directory = directory.clone();
-            tokio::spawn(async move {
-                let _permit = permit;
-                serve_connection(stream, sender, config, &directory).await;
-                activity.touch();
-            });
-        }
+        accept_socket(listener, context).await
     }
 
     /// Ask the single state owner, exactly as a socket client would.
@@ -919,14 +931,6 @@ mod unix {
     pub(super) fn unsupported_version() -> String {
         format!(
             "expected protocol version {} to {PROTOCOL_VERSION}; restart the daemon after upgrading LangSpan",
-            protocol::OLDEST_PROTOCOL_VERSION
-        )
-    }
-
-    /// Why a request that does not parse as a typed request is refused.
-    fn invalid_request() -> String {
-        format!(
-            "expected a typed request of protocol version {} to {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines",
             protocol::OLDEST_PROTOCOL_VERSION
         )
     }
@@ -1574,153 +1578,6 @@ mod unix {
                     .and_then(|of| graph.with_coverage(&of, |_| Ok(())).ok())
                     .map(|(_, coverage)| coverage);
             }
-        }
-    }
-
-    /// Why `command` is refused, when it is an owner grant and the owner's
-    /// `config.json` doesn't allow owner grants now (issue #335, ADR 0039).
-    /// The file is read again for each one, so the owner turns the setting
-    /// on and off without a restart; a file that can't be read refuses.
-    fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
-        let effect = langspan_core::owner_grant_effect(command)?;
-        let path = directory.join("config.json");
-        let path = path.display();
-        match Config::read(directory) {
-            Ok(Config {
-                owner_grants: true, ..
-            }) => None,
-            Ok(_) => Some(format!(
-                "this command {effect}, which needs the owner's own action: set \"owner_grants\": true in {path}, run the command again, then set it back to false"
-            )),
-            Err(error) => Some(format!(
-                "this command {effect}, which needs \"owner_grants\": true in {path}, and that file could not be read ({error}); fix it, then run the command again"
-            )),
-        }
-    }
-
-    async fn serve_connection(
-        stream: UnixStream,
-        sender: mpsc::SyncSender<Job>,
-        config: Config,
-        directory: &Path,
-    ) {
-        let (reader, mut writer) = stream.into_split();
-        let read = async {
-            let mut bytes = Vec::new();
-            BufReader::new(reader.take((MAX_FRAME_BYTES + 1) as u64))
-                .read_until(b'\n', &mut bytes)
-                .await?;
-            if bytes.len() > MAX_FRAME_BYTES || bytes.last() != Some(&b'\n') {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "expected newline-terminated JSON <=64 KiB",
-                ));
-            }
-            Ok(bytes)
-        };
-        // Answered in the version the client asked in, and in that
-        // version's shape; a request that does not parse, in the version it
-        // names when the daemon answers that one.
-        // So are the capabilities it named, of a request that does not
-        // parse too, so that its client can ask again with those granted
-        // (ADR 0037).
-        let mut asked = PROTOCOL_VERSION;
-        let mut named: Option<Vec<String>> = None;
-        let mut reply = match timeout(Duration::from_millis(config.io_timeout_ms), read).await {
-            Ok(Ok(bytes)) => match serde_json::from_slice::<Request>(&bytes) {
-                Ok(mut request) => 'reply: {
-                    asked = request.version;
-                    named.clone_from(&request.capabilities);
-                    // Clients redact before sending; a client that did not
-                    // still cannot have a secret recorded.
-                    crate::text::redact::redact_command(&mut request.command);
-                    let id = request.request_id.clone();
-                    if let Some(message) = owner_grant_refusal(directory, &request.command) {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"warn","event":"owner_grant_refused","request_id":id})
-                        );
-                        break 'reply error(id, 0, ErrorCode::OwnerGrantOff, message);
-                    }
-                    let transfer = is_transfer(&request.command);
-                    let (tx, rx) = oneshot::channel();
-                    match sender.try_send(Job {
-                        request,
-                        reply: tx,
-                        of: None,
-                    }) {
-                        Ok(()) => {
-                            let wait = if transfer {
-                                TRANSFER_WAIT
-                            } else {
-                                Duration::from_millis(config.request_timeout_ms)
-                            };
-                            match timeout(wait, rx).await {
-                                Ok(Ok(reply)) => reply,
-                                _ => error(
-                                    id,
-                                    0,
-                                    ErrorCode::CoordinationUnavailable,
-                                    "request outcome is unknown; retry the identical request ID",
-                                ),
-                            }
-                        }
-                        Err(_) => error(
-                            id,
-                            0,
-                            ErrorCode::CoordinationUnavailable,
-                            "coordinator queue unavailable; retry the identical request ID",
-                        ),
-                    }
-                }
-                Err(_) => {
-                    let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-                    let field = |key| request.as_ref().and_then(|request| request.get(key));
-                    if let Some(version) = field("version")
-                        .and_then(serde_json::Value::as_u64)
-                        .and_then(|version| u16::try_from(version).ok())
-                    {
-                        asked = version;
-                    }
-                    named = field("capabilities")
-                        .and_then(|names| serde_json::from_value(names.clone()).ok());
-                    error(
-                        String::new(),
-                        0,
-                        ErrorCode::InvalidRequest,
-                        invalid_request(),
-                    )
-                }
-            },
-            Ok(Err(e)) => error(String::new(), 0, ErrorCode::InvalidFrame, e.to_string()),
-            Err(_) => error(
-                String::new(),
-                0,
-                ErrorCode::ReadTimeout,
-                "JSON request was not received before the I/O deadline",
-            ),
-        };
-        if !protocol::answers(asked) {
-            asked = PROTOCOL_VERSION;
-        }
-        reply.version = asked;
-        let granted = protocol::Capabilities::negotiate(asked, named.as_deref());
-        let bytes = protocol::encode_with(granted, named.as_deref(), &reply).or_else(|_| {
-            let mut too_large = error(
-                reply.request_id,
-                reply.generation,
-                ErrorCode::ResponseTooLarge,
-                "response exceeds 64 KiB; reduce the event page size, or page the state with `status --all`",
-            );
-            too_large.version = asked;
-            protocol::encode(&too_large)
-        });
-        if let Ok(bytes) = bytes {
-            let _ = timeout(
-                Duration::from_millis(config.io_timeout_ms),
-                writer.write_all(&bytes),
-            )
-            .await;
         }
     }
 

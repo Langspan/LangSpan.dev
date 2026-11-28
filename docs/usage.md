@@ -214,6 +214,7 @@ time:
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
 | `invalid_sequence` | No | A publication record does not carry the next sequence. |
 | `invalid_session` | No | A session names itself as its parent. |
+| `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `dependents` past 2, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_symbols` | No | A write check names too many symbols. |
@@ -274,6 +275,7 @@ time:
 | `status_part` | No | A status record part is applied only as its whole record. |
 | `storage_error` | Same ID | The state database could not be read or written. |
 | `storage_operation` | No | The core refuses a command the daemon's stores answer. |
+| `subscriptions_full` | Same ID | The connection holds 64 subscriptions, or the coordinator 64 open connections; close one, or read `events --after`. |
 | `symbol_ambiguous` | No | The name is defined more than once; name its file. |
 | `symbol_not_found` | No | No indexed definition has that name. |
 | `too_many_attempts` | No | A push turn records at most 3 landing attempts. |

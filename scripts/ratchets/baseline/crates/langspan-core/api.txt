@@ -125,6 +125,7 @@ InterfaceImpact
 InterfaceNotice
 KeptTests
 KeyHash
+KeyPattern
 KeyReport
 KeyVersion
 KeyedWrite
@@ -214,6 +215,7 @@ MAX_RETENTION_DAYS
 MAX_REWRITTEN
 MAX_STANDING_QUESTIONS
 MAX_STOPPED_PROMPTS
+MAX_SUBSCRIPTION_DEPTH
 MAX_SYMBOL_CALLS
 MAX_SYMBOL_FINDINGS
 MAX_SYMBOL_FINDINGS_NOTE
@@ -405,6 +407,7 @@ StatusPosition
 StatusRecord
 StatusResume
 StatusSummary
+Subscription
 SymbolFinding
 SymbolFindingKind
 SymbolFindings

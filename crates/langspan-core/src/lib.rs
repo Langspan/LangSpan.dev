@@ -43,6 +43,7 @@ mod since;
 mod state;
 mod status;
 mod status_line;
+mod subscription;
 mod today;
 mod trail;
 mod validate;
@@ -136,6 +137,7 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
+pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
 pub use today::{
     OpenAdmission, OpenCheck, OpenIntent, OpenMessage, TODAY_EVENTS, TODAY_FILES, TODAY_OPEN,
     TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery, TodaySession,
