@@ -62,6 +62,7 @@ pub struct Notice {
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
+mod compact;
 mod head;
 mod query;
 mod write;

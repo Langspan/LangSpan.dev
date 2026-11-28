@@ -22,6 +22,9 @@ pub(super) struct IndexJob {
     /// Its unobserved paths are kept in the index as they were, never
     /// treated as removed.
     pub(super) scan: crate::graph::ScanView,
+    /// Every workspace registered when the scan was handed over. The index
+    /// forgets the others (`Index::retain`).
+    pub(super) live: Vec<String>,
 }
 
 /// An export or import of the source index (roadmap D5), handed by
@@ -284,6 +287,7 @@ pub(super) fn index_worker(
     index.set_files_per_pass(files_per_pass());
     let mut last_failure: Option<String> = None;
     let mut anchor_checks: u64 = 0;
+    let mut next_retain = Instant::now();
     // Each workspace's last complete scan: an import loads only files
     // it lists, so the next pass cannot report a loaded file removed.
     let mut scans =
@@ -311,6 +315,17 @@ pub(super) fn index_worker(
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
+        // The first job after the daemon starts, then one a day: forget the
+        // workspaces that were removed and give their disk space back.
+        if Instant::now() >= next_retain {
+            next_retain = Instant::now() + Duration::from_secs(24 * 60 * 60);
+            if let Err(error) = index.retain(&job.live) {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()})
+                );
+            }
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
         match index.update(

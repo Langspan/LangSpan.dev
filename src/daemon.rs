@@ -735,6 +735,7 @@ mod unix {
                                 let _ = index_sender.try_send(IndexJob {
                                     of,
                                     scan: crate::graph::ScanView::of(&snapshot),
+                                    live: store.state().workspaces.keys().map(|id| id.as_str().to_owned()).collect(),
                                 });
                                 Ok(snapshot.coverage)
                             })
