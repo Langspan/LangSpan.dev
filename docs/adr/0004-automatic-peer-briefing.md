@@ -98,7 +98,10 @@ compacted context no longer holds the earlier one.
 **Repositories.** A complete Git scan now also records the workspace's
 repository and branch: `local-` plus the first 128 bits of the SHA-256 of the
 canonical Git common directory. Linked worktrees share it; separate clones do
-not. It groups workspaces for awareness only. Admission domains stay per
+not. The coordinator also records it as a workspace first registers, from
+three read-only Git calls within 500 ms, so a session's first briefing can name a
+worktree peer before any scan has reached either workspace (issue #614).
+It groups workspaces for awareness only. Admission domains stay per
 physical workspace, and a shared file in another worktree is reported as a
 logical overlap that may conflict at integration, never as a held file.
 
@@ -469,9 +472,13 @@ core does with an eight-hour gap.
   is left out of every later briefing, so no notice is told twice through the
   two paths. A notice a briefing told can still appear in a later briefing
   that is delivered because something else in it changed, as before.
-- A new workspace has no repository record until its first complete scan
-  (nominally within N × 2 s for N workspaces). Until then a worktree peer is not
-  briefed. A workspace whose scan cannot complete is never grouped.
+- A new workspace's repository is recorded as it registers. Waiting for its
+  first complete scan (nominally within N × 2 s for N workspaces, longer under
+  load) let a session take its first turns with no briefing of a worktree peer
+  (issue #614). If Git does not answer within the registration's 500 ms, or
+  the root is not the top of its checkout, the record waits for that scan as
+  before, and a workspace whose scan cannot complete is not grouped. The Git
+  reads run on the coordinator's single writer, once per new registration.
 - Separate clones of one repository on one machine are not grouped. A
   cross-clone and cross-machine repository identity belongs to the remote
   coordination slice.

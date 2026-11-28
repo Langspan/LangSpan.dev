@@ -113,6 +113,13 @@ impl Default for Limits {
     }
 }
 
+/// What groups the worktrees of one repository: a digest of their shared Git
+/// common directory, never the path itself.
+pub(crate) fn repository_id(common_dir: &str) -> String {
+    let digest = crate::sha256::hex(&crate::sha256::digest(common_dir.as_bytes()));
+    format!("local-{}", &digest[..32])
+}
+
 /// Whether two workspace roots name the same directory now: equal once
 /// symbolic links are resolved, and the same device and inode. A registered
 /// root is kept as given, so a checkout reached through a link (a moved

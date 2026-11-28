@@ -18,6 +18,8 @@ mod remote_worker;
 #[cfg(unix)]
 mod report_worker;
 #[cfg(unix)]
+mod repository;
+#[cfg(unix)]
 mod subscriptions;
 #[cfg(unix)]
 mod websocket;
@@ -43,6 +45,7 @@ mod unix {
     use super::prepare::{prepare, prepare_move};
     use super::remote_worker::{host_worker, remote_worker};
     use super::report_worker::{forward_report, is_report, start_report_reader};
+    use super::repository::{first_registration, observe_repository};
     use super::subscriptions::Hub;
     use crate::{
         auto_check, local, notify,
@@ -1245,7 +1248,9 @@ mod unix {
     ) -> Response {
         let reads_blind = reads_blind_in_scope(&request.command);
         let acting = langspan_core::acting_session(&request.command).map(str::to_owned);
+        let registered = first_registration(store.state(), &request.command);
         let mut response = answer(store, graph, state_dir, request);
+        observe_repository(store, registered, now_ms());
         // Refused or retried, the request still shows the session's hook ran.
         if let Some(session_id) = acting {
             record_seen(store, session_id);
@@ -1850,6 +1855,123 @@ mod unix {
             assert_ne!(again, moved);
             assert!(refused(&store, &moved).is_some());
             assert!(refused(&store, &again).is_none());
+            drop(store);
+            fs::remove_dir_all(directory).unwrap();
+        }
+
+        /// Issue #614: a linked worktree joins its repository as it
+        /// registers, not only once the background scan reaches it, so a
+        /// session's first briefing already shows the other worktree's
+        /// sessions. Real Git, because what is read is Git's common
+        /// directory; no scan runs here.
+        #[test]
+        fn a_worktree_joins_its_repository_as_it_registers() {
+            let directory = fs::canonicalize(std::env::temp_dir())
+                .unwrap()
+                .join(format!("langspan-register-git-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&directory);
+            let (main, tree, plain) = (
+                directory.join("main"),
+                directory.join("tree"),
+                directory.join("plain"),
+            );
+            fs::create_dir_all(&main).unwrap();
+            fs::create_dir_all(&plain).unwrap();
+            let git = |args: &[&str]| {
+                let output = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&main)
+                    .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                    .args(args)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "git {args:?}: {output:?}");
+            };
+            git(&["init", "--quiet", "--initial-branch=main"]);
+            git(&["commit", "--quiet", "--allow-empty", "-m", "start"]);
+            git(&[
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                "feature",
+                tree.to_str().unwrap(),
+            ]);
+            let mut store = Store::open(&directory.join("store.sqlite")).unwrap();
+            let mut step = 0;
+            let mut call = |store: &mut Store, command: Command| {
+                step += 1;
+                let request = Request::new(format!("fixture-{step}"), command);
+                let outcome = handle(store, None, &directory, request).outcome;
+                assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+                outcome
+            };
+            for (id, root) in [("main", &main), ("tree", &tree), ("plain", &plain)] {
+                let root = root.to_str().unwrap().to_owned();
+                let workspace_id = id.to_owned();
+                call(
+                    &mut store,
+                    Command::WorkspaceRegister { workspace_id, root },
+                );
+                call(
+                    &mut store,
+                    Command::SessionRegister {
+                        session_id: format!("{id}-session"),
+                        workspace_id: id.into(),
+                        parent: None,
+                        headless: false,
+                    },
+                );
+            }
+            let git_of = |store: &Store, id: &str| store.state().workspace_git.get(id).cloned();
+            let main_git = git_of(&store, "main").expect("main's repository is recorded");
+            let tree_git = git_of(&store, "tree").expect("tree's repository is recorded");
+            // The ID the scan records, from the shared common directory.
+            let common = fs::canonicalize(main.join(".git")).unwrap();
+            let repository = crate::observer::repository_id(common.to_str().unwrap());
+            assert_eq!(
+                (main_git.repository_id, tree_git.repository_id),
+                (repository.clone(), repository)
+            );
+            assert_eq!(
+                (main_git.branch_ref, tree_git.branch_ref),
+                (
+                    Some("refs/heads/main".to_owned()),
+                    Some("refs/heads/feature".to_owned())
+                )
+            );
+            // A directory outside Git registers with no repository.
+            assert!(git_of(&store, "plain").is_none());
+            call(
+                &mut store,
+                Command::SessionPrompt {
+                    session_id: "tree-session".into(),
+                    summary: "Add retry".into(),
+                    line_digests: Vec::new(),
+                },
+            );
+            let brief = Command::Brief {
+                session_id: "main-session".into(),
+                max_peers: 5,
+                deliver: false,
+                mid_turn: false,
+                left: Vec::new(),
+                recent: false,
+                recent_window_ms: None,
+                mcp: false,
+                changes_only: false,
+                confirm: false,
+                remote_messages: false,
+            };
+            let Outcome::Briefing { briefing } = call(&mut store, brief) else {
+                panic!("a briefing");
+            };
+            let peers: Vec<&str> = briefing
+                .peers
+                .iter()
+                .map(|peer| peer.session_id.as_str())
+                .collect();
+            assert_eq!(peers, ["tree-session"]);
             drop(store);
             fs::remove_dir_all(directory).unwrap();
         }

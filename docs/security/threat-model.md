@@ -1194,7 +1194,14 @@ print reaches an agent.
 **Worktree separation.** Ordinary overlapping roots and same-root aliases remain
 rejected. Only the daemon may prepare a verified nested linked-worktree
 registration after checking distinct Git toplevels and their common directory.
-The wire command cannot assert that verification. An active parent lease over
+The wire command cannot assert that verification. A workspace's first
+registration also records its repository grouping (issue #614) from read-only
+`git rev-parse --show-toplevel`, `git rev-parse --git-common-dir` and
+`git branch --show-current` in the registered root, under one 500 ms deadline
+on the writer's thread and once per new workspace, so a client cannot make it
+repeat by registering again. Only a digest of the common directory and a
+validated branch name are stored; a failure or the deadline leaves the
+grouping to the scan. An active parent lease over
 child files blocks a new child registration. Once registered, descendant paths
 remain excluded from parent admissions even if the `.git` marker disappears.
 The daemon compares the resolved roots, so the exclusion still holds when the
