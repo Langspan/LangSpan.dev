@@ -253,6 +253,7 @@ pub fn status_mine(
     let reading = Reading {
         deadline,
         made: None,
+        named: None,
     };
     let mut status = MineStatus {
         session_id: session_id.into(),

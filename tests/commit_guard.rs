@@ -919,6 +919,47 @@ async fn the_mcp_tool_commits_only_the_sessions_own_changes() {
     assert_eq!(f.status(), " M b.txt\n");
 }
 
+/// Issue #685, through MCP's process boundary: `paths` commits only the
+/// named file, and a file no session wrote (here written outside any hook)
+/// is taken and listed in `claimed`.
+#[tokio::test]
+async fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
+    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    fs::write(f.work().join("gen.txt"), "generated\n").unwrap();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command.env("LANGSPAN_AUTOSTART", "off");
+    command
+        .arg("mcp")
+        .arg("--state-dir")
+        .arg(f.state())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+    let request = CallToolRequestParams::new("langspan_commit_mine").with_arguments(
+        json!({
+            "request_id": "alice-commit-1", "workspace_id": "work",
+            "session_id": format!("claude-code.{ALICE}"), "message": "generated",
+            "paths": ["gen.txt"],
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.is_error, Some(false), "{result:?}");
+    let value = result.structured_content.unwrap();
+    assert_eq!(value["result"], "committed", "{value}");
+    assert_eq!(value["paths"], json!(["gen.txt"]), "{value}");
+    assert_eq!(value["claimed"], json!(["gen.txt"]), "{value}");
+    client.cancel().await.unwrap();
+    assert_eq!(f.status(), " M a.txt\n");
+}
+
 impl Fixture {
     /// The end of a session's reply.
     fn stop(&self, session: &str) -> Run {

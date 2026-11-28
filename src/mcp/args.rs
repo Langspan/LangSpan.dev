@@ -509,6 +509,11 @@ pub(super) struct CommitMineArgs {
     pub(super) session_id: String,
     /// The commit message.
     pub(super) message: String,
+    /// Commit only these files (relative to the workspace root). In them,
+    /// lines no session wrote, such as a script's output, are this
+    /// session's unless another session has uncommitted changes there.
+    #[serde(default)]
+    pub(super) paths: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
