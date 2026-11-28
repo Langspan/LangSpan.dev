@@ -196,7 +196,7 @@ test("the held card says why in words, from the refusal kind", () => {
     "changed since this agent read it",
     "lines another agent wrote, not read yet",
     "another agent is editing it",
-    "the commit would take another agent's changes",
+    "the commit would take another agent’s changes",
   ]);
   assert.deepEqual(m.cards[0].rows, [["File", F], ["Time", "08:00:01"], ["Why", "changed since this agent read it"]]);
 });
