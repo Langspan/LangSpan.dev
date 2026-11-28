@@ -171,9 +171,12 @@ and a **hash**:
   key. Only the coordinator assigns it, so it orders changes without
   comparing clocks.
 - The hash is reported by the client. For a symbol, it is SHA-256 of the
-  definition's lines with trailing whitespace removed (ADR 0012's digest).
-  For a file, it is SHA-256 of the bytes, or `missing`. A line region uses
-  its `file_hash`. Line numbers mean nothing in another version of the file,
+  definition's exact bytes, from the first byte of its first line through
+  its last line's terminator (or the end of the file), with nothing trimmed
+  or normalized. ADR 0012's digest removes trailing whitespace, so it hides
+  a change inside a multiline string literal; it stays a recorded
+  description and never decides admission. For a file, it is SHA-256 of the
+  bytes, or `missing`. A line region uses its `file_hash`. Line numbers mean nothing in another version of the file,
   so a line region is current only while the file is, and its kind is
   always `replace`.
 
@@ -293,8 +296,18 @@ because the body may use the old parameters. A cell moves from `conflict` to
 `commute` only with a test and evidence that the two changes compose. That
 change edits the table file and this ADR.
 
-Concurrent leases keep the overlap rule of ADR 0012. Two active leases conflict
-when one key equals or encloses the other. The table decides only what a
+Concurrent leases keep the overlap rule of ADR 0012 unchanged. Two active
+leases on one path are separate only when both were located and every pair of
+their keys is one of these:
+
+- two symbol keys, neither equal to nor enclosing the other;
+- two line regions with the same `file_hash` whose ranges share no line.
+
+Every other pair conflicts. That includes a file key on either side, a symbol
+key with a line region, line regions with different `file_hash` values, and
+line regions whose ranges intersect without either enclosing the other
+(12–30 and 25–40). The reference is `separate` in
+`crates/langspan-core/src/admission.rs`. The table decides only what a
 **stale** write meets after the fact.
 
 ### Determinism and replay
