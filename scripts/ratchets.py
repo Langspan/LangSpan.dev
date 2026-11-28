@@ -22,7 +22,9 @@ an adapter beside it fails without an edge row; so does a top-level file that
 isn't a namespace, a file deeper than src/<namespace>/<sub>/<file>.rs and an
 alias nothing uses. A crate's fn and closure return types `-> Result<T, String>`
 may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
-(no row allows none); lower the row by hand when the count shrinks. Only
+(no row allows none), and a crate's fn signatures with a `workspace_id: &str`
+or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
+row: not measured); lower a row by hand when the count shrinks. Only
 production code is
 measured: `#[cfg(test)]` items and files outside `src/` are skipped. The
 scanner is lexical, not a Rust parser; it is exact for rustfmt-formatted code.
@@ -38,6 +40,7 @@ LAYERS = ("utility", "infrastructure", "application", "interface")
 LAYER_MARK = re.compile(r"^//\s*layer:\s*(\S*)\s*$", re.M)
 NAMESPACES = "scripts/ratchets/namespaces.tsv"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
+STR_IDS = "scripts/ratchets/str-ids.tsv"
 ROLES = ("adapter", "feature")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
 MAX_DEPTH = 3  # src/<namespace>/<sub>/<file>.rs
@@ -168,6 +171,7 @@ _PUB = re.compile(
 # string literal and a `\x01` a comment (see strip's mark); rustfmt keeps a comment
 # between an operand and its `[`, so the operand is matched across one.
 _RESULT = re.compile(r"->\s*(?:\w+::)*Result\s*<")
+_STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b")
 # One run of spacing and comment, so a long comment is read once, not backtracked over;
 # `indexing` drops a run with no comment in it.
 _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
@@ -318,6 +322,23 @@ class Source:
                     comma = j
                 j += 1
             if comma is not None and s[comma + 1 : j].strip() == "String":
+                count += 1
+        return count
+
+    def str_ids(self):
+        """Production fn signatures with a `workspace_id: &str` or `session_id: &str` parameter."""
+        count, s = 0, self.text
+        for m in _FN.finditer(s):
+            start = s.find("(", m.end())
+            if start < 0:
+                continue
+            depth, j = 0, start
+            while j < len(s):
+                depth += {"(": 1, ")": -1}.get(s[j], 0)
+                if not depth:
+                    break
+                j += 1
+            if _STR_ID.search(s, start, j):
                 count += 1
         return count
 
@@ -762,9 +783,9 @@ def load_namespaces(root):
         return parse_namespaces(f.read(), NAMESPACES)
 
 
-def load_string_errors(root):
-    """{crate: N} from string-errors.tsv rows `CRATE N`; a crate without a row allows none."""
-    path, out = os.path.join(root, STRING_ERRORS), {}
+def load_crate_rows(root, name=STRING_ERRORS):
+    """{crate: N} from the rows `CRATE N` of NAME, a per-crate ceiling file."""
+    path, out = os.path.join(root, name), {}
     if not os.path.exists(path):
         return out
     with open(path, encoding="utf-8") as f:
@@ -773,27 +794,32 @@ def load_string_errors(root):
             if not line.strip() or line.startswith("#"):
                 continue
             if len(row) != 2 or not row[1].isdigit():
-                raise RatchetError(f"{STRING_ERRORS}:{number}: expected `CRATE N`, tab-separated; got {line!r}")
+                raise RatchetError(f"{name}:{number}: expected `CRATE N`, tab-separated; got {line!r}")
             out[row[0]] = int(row[1])
     return out
 
 
-def _string_errors(ws, allowed):
-    """(failures, improvements) of each crate's `Result<_, String>` count against its row."""
+# Per-crate ceilings: (file, Source method, what, fix, whether a crate without a row allows none).
+CEILINGS = (
+    (STRING_ERRORS, "string_errors", "`Result<_, String>` signatures", "Return a typed error instead of String", True),
+    (STR_IDS, "str_ids", "signatures with a `&str` ID parameter", "Take &WorkspaceId or &SessionId instead", False),
+)
+
+
+def _ceiling(ws, allowed, name, method, what, how, all_crates):
+    """(failures, improvements) of each crate's count against its row in NAME."""
     failures, improvements, totals = [], [], {}
     for path, source in sorted(ws.sources.items()):
-        totals.setdefault(ws.crate_of[path], []).append((path, source.string_errors()))
-    what = "`Result<_, String>` signatures"
+        totals.setdefault(ws.crate_of[path], []).append((path, getattr(source, method)()))
     for crate, counts in sorted(totals.items()):
+        if not all_crates and crate not in allowed:
+            continue
         actual, base = sum(n for _, n in counts), allowed.get(crate, 0)
         if actual > base:
             files = ", ".join(f"{p} {n}" for p, n in counts if n)
-            failures.append(
-                f"crate {crate}: {actual} {what}, baseline {base}, {actual - base} more; in: {files}. "
-                "Return a typed error instead of String"
-            )
+            failures.append(f"crate {crate}: {actual} {what}, baseline {base}, {actual - base} more; in: {files}. {how}")
         elif actual < base:
-            improvements.append(f"crate {crate}: {actual} {what}, baseline {base}; set its row in {STRING_ERRORS} to {actual}")
+            improvements.append(f"crate {crate}: {actual} {what}, baseline {base}; set its row in {name} to {actual}")
     return failures, improvements
 
 
@@ -905,8 +931,9 @@ def check(root):
             improvements.append(f"{path}: edge {module} -> {row} is no longer debt; "
                                 + TIGHTEN.format(path=path))
     failures += ws.layout()
-    grown, shrunk = _string_errors(ws, load_string_errors(root))
-    failures, improvements = failures + grown, improvements + shrunk
+    for name, *rule in CEILINGS:
+        grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
+        failures, improvements = failures + grown, improvements + shrunk
     for path in sorted(set(baselines) - set(ws.sources)):
         improvements.append(f"{path}: no longer measured; {TIGHTEN.format(path=path)} to delete its baseline")
     return failures, improvements

@@ -19,6 +19,7 @@ use crate::{
     LeaseStatus, LineRange, State, SymbolRef, WrittenLines, current_session, error, known_versions,
     validate_relative_path,
 };
+use crate::{SessionId, WorkspaceId};
 
 /// Paths one check asks about, at most.
 pub const WRITE_CHECK_PATHS: usize = 8;
@@ -238,13 +239,14 @@ impl WriteCheck {
 /// horizon, not attributed to the asking session. Newest first.
 fn recent_notices<'a>(
     state: &'a State,
-    session_id: &'a str,
-    workspace_id: &str,
+    session_id: &'a SessionId,
+    workspace_id: &WorkspaceId,
     now_ms: u64,
 ) -> impl Iterator<Item = &'a InterfaceNotice> + 'a {
+    let session_id = session_id.as_str();
     state
         .interface_notices
-        .get(workspace_id)
+        .get(workspace_id.as_str())
         .map(Vec::as_slice)
         .unwrap_or(&[])
         .iter()
@@ -267,7 +269,9 @@ pub fn write_check_noticed(
     now_ms: u64,
 ) -> Vec<(String, String)> {
     let mut places = BTreeSet::new();
-    for notice in recent_notices(state, session_id, &request.workspace_id, now_ms) {
+    let session = SessionId::from(session_id);
+    let workspace = WorkspaceId::from(request.workspace_id.as_str());
+    for notice in recent_notices(state, &session, &workspace, now_ms) {
         for change in &notice.changes {
             if asked(request, &change.name, &notice.path) {
                 places.insert((notice.path.clone(), change.name.clone()));
@@ -403,7 +407,9 @@ pub fn write_check(
     let mut symbols: Vec<WriteCheckSymbol> = Vec::new();
     let mut reported = BTreeSet::new();
     // Recorded interface changes, each only while the index still holds it.
-    for notice in recent_notices(state, session_id, &request.workspace_id, now_ms) {
+    let session = SessionId::from(session_id);
+    let workspace = WorkspaceId::from(request.workspace_id.as_str());
+    for notice in recent_notices(state, &session, &workspace, now_ms) {
         for change in &notice.changes {
             // A definition that moved with its whole file (roadmap D7) kept
             // its name and signature: it is not removed or renamed away. One

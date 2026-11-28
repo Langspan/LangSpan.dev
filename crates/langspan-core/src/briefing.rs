@@ -808,7 +808,11 @@ fn brief(
     for stale in &stale_reads {
         signature.push_str(&format!("stale|{}|{}\n", stale.path, stale.session_id));
     }
-    let reserved = reservations::peer_claims(state, session_id, &me.workspace_id);
+    let reserved = reservations::peer_claims(
+        state,
+        &crate::SessionId::from(session_id),
+        &crate::WorkspaceId::from(me.workspace_id.as_str()),
+    );
     for claim in &reserved {
         signature.push_str(&format!(
             "reserved|{}|{}|{}\n",

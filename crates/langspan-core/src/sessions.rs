@@ -21,6 +21,7 @@ use crate::{
     validate_session_liveness, validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
+use crate::{SessionId, WorkspaceId};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -697,7 +698,12 @@ pub(crate) fn adopt(
         from: from.to_owned(),
         session_id: session_id.to_owned(),
         workspace_id: me.workspace_id.clone(),
-        reason: adopt_reason(state, &me.workspace_id, session_id, from),
+        reason: adopt_reason(
+            state,
+            &WorkspaceId::from(me.workspace_id.as_str()),
+            &SessionId::from(session_id),
+            from,
+        ),
         at_ms: now_ms,
         generation: state.generation,
     };
@@ -721,10 +727,11 @@ pub(crate) fn adopt(
 /// then the same task line.
 fn adopt_reason(
     state: &State,
-    workspace_id: &str,
-    session_id: &str,
+    workspace_id: &WorkspaceId,
+    session_id: &SessionId,
     from: &str,
 ) -> Option<AdoptReason> {
+    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
     let held = state.messages.get(workspace_id).into_iter().flatten();
     let history = state
         .message_history
