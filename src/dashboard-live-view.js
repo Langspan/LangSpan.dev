@@ -638,8 +638,9 @@ var LangSpanLiveView = (function () {
     const scrolls = () => V.live && L && L.lanes > L.visible;
     canvas.addEventListener("wheel", (e) => {
       if (!e.ctrlKey && !e.metaKey) {
-        // A plain wheel scrolls the page, or the lanes once the canvas has focus.
-        if (!scrolls() || !canvas.contains(document.activeElement)) return;
+        // A plain wheel scrolls the page, or the lanes once the canvas has
+        // focus; over the popover it scrolls the popover.
+        if (!scrolls() || !canvas.contains(document.activeElement) || e.target.closest("[data-pop]")) return;
         e.preventDefault();
         laneScrolled = true;
         if (cam.mode === "flow") laneY = V.clampY(L, (laneY || 0) - e.deltaY, 1); else cam.y -= e.deltaY;

@@ -81,7 +81,8 @@ async function coordinator() {
   const stateDir = path.join(base, 'state');
   const root = path.join(base, 'work');
   fs.mkdirSync(root);
-  for (const file of ['a.txt', 'b.txt', HOSTILE_FILE]) fs.writeFileSync(path.join(root, file), 'hello\n');
+  const LANE_FILES = [0, 1, 2, 3, 4, 5].map((i) => 'lane' + i + '.txt');
+  for (const file of ['a.txt', 'b.txt', HOSTILE_FILE, ...LANE_FILES]) fs.writeFileSync(path.join(root, file), 'hello\n');
   git(root, 'init', '--quiet', '--initial-branch=main');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'fixture');
@@ -97,6 +98,15 @@ async function coordinator() {
   });
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c1', HOSTILE_FILE));
   hook(stateDir, root, 'codex', patch('22222222-0000-4000-8000-00000000000c', 'c2', HOSTILE_FILE));
+  // Six more sessions finish an edit each, before a.txt's newer work, so the
+  // Live canvas has more lanes than it shows at once and the wheel scrolls them.
+  LANE_FILES.forEach((file, i) => {
+    const session = '4444444' + i + '-0000-4000-8000-00000000000e';
+    hook(stateDir, root, 'codex', patch(session, 'l' + i, file));
+    fs.writeFileSync(path.join(root, file), 'hi\n');
+    hook(stateDir, root, 'codex', { ...patch(session, 'l' + i, file), hook_event_name: 'PostToolUse',
+      tool_response: 'Success. Updated the following files:\nM ' + file + '\n' });
+  });
   hook(stateDir, root, 'codex', patch('11111111-0000-4000-8000-00000000000b', 'c3', 'a.txt'));
   // A finished edit is a timed step, so a.txt has a Live card; a lease alone has none.
   fs.writeFileSync(path.join(root, 'a.txt'), 'hi\n');
@@ -379,6 +389,18 @@ async function main() {
     check(truncated && truncated.columns === 24 && truncated.hidden.length === 0 && truncated.score === 4 && truncated.text === 'held'
       && truncated.inspect.includes('Held on this machine') && truncated.inspect.includes('not in this view'),
       'live: a row-level hold the editing list omits is still a held signal (' + JSON.stringify(truncated) + ')');
+    // A path no session lists has no column, yet its messages and notes are
+    // still in the records: a card's popover shows them, from the path's own
+    // repository only.
+    const orphan = await p.eval("(() => { const saved = model; try {"
+      + " const at = (ws, text) => ({ workspace_id: ws, author: 'x', text, paths: ['gone.rs'] });"
+      + " model = buildModel({ agents: [], workspaces: [{ workspace_id: 'w1', group: 'repo:one' }, { workspace_id: 'w2', group: 'repo:two' }],"
+      + " notes: [at('w1', 'NOTE-ORPHAN'), at('w2', 'NOTE-ORPHAN-ELSEWHERE')], messages: [{ workspace_id: 'w1', from: 's9', to: { kind: 'everyone' }, text: 'MSG-ORPHAN', paths: ['gone.rs'] }] });"
+      + " const card = fileMore({ code: 'gone.rs' }, { workspace: 'w1' }).map((n) => n.textContent).join(' ');"
+      + " return { columns: model.columns.filter((c) => c.path === 'gone.rs').length, card }; } finally { model = saved; } })()");
+    check(orphan && orphan.columns === 0 && orphan.card.includes('NOTE-ORPHAN') && orphan.card.includes('MSG-ORPHAN') && orphan.card.includes('No session lists this file now.')
+      && !orphan.card.includes('NOTE-ORPHAN-ELSEWHERE'),
+      'live: a path with no column still shows its own repository\'s messages and notes (' + JSON.stringify(orphan) + ')');
     // Two views, Live and Value, kept in the URL; health shows, collapsed, with Live only.
     await until('Live', () => p.eval("location.hash === '#live' && !document.getElementById('live-view').hidden"), 15000);
     const views = await p.eval("(async () => { const $ = (id) => document.getElementById(id), wait = () => new Promise((r) => setTimeout(r, 100));"
@@ -411,6 +433,14 @@ async function main() {
     check(more && more.closed && more.label === 'More about this file' && more.text.includes('Path') && more.text.includes('NOTE-HERE')
       && !more.text.includes('NOTE-OTHER-REPO') && more.actions === 0 && more.inside,
       'live: a card\'s popover has its file\'s facts, collapsed, from its own repository (' + JSON.stringify(more) + ')');
+    // With focus inside the canvas and more lanes than it shows, the wheel
+    // scrolls the lanes, but over the popover it is left to scroll the popover.
+    const wheel = await p.eval("(() => { const canvas = document.querySelector('[data-canvas]'), pop = canvas.querySelector('[data-pop]');"
+      + " pop.querySelector('details.pop-more summary').focus();"
+      + " const send = (target, deltaY) => { const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };"
+      // The lanes go back where they were, so the card's popover stays for the checks after this.
+      + " return { pop: send(pop.querySelector('[data-pop-body]'), 40), lanes: send(canvas, 40) && send(canvas, -40), focused: canvas.contains(document.activeElement) }; })()");
+    check(wheel.focused && wheel.lanes && !wheel.pop, 'live: the wheel scrolls an open popover, not the lanes behind it (' + JSON.stringify(wheel) + ')');
     for (const theme of THEMES) {
       await p.size(1280, theme);
       await sleep(200);

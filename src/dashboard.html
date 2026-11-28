@@ -574,6 +574,14 @@ function sessionLabel(row, rows) {
   return label;
 }
 
+// One path in one repository group, before any session, hold, overlap,
+// refusal or notice adds to it. The model's columns start here, and so does
+// a path the model has no column for, whose messages and notes still show.
+function pathColumn(group, path) {
+  return { key: JSON.stringify([group, path]), group, path, workspaces: new Set(), touches: new Map(), members: new Set(),
+    unmatched: [], overlap: null, holds: [], notices: [], refusals: [], unleased: [], held: false };
+}
+
 function buildModel(d) {
   const rows = list(d.agents).map((row) => Object.assign({}, row));
   const seen = new Map();
@@ -606,10 +614,7 @@ function buildModel(d) {
   const columns = new Map();
   function column(group, path, workspace) {
     const key = JSON.stringify([group, path]);
-    if (!columns.has(key)) {
-      columns.set(key, { key, group, path, workspaces: new Set(), touches: new Map(), members: new Set(),
-        unmatched: [], overlap: null, holds: [], notices: [], refusals: [] });
-    }
+    if (!columns.has(key)) columns.set(key, pathColumn(group, path));
     const col = columns.get(key);
     if (workspace !== undefined) col.workspaces.add(str(workspace));
     return col;
@@ -1073,9 +1078,11 @@ function inspectPath(col, d, plain) {
 // for the path in the card's repository.
 function fileMore(card, lane) {
   if (!card.code || !model) return [];
-  const col = model.columnsByKey.get(JSON.stringify([model.workspaceGroup(lane.workspace), card.code]));
+  const group = model.workspaceGroup(lane.workspace);
+  const col = model.columnsByKey.get(JSON.stringify([group, card.code]));
+  const blank = !col && Object.assign(pathColumn(group, card.code), { workspaces: new Set([str(lane.workspace)]) });
   return [add(el('details', 'pop-more'), el('summary', null, 'More about this file'),
-    ...(col ? inspectPath(col, view, true) : [el('p', 'caveat', 'The coordinator’s current view has nothing more about this file: no session lists it now.')]))];
+    ...(blank ? [el('p', 'caveat', 'No session lists this file now.')] : []), ...inspectPath(col || blank, view, true))];
 }
 function inspectSession(row) {
   const out = [];
@@ -1110,7 +1117,9 @@ function inspectRecord(r) {
     out.push(el('p', 'caveat', r.kind === 'conflict' ? 'The edit was refused because another session held the file. A held-file refusal is recorded without a time.'
       : 'The edit was refused once because the file changed after the session read it.'));
   } else if (r.kind === 'notice') {
-    out.push(...inspectPath(model.columnsByKey.get(JSON.stringify([model.workspaceGroup(x.workspace_id), str(x.path)])) || { path: str(x.path), workspaces: new Set([str(x.workspace_id)]), touches: new Map(), members: new Set(), unmatched: [], overlap: null, holds: [], refusals: [], notices: [x] }));
+    const group = model.workspaceGroup(x.workspace_id);
+    out.push(...inspectPath(model.columnsByKey.get(JSON.stringify([group, str(x.path)]))
+      || Object.assign(pathColumn(group, str(x.path)), { workspaces: new Set([str(x.workspace_id)]), notices: [x] })));
   } else if (r.kind === 'check') {
     const result = x.result || {};
     out.push(facts([['Check', str(x.name)], ['Result', str(result.type) + (result.type === 'failed' ? ' (exit ' + str(result.exit_code) + ')' : '')],
