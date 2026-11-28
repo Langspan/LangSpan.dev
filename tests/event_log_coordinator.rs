@@ -47,10 +47,10 @@ impl World {
         let outcome = client::call(&self.state_dir(), &Request::new(id, command))
             .unwrap()
             .outcome;
-        assert!(
-            !matches!(outcome, Outcome::Error { .. }),
-            "{id}: {outcome:?}"
-        );
+        // Only the code: an error's message can quote what was refused.
+        if let Outcome::Error { code, .. } = &outcome {
+            panic!("{id}: refused with {code}");
+        }
     }
     /// `langspan ARGS --state-dir STATE` with a home of the test's own.
     fn langspan(&self, args: &[&str]) -> std::process::Output {
