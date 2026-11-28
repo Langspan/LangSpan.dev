@@ -683,6 +683,11 @@ mod review_regressions {
             Language::for_path("src/Shop/Orders.cs"),
             Some(Language::CSharp)
         );
+        assert_eq!(Language::for_path("src/orders.c"), Some(Language::C));
+        assert_eq!(
+            Language::for_path("include/orders.h"),
+            Some(Language::CHeader)
+        );
     }
 
     const NOW: u64 = 1_700_000_000_000;
@@ -872,6 +877,8 @@ mod review_regressions {
             langspan_graph::Language::Go => "src/a.go",
             langspan_graph::Language::Java => "src/A.java",
             langspan_graph::Language::CSharp => "src/A.cs",
+            langspan_graph::Language::C => "src/a.c",
+            langspan_graph::Language::CHeader => "src/a.h",
         }
     }
 
@@ -1052,6 +1059,12 @@ mod review_regressions {
                 r#"public string F(string x = @"a b")"#,
                 r#"public string F(string x = @"ab")"#,
             ),
+            (
+                C,
+                "static unsigned long f(const struct cart *c)",
+                "static unsignedlong f(const struct cart *c)",
+            ),
+            (CHeader, "#define CLAMP(x, lo)", "#define CLAMP(xlo)"),
         ];
         for (language, before, after) in changed {
             let path = language_path(*language);
@@ -1090,6 +1103,11 @@ mod review_regressions {
                 CSharp,
                 "public  int  F( int[]  x ,  ref  T  y )",
                 "public int F(int[] x, ref T y)",
+            ),
+            (
+                C,
+                "struct order* place(struct cart* cart,\n                    int n)",
+                "struct order *place(struct cart *cart, int n)",
             ),
         ];
         for (language, before, after) in respaced {

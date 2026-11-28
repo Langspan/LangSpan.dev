@@ -105,7 +105,10 @@ A Java constructor's count is checked against `new T(...)`. A C# parameter
 with a default is optional and `params T[] items` is variadic; a C# extension
 method (`this Cart cart`) has no count, since `cart.F()` and `Carts.F(cart)`
 are both member calls with different counts. A C# constructor's count is
-checked against `new T(...)`; a target-typed `new(...)` names no type. Two
+checked against `new T(...)`; a target-typed `new(...)` names no type. A C
+`(void)` list takes none and `...` is variadic; a C `()` list declares no
+parameters before C23, so it has no count, and nor does a function-like
+macro. Two
 definitions of one name in one file, a signature cut at its 240-byte bound, or
 any parameter shape not listed has no count, and its notice cannot alert.
 

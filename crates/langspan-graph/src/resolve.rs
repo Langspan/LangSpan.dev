@@ -5,7 +5,8 @@
 //! file, package manifest, search path or type is read, so an alias
 //! (`@/store`), a `paths` mapping or a module found through a manifest stays
 //! unresolved. Go, Java and C# name packages and namespaces, not files, and
-//! are never resolved here.
+//! are never resolved here. A C include path (`-I`) is a build setting and
+//! is not read.
 
 use crate::Language;
 
@@ -35,6 +36,8 @@ const SCRIPT: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]
 ///   `NAME/mod.rs`) wins, so `crate::store::save` is `src/store.rs`. A
 ///   `crate::` path that names no module file (`crate::Language`) is the
 ///   crate root's file. A glob (`crate::store::*`) is its module's path.
+/// - C: a quoted `#include` (`"orders.h"`, `"../include/cart.h"`), joined to
+///   the importer's directory.
 pub fn resolve_import(
     importer: &str,
     target: &str,
@@ -45,6 +48,11 @@ pub fn resolve_import(
         Language::Python => python(importer, target),
         Language::Rust => return rust(importer, target, &mut exists),
         Language::Go | Language::Java | Language::CSharp => Vec::new(),
+        // `<stdio.h>` and a file found only through `-I` stay unresolved.
+        Language::C | Language::CHeader if !target.starts_with('<') => {
+            joined(directory(importer), target).into_iter().collect()
+        }
+        Language::C | Language::CHeader => Vec::new(),
     };
     candidates.into_iter().find(|candidate| exists(candidate))
 }

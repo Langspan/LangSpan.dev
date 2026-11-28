@@ -8,6 +8,7 @@
 
 use tree_sitter::{Node, Parser};
 
+mod c;
 mod calls;
 mod csharp;
 mod resolve;
@@ -33,11 +34,16 @@ pub enum Language {
     Go,
     Java,
     CSharp,
+    C,
+    /// A C header (`.h`): parsed as C, with its own export rule (see
+    /// `c::visit`). A C++ header parses as C as far as it can and is
+    /// marked partial.
+    CHeader,
 }
 
 impl Language {
     /// Every indexed language, in the order `langspan doctor` lists them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -45,6 +51,8 @@ impl Language {
         Self::Go,
         Self::Java,
         Self::CSharp,
+        Self::C,
+        Self::CHeader,
     ];
 
     /// Chosen by file extension only. Content is never sniffed.
@@ -58,6 +66,8 @@ impl Language {
             "go" => Self::Go,
             "java" => Self::Java,
             "cs" => Self::CSharp,
+            "c" => Self::C,
+            "h" => Self::CHeader,
             _ => return None,
         })
     }
@@ -71,6 +81,8 @@ impl Language {
             Self::Go => "go",
             Self::Java => "java",
             Self::CSharp => "csharp",
+            Self::C => "c",
+            Self::CHeader => "c_header",
         }
     }
 
@@ -83,6 +95,7 @@ impl Language {
             Self::Go => tree_sitter_go::LANGUAGE.into(),
             Self::Java => tree_sitter_java::LANGUAGE.into(),
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
+            Self::C | Self::CHeader => tree_sitter_c::LANGUAGE.into(),
         }
     }
 }
@@ -136,7 +149,8 @@ pub struct Symbol {
     /// Visible outside its file by the language's own rule: `pub` in Rust,
     /// `export` in TypeScript, a capital in Go, no leading underscore in
     /// Python, `public` or `protected` in Java (see `java_exported`) and in
-    /// C# (see `csharp::exported`).
+    /// C# (see `csharp::exported`); in C, not `static` in a `.c` file and
+    /// anything in a header (see `c::visit`).
     pub exported: bool,
     /// The definition's own bytes in the source it was extracted from,
     /// without leading comments or attributes.
@@ -200,14 +214,18 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     };
     // An explicit stack: source nesting depth is attacker-controlled.
     let mut stack = vec![(tree.root_node(), false)];
+    // The nodes naming a definition seen so far. A C name is nested in its
+    // declarator, so it is found as a child of a descendant, not a direct
+    // child.
+    let mut names = std::collections::HashSet::new();
     while let Some((node, in_type)) = stack.pop() {
-        let defined = visit(language, node, in_type, source, &mut graph);
+        names.extend(visit(language, node, in_type, source, &mut graph));
         let child_in_type = in_type || is_type_body(language, node.kind());
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children.into_iter().rev() {
             // The node that names a definition is not also a reference to it.
-            if defined.is_some_and(|name| name == child.id()) {
+            if names.remove(&child.id()) {
                 continue;
             }
             stack.push((child, child_in_type));
@@ -243,6 +261,9 @@ fn is_type_body(language: Language, kind: &str) -> bool {
         // Every Java and C# method and constructor belongs to a type, so its
         // kind needs no context.
         Language::Go | Language::Java | Language::CSharp => false,
+        // C has no methods; this marks a function's body, whose
+        // declarations are local.
+        Language::C | Language::CHeader => kind == "compound_statement",
     }
 }
 
@@ -278,6 +299,16 @@ fn one_line(text: &str, limit: usize) -> String {
         out.push('…');
     }
     out
+}
+
+/// The source from `start` to `end` on one line, without what ends a
+/// declaration before its body or value.
+fn between(source: &[u8], start: usize, end: usize) -> String {
+    let text = String::from_utf8_lossy(source.get(start..end.max(start)).unwrap_or(&[]));
+    one_line(
+        text.trim_end_matches(['{', ';', '=', ' ', '\n', '\t', '\r']),
+        SIGNATURE_BYTES,
+    )
 }
 
 /// The declaration without its body: everything before the body node.
@@ -318,8 +349,8 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
             false
         }
         Language::Java => java_exported(node),
-        // `csharp::visit` extracts C# and judges its exports itself.
-        Language::CSharp => false,
+        // `csharp::visit` and `c::visit` judge their exports themselves.
+        Language::CSharp | Language::C | Language::CHeader => false,
     }
 }
 
@@ -545,7 +576,7 @@ fn is_reference(language: Language, kind: &str) -> bool {
                 "identifier" | "type_identifier" | "property_identifier"
             )
         }
-        Language::Rust | Language::Go => {
+        Language::Rust | Language::Go | Language::C | Language::CHeader => {
             matches!(kind, "identifier" | "type_identifier" | "field_identifier")
         }
         Language::Java => matches!(kind, "identifier" | "type_identifier"),
@@ -562,6 +593,8 @@ fn import_target<'a>(language: Language, node: Node<'a>) -> Option<Node<'a>> {
             node.child_by_field_name("source")
         }
         (Language::Go, "import_spec") => node.child_by_field_name("path"),
+        // `"orders.h"` loses its quotes; `<stdio.h>` keeps its brackets.
+        (Language::C | Language::CHeader, "preproc_include") => node.child_by_field_name("path"),
         _ => None,
     }
 }
@@ -648,6 +681,10 @@ fn visit(
             ),
             line: line(node),
         });
+    } else if matches!(language, Language::C | Language::CHeader)
+        && let Some(defined) = c::visit(language, node, in_type, source, graph)
+    {
+        return defined;
     }
     // `const f = (...) => ...` and `const f = function` declare a function.
     if matches!(language, Language::TypeScript | Language::Tsx)

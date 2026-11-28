@@ -1024,9 +1024,9 @@ pub const MAX_UNREAD: usize = 4096;
 /// Extensions of source languages the index has no grammar for. Other
 /// files (documentation, data, images) are not counted.
 pub(super) const OTHER_SOURCE: &[&str] = &[
-    "c", "cc", "clj", "cljs", "cpp", "cxx", "dart", "elm", "erl", "ex", "exs", "fs", "fsx",
-    "groovy", "h", "hh", "hpp", "hrl", "hs", "jl", "kt", "kts", "lua", "m", "ml", "mli", "mm",
-    "nim", "php", "pl", "pm", "r", "rb", "scala", "svelte", "swift", "vue", "zig",
+    "cc", "clj", "cljs", "cpp", "cxx", "dart", "elm", "erl", "ex", "exs", "fs", "fsx", "groovy",
+    "hh", "hpp", "hrl", "hs", "jl", "kt", "kts", "lua", "m", "ml", "mli", "mm", "nim", "php", "pl",
+    "pm", "r", "rb", "scala", "svelte", "swift", "vue", "zig",
 ];
 
 /// What the last complete scan listed but the index cannot read. It is kept

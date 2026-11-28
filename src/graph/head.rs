@@ -330,8 +330,8 @@ fn head_graph(
 /// A signature of `path`'s language as `added_or_changed` compares it: its
 /// tokens, as a reformat is (`crate::reformat::tokens`), so spacing between
 /// two tokens never counts and never joins them. Every indexed language
-/// is split into words: Go, Java and C# by the TypeScript and JavaScript rules
-/// (words, quoted and backtick literals, `//` and `/* */` comments), as
+/// is split into words: Go, Java, C# and C by the TypeScript and JavaScript
+/// rules (words, quoted and backtick literals, `//` and `/* */` comments), as
 /// the rules for other files drop all whitespace, and `chan int` would
 /// then equal `chanint` (review comment 4704678366).
 pub(super) fn signature_tokens(path: &str, signature: &str) -> Vec<Vec<u8>> {
@@ -340,7 +340,13 @@ pub(super) fn signature_tokens(path: &str, signature: &str) -> Vec<Vec<u8>> {
         Some(Language::Rust) => Tokens::Rust,
         Some(Language::Python) => Tokens::Python,
         Some(
-            Language::TypeScript | Language::Tsx | Language::Go | Language::Java | Language::CSharp,
+            Language::TypeScript
+            | Language::Tsx
+            | Language::Go
+            | Language::Java
+            | Language::CSharp
+            | Language::C
+            | Language::CHeader,
         ) => Tokens::Script,
         None => crate::reformat::language(path),
     };

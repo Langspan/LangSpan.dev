@@ -1010,6 +1010,131 @@ fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
     );
 }
 
+/// Roadmap D6, C: a library with its header apart from its sources is
+/// indexed, looked up and counted, and the issue's example notice, in C,
+/// reaches the session whose file calls the function the header declares.
+/// A real coordinator and Git repository: the scan, the index pass and the
+/// notice at a prompt are what is verified.
+#[test]
+fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session() {
+    let header = "#ifndef SHOP_ORDERS_H\n#define SHOP_ORDERS_H\n\nstruct order *place(struct cart *cart);\n\n#endif\n";
+    let orders = "#include \"../include/orders.h\"\n\nstatic int audit(void) { return 0; }\n\nstruct order *place(struct cart *cart)\n{\n    audit();\n    return 0;\n}\n";
+    let checkout = "#include \"../include/orders.h\"\n\nint submit(struct cart *cart)\n{\n    return place(cart) != 0;\n}\n";
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            ("include/orders.h", header),
+            ("src/orders.c", orders),
+            ("src/checkout.c", checkout),
+            ("src/report.c", "static int total(void) { return 0; }\n"),
+            ("Makefile", "all:\n\tcc -Iinclude src/*.c\n"),
+        ],
+    );
+    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 4
+    });
+    assert_eq!(found["coverage"]["indexable_files"], 4, "{found:#}");
+    let symbols = found["symbols"].as_array().unwrap();
+    let in_header = symbols
+        .iter()
+        .find(|symbol| symbol["path"] == "include/orders.h")
+        .unwrap_or_else(|| panic!("{found:#}"));
+    assert_eq!(
+        (in_header["line"].as_u64(), in_header["kind"].as_str()),
+        (Some(4), Some("function"))
+    );
+    assert_eq!(
+        in_header["signature"],
+        "struct order *place(struct cart *cart)"
+    );
+    assert_eq!(in_header["exported"], true);
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol["path"] == "src/orders.c")
+    );
+    assert_eq!(
+        paths(&w.graph("references", "place")["references"]),
+        ["src/checkout.c:5"]
+    );
+    let impact = w.graph("impact", "include/orders.h");
+    assert!(
+        paths(&impact["references"])
+            .iter()
+            .any(|path| path.starts_with("src/checkout.c")),
+        "{impact:#}"
+    );
+    // C and its headers are indexed, so neither is reported as another
+    // language.
+    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
+    let spots: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        spots["outcome"]["blind_spots"]["unsupported_languages"],
+        json!([]),
+        "{spots:#}"
+    );
+
+    // Bob works on checkout.c; Alice changes the header's prototype.
+    w.edits(
+        "bob",
+        "b1",
+        "src/checkout.c",
+        &format!("{checkout}/* touched */\n"),
+    );
+    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 4
+    });
+    // A `static` function of a source file is no one's interface.
+    w.edits(
+        "alice",
+        "a1",
+        "src/orders.c",
+        &orders.replace("audit(void)", "audit(int level)"),
+    );
+    w.wait_for("the static change indexed", "symbol", "audit", |outcome| {
+        outcome["symbols"][0]["signature"] == "static int audit(int level)"
+    });
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "a static function is no one's interface"
+    );
+    w.edits(
+        "alice",
+        "a2",
+        "include/orders.h",
+        &header.replace(
+            "(struct cart *cart)",
+            "(struct cart *cart, struct coupon *coupon)",
+        ),
+    );
+    let deadline = Instant::now() + WAIT;
+    let context = loop {
+        if let Some(context) = w
+            .prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+        {
+            break context;
+        }
+        assert!(Instant::now() < deadline, "bob was never told");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        context.contains(r#"Interface change in "include/orders.h""#),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.alice"), "{context}");
+    assert!(
+        context.contains(r#"function "place" changed from "struct order *place(struct cart *cart)" to "struct order *place(struct cart *cart, struct coupon *coupon)""#),
+        "{context}"
+    );
+    assert!(context.contains(r#""src/checkout.c""#), "{context}");
+    assert!(
+        !context.contains("report.c"),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
 /// A workspace removed, changed while unregistered, and registered again
 /// under the same ID and root is a new start: its next scan is a baseline,
 /// not a comparison with what was indexed before the removal.

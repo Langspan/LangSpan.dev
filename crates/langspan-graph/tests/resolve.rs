@@ -223,6 +223,30 @@ fn go_java_and_csharp_imports_are_left_as_written() {
     assert_eq!(resolved("Main.cs", "App", &files), None);
 }
 
+/// A quoted `#include` is a path from the including file's directory. One
+/// in angle brackets, and any file found only through a compiler's include
+/// path (`-I`), is left as written: no build file is read.
+#[test]
+fn a_quoted_c_include_resolves_from_the_including_files_directory() {
+    let written = targets(
+        Language::C,
+        "#include <stdio.h>\n#include \"orders.h\"\n#include \"../include/cart.h\"\n",
+    );
+    assert_eq!(written, ["<stdio.h>", "orders.h", "../include/cart.h"]);
+    let files = ["src/orders.h", "include/cart.h", "src/stdio.h"];
+    assert_eq!(resolved("src/orders.c", &written[0], &files), None);
+    assert_eq!(
+        resolved("src/orders.c", &written[1], &files).as_deref(),
+        Some("src/orders.h")
+    );
+    assert_eq!(
+        resolved("src/orders.h", &written[2], &files).as_deref(),
+        Some("include/cart.h")
+    );
+    assert_eq!(resolved("src/orders.c", "cart.h", &files), None);
+    assert_eq!(resolved("orders.c", "../../etc/passwd", &files), None);
+}
+
 #[test]
 fn every_candidate_is_a_normalized_workspace_path() {
     // Whatever is written, `exists` is only ever asked about a relative path
@@ -233,6 +257,8 @@ fn every_candidate_is_a_normalized_workspace_path() {
         ("a/b/c.py", "....x"),
         ("src/a.rs", "super::super::super::x"),
         ("src/a.ts", "./\u{0}"),
+        ("src/a.c", "./../../x.h"),
+        ("src/a.h", "x//../y.h"),
     ] {
         resolve_import(importer, target, |path| {
             assert!(

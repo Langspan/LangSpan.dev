@@ -92,6 +92,13 @@ fn a_rename_with_an_unchanged_body_is_one_rename_in_each_language() {
             ("FetchUser", "public int FetchUser(int id)"),
             ("LoadUser", "public int LoadUser(int id)"),
         ),
+        (
+            Language::C,
+            "int fetch_user(int id)\n{\n    return id + 1;\n}\n",
+            "\nint load_user(int id)\n{\n    return id + 1;\n}\n",
+            ("fetch_user", "int fetch_user(int id)"),
+            ("load_user", "int load_user(int id)"),
+        ),
     ];
     for (language, before, after, (old, old_signature), (new, new_signature)) in cases {
         let found = changes(language, before, after);
