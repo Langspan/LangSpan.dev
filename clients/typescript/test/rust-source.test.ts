@@ -55,7 +55,7 @@ const COMMAND_FILES = ["sessions", "admission", "remote", "checks", "notes", "sc
 const OUTCOME_FILES = ["sessions", "admission", "log", "checks", "notes", "graph"];
 
 test("every command is typed field by field as CommandWire decodes it", () => {
-  const wire = rustEnum(sources, /^enum CommandWire \{$/);
+  const wire = rustEnum(sources, /^pub\(super\) enum CommandWire \{$/);
   assert.ok(wire, "CommandWire not found in crates/langspan-core/src");
   assertSameVariants("command", wire.variants, byTag(files(dir("commands"), COMMAND_FILES), "op"));
   assert.deepEqual([...OPS], [...wire.variants.keys()].sort());
