@@ -310,6 +310,13 @@ mod unix {
     mod tests {
         use super::*;
 
+        /// What a daemon of v0.9.1 or earlier answers a request it cannot
+        /// read, word for word (`src/daemon.rs` at those tags). From v0.10.0
+        /// the daemon names its protocol range instead (#340); these tests
+        /// stand in for the earlier builds, so they keep the old text.
+        const EARLIER_BUILD_UNREADABLE: &str =
+            "expected a typed version 1 request; unknown fields are rejected";
+
         #[test]
         fn read_progress_does_not_restart_the_total_deadline() {
             let (client, mut peer) = UnixStream::pair().unwrap();
@@ -621,7 +628,7 @@ mod unix {
                         reply["request_id"] = serde_json::json!("");
                         reply["generation"] = serde_json::json!(0);
                         reply["outcome"] = serde_json::json!({"type": "error", "code": "invalid_request",
-                            "message": "expected a typed version 1 request; unknown fields are rejected"});
+                            "message": EARLIER_BUILD_UNREADABLE});
                         reply["capabilities"] = serde_json::json!(known);
                     }
                     writeln!(&stream, "{reply}").unwrap();
@@ -766,7 +773,7 @@ mod unix {
                     let unread = request.get("capabilities").is_some();
                     let outcome = if unread {
                         serde_json::json!({"type": "error", "code": "invalid_request",
-                            "message": "expected a typed version 1 request; unknown fields are rejected"})
+                            "message": EARLIER_BUILD_UNREADABLE})
                     } else if request["version"] == version {
                         serde_json::json!({"type": "error", "code": "answered", "message": "in its version"})
                     } else {
