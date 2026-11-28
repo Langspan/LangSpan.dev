@@ -167,11 +167,44 @@ pub use write_check::{
     write_check_request,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct RecordedEvent {
     pub seq: u64,
     pub event: Event,
+}
+
+/// A page's event as the wire holds it. Read from a daemon's answer, an event
+/// this build cannot read (a type it lacks, or a field of a type it has that
+/// it lacks) becomes `Event::Opaque` with its type name, so a page keeps
+/// every event it was sent (issue #413). The store reads `Event` itself,
+/// which stays strict.
+impl<'de> Deserialize<'de> for RecordedEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Only the type name: every other field is ignored.
+        #[derive(Deserialize)]
+        struct Named {
+            #[serde(rename = "type")]
+            name: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Known(Event),
+            Opaque(Named),
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Recorded {
+            seq: u64,
+            event: Wire,
+        }
+        let Recorded { seq, event } = Recorded::deserialize(deserializer)?;
+        let event = match event {
+            Wire::Known(event) => event,
+            Wire::Opaque(Named { name }) => Event::Opaque { name },
+        };
+        Ok(Self { seq, event })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -942,6 +975,14 @@ fn decide_checked(
     }
 }
 
+/// Why an opaque event, one a client could not read, is never replayed.
+fn unreadable_event(name: &str) -> CoreError {
+    error(
+        "unreadable_event",
+        &format!("A {name} event is of a type this build cannot replay; upgrade it"),
+    )
+}
+
 /// Replay an event, rejecting invalid references or transitions before mutation.
 /// Events carry decisions rather than a clock: expiry ordering is established by
 /// the writer calling `expiry_events` before command admission and persistence.
@@ -1347,6 +1388,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             state.clock_anchor = Some(*anchor);
             remote::apply_clock_anchored(state, anchor);
         }
+        Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     Ok(())
 }

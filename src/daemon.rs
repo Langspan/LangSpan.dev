@@ -1902,7 +1902,7 @@ mod unix {
             let named: Vec<String> = protocol::Capabilities::ALL
                 .names()
                 .into_iter()
-                .filter(|name| name != "briefing_memory")
+                .filter(|name| name != "briefing_memory" && name != "opaque_events")
                 .collect();
             for (version, named) in [
                 (protocol::PROTOCOL_VERSION_6, None),

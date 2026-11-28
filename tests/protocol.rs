@@ -2564,7 +2564,7 @@ fn reservations_reach_only_a_client_with_the_reservations_capability() {
     );
     let others: Vec<String> = all
         .iter()
-        .filter(|name| *name != "reservations")
+        .filter(|name| *name != "reservations" && *name != "opaque_events")
         .cloned()
         .collect();
     let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
@@ -3627,7 +3627,9 @@ fn the_reply_says_how_many_events_it_left_out() {
     let named: Vec<String> = Capabilities::ALL
         .names()
         .into_iter()
-        .filter(|name| name != "outline_reads" && name != "anchored_notes")
+        .filter(|name| {
+            !["outline_reads", "anchored_notes", "opaque_events"].contains(&name.as_str())
+        })
         .collect();
     let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
     let page: serde_json::Value =
@@ -3730,7 +3732,7 @@ fn notice_recipients_reach_only_a_client_with_the_notice_recipients_capability()
     );
     let others: Vec<String> = all
         .iter()
-        .filter(|name| *name != "notice_recipients")
+        .filter(|name| *name != "notice_recipients" && *name != "opaque_events")
         .cloned()
         .collect();
     let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));

@@ -1,0 +1,1 @@
+an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413)

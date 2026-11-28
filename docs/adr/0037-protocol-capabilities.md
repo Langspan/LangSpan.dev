@@ -46,6 +46,7 @@ order. The table below is generated: each row's fields are
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
+| `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) | none |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) | 10 |
 | `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) | none |
 | `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) | 5 |
@@ -118,7 +119,7 @@ version 3 get 4, the B28 and C9 types 5, `interface_notices_told` 6. A new
 type does not compile without an entry, and one no release reads must name
 a capability no frozen version has. `encode_with` leaves out of a page each
 event the client cannot read. A client with `withheld_events` is told how
-many in the frame's `withheld`; a frozen version cannot read the count.
+many in the frame's `withheld`; a frozen version cannot read the count. A client with `opaque_events` is sent every event instead and reads one it cannot as an opaque event ([ADR 0015](0015-version-tolerance.md), issue #413); nothing is withheld from it.
 `fixtures/event-types/<release>.txt` holds the types each release reads,
 taken from its tag, and a test encodes a page of every current type for
 each release's version and checks it holds only those. The daemon pages by

@@ -10,7 +10,7 @@ fn without_composition_table() -> (Capabilities, Vec<String>) {
     let others: Vec<String> = Capabilities::ALL
         .names()
         .into_iter()
-        .filter(|name| name != "composition_table")
+        .filter(|name| name != "composition_table" && name != "opaque_events")
         .collect();
     (
         Capabilities::negotiate(PROTOCOL_VERSION, Some(&others)),

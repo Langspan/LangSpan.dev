@@ -346,5 +346,7 @@ fn covering_line(event: &Event) -> usize {
         Event::HostNotInstalled { .. } => 15,
         Event::HostCleared { .. } => 16,
         Event::RemoteMessageDelivered { .. } => 114,
+        // Never in a log: `apply` refuses it (tests/opaque_events.rs).
+        Event::Opaque { .. } => 0,
     }
 }

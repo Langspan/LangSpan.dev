@@ -570,4 +570,15 @@ pub enum Event {
     HostCleared {
         host: String,
     },
+    // -----------------------------------------------------------------------
+    // A type this build does not know
+    // -----------------------------------------------------------------------
+    /// An event of a type this build cannot read, kept as its type name
+    /// (issue #413, ADR 0015). Only a client reading a page of events makes
+    /// one (`RecordedEvent`'s reader); the store never reads or applies it.
+    #[serde(skip_deserializing)]
+    Opaque {
+        /// The `type` the sender gave it.
+        name: String,
+    },
 }

@@ -165,7 +165,7 @@ A response frame is an object with these fields
 | `lease_valid` | boolean or `null` | For an outcome that names a lease (`admitted`, `completed`, an `observed` naming one), whether that lease is active, of the current generation and unexpired at the time of the answer. Otherwise `null`. |
 | `outcome` | object | What happened. Its `type` field names it. |
 | `capabilities` | array of strings | Present only as [Requests](#requests) says. |
-| `withheld` | integer | Present only for a client granted `withheld_events`: how many events of the page it was not sent because it cannot read their type. |
+| `withheld` | integer | Present only for a client granted `withheld_events`: how many events of the page it was not sent because it cannot read their type. Never present for a client granted `opaque_events`, which is sent every event and reads one it cannot as an opaque event with its type name and sequence (ADR 0015). |
 
 A client MUST ignore a response field it does not know, in the response, its
 outcome and each object only responses carry (capability
