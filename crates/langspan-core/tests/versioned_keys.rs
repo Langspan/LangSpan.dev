@@ -493,13 +493,17 @@ fn a_reported_rename_moves_the_hash_to_its_destination() {
             ..report(symbol(&["Store", "open"]), H1, vec![])
         }],
     );
-    // A peer's later write of the old name finds it gone: stale.
+    // A peer's later signature change of the old name finds it gone: stale.
+    // (A body edit follows the rename instead: tests/conflict_table.rs.)
     let gone = admit(
         &mut state,
         "bob",
         "b1",
         F1,
-        vec![write(symbol(&["Store", "open"]), 1, H1, "missing")],
+        vec![KeyedWrite {
+            kind: ChangeKind::SignatureChange,
+            ..write(symbol(&["Store", "open"]), 1, H1, "missing")
+        }],
     );
     assert_eq!(stale_keys(&gone)[0].hash, "missing");
 }
