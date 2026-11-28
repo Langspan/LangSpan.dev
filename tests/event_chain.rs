@@ -65,7 +65,7 @@ fn populated(path: &Path, wall: &Arc<AtomicU64>) {
         ),
     ] {
         let outcome = store.execute(id, &command, &command, 0).unwrap().outcome;
-        assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        assert!(!matches!(outcome, Outcome::Error { .. }), "{id} failed");
     }
     drop(store);
     drop(open(path, wall));
@@ -178,6 +178,32 @@ fn rows_without_a_digest_are_chained_at_the_end_and_reported_in_the_middle() {
     );
 }
 
+/// The upgrade reads the log in batches of 512 rows, so its memory does not
+/// grow with the log: a log of several batches, with a boundary falling
+/// inside it, is chained whole and checks.
+#[test]
+fn an_upgrade_chains_a_log_longer_than_one_batch() {
+    let directory = Directory::new();
+    let wall = Arc::new(AtomicU64::new(1));
+    populated(&directory.store(), &wall);
+    let mut store = open(&directory.store(), &wall);
+    for n in 0..1_100 {
+        session(&mut store, &format!("s{n}"));
+    }
+    drop(store);
+    // As an earlier build left them: no digests.
+    Connection::open(directory.store())
+        .unwrap()
+        .execute("UPDATE events SET digest = NULL", [])
+        .unwrap();
+    drop(open(&directory.store(), &wall));
+    assert_eq!(
+        ok(&directory.store()).events,
+        event_count(&directory.store())
+    );
+    assert!(rows(&directory.store()).iter().all(|row| row.2.is_some()));
+}
+
 /// Compaction deletes old rows; the chain of the rows it keeps, and of the
 /// rows written after, still checks, across two compactions.
 #[test]
@@ -200,6 +226,59 @@ fn the_chain_still_checks_after_compaction() {
             event_count(&directory.store())
         );
     }
+}
+
+fn session(store: &mut Store, id: &str) {
+    let command = Command::SessionRegister {
+        session_id: id.into(),
+        workspace_id: "work".into(),
+        parent: None,
+        headless: false,
+    };
+    let outcome = store.execute(id, &command, &command, 0).unwrap().outcome;
+    assert!(!matches!(outcome, Outcome::Error { .. }), "{id} failed");
+}
+
+/// Retention keeps a generation's markers and deletes the old work after
+/// them: the gap that work leaves records the marker it followed, so
+/// deleting that kept marker later breaks the chain at the next kept row
+/// instead of the gap absorbing it.
+#[test]
+fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
+    let directory = Directory::new();
+    let start = 1_700_000_000_000;
+    let wall = Arc::new(AtomicU64::new(start));
+    populated(&directory.store(), &wall);
+    let mut store = open(&directory.store(), &wall);
+    session(&mut store, "old");
+    wall.store(start + 30 * DAY_MS, Ordering::Relaxed);
+    session(&mut store, "new");
+    let before = rows(&directory.store());
+    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
+        panic!("expected a compaction report");
+    };
+    assert!(report.events > 0, "{report:?}");
+    drop(store);
+    ok(&directory.store());
+
+    let kept = rows(&directory.store());
+    let seqs: Vec<i64> = kept.iter().map(|(seq, _, _)| *seq).collect();
+    // The kept row that a deleted run follows, and the kept row after it.
+    let (marker, next) = seqs
+        .windows(2)
+        .find_map(|pair| {
+            let deleted_between = before
+                .iter()
+                .any(|(seq, _, _)| (pair[0] + 1..pair[1]).contains(seq));
+            deleted_between.then_some((pair[0], pair[1]))
+        })
+        .expect("a deleted run after a kept row");
+    Connection::open(directory.store())
+        .unwrap()
+        .execute("DELETE FROM events WHERE seq = ?1", [marker])
+        .unwrap();
+    let verdict = verify(&directory.store()).unwrap();
+    assert_eq!(verdict.broken_at, Some(next as u64), "{verdict:?}");
 }
 
 /// Every golden store (`tests/fixtures/store-<release>/`) is from before
