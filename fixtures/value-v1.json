@@ -1344,9 +1344,2053 @@
     "unread_lines": 0
   },
   "github": {
-    "source": "GitHub",
-    "state": "off",
-    "detail": "Change failure rate, recovery time, the backlog and pull request flow come from GitHub. This dashboard does not read GitHub yet."
+    "source": "GitHub, read through gh: main's CI runs, issues and pull requests of o/r",
+    "state": "on",
+    "windows": [
+      {
+        "t": "2026-11-19T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-19T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-19T08:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-19T12:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-19T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-19T20:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-20T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-20T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-20T08:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-20T12:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-20T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-20T20:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-21T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-21T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-21T08:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-21T12:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-21T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-21T20:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-22T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-22T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-22T08:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-22T12:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-22T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-22T20:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-23T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-23T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-23T08:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-23T12:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-23T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-23T20:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-24T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-24T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 1,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-24T08:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 1,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": 60,
+        "filed": 1,
+        "bugs": 0,
+        "closed": 0,
+        "open": 2,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-24T12:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 2,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-24T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 2,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-24T20:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 2,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-25T00:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 2,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-25T04:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 2,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-25T08:00Z",
+        "partial": false,
+        "main_runs": 1,
+        "main_fail": 0,
+        "cfr": 0,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 2,
+        "bugs": 1,
+        "closed": 0,
+        "open": 4,
+        "debt": 0
+      },
+      {
+        "t": "2026-11-25T12:00Z",
+        "partial": false,
+        "main_runs": 3,
+        "main_fail": 2,
+        "cfr": 67,
+        "recover_min": 60,
+        "prs": 2,
+        "pr_feat": 1,
+        "pr_fix": 1,
+        "cycle_min": 10,
+        "filed": 1,
+        "bugs": 0,
+        "closed": 1,
+        "open": 4,
+        "debt": 1
+      },
+      {
+        "t": "2026-11-25T16:00Z",
+        "partial": false,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 1,
+        "bugs": 0,
+        "closed": 0,
+        "open": 5,
+        "debt": 1
+      },
+      {
+        "t": "2026-11-25T20:00Z",
+        "partial": true,
+        "main_runs": 0,
+        "main_fail": 0,
+        "cfr": null,
+        "recover_min": null,
+        "prs": 0,
+        "pr_feat": 0,
+        "pr_fix": 0,
+        "cycle_min": null,
+        "filed": 0,
+        "bugs": 0,
+        "closed": 0,
+        "open": 5,
+        "debt": 1
+      }
+    ],
+    "last_24h": {
+      "main_runs": 4,
+      "main_fail": 2,
+      "cfr": 50,
+      "recover_min": 60,
+      "prs": 2,
+      "pr_feat": 1,
+      "pr_fix": 1,
+      "cycle_min": 10,
+      "filed": 4,
+      "bugs": 1,
+      "closed": 1,
+      "open": 5,
+      "debt": 1
+    },
+    "previous_24h": {
+      "main_runs": 0,
+      "main_fail": 0,
+      "cfr": null,
+      "recover_min": null,
+      "prs": 1,
+      "pr_feat": 0,
+      "pr_fix": 0,
+      "cycle_min": 60,
+      "filed": 1,
+      "bugs": 0,
+      "closed": 0,
+      "open": 2,
+      "debt": 0
+    },
+    "kinds": [
+      "Planned work",
+      "Product bug",
+      "CI and process breakage",
+      "Review rework",
+      "Automation noise"
+    ],
+    "burn": [
+      {
+        "t": "2026-11-19T00:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T01:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T02:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T03:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T04:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T05:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T06:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T07:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T08:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T09:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T10:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T11:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T12:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T13:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T14:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T15:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T16:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T17:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T18:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T19:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T20:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T21:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T22:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-19T23:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T00:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T01:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T02:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T03:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T04:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T05:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T06:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T07:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T08:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T09:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T10:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T11:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T12:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T13:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T14:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T15:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T16:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T17:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T18:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T19:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T20:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T21:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T22:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-20T23:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T00:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T01:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T02:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T03:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T04:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T05:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T06:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T07:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T08:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T09:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T10:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T11:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T12:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T13:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T14:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T15:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T16:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T17:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T18:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T19:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T20:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T21:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T22:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-21T23:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T00:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T01:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T02:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T03:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T04:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T05:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T06:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T07:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T08:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T09:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T10:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T11:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T12:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T13:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T14:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T15:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T16:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T17:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T18:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T19:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T20:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T21:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T22:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-22T23:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T00:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T01:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T02:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T03:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T04:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T05:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T06:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T07:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T08:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T09:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T10:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T11:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T12:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T13:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T14:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T15:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T16:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T17:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T18:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T19:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T20:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T21:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T22:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-23T23:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T00:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T01:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T02:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T03:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T04:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T05:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T06:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T07:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T08:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T09:00Z",
+        "filed": 0,
+        "closed": 0,
+        "open": 1
+      },
+      {
+        "t": "2026-11-24T10:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T11:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T12:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T13:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T14:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T15:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T16:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T17:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T18:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T19:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T20:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T21:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T22:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-24T23:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T00:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T01:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T02:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T03:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T04:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T05:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T06:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T07:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T08:00Z",
+        "filed": 1,
+        "closed": 0,
+        "open": 2
+      },
+      {
+        "t": "2026-11-25T09:00Z",
+        "filed": 2,
+        "closed": 0,
+        "open": 3
+      },
+      {
+        "t": "2026-11-25T10:00Z",
+        "filed": 2,
+        "closed": 0,
+        "open": 3
+      },
+      {
+        "t": "2026-11-25T11:00Z",
+        "filed": 3,
+        "closed": 0,
+        "open": 4
+      },
+      {
+        "t": "2026-11-25T12:00Z",
+        "filed": 3,
+        "closed": 0,
+        "open": 4
+      },
+      {
+        "t": "2026-11-25T13:00Z",
+        "filed": 3,
+        "closed": 0,
+        "open": 4
+      },
+      {
+        "t": "2026-11-25T14:00Z",
+        "filed": 4,
+        "closed": 0,
+        "open": 5
+      },
+      {
+        "t": "2026-11-25T15:00Z",
+        "filed": 4,
+        "closed": 1,
+        "open": 4
+      },
+      {
+        "t": "2026-11-25T16:00Z",
+        "filed": 5,
+        "closed": 1,
+        "open": 5
+      },
+      {
+        "t": "2026-11-25T17:00Z",
+        "filed": 5,
+        "closed": 1,
+        "open": 5
+      },
+      {
+        "t": "2026-11-25T18:00Z",
+        "filed": 5,
+        "closed": 1,
+        "open": 5
+      },
+      {
+        "t": "2026-11-25T19:00Z",
+        "filed": 5,
+        "closed": 1,
+        "open": 5
+      },
+      {
+        "t": "2026-11-25T20:00Z",
+        "filed": 5,
+        "closed": 1,
+        "open": 5
+      }
+    ],
+    "six": [
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-19T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-19T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-19T12:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-19T18:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-20T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-20T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-20T12:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-20T18:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-21T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-21T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-21T12:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-21T18:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-22T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-22T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-22T12:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-22T18:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-23T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-23T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-23T12:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-23T18:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-24T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 1,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-24T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-24T12:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-24T18:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-25T00:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 1,
+        "CI and process breakage": 1,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-25T06:00Z",
+        "partial": false,
+        "closed": 0
+      },
+      {
+        "Planned work": 1,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 1,
+        "Automation noise": 0,
+        "t": "2026-11-25T12:00Z",
+        "partial": false,
+        "closed": 1
+      },
+      {
+        "Planned work": 0,
+        "Product bug": 0,
+        "CI and process breakage": 0,
+        "Review rework": 0,
+        "Automation noise": 0,
+        "t": "2026-11-25T18:00Z",
+        "partial": true,
+        "closed": 0
+      }
+    ],
+    "open_by_kind": {
+      "Planned work": 2,
+      "Product bug": 0,
+      "CI and process breakage": 1,
+      "Review rework": 1,
+      "Automation noise": 1
+    },
+    "filed_by_kind_24h": {
+      "Planned work": 1,
+      "Product bug": 1,
+      "CI and process breakage": 1,
+      "Review rework": 1,
+      "Automation noise": 0
+    },
+    "repository": "o/r",
+    "dropped": 2,
+    "truncated": false,
+    "command": "git -C /repo config langspan.dashboardGithub true"
   },
   "confounders": [
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
@@ -1357,6 +3401,10 @@
     "Tokens are every Claude Code session in this folder, including work on other repositories and work never merged.",
     "A merged change is one first-parent commit; changes differ in size and difficulty.",
     "The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone; the coordination benchmark is the controlled measurement.",
-    "Other hosts' sessions and deleted transcripts are not counted."
+    "Other hosts' sessions and deleted transcripts are not counted.",
+    "Main's CI stands in for production: change failure rate is failed main runs over completed ones, of every workflow, and recovery runs from a red streak's earliest failed run finishing to the next green run finishing.",
+    "The backlog's kinds and review debt come from fixed label names (bug, review follow-up, main-red, agentic-workflows) and fixed words in titles; a repository with other labels shows fewer kinds.",
+    "The cumulative chart counts issues filed and closed since the oldest window, and reads at most 1,000 of each kind of item; truncated says when more were left out.",
+    "GitHub's times are GitHub's clock. They give durations, not an order against this machine's events."
   ]
 }
