@@ -18,6 +18,7 @@ mod command;
 mod conflict;
 mod count;
 mod dashboard;
+mod decisions;
 mod error_code;
 mod event;
 mod examples;
@@ -89,6 +90,10 @@ pub use dashboard::{
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DashboardEvent, DashboardEvents, DenialRecord,
     DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
     PublishRow, RecentFile, ScanRow, WorkspaceRow, dashboard_denials,
+};
+pub use decisions::{
+    DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, Reversal, ReversalKind, StandingDecision,
+    reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
 pub use event::Event;
