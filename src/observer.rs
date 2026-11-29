@@ -972,6 +972,7 @@ fn observe_file(
 
 /// `st_dev` is `u64` on Linux and `i32` on macOS; std's `MetadataExt::dev`
 /// widens it the same way on both.
+#[cfg(unix)]
 #[allow(clippy::unnecessary_cast)]
 fn stat_device(stat: &rustix::fs::Stat) -> u64 {
     stat.st_dev as u64

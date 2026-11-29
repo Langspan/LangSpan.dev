@@ -141,6 +141,17 @@ fn write_executable(path: &Path, content: &str) -> Result<(), crate::Error> {
     Ok(())
 }
 
+/// Git for Windows runs a hook through its own shell whatever the file's
+/// permissions, so the file is only written.
+#[cfg(windows)]
+fn write_executable(path: &Path, content: &str) -> Result<(), crate::Error> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, content)?;
+    Ok(())
+}
+
 /// Remove the hook LangSpan wrote; leaves any other `pre-commit` alone.
 pub fn remove(root: &Path, apply: bool) -> Result<HookChange, crate::Error> {
     let path = hooks_dir(root, Instant::now() + Duration::from_secs(10))?.join("pre-commit");

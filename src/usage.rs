@@ -20,7 +20,6 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{Read, Seek, SeekFrom},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -98,10 +97,7 @@ pub fn read_new(path: &Path, offset: u64, limit: usize) -> Result<Delta, Error> 
 /// `path` opened for reading, when it is a regular file. The open does not
 /// wait, so a pipe put in a transcript's place cannot stall the hook.
 pub(crate) fn open(path: &Path) -> Result<File, Error> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(path)
+    let file = crate::local::open_no_wait(path)
         .map_err(|error| format!("cannot open transcript {}: {error}", path.display()))?;
     if !file.metadata()?.is_file() {
         return Err(format!("transcript {} is not a regular file", path.display()).into());

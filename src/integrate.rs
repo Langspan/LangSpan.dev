@@ -985,10 +985,7 @@ fn side_lines(
             .unwrap_or(0)
     ));
     let result = (|| {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&dir)
+        crate::local::new_private_directory(&dir)
             .map_err(|e| format!("cannot create a temporary directory: {e}"))?;
         fs::write(dir.join("side"), &own).map_err(|e| e.to_string())?;
         fs::write(dir.join("resolved"), resolved).map_err(|e| e.to_string())?;
