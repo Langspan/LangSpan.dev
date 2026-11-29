@@ -84,7 +84,9 @@ and done" is the one large chart; Delivery and Flow are each one row of small
 charts (two rows on a tablet, one column on a phone). Flow opens with a table
 of landed work by Conventional Commits type (`feat`, `fix`, `test`, `docs`,
 `refactor`, `chore`, `ci` and everything else), counted and as a share of the
-landings, over the last 24 hours and 7 days (`delivery.mix` in `/api/value`).
+landings, over the last 24 hours and 7 days (`delivery.mix` in `/api/value`),
+then a table of features, bug fixes and enablers as a share of the landings
+in both windows beside the share the repository's work-mix policy aims for.
 A figure is a number
 only, with no icon or sparkline. Each figure shows its change from the 24 hours before:
 an arrow for the direction, green when better, red when worse and gray for
@@ -167,6 +169,15 @@ answer:
   `--onto` back into it is none), `landed_on` names it, and a landing is
   released by the first tag of an `--onto` commit whose tree is the
   landing's or a newer landing's, as a squash's is.
+  `delivery.policy` is the work mix the repository aims for, read from
+  `.langspan/work-mix.json` as committed on that branch (issue #741), such as
+  `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`; the
+  shares are percent and add up to 100, and any other key or version is
+  refused with what is wrong. Its `state` is `none`, with how to declare
+  one, when the branch has no such file. Each window of `delivery.mix` counts
+  the landings by class in `classes`: `feat` is a feature, `fix` a bug fix,
+  `test`, `docs`, `refactor`, `chore` and `ci` are enablers, and a change of
+  any other type, or none, is `unclassified`.
 - `tokens`: tokens and tokens per change, counted from the Claude Code
   transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them,
   with the uncached input, cache reads and output per change apart.
