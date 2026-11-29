@@ -817,7 +817,11 @@ both. It also gives the tasks accepted before any repair, each trial's elapsed
 time, and each count as its sum over the compared trials and the trials with
 at least one, k of n with the same interval; a count one trial did not measure
 is `unknown` for the condition. Tokens and times have no interval: read each
-trial's value. It lists the versions and seeds, and says in its third line when trials
+trial's value. Per trial and per condition it also gives the tokens per
+accepted task (every kind, the repair's included, over the tasks accepted in
+the final tree) and the time to a correct result: the sessions' phase, plus
+the repair session's when its repair made the result correct, `none` when
+the trial ended without one. It lists the versions and seeds, and says in its third line when trials
 were dry runs. It shows no price, although the record keeps the host's own
 `total_cost_usd`.
 
