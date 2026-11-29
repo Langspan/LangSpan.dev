@@ -83,6 +83,7 @@ events remain: upgrade the client to read them all.
 | 0.15.0 | 82 | adds `conflict_table_loaded` |
 | 0.15.1 | 82 | none |
 | 0.16.0 | 88 | adds `example_recorded`, `example_retired`, `example_shown`, `git_trouble_observed`, `session_limited`, `usage_recorded` |
+| 0.16.1 | 88 | none |
 
 <!-- end generated -->
 
