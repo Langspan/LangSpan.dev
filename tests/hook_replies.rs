@@ -387,6 +387,7 @@ folders! {
     antigravity_constructed => "antigravity-constructed",
     claude_code_2_1_330 => "claude-code-2.1.330",
     claude_code_2_1_331 => "claude-code-2.1.331",
+    claude_code_2_1_332 => "claude-code-2.1.332",
     codex_0_171_0 => "codex-0.171.0",
     codex_2026_11_26 => "codex-2026-11-26",
     codex_contract => "codex-contract",
