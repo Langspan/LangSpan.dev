@@ -881,7 +881,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
         );
     }
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
-    assert_eq!(again.matches("already matches").count(), 6, "{again}");
+    assert_eq!(again.matches("already matches").count(), 9, "{again}");
 
     // A copy that differs from this version's is named, and replaced.
     let installed = fs::read_to_string(&skill_md).unwrap();
@@ -918,6 +918,90 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
 
     // `--skill` is for install only.
     assert!(!home.langspan(&["uninstall", "--skill"]).status.success());
+}
+
+/// Issue #87 part 2. The operating system's files and the real executable are
+/// what is verified, so this runs the installer against a temporary home.
+#[test]
+fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_others() {
+    use langspan::task_skills::{self, SKILLS};
+    let home = Home::new();
+    home.claude_and_codex();
+    let file = |name: &str| {
+        home.home()
+            .join(".claude/skills")
+            .join(name)
+            .join("SKILL.md")
+    };
+
+    // Off by default.
+    home.ok(&["install", "--hosts", "claude-code", "--apply"]);
+    assert!(SKILLS.iter().all(|skill| !file(skill.name).exists()));
+
+    // The dry run lists each file with its size and writes nothing.
+    let dry = home.ok(&["install", "--skill", "--hosts", "claude-code"]);
+    for skill in &SKILLS {
+        let text = task_skills::render(skill);
+        assert!(
+            dry.contains(&format!(
+                "{} would become ({} bytes).",
+                file(skill.name).display(),
+                text.len()
+            )),
+            "{dry}"
+        );
+        assert!(!file(skill.name).exists());
+    }
+
+    // --apply writes them owner-only.
+    home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
+    for skill in &SKILLS {
+        assert_eq!(
+            fs::read_to_string(file(skill.name)).unwrap(),
+            task_skills::render(skill)
+        );
+        assert_eq!(
+            fs::metadata(file(skill.name)).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    // Reinstalling replaces only LangSpan's own: an edited copy is restored,
+    // a neighbouring skill of the owner's is untouched.
+    let theirs = home.write(".claude/skills/mine/SKILL.md", "my own skill\n");
+    fs::write(
+        file("langspan-land"),
+        "<!-- langspan-managed:task-skill:v1 -->\nold\n",
+    )
+    .unwrap();
+    home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
+    assert_eq!(
+        fs::read_to_string(file("langspan-land")).unwrap(),
+        task_skills::render(&SKILLS[0])
+    );
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "my own skill\n");
+
+    // Uninstall removes the task skills and nothing else.
+    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
+    assert!(SKILLS.iter().all(|skill| !file(skill.name).exists()));
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "my own skill\n");
+
+    // A file of the same name that LangSpan did not write stops the install
+    // before any write, and uninstall leaves it.
+    let foreign = home.write(
+        ".claude/skills/langspan-recover/SKILL.md",
+        "not langspan's\n",
+    );
+    let refused = home.langspan(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(message.contains("not written by LangSpan"), "{message}");
+    assert!(
+        !file("langspan-land").exists() && !file("langspan").exists(),
+        "nothing was written before the refusal"
+    );
+    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
+    assert_eq!(fs::read_to_string(&foreign).unwrap(), "not langspan's\n");
 }
 
 #[test]

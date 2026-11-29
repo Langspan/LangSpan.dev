@@ -52,6 +52,11 @@ path = "tests/live/claude_activity.rs"
 name = "claude_tripwire"
 path = "tests/live/claude_tripwire.rs"
 
+# Issue #87 part 2: the agent loads langspan-land and lands two branches; ignored.
+[[test]]
+name = "claude_land_skill"
+path = "tests/live/claude_land_skill.rs"
+
 # Issue #88: the agent calls langspan_doctor on a real host; ignored.
 [[test]]
 name = "claude_doctor"
