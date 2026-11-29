@@ -156,3 +156,100 @@ fn a_tripwire_for_another_file_does_not_fire_and_a_plain_note_is_unchanged() {
     read(&mut plain, "bob", "src/auth.rs", 20);
     assert_eq!(mid_turn(&mut plain, "bob", 21).notes.len(), 1);
 }
+
+/// A lease holding the regions an edit of `path` was placed in.
+fn lease(state: &mut State, id: &str, session: &str, path: &str, regions: Vec<Region>) {
+    state.leases.insert(
+        id.into(),
+        Lease {
+            lease_id: id.into(),
+            session_id: session.into(),
+            workspace_id: "main".into(),
+            paths: vec![path.into()],
+            generation: state.generation,
+            expires_at_ms: 1_000_000,
+            status: LeaseStatus::Active,
+            operation: None,
+            base_unknown: Vec::new(),
+            regions: vec![PathRegions {
+                path: path.into(),
+                digest: "0".repeat(64),
+                regions,
+            }],
+            renamed_to: Vec::new(),
+            rebased: Vec::new(),
+        },
+    );
+}
+
+fn symbol(name: &str) -> Region {
+    Region::Symbol {
+        key: vec![name.into()],
+        digest: "0".repeat(64),
+        start_line: 1,
+        end_line: 5,
+    }
+}
+
+fn edit_in(state: &mut State, session: &str, lease_id: &str, now: u64) {
+    run(
+        state,
+        &format!("o-{session}-{now}"),
+        Command::Observe {
+            session_id: session.into(),
+            operation_id: format!("op-{session}-{now}"),
+            source: "test".into(),
+            tool: "Edit".into(),
+            paths: vec!["src/auth.rs".into()],
+            result: ToolResult::Succeeded,
+            lease_id: Some(lease_id.into()),
+        },
+        now,
+    );
+}
+
+/// A tripwire on a definition fires on an edit placed in it, or one that
+/// could not be placed, and not on an edit placed in another definition.
+#[test]
+fn a_symbol_tripwire_fires_only_on_an_edit_inside_that_definition() {
+    let mut state = ready();
+    remember(&mut state, &["tripwire"]);
+    state.notes.get_mut("main").unwrap()[0].anchor = Some(NoteAnchor {
+        name: "verify_token".into(),
+        path: Some("src/auth.rs".into()),
+        kind: Some("function".into()),
+        line: Some(1),
+        body_digest: Some("a".repeat(64)),
+    });
+    lease(
+        &mut state,
+        "l1",
+        "bob",
+        "src/auth.rs",
+        vec![symbol("login")],
+    );
+    edit_in(&mut state, "bob", "l1", 30);
+    assert!(mid_turn(&mut state, "bob", 31).notes.is_empty());
+    lease(
+        &mut state,
+        "l2",
+        "bob",
+        "src/auth.rs",
+        vec![symbol("verify_token")],
+    );
+    edit_in(&mut state, "bob", "l2", 40);
+    assert_eq!(mid_turn(&mut state, "bob", 41).notes.len(), 1);
+    // An edit that was not placed in a definition may have changed it.
+    lease(
+        &mut state,
+        "l3",
+        "carol",
+        "src/auth.rs",
+        vec![Region::Lines {
+            start_line: 1,
+            end_line: 2,
+        }],
+    );
+    edit_in(&mut state, "carol", "l3", 50);
+    assert_eq!(mid_turn(&mut state, "carol", 51).notes.len(), 1);
+}
