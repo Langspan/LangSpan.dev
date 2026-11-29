@@ -12,6 +12,10 @@ pub enum Vendor {
     /// installs it, and `langspan hook gemini-cli` does nothing.
     Gemini,
     Antigravity,
+    /// The Hermes agent (ADR 0053). Only `langspan hook hermes` names it:
+    /// it is in neither `ALL` nor `from_name` until `install` can write its
+    /// profile's hooks, so no installer is handed it.
+    Hermes,
 }
 
 impl Vendor {
@@ -31,6 +35,7 @@ impl Vendor {
             Self::Cursor => "cursor",
             Self::Gemini => "gemini-cli",
             Self::Antigravity => "antigravity",
+            Self::Hermes => "hermes",
         }
     }
 

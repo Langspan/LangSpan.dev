@@ -276,7 +276,7 @@ stderr: {"level":"error","message":"--workspace ID is required"}
 
 $ langspan hook nothing
 exit 1
-stderr: {"level":"error","event":"langspan_hook","coverage":"unknown","message":"usage: langspan hook claude-code|codex|cursor|antigravity [--event NAME] [--workspace ID --root DIR]"}
+stderr: {"level":"error","event":"langspan_hook","coverage":"unknown","message":"usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]"}
 
 $ langspan hook antigravity
 exit 1

@@ -69,7 +69,9 @@ names. Tools read:
   Codex counterpart; a patch holding one is not admitted.
 - `terminal`: `command`, `workdir` (where it runs, else `cwd`) and
   `background`.
-- `read_file`: `path`. `search_files`: `path`; its pattern is never read.
+- `read_file`: `path`. `search_files`: `path`; of its `pattern`, only a
+  plain name is read, to say where the index defines it, as for the other
+  hosts' searches.
 
 Not used: `on_session_start`, whose return the host ignores and which the
 first `pre_llm_call` covers; `on_session_end`, which despite its name fires
@@ -101,8 +103,9 @@ transform events, which have no LangSpan counterpart.
   `on_session_finalize` carry no other. Tool events also carry
   `extra.conversation_id`, which survives the host's context compression;
   `session_id` does not. After a compression rotates the ID, the session
-  continues in LangSpan as a new one, and the old one's work is withdrawn
-  only when its process is known to have exited.
+  continues in LangSpan as a new one. The earlier one gets no end event:
+  its admissions expire with their leases, and LangSpan does not track the
+  host's process, as for Cursor.
 - The tool call is `extra.tool_call_id`, shared by a call's two events. A
   call without one is not admitted.
 - Relative paths resolve against `cwd`. The host anchors them on the task's

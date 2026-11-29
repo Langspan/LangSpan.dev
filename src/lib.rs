@@ -103,6 +103,7 @@ pub mod claude_code;
 pub mod codex;
 pub mod cursor;
 pub mod gemini_removed;
+pub mod hermes;
 pub mod hook;
 mod spool;
 mod wait;

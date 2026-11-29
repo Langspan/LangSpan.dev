@@ -193,6 +193,7 @@ pub const CODEX_HOST: &str = "codex";
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
 pub const CURSOR_HOST: &str = "cursor";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
+pub const HERMES_HOST: &str = "hermes";
 /// The tool name of a shell call on every host, as the hooks record it.
 pub const SHELL_TOOL: &str = "Bash";
 

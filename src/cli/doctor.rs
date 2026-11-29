@@ -362,7 +362,8 @@ pub fn doctor(
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
                         // Not in `Vendor::ALL`: see `gemini_leftovers`.
-                        Vendor::ClaudeCode | Vendor::Gemini => ".",
+                        // The Hermes agent has no project install (ADR 0053).
+                        Vendor::ClaudeCode | Vendor::Gemini | Vendor::Hermes => ".",
                     }
                 ),
             );
@@ -952,6 +953,8 @@ fn user_level_findings(
             Vendor::Codex => install::read_text(&files.mcp)
                 .map_err(|e| e.to_string())
                 .and_then(|text| user_install::parse_codex(text.as_deref().unwrap_or(""))),
+            // No MCP entry is written to its profile (ADR 0053).
+            Vendor::Hermes => Ok(None),
         };
         let server = match server {
             Ok(server) => server,

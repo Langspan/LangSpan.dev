@@ -359,7 +359,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   changes WORKSPACE [--after SEQ] [--limit N]
                                  Read disk and local-branch observations and scan freshness
   request JSON                   Send a complete version 3 request envelope
-  hook claude-code|codex|cursor|antigravity [--event NAME]
+  hook claude-code|codex|cursor|antigravity|hermes [--event NAME]
        [--workspace ID --root DIR]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read, Grep and Bash
@@ -370,7 +370,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  write_to_file, replace_file_content,
                                  multi_replace_file_content, run_command, read_file
                                  and view_file, whose events do not name themselves,
-                                 so --event NAME is required for it alone); reads one
+                                 so --event NAME is required for it alone; Hermes:
+                                 pre_tool_call and post_tool_call for write_file,
+                                 patch, terminal, read_file and search_files, and
+                                 pre_llm_call and on_session_finalize, built from
+                                 documentation and not yet verified on a real host);
+                                 reads one
                                  event on stdin. Shell commands are covered partly
                                  (ADR 0011). `hook gemini-cli`, from an install made
                                  before Gemini CLI support was removed, does nothing

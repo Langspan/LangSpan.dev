@@ -48,6 +48,11 @@ const GEMINI_EVENTS: [&str; 2] = ["BeforeTool", "AfterTool"];
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
 /// by regular expression on the tool name ([ADR 0035](../docs/adr/0035-antigravity-adapter.md)).
 pub const ANTIGRAVITY_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
+/// The Hermes agent's tool hooks and its other events
+/// ([ADR 0053](../docs/adr/0053-hermes-agent-adapter.md)). Not
+/// `on_session_end`: the host fires it after every turn.
+const HERMES_EVENTS: [&str; 2] = ["pre_tool_call", "post_tool_call"];
+const HERMES_LIFECYCLE_EVENTS: [&str; 2] = ["pre_llm_call", "on_session_finalize"];
 /// Antigravity 1.5.14 edits with `edit_file` and reads with `read_file`; the
 /// documented names stay in case another version uses them. These name the
 /// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
@@ -113,6 +118,7 @@ impl Vendor {
             Self::Cursor => &CURSOR_EVENTS,
             Self::Gemini => &GEMINI_EVENTS,
             Self::Antigravity => &ANTIGRAVITY_EVENTS,
+            Self::Hermes => &HERMES_EVENTS,
         }
     }
 
@@ -140,6 +146,7 @@ impl Vendor {
             // What an earlier release registered; never installed now.
             Self::Gemini => &["SessionStart", "BeforeAgent", "SessionEnd"],
             Self::Antigravity => &["SessionStart", "PreInvocation"],
+            Self::Hermes => &HERMES_LIFECYCLE_EVENTS,
         }
     }
 
@@ -182,6 +189,8 @@ impl Vendor {
             Self::Gemini => "",
             Self::Antigravity if event == "PostToolUse" => ANTIGRAVITY_POST_MATCHER,
             Self::Antigravity => ANTIGRAVITY_MATCHER,
+            // Its profile's YAML is not written through this table (ADR 0053).
+            Self::Hermes => "",
         }
     }
 
@@ -195,6 +204,7 @@ impl Vendor {
             Self::Cursor => " # langspan-managed:cursor:v1",
             Self::Gemini => " # langspan-managed:gemini-cli:v1",
             Self::Antigravity => " # langspan-managed:antigravity:v1",
+            Self::Hermes => " # langspan-managed:hermes:v1",
         }
     }
 
@@ -207,6 +217,7 @@ impl Vendor {
             Self::Cursor => " # langspan-managed:cursor:user:v1",
             Self::Gemini => " # langspan-managed:gemini-cli:user:v1",
             Self::Antigravity => " # langspan-managed:antigravity:user:v1",
+            Self::Hermes => " # langspan-managed:hermes:user:v1",
         }
     }
 
@@ -242,6 +253,8 @@ impl Vendor {
             Self::Cursor => &[".cursor/hooks.json"],
             Self::Gemini => &[".gemini/settings.json"],
             Self::Antigravity => &[".agents/hooks.json"],
+            // Its hooks are its profile's, never a project's.
+            Self::Hermes => &[],
         }
     }
 
@@ -269,7 +282,9 @@ impl Vendor {
             // project hooks run; the worktree's own never do.
             Self::Codex => WorktreeHooks::MainOnly,
             // No run in a linked worktree has been retained.
-            Self::Cursor | Self::Gemini | Self::Antigravity => WorktreeHooks::Unconfirmed,
+            Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => {
+                WorktreeHooks::Unconfirmed
+            }
         }
     }
 
@@ -278,7 +293,7 @@ impl Vendor {
         match self {
             Self::ClaudeCode => Some("Claude Code 2.1.330"),
             Self::Codex => Some("Codex 0.171.0"),
-            Self::Cursor | Self::Gemini | Self::Antigravity => None,
+            Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => None,
         }
     }
 

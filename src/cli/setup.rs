@@ -715,6 +715,8 @@ pub fn user_install(
             }
             // Planned with its hooks, above.
             Vendor::Gemini => {}
+            // Never handed to this installer: not in `Vendor::from_name`.
+            Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
         }
     }
     // The skill: written only with --skill, removed by uninstall wherever

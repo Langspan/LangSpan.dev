@@ -1,0 +1,25 @@
+{
+  "hook_event_name": "pre_llm_call",
+  "tool_name": null,
+  "tool_input": null,
+  "session_id": "20261128_101500_c0ffee",
+  "cwd": "/work/demo",
+  "profile": "default",
+  "extra": {
+    "task_id": "20261128_101500_c0ffee",
+    "turn_id": "turn_0002",
+    "user_message": "Now run the tests",
+    "conversation_history": [
+      {
+        "role": "user",
+        "content": "Rename the parser module"
+      }
+    ],
+    "is_first_turn": false,
+    "model": "anthropic/claude-sonnet-4.6",
+    "platform": "cli",
+    "parent_session_id": "",
+    "sender_id": "",
+    "kanban_task_id": ""
+  }
+}
