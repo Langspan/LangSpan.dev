@@ -15,6 +15,7 @@ export const ERROR_CODES = [
   "already_retracted",
   "coordination_unavailable",
   "different_repository",
+  "different_task",
   "index_export_failed",
   "index_import_refused",
   "index_unavailable",

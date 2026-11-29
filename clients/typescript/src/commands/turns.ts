@@ -74,4 +74,6 @@ export interface AdoptCommand {
   op: "adopt";
   session_id: string;
   from: string;
+  /** Adopt only when both sessions have the same task line, else `different_task`. */
+  same_task?: boolean;
 }
