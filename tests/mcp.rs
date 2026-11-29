@@ -201,6 +201,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_impact"
                 | "langspan_path"
                 | "langspan_map"
+                | "langspan_plan_work"
                 | "langspan_blind_spots"
                 | "langspan_recap"
                 | "langspan_show_message"

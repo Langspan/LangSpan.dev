@@ -3,10 +3,11 @@
 
 use crate::{
     CallSite, CheckReport, CheckResult, Command, FileState, InterfaceChange, KeyReport, KeyedWrite,
-    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
-    PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom,
-    SourceOrigin, SymbolFindings, TestResults, ToSymbol, TokenCounts, ToolIdentity, ToolResult,
-    TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
+    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, PlanUnit, Policy,
+    PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten, ScanCoverage,
+    SinceFrom, SourceOrigin, SymbolFindings, TestResults, ToSymbol, TokenCounts, ToolIdentity,
+    ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops,
+    one,
 };
 
 use crate::{GitTroubleKind, GitVerb, IntentPart};
@@ -743,6 +744,10 @@ pub(super) enum CommandWire {
         workspace_id: String,
         #[serde(default = "one")]
         depth: u32,
+    },
+    PlanWork {
+        workspace_id: String,
+        units: Vec<PlanUnit>,
     },
     /// Read-only: for each name that is defined in the workspace, up to
     /// `limit` definitions and the files that mention it. Never recorded.

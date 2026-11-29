@@ -983,6 +983,7 @@ fn decide_checked(
         | Command::GraphBlindSpots { .. }
         | Command::GraphPath { .. }
         | Command::GraphMap { .. }
+        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
         | Command::GraphExport { .. }

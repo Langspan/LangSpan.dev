@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
     InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
-    ObservedFile, PathRegions, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication,
-    RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults,
-    ToSymbol, TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
+    ObservedFile, PathRegions, PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity,
+    Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings,
+    TestResults, ToSymbol, TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing,
+    WaitResult, WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -833,6 +833,13 @@ pub enum Command {
         workspace_id: String,
         #[serde(default = "one")]
         depth: u32,
+    },
+    /// Read-only: split planned `units` into groups that share no file and
+    /// have no one-hop mention between them, and say which of their files a
+    /// live admission or intent holds (roadmap B18). Never recorded.
+    PlanWork {
+        workspace_id: String,
+        units: Vec<PlanUnit>,
     },
     /// Read-only: for each name that is defined in the workspace, up to
     /// `limit` definitions and the files that mention it. Never recorded.

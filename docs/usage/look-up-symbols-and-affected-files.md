@@ -453,6 +453,40 @@ acceptance and an improvement in a real agent's work have not been demonstrated.
 [ADR 0008](../adr/0008-derived-source-index.md) describes extraction, coverage and
 notice delivery.
 
+## Split planned work into groups
+
+Before you hand a task to several agents, ask which pieces can run at the same
+time:
+
+```sh
+langspan plan WORKSPACE --units units.json [--json]
+```
+
+`units.json` lists up to 32 units, each `{"id": "net", "paths": ["src/net.rs"],
+"symbols": ["upload"]}`, with up to 64 paths and 64 symbols a unit. The MCP tool
+`langspan_plan_work` takes the same units.
+
+The answer has:
+
+- `groups`: units that share no file and have no one-hop mention between them
+  are in separate groups; units in one group depend on each other. Work the
+  groups at the same time and the units of one group together.
+- `edges`: why units are joined. `same_file` names the shared path.
+  `mentions` says a file of `from` exports `name`, which a file of `to`
+  mentions. A unit's `symbols` join it to every file that mentions them.
+- `live`: planned files that a live admission or a recorded intent holds now,
+  with the unit and the holder.
+- `coverage`, as for every index query. With no complete scan, `by_files_only`
+  is true and units are joined by shared files alone. `truncated` says the
+  index's 200-result bound cut the mentions read, so a group may be finer than
+  the code it touches.
+
+Mentions are found by name, as in `graph impact`; they are not type-checked.
+The command only reads. It does not start agents, assign work or write files.
+It shows the overlaps before the work starts; it does not show that the groups
+made a team's work faster, which needs the measures in the
+[mission](../mission.md#what-success-means).
+
 ## Check before a write on a host without hooks
 
 On a host with LangSpan hooks, the hook checks every write. An agent on a host

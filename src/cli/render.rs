@@ -15,7 +15,7 @@ use crate::today::utc;
 use crate::usage;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
-    print_paths, print_write_check,
+    print_paths, print_plan, print_write_check,
 };
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
@@ -699,6 +699,14 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             coverage,
             truncated,
         } => print_map(*depth, areas, edges, coverage, *truncated),
+        Outcome::PlanWork {
+            groups,
+            edges,
+            live,
+            coverage,
+            by_files_only,
+            truncated,
+        } => print_plan(groups, edges, live, coverage, (*by_files_only, *truncated)),
         Outcome::GraphExported {
             workspace_id,
             files,
