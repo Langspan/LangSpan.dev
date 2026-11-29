@@ -130,6 +130,38 @@ impl World {
             String::from_utf8(output.stdout).unwrap(),
         )
     }
+    /// `/api/events` from the page's own server, as parsed JSON.
+    fn feed(&self) -> Value {
+        use std::io::{BufRead, BufReader, Read};
+        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
+            .arg(self.base.join("state"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let rest = line.trim().strip_prefix("http://127.0.0.1:").expect(&line);
+        let (port, query) = rest.split_once("/?t=").unwrap();
+        let mut stream = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        write!(
+            stream,
+            "GET /api/events?after=0&limit=1000 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-LangSpan-Token: {query}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("HTTP/1.1 200"), "{reply}");
+        serde_json::from_str(body).unwrap()
+    }
     fn hook(&self, vendor: &str, workspace: &str, event: Value) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -208,6 +240,59 @@ impl Drop for World {
         }
         let _ = fs::remove_dir_all(&self.base);
     }
+}
+
+/// Issue #811: a held rename's names are in the page's own `/api/events`.
+/// Process test: a real coordinator, real Git worktrees, the real hook and
+/// the dashboard's server over TCP.
+#[test]
+fn the_event_feed_serves_a_held_renames_names() {
+    let w = World::new();
+    let bob = w.write("tree", "bob", "b1", "src/main.rs", CALLER);
+    assert_eq!(bob.coverage, "admitted", "{}", bob.detail);
+    fs::write(w.root("tree").join("src/main.rs"), CALLER).unwrap();
+    w.claude("tree", "bob", "b1", "src/main.rs", CALLER, "PostToolUse");
+    let renamed = CONFIG.replace("parse_config", "load_config");
+    let mut call = 0;
+    support::wait_for("the rename to be held", WAIT, || {
+        call += 1;
+        let id = format!("a{call}");
+        let run = w.write("app", "alice", &id, "src/config.rs", &renamed);
+        if run.coverage == "held_rename" {
+            return Ok(());
+        }
+        w.failed("app", "alice", &id, "src/config.rs", &renamed);
+        Err(run.detail)
+    });
+    let removal = w.codex_patch(
+        "carol",
+        "c1",
+        "*** Begin Patch\n*** Update File: src/config.rs\n@@\n-pub fn parse_config(text: &str) -> u32 {\n-    text.len() as u32\n-}\n-\n pub fn other_name(x: u32) -> u32 {\n*** End Patch",
+    );
+    assert_eq!(removal.coverage, "held_rename", "{}", removal.detail);
+
+    let feed = w.feed();
+    let rows: Vec<&Value> = feed["events"].as_array().unwrap().iter().collect();
+    let held: Vec<Value> = rows
+        .iter()
+        .filter(|row| row["refusal"] == "rename_held")
+        .map(|row| json!([row["session_id"], row["peer_session_id"], row["renamed"]]))
+        .collect();
+    let file = "src/config.rs";
+    assert_eq!(
+        held,
+        [
+            json!(["claude-code.alice", "claude-code.bob",
+                [{"file": file, "name": "parse_config", "to": "load_config"}]]),
+            json!(["codex.carol", "claude-code.bob", [{"file": file, "name": "parse_config"}]]),
+        ],
+        "{feed}"
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| row["refusal"] != "rename_held")
+            .all(|row| row.get("renamed").is_none())
+    );
 }
 
 #[test]
