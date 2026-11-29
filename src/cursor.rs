@@ -225,7 +225,7 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             &host_session,
             parent.as_deref(),
             &tool_use_id,
-            hook::search_inputs(Some(&input)),
+            hook::search_inputs(Some(input)),
             event.directory(),
             &config,
             deadline,
