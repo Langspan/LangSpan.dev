@@ -9,7 +9,7 @@ LangSpan ships as one binary for macOS and Linux. Each [release](https://github.
 | Linux, ARM64 (`Linux aarch64`) | `aarch64-unknown-linux-gnu` |
 | Linux, x86-64 (`Linux x86_64`) | `x86_64-unknown-linux-gnu` |
 
-Linux requires glibc 2.35 or later. The macOS binary isn't signed with an Apple Developer ID. The Homebrew tap is not published.
+Linux requires glibc 2.35 or later. The macOS binary isn't signed with an Apple Developer ID.
 
 ## Use the install script
 
@@ -51,6 +51,21 @@ macOS marks a file that a browser downloads, and Gatekeeper rejects the marked `
 ```shell
 xattr -d com.apple.quarantine "$HOME/.local/bin/langspan"
 ```
+
+## Use Homebrew
+
+On macOS or Linux with [Homebrew](https://brew.sh), close Claude Code and run:
+
+```shell
+brew install langspan/tap/langspan
+langspan --version
+```
+
+Then run `langspan setup`. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
+
+The formula installs the latest release's archive for your target, checks it against the SHA-256 the formula holds, and links `langspan` into Homebrew's `bin`. `brew test langspan` runs the installed `langspan --version`. `brew upgrade langspan` installs a newer release; then run `langspan doctor`, which names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). Hooks that `langspan setup` installs name Homebrew's `opt` link, so they run the upgraded binary. `brew uninstall langspan` removes the binary; [Remove LangSpan](#remove-langspan) removes the rest.
+
+The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). After each release passes `verify-published`, the release workflow's `homebrew-tap` job checks every archive against `SHA256SUMS` and with `gh attestation verify`, writes `Formula/langspan.rb` with [`scripts/homebrew-formula.sh`](../scripts/homebrew-formula.sh) and commits it to the tap. [Evidence](evidence/homebrew/README.md) of an install on macOS.
 
 ## Use npm
 

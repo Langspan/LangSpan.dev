@@ -1,7 +1,9 @@
 //! No document states how many MCP tools there are. The set of tools is
 //! written once, as `langspan::mcp::TOOL_NAMES`; a count written in prose goes
 //! stale with the next tool and makes every branch that adds one conflict.
-//! The tool table in `docs/usage/mcp.md` is held to that list by name.
+//! The tool table in `docs/usage/mcp.md` is held to that list by name, and
+//! the command reference in `docs/reference/cli.md` to the parser's command
+//! table by name.
 
 //!
 //! The tool table and ADR 0037's capability table are generated from
@@ -9,6 +11,7 @@
 //! their entries and run the generator's own tests. Both run the Python
 //! script as a child process, since the script is what they verify.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -181,6 +184,125 @@ fn no_document_states_how_many_tools_there_are() {
         "These state a number of MCP tools, which goes stale when a tool is \
          added. Name the tools or point at TOOL_NAMES in src/mcp.rs instead:\n{}",
         problems.join("\n")
+    );
+}
+
+/// The command forms of the parser's option table, `COMMANDS` in
+/// `src/cli/run/option_table.rs`, read from its source text: that table is
+/// test code of the binary, so it can't be imported here.
+fn command_forms(source: &str) -> Vec<String> {
+    let start = source
+        .find("pub(crate) const COMMANDS")
+        .expect("option_table.rs declares COMMANDS");
+    let body = &source[start..];
+    let end = body.find("\n];").expect("COMMANDS ends with `];`");
+    body[..end]
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.trim().strip_prefix('"')?.split('"').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The command each form names: its first word, and its second when the
+/// first leads a group of subcommands (two or more forms whose second word
+/// is a subcommand, as `graph symbol` and `graph map` are).
+fn command_names(forms: &[String]) -> BTreeSet<String> {
+    // Placeholders are short (`w`, `s1`) or hold digits or dots; options
+    // start with `-`.
+    let subcommand = |word: &str| {
+        word.len() >= 3
+            && word.starts_with(|c: char| c.is_ascii_lowercase())
+            && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    };
+    let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for form in forms {
+        let mut words = form.split_whitespace();
+        if let (Some(first), Some(second)) = (words.next(), words.next())
+            && subcommand(second)
+        {
+            groups.entry(first).or_default().insert(second);
+        }
+    }
+    let grouped = |first: &str, second: &str| {
+        groups
+            .get(first)
+            .is_some_and(|group| group.len() >= 2 && group.contains(second))
+    };
+    forms
+        .iter()
+        .filter_map(|form| {
+            let mut words = form.split_whitespace();
+            let first = words.next()?;
+            Some(match words.next() {
+                Some(second) if grouped(first, second) => format!("{first} {second}"),
+                _ => first.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Whether `page` names `langspan NAME` as a whole command, not as the start
+/// of a longer one (`langspan land` in `langspan land-queue`).
+fn names_command(page: &str, name: &str) -> bool {
+    let needle = format!("langspan {name}");
+    page.match_indices(&needle).any(|(at, _)| {
+        page[at + needle.len()..]
+            .chars()
+            .next()
+            .is_none_or(|next| !(next.is_ascii_lowercase() || next == '-'))
+    })
+}
+
+#[test]
+fn the_command_name_reader_groups_subcommands_only() {
+    let forms: Vec<String> = [
+        "graph symbol w name",
+        "graph map w",
+        "policy w",
+        "policy set w conflict refuse --request-id r1",
+        "ship feat c1",
+        "status --mine",
+        "status --all",
+        "land w --onto main --name n b",
+        "land",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let names: Vec<String> = command_names(&forms).into_iter().collect();
+    let expected = [
+        "graph map",
+        "graph symbol",
+        "land",
+        "policy",
+        "ship",
+        "status",
+    ];
+    assert_eq!(names, expected);
+    assert!(names_command("Run `langspan land`.", "land"));
+    assert!(!names_command("Run `langspan land-queue`.", "land"));
+    let source = "pub(crate) const COMMANDS: &[&str] = &[\n    \"setup\",\n    // a note\n    \"graph map w\",\n];";
+    assert_eq!(command_forms(source), ["setup", "graph map w"]);
+}
+
+#[test]
+fn the_command_reference_names_every_command() {
+    // Issue #766: the command reference is written by hand, so that a help
+    // wording change doesn't make it stale, and held complete here: a new
+    // command fails this test until it has a row.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
+    let page = fs::read_to_string(root.join("docs/reference/cli.md")).unwrap();
+    let names = command_names(&command_forms(&source));
+    assert!(names.len() > 50, "read only {} commands", names.len());
+    let missing: Vec<&String> = names
+        .iter()
+        .filter(|name| !names_command(&page, name))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "docs/reference/cli.md has no row for these commands; add one to its \
+         table for that task, naming `langspan COMMAND`: {missing:?}"
     );
 }
 

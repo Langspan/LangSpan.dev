@@ -294,6 +294,7 @@ impl History {
                             to_symbol: None,
                             remote: false,
                             sender_source: None,
+                            now: false,
                         },
                         now,
                     )
@@ -310,6 +311,7 @@ impl History {
                     Command::AckMessage {
                         session_id: to,
                         message_id: message,
+                        pushed: false,
                     },
                     now,
                 );
@@ -1648,6 +1650,7 @@ fn events_kept_for_a_pending_message_do_not_make_a_report_before_the_cutoff_comp
         to_symbol: None,
         remote: false,
         sender_source: None,
+        now: false,
     });
     days.day(2);
     days.day(5);

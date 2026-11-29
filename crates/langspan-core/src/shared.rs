@@ -118,6 +118,8 @@ pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outc
     Outcome::MessageSent {
         message,
         now_concerned,
+        pushed: None,
+        reason: None,
     }
 }
 

@@ -337,40 +337,7 @@ pub(crate) fn request(
                 note_id: (*note).into(),
             },
             ["message", workspace, text, paths @ ..] => {
-                // The sender is the session whose shell tool runs this
-                // command; `--from` may only repeat it (issue #64).
-                let (from, sender_source) = langspan::shell::sender::resolve(
-                    &state_dir,
-                    &std::env::current_dir()?,
-                    options.remove("--from"),
-                )?;
-                Command::SendMessage {
-                    workspace_id: (*workspace).into(),
-                    from,
-                    sender_source: sender_source.map(str::to_owned),
-                    to: options.remove("--to"),
-                    text: (*text).into(),
-                    paths: paths.iter().map(|path| (*path).into()).collect(),
-                    // `--to-path`: the files that follow also choose who is told.
-                    to_paths: if options.remove("--to-path").is_some() {
-                        if paths.is_empty() {
-                            return Err("--to-path needs at least one PATH after the text".into());
-                        }
-                        paths.iter().map(|path| (*path).into()).collect()
-                    } else {
-                        Vec::new()
-                    },
-                    // The daemon fills in the files its index finds the name in.
-                    to_symbol: options
-                        .remove("--to-symbol")
-                        .map(langspan_core::ToSymbol::named),
-                    // A value, as `--remote` takes one wherever else it appears.
-                    remote: match options.remove("--remote").as_deref() {
-                        None | Some("off") => false,
-                        Some("on") => true,
-                        Some(_) => return Err("--remote must be on or off".into()),
-                    },
-                }
+                message_command(&state_dir, workspace, text, paths, &mut options)?
             }
             ["handoff", session, text, paths @ ..] => Command::Handoff {
                 // Run from another session's shell tool, it is refused.
@@ -382,6 +349,7 @@ pub(crate) fn request(
             ["ack", session, message] => Command::AckMessage {
                 session_id: (*session).into(),
                 message_id: (*message).into(),
+                pushed: false,
             },
             ["messages", "show", workspace, message] => Command::ShowMessage {
                 workspace_id: (*workspace).into(),
@@ -577,6 +545,52 @@ fn sender(
 /// `decide WORKSPACE TEXT PATH… [--keep LINE]… [--avoid LINE]…` (issue
 /// #30). The parser joins a repeated option's values with a line break,
 /// which no line holds.
+/// `message WORKSPACE TEXT [PATH...]` and its options.
+fn message_command(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    text: &str,
+    paths: &[&str],
+    options: &mut BTreeMap<String, String>,
+) -> Result<Command, langspan::Error> {
+    // The sender is the session whose shell tool runs this command;
+    // `--from` may only repeat it (issue #64).
+    let (from, sender_source) = langspan::shell::sender::resolve(
+        state_dir,
+        &std::env::current_dir()?,
+        options.remove("--from"),
+    )?;
+    Ok(Command::SendMessage {
+        workspace_id: workspace.into(),
+        from,
+        sender_source: sender_source.map(str::to_owned),
+        to: options.remove("--to"),
+        text: text.into(),
+        paths: paths.iter().map(|path| (*path).into()).collect(),
+        // `--to-path`: the files that follow also choose who is told.
+        to_paths: if options.remove("--to-path").is_some() {
+            if paths.is_empty() {
+                return Err("--to-path needs at least one PATH after the text".into());
+            }
+            paths.iter().map(|path| (*path).into()).collect()
+        } else {
+            Vec::new()
+        },
+        // The daemon fills in the files its index finds the name in.
+        to_symbol: options
+            .remove("--to-symbol")
+            .map(langspan_core::ToSymbol::named),
+        // A value, as `--remote` takes one wherever else it appears.
+        remote: match options.remove("--remote").as_deref() {
+            None | Some("off") => false,
+            Some("on") => true,
+            Some(_) => return Err("--remote must be on or off".into()),
+        },
+        // Pushed into the recipient's running session (ADR 0048).
+        now: options.remove("--now").is_some(),
+    })
+}
+
 fn decide_command(
     state_dir: &std::path::Path,
     workspace: &str,

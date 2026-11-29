@@ -64,6 +64,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
     ("place_told", None),
+    ("push_messages", None),
     ("recap_since", None),
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
     ("refused_roots", None),
@@ -430,6 +431,10 @@ fn event_needs(event: &Event) -> Needs {
         E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
         E::Decided { .. } | E::DecisionForgotten { .. } => Needs::Capability("standing_decisions"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
+        E::MessageAcknowledged {
+            via: Some(langspan_core::Delivery::Push),
+            ..
+        } => Needs::Capability("push_messages"),
         // A kind no frozen version reads (issue #739).
         E::WriteRefused {
             kind: langspan_core::RefusalKind::LandingHeld,
@@ -665,7 +670,10 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::Examples { .. } | Command::RetireExample { .. } | Command::ShowExample { .. } => {
             granted.has("worked_examples")
         }
-        Command::SendMessage { remote, .. } => granted.has("remote_messages") || !remote,
+        Command::SendMessage { remote, now, .. } => {
+            (granted.has("remote_messages") || !remote) && (granted.has("push_messages") || !now)
+        }
+        Command::AckMessage { pushed, .. } => granted.has("push_messages") || !pushed,
         Command::Reserve { .. } => granted.has("reservations"),
         Command::IntentPlan { .. } => granted.has("intent_contracts"),
         Command::RecordLanding {
@@ -751,6 +759,9 @@ pub fn unfit(version: u16, command: &Command) -> String {
             "{}: The running coordinator cannot send messages to other machines. Restart it with this version of LangSpan.",
             langspan_core::ErrorCode::RemoteMessagesUnsupported.as_str()
         ),
+        Command::SendMessage { now: true, .. } => {
+            "The running coordinator cannot push a message into a session. Send it without --now, or restart the coordinator with this version of LangSpan.".into()
+        }
         _ => older_daemon(version),
     }
 }

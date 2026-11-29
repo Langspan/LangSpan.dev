@@ -36,6 +36,8 @@ mod observation;
 mod outcome;
 mod plan;
 mod policy;
+mod push;
+pub use push::{Delivery, PushReason};
 mod rank;
 mod recall;
 mod recent;
@@ -304,36 +306,13 @@ fn decide_checked(
         Route::Decide | Route::Read => {}
     }
     match command {
-        Command::SendMessage {
-            workspace_id,
-            from,
-            to,
-            text,
-            paths,
-            to_paths,
-            to_symbol,
-            remote,
-            sender_source,
-        } => messages::decide_send_message(
-            state,
-            workspace_id,
-            (from, sender_source),
-            to,
-            text,
-            (paths, to_paths, to_symbol),
-            *remote,
-            request_id,
-            now_ms,
-        ),
+        Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
         Command::Handoff {
             session_id,
             text,
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
-        Command::AckMessage {
-            session_id,
-            message_id,
-        } => messages::decide_ack_message(state, session_id, message_id, now_ms),
+        Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
         Command::RetractMessage {
             workspace_id,
             from,

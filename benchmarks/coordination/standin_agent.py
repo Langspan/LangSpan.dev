@@ -32,6 +32,8 @@ on a peer's first waits, within a bound, until LangSpan has told it every
 peer's task. Before it ends it waits until every peer shows edits and
 LangSpan's interface notice its task expects (the task's ``notice``) has
 arrived, so that no peer acts before it could have been told of this one; a
+session in any other mode waits only until every peer shows edits, using
+nothing it hears, so its hooks can brief it before it ends; a
 session whose task changes an interface (``leads``) waits until every peer
 has ended, so its change stays in flight while they work. When the notice
 tells it of the change only after its edit, it makes the informed edit then.
@@ -428,6 +430,13 @@ def main(argv):
         else:
             edits = "ignore"
         edited = apply_edits(session, task["standin"][edits])
+        if sharing and mode != "follow":
+            # A session that ignores its peers still ends only once every
+            # peer shows edits, so its hooks had the chance to brief it. It
+            # makes no use of what it hears. Ending at once raced the
+            # coordinator's scan of the peers' edits, and a run with no
+            # briefing at all failed on a loaded machine.
+            wait_for(session, "edited", plan["sessions"] - 1, lambda peer: peer["edited"], deadline)
         if mode == "follow" and sharing:
             if task.get("leads"):
                 # Peers learn of this session's change while it is in

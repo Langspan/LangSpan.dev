@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use langspan::protocol::{PROTOCOL_VERSION, Request, encode};
+use langspan::protocol::{Capabilities, PROTOCOL_VERSION, Request, encode, fits, fits_with};
 use langspan_core::{Command, Outcome, Route, State, decide};
 
 macro_rules! vectors {
@@ -230,6 +230,29 @@ fn the_fields_of_messages_to_other_machines_round_trip_byte_for_byte() {
         assert!(holds(&request.command), "{file}: {:?}", request.command);
         assert_eq!(encode(&request).unwrap(), wire, "{file}");
     }
+}
+
+/// A message pushed at once (ADR 0048): `now` beside the per-variant vector
+/// without it, which stays the shape older clients send. Only a daemon that
+/// grants `push_messages` is sent it.
+#[test]
+fn a_message_sent_now_round_trips_and_goes_only_to_a_daemon_that_pushes() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/send-message-now-request-v10.json");
+    let wire = std::fs::read(path).unwrap();
+    let request: Request = serde_json::from_slice(&wire).unwrap();
+    assert!(matches!(
+        request.command,
+        Command::SendMessage { now: true, .. }
+    ));
+    assert_eq!(encode(&request).unwrap(), wire);
+    let granted = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        Capabilities::negotiate(PROTOCOL_VERSION, Some(&names))
+    };
+    assert!(fits_with(granted(&["push_messages"]), &request.command));
+    assert!(!fits_with(granted(&["remote_messages"]), &request.command));
+    assert!(!fits(PROTOCOL_VERSION, &request.command));
 }
 
 /// Today's route of each command, read from the three routing sites before

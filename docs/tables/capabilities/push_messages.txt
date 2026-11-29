@@ -1,0 +1,1 @@
+`send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21)

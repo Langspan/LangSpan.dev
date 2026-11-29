@@ -44,6 +44,7 @@ export const CAPABILITIES = [
   "opaque_events",
   "outline_reads",
   "place_told",
+  "push_messages",
   "recap_since",
   "refusal_outcomes",
   "refused_roots",

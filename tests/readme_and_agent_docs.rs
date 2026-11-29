@@ -193,21 +193,16 @@ const TARGETS: [&str; 4] = [
 
 #[test]
 fn the_quickstart_names_one_target_per_platform() {
-    for (doc, heading) in [
-        ("README.md", "## Quickstart"),
-        ("docs/install.md", "# Install"),
-    ] {
-        assert_eq!(
-            target_rows(&read(doc), heading),
-            TARGETS,
-            "{doc} needs a four-row table of release targets under {heading:?}"
-        );
-    }
+    assert_eq!(
+        target_rows(&read("docs/install.md"), "# Install"),
+        TARGETS,
+        "docs/install.md needs a four-row table of release targets under \"# Install\""
+    );
 }
 
 #[test]
 fn the_quickstart_runs_top_to_bottom_without_gh() {
-    let block = sh_block_after(&read("README.md"), "## Quickstart");
+    let block = hand_install();
     // Each step a stranger needs, in order: download, verify, extract,
     // install, keep PATH for later shells, set up, check.
     let steps = [
@@ -226,7 +221,7 @@ fn the_quickstart_runs_top_to_bottom_without_gh() {
     for step in steps {
         let at = block[from..]
             .find(step)
-            .unwrap_or_else(|| panic!("README quickstart lacks {step:?} after byte {from}"));
+            .unwrap_or_else(|| panic!("the hand install lacks {step:?} after byte {from}"));
         from += at + step.len();
     }
     assert!(
@@ -237,15 +232,25 @@ fn the_quickstart_runs_top_to_bottom_without_gh() {
         .args(["-n", "-c", &block])
         .status()
         .unwrap();
-    assert!(parsed.success(), "the README quickstart is not valid sh");
+    assert!(parsed.success(), "the hand install is not valid sh");
+}
+
+/// The hand install's block: the install guide owns it, and the README,
+/// a router (issue #766), links there instead of repeating it.
+fn hand_install() -> String {
+    sh_block_after(&read("docs/install.md"), "## Install by hand")
 }
 
 #[test]
-fn the_install_guide_repeats_the_readme_quickstart() {
-    assert_eq!(
-        sh_block_after(&read("docs/install.md"), "## Install"),
-        sh_block_after(&read("README.md"), "## Quickstart"),
-        "docs/install.md and the README must give the same install commands"
+fn the_readme_links_the_hand_install_instead_of_repeating_it() {
+    let readme = read("README.md");
+    assert!(
+        !readme.contains("curl -fsSLO"),
+        "README.md repeats the hand install; link docs/install.md instead"
+    );
+    assert!(
+        readme.contains("(docs/install.md)"),
+        "README.md must link the install guide"
     );
 }
 
@@ -253,17 +258,15 @@ fn the_install_guide_repeats_the_readme_quickstart() {
 fn the_quickstart_names_shells_that_paste_it_whole() {
     // A shell without bracketed paste runs pasted lines one at a time, and
     // `langspan setup` would read the next pasted line as its answer.
-    for doc in ["README.md", "docs/install.md"] {
-        let text = read(doc);
-        assert!(
-            text.contains("paste the block into zsh, or bash 5.1 or later:"),
-            "{doc} must name the shells that take a pasted block whole"
-        );
-        assert!(
-            text.contains("macOS's `/bin/bash`"),
-            "{doc} must say why macOS's own bash is not one of them"
-        );
-    }
+    let text = read("docs/install.md");
+    assert!(
+        text.contains("paste the block into zsh, or bash 5.1 or later:"),
+        "docs/install.md must name the shells that take a pasted block whole"
+    );
+    assert!(
+        text.contains("macOS's `/bin/bash`"),
+        "docs/install.md must say why macOS's own bash is not one of them"
+    );
 }
 
 #[test]
@@ -454,9 +457,9 @@ impl Quickstart {
         .unwrap();
     }
 
-    /// The README's block, pointed at the local release.
+    /// The hand install's block, pointed at the local release.
     fn block(&self) -> String {
-        let block = sh_block_after(&read("README.md"), "## Quickstart");
+        let block = hand_install();
         assert!(block.contains("shasum -a 256 -c"));
         let release = format!("url=file://{}", self.base.join("release").display());
         block
@@ -606,7 +609,7 @@ fn the_quickstart_stops_at_the_first_failed_step() {
 #[test]
 fn the_quickstart_gates_every_step_on_the_one_before() {
     // A line added without `&&` would run after a failed check.
-    let block = sh_block_after(&read("README.md"), "## Quickstart");
+    let block = hand_install();
     let lines: Vec<&str> = block.lines().collect();
     let first_step = lines
         .iter()

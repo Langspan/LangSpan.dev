@@ -446,11 +446,17 @@ pub(super) enum CommandWire {
         /// Where `from` came from: `shell_hook`, `given` or `mcp`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
+        /// Push it into the recipient's running session at once (ADR 0048).
+        #[serde(default, skip_serializing_if = "is_false")]
+        now: bool,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
         session_id: String,
         message_id: String,
+        /// Pushed by the session's `langspan mcp` process (ADR 0048).
+        #[serde(default, skip_serializing_if = "is_false")]
+        pushed: bool,
     },
     /// Read-only: one message as it was sent, from its `message_sent`
     /// event, so also after every recipient has acknowledged it.

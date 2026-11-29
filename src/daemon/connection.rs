@@ -108,7 +108,9 @@ enum ReadFailure {
 
 /// One newline-terminated frame of at most `MAX_FRAME_BYTES`; `None` at the
 /// end of the stream.
-async fn read_line(reader: &mut BufReader<unix::OwnedReadHalf>) -> io::Result<Option<Vec<u8>>> {
+pub(super) async fn read_line(
+    reader: &mut BufReader<unix::OwnedReadHalf>,
+) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     (&mut *reader)
         .take((MAX_FRAME_BYTES + 1) as u64)
@@ -151,6 +153,20 @@ async fn serve_socket(stream: UnixStream, permit: OwnedSemaphorePermit, context:
         };
         let frames = (Reader::Socket(reader), Writer::Socket(writer));
         hold(frames, held, Some(first), context).await;
+        return;
+    }
+    // A `langspan mcp` process listening for pushed messages (ADR 0048).
+    if let Ok(bytes) = &read
+        && super::subscriptions::relay::is_listen(bytes)
+    {
+        drop(permit);
+        let Ok(held) = context.held.clone().try_acquire_owned() else {
+            let full = refusal(bytes, ErrorCode::SubscriptionsFull, full_message());
+            let _ = timeout(io_timeout, writer.write_all(&full)).await;
+            return;
+        };
+        let relay = (bytes.as_slice(), &context.hub.1, io_timeout);
+        super::subscriptions::relay::listen(reader, writer, held, relay).await;
         return;
     }
     let bytes = answer(read, context).await;

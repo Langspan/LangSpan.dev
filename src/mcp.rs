@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use langspan_core::{Command, Outcome};
 use rmcp::handler::server::wrapper::Parameters;
@@ -21,6 +20,7 @@ pub use crate::tool_names::{HOOKED_HOSTS, TOOL_NAMES};
 
 mod activity;
 mod args;
+mod channel;
 mod frame;
 mod subscribe;
 mod tool_list;
@@ -37,6 +37,7 @@ use frame::{
 pub use tool_list::{
     HIDDEN_WHEN_HOOKED, HOOK_QUIET_MS, ToolList, compare_tool_names, hooks_reporting,
 };
+use tool_list::{poll_interval, quiet_ms};
 
 #[derive(Clone)]
 struct McpAdapter {
@@ -50,23 +51,8 @@ struct McpAdapter {
     quiet_ms: u64,
     /// The activity resources the client subscribed to.
     subscribed: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
-}
-
-/// The quiet period: `HOOK_QUIET_MS`, or for tests only
-/// `LANGSPAN_TEST_HOOK_QUIET_MS`, between 1 second and `HOOK_QUIET_MS`, so a
-/// test can see the list come back without waiting ten minutes. Not a
-/// setting: it is undocumented for users and can only shorten the period.
-fn quiet_ms() -> u64 {
-    std::env::var("LANGSPAN_TEST_HOOK_QUIET_MS")
-        .ok()
-        .and_then(|text| text.parse::<u64>().ok())
-        .map_or(HOOK_QUIET_MS, |ms| ms.clamp(1_000, HOOK_QUIET_MS))
-}
-
-/// How often a hooked server asks the daemon: a hundredth of the quiet
-/// period, 6 seconds for ten minutes, and never more often than every 50 ms.
-fn poll_interval(quiet_ms: u64) -> Duration {
-    Duration::from_millis((quiet_ms / 100).clamp(50, 10_000))
+    /// `--accept-push`: messages sent with `now` are pushed in (ADR 0048).
+    accept_push: bool,
 }
 
 impl McpAdapter {
@@ -120,6 +106,9 @@ impl McpAdapter {
                 HIDDEN_WHEN_HOOKED.join(", "),
                 HOOK_QUIET_MS / 60_000
             ));
+        }
+        if self.accept_push {
+            text.push_str(channel::CHANNEL_INSTRUCTIONS);
         }
         text
     }
@@ -1417,10 +1406,11 @@ impl ServerHandler for McpAdapter {
             .enable_tools()
             .enable_resources()
             .enable_resources_subscribe();
-        let capabilities = match self.list {
+        let mut capabilities = match self.list {
             ToolList::All => tools.build(),
             ToolList::Hooked { .. } => tools.enable_tool_list_changed().build(),
         };
+        channel::declare(&mut capabilities, self.accept_push);
         rmcp::model::ServerConfig::new(capabilities)
             .with_server_info(rmcp::model::Implementation::new(
                 "langspan",
@@ -1549,7 +1539,10 @@ impl ServerHandler for McpAdapter {
 
     async fn on_initialized(&self, context: rmcp::service::NotificationContext<rmcp::RoleServer>) {
         if let ToolList::Hooked { host } = &self.list {
-            tokio::spawn(self.clone().watch(host.clone(), context.peer));
+            tokio::spawn(self.clone().watch(host.clone(), context.peer.clone()));
+        }
+        if self.accept_push {
+            tokio::spawn(self.clone().relay_pushes(context.peer));
         }
     }
 }
@@ -1557,6 +1550,7 @@ impl ServerHandler for McpAdapter {
 pub async fn serve(
     state_dir: PathBuf,
     list: ToolList,
+    accept_push: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (input, output) = stdio();
     let transport =
@@ -1570,6 +1564,7 @@ pub async fn serve(
         hooked: Arc::new(AtomicBool::new(false)),
         quiet_ms: quiet_ms(),
         subscribed: Arc::default(),
+        accept_push,
     };
     let service = adapter.serve(transport).await?;
     service.waiting().await?;

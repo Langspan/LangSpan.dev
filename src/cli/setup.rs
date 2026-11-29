@@ -47,6 +47,7 @@ pub fn hooks(
             executable: registration.executable.clone(),
             state_dir: registration.state_dir.clone(),
             hooked_host: None,
+            accept_push: false,
         });
     let registration = registration.as_ref();
     let server = server.as_ref();
@@ -481,6 +482,19 @@ fn would_be(path: &std::path::Path, exists: bool, removed: bool) -> String {
     format!("{} would be {what}.", path.display())
 }
 
+/// `install --accept-push on|off` (ADR 0048), default off.
+fn accept_push_option(
+    options: &mut BTreeMap<String, String>,
+    install: bool,
+) -> Result<bool, crate::Error> {
+    match options.remove("--accept-push").as_deref() {
+        Some(_) if !install => Err("--accept-push is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into()),
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(other) => Err(format!("--accept-push takes on or off, not {other:?}").into()),
+    }
+}
+
 /// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
 /// for each chosen host, and on uninstall the coordinator's login service.
 /// Every file is planned, and every refusal raised, before anything is
@@ -522,6 +536,7 @@ pub fn user_install(
             return Err(format!("--mcp-tools takes all or hooked, not {other:?}").into());
         }
     };
+    let accept_push = accept_push_option(options, install)?;
     no_unused_options(options)?;
     let vendors: Vec<Vendor> = match hosts {
         Some(list) => list
@@ -591,6 +606,8 @@ pub fn user_install(
                         executable: executable.clone(),
                         state_dir: state_dir.clone(),
                         hooked_host,
+                        // Only Claude Code shows a pushed message (ADR 0048).
+                        accept_push: accept_push && vendor == Vendor::ClaudeCode,
                     },
                 )
             })

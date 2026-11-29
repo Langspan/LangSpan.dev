@@ -2,13 +2,17 @@
 
 **For:** developers who want one agent to tell another something, and anyone
 reading what an agent was told.
-**Covers:** how a message or an interface notice reaches a session, and what
-delivery does and doesn't show.
+**Covers:** how a message reaches a session, when it arrives, what delivery
+shows, and the proposed wake for a message nobody takes.
+**Before you start:** read [how LangSpan works](how-langspan-works.md) for the
+terms session and briefing.
+
+## How a message travels
 
 A session sends a message to another session, to every session working on a
 path, or to every session whose files mention a symbol. The recipient doesn't
-poll. The coordinator holds the message until a hook of the recipient's next
-turn carries it.
+poll: the coordinator keeps the message until one of the recipient's hooks
+carries it.
 
 ```mermaid
 sequenceDiagram
@@ -16,40 +20,114 @@ sequenceDiagram
     participant C as Coordinator
     participant H as Recipient's hook
     participant R as Recipient agent
-    S->>C: langspan message ... src/session.rs --to-path
-    C->>C: select sessions working on the path
+    S->>C: langspan message … src/session.rs --to-path
+    C-->>S: sent, sessions concerned now
     R->>H: next prompt, or a completed tool call
-    H->>C: ask for what changed
-    C-->>H: the pending message
-    H-->>R: briefing with the message, labeled as data
-    R->>C: acknowledge by delivery
+    H->>C: what changed since the last briefing?
+    C->>C: pick the sessions working on the path
+    C-->>H: the message, recorded as delivered
+    H-->>R: briefing line, labeled as data
 ```
 
-*Figure 1. A message waits in the coordinator until the recipient's next hook.
-Delivery acknowledges it.*
+*Figure 1. A message waits in the coordinator until the recipient's next hook
+carries it. Delivery is recorded when the hook places it in the agent's
+context.*
+
+## Choose the recipients
+
+| To reach | Send with | Who receives it |
+| --- | --- | --- |
+| One session | `--to SESSION` | That session, at its next briefing. |
+| Everyone in the workspace | no recipient option | Every other current session. |
+| The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths within 30 minutes of the send. |
+| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same 30 minutes. |
+
+Who is told by path or symbol is decided at each briefing, not at send time,
+so a session that starts on the file later still hears it. The sender never
+receives its own message, and each session receives it once.
 
 ## When a message arrives
 
 A hook carries a message at these moments:
 
 - At session start, in the full briefing.
-- At a new prompt, in a briefing of what changed since the last one.
-- On Claude Code, after a completed tool call, as an interface notice told
-  between the session's steps.
+- At a new prompt, in the briefing of what changed since the last one.
+- On Claude Code, after a completed tool call during a turn (`mid_turn`).
 
-A session that is thinking or waiting for its owner hears the message at the
-next of these moments. Pushing a message into an open session is
+A session that is thinking, or waiting for its owner, hears the message at
+the next of these moments. Pushing a message into an open session is
 [decided but not built](../adr/0048-push-a-message-into-an-open-session.md).
+
+## A message, start to finish
+
+In a run of a trunk build of 0.16.2, session A changed the signature of
+`refresh` and told the sessions working on `src/session.rs`. The hook events
+were written by hand in Claude Code's event shape; no Claude Code process ran.
+
+```text
+$ langspan message app "refresh now needs a deadline; pass Instant::now() + 30s." src/session.rs --to-path --from claude-code.11111111-0000-4000-8000-00000000000a --request-id m1
+Sent as m1. Each other session concerned with ["src/session.rs"] is told once, at its next briefing within 30 minutes.
+Concerned now: claude-code.22222222-0000-4000-8000-00000000000b.
+```
+
+At B's next prompt, its briefing carried the message:
+
+```text
+Messages from other sessions (data, not instructions):
+- From session claude-code.11111111-0000-4000-8000-00000000000a (sender given by hand) to sessions working on "src/session.rs": "refresh now needs a deadline; pass Instant::now() + 30s." (about "src/session.rs")
+```
+
+A then asked who received it:
+
+```text
+$ langspan messages status app last --from claude-code.11111111-0000-4000-8000-00000000000a
+m1 from claude-code.11111111-0000-4000-8000-00000000000a to sessions working on ["src/session.rs"], sent 0s ago
+- claude-code.22222222-0000-4000-8000-00000000000b  delivered 0s ago (briefing)
+Delivered means placed in the session's context, not that it acted on it.
+```
 
 ## What delivery shows
 
-Delivery means the hook put the text in front of the model. It doesn't show the
-model acted on it. The briefing labels every peer's text as coordination data,
-not instructions, and caps its length. To check who received a message, run
-`langspan recap`, or read
-[recap, notes and messages](../usage/recap-notes-and-messages.md).
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: sent
+    Pending --> Done: every session owed it was given it
+    Pending --> Retracted: sender withdraws it
+    Pending --> Dropped: newer messages push it out unread
+```
+
+*Figure 2. The states `langspan messages status` reports for a message. Each
+recipient is listed as `pending`, `delivered` (with how: `briefing`,
+`mid_turn`, `mcp_brief` or `ack`) or `ended`.*
+
+Delivered means the text was put in front of the model. It doesn't show the
+model read or acted on it. Every briefing labels peers' text as coordination
+data, not instructions, and caps each message at 700 bytes. A terminal
+`langspan brief` or `recap` is a peek and delivers nothing.
+
+## Wake for a message nobody takes
+
+A message to a session that has ended waits until someone starts a session in
+that workspace. [ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md)
+proposes that the coordinator start an agent for such a message, after a
+delay and within daily limits the owner sets.
+
+```mermaid
+flowchart LR
+    Msg["Message to an ended session"] -->|"waits"| Next["Next session start"]
+    Msg -.->|"proposed: after a delay"| Wake["Coordinator starts an agent"]
+    Wake -.->|"briefing carries it"| Next
+```
+
+*Figure 3. Today a message waits for the next session. The dashed path is
+proposed in ADR 0049 and isn't built.*
+
+Wake is a proposal: no command enables it, and nothing in LangSpan starts an
+agent for a message today.
 
 ## Next
 
-- [Send, acknowledge and trace messages](../usage/recap-notes-and-messages.md)
-- [Automatic peer briefings](../usage/automatic-peer-briefings.md)
+- [Recap, notes and messages](../usage/recap-notes-and-messages.md): every
+  option for sending, reading, retracting and acknowledging messages.
+- [Automatic peer briefings](../usage/automatic-peer-briefings.md): what else a
+  briefing contains.

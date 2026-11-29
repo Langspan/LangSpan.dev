@@ -22,6 +22,7 @@ use crate::{
 use crate::CollisionList;
 use crate::ListedExample;
 use crate::LiveTrouble;
+use crate::PushReason;
 use crate::RecordedDecision;
 
 // One reply per request, built and sent once: its size does not matter, and
@@ -420,6 +421,13 @@ pub enum Outcome {
         /// receive it at a briefing now (roadmap E4). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         now_concerned: Option<Vec<String>>,
+        /// For a message sent with `now` (ADR 0048): whether it was pushed
+        /// into the recipient's running session, and if not, why. A message
+        /// not pushed waits for the recipient's next hook. Absent otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pushed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<PushReason>,
     },
     /// `acknowledged` is false when the message was not owed to the
     /// session: already acknowledged, dropped, or never addressed to it.

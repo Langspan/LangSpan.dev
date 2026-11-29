@@ -1,0 +1,108 @@
+# LangSpan with Codex
+
+**For:** developers who run the Codex CLI and want its sessions coordinated
+with other agents in the same repository.
+**Covers:** installing LangSpan for Codex, what a Codex session gets, how to
+check it, how to remove it, and its limits.
+**Before you start:** install the `langspan` binary
+([install guide](../install.md)) and run Codex once, so that `~/.codex`
+exists.
+
+Status: verified on a real host, codex-cli 0.171.0
+([evidence](../evidence/codex-real-host/README.md)).
+
+## Install
+
+1. Run setup, which connects every host it finds and starts the coordinator:
+
+   ```sh
+   langspan setup
+   ```
+
+2. Read the plan it prints and confirm it.
+3. In Codex, run `/hooks`, then review and trust LangSpan's hooks. Codex runs
+   a new or changed hook only after you trust it.
+
+Setup writes these files:
+
+| File | What LangSpan adds |
+| --- | --- |
+| `~/.codex/hooks.json` | Hooks for 6 events |
+| `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
+| `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
+
+`CODEX_HOME` is honored in place of `~/.codex`.
+
+## What the agent sees
+
+Codex runs `langspan hook codex` at these events:
+
+| Event | Tools | What LangSpan does |
+| --- | --- | --- |
+| `SessionStart` | | Registers the session and adds the full briefing. |
+| `UserPromptSubmit` | | Adds what changed since the last briefing, messages, and where the names in the prompt are defined. |
+| `PreToolUse` | `apply_patch`, `Bash` | Admits or refuses the edit; holds a commit that would take another session's work; routes a push to the default branch to landing. |
+| `PostToolUse` | `apply_patch`, `Bash` | Records the edit and a shell command's changes. |
+| `Stop` | | Ends the holds the reply still has open, and runs the automatic check when it is on. |
+| `SessionEnd` | | Ends the session and leaves its trail. |
+
+A refused edit reaches the agent as Codex's own hook message. From a real
+Codex session on 25 November 2026
+([full text](../evidence/codex-real-host/README.md#2-a-conflicting-edit)):
+
+```text
+editing now: "src/gate.rs"
+Command blocked by PreToolUse hook: LangSpan coordination conflict.
+```
+
+## Check that it works
+
+Run:
+
+```sh
+langspan doctor
+```
+
+Look for three `ok` lines for Codex. From a run of a trunk build of 0.16.2,
+with the home directory shown as `~`:
+
+```text
+ok codex: the LangSpan skill is installed and up to date in ~/.codex/AGENTS.md.
+ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan. Codex runs them only after you review and trust them with /hooks.
+ok codex: MCP server `langspan` registered in ~/.codex/config.toml, state directory ~/.local/state/langspan.
+```
+
+Then start Codex in a Git repository, send a prompt, and run
+`langspan status`: it lists the workspace and the session.
+
+## Remove it
+
+To see what would change, then remove LangSpan's Codex entries:
+
+```sh
+langspan uninstall --hosts codex
+langspan uninstall --hosts codex --apply
+```
+
+Your own settings stay byte for byte. To remove LangSpan entirely, see
+[the quickstart](../quickstart.md#remove-langspan).
+
+## Limits
+
+- Codex keys hook trust to the exact path of the checkout. A session resumed
+  under another path to the same folder, such as through a symbolic link,
+  runs none of LangSpan's hooks and prints no warning. Start and resume Codex
+  in the resolved path ([details](../usage/connect-a-native-agent.md#codex-start-and-resume-at-the-resolved-path)).
+- When the coordinator sees a file change that no session reported while a
+  Codex session is registered, it names that session as the likely cause in
+  other sessions' briefings. A hand edit looks the same.
+- Codex has no separate read tool, so a session's first edit of a file may
+  have no recorded version to check against. The
+  [unread-lines check](../concepts/shared-checkout.md#the-checks-before-a-write)
+  covers that edit instead.
+
+## Next
+
+- [Quickstart](../quickstart.md): try two agents in one checkout.
+- [Connect a native agent](../usage/connect-a-native-agent.md): every install
+  option, project installs and the skill.

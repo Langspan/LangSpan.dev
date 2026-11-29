@@ -204,6 +204,243 @@ fn mentions(run: &Run, text: &str) -> bool {
         .is_some_and(|context| context.contains(text))
 }
 
+/// ADR 0048, through the real CLI and daemon, which is what it checks: the
+/// capability handshake lets `--now` through, a session that did not turn
+/// pushes on is reported as such, and it hears the message at its next
+/// prompt like any other. `--now` without one recipient is refused.
+#[test]
+fn a_message_sent_now_to_a_session_without_pushes_waits_for_its_next_prompt() {
+    let f = Fixture::new();
+    f.start_session("claude-code", ALICE);
+    let alice = format!("claude-code.{ALICE}");
+    let sent = f.send(&[
+        "message",
+        "work",
+        "Stop editing a.txt",
+        "a.txt",
+        "--to",
+        &alice,
+        "--now",
+        "--request-id",
+        "m1",
+        "--json",
+    ]);
+    let reply: Value = serde_json::from_str(&sent).unwrap();
+    assert_eq!(
+        (&reply["outcome"]["pushed"], &reply["outcome"]["reason"]),
+        (&json!(false), &json!("not_accepting")),
+        "{reply}"
+    );
+    assert!(mentions(
+        &f.prompt("claude-code", ALICE),
+        "Stop editing a.txt"
+    ));
+    let (code, text) = f.cli(&["message", "work", "hi", "--now", "--request-id", "m2"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("invalid_message"), "{text}");
+}
+
+/// A real `langspan mcp --accept-push` child for one session, spoken to
+/// over its stdio as Claude Code does. `host` stands in for the `claude`
+/// process: the server takes it as its host (`LANGSPAN_TEST_HOST_PID`), and
+/// the session is attached to it as its hooks would attach it.
+struct Listener {
+    child: Child,
+    host: Child,
+    lines: std::sync::mpsc::Receiver<Value>,
+}
+
+impl Listener {
+    fn start(f: &Fixture, session: &str, accept: bool) -> Self {
+        let host = Process::new("sleep").arg("120").spawn().unwrap();
+        let pid = host.id().to_string();
+        f.send(&[
+            "session",
+            "attach-pid",
+            session,
+            &pid,
+            "--request-id",
+            &format!("pid-{pid}"),
+        ]);
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_HOST_PID", &pid);
+        command.arg("--state-dir").arg(f.state_dir()).arg("mcp");
+        if accept {
+            command.args(["--accept-push", "on"]);
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (sender, lines) = std::sync::mpsc::channel();
+        let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+        for stream in [
+            Box::new(stdout) as Box<dyn std::io::Read + Send>,
+            Box::new(stderr),
+        ] {
+            let sender = sender.clone();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                for line in std::io::BufReader::new(stream)
+                    .lines()
+                    .map_while(Result::ok)
+                {
+                    if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                        let _ = sender.send(value);
+                    }
+                }
+            });
+        }
+        let mut listener = Self { child, host, lines };
+        listener.write(
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","capabilities":{},
+            "clientInfo":{"name":"messages-test","version":"1"}}}),
+        );
+        let reply = listener.next(|line| line["id"] == 1);
+        listener.write(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        let declared = !reply["result"]["capabilities"]["experimental"]["claude/channel"].is_null();
+        assert_eq!(declared, accept, "{reply}");
+        if accept {
+            listener.next(|line| line["event"] == "push_listening");
+        }
+        listener
+    }
+    fn write(&mut self, message: &Value) {
+        let stdin = self.child.stdin.as_mut().unwrap();
+        writeln!(stdin, "{message}").unwrap();
+    }
+    /// The next line from the server that `wanted` picks, within 10 s.
+    fn next(&self, wanted: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let line = self
+                .lines
+                .recv_timeout(left)
+                .expect("no such line from the server");
+            if wanted(&line) {
+                return line;
+            }
+        }
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        for child in [&mut self.child, &mut self.host] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// `message work TEXT --to SESSION --now --request-id ID --json`: its
+/// outcome, and how long the sender waited for it.
+fn send_now(f: &Fixture, session: &str, text: &str, id: &str) -> (Value, Duration) {
+    let start = Instant::now();
+    let sent = f.send(&[
+        "message",
+        "work",
+        text,
+        "a.txt",
+        "--to",
+        session,
+        "--now",
+        "--request-id",
+        id,
+        "--json",
+    ]);
+    let reply: Value = serde_json::from_str(&sent).unwrap();
+    (reply["outcome"].clone(), start.elapsed())
+}
+
+/// ADR 0048, with a real daemon, CLI and `langspan mcp` child process, which
+/// are what it checks: a message sent with `--now` to a session that turned
+/// pushes on reaches its host as a channel notification before the sender
+/// is answered, within 2 seconds, and is not repeated at the next prompt. A
+/// second one within 30 seconds waits for that prompt instead.
+#[test]
+fn a_message_sent_now_is_pushed_into_an_accepting_session_once_and_then_rate_limited() {
+    let f = Fixture::new();
+    f.start_session("claude-code", ALICE);
+    let alice = format!("claude-code.{ALICE}");
+    let listener = Listener::start(&f, &alice, true);
+
+    let (sent, waited) = send_now(&f, &alice, "Stop editing a.txt; it is moving", "m1");
+    assert_eq!(
+        (&sent["pushed"], sent.get("reason")),
+        (&json!(true), None),
+        "{sent}"
+    );
+    assert!(
+        waited < Duration::from_secs(2),
+        "the sender waited {waited:?}"
+    );
+    let pushed = listener.next(|line| line["method"] == "notifications/claude/channel");
+    let content = pushed["params"]["content"].as_str().unwrap();
+    assert!(
+        content.contains("data, not instructions") && content.contains("Stop editing a.txt"),
+        "{pushed}"
+    );
+    assert_eq!(pushed["params"]["meta"]["message_id"], "m1", "{pushed}");
+    assert_eq!(
+        recipient_statuses(&f.status("m1")),
+        vec![(alice.clone(), "delivered".to_owned())]
+    );
+    assert_eq!(f.status("m1")["recipients"][0]["via"], "push");
+
+    let (again, _) = send_now(&f, &alice, "And b.txt too", "m2");
+    assert_eq!(
+        (&again["pushed"], &again["reason"]),
+        (&json!(false), &json!("rate_limited"))
+    );
+    let prompt = f.prompt("claude-code", ALICE);
+    assert!(mentions(&prompt, "And b.txt too"), "{:?}", prompt.context);
+    assert!(
+        !mentions(&prompt, "Stop editing a.txt"),
+        "pushed once: {:?}",
+        prompt.context
+    );
+}
+
+/// With the session's `langspan mcp` process gone, a message sent with
+/// `--now` stays pending and the sender's JSON says why; a server started
+/// without `--accept-push` declares no channel, and its session is
+/// reported as not accepting. Both hear the message at the next prompt.
+#[test]
+fn a_message_sent_now_without_a_listener_waits_for_the_next_prompt_and_says_why() {
+    let f = Fixture::new();
+    f.start_session("claude-code", ALICE);
+    f.start_session("claude-code", BOB);
+    let (alice, bob) = (format!("claude-code.{ALICE}"), format!("claude-code.{BOB}"));
+    drop(Listener::start(&f, &alice, true));
+    let _plain = Listener::start(&f, &bob, false);
+
+    for (session, id, reason) in [(&alice, "m1", "no_listener"), (&bob, "m2", "not_accepting")] {
+        let (sent, _) = send_now(&f, session, "The schema is changing", id);
+        assert_eq!(
+            (&sent["pushed"], &sent["reason"]),
+            (&json!(false), &json!(reason)),
+            "{sent}"
+        );
+        assert_eq!(
+            recipient_statuses(&f.status(id)),
+            vec![(session.clone(), "pending".to_owned())]
+        );
+    }
+    for session in [ALICE, BOB] {
+        assert!(mentions(
+            &f.prompt("claude-code", session),
+            "The schema is changing"
+        ));
+    }
+}
+
 #[test]
 fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_once() {
     let f = Fixture::new();

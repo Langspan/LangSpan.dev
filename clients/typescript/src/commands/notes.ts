@@ -75,12 +75,16 @@ export interface SendMessageCommand {
   remote?: boolean;
   /** Where `from` came from: `shell_hook`, `given` or `mcp`; capability `sender_source`. */
   sender_source?: string;
+  /** Push it into the recipient's running session at once; needs `to`. Capability `push_messages`. */
+  now?: boolean;
 }
 
 export interface AckMessageCommand {
   op: "ack_message";
   session_id: string;
   message_id: string;
+  /** The session's `langspan mcp` process pushed it; capability `push_messages`. */
+  pushed?: boolean;
 }
 
 /** Read-only: one message as it was sent. */

@@ -68,6 +68,11 @@ pub(crate) async fn mcp(
         options.remove("--tools").as_deref(),
         options.remove("--host").as_deref(),
     )?;
+    let accept_push = match options.remove("--accept-push").as_deref() {
+        None | Some("off") => false,
+        Some("on") => true,
+        Some(other) => return Err(format!("--accept-push takes on or off, not {other:?}").into()),
+    };
     no_unused_options(&options)?;
     let dir = state_dir.clone();
     tokio::task::spawn_blocking(move || {
@@ -77,6 +82,6 @@ pub(crate) async fn mcp(
         )
     })
     .await?;
-    langspan::mcp::serve(state_dir, list).await?;
+    langspan::mcp::serve(state_dir, list, accept_push).await?;
     Ok(0)
 }

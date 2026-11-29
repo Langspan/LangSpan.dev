@@ -294,6 +294,37 @@ by the 64-message limit, or one already withdrawn is refused, saying which; a
 retry with the same request ID returns the first result. The original
 `message_sent` event stays in the log, and withdrawal is local only.
 
+## A message pushed into a running session
+
+A message usually waits for the recipient's next hook. With `--now` (MCP
+`langspan_send_message` with `now: true`) and one recipient named with
+`--to`, it is pushed into that Claude Code session at once, between tool calls
+or while the session waits for its owner
+([ADR 0048](../adr/0048-push-a-message-into-an-open-session.md)):
+
+```sh
+langspan message demo "Stop editing src/schema.rs; the migration is changing." src/schema.rs --to claude-code.b1 --now --request-id m-7 --json
+```
+
+The result says `"pushed": true`, or `"pushed": false` and a `reason`, in which
+case the message waits for the next hook as before: `not_accepting` (the
+session did not turn pushes on), `no_listener` (its `langspan mcp` process is
+gone), `timeout` (that process did not confirm within 1 second) or
+`rate_limited` (it was pushed a message less than 30 seconds ago). A pushed
+message is recorded as delivered with `via: push` and is not repeated in the
+next briefing. Delivery shows receipt, not that the model acted on it.
+
+Pushes are off by default. The recipient turns them on with `langspan install
+--hosts claude-code --accept-push on --apply`, which writes `mcp --accept-push
+on` into Claude Code's entry for LangSpan, and starts Claude Code with its
+channel enabled. Channels are a Claude Code research preview: a server that is
+not on its allowlist is shown only when Claude Code starts with
+`--dangerously-load-development-channels server:langspan`, which asks the
+person to confirm and which `claude -p` ignores. Started without it, Claude
+Code drops the notification without an error, so the message is recorded as
+delivered while the model saw nothing; turn pushes on only for sessions started
+that way.
+
 ## The trail a session leaves when it ends
 
 When a session ends (Claude Code, Codex and Gemini CLI `SessionEnd`, Cursor
