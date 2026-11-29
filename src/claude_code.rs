@@ -82,41 +82,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
         return shell(event, phase, config, deadline, started);
     }
     if event.tool_name.as_deref() == Some(SEARCH_TOOL) {
-        if !matches!(phase, Phase::Post(ToolResult::Succeeded)) {
-            return Reply::none("unsupported", "only a completed Grep is recorded");
-        }
-        let (Some(host_session), Some(tool_use_id)) =
-            (event.session_id.as_deref(), event.tool_use_id.as_deref())
-        else {
-            return Reply::none(
-                "unsupported",
-                "missing host tool-call identity; no ID generated",
-            );
-        };
-        if !valid_host_id(host_session) {
-            return Reply::none(
-                "unsupported",
-                "host session or tool-call identity is outside supported grammar",
-            );
-        }
-        let (host_session, parent) = match identity(host_session, event.agent_id.as_deref()) {
-            Ok(identity) => identity,
-            Err(reply) => return reply,
-        };
-        let reply = crate::hook::search(
-            SOURCE,
-            &host_session,
-            parent.as_deref(),
-            tool_use_id,
-            crate::hook::search_inputs(event.tool_input.as_ref()),
-            event.cwd.as_deref(),
-            config,
-            deadline,
-        );
-        return Reply {
-            detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-            ..reply
-        };
+        return grep(event, phase, config, deadline, started);
     }
     let phase = match (event.tool_name.as_deref(), phase) {
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => Phase::Read,
@@ -207,6 +173,51 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
             pre_tool_context: true,
         },
         &config,
+        deadline,
+    );
+    Reply {
+        detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
+        ..reply
+    }
+}
+
+/// A completed `Grep`: what it searched is recorded as presence.
+fn grep(
+    event: HostEvent,
+    phase: Phase,
+    config: &Config,
+    deadline: Instant,
+    started: Instant,
+) -> Reply {
+    if !matches!(phase, Phase::Post(ToolResult::Succeeded)) {
+        return Reply::none("unsupported", "only a completed Grep is recorded");
+    }
+    let (Some(host_session), Some(tool_use_id)) =
+        (event.session_id.as_deref(), event.tool_use_id.as_deref())
+    else {
+        return Reply::none(
+            "unsupported",
+            "missing host tool-call identity; no ID generated",
+        );
+    };
+    if !valid_host_id(host_session) {
+        return Reply::none(
+            "unsupported",
+            "host session or tool-call identity is outside supported grammar",
+        );
+    }
+    let (host_session, parent) = match identity(host_session, event.agent_id.as_deref()) {
+        Ok(identity) => identity,
+        Err(reply) => return reply,
+    };
+    let reply = crate::hook::search(
+        SOURCE,
+        &host_session,
+        parent.as_deref(),
+        tool_use_id,
+        crate::hook::search_inputs(event.tool_input.as_ref()),
+        event.cwd.as_deref(),
+        config,
         deadline,
     );
     Reply {
