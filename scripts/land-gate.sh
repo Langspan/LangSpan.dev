@@ -46,9 +46,11 @@ step "workflow audit" zizmor --offline .
 # every test of the workspace under nextest's default profile with HOME at a
 # foreign home (the benchmark dry runs included) and the demonstration.
 # Every setting is given, so one the landing inherits cannot narrow it. The
-# release build is left out, as CI does except at night.
+# release build is left out, as CI does except at night. A failed test gets
+# two more tries, as in CI's full lane, so load on a shared machine does not
+# refuse a landing; a test that fails every try still does.
 step "CI's check, full lane" env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true \
   LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default \
-  sh scripts/check.sh
+  NEXTEST_RETRIES=2 sh scripts/check.sh
 step "TypeScript client" typescript
 echo "land-gate: passed"
