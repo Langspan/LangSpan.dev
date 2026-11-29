@@ -210,6 +210,48 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     assert!(text(&again).contains("Nothing to land"), "{}", text(&again));
 }
 
+#[test]
+fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commits() {
+    let w = World::new();
+    // Real `commit --mine` commits by two sessions, interleaved; each takes
+    // a file named on the command line that no session wrote.
+    let commit_mine = |session: &str, file: &str| {
+        fs::write(w.work().join(file), format!("{file}\n")).unwrap();
+        let args = ["commit", "--mine", "-m", file, "--session", session, file];
+        let made = w.command(&args, &[]).output().unwrap();
+        assert!(made.status.success(), "{}", text(&made));
+    };
+    commit_mine("s1", "one.txt");
+    commit_mine("s2", "theirs.txt");
+    commit_mine("s1", "two.txt");
+    let landed = w.land_cli(&["land"], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    assert!(said.contains("2 commit(s)"), "{said}");
+    let hub = w.hub();
+    assert_eq!(
+        git(&hub, &["log", "--format=%s", "trunk"]),
+        "two.txt\none.txt\nbase\n",
+        "this session's two, oldest first, and not the other session's"
+    );
+    // Its copies are on trunk now: nothing of this session's is unlanded.
+    let again = w.land_cli(&["land"], &[]);
+    let said = text(&again);
+    assert_eq!(again.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("No unlanded `commit --mine` commit"),
+        "{said}"
+    );
+    assert_eq!(git(&hub, &["rev-list", "--count", "trunk"]).trim(), "3");
+    // The other session's still is.
+    let theirs = w
+        .command(&["land", "--session", "s2"], &[])
+        .output()
+        .unwrap();
+    assert_eq!(theirs.status.code(), Some(0), "{}", text(&theirs));
+    assert_eq!(w.hub_file("theirs.txt").as_deref(), Some("theirs.txt\n"));
+}
+
 /// The `close_issue` command of the test below: records its words, and
 /// fails for issue 99.
 const CLOSE: &str = "#!/bin/sh\necho \"$*\" >> \"$CLOSED\"\n[ \"$2\" != 99 ]\n";

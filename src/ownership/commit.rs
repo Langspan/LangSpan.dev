@@ -40,6 +40,7 @@ pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
 }
+pub(crate) use super::commit_mine::mine_reflog;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
 use super::commit_mine::{git_bounded, git_in};
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};

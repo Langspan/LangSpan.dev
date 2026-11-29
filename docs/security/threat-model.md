@@ -766,6 +766,13 @@ the landing as it is and is reported as not closed (tampering with the
 tracker is bounded to closing an issue a commit's message names; repudiation
 is GitHub's own record of the close and its comment).
 
+**The session's unlanded commits.** With no commits named, `land` reads
+`HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
+(at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new
+input). The session ID there is a label, not proof: a same-user process can
+write a reflog entry naming any session, as it can name any commit to
+`land`, and such a commit still lands only through the gate.
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the

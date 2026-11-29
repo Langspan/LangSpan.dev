@@ -104,6 +104,7 @@ allow	integrate	test_output
 allow	integrate	journal
 allow	landing	definitions
 allow	landing	integrate
+allow	landing	ownership
 allow	landing	rewrite
 allow	count	today
 allow	tokens	today

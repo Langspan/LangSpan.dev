@@ -139,6 +139,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["status"] if options.remove("--mine").is_some() => {
             return status_mine(&state_dir, &mut options, json);
         }
+        ["land"] if !options.contains_key("--onto") && command.is_empty() => {
+            return crate::land::land_commits(&state_dir, &[], &mut options, json);
+        }
         ["integrate", "check", workspace, branches @ ..] | ["land", workspace, branches @ ..] => {
             return integrate(
                 &state_dir,

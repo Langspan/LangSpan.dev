@@ -88,5 +88,11 @@ under the gate the repository declares in `.langspan/land.json`.**
   `{commit}` (the landed commit) replaced. LangSpan doesn't talk to an issue
   tracker itself; this repository's command is `gh issue close`. A failure
   doesn't undo the landing; it is reported as not closed.
-- Not yet built (issue #725): landing the session's unlanded commits when
-  none are named.
+- **The session's own commits by default.** `commit --mine` writes the
+  session's ID into the reflog message of the branch move it makes
+  (`langspan commit --mine SESSION`), so Git itself records which session
+  made which commit, on this machine. `land` with no commits named takes
+  the session's commits on `HEAD` from that reflog and leaves out each one
+  `git cherry` finds an equivalent of on the fetched branch, such as the
+  copy an earlier landing made, oldest first. Commits made before this, or
+  by plain `git commit`, are named by hand.

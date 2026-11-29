@@ -223,7 +223,9 @@ Fixed on `main` since the validation:
   landings queued for the turn, and the repository's `close_issue` command
   run once per issue the landed commits fix (`tests/land_gate.rs`; a script
   stands in for `gh issue close`, which no test runs against GitHub).
-  Pending: the default of the session's unlanded commits, retiring the
+  `langspan land` with no commits takes the session's own `commit --mine`
+  commits that the branch has no copy of, found through the reflog, tested
+  with real `commit --mine` commits of two sessions. Pending: retiring the
   dogfood script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the

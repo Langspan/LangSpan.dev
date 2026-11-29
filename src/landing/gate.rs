@@ -42,6 +42,8 @@ const CLOSING: &[&str] = &[
 /// Issues closed after one landing, at most, and the time each may take.
 const MAX_ISSUES: usize = 16;
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
+/// The largest reflog or `git cherry` listing read for the unlanded commits.
+const UNLANDED_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -172,6 +174,47 @@ fn issues_fixed(
     Ok(issues.into_iter().collect())
 }
 
+/// The commits `session` made with `commit --mine` on `HEAD` whose change
+/// `base` lacks, oldest first. The branch's reflog names the session that
+/// made each one; `git cherry` leaves out one whose change already has an
+/// equivalent on `base`, such as a copy an earlier landing made.
+fn unlanded(
+    root: &Path,
+    base: &str,
+    session: &str,
+    deadline: Instant,
+) -> Result<Vec<String>, crate::Error> {
+    let reflog = crate::commit::mine_reflog(session);
+    let grep = format!("--grep-reflog={reflog}");
+    let args = [
+        "log",
+        "--walk-reflogs",
+        "--fixed-strings",
+        &grep,
+        "--format=%H %gs",
+        "HEAD",
+        "--",
+    ];
+    let made = crate::git::output(root, &args, deadline, UNLANDED_LIMIT)?;
+    let made = String::from_utf8_lossy(&made);
+    let made: std::collections::BTreeSet<&str> = made
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(_, message)| *message == reflog)
+        .map(|(commit, _)| commit)
+        .collect();
+    if made.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cherry = crate::git::output(root, &["cherry", base, "HEAD"], deadline, UNLANDED_LIMIT)?;
+    Ok(String::from_utf8_lossy(&cherry)
+        .lines()
+        .filter_map(|line| line.strip_prefix("+ "))
+        .filter(|commit| made.contains(commit))
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Run `command` for each of `issues` in `root`, its output added to `log`:
 /// the issues it closed, and those it did not.
 fn close_issues(
@@ -233,6 +276,9 @@ pub struct GatedLanding {
     pub config: Config,
     /// How many of the named commits have a change the branch lacks.
     pub commits: usize,
+    /// The commits landed or tried: those named, or else the session's
+    /// unlanded ones.
+    pub picked: Vec<String>,
     /// The gate's output from its last run, and `close_issue`'s after it.
     pub log: PathBuf,
     pub landing: Landed,
@@ -254,12 +300,17 @@ pub fn land_commits(
     wait_s: u64,
 ) -> Result<GatedLanding, crate::Error> {
     let deadline = Instant::now() + BUDGET;
-    if commits.is_empty() {
-        return Err(
-            "name the commits to land, oldest first: the ones `langspan commit --mine` printed"
-                .into(),
-        );
-    }
+    // No commits named: the session's own that the branch lacks.
+    let unlanded_of = match (commits.is_empty(), session_id) {
+        (true, None) => {
+            return Err(
+                "name the commits to land, oldest first, or the session whose unlanded `commit --mine` commits to land (--session ID)"
+                    .into(),
+            );
+        }
+        (true, session) => session,
+        (false, _) => None,
+    };
     // Fail closed: without the coordinator there is no push turn.
     let (state, _) = crate::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
         format!("no landing without the coordinator, which holds the push turn: {e}")
@@ -277,18 +328,32 @@ pub fn land_commits(
                 root.display()
             )
         })?;
-    let picks = pick::picks(&root, commits, deadline)?;
+    // Named commits are checked before anything is fetched.
+    let named = match unlanded_of {
+        None => pick::picks(&root, commits, deadline)?,
+        Some(_) => Vec::new(),
+    };
     let local = read(&root, "HEAD", deadline)?;
     let base = integrate::remote_tip(&root, &local.remote, &local.onto, deadline)?;
     let config = read(&root, &base, deadline)?;
+    let (commits, picks) = match unlanded_of {
+        None => (commits.to_vec(), named),
+        Some(session) => {
+            let commits = unlanded(&root, &base, session, deadline)?;
+            let picks = pick::picks(&root, &commits, deadline)?;
+            (commits, picks)
+        }
+    };
+    let commits = &commits;
     let issues = match config.close_issue {
         Some(_) => issues_fixed(&root, commits, deadline)?,
         None => Vec::new(),
     };
     let log = state_dir.join(format!("land-gate-{workspace_id}.log"));
-    let done = |commits, landing| GatedLanding {
+    let done = |count, landing| GatedLanding {
         config: config.clone(),
-        commits,
+        commits: count,
+        picked: commits.clone(),
         log: log.clone(),
         landing,
         closed: Vec::new(),

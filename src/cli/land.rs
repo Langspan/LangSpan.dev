@@ -469,10 +469,15 @@ pub(crate) fn land_commits(
         remote: config.remote.clone(),
         onto: config.onto.clone(),
         name: "land-gate".into(),
-        branches: commits,
+        branches: result.picked.clone(),
         shape: langspan::integrate::Shape::default(),
     };
     let (remote, onto) = (&config.remote, &config.onto);
+    if commits.is_empty() && result.picked.is_empty() {
+        println!(
+            "No unlanded `commit --mine` commit of this session's is on HEAD; name the commits to land."
+        );
+    }
     if let Landed::CheckFailed { .. } = &result.landing {
         let log = std::fs::read(&result.log).unwrap_or_default();
         let log = String::from_utf8_lossy(&log);
