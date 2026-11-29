@@ -55,6 +55,8 @@ fn the_live_view_model_passes_its_node_tests() {
         .arg(root.join("tests/value-view.test.mjs"))
         // The side-by-side replay's model, src/dashboard-replay.js (issue #495).
         .arg(root.join("tests/replay.test.mjs"))
+        // The Moments and Scoreboard model, src/dashboard-moments.js (issue #492).
+        .arg(root.join("tests/moments.test.mjs"))
         .current_dir(root)
         .output()
         .unwrap();
