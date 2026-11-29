@@ -14,8 +14,9 @@ header. Live opens first. The view is kept in the URL as `#live`, `#value` or
 `#moments`, so a link opens it; an old `#files` link opens Live.
 
 **Moments** replays the scenes in the events the Live view already read:
-briefings, held writes answered by an edit, changes heard, writes kept apart
-and messages. Each scene names its sessions, paths and the event numbers it
+briefings, held writes answered by an edit, changes heard, writes kept apart,
+messages and landings (the branch, the landed commit and the commits it took
+in). Each scene names its sessions, paths and the event numbers it
 came from, and time with no activity is cut to a minute. Left and Right move
 between scenes. Below the tour, the Scoreboard counts those events and names
 each count's source (the event log, or GitHub through `gh`). A figure nothing

@@ -1247,6 +1247,20 @@ pub struct DashboardEvent {
     pub wall_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_ms: Option<u64>,
+    /// A landing: the branch it went onto, the commit it made and the
+    /// commits it took in. Added to version 2 for the Moments "Landed"
+    /// scene (issue #755); version 2 readers ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<DashboardLanding>,
+}
+
+/// What a landing served to the feed: Git names and object IDs, clipped.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DashboardLanding {
+    pub onto: String,
+    pub commit: String,
+    /// At most `DASHBOARD_PATHS` commits.
+    pub inputs: Vec<String>,
 }
 
 impl DashboardEvents {
@@ -1287,6 +1301,7 @@ impl DashboardEvent {
             origin: None,
             wall_ms: None,
             clock_ms: None,
+            landing: None,
         }
     }
 
@@ -1307,6 +1322,18 @@ impl DashboardEvent {
             Event::OperationObserved { observation } => {
                 self.tool = Some(clip(&observation.tool));
                 self.result = Some(observation.result);
+            }
+            Event::Landed { landing } => {
+                self.landing = Some(DashboardLanding {
+                    onto: clip(&landing.onto),
+                    commit: clip(&landing.commit_oid),
+                    inputs: landing
+                        .inputs
+                        .iter()
+                        .take(DASHBOARD_PATHS)
+                        .map(|oid| clip(oid))
+                        .collect(),
+                });
             }
             Event::SourceObserved { origin, .. } => self.origin = Some(*origin),
             Event::ClockAnchored { anchor } => {

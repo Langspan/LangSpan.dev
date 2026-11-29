@@ -593,19 +593,21 @@ checks. The project's release app opens the release pull request, so its
 checks run like any other pull request's.
 
 Each release adds its golden stores (ADR 0015) and its frozen event-type
-list to the tests. Both are made from the tag, so the release pull request
-can't hold them, and the tests never ask them of the version `main` carries
-(`.release-please-manifest.json`, `Cargo.toml`): only of older releases.
-Publishing a release changes no commit, so it turns no pull request red
-(issue #566). The next release pull request raises the version, and from
-then on it fails until the previous release's stores and list are in.
+list to the tests, and the release pull request carries them
+([ADR 0058](adr/0058-a-release-pull-request-carries-its-fixtures.md)), so
+the commit that raises the version, and the tag, hold them. The tests ask
+them of every release up to and including the version a commit carries
+(`.release-please-manifest.json`, `Cargo.toml`), so a release pull request
+fails until they are in, and publishing turns no branch red.
 
-After publishing, the release workflow's `release-fixtures` job runs
-`bash scripts/release-fixtures.sh VERSION` on the tag, and
-`release-fixtures-pr` opens a pull request with the result, ready for
-review, as the release app so its checks run. The
+Each time release-please writes its pull request, the release workflow's
+`release-pr-fixtures` job runs `bash scripts/release-fixtures.sh VERSION` on
+its head when the head lacks them, and `release-pr-fixtures-push` pushes the
+result to the release branch as the release app, so its checks run again.
+With no tag yet, the script takes a head whose manifest names VERSION and
+builds from its committed tree. The
 script runs `scripts/golden-stores.sh VERSION`, which builds `langspan` from
-the tag with `--locked` and runs that tag's demonstration with it; writes the
+that commit with `--locked` and runs its demonstration with it; writes the
 stores' state snapshots with `LANGSPAN_UPDATE_GOLDEN=1` on
 `tests/golden_stores.rs`; copies the sorted `type` of each
 `fixtures/*-event-v10.json` into `fixtures/event-types/VERSION.txt`; and runs
@@ -615,19 +617,25 @@ adds the release's row to `RELEASES` in `tests/protocol.rs` (issues #590,
 capability list when the release's requests name the same capabilities.
 When they name others, it writes a new `NAMED_X_Y` list (`NAMED_X_Y_Z` for
 a patch release) before `RELEASES`, whose comment says what it adds and
-drops. To finish the pull request, review the new snapshots and any new
-`NAMED_` list (add why it changed, with the issue) and merge it.
-release-please doesn't regenerate its pull request for that `test:` commit,
-so the merge starts `release-pr-refresh`, which updates the open release
-pull request's branch with main as the release app, and its checks run again.
-If the job fails, run the script by hand at the tag
-(`git checkout vVERSION`). When only the row is missing, the script has
-written everything else: add the row with the protocol version and the
-capabilities the release's requests name. Then open the pull request
-yourself, saying how the stores were made.
+drops. Before merging the release pull request, review the new snapshots
+and any new `NAMED_` list (add why it changed, with the issue).
+If the job fails, run the script by hand on the release branch and push the
+result to it. When only the row is missing, the script has written
+everything else: add the row with the protocol version and the capabilities
+the release's requests name.
 
-`every_release_has_a_golden_store_directory` fails for a release older than
-the current version with no `tests/fixtures/store-VERSION/`, whether or not
+After publishing, `release-fixtures` runs
+`bash scripts/release-fixtures.sh --check VERSION` at the tag, which fails
+if the frozen lists differ from the ones the tag's code gives (the release
+pull request merged behind main); correct them in a pull request that says
+why. A tag without its stores gets them built from the tag, and
+`release-fixtures-pr` opens a pull request with them; main fails until it
+merges. release-please doesn't regenerate its pull request for that `test:`
+commit, so the merge starts `release-pr-refresh`, which updates the open
+release pull request's branch with main as the release app.
+
+`every_release_has_a_golden_store_directory` fails for a release up to and
+including the current version with no `tests/fixtures/store-VERSION/`, whether or not
 it changed the event set or the schema. `every_published_release_has_a_frozen_list`
 fails for one without `fixtures/event-types/VERSION.txt` or a `RELEASES`
 row, and for a list without a row. Neither reads the tags, so a run gives the

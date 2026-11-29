@@ -3371,7 +3371,7 @@ const NAMED_0_18: &[&str] = &[
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 23] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 25] = [
     (
         "0.1.0",
         3,
@@ -3510,6 +3510,18 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 23] = [
         Some(NAMED_0_18),
         include_str!("../fixtures/event-types/0.18.0.txt"),
     ),
+    (
+        "0.18.1",
+        10,
+        Some(NAMED_0_18),
+        include_str!("../fixtures/event-types/0.18.1.txt"),
+    ),
+    (
+        "0.18.2",
+        10,
+        Some(NAMED_0_18),
+        include_str!("../fixtures/event-types/0.18.2.txt"),
+    ),
 ];
 
 /// What a release's requests are granted: the capabilities it names, or
@@ -3537,7 +3549,7 @@ struct Build<'a> {
 fn with_release_row(source: &str, build: &Build) -> Result<String, String> {
     let (newest, _, named, _) = RELEASES[RELEASES.len() - 1];
     let version = build.version;
-    if !releases::required(newest, version) {
+    if releases::required(version, newest) {
         return Err(format!(
             "{version} is not newer than {newest}, the newest row in RELEASES"
         ));
@@ -3814,8 +3826,8 @@ fn write_the_release_row() {
     }
 }
 
-/// The releases `changelog` names that need a frozen list: those older than
-/// `current`, the version this build carries (issue #566,
+/// The releases `changelog` names that need a frozen list: `current`, the
+/// version this build carries, and every older one (issue #566, ADR 0058,
 /// `support/releases.rs`).
 fn published_releases<'a>(changelog: &'a str, current: &str) -> Vec<&'a str> {
     changelog_headings(changelog)
@@ -3844,28 +3856,27 @@ fn changelog_of(versions: &[&str]) -> String {
         .collect()
 }
 
-/// A release PR bumps the version to 0.9.0 and adds its heading: 0.9.0 is
-/// not asked for a list, the older releases are.
+/// ADR 0058: a release PR bumps the version to 0.9.0 and carries its own
+/// list, so 0.9.0 is asked for one, with the older releases. A heading newer
+/// than the build is not.
 #[test]
-fn a_release_pr_needs_no_list_for_the_version_it_creates() {
-    let older = [
-        "0.8.0", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0",
+fn a_release_pr_needs_the_list_of_the_version_it_creates() {
+    let releases = [
+        "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0",
     ];
-    let changelog = changelog_of(&[&["0.9.0"], &older[..]].concat());
-    assert_eq!(published_releases(&changelog, "0.9.0"), older);
+    let changelog = changelog_of(&[&["0.10.0"], &releases[..]].concat());
+    assert_eq!(published_releases(&changelog, "0.9.0"), releases);
 }
 
-/// Issue #566: publishing 0.9.0 tags main without changing it, so main and
-/// every pull request still carry 0.9.0 and still need no 0.9.0 list. The
-/// next release PR, at 0.10.0, needs it: 0.10.0 is newer than 0.9.0 by
-/// number, though not as text.
+/// The next release PR, at 0.10.0, needs its own list and 0.9.0's: 0.10.0 is
+/// newer than 0.9.0 by number, though not as text.
 #[test]
 fn the_next_release_pr_needs_the_previous_release_list() {
-    let older = [
-        "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.0",
+    let releases = [
+        "0.10.0", "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.0",
     ];
-    let changelog = changelog_of(&[&["0.10.0"], &older[..]].concat());
-    assert_eq!(published_releases(&changelog, "0.10.0"), older);
+    let changelog = changelog_of(&releases);
+    assert_eq!(published_releases(&changelog, "0.10.0"), releases);
 }
 
 /// Patch, minor and major releases compare by their numbers.
@@ -3874,30 +3885,31 @@ fn releases_compare_by_number() {
     assert!(releases::required("0.9.9", "0.10.0"));
     assert!(releases::required("0.5.0", "0.5.1"));
     assert!(releases::required("0.99.0", "1.0.0"));
-    assert!(!releases::required("0.9.0", "0.9.0"));
+    assert!(releases::required("0.9.0", "0.9.0"));
     assert!(!releases::required("1.0.0", "0.10.0"));
 }
 
-/// The repository's changelog parses, and every heading but the version
-/// this build carries needs a list.
+/// The repository's changelog parses, and every heading, the version this
+/// build carries included, needs a list.
 #[test]
-fn the_repository_changelog_needs_every_list_but_the_current_one() {
+fn the_repository_changelog_needs_every_list() {
     let changelog = include_str!("../CHANGELOG.md");
     let current = env!("CARGO_PKG_VERSION");
-    let others: Vec<&str> = changelog_headings(changelog)
-        .into_iter()
-        .filter(|release| *release != current)
-        .collect();
-    assert_eq!(published_releases(changelog, current), others);
+    let headings = changelog_headings(changelog);
+    assert!(
+        headings.contains(&current),
+        "CHANGELOG.md has no heading for {current}"
+    );
+    assert_eq!(published_releases(changelog, current), headings);
 }
 
-/// Issue #331: every release `CHANGELOG.md` names that is older than this
-/// build has a frozen list in `fixtures/event-types/` and a row in
-/// `RELEASES`, and every list has a row, so a release cannot be followed by
-/// another without the test of its pages. The version this build carries
-/// is never asked for one (issue #566): publishing it changes no commit, so
-/// it turns no pull request red. The release workflow opens the pull request
-/// that adds the list, and the next release PR fails until it lands.
+/// Issue #331: every release `CHANGELOG.md` names, up to and including the
+/// version this build carries, has a frozen list in `fixtures/event-types/`
+/// and a row in `RELEASES`, and every list has a row, so a release cannot be
+/// followed by another without the test of its pages. The release pull
+/// request carries its own list (ADR 0058): the version bump and the list
+/// arrive in one commit, so publishing turns no branch red, and a release
+/// pull request without its list fails.
 #[test]
 fn every_published_release_has_a_frozen_list() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -3907,9 +3919,9 @@ fn every_published_release_has_a_frozen_list() {
         assert!(
             root.join(format!("fixtures/event-types/{release}.txt"))
                 .is_file(),
-            "{release} is published and has no fixtures/event-types/{release}.txt: merge the \
-             pull request the release workflow opened for it (docs/development-process.md, \
-             Releases)"
+            "{release} has no fixtures/event-types/{release}.txt: wait for the release \
+             workflow to push it to the release pull request, or run \
+             `bash scripts/release-fixtures.sh {release}` (docs/development-process.md, Releases)"
         );
         assert!(rows.contains(release), "{release}: add it to RELEASES");
     }
