@@ -960,6 +960,7 @@ fn decide_checked(
         Command::Events { .. }
         | Command::Today { .. }
         | Command::GitTrouble { .. }
+        | Command::Collisions { .. }
         | Command::Report { .. }
         | Command::Count { .. }
         | Command::Usage { .. }

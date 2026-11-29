@@ -44,6 +44,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 #[macro_use]
 mod sql;
 pub mod chain;
+mod collisions;
 mod event_reader;
 mod git_trouble;
 mod messages;
@@ -258,6 +259,7 @@ impl Store {
         // The same for the monthly count (H5): two partial indexes.
         connection.execute_batch(COUNT_INDEXES)?;
         connection.execute_batch(git_trouble::GIT_TROUBLE_INDEX)?;
+        connection.execute_batch(collisions::COLLISION_INDEX)?;
         connection.execute_batch(HISTORY_INDEX)?;
         connection.execute_batch(FORGOTTEN_INDEX)?;
         connection.execute_batch(RETRACTED_INDEX)?;
@@ -525,6 +527,10 @@ impl Store {
                 from_ms,
             } => self.today(workspace_id.as_deref(), *from_ms, wall_now_ms(), now_ms)?,
             Command::GitTrouble { workspace_id } => self.git_trouble(workspace_id)?,
+            Command::Collisions {
+                workspace_id,
+                open_only,
+            } => self.collisions(workspace_id, *open_only)?,
             Command::Report {
                 workspace_id,
                 from_ms,

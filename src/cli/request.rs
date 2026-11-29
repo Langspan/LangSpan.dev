@@ -254,6 +254,10 @@ pub(crate) fn request(
                     options.remove("--since-away").is_some(),
                 )?,
             },
+            ["collisions", workspace] => Command::Collisions {
+                workspace_id: (*workspace).into(),
+                open_only: options.remove("--open").is_some(),
+            },
             ["trail", workspace] => Command::Trails {
                 workspace_id: (*workspace).into(),
                 limit: Some(
@@ -434,6 +438,7 @@ pub(crate) fn request(
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
+                | Command::Collisions { .. }
                 | Command::Today { .. }
                 | Command::Usage { .. }
                 | Command::Report { .. }

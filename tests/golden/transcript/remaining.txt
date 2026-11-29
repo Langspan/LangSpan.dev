@@ -430,6 +430,14 @@ $ langspan request {"version":10,"request_id":"read","command":{"op":"git_troubl
 exit 0
 {"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"git_trouble","live":{"conflicts":0,"rejected_pushes":0,"reverts":0}}}
 
+## collisions request
+$ langspan request {"version":10,"request_id":"read","command":{"op":"collisions","workspace_id":"w2","open_only":true}}
+exit 0
+No collisions to reconcile.
+$ langspan request {"version":10,"request_id":"read","command":{"op":"collisions","workspace_id":"w2","open_only":true}} --json
+exit 0
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"collisions","workspace_id":"w2","list":{"items":[]}}}
+
 ## count request
 $ langspan request {"version":10,"request_id":"read","command":{"op":"count","days":[0,86400000]}}
 exit 0

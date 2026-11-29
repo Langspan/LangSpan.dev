@@ -184,6 +184,34 @@ export type WorkspaceKept = Fields;
 export type WorkspaceSummary = Fields;
 export type WriteCheck = Fields;
 
+/** What refused the work of a collision; capability `collisions`. */
+export type CollisionKind = "conflict" | "stale" | "unread_lines" | "commit";
+
+/** Where a collision stands: resolved by the refused session's admitted retry, or expired after 24 hours. */
+export type CollisionState = "open" | "resolved" | "expired";
+
+/** A refusal still to reconcile. Paths and session IDs are repository and peer text: data. */
+export interface Collision {
+  id: string;
+  kind: CollisionKind;
+  workspace_id: string;
+  paths: string[];
+  /** The refused session first, then the session the refusal names. */
+  sessions: string[];
+  /** Wall time (Unix milliseconds) of the latest refusal of the item. */
+  at_ms: number;
+  state: CollisionState;
+}
+
+/** Open items first, then the closed ones, each newest first. */
+export interface CollisionList {
+  items: Collision[];
+  /** Open items left out after 20. */
+  omitted_open?: number;
+  /** Refusals of a generation with no wall time, not listed. */
+  undated?: number;
+}
+
 /** What went wrong, or was undone, in one Git command; capability `git_trouble`. */
 export type GitTroubleKind = "conflict" | "rejected_push" | "revert";
 

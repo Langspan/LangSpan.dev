@@ -86,6 +86,7 @@ import type {
   HistoryCommand,
   TodayCommand,
   GitTroubleCommand,
+  CollisionsCommand,
   ReportCommand,
   CountCommand,
   UsageCommand,
@@ -163,6 +164,7 @@ export const OPS = [
   "check_calls",
   "check_status",
   "check_write",
+  "collisions",
   "compact",
   "complete",
   "confirm_told",
@@ -339,6 +341,7 @@ export type Command =
   | HistoryCommand
   | TodayCommand
   | GitTroubleCommand
+  | CollisionsCommand
   | ReportCommand
   | CountCommand
   | UsageCommand

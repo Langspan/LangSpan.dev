@@ -45,6 +45,14 @@ export interface TodayCommand {
   from_ms: number;
 }
 
+/** Read-only: the collisions of one workspace, refusals still to reconcile first; capability `collisions`. */
+export interface CollisionsCommand {
+  op: "collisions";
+  workspace_id: string;
+  /** Leave resolved and expired items out. */
+  open_only?: boolean;
+}
+
 /** Read-only: the Git trouble seen in one workspace's agents' shells; capability `git_trouble`. */
 export interface GitTroubleCommand {
   op: "git_trouble";
