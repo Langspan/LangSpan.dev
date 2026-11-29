@@ -78,7 +78,7 @@ order. The table below is generated: each row's fields are
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) | none |
 | `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) | none |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) | none |
-| `wake` | the `wake_enable`, `wake_disable`, `observe_wake` and `wake_attach` commands, the `wake` outcome, the `wake_enabled`, `wake_disabled`, `wake_started`, `wake_bound`, `wake_finished` and `wake_failed` events, and the status's `wakes` ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), issue #22) | none |
+| `wake` | the `wake_enable`, `wake_disable`, `observe_wake`, `wake_attach` and `wake_answer` commands, the `wake` outcome, the `wake_enabled`, `wake_disabled`, `wake_started`, `wake_bound`, `wake_answered`, `wake_finished` and `wake_failed` events, and the status's `wakes` ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), issue #22) | none |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) | none |
 | `worked_examples` | the `example_recorded`, `example_shown` and `example_retired` events of worked examples (roadmap C11, issue #48) | none |
 

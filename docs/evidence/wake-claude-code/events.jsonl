@@ -1,0 +1,8 @@
+{"type":"wake_enabled","workspace_id":"live","setting":{"host":"claude-code","path":"~/.local/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}
+{"type":"message_sent","message":{"message_id":"m-1","workspace_id":"live","from":null,"to":{"kind":"everyone"},"text":"Read README.md and reply with only the word on its first line.","paths":["README.md"]},"at_ms":2338403117,"generation":1}
+{"type":"wake_started","workspace_id":"live","run":{"wake_id":"wake-1-2338409217","message_id":"m-1","host":"claude-code","pid":57152,"started":{"at_ms":2338409242,"generation":1}}}
+{"type":"wake_bound","workspace_id":"live","wake_id":"wake-1-2338409217","session_id":"claude-code.3cc5bef5-4b6e-4444-8983-dc6df42f8e16"}
+{"type":"message_acknowledged","workspace_id":"live","message_id":"m-1","session_id":"claude-code.3cc5bef5-4b6e-4444-8983-dc6df42f8e16","via":"briefing","at_ms":2338409610,"generation":1}
+{"type":"wake_answered","workspace_id":"live","wake_id":"wake-1-2338409217","text":"marigold"}
+{"type":"wake_finished","workspace_id":"live","ended":{"wake_id":"wake-1-2338409217","message_id":"m-1","host":"claude-code","step":{"step":"finished","result":"exited","exit_code":0},"duration_ms":6380,"at":{"at_ms":2338415622,"generation":1}}}
+{"type":"message_sent","message":{"message_id":"wake-1-2338409217-done","workspace_id":"live","from":"claude-code.3cc5bef5-4b6e-4444-8983-dc6df42f8e16","to":{"kind":"next_session"},"text":"Woken for message m-1: it finished after 0 min; its work is on branch langspan/wake/wake-1-2338409217. Its answer: \"marigold\"","paths":[],"sender_source":"wake"},"at_ms":2338415622,"generation":1}

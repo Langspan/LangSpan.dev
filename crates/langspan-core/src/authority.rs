@@ -39,6 +39,7 @@ pub fn authority(command: &Command) -> Authority {
         Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
         Command::WakeDisable { .. }
         | Command::WakeAttach { .. }
+        | Command::WakeAnswer { .. }
         | Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }

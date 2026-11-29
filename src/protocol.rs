@@ -538,6 +538,7 @@ fn event_needs(event: &Event) -> Needs {
         | E::WakeDisabled { .. }
         | E::WakeStarted { .. }
         | E::WakeBound { .. }
+        | E::WakeAnswered { .. }
         | E::WakeFinished { .. }
         | E::WakeFailed { .. } => Needs::Capability("wake"),
         E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
@@ -793,7 +794,8 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }
-        | Command::WakeAttach { .. } => granted.has("wake"),
+        | Command::WakeAttach { .. }
+        | Command::WakeAnswer { .. } => granted.has("wake"),
         _ => true,
     }
 }

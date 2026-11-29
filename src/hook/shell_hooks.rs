@@ -144,6 +144,9 @@ impl Session<'_> {
         // before anything else (ADR 0007). A denied command does not run,
         // so no run is recorded.
         let mut routed = None;
+        if let Some(reply) = call.and_then(super::push_route::woken) {
+            return reply;
+        }
         if let Some(call) = call {
             match super::push_route::route(self.config, call, self.deadline) {
                 super::push_route::Routed::Denied(reply) => return reply,

@@ -106,7 +106,7 @@ fn send(state: &mut State, id: &str, from: Option<&str>, now: u64) {
 }
 
 fn due(state: &State, now: u64) -> Option<String> {
-    due_wake(state, now).map(|due| due.message_id)
+    due_wake(state, now, 1000).map(|due| due.message_id)
 }
 
 fn observe(state: &mut State, wake: &str, step: WakeStep, now: u64) -> Outcome {
@@ -170,7 +170,10 @@ fn wake_is_off_by_default_and_after_disable() {
     let mut fresh = State::default();
     boot(&mut fresh, 1, 0);
     assert_eq!(due(&fresh, 60 * MINUTE), None);
-    assert!(fresh.wakes().is_empty(), "an owner message alone records no wake");
+    assert!(
+        fresh.wakes().is_empty(),
+        "an owner message alone records no wake"
+    );
 }
 
 #[test]
@@ -200,8 +203,10 @@ fn the_woken_session_in_its_own_worktree_takes_the_message_at_its_start() {
     send(&mut state, "m1", None, 0);
     start(&mut state, "k1", "m1", 20 * MINUTE);
     // The wake's worktree is a workspace of its own.
-    let worktree = wire(json!({"op": "workspace_register", "workspace_id": "work-k1",
-        "root": "/state/wake-worktrees/k1"}));
+    let worktree = wire(
+        json!({"op": "workspace_register", "workspace_id": "work-k1",
+        "root": "/state/wake-worktrees/k1"}),
+    );
     run(&mut state, "w-k1", worktree, 20 * MINUTE);
     let woken = wire(json!({"op": "session_register", "session_id": "woken",
         "workspace_id": "work-k1", "headless": true}));
@@ -228,7 +233,11 @@ fn the_woken_session_in_its_own_worktree_takes_the_message_at_its_start() {
     let Outcome::Briefing { briefing } = &decision.outcome else {
         panic!("not a briefing: {:?}", decision.outcome);
     };
-    let ids: Vec<&str> = briefing.messages.iter().map(|m| m.message_id.as_str()).collect();
+    let ids: Vec<&str> = briefing
+        .messages
+        .iter()
+        .map(|m| m.message_id.as_str())
+        .collect();
     assert_eq!(ids, ["m1"]);
     assert!(decision.events.iter().any(|event| matches!(event,
         Event::MessageAcknowledged { workspace_id, message_id, session_id, .. }
@@ -367,4 +376,76 @@ fn a_wake_outside_its_bounds_with_a_relative_path_or_another_host_is_refused() {
         assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
     }
     assert_eq!(state.wakes()["work"].setting, Some(setting(4)));
+}
+
+#[test]
+fn a_bound_wake_leaves_its_answer_for_the_next_session_and_wakes_nothing_more() {
+    let mut state = ready(4);
+    send(&mut state, "m1", None, 0);
+    start(&mut state, "k1", "m1", 20 * MINUTE);
+    register(&mut state, "woken", 20 * MINUTE);
+    let attach = Command::WakeAttach {
+        session_id: "woken".into(),
+        wake_id: "k1".into(),
+    };
+    run(&mut state, "attach", attach, 20 * MINUTE);
+    end(&mut state, "woken", 20 * MINUTE);
+    // Only the bound session answers; a too-long or empty answer is refused.
+    let answer = |session: &str, text: &str| Command::WakeAnswer {
+        session_id: session.into(),
+        text: text.into(),
+    };
+    register(&mut state, "other", 20 * MINUTE);
+    let refused = run(&mut state, "a0", answer("other", "I did it"), 20 * MINUTE);
+    assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
+    end(&mut state, "other", 20 * MINUTE);
+    for text in ["", &"x".repeat(401)] {
+        let refused = run(&mut state, "a1", answer("woken", text), 20 * MINUTE);
+        assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
+    }
+    // At most 400 bytes; the handoff cuts it to fit its own 400.
+    let long = "Added the test. ".repeat(24);
+    let taken = run(&mut state, "a2", answer("woken", long.trim()), 25 * MINUTE);
+    assert!(matches!(taken, Outcome::Wake { .. }), "{taken:?}");
+    let decision = decide(
+        &state,
+        &Command::ObserveWake {
+            workspace_id: "work".into(),
+            wake_id: "k1".into(),
+            step: WakeStep::Finished {
+                result: langspan_core::WakeResult::Exited,
+                exit_code: Some(0),
+                signal: None,
+            },
+        },
+        "k1-end",
+        32 * MINUTE,
+    );
+    let handoff = decision.events.iter().find_map(|event| match event {
+        Event::MessageSent { message, .. } => Some(message.clone()),
+        _ => None,
+    });
+    let handoff = handoff.expect("the wake leaves a handoff");
+    assert_eq!(handoff.workspace_id, "work");
+    assert_eq!(handoff.from.as_deref(), Some("woken"));
+    assert!(matches!(
+        handoff.to,
+        langspan_core::Recipient::NextSession {}
+    ));
+    assert!(handoff.text.len() <= 400, "{}", handoff.text.len());
+    assert!(
+        handoff
+            .text
+            .starts_with("Woken for message m1: it finished after 12 min")
+    );
+    assert!(
+        handoff.text.contains("Its answer: \"Added the test."),
+        "{}",
+        handoff.text
+    );
+    for event in &decision.events {
+        apply(&mut state, event).unwrap();
+    }
+    // A session's handoff never starts a wake.
+    assert_eq!(due(&state, 600 * MINUTE), None);
 }

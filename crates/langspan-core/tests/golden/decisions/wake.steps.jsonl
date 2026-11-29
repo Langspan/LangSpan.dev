@@ -13,6 +13,8 @@
 {"name":"start-twice","now_ms":70400,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"started","message_id":"owner-message","pid":41822}}}
 {"name":"session-woken","now_ms":70500,"command":{"op":"session_register","session_id":"claude-code.woken","workspace_id":"app","headless":true}}
 {"name":"attach-woken","now_ms":70600,"command":{"op":"wake_attach","session_id":"claude-code.woken","wake_id":"wake-1"}}
+{"name":"answer-from-woken","now_ms":70700,"command":{"op":"wake_answer","session_id":"claude-code.woken","text":"Finished the retry test; it passes."}}
+{"name":"answer-from-alice","now_ms":70800,"command":{"op":"wake_answer","session_id":"claude-code.alice","text":"Not mine to answer."}}
 {"name":"finish-at-limit","now_ms":1870300,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"finished","result":"stopped_at_limit","signal":15}}}
 {"name":"finish-unknown","now_ms":1870400,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-2","step":{"step":"finished","result":"exited","exit_code":0}}}
 {"name":"start-again-for-the-same-message","now_ms":1870500,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-2","step":{"step":"started","message_id":"owner-message","pid":41900}}}

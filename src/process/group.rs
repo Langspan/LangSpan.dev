@@ -60,6 +60,20 @@ pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup)> 
 }
 
 impl ProcessGroup {
+    /// Asks every process in the group to stop (`SIGTERM`); on Windows, where
+    /// a job has no such request, kills them.
+    pub(crate) fn terminate(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            rustix::process::kill_process_group(self.leader, rustix::process::Signal::TERM)?;
+            Ok(())
+        }
+        #[cfg(windows)]
+        {
+            self.job.terminate()
+        }
+    }
+
     /// Kills every process still in the group.
     pub(crate) fn kill(&self) -> io::Result<()> {
         #[cfg(unix)]

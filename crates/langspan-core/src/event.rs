@@ -442,6 +442,12 @@ pub enum Event {
         wake_id: String,
         session_id: String,
     },
+    /// The woken session's final reply, which the wake's handoff carries.
+    WakeAnswered {
+        workspace_id: String,
+        wake_id: String,
+        text: String,
+    },
     /// A started wake ended: it exited, was stopped at its limit, or was
     /// open when the coordinator stopped.
     WakeFinished {

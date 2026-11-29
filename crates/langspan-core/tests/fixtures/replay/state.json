@@ -437,6 +437,17 @@
     "message_history": {
       "quiet": [
         {
+          "from": "woken",
+          "message_id": "wake-1-done",
+          "paths": [],
+          "sender_source": "wake",
+          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
+          "to": {
+            "kind": "next_session"
+          },
+          "workspace_id": "quiet"
+        },
+        {
           "from": null,
           "message_id": "m-quiet-2",
           "paths": [],
@@ -507,6 +518,17 @@
     },
     "messages": {
       "quiet": [
+        {
+          "from": "woken",
+          "message_id": "wake-1-done",
+          "paths": [],
+          "sender_source": "wake",
+          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
+          "to": {
+            "kind": "next_session"
+          },
+          "workspace_id": "quiet"
+        },
         {
           "from": null,
           "message_id": "m-quiet-2",

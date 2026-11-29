@@ -95,6 +95,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Desktop notices](usage/desktop-notices.md)
 
+## [Wake an agent for a message nobody took](usage/wake-an-agent.md)
+
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)

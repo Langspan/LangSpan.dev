@@ -55,6 +55,7 @@ import type {
   WakeDisableCommand,
   ObserveWakeCommand,
   WakeAttachCommand,
+  WakeAnswerCommand,
   CheckStatusCommand,
   LandingReadinessCommand,
   RecordLandingCommand,
@@ -271,6 +272,7 @@ export const OPS = [
   "turn_queue",
   "usage",
   "version",
+  "wake_answer",
   "wake_attach",
   "wake_disable",
   "wake_enable",
@@ -330,6 +332,7 @@ export type Command =
   | WakeDisableCommand
   | ObserveWakeCommand
   | WakeAttachCommand
+  | WakeAnswerCommand
   | CheckStatusCommand
   | LandingReadinessCommand
   | RecordLandingCommand

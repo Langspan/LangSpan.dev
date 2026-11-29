@@ -83,6 +83,7 @@ vectors! {
     WakeDisabled => "wake-disabled-event-v10.json",
     WakeStarted => "wake-started-event-v10.json",
     WakeBound => "wake-bound-event-v10.json",
+    WakeAnswered => "wake-answered-event-v10.json",
     WakeFinished => "wake-finished-event-v10.json",
     WakeFailed => "wake-failed-event-v10.json",
     CheckReported => "check-reported-event-v10.json",
