@@ -68,6 +68,7 @@ fn send(from: Option<&str>, to: Option<&str>, text: &str, paths: &[&str]) -> Com
         to_symbol: None,
         remote: false,
         sender_source: None,
+        now: false,
     }
 }
 
@@ -219,6 +220,7 @@ fn recipients_and_senders_must_be_sessions_of_that_workspace() {
             to_symbol: None,
             remote: false,
             sender_source: None,
+            now: false,
         }),
         "workspace_not_found"
     );
@@ -1190,6 +1192,7 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             to_symbol,
             remote,
             sender_source: source.map(str::to_owned),
+            now: false,
         },
         _ => unreachable!(),
     };
@@ -1213,4 +1216,43 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
     );
     let refused = decide(&state, &with(Some("alice"), Some("guess")), "m-3", 10).outcome;
     assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
+}
+
+/// ADR 0048: a message sent with `now` goes to one named session on this
+/// machine. The core answers it as not pushed, which the daemon's push path
+/// changes when it pushes; a message sent without `now` has neither field.
+#[test]
+fn a_message_sent_now_names_one_session_and_is_not_pushed_until_the_daemon_says() {
+    let (mut state, mut log) = ready();
+    let now = |to: Option<&str>, remote: bool| {
+        let mut command = send(Some("alice"), to, "stop", &[]);
+        if let Command::SendMessage { now, remote: r, .. } = &mut command {
+            (*now, *r) = (true, remote);
+        }
+        command
+    };
+    for refused in [now(None, false), now(Some("bob"), true)] {
+        let outcome = decide(&state, &refused, "m-1", 10).outcome;
+        assert!(
+            matches!(&outcome, Outcome::Error { code, .. } if code.as_str() == "invalid_message"),
+            "{outcome:?}"
+        );
+    }
+    let push = |outcome: Outcome| match outcome {
+        Outcome::MessageSent { pushed, reason, .. } => (pushed, reason),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        push(run(&mut state, &mut log, "m-2", now(Some("bob"), false))),
+        (Some(false), Some(langspan_core::PushReason::NotAccepting))
+    );
+    assert_eq!(
+        push(run(
+            &mut state,
+            &mut log,
+            "m-3",
+            send(Some("alice"), Some("bob"), "hi", &[])
+        )),
+        (None, None)
+    );
 }

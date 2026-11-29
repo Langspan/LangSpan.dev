@@ -204,6 +204,42 @@ fn mentions(run: &Run, text: &str) -> bool {
         .is_some_and(|context| context.contains(text))
 }
 
+/// ADR 0048, through the real CLI and daemon, which is what it checks: the
+/// capability handshake lets `--now` through, a session that did not turn
+/// pushes on is reported as such, and it hears the message at its next
+/// prompt like any other. `--now` without one recipient is refused.
+#[test]
+fn a_message_sent_now_to_a_session_without_pushes_waits_for_its_next_prompt() {
+    let f = Fixture::new();
+    f.start_session("claude-code", ALICE);
+    let alice = format!("claude-code.{ALICE}");
+    let sent = f.send(&[
+        "message",
+        "work",
+        "Stop editing a.txt",
+        "a.txt",
+        "--to",
+        &alice,
+        "--now",
+        "--request-id",
+        "m1",
+        "--json",
+    ]);
+    let reply: Value = serde_json::from_str(&sent).unwrap();
+    assert_eq!(
+        (&reply["outcome"]["pushed"], &reply["outcome"]["reason"]),
+        (&json!(false), &json!("not_accepting")),
+        "{reply}"
+    );
+    assert!(mentions(
+        &f.prompt("claude-code", ALICE),
+        "Stop editing a.txt"
+    ));
+    let (code, text) = f.cli(&["message", "work", "hi", "--now", "--request-id", "m2"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("invalid_message"), "{text}");
+}
+
 #[test]
 fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_once() {
     let f = Fixture::new();

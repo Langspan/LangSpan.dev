@@ -394,6 +394,7 @@ fn a_briefing_with_an_uncoordinated_change_reserves_its_line_before_choosing_mes
                 to_symbol: None,
                 remote: false,
                 sender_source: None,
+                now: false,
             },
             500,
         ));

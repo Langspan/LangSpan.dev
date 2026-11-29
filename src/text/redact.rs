@@ -737,6 +737,7 @@ mod tests {
                 to_symbol: None,
                 remote: true,
                 sender_source: None,
+                now: false,
             },
             Command::Handoff {
                 session_id: "s".into(),
@@ -763,6 +764,7 @@ mod tests {
             to_symbol: None,
             remote,
             sender_source: None,
+            now: false,
         };
         let token = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
         // Failures name the case by number: the paths hold a secret shape,

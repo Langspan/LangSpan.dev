@@ -933,6 +933,7 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             to_symbol: None,
             remote: false,
             sender_source: None,
+            now: false,
         },
     )
     .await;

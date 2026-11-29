@@ -105,6 +105,7 @@ fn send_as(from: &str, to: Option<&str>, text: &str, paths: &[&str], remote: boo
         to_symbol: None,
         remote,
         sender_source: None,
+        now: false,
     }
 }
 

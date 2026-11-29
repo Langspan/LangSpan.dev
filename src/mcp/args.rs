@@ -464,6 +464,7 @@ impl SendMessageArgs {
             to_symbol: self.to_symbol.map(langspan_core::ToSymbol::named),
             remote: self.remote,
             sender_source: Some("mcp".into()),
+            now: false,
         }
     }
 }

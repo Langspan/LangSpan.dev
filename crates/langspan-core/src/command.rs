@@ -522,6 +522,11 @@ pub enum Command {
         /// in a request from before issue #64 and for the owner.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
+        /// Push it into the recipient's running session at once, through
+        /// that session's `langspan mcp` process, when it accepts pushes
+        /// (ADR 0048, capability `push_messages`). Needs `to`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        now: bool,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {

@@ -988,6 +988,7 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
             to_symbol: None,
             remote: false,
             sender_source: None,
+            now: false,
         },
         "m1",
         43,
@@ -1532,6 +1533,7 @@ mod since_away {
                 to_symbol: None,
                 remote: false,
                 sender_source: None,
+                now: false,
             },
             at,
         );

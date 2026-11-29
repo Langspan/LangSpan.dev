@@ -12,6 +12,7 @@ import type {
   MessageStatus,
   Note,
   PolicyRow,
+  PushReason,
   Recall,
   Recap,
   RecordedDecision,
@@ -71,6 +72,9 @@ export interface MessageSentOutcome {
   message: Message;
   /** For a message to files or a name: the sessions that would receive it now. */
   now_concerned?: string[];
+  /** For a message sent with `now`: whether it was pushed, and if not why; capability `push_messages`. */
+  pushed?: boolean;
+  reason?: PushReason;
 }
 
 /**

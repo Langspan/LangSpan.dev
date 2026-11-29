@@ -72,6 +72,7 @@ fn send_to_paths(from: &str, text: &str, to_paths: &[&str]) -> Command {
         to_symbol: None,
         remote: false,
         sender_source: None,
+        now: false,
     }
 }
 
@@ -239,6 +240,7 @@ fn send_to_symbol(files: &[&str]) -> Command {
         }),
         remote: false,
         sender_source: None,
+        now: false,
     }
 }
 

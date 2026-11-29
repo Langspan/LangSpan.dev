@@ -198,6 +198,9 @@ export type WorkspaceKept = Fields;
 export type WorkspaceSummary = Fields;
 export type WriteCheck = Fields;
 
+/** Why a message sent with `now` was not pushed (`messages.rs`, ADR 0048). */
+export type PushReason = "not_accepting" | "no_listener" | "timeout" | "rate_limited";
+
 /** What refused the work of a collision; capability `collisions`. */
 export type CollisionKind = "conflict" | "stale" | "unread_lines" | "commit";
 

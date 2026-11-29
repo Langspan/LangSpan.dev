@@ -168,6 +168,7 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 to_symbol: None,
                 remote: false,
                 sender_source: None,
+                now: false,
             },
         ),
     ];
