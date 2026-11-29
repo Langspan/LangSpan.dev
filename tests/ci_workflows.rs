@@ -1719,6 +1719,51 @@ fn the_release_fixtures_pull_request_opens_ready_as_the_release_app() {
     assert!(pr.contains("permission-pull-requests: write"));
 }
 
+/// ADR 0058: four releases on 29 November turned main and trunk red until
+/// each one's fixtures pull request landed. The release pull request now
+/// carries them: a job with no write token builds them from its head, and
+/// another pushes them to the release branch as the release app, never by
+/// force, touching only the paths the script writes. After publishing, the
+/// tag's lists are checked, and the fixtures pull request opens only for a
+/// tag without them.
+#[test]
+fn the_release_pull_request_carries_its_own_fixtures() {
+    let release = workflow("release.yml");
+    let build = job(&release, "release-pr-fixtures");
+    assert!(build.contains("needs: release-please"), "{build}");
+    assert!(build.contains("needs.release-please.outputs.prs_created == 'true'"));
+    assert!(build.contains("bash scripts/release-fixtures.sh \"$VERSION\""));
+    assert!(
+        build.contains("\n    permissions:\n      contents: read\n")
+            && !build.contains("app-token"),
+        "release-pr-fixtures runs the branch's code with a write token"
+    );
+    let push = job(&release, "release-pr-fixtures-push");
+    assert!(push.contains("needs.release-pr-fixtures.outputs.written == 'true'"));
+    assert!(push.contains("permissions: {}"), "{push}");
+    assert!(push.contains("permission-contents: write"));
+    assert!(!push.contains("permission-pull-requests"), "{push}");
+    assert!(push.contains("BRANCH: release-please--branches--main--components--langspan"));
+    let commit = steps(&push)
+        .into_iter()
+        .find(|step| step.contains("git push"))
+        .expect("release-pr-fixtures-push pushes nothing");
+    assert!(commit.contains("\"HEAD:refs/heads/$BRANCH\""), "{commit}");
+    assert!(
+        !commit.contains("--force") && !commit.contains("+HEAD"),
+        "{commit}"
+    );
+    assert!(
+        commit.contains("does not write"),
+        "the patch's paths are not checked"
+    );
+    assert!(job(&release, "release-fixtures").contains("bash scripts/release-fixtures.sh --check"));
+    assert!(
+        job(&release, "release-fixtures-pr")
+            .contains("needs.release-fixtures.outputs.patch == 'true'")
+    );
+}
+
 /// Issue #662: release-please leaves its pull request alone for a `test:`
 /// commit that changes no release notes, so once the release's fixtures
 /// pull request merged, the open release pull request kept a head without
