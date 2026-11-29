@@ -7,7 +7,8 @@
 //! words a dry run could not repeat exactly or safely, is an error: the
 //! hook refuses it with what to run instead.
 
-use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, Word, command_words};
+// A push nested deeper than `MAX_NESTING` is refused.
+use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words};
 use std::path::PathBuf;
 
 /// One `git push`, as the dry run repeats it.
@@ -37,10 +38,6 @@ impl From<&str> for Refused {
 }
 
 const ALONE: &str = "run `git push` as a command of its own: no `&&`, `;`, `||`, pipe, subshell, `cd` or prefix such as `env`";
-
-/// How deep in substitutions within substitutions LangSpan reads; a push
-/// any deeper is refused.
-const MAX_NESTING: usize = 8;
 
 /// The `git push` that `command` runs; `None` when it runs none.
 pub(crate) fn git_push(command: &str) -> Result<Option<GitPush>, Refused> {
@@ -355,6 +352,33 @@ mod tests {
         ] {
             assert_eq!(git_push(command), Ok(None), "{command:?}");
         }
+        // Issue #625: Bash pairs single quotes in a double-quoted `${…}`,
+        // and runs a word's substitutions in them, but not a pattern's.
+        for command in [
+            "git log --format=\"${x/a/'$(git push origin main)'}\"",
+            "git log --format=\"${x/'a'/'`git push origin main`'}\"",
+        ] {
+            let why = git_push(command).unwrap_err().0;
+            assert!(why.contains("inside a substitution"), "{command:?}: {why}");
+        }
+        // Issue #625: Bash runs each push here as a command of its own but
+        // the third, which zsh runs; a single-quoted `}` or `\"` is not
+        // read. `g\it` keeps the word `git` out of the text; `legit` gets
+        // the line past the first look for `git` and `push`.
+        for command in [
+            "echo \"${y:-'}\"'}\"; g\\it push origin HEAD:main; echo '\"' legit #\"",
+            "echo \"${x#'}\"'}\"; g\\it push origin HEAD:main; echo '\"' legit #\"",
+            "echo \"${x#'}\" ; g\\it push origin HEAD:main ; echo legit \"'}\"",
+            "echo \"${y:-\"}\"}\"; g\\it push origin HEAD:main; echo legit #\"",
+        ] {
+            let why = git_push(command).unwrap_err().0;
+            assert!(why.contains("command of its own"), "{command:?}: {why}");
+        }
+        assert_eq!(
+            git_push("git log --format=\"${x#'$(git push)'}\" --grep=y"),
+            Ok(None),
+            "a pattern's single-quoted text is literal"
+        );
         // Nested deeper than LangSpan reads: refused, not read.
         let deep = format!(
             "git log {}git push{}",
