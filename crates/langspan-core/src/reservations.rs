@@ -151,23 +151,28 @@ pub(crate) fn apply_reserved(
             "A reservation must name its session's workspace",
         ));
     }
-    let counters = state
-        .reservations
-        .entry(reservation.scope.clone())
-        .or_default();
-    if !counters.contains_key(&reservation.key) && counters.len() >= MAX_RESERVATION_KEYS {
+    // Checked before the scope and key are created: a refused event changes
+    // nothing.
+    let counters = state.reservations.get(&reservation.scope);
+    let counter = counters.and_then(|counters| counters.get(&reservation.key));
+    if counter.is_none() && counters.map_or(0, BTreeMap::len) >= MAX_RESERVATION_KEYS {
         return Err(error(
             ErrorCode::InvalidEvent.as_str(),
             "A reservation exceeds the key bound",
         ));
     }
-    let counter = counters.entry(reservation.key.clone()).or_default();
-    if reservation.number <= counter.highest {
+    if reservation.number <= counter.map_or(0, |counter| counter.highest) {
         return Err(error(
             ErrorCode::InvalidEvent.as_str(),
             "A reservation must take a number above every earlier one of its key",
         ));
     }
+    let counter = state
+        .reservations
+        .entry(reservation.scope.clone())
+        .or_default()
+        .entry(reservation.key.clone())
+        .or_default();
     counter.highest = reservation.number;
     counter.claims.insert(0, reservation.clone());
     counter.claims.truncate(MAX_RESERVATION_CLAIMS);
