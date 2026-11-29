@@ -25,22 +25,9 @@ pub fn hooks(
         .remove("--settings")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join(vendor.project_hook_files()[0]));
-    let registration = if install {
-        Some(install::Registration {
-            executable: install::installed_executable(&std::env::current_exe()?)?,
-            state_dir: std::path::absolute(&state_dir)?,
-            workspace_id: options
-                .remove("--workspace")
-                .ok_or("--workspace ID is required")?,
-            root: root.clone(),
-            share_prompt: switch(options, "--prompt-summary")?,
-            code_briefing: switch(options, "--code-briefing")?,
-            presence: presence(options)?,
-            outline_reads: outline_reads(options)?,
-            usage: usage(options)?,
-        })
-    } else {
-        None
+    let registration = match install {
+        true => Some(project_registration(options, &state_dir, &root)?),
+        false => None,
     };
     let with_skill = options.remove("--skill").is_some();
     let project_skill = crate::skill::PROJECT_HOSTS.contains(&vendor);
@@ -189,6 +176,45 @@ pub fn hooks(
         );
     }
     Ok(0)
+}
+
+/// What `hooks install` writes into the project's hook commands, from its
+/// options.
+fn project_registration(
+    options: &mut BTreeMap<String, String>,
+    state_dir: &std::path::Path,
+    root: &std::path::Path,
+) -> Result<crate::install::Registration, crate::Error> {
+    use crate::install;
+    Ok(install::Registration {
+        executable: install::installed_executable(&std::env::current_exe()?)?,
+        state_dir: std::path::absolute(state_dir)?,
+        workspace_id: options
+            .remove("--workspace")
+            .ok_or("--workspace ID is required")?,
+        root: root.to_path_buf(),
+        share_prompt: switch(options, "--prompt-summary")?,
+        code_briefing: switch(options, "--code-briefing")?,
+        presence: presence(options)?,
+        outline_reads: outline_reads(options)?,
+        usage: usage(options)?,
+    })
+}
+
+/// The options a user-level install writes into every hook command, read
+/// before the rest are checked; the executable is filled in once known.
+fn user_hook_options(
+    options: &mut BTreeMap<String, String>,
+    state_dir: &std::path::Path,
+) -> Result<crate::install::UserRegistration, crate::Error> {
+    Ok(crate::install::UserRegistration {
+        executable: PathBuf::new(),
+        state_dir: state_dir.to_path_buf(),
+        share_prompt: switch(options, "--prompt-summary")?,
+        presence: presence(options)?,
+        outline_reads: outline_reads(options)?,
+        usage: usage(options)?,
+    })
 }
 
 /// `hosts`: each known host, whether its configuration directory exists and
@@ -467,10 +493,7 @@ pub fn user_install(
     let apply = matches!(mode, Mode::Apply | Mode::ApplyInSetup);
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
-    let share_prompt = switch(options, "--prompt-summary")?;
-    let presence = presence(options)?;
-    let outline_reads = outline_reads(options)?;
-    let usage = usage(options)?;
+    let hook_options = user_hook_options(options, &state_dir)?;
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
@@ -550,11 +573,7 @@ pub fn user_install(
     let status_line = &status_line;
     let registration = install.then(|| hooks::UserRegistration {
         executable: executable.clone(),
-        state_dir: state_dir.clone(),
-        share_prompt,
-        presence,
-        outline_reads,
-        usage,
+        ..hook_options
     });
     // Each host's entry: with `--mcp-tools hooked`, the Claude Code and Codex
     // entries list fewer tools while their hooks report (roadmap I11).

@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde::Deserialize;
 
-use langspan_core::{TokenCounts, UsageTotals};
+use langspan_core::{Outcome, TokenCounts, UsageTotals};
 
 use crate::{Error, local};
 
@@ -120,9 +120,15 @@ fn session(id: &str) -> String {
     format!("{kept}…")
 }
 
-/// `table` with the prices of the state directory's price file, if any.
-pub fn shown(usage: &UsageTotals, state_dir: &Path) -> Result<String, Error> {
-    Ok(table(usage, Prices::load(state_dir)?.as_ref()))
+/// Print the `usage` outcome as the table, with the prices of the state
+/// directory's price file, if any, and `usage_recorded` as one line.
+pub fn print(outcome: &Outcome, state_dir: &Path) -> Result<(), Error> {
+    match outcome {
+        Outcome::Usage { usage } => print!("{}", table(usage, Prices::load(state_dir)?.as_ref())),
+        Outcome::UsageRecorded { session_id } => println!("Usage recorded for {session_id}."),
+        _ => {}
+    }
+    Ok(())
 }
 
 /// The table: one row per session and model, then the total and what the
