@@ -339,9 +339,10 @@ Delivery is advisory and recorded:
   for an interactive session (issue #534). Headless and Agent SDK sessions
   still get the prompt and tool hooks' briefings.
 
-The watcher's mechanism is from Claude Code's documentation and the tests
-run the real hook binary against a real coordinator; a live Claude Code run
-of it is pending. To check it by hand, install for Claude Code, start a
+The watcher's mechanism is from Claude Code's documentation, the tests
+run the real hook binary against a real coordinator, and one live Claude Code
+2.1.332 run is [retained](../evidence/between-steps/README.md): an interactive
+session idle for 35 s was told a changed export and quoted it. To check it by hand, install for Claude Code, start a
 session that runs a long command (`sleep 120`), and from a second session
 change the signature of an exported function the first session's files call.
 The first session receives the notice as a system reminder before the

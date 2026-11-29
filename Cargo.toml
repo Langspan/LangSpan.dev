@@ -52,6 +52,11 @@ path = "tests/live/claude_activity.rs"
 name = "claude_tripwire"
 path = "tests/live/claude_tripwire.rs"
 
+# Issue #282: a between-step notice reaches an idle interactive session; ignored.
+[[test]]
+name = "claude_between_steps"
+path = "tests/live/claude_between_steps.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
