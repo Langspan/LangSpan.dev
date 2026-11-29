@@ -683,51 +683,110 @@ pub(crate) fn lease_relation(state: &State, lease: &Lease, now_ms: u64) -> Lease
     }
 }
 
+fn admission_request(command: &Command) -> Option<(&String, &Vec<String>, &u64)> {
+    match command {
+        Command::Admit {
+            session_id,
+            paths,
+            ttl_ms,
+        }
+        | Command::AdmitExpected {
+            session_id,
+            paths,
+            ttl_ms,
+            ..
+        }
+        | Command::AdmitTool {
+            session_id,
+            paths,
+            ttl_ms,
+            ..
+        } => Some((session_id, paths, ttl_ms)),
+        _ => None,
+    }
+}
+
+type AdmissionInputs<'a> = (
+    Option<ToolIdentity>,
+    Option<Vec<ObservedFile>>,
+    &'a [PathRegions],
+    &'a [WrittenLines],
+    &'a [crate::KeyedWrite],
+);
+
+/// What an admission command carries beyond its paths: the tool call, the
+/// files as the adapter saw them, regions, others' lines and keys.
+fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError> {
+    match command {
+        Command::AdmitTool {
+            operation,
+            base,
+            regions,
+            overwrites,
+            keys,
+            ..
+        } => {
+            validate_tool_identity(operation)?;
+            Ok((
+                Some(operation.clone()),
+                Some(normalized_files(base)?),
+                regions,
+                overwrites,
+                keys,
+            ))
+        }
+        Command::AdmitExpected { base, .. } => Ok((
+            None,
+            Some(normalized_files(base)?),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )),
+        _ => Ok((
+            None,
+            None,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )),
+    }
+}
+
+/// The versions an agent says it read (`AdmitExpected`), which must be of
+/// requested paths.
+fn expected_versions(command: &Command, paths: &[String]) -> Result<Vec<ObservedFile>, CoreError> {
+    let Command::AdmitExpected { expected, .. } = command else {
+        return Ok(Vec::new());
+    };
+    let expected = normalized_files(expected)?;
+    if let Some(extra) = expected
+        .iter()
+        .find(|file| paths.binary_search(&file.path).is_err())
+    {
+        return Err(error(
+            "invalid_expected",
+            &format!(
+                "Expected version names {:?}, which this admission does not request",
+                extra.path
+            ),
+        ));
+    }
+    Ok(expected)
+}
+
 pub(crate) fn decide_admit(
     state: &State,
     command: &Command,
-    session_id: &String,
-    paths: &Vec<String>,
-    ttl_ms: &u64,
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let expected: &[ObservedFile] = match command {
-        Command::AdmitExpected { expected, .. } => expected,
-        _ => &[],
+    let Some((session_id, paths, ttl_ms)) = admission_request(command) else {
+        return Err(error("invalid_command", "Not an admission request"));
     };
-    let (operation, base, regions, overwrites, keys) = if let Command::AdmitExpected { base, .. } =
-        command
-    {
-        (
-            None,
-            Some(normalized_files(base)?),
-            &[][..],
-            &[][..],
-            Default::default(),
-        )
-    } else if let Command::AdmitTool {
-        operation,
-        base,
-        regions,
-        overwrites,
-        keys,
-        ..
-    } = command
-    {
-        validate_tool_identity(operation)?;
-        (
-            Some(operation.clone()),
-            Some(normalized_files(base)?),
-            regions.as_slice(),
-            overwrites.as_slice(),
-            keys.as_slice(),
-        )
-    } else {
-        (None, None, &[][..], &[][..], Default::default())
-    };
+    let (operation, base, regions, overwrites, keys) = admission_inputs(command)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
+    let expected = expected_versions(command, &paths)?;
     lines::validate_overwrites(overwrites, &paths)?;
     let regions = trusted_regions(regions, &paths, base.iter().flatten())?;
     let check = crate::keys::check_writes(
@@ -813,19 +872,6 @@ pub(crate) fn decide_admit(
                 "invalid_base",
                 &format!(
                     "Base version names {:?}, which this admission does not request",
-                    extra.path
-                ),
-            ));
-        }
-        let expected = normalized_files(expected)?;
-        if let Some(extra) = expected
-            .iter()
-            .find(|file| paths.binary_search(&file.path).is_err())
-        {
-            return Err(error(
-                "invalid_expected",
-                &format!(
-                    "Expected version names {:?}, which this admission does not request",
                     extra.path
                 ),
             ));

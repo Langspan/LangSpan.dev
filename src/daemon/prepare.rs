@@ -260,33 +260,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             paths: prepare_paths(state, session_id, paths)?,
             summary: summary.clone(),
         }),
-        Command::Admit {
-            session_id,
-            paths,
-            ttl_ms,
-        } => Ok(Command::Admit {
-            session_id: session_id.clone(),
-            paths: prepare_paths(state, session_id, paths)?,
-            ttl_ms: *ttl_ms,
-        }),
-        // The daemon reads the files itself: a sender's `base` is not trusted.
-        Command::AdmitExpected {
-            session_id,
-            paths,
-            ttl_ms,
-            expected,
-            ..
-        } => {
-            let expected = prepare_files(state, session_id, expected)?;
-            let base = disk_versions(state, session_id, &expected);
-            Ok(Command::AdmitExpected {
-                session_id: session_id.clone(),
-                paths: prepare_paths(state, session_id, paths)?,
-                ttl_ms: *ttl_ms,
-                expected,
-                base,
-            })
-        }
+        Command::Admit { .. } | Command::AdmitExpected { .. } => prepare_admit(state, command),
         Command::AdmitTool {
             session_id,
             paths,
@@ -679,6 +653,40 @@ fn file_key(root: &Path, key: &str) -> Result<String, crate::Error> {
         return Err("resolved file key exceeds 512 bytes".into());
     }
     Ok(relative)
+}
+
+/// A manual admission. For `AdmitExpected` the daemon reads the files
+/// itself: a sender's `base` is not trusted.
+fn prepare_admit(state: &State, command: &Command) -> Result<Command, crate::Error> {
+    match command {
+        Command::Admit {
+            session_id,
+            paths,
+            ttl_ms,
+        } => Ok(Command::Admit {
+            session_id: session_id.clone(),
+            paths: prepare_paths(state, session_id, paths)?,
+            ttl_ms: *ttl_ms,
+        }),
+        Command::AdmitExpected {
+            session_id,
+            paths,
+            ttl_ms,
+            expected,
+            ..
+        } => {
+            let expected = prepare_files(state, session_id, expected)?;
+            let base = disk_versions(state, session_id, &expected);
+            Ok(Command::AdmitExpected {
+                session_id: session_id.clone(),
+                paths: prepare_paths(state, session_id, paths)?,
+                ttl_ms: *ttl_ms,
+                expected,
+                base,
+            })
+        }
+        _ => Err("not a manual admission".into()),
+    }
 }
 
 /// The version on disk of each file the sender named, in the session's
