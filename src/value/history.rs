@@ -14,6 +14,7 @@ use std::{
 
 use serde_json::{Value, json};
 
+use super::policy;
 use super::windows::{HOUR_MS, Span, hours, median, minute};
 use crate::{Error, git};
 
@@ -404,16 +405,26 @@ impl History {
             };
             let held: Vec<_> = self.changes.iter().filter(|c| span.holds(c.at)).collect();
             let total = held.len() as u64;
+            let entry = |count: u64| {
+                let share = (total > 0).then(|| (count * 200 + total) / (2 * total));
+                json!({"count": count, "share": share})
+            };
             let mut types = serde_json::Map::new();
             for name in TYPES.iter().map(|t| Some(*t)).chain([None]) {
                 let count = held.iter().filter(|c| c.kind == name).count() as u64;
-                let share = (total > 0).then(|| (count * 200 + total) / (2 * total));
-                types.insert(
-                    name.unwrap_or("other").to_owned(),
-                    json!({"count": count, "share": share}),
-                );
+                types.insert(name.unwrap_or("other").to_owned(), entry(count));
             }
-            json!({"total": total, "types": types})
+            // The classes of the work-mix policy (issue #741).
+            let mut classes = serde_json::Map::new();
+            for name in policy::CLASSES.iter().map(|c| Some(*c)).chain([None]) {
+                let count = held
+                    .iter()
+                    .filter(|c| policy::class(c.kind) == name)
+                    .count();
+                let key = name.unwrap_or("unclassified").to_owned();
+                classes.insert(key, entry(count as u64));
+            }
+            json!({"total": total, "types": types, "classes": classes})
         };
         json!({"last_24h": of(24 * HOUR_MS), "last_7d": of(7 * 24 * HOUR_MS)})
     }
@@ -475,6 +486,15 @@ mod tests {
         assert_eq!(week["types"]["docs"], json!({"count": 1, "share": 20}));
         assert_eq!(week["types"]["other"], json!({"count": 1, "share": 20}));
         assert_eq!(day["types"]["docs"], json!({"count": 0, "share": 0}));
+        // feat is a feature, fix a bug, test and docs enablers, no type none.
+        let classes = |window: &Value| {
+            ["feature", "bug", "enabler", "unclassified"].map(|c| window["classes"][c].clone())
+        };
+        let entry = |count: u64, share: u64| json!({"count": count, "share": share});
+        let want = [entry(1, 33), entry(1, 33), entry(1, 33), entry(0, 0)];
+        assert_eq!(classes(day), want);
+        let want = [entry(1, 20), entry(1, 20), entry(2, 40), entry(1, 20)];
+        assert_eq!(classes(week), want);
         let empty = History::default().mix(now);
         assert_eq!(empty["last_24h"]["types"]["feat"]["share"], Value::Null);
     }

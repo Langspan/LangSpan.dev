@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "mix": {"feature": 70, "bug": 20, "enabler": 10}
+}
