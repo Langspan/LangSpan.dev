@@ -48,6 +48,11 @@ impl Fixture {
         fs::create_dir(&work).unwrap();
         fs::write(work.join("index.md"), INDEX).unwrap();
         git(&work, &["init", "-q"]);
+        // `commit --mine` runs without the machine's config, so the
+        // repository's own identity stands for the owner's; a runner whose
+        // account has no full name has none otherwise.
+        git(&work, &["config", "user.name", "Owner"]);
+        git(&work, &["config", "user.email", "owner@example.invalid"]);
         git(&work, &["add", "."]);
         git(&work, &["commit", "-q", "-m", "start"]);
         let daemon = support::coordinator(&base.join("state"));
