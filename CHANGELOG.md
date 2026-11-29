@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/Langspan/LangSpan.dev/compare/v0.15.0...v0.15.1) (2026-11-29)
+
+
+### Bug fixes
+
+* commit --mine commits the session's hunks and reports the rest ([#688](https://github.com/Langspan/LangSpan.dev/issues/688)) ([#695](https://github.com/Langspan/LangSpan.dev/issues/695)) ([bf663f7](https://github.com/Langspan/LangSpan.dev/commit/bf663f74e4c089b4c3e864be0a24fa7a6d1c7216))
+
 ## [0.15.0](https://github.com/Langspan/LangSpan.dev/compare/v0.14.0...v0.15.0) (2026-11-28)
 
 

@@ -1,16 +1,24 @@
 {
   "name": "langspan",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Coordinates Claude Code sessions that share a checkout: admission before edits, peer briefings and the langspan MCP tools. Needs the langspan binary on PATH; the plugin does not include it.",
-  "author": { "name": "LangSpan" },
+  "author": {
+    "name": "LangSpan"
+  },
   "homepage": "https://github.com/Langspan/LangSpan.dev/blob/main/docs/install.md#use-the-claude-code-plugin",
   "repository": "https://github.com/Langspan/LangSpan.dev",
   "license": "Apache-2.0",
-  "keywords": ["coordination", "hooks", "mcp"],
+  "keywords": [
+    "coordination",
+    "hooks",
+    "mcp"
+  ],
   "mcpServers": {
     "langspan": {
       "command": "langspan",
-      "args": ["mcp"]
+      "args": [
+        "mcp"
+      ]
     }
   }
 }
