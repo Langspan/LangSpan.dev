@@ -1199,7 +1199,8 @@
         "feature": 70,
         "bug": 20,
         "enabler": 10
-      }
+      },
+      "per_area": 1
     },
     "landed_on": null
   },
@@ -3909,7 +3910,26 @@
     "truncated": false,
     "command": "git -C /repo config langspan.dashboardGithub true"
   },
+  "wip": {
+    "source": "the coordinator's event log, with GitHub's issue labels for areas and types",
+    "per_area": 1,
+    "working": 0,
+    "no_issue": 0,
+    "state": "ok",
+    "areas": [],
+    "no_area": {
+      "sessions": 0,
+      "issues": []
+    },
+    "classes": {
+      "bug": 0,
+      "enabler": 0,
+      "feature": 0,
+      "unclassified": 0
+    }
+  },
   "confounders": [
+    "A session's work in progress is the earliest issue number in its latest prompt. A session whose prompt names none, or names another issue than the one it works on, is counted as its prompt says.",
     "A change that landed before the oldest window is not read, so a change waiting longer for a release shows as waiting since then at most, and a promotion before then is not counted.",
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",

@@ -39,7 +39,7 @@ test("the pinned answer becomes seven days of joined windows and both days", () 
   // No agent counted as working, so no merged-per-agent figure: never a division by zero.
   assert.equal(m.day.per_agent, undefined);
   assert.equal(Value.figures([{ merged: 6, feat: 1, fix: 2 }, { conc: 2.5 }]).per_agent, 2.4);
-  assert.equal(m.confounders.length, 15);
+  assert.equal(m.confounders.length, 16);
 });
 
 test("DORA's four keys are the server's 7 days, each with its band", () => {
@@ -207,6 +207,20 @@ test("the work mix is each class's share beside the target's two marks", () => {
   const week = Value.mix(m.delivery.mix.last_7d, m.delivery.policy);
   assert.equal(week.parts.reduce((n, p) => n + p.count, 0), week.total);
   assert.deepEqual(Value.mix(m.delivery.mix.last_7d, { state: "failed" }).ticks, [], "no target, no marks");
+});
+
+test("work in progress lists each area's sessions, the answer's over-limit mark, then those with no area", () => {
+  const pinned = Value.model(answer()).wip;
+  assert.deepEqual([pinned.ok, pinned.limit, pinned.working, pinned.rows], [true, 1, 0, []]);
+  const w = Value.wip({ state: "ok", per_area: 1, working: 4, no_issue: 1,
+    areas: [{ area: "area: H The person's view", sessions: 2, issues: [10, 15, "x"], over: true }, { area: "area: F", sessions: 1, issues: [3], over: "yes" }],
+    no_area: { sessions: 1, issues: [9] } });
+  assert.deepEqual(w.rows.map((r) => [r.area, r.sessions, r.issues, r.over]),
+    [["area: H The person's view", 2, [10, 15], true], ["area: F", 1, [3], false], ["", 1, [9], false]]);
+  assert.deepEqual([w.over, w.no_issue, w.limit], [1, 1, 1]);
+  const off = Value.wip({ state: "no_github", working: 2, detail: "run gh" });
+  assert.deepEqual([off.ok, off.why, off.working, off.rows], [false, "run gh", 2, []]);
+  assert.deepEqual([Value.wip(null).ok, Value.wip(null).limit], [false, null]);
 });
 
 test("a ghost chart is a fixed shape", () => {

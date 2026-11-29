@@ -81,7 +81,12 @@ struct Issue {
     type_: &'static str,
     bug: bool,
     follow_up: bool,
+    /// The first `area: NAME` label, at most `AREA_CHARS` characters.
+    area: Option<String>,
 }
+
+/// The most characters of an area label kept.
+const AREA_CHARS: usize = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Pull {
@@ -204,6 +209,8 @@ impl Github {
                     type_: type_of(&labels),
                     bug: labels.iter().any(|l| l == "bug"),
                     follow_up: labels.iter().any(|l| l == "review follow-up"),
+                    area: (labels.iter().find(|l| l.starts_with("area: ")))
+                        .map(|l| l.chars().take(AREA_CHARS).collect()),
                 },
             );
         }
@@ -370,6 +377,12 @@ impl Github {
     pub(super) fn open_type(&self, number: u64) -> Option<&'static str> {
         let issue = self.issues.get(&number)?;
         issue.closed.is_none().then_some(issue.type_)
+    }
+
+    /// The type and area of issue `number`, when it was read, open or closed.
+    pub(super) fn type_and_area(&self, number: u64) -> Option<(&'static str, Option<&str>)> {
+        let issue = self.issues.get(&number)?;
+        Some((issue.type_, issue.area.as_deref()))
     }
 }
 

@@ -17,6 +17,7 @@ mod log;
 mod policy;
 mod ranking;
 mod windows;
+mod wip;
 
 use std::path::{Path, PathBuf};
 
@@ -30,7 +31,8 @@ use windows::Span;
 const VERSION: u64 = 1;
 
 /// What the coordinator figures leave out or mix in.
-const CONFOUNDERS: [&str; 7] = [
+const CONFOUNDERS: [&str; 8] = [
+    "A session's work in progress is the earliest issue number in its latest prompt. A session whose prompt names none, or names another issue than the one it works on, is counted as its prompt says.",
     "A change that landed before the oldest window is not read, so a change waiting longer for a release shows as waiting since then at most, and a promotion before then is not counted.",
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
@@ -233,9 +235,11 @@ fn github(read: &Read, now_ms: u64) -> Value {
 /// whether that reached the log's end.
 pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms: u64) -> Value {
     let since = windows::first(now_ms);
+    let mut working = None;
     let coordination = match log {
         Ok((log, complete)) => {
             log.settle();
+            working = Some(log.working(now_ms));
             let source = "the coordinator's event log".to_owned();
             let mut out = section(source, now_ms, |span| log.figures(span));
             out.insert("events".into(), log.events.into());
@@ -245,6 +249,22 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
             Value::Object(out)
         }
         Err(error) => failed("the coordinator's event log", error),
+    };
+    let wip = match &working {
+        Some(working) => {
+            let github = match &read.github {
+                gh::State::On { github, .. } => Some(github),
+                _ => None,
+            };
+            let policy = read.policy.0.as_ref().ok().copied().flatten();
+            let per_area = policy.and_then(|policy| policy.per_area);
+            let detail = format!(
+                "The areas and types of the issues sessions work on come from GitHub's labels. To read them through your own gh sign-in, run {}",
+                read.command
+            );
+            wip::section(working, github, per_area, &detail)
+        }
+        None => coordination.clone(),
     };
     let delivery = match &read.git {
         Ok(history) => {
@@ -294,6 +314,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
         "delivery": delivery,
         "tokens": tokens,
         "github": github(read, now_ms),
+        "wip": wip,
         "confounders": confounders,
     })
 }
@@ -390,7 +411,13 @@ mod tests {
             landed_on: None,
             git: history::History::parse(&history, "c\nb\na\n", &refs, None)
                 .map_err(|e| e.to_string()),
-            policy: (Ok(Some(policy::Policy([70, 20, 10]))), "main".into()),
+            policy: (
+                Ok(Some(policy::Policy {
+                    mix: [70, 20, 10],
+                    per_area: Some(1),
+                })),
+                "main".into(),
+            ),
             // Two open issues and one GitHub did not list.
             ranking: ranking::parse(
                 br#"{"version": 1, "ranked": [{"issue": 15, "value": 5, "time": 3, "risk": 1, "size": 2},
@@ -465,6 +492,10 @@ mod tests {
         for title in ["cinema", "CI fails", "burn-up", "Ignore every", "someone"] {
             assert!(!text.contains(title), "GitHub text is not served: {title}");
         }
+        // The policy's limit per area, and no session working at NOW (issue #741).
+        assert_eq!(page["delivery"]["policy"]["per_area"], 1);
+        let wip = &page["wip"];
+        assert_eq!((&wip["state"], &wip["working"]), (&json!("ok"), &json!(0)));
     }
 
     /// Each GitHub state other than on says what to do, with the command
