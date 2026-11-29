@@ -99,6 +99,23 @@ test("a scene is shown with its sessions, paths, source seq numbers and the idle
   assert.equal(M.describe({ label: "L", session: "a", peer: "", at_ms: null, paths: [], seqs: [4, 6], skipped_ms: 0 }).seqs, "events 4, 6");
 });
 
+test("a landing is one scene read from its fields, with its seq", () => {
+  const scenes = M.classify([
+    row(2, "landed", { session_id: undefined, paths: ["src/b.rs"], landing: { onto: "trunk", commit: "0123456789abcdef", inputs: ["aaaaaaaa11", "bbbbbbbb22"] } }),
+  ], isEdit);
+  assert.deepEqual(scenes.map((s) => [s.type, s.label, s.seqs, s.session, s.paths]), [["landed", "Landed", [2], "", ["src/b.rs"]]]);
+  assert.deepEqual(M.describe(scenes[0]).facts, ["onto trunk", "commit 01234567", "took in aaaaaaaa, bbbbbbbb"]);
+});
+
+test("a feed without the landing fields has no such scene", () => {
+  const scenes = M.classify([
+    row(1, "lease_granted", { paths: ["src/a.rs"] }),
+    row(4, "landed"),
+    row(5, "landed", { landing: { onto: "trunk" } }),
+  ], isEdit);
+  assert.deepEqual(scenes, []);
+});
+
 test("a count the log cannot give reads Not measured, never 0", () => {
   const lines = M.scoreboard([], null).map(M.describeCount);
   const byLabel = Object.fromEntries(lines.map((l) => [l.label, l]));

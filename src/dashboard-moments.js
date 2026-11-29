@@ -7,16 +7,18 @@
 // Paths are data, never interpreted.
 "use strict";
 var LangSpanMoments = (function () {
-  // The scene types the feed's rows can establish today. "Rename held" and
-  // "Landed" need facts the feed does not serve yet (a rename's old path, a
-  // landing), so they are not classified rather than guessed.
-  const SCENES = ["briefed", "held_then_wrote", "heard_a_change", "kept_apart", "talked"];
+  // The scene types the feed's rows can establish. "Landed" comes only from
+  // the `landing` field a row carries; a feed without it has no such scene,
+  // never a guess. "Rename held" waits for the feed to serve a held rename
+  // (issue #755): a hook's hold is not in the event log yet.
+  const SCENES = ["briefed", "held_then_wrote", "heard_a_change", "kept_apart", "talked", "landed"];
   const LABELS = {
     briefed: "Briefed",
     held_then_wrote: "Held then wrote",
     heard_a_change: "Heard a change",
     kept_apart: "Same files kept apart",
     talked: "Talked",
+    landed: "Landed",
   };
   // A write that follows its own hold within this long counts as the same scene.
   const RETRY_MS = 10 * 60 * 1000;
@@ -31,14 +33,21 @@ var LangSpanMoments = (function () {
   function classify(events, isEditTool) {
     const rows = (Array.isArray(events) ? events : []).filter((e) => e && typeof e === "object").slice().sort((a, b) => a.seq - b.seq);
     const scenes = [];
-    const add = (type, session, at, paths, seqs, peer) =>
-      scenes.push({ type, label: LABELS[type], session: session || "", peer: peer || "", at_ms: at == null ? null : at, paths: paths || [], seqs });
+    const add = (type, session, at, paths, seqs, peer, facts) =>
+      scenes.push({ type, label: LABELS[type], session: session || "", peer: peer || "", at_ms: at == null ? null : at, paths: paths || [], seqs, facts: facts || [] });
     const wrote = typeof isEditTool === "function" ? isEditTool : () => false;
     const used = new Set();
     rows.forEach((e, i) => {
       if (e.type === "briefing_delivered") add("briefed", e.session_id, e.at_ms, [], [e.seq]);
       else if (e.type === "inflight_delivered" || e.type === "interface_alerted") add("heard_a_change", e.session_id, e.at_ms, e.paths, [e.seq]);
       else if (e.type === "remote_message_delivered") add("talked", e.session_id, e.at_ms, [], [e.seq]);
+      else if (e.type === "landed" && e.landing && typeof e.landing === "object" && e.landing.commit && e.landing.onto) {
+        const inputs = Array.isArray(e.landing.inputs) ? e.landing.inputs.filter((o) => typeof o === "string") : [];
+        const short = (oid) => String(oid).slice(0, 8);
+        const facts = ["onto " + e.landing.onto, "commit " + short(e.landing.commit)];
+        if (inputs.length) facts.push("took in " + inputs.map(short).join(", "));
+        add("landed", e.session_id, e.at_ms, e.paths, [e.seq], "", facts);
+      }
       else if (e.type === "write_refused") {
         // A hold by a peer on a path, answered by the same session's edit of
         // it afterwards (within RETRY_MS) is one scene; one never answered
@@ -99,6 +108,7 @@ var LangSpanMoments = (function () {
       title: scene.label,
       sessions,
       paths: scene.paths.slice(),
+      facts: (scene.facts || []).slice(),
       seqs,
       skipped: scene.skipped_ms > 0 ? seconds(scene.skipped_ms) + " of quiet time skipped" : "",
     };

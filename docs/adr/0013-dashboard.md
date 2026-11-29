@@ -51,7 +51,9 @@ adds the facts the Live view's cards and wires read, each optional and taken
 from one event type only: a `write_refused` row's `peer_session_id` and
 `refusal` kind, an `operation_observed` row's `tool` (clipped) and `result`,
 a `source_observed` row's `origin`, and a `clock_anchored` row's `wall_ms`
-and `clock_ms`. They are IDs, enums and numbers; the input digest stays out.
+and `clock_ms`, and a `landed` row's `landing` (issue #755): the `onto`
+branch, the landed `commit` and up to eight `inputs`, the commits it took in.
+They are IDs, enums, numbers and Git names; the input digest stays out.
 A version 1 reader ignores them, and a version 2 reader decodes a version 1
 row without them (`fixtures/dashboard-events-v2.json` is the golden page).
 The server then drops the paths Git ignores in each row's workspace (its own,

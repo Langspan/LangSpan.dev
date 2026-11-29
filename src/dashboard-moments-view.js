@@ -33,6 +33,7 @@ function renderMoments() {
     add(card, el('h4', null, shown.title));
     if (shown.sessions.length) add(card, el('p', null, 'Sessions: ' + shown.sessions.join(' and ')));
     if (shown.paths.length) add(card, el('p', null, 'Paths: ' + shown.paths.join(', ')));
+    for (const fact of shown.facts) add(card, el('p', null, fact));
     add(card, el('p', 'mv-seqs', 'From ' + shown.seqs));
     const controls = el('div', 'mv-controls');
     for (const [name, label, step] of [['prev', 'Previous', -1], ['next', 'Next', 1]]) {
