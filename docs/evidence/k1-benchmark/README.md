@@ -78,8 +78,35 @@ summed; cache reads are most of each figure.
   remote in every trial (6 to 10 publications observed per participant). In
   none of the five did LangSpan place an interface notice in either
   session's context, and in 2 of 5 a stale caller merged and needed repair.
-  That is a gap to investigate, not a coordination result. It is no worse
-  than worktrees alone, which failed 5 of 5 at the same N.
+  It is no worse than worktrees alone, which failed 5 of 5 at the same N.
+  The cause is the transport's design, not a lost message (see below).
+
+## Why no interface notice crossed the remote
+
+The event logs of all five `langspan_remote` trials show the same thing.
+The changer's own coordinator recorded the signature change once per trial
+(`interface_changed`: `def days_left(day)` became
+`def days_left(day, today)`). The changer was on `mB` in three trials and on
+`mA` in two. The other participant's coordinator recorded none. At N = 2 each participant has one session, so
+the coordinator that saw the change had no other session to tell, and the
+one with the dependent had nothing to tell it.
+
+What crosses is the payload
+[ADR 0006](../../adr/0006-remote-awareness-through-git-refs.md#decision)
+defines: per session, its host, branch, task line and up to eight paths
+being edited and eight recently edited. It holds no signature, by that
+decision. The changer's publications carried `shelf/dates.py` among its
+recent paths, and every publication but the last, sent after the session
+ended, carried its task line. So the dependent could learn only that the
+changer had edited the file, not what changed in it.
+
+Carrying interface changes across machines would change ADR 0006's
+payload. That is a coordination feature
+[ADR 0017](../../adr/0017-large-coordination-features-wait-for-measurement.md)
+holds until a run shows the problem it solves. This run shows the gap at
+N = 2 on one family. It does not show that closing it would help:
+awareness only, on one machine, passed the same family at N = 2 with the
+same seeds.
 
 ## What this does not show
 
@@ -93,7 +120,9 @@ summed; cache reads are most of each figure.
   recorded `Write` and `Edit` calls left, so the replay does not count it.
   `rename_vs_new_caller` does not measure that count.
 - Two of the issue's task families, duplicate pickup and concurrent edits to
-  one file, have no seeded family or oracle yet. Duplicate work was counted
+  one file, were not run. Their seeded tasks and oracles
+  (`duplicate_pickup`, `same_file_edits`) were added after this run, in
+  8000f253, and have only had stand-in dry runs. Duplicate work was counted
   in every trial here (none found).
 - The cross-machine arm ran both participants on one Mac, each with its own
   coordinator, state directory and clone, sharing one bare Git remote. It is
