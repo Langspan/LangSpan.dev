@@ -377,6 +377,7 @@ class Workspace:
         self.paths = []  # every .rs file of the root crate's src/, tests included
         self.roles = {}  # "namespace::file" -> adapter or feature
         tests = set()
+        inline = []
         for d in dirs:
             crate = _crate_name(os.path.join(root, d, "Cargo.toml"))
             src = os.path.join(d, "src")
@@ -397,9 +398,12 @@ class Workspace:
                     parent = path[:-3] if f not in ("lib.rs", "main.rs", "mod.rs") else os.path.dirname(path)
                     for name in source.test_modules:
                         tests.update({f"{parent}/{name}.rs", f"{parent}/{name}/mod.rs"})
-        for path in tests:
-            self.sources.pop(path, None)
-            self.crate_of.pop(path, None)
+                        # A test module declared inside an inline `mod x { }` lives one directory deeper.
+                        inline.append((parent + "/", f"/{name}.rs"))
+        for path in list(self.sources):
+            if path in tests or any(path.startswith(d) and path.endswith(n) for d, n in inline):
+                self.sources.pop(path, None)
+                self.crate_of.pop(path, None)
         self.ns = load_namespaces(root)
         self.roles.update(self.ns.roles if self.ns else {})
         self.modules = {_module_path(p)[0] for p in self.sources if self._in_src(p) and _module_path(p)}
