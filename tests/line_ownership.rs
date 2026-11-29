@@ -684,3 +684,4 @@ fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
     assert_eq!(collisions(true)["items"], json!([]));
     let all = collisions(false);
     assert_eq!(all["items"][0]["state"], "resolved", "{all}");
+}
