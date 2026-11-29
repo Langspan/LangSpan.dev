@@ -190,7 +190,7 @@ export type GitTroubleKind = "conflict" | "rejected_push" | "revert";
 /** The Git command that met the trouble. */
 export type GitVerb = "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
 
-** One workspace's Git trouble seen in agents' shells; capability `git_trouble`. */
+/** One workspace's Git trouble seen in agents' shells; capability `git_trouble`. */
 export interface LiveTrouble {
   conflicts: number;
   rejected_pushes: number;
