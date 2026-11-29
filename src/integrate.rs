@@ -342,6 +342,18 @@ pub enum Combination {
     },
 }
 
+impl Combination {
+    /// None when it combined cleanly; else the paths that conflicted, none
+    /// when a rewrite stopped it.
+    pub(crate) fn conflict_paths(&self) -> Option<&[String]> {
+        match self {
+            Self::Clean(_) => None,
+            Self::Conflict { paths, .. } => Some(paths),
+            Self::NotAdapted { .. } | Self::NotRebased { .. } => Some(&[]),
+        }
+    }
+}
+
 /// Git settings every combination uses, whatever the owner's configuration:
 /// the result, and so the evidence for it, does not depend on them. Renames
 /// are followed, bounded: inexact renames are looked for among at most 1000

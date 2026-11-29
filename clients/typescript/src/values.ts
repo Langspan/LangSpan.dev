@@ -292,7 +292,7 @@ export type AttemptResult =
   | { type: "refused" }
   | { type: "not_ready" }
   | { type: "check_failed" }
-  | { type: "not_combinable" }
+  | { type: "not_combinable"; paths?: string[] }
   | { type: "nothing_to_land" }
   | { type: "error" }
   | { type: "push_unknown" };

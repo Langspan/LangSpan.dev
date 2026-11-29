@@ -15,6 +15,7 @@ fn kind(kind: CollisionKind) -> &'static str {
         CollisionKind::Stale => "stale",
         CollisionKind::UnreadLines => "unread_lines",
         CollisionKind::Commit => "commit",
+        CollisionKind::Landing => "landing",
     }
 }
 
@@ -45,11 +46,15 @@ fn line(item: &Collision, now_ms: u64) -> String {
     if item.paths.len() > PATHS_SHOWN {
         paths.push(format!("and {} more", item.paths.len() - PATHS_SHOWN));
     }
-    let sessions: Vec<String> = item
+    let mut sessions: Vec<String> = item
         .sessions
         .iter()
         .map(|session| clean(session, 64))
         .collect();
+    if sessions.is_empty() {
+        // A landing from the owner's terminal names no session.
+        sessions.push("terminal".into());
+    }
     let closed = match item.state {
         CollisionState::Open => String::new(),
         closed => format!("  ({})", state(closed)),
