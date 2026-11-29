@@ -1,0 +1,1 @@
+the `collisions` command and its `collisions` outcome: the refused writes and held commits of a workspace still to reconcile, derived from the event log (roadmap B19)
