@@ -4,16 +4,18 @@
 //! repository and journal entries made by constructed Claude Code events.
 //! Processes, Git and the daemon are what is verified here.
 
+mod support;
+
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
+use support::git;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
@@ -32,12 +34,6 @@ fn git_command(root: &Path) -> Process {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
     command
-}
-
-fn git(root: &Path, arguments: &[&str]) -> String {
-    let output = git_command(root).args(arguments).output().unwrap();
-    assert!(output.status.success(), "git {arguments:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap()
 }
 
 fn stderr(output: &Output) -> String {
@@ -115,26 +111,16 @@ impl Fixture {
             .unwrap()
     }
 
-    fn hook(&self, event: Value) {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+    /// One Claude Code event through the hook, which must exit with 0.
+    fn hook_ok(&self, event: Value) {
+        let output = support::hook_call(
+            &self.state(),
+            "claude-code",
+            "work",
+            &self.work(),
+            &["--budget-ms", "4000"],
+            &event,
+        );
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     }
 
@@ -142,13 +128,13 @@ impl Fixture {
     fn edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "old_string": old, "new_string": new});
-        self.hook(json!({
+        self.hook_ok(json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
             "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
         }));
         let content = fs::read_to_string(&path).unwrap();
         fs::write(&path, content.replacen(old, new, 1)).unwrap();
-        self.hook(json!({
+        self.hook_ok(json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
             "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
             "tool_response": {"filePath": path},
@@ -165,7 +151,7 @@ impl Fixture {
                 "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
             })
         };
-        self.hook(event("PreToolUse"));
+        self.hook_ok(event("PreToolUse"));
         let output = Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["-c", command])
@@ -174,7 +160,7 @@ impl Fixture {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .unwrap();
-        self.hook(event("PostToolUse"));
+        self.hook_ok(event("PostToolUse"));
         output
     }
 
