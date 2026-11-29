@@ -234,6 +234,22 @@ The answer lists its confounders. The same log, history, transcripts, GitHub
 answers and time give the same answer; `fixtures/value-v1.json` pins its
 shape. No figure is judged by a model.
 
+### Replay
+
+`langspan dashboard --replay DIR` adds a Replay view: two recorded benchmark
+runs of one task side by side, one in the `worktrees` arm and one in the
+`langspan` arm. `DIR` is a benchmark `--output` directory, or a directory of
+such runs, each with a `record.json`. The dashboard takes the newest run of
+each arm, preferring two of the same family, seed and session count. Each
+column shows the run's date, host, model and number of runs, where LangSpan
+held a write, a timeline, and the oracle's three figures: stale-name writes
+admitted, whether the combined build passed, and the time to fix the last
+caller. A dry run, a stand-in agent or a run that did not finish shows why it
+has no numbers, never a zero. Without `--replay` the view is not offered and
+`GET /api/replay` answers 404. It is GET only, behind the token, and a
+record's text is drawn as text. No run record from a real Claude Code run is
+retained yet, so the tests use records they write themselves.
+
 ### GitHub data
 
 GitHub data is off by default, and nothing is sent over the network while it

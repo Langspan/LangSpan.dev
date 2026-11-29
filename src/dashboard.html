@@ -301,6 +301,7 @@ details.counts { margin-top: 18px; }
 @media (max-width: 759px) { #live-view .live-canvas { --row-h: 176px; } }
 /*langspan:live-view-css*/
 /*langspan:value-view-css*/
+/*langspan:replay-view-css*/
 </style>
 </head>
 <body>
@@ -359,7 +360,13 @@ details.counts { margin-top: 18px; }
   <div class="views" id="views" role="group" aria-label="View" hidden>
     <button class="button" type="button" id="view-live" aria-pressed="true" aria-controls="live-view">Live</button>
     <button class="button" type="button" id="view-value" aria-pressed="false" aria-controls="value-view">Value</button>
+    <button class="button" type="button" id="view-replay" aria-pressed="false" aria-controls="replay-view" hidden>Replay</button>
   </div>
+  <!-- The Replay view (issue #495): offered only when started with --replay DIR. -->
+  <section id="replay-view" aria-labelledby="replay-heading" hidden>
+    <div class="vv-head"><h2 id="replay-heading">Replay: worktrees only against LangSpan</h2><p>Two recorded benchmark runs of one task. A figure appears only for a real, finished run.</p></div>
+    <div id="replay-body"></div>
+  </section>
   <figure class="live" id="live-view" data-live-view hidden>
     <div class="live-band">
     <div class="live-frame">
@@ -502,6 +509,7 @@ details.counts { margin-top: 18px; }
 /*langspan:live-model*/
 /*langspan:live-view*/
 /*langspan:value-model*/
+/*langspan:replay-model*/
 /*langspan:demo-scenes*/
 const LIVE = DEMO_SCENES === null;
 const token = LIVE ? (new URLSearchParams(window.location.search).get('t') || '') : '';
@@ -1409,17 +1417,20 @@ const feed = { events: [], next: 0, started: false };
 let liveView = null;
 // The view lives in the URL as #live or #value; an old #files link, or any
 // other, lands on Live. What is not coordinated shows with Live only.
-const VIEWS = { live: 'live', value: 'value', files: 'live' };
+const VIEWS = { live: 'live', value: 'value', replay: 'replay', files: 'live' };
 let viewChoice = null;
 function showView(which) {
   viewChoice = which;
   byId('view-live').setAttribute('aria-pressed', String(which === 'live'));
   byId('view-value').setAttribute('aria-pressed', String(which === 'value'));
+  if (which === 'replay' && byId('view-replay').hidden) which = 'live'; // not started with --replay
   byId('live-view').hidden = which !== 'live';
   byId('value-view').hidden = which !== 'value';
   byId('uncoordinated').hidden = which !== 'live' || !byId('uncoordinated-list').childElementCount;
+  byId('view-replay').setAttribute('aria-pressed', String(which === 'replay'));
   if (location.hash !== '#' + which) history.replaceState(null, '', '#' + which);
   if (which === 'live' && liveView) liveView.relayout();
+  byId('replay-view').hidden = which !== 'replay';
   if (which === 'value') { renderValue(); valueDue(); }
 }
 const hashView = () => VIEWS[location.hash.slice(1)] || 'live';
@@ -1428,6 +1439,7 @@ byId('view-value').addEventListener('click', () => showView('value'));
 window.addEventListener('hashchange', () => { if (viewChoice) showView(hashView()); });
 async function eventsPage(after, limit = 1000) {
   const controller = new AbortController();
+byId('view-replay').addEventListener('click', () => showView('replay'));
   const timer = window.setTimeout(() => controller.abort(), 8000);
   try {
     const response = await fetch('/api/events?after=' + after + '&limit=' + limit, { headers: { 'X-LangSpan-Token': token }, cache: 'no-store', signal: controller.signal });
@@ -1485,6 +1497,8 @@ startValue();
 
 // ---- Demo: the same renderer over fictional, labeled scenes -------------------
 function startDemo() {
+/*langspan:replay-view*/
+if (LIVE) startReplay();
   const scenes = DEMO_SCENES;
   let index = 0;
   let timer = null;
