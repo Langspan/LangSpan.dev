@@ -160,6 +160,9 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
                     message.acknowledged.len()
                 ),
                 langspan_core::Recipient::NextSession {} => "the next session (handoff)".into(),
+                langspan_core::Recipient::Paths {
+                    symbol: Some(name), ..
+                } => format!("sessions working on {name}"),
                 langspan_core::Recipient::Paths { paths, .. } => {
                     format!("sessions working on {paths:?}")
                 }

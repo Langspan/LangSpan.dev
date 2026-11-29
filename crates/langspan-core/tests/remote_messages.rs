@@ -102,6 +102,7 @@ fn send_as(from: &str, to: Option<&str>, text: &str, paths: &[&str], remote: boo
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
         to_paths: Vec::new(),
+        to_symbol: None,
         remote,
         sender_source: None,
     }

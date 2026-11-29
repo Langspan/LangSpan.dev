@@ -371,7 +371,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  next prompt or start (Claude Code: also mid-turn).
                                  --remote on also tells every session on other
                                  machines, for 30 minutes, where the owner shares
-                                 messages. --to-path tells each session concerned
+                                 messages. --to-symbol NAME tells the sessions working on a
+                                 file that mentions NAME. --to-path tells each session concerned
                                  with a PATH, decided at each briefing for 30 minutes
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace

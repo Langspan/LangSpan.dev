@@ -65,6 +65,7 @@ fn send(from: Option<&str>, to: Option<&str>, text: &str, paths: &[&str]) -> Com
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
         to_paths: Vec::new(),
+        to_symbol: None,
         remote: false,
         sender_source: None,
     }
@@ -215,6 +216,7 @@ fn recipients_and_senders_must_be_sessions_of_that_workspace() {
             text: "hi".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
+            to_symbol: None,
             remote: false,
             sender_source: None,
         }),
@@ -1174,6 +1176,8 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             to,
             text,
             paths,
+            to_paths,
+            to_symbol,
             remote,
             ..
         } => Command::SendMessage {
@@ -1182,7 +1186,8 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             to,
             text,
             paths,
-            to_paths: Vec::new(),
+            to_paths,
+            to_symbol,
             remote,
             sender_source: source.map(str::to_owned),
         },

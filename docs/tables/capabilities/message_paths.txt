@@ -1,1 +1,1 @@
-the `paths` message recipient, and `send_message`'s `to_paths` (issue #63)
+the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63)

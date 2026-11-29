@@ -492,6 +492,7 @@ TestFailure
 TestHistory
 TestLearning
 TestResults
+ToSymbol
 Today
 TodayChecks
 TodayLandings

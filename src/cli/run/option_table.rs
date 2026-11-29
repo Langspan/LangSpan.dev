@@ -180,6 +180,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--parameter", Some("p")),
     ("--default", Some("d")),
     ("--to-path", None),
+    ("--to-symbol", Some("Name")),
     ("--from", Some("s1")),
     ("--adopt", Some("s2")),
     ("--home", Some("HOME2")),
