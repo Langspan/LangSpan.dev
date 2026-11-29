@@ -45,7 +45,7 @@ written. Hosts default to those whose configuration directory exists. An
 explicit `--home` ignores `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 `LANGSPAN_STATE_DIR` and `XDG_STATE_HOME`, so a run against a test home cannot
 reach the real one; without it, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are
-honoured as each host documents.
+honored as each host documents.
 
 **What is written where.**
 
@@ -146,7 +146,7 @@ or the reverse, or a `langspan` server LangSpan did not write, need attention.
   file changes a second time, nothing is written and the error asks to close
   the program changing it. The same check guards every file `install`,
   `uninstall` and `hooks install` write. What remains is the instant between
-  that read and the rename: without a lock the hosts honour it cannot be
+  that read and the rename: without a lock the hosts honor it cannot be
   closed, so running `install` with Claude Code closed is still safest. If the file is
   over 1 MiB, `install` refuses; `claude mcp add-json --scope user langspan
   '<entry>'` is the host's own route.

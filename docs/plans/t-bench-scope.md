@@ -32,7 +32,7 @@ nightly failure still opens or updates one issue.
    - `permissions: {}`, job `contents: read`; a `nightly-report` job
      (`issues: write`, no checkout, fixed title "Nightly benchmark dry runs on
      main failed") opens or comments on one issue.
-   - `concurrency` per workflow and ref, cancelling superseded PR runs.
+   - `concurrency` per workflow and ref, canceling superseded PR runs.
 2. **`check.yml`**: every `LANGSPAN_BENCH_DRY_RUNS` becomes the literal
    `skip` (build and shard jobs, Linux and macOS), and the `dry_runs` job
    outputs go. The nightly-report text says the dry runs moved to
@@ -62,7 +62,7 @@ nightly failure still opens or updates one issue.
   file).
 - Update the existing shard assertion that expects
   `needs.{build}.outputs.dry_runs` to expect `skip`.
-- The `ci-changes.sh` decision tests stay unchanged (behaviour unchanged).
+- The `ci-changes.sh` decision tests stay unchanged (behavior unchanged).
 - Break check: point one `check.yml` line back at the output and confirm the
   first test fails.
 

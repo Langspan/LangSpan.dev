@@ -430,7 +430,7 @@ in [ADR 0004](adr/0004-automatic-peer-briefing.md).
 | Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | Codex has no session-end event; subagent events are unsupported. |
 | Activity | Per-session record of the 32 most recent successful edits and the owner's task line, derived from events | Times are per daemon generation; a restart hides earlier activity until the session acts again. |
 | Relevance | Same checkout or same repository (linked worktrees), current generation, not exited, active within 30 minutes; overlap with the asker's own work first | A worktree joins its repository as it registers (issue #614); if Git doesn't answer within 500 ms there, not before its first complete scan. Separate clones are not grouped. |
-| Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labelled as data | Mid-turn changes reach a peer at its next prompt. |
+| Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labeled as data | Mid-turn changes reach a peer at its next prompt. |
 | Interfaces | `langspan brief`, MCP `langspan_brief` (ten tools), protocol 3 with golden vectors | Status is still unpaginated. |
 | Portability | Builds and passes the suite on macOS arm64 as well as Linux | Process evidence remains Linux-only. |
 
@@ -491,7 +491,7 @@ two-machine, hosted-remote or two-developer run exists.
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
 | Evidence | `check run` binds a command's result to the exact tree it could read; inconclusive if the tree moved or the command did not finish | The command's environment is not part of the identity. Ignored files are not in the tree. |
-| Applicability | `check status` compares with the tree now; a pass elsewhere is labelled as not applying; observed changes mark records | Records are local to one daemon. |
+| Applicability | `check status` compares with the tree now; a pass elsewhere is labeled as not applying; observed changes mark records | Records are local to one daemon. |
 | Combining | `integrate check` merges branches onto the fetched target in the object database, reports conflicting paths, runs the check in a temporary checkout | No conflict resolution; order is the owner's; dependencies are not inferred. |
 | Landing | `land` pushes only with a passing check for exactly the combined tree; never forced; dry run unless `--apply`; with `--apply` it takes a push turn per workspace and target, fetches inside it, and retries a target that moved up to 3 attempts, landing a new tree only on its own passing check (`--check-again`); MCP `langspan_integrate_check` and `langspan_land` call the same operations | Hosted branch protection untested. Not transactional if recording fails after the push. A landing that finds the turn held waits in a bounded first-come line (8 per target, `--wait-s` default 240 s, cancellable; exit 7 if it does not get the turn). Conflicts are reported with hunks; renames that landed are followed and reported. |
 
@@ -819,7 +819,7 @@ cross-platform acceptance, coverage accounting and retention remain open.
    applicability; keep genuine source-base validation explicitly separate from
    semantic tool-input hashing.
 5. Keep M7 code context conditional on M5's evidence. Validate the selected
-   platforms and distribution/signing path, and settle the release/licence
+   platforms and distribution/signing path, and settle the release/license
    choices before release.
 
 ### Dependency audit caveat

@@ -2,10 +2,10 @@
 
 These entries cover the first local coordination slice. Versions and transitive
 packages are pinned in `Cargo.lock`; the compiler is pinned in
-`rust-toolchain.toml`. Dependency code is linked under its own licence; no implementation code
+`rust-toolchain.toml`. Dependency code is linked under its own license; no implementation code
 from another coordination tool is copied.
 
-| Dependency | Purpose | Licence | Size / scope | Why use it; replacement path |
+| Dependency | Purpose | License | Size / scope | Why use it; replacement path |
 | --- | --- | --- | --- | --- |
 | `serde` 1.0.229 | Typed, versioned JSON contracts and persisted events | MIT OR Apache-2.0 | Derive macros plus serialization traits; release footprint not measured yet | Hand-written parsing increases contract drift; another serializer could replace the adapter and derives. |
 | `serde_json` 1.0.154, `preserve_order` | Bounded JSON messages and SQLite event/receipt encoding; `preserve_order` keeps a user's key order when hook installation rewrites their settings file | MIT OR Apache-2.0 | JSON parser/encoder. The feature links `indexmap` and `foldhash`, which were already in the lockfile through other dependencies; release footprint not measured yet | Keeps one encoding for all surfaces; replace behind the protocol and store adapters. |
@@ -25,7 +25,7 @@ from another coordination tool is copied.
 
 Hook retry identities use a hand-written SHA-256 (`src/ids/sha256.rs`, about 90 lines) instead of a crate. It names retries and identifies observed local content/process incarnations; it is not used for authentication or secrecy. It's pinned to FIPS 180-4 test vectors, and its derived IDs to vectors computed independently with Python `hashlib`. It can be replaced by any audited SHA-256 crate without changing the IDs.
 
-The observer also uses a hand-written SHA-1 (`src/sha1.rs`, about 70 lines) for one purpose: computing the Git blob ID of a working file in a SHA-1 repository, to tell whether it equals the indexed blob without starting a Git process per file. It is not used for authentication, secrecy or integrity against an adversary. It's pinned to FIPS 180-4 test vectors and to a blob ID checked against `git hash-object`. It can be replaced by any SHA-1 crate without changing behaviour.
+The observer also uses a hand-written SHA-1 (`src/sha1.rs`, about 70 lines) for one purpose: computing the Git blob ID of a working file in a SHA-1 repository, to tell whether it equals the indexed blob without starting a Git process per file. It is not used for authentication, secrecy or integrity against an adversary. It's pinned to FIPS 180-4 test vectors and to a blob ID checked against `git hash-object`. It can be replaced by any SHA-1 crate without changing behavior.
 
 The dashboard (ADR 0013) adds no dependency. Its HTTP server is the standard
 library's `TcpListener` serving two fixed `GET` routes with bounded request
@@ -44,7 +44,7 @@ sizes are not measurements of this application.
 
 `cargo-deny` 0.22.1 (MIT OR Apache-2.0) checks the locked dependency graph for
 the four release targets against `deny.toml`: RustSec advisories (it replaced
-`cargo-audit` 0.23.0 here), the licence allow-list, banned or wildcard
+`cargo-audit` 0.23.0 here), the license allow-list, banned or wildcard
 requirements, and that every crate comes from crates.io. The allow-list is
 exactly what the tree uses today, found with `cargo deny check licenses`:
 Apache-2.0, MIT, Unicode-3.0 (`unicode-ident`) and Zlib (`foldhash`). It is
@@ -82,7 +82,7 @@ only runs on `main` save the cache.
 The release workflow (`.github/workflows/release.yml`) runs only in the
 public repository and adds build-time tools, none linked into LangSpan:
 `cargo-about` 0.9.3 (MIT OR Apache-2.0) writes `THIRD-PARTY-LICENSES.html`
-from `packaging/about.toml`, with the same licence allow-list as `deny.toml`;
+from `packaging/about.toml`, with the same license allow-list as `deny.toml`;
 `cargo-cyclonedx` 0.5.10 (Apache-2.0) writes a CycloneDX 1.5 SBOM per target.
 Its actions, pinned the same way: `googleapis/release-please-action` v5.0.0
 (`45996ed1f6d02564a971a2fa1b5860e934307cf7`, Apache-2.0),

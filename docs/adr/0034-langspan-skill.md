@@ -123,8 +123,8 @@ the project files a given session's chain includes.
   after a stale-source refusal and uses `commit --mine` in a shared checkout,
   is left to the maintainers.
 - The skill describes only what the code does today, and a renamed command,
-  option, tool or message fails a test. A change of behaviour that keeps the
-  same words is not caught: the text must still be read when behaviour
+  option, tool or message fails a test. A change of behavior that keeps the
+  same words is not caught: the text must still be read when behavior
   changes.
 - The skill is advice. Nothing is held or refused through it, and on a host
   whose hooks are not installed or not trusted it is the only coordination the

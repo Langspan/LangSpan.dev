@@ -84,7 +84,7 @@ against, so it stays an owner command, as with `remote enable`.
   old root): the ID, notes, pending messages, check records, landings, the
   automatic check and the remote setting stay, since they name
   workspace-relative paths. An automatic check waiting to run or running in
-  the old root is cancelled when the move is recorded (as turning the check
+  the old root is canceled when the move is recorded (as turning the check
   off cancels it), and a run that already ended is not reported: the worker
   asks the state owner, before it starts a run and before it records one,
   whether the workspace is still at the root the run was for. The setting
@@ -181,7 +181,7 @@ built ([issue #94](https://github.com/Langspan/LangSpan.dev/issues/94)):
   session, the time and the generation, at most once per
   `SESSION_SEEN_INTERVAL_MS` (30 seconds) per session. A hook run that sent
   nothing else for the session (a shell command that writes no file by its
-  parse, with no recognised host) sends `session_seen` itself; inside the
+  parse, with no recognized host) sends `session_seen` itself; inside the
   interval it writes nothing, not even a receipt. It never registers a
   session, and it grants, renews and releases nothing.
 - The event advances the session's `last_hook_ms`. A session is current
@@ -206,7 +206,7 @@ built ([issue #94](https://github.com/Langspan/LangSpan.dev/issues/94)):
   saw alive less than 15 seconds before.
 - `status` and `langspan_status` give `summary.last_hook_age_ms` per shown
   session, next to the probe result in `session_liveness`. No new command.
-- Cursor process names are not recognised yet (Gemini CLI support was removed,
+- Cursor process names are not recognized yet (Gemini CLI support was removed,
   ADR 0033): they are added
   on both platforms once seen on a real host. Until then their sessions rely
   on hook runs alone.

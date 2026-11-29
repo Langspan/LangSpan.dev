@@ -324,7 +324,7 @@ files it may rewrite: "LangSpan held this command: it may rewrite files that
 another live session in this checkout has not committed.", then each session
 and at most eight of its files, then how many more, then how to scope the
 command to your own files. The hold is a `deny` with coverage
-`denied_rewrite`, on every host. The hook recognises `cargo fmt` in any form
+`denied_rewrite`, on every host. The hook recognizes `cargo fmt` in any form
 (it formats every file of the workspace, even when files follow `--`),
 `rustfmt FILE...` (those files and the modules they declare), `prettier
 --write PATH...` (directly or through `npx`, `pnpm exec` or `yarn`), and

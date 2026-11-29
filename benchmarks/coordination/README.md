@@ -373,7 +373,7 @@ after every session, the oracle and the coordinator have stopped:
 2. It starts one session there, asked to make the combined result succeed.
    Its prompt lists every task, the family's success definition and what the
    oracle found: each failed task's detail, the semantic conflicts and the
-   end of the fixture tests' output, labelled as data and capped at 16 KiB.
+   end of the fixture tests' output, labeled as data and capped at 16 KiB.
 3. It runs the oracle on the repaired tree, with every branch counted as
    merged and the changed helper read from the tree itself.
 

@@ -84,7 +84,7 @@ transform events, which have no LangSpan counterpart.
 
 - A refusal is `{"decision":"block","reason":R}` with exit 0. The host
   returns R to the model as the tool's error, so the agent sees LangSpan's
-  labelled reason. Exit 2 is never used.
+  labeled reason. Exit 2 is never used.
 - Context, on `pre_llm_call` only, is `{"context":C}`; the host appends it
   to the turn's user message. At most six peers and 2,400 bytes, the
   briefing limit of the other hosts.
@@ -163,7 +163,7 @@ not reach. Observed:
   `pre_llm_call`. Session IDs are `local-` and 64 hex digits, within the ID
   grammar.
 - A `write_file` of a file another session held was refused, and the model
-  was given LangSpan's labelled reason as the tool's error and reported who
+  was given LangSpan's labeled reason as the tool's error and reported who
   held the file. A `patch` after a change the session had not read was
   refused once as stale, and the same patch at the next turn went through.
 - The `pre_llm_call` context was appended to the user message the model

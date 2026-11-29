@@ -38,7 +38,7 @@ the generated roadmap index ([generated files](../development-process.md#generat
    push, open the PR with "Fixes #298".
 
 Test-first doesn't apply: this is a run of an existing, tested generator, not a
-behaviour change.
+behavior change.
 
 ## Contingency
 

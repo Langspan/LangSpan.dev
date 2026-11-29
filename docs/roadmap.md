@@ -1,8 +1,8 @@
 # Roadmap
 
 Updated 26 November 2026. This is an index of what LangSpan still has to
-build. Each capability is a GitHub issue labelled `roadmap`, and the issue is
-its specification: the problem it solves, what exists today, the behaviour to
+build. Each capability is a GitHub issue labeled `roadmap`, and the issue is
+its specification: the problem it solves, what exists today, the behavior to
 build, the acceptance criteria that make it done, an example, the outcome and
 the limits, and the decision that governs it (a launch track and the ADR,
 which says what is planned, what waits and what would change the decision).
@@ -19,7 +19,7 @@ pull request doesn't edit it: one that finishes a capability says
 a new item is a new issue. A line's text is the issue's `**Index.**`
 paragraph, so a change of status goes there. One that changes a decision
 updates the issue and the ADR. A capability that is complete has no line here; its
-behaviour is in the [usage guide](usage.md) and its evidence in
+behavior is in the [usage guide](usage.md) and its evidence in
 [implementation status](IMPLEMENTATION_STATUS.md). Names marked "proposed" in
 an issue do not exist yet; an implementation may choose better ones and
 updates the issue.

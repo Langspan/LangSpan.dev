@@ -137,7 +137,7 @@ still to be retained.
 
 **Daily summary (H4), built 25 November 2026.** `langspan today [WORKSPACE]
 [--since RFC3339] [--json]` and the read-only MCP tool `langspan_today`
-summarise a window (local midnight to now by default) from the event log:
+summarize a window (local midnight to now by default) from the event log:
 each session's first and last activity, distinct files its successful edits
 named and its prompts; refusals by kind; check results; how each landing's
 last attempt ended; and, from current state, admissions held, intents not
@@ -171,7 +171,7 @@ acknowledgement. Three choices were needed:
   100,000 events of one generation it fell from 17.2 ms to 25 µs (one run,
   debug build, arm64 macOS); building the index added about 40 ms to
   the first open of that store. The text is at most 40
-  lines and eight files per session; the MCP text, labelled as data, at most
+  lines and eight files per session; the MCP text, labeled as data, at most
   2,400 bytes, as a briefing. Local midnight is found by `local_day` from the
   zone's offsets near that date's 00:00, read in-process from the system's
   zone files (see *Zone rules read in-process* below), so
@@ -303,7 +303,7 @@ acknowledgement. Four choices were needed:
   session's open intent at its end, rested on an older event is in no
   count, and the report says `partial`. At most
   16 sessions are listed, earliest first;
-  host totals include every session. The MCP text, labelled as data, is at
+  host totals include every session. The MCP text, labeled as data, is at
   most 2,400 bytes, dropping session rows last first.
 
 The new field is read by this build only where it is present; an older build

@@ -24,7 +24,7 @@ The title bar counts the agents active now. Each card is one recorded step in wo
 after re-reading" or "Saved on retry". Edits of one file, or reads, in a row
 within 20 s share a card with a count, such as "3 edits". A line joins each
 of an agent's cards to its next, dashed after a pause of more than 30 s. A
-coral wire labelled "Held" runs from the change that caused a held write to
+coral wire labeled "Held" runs from the change that caused a held write to
 the held card; nothing else draws a wire, and work on another machine never
 does. An agent is active when it has a recorded tool step or lease in the
 last 10 minutes (a session that only started doesn't count); the line above

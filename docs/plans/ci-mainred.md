@@ -8,7 +8,7 @@ queue (owner decision on #487).
 ## What exists
 
 `check.yml` already has `macos-report`: on a push to `main` whose `macOS`
-check failed or was cancelled, it opens or comments on "macOS Rust checks on
+check failed or was canceled, it opens or comments on "macOS Rust checks on
 main failed" with the commit, run link and failed test names (the
 `macos-result` job's `failed` output). It lacks Linux, the `main-red` label,
 the PRs since the last green run, the failing job, the first error lines,
@@ -74,7 +74,7 @@ closing on green, and a dry run. This change replaces it.
    green, and the dry run); `docs/security/threat-model.md` CI cache table's
    elevation row (the report job now checks out main's code and runs a
    script with `issues: write`; log text and test names reach the issue as
-   labelled, capped data).
+   labeled, capped data).
 
 ## Proof
 

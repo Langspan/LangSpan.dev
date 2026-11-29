@@ -69,7 +69,7 @@ reported edit", and a peer is never named for it: only a peer's reported edit
 after the read names that peer. The rule above admits the retry. Tested with a
 real daemon stopped and started between the write and its report
 (`a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_naming_no_peer`
-in `tests/stale_source.rs`); the behaviour needed no change.
+in `tests/stale_source.rs`); the behavior needed no change.
 
 **A peer's shell command (issue #107).** A formatter another session ran
 can rewrite a file's lines without being credited with the file (ADR 0011,
@@ -85,16 +85,16 @@ reported edit" is kept for a version no hook reported. Tested in
 root as the filesystem resolves it (`fs::canonicalize`, which is `realpath`).
 On macOS that returns the name as stored, so on a case-insensitive APFS
 volume `A.TXT` and `a.txt`, and an NFD and an NFC spelling of `café.txt`, are
-one key in the hook and in the daemon. On a case- and normalisation-sensitive
+one key in the hook and in the daemon. On a case- and normalization-sensitive
 filesystem (usual on Linux) they are different files and different keys,
 which is correct. **Limit:** a file that does not exist yet has no stored name
 to resolve against, so two sessions creating it at once under two spellings
 get two keys, and neither is held against the other; once it exists every
-spelling resolves to one. Normalising a new name to NFC would need a Unicode
-normalisation table, which is not worth a dependency for this case. Test:
+spelling resolves to one. Normalizing a new name to NFC would need a Unicode
+normalization table, which is not worth a dependency for this case. Test:
 `one_existing_file_under_two_spellings_is_one_file_key` in
 `tests/stale_source.rs`, which skips with a message on a case- or
-normalisation-sensitive filesystem.
+normalization-sensitive filesystem.
 
 **Notice after the fact.** A briefing also lists files the session read that a
 peer in the same checkout has since reported editing, so the session learns

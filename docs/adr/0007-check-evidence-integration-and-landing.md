@@ -39,7 +39,7 @@ the result, not the record: a replay of the same request says only that.
 
 **Applicability is a comparison, not a memory.** `langspan check status`
 builds the tree as it is now and compares. A record applies only if its tree
-is that tree. A pass on any other tree is shown, labelled as not applying.
+is that tree. A pass on any other tree is shown, labeled as not applying.
 Independently, when the Git observer sees a file change, working-tree records
 for that workspace are marked changed-since. History is kept; nothing is
 rewritten.
@@ -103,10 +103,10 @@ line is part of `status`, of the `TurnQueue` read (`land-queue`,
 `langspan_land_queue`) and of the dashboard's push-turn section, each with
 position, time waited and time left. A landing that does not get the turn (it
 did not wait and the turn was held or others were in line, the line was full,
-its wait ran out, or it was cancelled) is `busy` with that `reason`, the holder
+its wait ran out, or it was canceled) is `busy` with that `reason`, the holder
 and the line, exit code 7, as before the queue: nothing was fetched or pushed.
-A cancelled landing that asks again is told it is no longer in line even when
-the turn is free, so cancelling never lets it push. Once a landing has the turn
+A canceled landing that asks again is told it is no longer in line even when
+the turn is free, so canceling never lets it push. Once a landing has the turn
 it fetches the target, so it combines onto whatever the landings before it
 pushed, and with `--check-again` checks that new tree before pushing
 (`a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_run_again`).
@@ -154,7 +154,7 @@ containment problem with `git cherry`.
 
 **Three attempts, not four (decided 24 November 2026).** A lander without a
 queue needs more attempts, because every lap of its loop is a race with the
-other agents of the same repository. Here the queue serialises every landing made through LangSpan on
+other agents of the same repository. Here the queue serializes every landing made through LangSpan on
 the machine, so a refused push means something outside it moved the target: a
 teammate on another machine, or a plain `git push`. Three attempts already
 absorb two such moves inside one landing. Each further attempt can run the
@@ -173,7 +173,7 @@ characters replaced. Git's conflict type for each path (`contents`,
 `modify/delete`, `rename/delete` and so on) comes from the messages of
 `merge-tree -z`. A binary file, a file over 1 MiB, or a conflict about a file
 rather than its lines is named with why no lines are shown. The text is the
-repository's: data for the agent, labelled as such
+repository's: data for the agent, labeled as such
 (`a_conflict_reports_its_hunks_per_file_bounded_and_as_data`). Nothing is
 resolved or left in a checkout; the agent resolves the conflict on its own
 branch and lands again.
@@ -361,7 +361,7 @@ rounds of review on PR #576), and Git already has the answer:
   dry run to run
   ([threat model](../security/threat-model.md#checks-combining-and-landing)).
   A dry run that fails or times out, or passes without a readable, non-empty
-  ref list, refuses the push with the reason and Git's words, labelled as data.
+  ref list, refuses the push with the reason and Git's words, labeled as data.
 - The push is routed when any ref the dry run would update, force or delete
   (any line but `=` up to date, a rejected one included) is
   `refs/heads/MAIN` of the pushed remote, with MAIN what

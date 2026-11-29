@@ -304,7 +304,7 @@ one.
 A failed Git step, in `commit --mine` or in the guard's own reads, is
 reported with the step, its exit status and Git's standard error as
 `git::said` gives it (the last six lines, at most 1 KiB, control characters
-removed, redacted), labelled `Git said:`. When Git or LangSpan could not
+removed, redacted), labeled `Git said:`. When Git or LangSpan could not
 write (`Read-only file system`, `Permission denied`, `Operation not
 permitted`), the error adds the usual cause, a Git directory that is
 read-only inside an agent's workspace sandbox, and the fix: run the command

@@ -247,7 +247,7 @@ Remove the managed entries with the matching vendor:
 ./target/release/langspan hooks remove antigravity --root /path/to/checkout --apply
 ```
 
-A hook returns a labelled denial for a fresh current conflict or a fresh
+A hook returns a labeled denial for a fresh current conflict or a fresh
 `stale_base` result. Admission, unsupported input, unavailable coordination, and
 unknown outcomes return no permission decision. The agent's existing prompts
 and rules remain in control.
@@ -306,7 +306,7 @@ hook names to definitions, so LangSpan's entries are the definition named
 
 | Event | Matcher | What LangSpan does |
 | --- | --- | --- |
-| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Admission; a conflict or stale source is `{"decision":"deny"}` with a labelled reason, anything else `{"decision":"allow"}` |
+| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Admission; a conflict or stale source is `{"decision":"deny"}` with a labeled reason, anything else `{"decision":"allow"}` |
 | `PostToolUse` | the same, and `read_file` and `view_file` | Records the result, the version read, or the shell command's changes |
 | `SessionStart` | none | Registers the session and adds the briefing as a system message in `injectSteps` |
 | `PreInvocation` | none | Before each model call: news from peers since the session was last told, as a system message; at the first call of an execution, the prompt summary and code briefing too |
@@ -370,7 +370,7 @@ skips an unapproved hook. `hermes hooks list` shows which it approved, and
 
 | Event | Matcher | What LangSpan does |
 | --- | --- | --- |
-| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labelled reason, which the model gets as the tool's error. Anything else prints nothing |
+| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labeled reason, which the model gets as the tool's error. Anything else prints nothing |
 | `post_tool_call` | the same, and `read_file` and `search_files` | Records the result, the version read, or the shell command's changes |
 | `pre_llm_call` | none | Once per turn: at the first, registers the session and adds the start briefing; at every turn, the prompt summary and news from peers, as `{"context": ...}` |
 | `on_session_finalize` | none | Ends the session when the CLI or gateway tears it down |

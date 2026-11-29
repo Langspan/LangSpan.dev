@@ -14,4 +14,4 @@
 - [ ] Tests written first; no test weakened, skipped or deleted
 - [ ] No new dependency, or its row is in docs/dependencies.md
 - [ ] No new or wider trust boundary, or docs/security/threat-model.md is updated
-- [ ] Docs updated where behaviour changed
+- [ ] Docs updated where behavior changed

@@ -104,7 +104,7 @@ worker only starts and watches the process.
   > would any request in this repository.
 
   The message text never enters the command line. It reaches the session in
-  its start briefing, quoted and labelled as data like every message.
+  its start briefing, quoted and labeled as data like every message.
 
 ### The woken session gets the message
 
@@ -179,7 +179,7 @@ woken session gets the message only under the usual rules.
 | Threat | Assessment |
 | --- | --- |
 | Spoofing | The owner can't be told apart from a same-user agent at the socket (ADR 0039). An agent that can run `langspan handoff` without `--from` can send an owner message and so start a wake. This is bounded: only in workspaces the owner enabled, at most `--max-per-day` a day, one at a time, and only after `--after-s` with no live session, so the sending session must itself have ended. A process that sets `LANGSPAN_WAKE_ID` can claim a running wake's message; it could already read that message through `recap` |
-| Tampering (prompt injection) | The woken agent acts on the message unattended, where a person would have read it first. The command line carries no message text. The message is at most 400 bytes, quoted and labelled as data, and the prompt says it is a request to weigh. The host's own permission settings, with nobody there to approve a prompt, are the effective limit |
+| Tampering (prompt injection) | The woken agent acts on the message unattended, where a person would have read it first. The command line carries no message text. The message is at most 400 bytes, quoted and labeled as data, and the prompt says it is a request to weigh. The host's own permission settings, with nobody there to approve a prompt, are the effective limit |
 | Repudiation | Every enable, disable, start, finish and failure is an event naming the message, the host and the process ID. The woken session's actions are recorded like any session's |
 | Information disclosure | The woken agent reads the repository and sends it to the host's model provider, as a session the owner starts would. Nothing new leaves the machine through LangSpan, and no output is stored |
 | Denial of service | One wake per workspace, a run limit of at most 4 hours, at most 24 a day per workspace, no retry of a message, and every process stopped with its group at the limit or when the coordinator stops. A wake uses the owner's model quota: `--max-per-day` is the owner's bound on it |
@@ -212,7 +212,7 @@ table, in the same pull request as this record.
 - **An MCP tool for wake.** It would let an agent turn on its own autonomy.
   Rejected by the issue.
 - **Pass the message as the prompt.** Shorter, but puts persuasive text on the
-  command line, where it is visible to every process and not labelled as data.
+  command line, where it is visible to every process and not labeled as data.
 
 ## Consequences
 

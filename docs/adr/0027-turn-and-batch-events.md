@@ -26,7 +26,7 @@ file.
 Checked against the hosts' documentation on 25 November 2026 and against
 Claude Code 2.1.330 and Codex 0.171.0 as installed.
 
-| Host and event | Documented input beyond the common fields | When | Output honoured |
+| Host and event | Documented input beyond the common fields | When | Output honored |
 | --- | --- | --- | --- |
 | Claude Code `Stop` | `stop_hook_active`, `last_assistant_message`, `background_tasks`, `session_crons` | The main agent finished responding. Not after a user interrupt; an API error sends `StopFailure` instead | `decision: "block"` and `additionalContext` both **keep the conversation going** |
 | Claude Code `StopFailure` | `error` (one of `rate_limit`, `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `invalid_request`, `model_not_found`, `server_error`, `max_output_tokens`, `cloud_credential_error`, `unknown`), optional `error_details`, optional `last_assistant_message` (the rendered error text) | The turn ended on an API error | Ignored |

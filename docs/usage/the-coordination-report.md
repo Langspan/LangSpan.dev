@@ -104,7 +104,7 @@ registration events before them; when an event in the window needed an
 older one, it is left out of every count and the report says
 `partial: true` ("Partial: ..." in the text). The MCP tool
 `langspan_report` (`workspace_id`, and `since`, optional) returns the same
-text, labelled as data, within 2,400 bytes: session rows are left out, last
+text, labeled as data, within 2,400 bytes: session rows are left out, last
 first, until it fits, and the host totals keep them. It is a read: it
 refuses, holds and acknowledges nothing. With the daemon down it exits 1
 with "coordination unavailable".
