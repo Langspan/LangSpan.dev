@@ -35,12 +35,14 @@ export const CAPABILITIES = [
   "notice_recipients",
   "opaque_events",
   "outline_reads",
+  "place_told",
   "recap_since",
   "refusal_outcomes",
   "remote_messages",
   "rename_holds",
   "renames",
   "reservations",
+  "same_task",
   "subscriptions",
   "symbol_findings",
   "tolerant_responses",
@@ -240,5 +242,3 @@ export class Client {
     return (await this.send(command, options)).outcome;
   }
 }
-  "place_told",
-  "same_task",
