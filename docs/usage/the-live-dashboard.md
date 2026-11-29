@@ -9,9 +9,18 @@ langspan dashboard --open
 ```
 
 The page polls `GET /api/state` and `GET /api/events` every two seconds and
-has two views, switched by the Live and Value buttons under the header. Live
-opens first. The view is kept in the URL as `#live` or `#value`, so a link
-opens it; an old `#files` link opens Live.
+has three views, switched by the Live, Value and Moments buttons under the
+header. Live opens first. The view is kept in the URL as `#live`, `#value` or
+`#moments`, so a link opens it; an old `#files` link opens Live.
+
+**Moments** replays the scenes in the events the Live view already read:
+briefings, held writes answered by an edit, changes heard, writes kept apart
+and messages. Each scene names its sessions, paths and the event numbers it
+came from, and time with no activity is cut to a minute. Left and Right move
+between scenes. Below the tour, the Scoreboard counts those events and names
+each count's source (the event log, or GitHub through `gh`). A figure nothing
+measures yet, such as merge conflicts, reads "Not measured", never 0. The view
+makes no request of its own.
 
 **Live** shows recorded work as it happens, in the homepage hero's design.
 Each local session is a lane, named by its branch or else its workspace, with

@@ -155,6 +155,7 @@ export type MessageStatus = Fields;
 export type NameContext = Fields;
 export type NameRef = Fields;
 export type Note = Fields;
+export type RecordedDecision = Fields;
 export type Observation = Fields;
 export type OutlineEntry = Fields;
 export type PeerCallers = Fields;

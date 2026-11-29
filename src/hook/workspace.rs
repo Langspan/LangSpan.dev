@@ -334,19 +334,9 @@ pub(crate) fn enter_session(
 /// workspace: true once, by a marker file in the state directory. Anything
 /// that fails is not first, so the heading is never repeated.
 pub(crate) fn first_entry(state_dir: &Path, session_id: &str) -> bool {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let dir = state_dir.join("entered");
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)
-        .is_ok()
-        && std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(dir.join(session_id))
-            .is_ok()
+    crate::local::private_directories(&dir).is_ok()
+        && crate::local::new_private_file(&dir.join(session_id)).is_ok()
 }
 
 /// The sessions to end with a host session: its plain one and every one

@@ -29,3 +29,7 @@
 {"name":"recap-unknown-workspace","now_ms":8300,"command":{"op":"recap","workspace_id":"nowhere"}}
 {"name":"forget-bob-note","now_ms":9000,"command":{"op":"forget","workspace_id":"app","note_id":"remember-bob"}}
 {"name":"forget-unknown-note","now_ms":9100,"command":{"op":"forget","workspace_id":"app","note_id":"no-such-note"}}
+{"name":"decide-avoid-line","now_ms":9200,"command":{"op":"decide","workspace_id":"app","author":"codex.bob","text":"The field is upload_id.","paths":["src/types.ts"],"avoid":["  uploadId: string,"]}}
+{"name":"decide-nothing-held","now_ms":9300,"command":{"op":"decide","workspace_id":"app","author":"codex.bob","text":"No lines.","paths":["src/types.ts"]}}
+{"name":"decisions-listed","now_ms":9400,"command":{"op":"decisions","workspace_id":"app"}}
+{"name":"forget-decision","now_ms":9500,"command":{"op":"forget","workspace_id":"app","note_id":"decide-avoid-line"}}

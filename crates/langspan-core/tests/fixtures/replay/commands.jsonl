@@ -145,3 +145,6 @@
 {"id":"stop-bob-limit","at_ms":70,"command":{"op":"session_stop","session_id":"bob","failure":"rate_limit"}}
 {"id":"git-trouble-bob","at_ms":71,"command":{"op":"record_git_trouble","session_id":"bob","kind":"conflict","verb":"merge"}}
 {"id":"usage-bob","at_ms":72,"command":{"op":"record_usage","session_id":"bob","model":"claude-opus-5-5","tokens":{"input":2,"output":40,"cache_write":900,"cache_read":12000}}}
+{"id":"dec-1","at_ms":120,"command":{"op":"decide","workspace_id":"work","author":"alice","text":"The field is upload_id.","paths":["src/api.rs"],"avoid":["  uploadId: string,"]}}
+{"id":"dec-2","at_ms":121,"command":{"op":"decide","workspace_id":"work","author":"bob","text":"Temporary decision.","paths":["src/api.rs"],"keep":["fn upload("]}}
+{"id":"forget-dec-2","at_ms":122,"command":{"op":"forget","workspace_id":"work","note_id":"dec-2"}}

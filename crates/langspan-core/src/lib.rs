@@ -94,8 +94,8 @@ pub use dashboard::{
     PublishRow, RecentFile, ScanRow, WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
-    DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, Reversal, ReversalKind, StandingDecision,
-    reversals, validate_standing_decision,
+    DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
+    StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
 pub use event::Event;
@@ -394,6 +394,25 @@ fn decide_checked(
             workspace_id,
             note_id,
         } => messages::decide_forget(state, workspace_id, note_id),
+        Command::Decide {
+            workspace_id,
+            author,
+            text,
+            paths,
+            keep,
+            avoid,
+        } => decisions::decide_decide(
+            state,
+            workspace_id,
+            author,
+            text,
+            paths,
+            keep,
+            avoid,
+            request_id,
+            now_ms,
+        ),
+        Command::Decisions { workspace_id } => decisions::decide_decisions(state, workspace_id),
         Command::Recap {
             workspace_id,
             tag,
@@ -1012,6 +1031,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             workspace_id,
             note_id,
         } => messages::apply_forgotten(state, workspace_id, note_id)?,
+        Event::Decided { decision, at } => decisions::apply_decided(state, decision, at)?,
+        Event::DecisionForgotten {
+            workspace_id,
+            decision_id,
+        } => {
+            decisions::forget_decision(state, workspace_id, decision_id);
+        }
         Event::NoteAnchorChanged {
             workspace_id,
             note_id,

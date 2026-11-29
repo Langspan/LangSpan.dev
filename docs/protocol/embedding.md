@@ -213,5 +213,8 @@ admitting the second session, and replays its log to the same state.
 [The protocol specification](README.md) defines the frames and has scenario
 vectors. `tests/protocol_conformance.rs` replays them through the reference
 core in process, and the TypeScript client's tests replay them against a
-running coordinator. A suite that runs them against an embedding is still to
-come ([#631](https://github.com/Langspan/LangSpan.dev/issues/631)).
+running coordinator. To check an embedding, put it behind an adapter and run
+[the conformance suite](README.md#conformance-suite):
+`langspan conformance run docs/protocol/vectors -- YOUR-ADAPTER`. The
+reference adapter (`src/cli/conformance/reference.rs`) is such a host: it
+keeps the rules above, with the request IDs and their outcomes in memory.

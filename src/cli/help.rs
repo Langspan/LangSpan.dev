@@ -177,7 +177,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID
                                  Stop the waiting landing ID; it pushes nothing
-  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby)
+  graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;
                                  [--renamed]: under the newest name a recorded
@@ -334,7 +334,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  1 to 32 bytes of a-z, 0-9 and '-'. --tripwire (the tag
                                  "tripwire") tells it in the tool result of another
                                  session's first write of PATH, once, not at a prompt
-  forget WORKSPACE NOTE          Remove a note
+  forget WORKSPACE ID            Remove a note or a standing decision
+  decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] --request-id ID
+                                 Record a standing decision about lines of 1 to 8 files:
+                                 each --keep line must stay and each --avoid line must
+                                 not come back, up to 4 of each, 200 bytes a line,
+                                 compared as literal lines. Recorded and listed only:
+                                 a write that reverses it is not held yet
+  decisions WORKSPACE            List the standing decisions, with who recorded each
   recall WORKSPACE QUERY [--path PATH] [--limit N]
                                  Find held notes holding every word of QUERY (1 to 200
                                  bytes, at most 8 words) in their text or paths, without
@@ -466,6 +473,16 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
+  conformance run VECTORS -- ADAPTER [ARG...]
+                                 Replay each scenario vector (*.json) of the folder
+                                 VECTORS against a coordinator behind ADAPTER, a
+                                 program that reads a starting log and timed requests
+                                 on stdin and writes each answer and the events it
+                                 appended (docs/protocol/README.md, "Conformance
+                                 suite"); prints each vector's result and exits 1
+                                 when one fails. No coordinator needs to run
+  conformance adapter            The reference coordinator as such an adapter, on
+                                 stdin and stdout
   compact [--keep-days N] [--apply]
                                  Delete events and receipts older than N days (default
                                  90, 7..3650) after snapshotting the state they built.

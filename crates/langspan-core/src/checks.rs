@@ -1663,10 +1663,9 @@ pub(crate) fn apply_turn_queue_joined(
     if let Some(session) = &waiter.session_id {
         validate_id(session, "session ID")?;
     }
-    let queue = state
-        .turn_queues
-        .entry(turn_key(&waiter.workspace_id, &waiter.onto))
-        .or_default();
+    let key = turn_key(&waiter.workspace_id, &waiter.onto);
+    // Checked before the line is created: a refused event changes nothing.
+    let queue: &[TurnWaiter] = state.turn_queues.get(&key).map_or(&[], Vec::as_slice);
     if waiter.generation != state.generation
         || waiter.deadline_ms <= waiter.joined_ms
         || waiter.seen_until_ms <= waiter.joined_ms
@@ -1678,7 +1677,8 @@ pub(crate) fn apply_turn_queue_joined(
             "A landing joins the line once, in the current generation, with later deadlines, while there is room",
         ));
     }
-    queue.push(waiter.clone());
+    let line = state.turn_queues.entry(key).or_default();
+    line.push(waiter.clone());
     Ok(())
 }
 

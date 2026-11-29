@@ -68,6 +68,10 @@ pub struct State {
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<String, Vec<Note>>,
+    /// Standing decisions per workspace, newest first, at most
+    /// `MAX_DECISIONS` (roadmap B11).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) decisions: BTreeMap<String, Vec<crate::RecordedDecision>>,
     /// Unacknowledged messages per workspace, newest first, at most
     /// `MAX_MESSAGES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

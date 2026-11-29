@@ -333,6 +333,8 @@ fn covering_line(event: &Event) -> usize {
         Event::InterfaceDependentsFound { .. } => 42,
         Event::Remembered { .. } => 55,
         Event::Forgotten { .. } => 58,
+        Event::Decided { .. } => 125,
+        Event::DecisionForgotten { .. } => 127,
         Event::NoteAnchorChanged { .. } => 56,
         Event::MessageSent { .. } => 49,
         Event::MessageAcknowledged { .. } => 50,

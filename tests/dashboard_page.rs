@@ -6,6 +6,7 @@
 const SHELL: &str = include_str!("../src/dashboard.html");
 const LIVE_CSS: &str = include_str!("../src/dashboard-live-view.css");
 const VALUE_CSS: &str = include_str!("../src/dashboard-value.css");
+const MOMENTS_CSS: &str = include_str!("../src/dashboard-moments.css");
 const VALUE_VIEW: &str = include_str!("../src/dashboard-value-view.js");
 
 /// The page's one style block, with the Live and Value views' rules where
@@ -16,6 +17,7 @@ fn style() -> String {
     SHELL[start..end]
         .replace("/*langspan:live-view-css*/", LIVE_CSS)
         .replace("/*langspan:value-view-css*/", VALUE_CSS)
+        .replace("/*langspan:moments-view-css*/", MOMENTS_CSS)
 }
 
 fn without_comments(css: &str) -> String {

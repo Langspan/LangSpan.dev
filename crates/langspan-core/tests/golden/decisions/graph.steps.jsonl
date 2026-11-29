@@ -26,5 +26,6 @@
 {"name":"graph-export","now_ms":3080,"command":{"op":"graph_export","workspace_id":"app","path":"graph.json"}}
 {"name":"graph-import","now_ms":3090,"command":{"op":"graph_import","workspace_id":"app","path":"graph.json"}}
 {"name":"check-write","now_ms":3100,"command":{"op":"check_write","session_id":"claude-code.alice","paths":["src/login.rs"]}}
+{"name":"plan-work-empty","now_ms":3100,"command":{"op":"plan_work","workspace_id":"app","units":[]}}
 {"name":"check-calls","now_ms":3110,"command":{"op":"check_calls","session_id":"claude-code.alice","calls":[{"path":"src/login.rs","line":7,"name":"refresh","args":1,"member":false}]}}
 {"name":"plan-work","now_ms":3120,"command":{"op":"plan_work","workspace_id":"app","units":[{"id":"login","paths":["src/login.rs"]}]}}

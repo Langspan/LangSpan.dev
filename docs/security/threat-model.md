@@ -15,9 +15,11 @@ been written down since this index was added.
 | Boundary | Section | Last verified |
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
+| Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
+| The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. Cursor has had no real-host run. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -135,6 +137,34 @@ ID read at connect time could be reused if the peer exits and another process
 of a different user receives the same ID before the check. The peer's handle
 keeps the pipe connected, but not its process alive: a handle passed to
 another process before exit leaves the ID free. That race is not closed.
+
+## Windows state files and directories
+
+On Windows the state directory and its files have no mode, so the rule for
+`0700` and `0600` is an ACL (issue #757). `src/fs/local.rs` creates each state
+directory and file with `langspan-windows`: owned by the current user, with a
+protected DACL that grants full control to that user and SYSTEM only. A path
+is owner-only only while it still looks like that. Each time a state path is
+opened, it is refused when another account owns it, its DACL is missing or not
+protected, it has an inherited entry, or it grants any account other than this
+user and SYSTEM. Paths are opened without following a final symbolic link or
+junction, and a directory or file of the wrong type is refused. These checks
+make the same decisions as the Unix ownership and mode checks.
+
+| Threat | Treatment |
+| --- | --- |
+| Spoofing | A state directory or file another account created or owns is refused, as a wrong `uid` is on Unix. |
+| Tampering | Another local user gets no access through the DACL. A file created by an ordinary `std::fs` call inside a state directory inherits its entries marked inherited, so it is refused, not trusted. A link or junction at a state path is opened itself and fails the type check. |
+| Information disclosure | SYSTEM keeps full control, as root does on Unix; administrators can take ownership. Neither is a boundary LangSpan can enforce. |
+| Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; the `langspan` crate stays `unsafe`-free. |
+
+`daemon.log` has no owner-only append mode on Windows, so it is opened
+owner-only and positioned at its end; the coordinator is its only writer. The
+coordinator's endpoint is the named pipe above, so a state directory has no
+path-length limit there. The `langspan` crate still doesn't build on Windows,
+because process control and IPC are not yet written for it. Until that is
+done, no Windows run has exercised these checks in `src/fs/local.rs`. The
+helpers they call are tested on `windows-2025`.
 
 ## STRIDE assessment
 
@@ -1022,7 +1052,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, and Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
+| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, and PHP (`tree-sitter-php`, roadmap D6) every `.php` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
 | Tampering (prompt injection) | Symbol names and signatures are repository text. In a briefing they pass through the same cleaning, quoting and caps as peer text; a signature is at most 240 bytes. In query results they are returned as data fields, and the tool descriptions say they are not instructions. |
 | Information disclosure | The index holds names, signatures, line numbers and content digests, not file bodies. It is an owner-only file beside the event store. Nothing in it is published to teammates. |
 | Denial of service | 200 files and 2 s per indexing pass, one pass at a time, on its own thread. Queries are bounded to 200 rows. A repository over the observer's 4,096-file bound is indexed for the files its partial scan versioned; the rest keep what was last indexed. A file between 1 and 4 MiB is marked too large for its digest and not retried, so such files cannot fill every pass. The index keeps at most 4,096 paths the last scan did not read, rewritten only when they change. |
@@ -1280,6 +1310,27 @@ daemon's own environment, only delays the commit (at most 10 s) for a test.
 | Information disclosure | Retention reduces what is kept. The snapshot holds the derived state only (what `status --all` shows), which the events already held. SQLite reuses the freed pages without overwriting them at once, so removed text can remain in the file's free space until it is reused. |
 | Denial of service | A compaction runs in the single writer and blocks other requests while it replays the events after the previous snapshot (0.6 s for 500,000 small events in one measurement). The daemon runs it only when configured, once a day. An unacknowledged message, open admission or push turn holds the snapshot before it, so old events can remain; the report names what holds it. |
 | Elevation of privilege | Compaction makes no admission or decision and changes no state the daemon holds: the snapshot must equal it. |
+
+## The conformance suite and its adapter
+
+[The protocol specification](../protocol/README.md#conformance-suite), issue
+#631. `langspan conformance run VECTORS -- ADAPTER` starts the program the
+person names, once for each vector file, and exchanges JSON lines with it
+over its standard input and output. The adapter is a child process the
+person chose; it runs as that person, with their environment. The suite
+never contacts the coordinator, reads no state directory and opens no
+socket or network connection. `langspan conformance adapter` is the pure
+core behind the same lines: it reads standard input, writes standard
+output, and touches no file, clock or socket.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The suite runs the program it is given and says nothing about what that program is. A pass shows that the adapter answered the vectors, not that a deployed coordinator does. |
+| Tampering | The adapter's lines and the vector files are data. Each is parsed as JSON and compared with the vector; nothing in them is run or followed. Text from either reaches the output only inside a failure, with control and bidirectional characters removed and cut to 600 bytes. `--json` carries the same cut text. |
+| Repudiation | The suite records nothing. Its output is the only record of a run. |
+| Information disclosure | The suite sends the adapter the vector's log and requests, which are public test data. The adapter inherits the person's environment, as any command they run does. |
+| Denial of service | A vector file is at most 4 MiB and a line 1 MiB. Each answer, and the adapter's exit, has 10 seconds; past that the adapter is killed and the vector fails. An adapter is always killed and waited for before the next vector starts, so none outlives the run. A process the adapter itself starts is the adapter's to stop. |
+| Elevation of privilege | The adapter gets nothing the person's shell would not give it. The suite passes its arguments as given, without a shell. |
 
 ## The event log's hash chain
 

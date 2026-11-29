@@ -1,5 +1,6 @@
 //! What the `langspan` command prints.
 
+mod decisions;
 mod examples;
 mod graph;
 mod intents;
@@ -504,6 +505,8 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Remembered as {}. Forget it with `langspan forget {} {}`.",
             note.note_id, note.workspace_id, note.note_id
         ),
+        Outcome::Decided { decision } => decisions::print_decided(decision),
+        Outcome::Decisions { decisions } => decisions::print_decisions(decisions),
         Outcome::NoteAnchorsObserved { changed } => {
             println!("{changed} anchored note(s) changed state.");
         }

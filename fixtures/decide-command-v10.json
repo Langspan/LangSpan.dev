@@ -1,0 +1,1 @@
+{"version":10,"request_id":"decide-1","command":{"op":"decide","workspace_id":"app","author":"claude-code.alice","text":"The field is upload_id.","paths":["src/types.ts"],"keep":["  upload_id: string,"],"avoid":["  uploadId: string,"]}}

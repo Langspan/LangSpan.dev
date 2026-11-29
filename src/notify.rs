@@ -190,14 +190,12 @@ impl Program {
 /// The notifier on `path` (a `PATH` value), if there is one: the first
 /// regular, executable file of its name.
 pub fn find(path: Option<&OsStr>) -> Option<(Program, PathBuf)> {
-    use std::os::unix::fs::PermissionsExt;
     let program = Program::here();
     std::env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(program.name()))
         .find(|candidate| {
-            std::fs::metadata(candidate)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            std::fs::metadata(candidate).is_ok_and(|meta| crate::local::is_executable(&meta))
         })
         .map(|found| (program, found))
 }

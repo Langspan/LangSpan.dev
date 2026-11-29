@@ -101,7 +101,6 @@ static SCRATCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 
 impl Scratch {
     pub fn new() -> Result<Self, String> {
-        use std::os::unix::fs::DirBuilderExt;
         let dir = std::env::temp_dir().join(format!(
             "langspan-rewrite-{}-{}-{}",
             std::process::id(),
@@ -111,9 +110,7 @@ impl Scratch {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&dir)
+        crate::local::new_private_directory(&dir)
             .map_err(|e| format!("cannot create a temporary directory: {e}"))?;
         Ok(Self(dir))
     }

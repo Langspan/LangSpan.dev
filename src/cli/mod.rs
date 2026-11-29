@@ -3,6 +3,7 @@
 //! modules in this directory (`run.rs`, `help.rs` and each command's
 //! driver) keep the argument dispatch and help text.
 
+pub mod conformance;
 pub mod doctor;
 pub mod options;
 pub mod render;

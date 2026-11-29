@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -55,15 +54,13 @@ impl Scratch {
                  set TMPDIR to a shorter directory",
             )?;
         let dir = parent.join(name);
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&dir)
+        crate::local::new_private_directory(&dir)
             .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
         let scratch = Self {
             dir: fs::canonicalize(&dir)?,
             coordinator: None,
         };
-        fs::DirBuilder::new().mode(0o700).create(scratch.home())?;
+        crate::local::new_private_directory(&scratch.home())?;
         fs::create_dir_all(scratch.root().join("src"))?;
         fs::write(
             scratch.root().join(HELD),

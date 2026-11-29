@@ -398,6 +398,7 @@ RecentRefusal
 Recipient
 RecipientState
 RecipientStatus
+RecordedDecision
 RecordedEvent
 RecordedKey
 RefusalCount

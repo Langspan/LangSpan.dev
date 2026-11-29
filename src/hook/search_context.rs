@@ -155,18 +155,27 @@ fn first_time(state_dir: &Path, session_id: &str, name: &str, state: &str) -> bo
 }
 
 fn write_owner_only(dir: &Path, file: &Path, text: &str) -> io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    crate::local::private_directories(dir)?;
+    open_to_replace(file)?.write_all(text.as_bytes())
+}
+
+#[cfg(unix)]
+fn open_to_replace(file: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
     fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(file)?
-        .write_all(text.as_bytes())
+        .open(file)
+}
+
+/// Owner-only when created, and emptied when it exists.
+#[cfg(windows)]
+fn open_to_replace(file: &Path) -> io::Result<fs::File> {
+    let file = langspan_windows::open_private_file(file, true)?;
+    file.set_len(0)?;
+    Ok(file)
 }
 
 #[cfg(test)]

@@ -301,6 +301,7 @@ details.counts { margin-top: 18px; }
 @media (max-width: 759px) { #live-view .live-canvas { --row-h: 176px; } }
 /*langspan:live-view-css*/
 /*langspan:value-view-css*/
+/*langspan:moments-view-css*/
 /*langspan:replay-view-css*/
 </style>
 </head>
@@ -360,8 +361,14 @@ details.counts { margin-top: 18px; }
   <div class="views" id="views" role="group" aria-label="View" hidden>
     <button class="button" type="button" id="view-live" aria-pressed="true" aria-controls="live-view">Live</button>
     <button class="button" type="button" id="view-value" aria-pressed="false" aria-controls="value-view">Value</button>
+    <button class="button" type="button" id="view-moments" aria-pressed="false" aria-controls="moments-view">Moments</button>
     <button class="button" type="button" id="view-replay" aria-pressed="false" aria-controls="replay-view" hidden>Replay</button>
   </div>
+  <!-- The Moments view (issue #756): scenes and the scoreboard, from rows the page already read. -->
+  <section id="moments-view" aria-labelledby="moments-heading" tabindex="0" hidden>
+    <div class="vv-head"><h2 id="moments-heading">Moments and Scoreboard</h2><p>Left and Right move between scenes. Counts name where they came from; a figure the log cannot give reads Not measured.</p></div>
+    <div id="moments-body"></div>
+  </section>
   <!-- The Replay view (issue #495): offered only when started with --replay DIR. -->
   <section id="replay-view" aria-labelledby="replay-heading" hidden>
     <div class="vv-head"><h2 id="replay-heading">Replay: worktrees only against LangSpan</h2><p>Two recorded benchmark runs of one task. A figure appears only for a real, finished run.</p></div>
@@ -510,6 +517,7 @@ details.counts { margin-top: 18px; }
 /*langspan:live-view*/
 /*langspan:value-model*/
 /*langspan:replay-model*/
+/*langspan:moments-model*/
 /*langspan:demo-scenes*/
 const LIVE = DEMO_SCENES === null;
 const token = LIVE ? (new URLSearchParams(window.location.search).get('t') || '') : '';
@@ -1417,7 +1425,7 @@ const feed = { events: [], next: 0, started: false };
 let liveView = null;
 // The view lives in the URL as #live or #value; an old #files link, or any
 // other, lands on Live. What is not coordinated shows with Live only.
-const VIEWS = { live: 'live', value: 'value', replay: 'replay', files: 'live' };
+const VIEWS = { live: 'live', value: 'value', moments: 'moments', replay: 'replay', files: 'live' };
 let viewChoice = null;
 function showView(which) {
   viewChoice = which;
@@ -1426,6 +1434,9 @@ function showView(which) {
   if (which === 'replay' && byId('view-replay').hidden) which = 'live'; // not started with --replay
   byId('live-view').hidden = which !== 'live';
   byId('value-view').hidden = which !== 'value';
+  byId('view-moments').setAttribute('aria-pressed', String(which === 'moments'));
+  byId('moments-view').hidden = which !== 'moments';
+  if (which === 'moments') renderMoments();
   byId('uncoordinated').hidden = which !== 'live' || !byId('uncoordinated-list').childElementCount;
   byId('view-replay').setAttribute('aria-pressed', String(which === 'replay'));
   if (location.hash !== '#' + which) history.replaceState(null, '', '#' + which);
@@ -1489,11 +1500,13 @@ async function refreshLive() {
   // Each lane names its branch, so the title bar only counts the agents.
   byId('live-agents').textContent = plural(timing.working.length, 'agent') + ' active';
   if (!viewChoice) showView(hashView());
+  else if (viewChoice === 'moments') renderMoments();
 }
 
 // ---- Value view: /api/value through its model (issue #658) -----------------
 /*langspan:value-view*/
 startValue();
+/*langspan:moments-view*/
 
 // ---- Demo: the same renderer over fictional, labeled scenes -------------------
 function startDemo() {

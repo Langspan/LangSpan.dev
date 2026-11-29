@@ -80,6 +80,7 @@ impl Command {
             | Command::Trails { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
+            | Command::Decisions { .. }
             | Command::Recall { .. } => Route::Read,
             Command::WorkspaceRegister { .. }
             | Command::WorkspaceRegisterVerified { .. }
@@ -121,6 +122,7 @@ impl Command {
             | Command::Remember { .. }
             | Command::ObserveNoteAnchors { .. }
             | Command::Forget { .. }
+            | Command::Decide { .. }
             | Command::SendMessage { .. }
             | Command::AckMessage { .. }
             | Command::Handoff { .. }

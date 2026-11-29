@@ -65,6 +65,8 @@ import type {
   RememberCommand,
   ObserveNoteAnchorsCommand,
   ForgetCommand,
+  DecideCommand,
+  DecisionsCommand,
   SendMessageCommand,
   AckMessageCommand,
   ShowMessageCommand,
@@ -171,6 +173,8 @@ export const OPS = [
   "confirm_told",
   "count",
   "dashboard",
+  "decide",
+  "decisions",
   "events",
   "examples",
   "flaky_tests",
@@ -326,6 +330,8 @@ export type Command =
   | RememberCommand
   | ObserveNoteAnchorsCommand
   | ForgetCommand
+  | DecideCommand
+  | DecisionsCommand
   | SendMessageCommand
   | AckMessageCommand
   | ShowMessageCommand

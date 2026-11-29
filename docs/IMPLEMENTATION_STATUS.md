@@ -85,6 +85,12 @@ homepage hero's renderer drawing `/api/events`, geometry-tested under
 `node --test` and served by a real coordinator in `tests/dashboard.rs`; no
 browser capture retained yet, [evidence](evidence/dashboard-live/README.md));
 the [observation spool](adr/0014-observation-spool.md);
+the [protocol conformance suite](protocol/README.md#conformance-suite)
+(issue #631: `langspan conformance run` replays the scenario vectors, with
+their times, against a coordinator behind an adapter; tested against the
+reference coordinator as a process of its own and against a second
+coordinator written in Python from the specification, which has registration
+and liveness only; no outside implementation has run it);
 [version tolerance](adr/0015-version-tolerance.md); the
 [release pipeline](adr/0031-releases.md); the
 [LangSpan skill](adr/0034-langspan-skill.md) (`install --skill`, off by
@@ -436,8 +442,10 @@ marketplace has run.
   46264923719, `windows-2025`, 23 tests, the pipe's 6 among them). Slice
   (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
   that workflow, and `cargo deny` now checks the Windows target. The
-  `langspan` crate doesn't use these helpers yet, and doesn't build on
-  Windows.
+  `langspan` crate's owner-only state files and directories use the
+  helpers (issue #757). A cross-target `cargo check` shows no error from file
+  modes, but the crate still doesn't build on Windows: process control, IPC
+  and the transcript's file identity remain.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.

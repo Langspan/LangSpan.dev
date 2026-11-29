@@ -721,3 +721,52 @@ fn the_served_page_draws_the_live_view_from_a_real_hold() {
         reply.body
     );
 }
+
+/// Real daemon, hooks and TCP, because what is verified is the page the
+/// dashboard really serves and the rows a real hold appends (issue #756):
+/// the Moments tab and its renderer in the page, and the fields a scene is
+/// classified from (seq, type, refusal, peer) in the feed.
+#[test]
+fn the_served_page_offers_moments_from_a_real_hold() {
+    let mut f = Fixture::new();
+    f.start_daemon();
+    assert_eq!(f.codex_admit(BOB, "call-1", "a.txt"), "admitted");
+    assert_eq!(f.codex_admit(CAROL, "call-2", "a.txt"), "denied");
+    let (port, token) = f.start_dashboard();
+
+    let page = get(port, &format!("/?t={token}"), "");
+    assert_eq!(page.status, 200);
+    for part in [
+        "id=\"view-moments\"",
+        "id=\"moments-view\"",
+        "var LangSpanMoments = (function",
+        "function renderMoments()",
+        "ArrowRight",
+        ".mv-scene h4",
+    ] {
+        assert!(page.body.contains(part), "the served page lacks {part}");
+    }
+    // No request beyond the dashboard's own API, and no marker left unfilled.
+    assert!(
+        !page.body.contains("/*langspan:"),
+        "a marker was not filled"
+    );
+    assert!(
+        !page.body.contains("fetch('http"),
+        "the page asks another origin"
+    );
+
+    let header = format!("X-LangSpan-Token: {token}\r\n");
+    let reply = get(port, "/api/events?after=0&limit=1000", &header);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let rows: Value = serde_json::from_str(&reply.body).unwrap();
+    let held = rows["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["type"] == "write_refused")
+        .expect("the denied write is in the feed");
+    assert!(held["seq"].as_u64().is_some(), "{held}");
+    assert_eq!(held["refusal"], "conflict", "{held}");
+    assert!(held["peer_session_id"].is_string(), "{held}");
+}

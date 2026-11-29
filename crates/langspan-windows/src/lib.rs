@@ -7,8 +7,8 @@
 //!
 //! - `interrupt_time_ms`: the sleep-inclusive monotonic clock behind
 //!   `langspan::clock`.
-//! - `create_private_directory`, `open_private_file`, `open_no_follow` and
-//!   `is_owner_only`: owner-only files and directories, the Windows
+//! - `create_private_directory`, `open_private_file`, `create_private_file`,
+//!   `open_no_follow` and `is_owner_only`: owner-only files and directories, the Windows
 //!   counterpart of modes 0700 and 0600.
 //! - `Job`: a job object that ends a check's processes together, the
 //!   counterpart of a process group.
@@ -48,7 +48,9 @@ pub use clock::interrupt_time_ms;
 #[cfg(windows)]
 pub use job::Job;
 #[cfg(windows)]
-pub use owner_only::{create_private_directory, is_owner_only, open_no_follow, open_private_file};
+pub use owner_only::{
+    create_private_directory, create_private_file, is_owner_only, open_no_follow, open_private_file,
+};
 #[cfg(windows)]
 pub use pipe::{PipeListener, pipe_name};
 #[cfg(windows)]

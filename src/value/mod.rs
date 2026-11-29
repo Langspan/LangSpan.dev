@@ -52,6 +52,8 @@ const GITHUB_CONFOUNDERS: [&str; 4] = [
 
 /// Where the Git, transcript and GitHub figures come from.
 pub(crate) struct Sources {
+    /// Where the issues' areas are kept for the hooks (issue #760).
+    pub(crate) state_dir: PathBuf,
     pub(crate) root: PathBuf,
     /// The branch changes merge onto; `None` reads `origin/HEAD`.
     pub(crate) onto: Option<String>,
@@ -159,6 +161,7 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         true => policy::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string()),
         false => Err(unknown()),
     };
+    keep_areas(sources, &github, &policy);
     let ranking = match known {
         true => ranking::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string()),
         false => Err(unknown()),
@@ -178,6 +181,27 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         transcripts,
         github,
         command: gh::command(&sources.root),
+    }
+}
+
+/// Keep the issues' areas and the policy's limit per area where the hooks
+/// read them (issue #760). Nothing is kept for a policy that can't be read,
+/// and a failure to write leaves the file and the page as they were.
+fn keep_areas(
+    sources: &Sources,
+    github: &gh::State,
+    policy: &Result<Option<policy::Policy>, String>,
+) {
+    let (gh::State::On { github, .. }, Ok(policy)) = (github, policy) else {
+        return;
+    };
+    let per_area = policy.and_then(|policy| policy.per_area);
+    let kept = crate::issue_areas::Areas::new(per_area, github.areas());
+    if let Err(error) = crate::issue_areas::write(&sources.state_dir, &kept) {
+        eprintln!(
+            "{}",
+            json!({"level": "warn", "event": "issue_areas_not_written", "detail": error.to_string()})
+        );
     }
 }
 
@@ -518,6 +542,36 @@ mod tests {
             assert_eq!(github["command"], on);
             assert!(github.get("windows").is_none());
         }
+    }
+
+    /// The hooks read the limit and the areas the page used (issue #760); a
+    /// policy that can't be read leaves nothing kept. The file is the
+    /// contract between the two, so a real file is read back.
+    #[test]
+    fn the_areas_and_the_limit_are_kept_for_the_hooks() {
+        let dir = std::env::temp_dir().join(format!("ls-keep-areas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::local::private_directory(&dir).unwrap();
+        let sources = Sources {
+            state_dir: dir.clone(),
+            root: "/repo".into(),
+            onto: None,
+            claude_dir: Err("none".into()),
+            github: Default::default(),
+        };
+        let mut page = read();
+        page.policy.0 = Err("broken".into());
+        keep_areas(&sources, &page.github, &page.policy.0);
+        assert_eq!(crate::issue_areas::read(&dir), None);
+        let page = read();
+        keep_areas(&sources, &page.github, &page.policy.0);
+        let kept = crate::issue_areas::read(&dir).unwrap();
+        assert_eq!(kept.per_area, Some(1));
+        let gh::State::On { github, .. } = &page.github else {
+            panic!("the fixture has GitHub on");
+        };
+        assert_eq!(kept.areas, github.areas());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A source that cannot be read says why in its own section; the rest

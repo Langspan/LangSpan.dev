@@ -22,6 +22,7 @@ use crate::{
 use crate::CollisionList;
 use crate::ListedExample;
 use crate::LiveTrouble;
+use crate::RecordedDecision;
 
 // One reply per request, built and sent once: its size does not matter, and
 // boxing `Status`'s state would only add an allocation to every status read.
@@ -398,6 +399,12 @@ pub enum Outcome {
     /// How many anchored notes an index pass moved to a new state.
     NoteAnchorsObserved {
         changed: u32,
+    },
+    Decided {
+        decision: RecordedDecision,
+    },
+    Decisions {
+        decisions: Vec<RecordedDecision>,
     },
     Forgotten {
         note_id: String,
