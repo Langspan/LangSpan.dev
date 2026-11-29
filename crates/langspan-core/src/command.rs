@@ -163,8 +163,18 @@ pub enum Command {
         paths: Vec<String>,
         ttl_ms: u64,
     },
-    AdmitTool {
+    /// A manual admission that also checks the versions the agent says it
+    /// read (issue #37). `base` is the daemon's own read of those files on
+    /// disk; a sender's value is replaced.
+    AdmitExpected {
         session_id: String,
+        paths: Vec<String>,
+        ttl_ms: u64,
+        expected: Vec<ObservedFile>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        base: Vec<ObservedFile>,
+    },
+    AdmitTool {        session_id: String,
         paths: Vec<String>,
         ttl_ms: u64,
         operation: ToolIdentity,

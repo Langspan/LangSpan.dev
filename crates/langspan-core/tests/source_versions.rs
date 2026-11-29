@@ -697,3 +697,82 @@ fn a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer() {
     );
     assert!(matches!(again, Outcome::Admitted { .. }), "{again:?}");
 }
+
+fn admit_expected(
+    state: &mut State,
+    id: &str,
+    expected: FileState,
+    current: FileState,
+    now: u64,
+) -> Outcome {
+    run(
+        state,
+        id,
+        Command::AdmitExpected {
+            session_id: "alice".into(),
+            paths: vec!["src/api.rs".into()],
+            ttl_ms: 1_000,
+            expected: vec![file("src/api.rs", expected)],
+            base: vec![file("src/api.rs", current)],
+        },
+        now,
+    )
+}
+
+#[test]
+fn an_expected_version_is_refused_once_when_the_file_differs_and_a_written_one_passes() {
+    let mut state = ready();
+    let (old, new) = (version("old"), version("new"));
+    // Nothing recorded for the session: the version it names stands in.
+    let outcome = admit_expected(&mut state, "a1", old.clone(), old.clone(), 10_000);
+    assert!(matches!(outcome, Outcome::Admitted { ref lease } if lease.base_unknown.is_empty()));
+    let Outcome::StaleBase { stale, .. } =
+        admit_expected(&mut state, "a2", old.clone(), new.clone(), 20_000)
+    else {
+        panic!("a changed file is stale_base");
+    };
+    assert_eq!((&stale[0].read, &stale[0].current), (&old, &new));
+    // The refusal told it the current version, so the same call is admitted.
+    let retry = admit_expected(&mut state, "a3", old.clone(), new.clone(), 30_000);
+    assert!(matches!(retry, Outcome::Admitted { .. }), "{retry:?}");
+    // A version it wrote is recorded, so naming it passes.
+    saw(
+        &mut state,
+        "alice",
+        "src/api.rs",
+        version("mine"),
+        SourceOrigin::Write,
+        40,
+    );
+    let mine = admit_expected(&mut state, "a4", version("mine"), version("mine"), 50_000);
+    assert!(matches!(mine, Outcome::Admitted { .. }), "{mine:?}");
+    // A file expected to exist but missing is reported missing.
+    let Outcome::StaleBase { stale, .. } = admit_expected(
+        &mut state,
+        "a5",
+        version("other"),
+        FileState::Missing,
+        60_000,
+    ) else {
+        panic!("a missing file is stale_base");
+    };
+    assert_eq!(stale[0].current, FileState::Missing);
+    // A name outside the admitted paths is an error, not a silent skip.
+    let decision = decide(
+        &state,
+        &Command::AdmitExpected {
+            session_id: "alice".into(),
+            paths: vec!["src/api.rs".into()],
+            ttl_ms: 1_000,
+            expected: vec![file("src/other.rs", old)],
+            base: Vec::new(),
+        },
+        "a6",
+        70_000,
+    );
+    assert!(
+        matches!(decision.outcome, Outcome::Error { ref code, .. } if code == "invalid_expected"),
+        "{:?}",
+        decision.outcome
+    );
+}

@@ -820,6 +820,12 @@ fn decide_checked(
             paths,
             ttl_ms,
         }
+        | Command::AdmitExpected {
+            session_id,
+            paths,
+            ttl_ms,
+            ..
+        }
         | Command::AdmitTool {
             session_id,
             paths,

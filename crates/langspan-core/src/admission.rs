@@ -299,11 +299,33 @@ pub struct Conflict {
 /// Supplied files whose version differs from the one the session last read
 /// or wrote. A file the session has no recorded version of is not stale: it
 /// is unknown, and reported as such on the admission.
-fn stale_files(state: &State, session: &Session, base: &[ObservedFile]) -> Vec<StaleFile> {
+///
+/// `expected` is what the agent says it read (a hookless host, issue #37);
+/// it stands in for the recorded version, unless the session was already
+/// told the version now on disk, as a stale refusal records, so the retry
+/// passes.
+fn stale_files(
+    state: &State,
+    session: &Session,
+    base: &[ObservedFile],
+    expected: &[ObservedFile],
+) -> Vec<StaleFile> {
     let known = known_versions(state, &session.session_id);
     base.iter()
         .filter_map(|file| {
-            let version = known.iter().find(|version| version.path == file.path)?;
+            let recorded = known.iter().find(|version| version.path == file.path);
+            let claimed = expected.iter().find(|claim| claim.path == file.path);
+            let (read, at_ms) = match (recorded, claimed) {
+                (Some(version), _) if version.state == file.state => return None,
+                (version, Some(claim)) => (&claim.state, version.map_or(0, |v| v.at_ms)),
+                (Some(version), None) => (&version.state, version.at_ms),
+                (None, None) => return None,
+            };
+            let version = KnownVersion {
+                path: file.path.clone(),
+                state: read.clone(),
+                at_ms,
+            };
             (version.state != file.state).then(|| StaleFile {
                 path: file.path.clone(),
                 read: version.state.clone(),
@@ -670,7 +692,21 @@ pub(crate) fn decide_admit(
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let (operation, base, regions, overwrites, keys) = if let Command::AdmitTool {
+    let expected: &[ObservedFile] = match command {
+        Command::AdmitExpected { expected, .. } => expected,
+        _ => &[],
+    };
+    let (operation, base, regions, overwrites, keys) = if let Command::AdmitExpected { base, .. } =
+        command
+    {
+        (
+            None,
+            Some(normalized_files(base)?),
+            &[][..],
+            &[][..],
+            Default::default(),
+        )
+    } else if let Command::AdmitTool {
         operation,
         base,
         regions,
@@ -781,7 +817,20 @@ pub(crate) fn decide_admit(
                 ),
             ));
         }
-        let mut stale = stale_files(state, session, base);
+        let expected = normalized_files(expected)?;
+        if let Some(extra) = expected
+            .iter()
+            .find(|file| paths.binary_search(&file.path).is_err())
+        {
+            return Err(error(
+                "invalid_expected",
+                &format!(
+                    "Expected version names {:?}, which this admission does not request",
+                    extra.path
+                ),
+            ));
+        }
+        let mut stale = stale_files(state, session, base, &expected);
         // A path the write names keys in is decided per key instead.
         stale.retain(|file| !check.paths.contains(&file.path));
         if !stale.is_empty() || !check.stale.is_empty() {
@@ -835,7 +884,9 @@ pub(crate) fn decide_admit(
                 let supplied = base.iter().find(|file| &file.path == *path);
                 // A file that does not exist yet has no earlier version to miss.
                 !matches!(supplied.map(|file| &file.state), Some(FileState::Missing))
-                    && !(supplied.is_some() && known.iter().any(|version| &version.path == *path))
+                    && !(supplied.is_some()
+                        && (known.iter().any(|version| &version.path == *path)
+                            || expected.iter().any(|claim| &claim.path == *path)))
             })
             .cloned()
             .collect();

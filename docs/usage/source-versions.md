@@ -28,8 +28,8 @@ existing file is `base_unknown`. That admission records the file as the hook
 saw it (origin `snapshot`), so later edits are compared even when the first
 patch failed or its report was lost. The first edit itself is still not
 compared ([ADR 0027](../adr/0027-turn-and-batch-events.md)). Later edits can also
-be compared with the version it last wrote or learned through a refusal. CLI `admit` and MCP `langspan_admit` do
-not supply source versions.
+be compared with the version it last wrote or learned through a refusal. CLI `admit` does not supply source
+versions.
 
 A reported successful edit drops the previous version before recording the new
 one. If the new record is lost, the base becomes unknown instead of retaining
@@ -46,6 +46,17 @@ Real-daemon tests exercise LangSpan's stale denial with changing files. In the
 stopped the overwrite before LangSpan's pre hook ran. LangSpan recorded reads
 and attributed the peer's change in a briefing; its own stale denial still lacks
 native-host proof.
+
+## Versions named over MCP
+
+A client without hooks can name what it read. `langspan_admit` takes
+`expected: [{"path", "sha256"}]` (leave `sha256` out for a file expected not to
+exist). The daemon reads each file and compares it, as above, with the version
+named: a different file is `stale_base` with the current version, once, and the
+same call again is admitted. `langspan_complete` takes `written` in the same
+form and records those versions as the session's own, so a later `expected`
+with that digest passes. The check is advisory: the host writes the file, not
+LangSpan. Without the daemon the call is a tool error.
 
 ## Lines another session wrote
 

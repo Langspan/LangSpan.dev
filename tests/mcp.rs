@@ -2405,3 +2405,161 @@ async fn stdio_check_write_without_an_index_gives_path_results_only() {
     );
     disconnect(client).await;
 }
+
+const ONE: &str = "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806";
+const TWO: &str = "27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a";
+const THREE: &str = "f6936912184481f5edd4c304ce27c5a1a827804fc7f329f43d273b8621870776";
+
+fn stale_current(response: &Response) -> Vec<(String, FileState)> {
+    match &response.outcome {
+        Outcome::StaleBase { stale, .. } => stale
+            .iter()
+            .map(|file| (file.path.clone(), file.current.clone()))
+            .collect(),
+        other => panic!("expected stale_base, got {other:?}"),
+    }
+}
+
+fn present(digest: &str) -> FileState {
+    FileState::Present {
+        digest: digest.into(),
+        kind: FileKind::Regular,
+    }
+}
+
+// Real daemon, real files and a real stdio MCP client: the check reads the
+// file on disk, which only a process boundary and the filesystem show.
+#[tokio::test]
+async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    fs::write(workspace.join("src/a.rs"), "one\n").expect("write file");
+    let _daemon = Daemon::start(&state_dir).await;
+    let client = connect(&state_dir).await;
+    response(
+        call_tool(
+            &client,
+            "langspan_workspace_register",
+            json!({"request_id":"w", "workspace_id":"ws", "root":workspace}),
+        )
+        .await,
+    );
+    response(
+        call_tool(
+            &client,
+            "langspan_session_register",
+            json!({"request_id":"s", "session_id":"hookless", "workspace_id":"ws"}),
+        )
+        .await,
+    );
+    let admit = |id: &'static str, expected: Value| {
+        json!({"request_id":id, "session_id":"hookless", "paths":["src/a.rs"],
+               "ttl_ms":60000, "expected":expected})
+    };
+
+    // The digest it read is still current: admitted.
+    let fresh = response(
+        call_tool(
+            &client,
+            "langspan_admit",
+            admit("a1", json!([{"path":"src/a.rs","sha256":ONE}])),
+        )
+        .await,
+    );
+    assert!(
+        matches!(fresh.outcome, Outcome::Admitted { .. }),
+        "{:?}",
+        fresh.outcome
+    );
+    response(
+        call_tool(
+            &client,
+            "langspan_complete",
+            json!({"request_id":"c1", "session_id":"hookless", "lease_id":"a1"}),
+        )
+        .await,
+    );
+
+    // The file changes under it: stale with the current digest, once.
+    fs::write(workspace.join("src/a.rs"), "two\n").expect("change file");
+    let old = json!([{"path":"src/a.rs","sha256":ONE}]);
+    let stale = response(call_tool(&client, "langspan_admit", admit("a2", old.clone())).await);
+    assert_eq!(
+        stale_current(&stale),
+        [("src/a.rs".to_string(), present(TWO))]
+    );
+    let retry = response(call_tool(&client, "langspan_admit", admit("a3", old)).await);
+    assert!(
+        matches!(retry.outcome, Outcome::Admitted { .. }),
+        "{:?}",
+        retry.outcome
+    );
+
+    // `written` records the version, so a later `expected` with it passes.
+    fs::write(workspace.join("src/a.rs"), "three\n").expect("write file");
+    let done = response(
+        call_tool(
+            &client,
+            "langspan_complete",
+            json!({"request_id":"c3", "session_id":"hookless", "lease_id":"a3",
+                   "written":[{"path":"src/a.rs","sha256":THREE}]}),
+        )
+        .await,
+    );
+    assert!(
+        matches!(done.outcome, Outcome::Completed { .. }),
+        "{:?}",
+        done.outcome
+    );
+    let known = response(
+        call_tool(
+            &client,
+            "langspan_admit",
+            admit("a4", json!([{"path":"src/a.rs","sha256":THREE}])),
+        )
+        .await,
+    );
+    assert!(
+        matches!(known.outcome, Outcome::Admitted { .. }),
+        "{:?}",
+        known.outcome
+    );
+
+    // A file expected to exist that is gone is reported missing; a bad digest
+    // is a tool error that names the fix.
+    fs::remove_file(workspace.join("src/a.rs")).expect("remove file");
+    response(
+        call_tool(
+            &client,
+            "langspan_complete",
+            json!({"request_id":"c4", "session_id":"hookless", "lease_id":"a4"}),
+        )
+        .await,
+    );
+    let gone = response(
+        call_tool(
+            &client,
+            "langspan_admit",
+            admit("a5", json!([{"path":"src/a.rs","sha256":ONE}])),
+        )
+        .await,
+    );
+    assert_eq!(
+        stale_current(&gone),
+        [("src/a.rs".to_string(), FileState::Missing)]
+    );
+    let bad = call_tool(
+        &client,
+        "langspan_admit",
+        admit("a6", json!([{"path":"src/a.rs","sha256":"xyz"}])),
+    )
+    .await;
+    assert_eq!(bad.is_error, Some(true));
+    disconnect(client).await;
+}
+
+/// `langspan://activity/{workspace_id}` and `langspan_activity` through a real
+/// MCP client and daemon (issue #59): both give the same JSON, a read
+/// delivers no message, and the answer names holds and events. A real daemon
+/// and stdio adapter, because what is verified is the wire.

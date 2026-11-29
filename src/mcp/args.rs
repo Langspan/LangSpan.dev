@@ -54,6 +54,22 @@ pub(super) struct AdmitArgs {
     pub(super) paths: Vec<String>,
     /// Requested lease lifetime in milliseconds; the daemon enforces its limits.
     pub(super) ttl_ms: u64,
+    /// The versions of these files the agent last read. A file whose
+    /// content on disk differs is `stale_base`, once.
+    #[serde(default)]
+    pub(super) expected: Vec<ExpectedVersion>,
+}
+
+/// A file version an agent says it read or wrote.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ExpectedVersion {
+    /// Workspace-relative file path, one of the admitted paths.
+    pub(super) path: String,
+    /// Lowercase hex SHA-256 of the file's bytes, or omitted when the file
+    /// is expected not to exist.
+    #[serde(default)]
+    pub(super) sha256: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -63,6 +79,10 @@ pub(super) struct CompleteArgs {
     pub(super) request_id: String,
     pub(super) session_id: String,
     pub(super) lease_id: String,
+    /// The versions this session wrote, recorded as the versions it knows,
+    /// so a later `expected` with the same digest passes.
+    #[serde(default)]
+    pub(super) written: Vec<ExpectedVersion>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

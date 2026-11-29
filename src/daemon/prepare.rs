@@ -269,6 +269,24 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             paths: prepare_paths(state, session_id, paths)?,
             ttl_ms: *ttl_ms,
         }),
+        // The daemon reads the files itself: a sender's `base` is not trusted.
+        Command::AdmitExpected {
+            session_id,
+            paths,
+            ttl_ms,
+            expected,
+            ..
+        } => {
+            let expected = prepare_files(state, session_id, expected)?;
+            let base = disk_versions(state, session_id, &expected);
+            Ok(Command::AdmitExpected {
+                session_id: session_id.clone(),
+                paths: prepare_paths(state, session_id, paths)?,
+                ttl_ms: *ttl_ms,
+                expected,
+                base,
+            })
+        }
         Command::AdmitTool {
             session_id,
             paths,
@@ -661,6 +679,33 @@ fn file_key(root: &Path, key: &str) -> Result<String, crate::Error> {
         return Err("resolved file key exceeds 512 bytes".into());
     }
     Ok(relative)
+}
+
+/// The version on disk of each file the sender named, in the session's
+/// workspace. A file that cannot be read within bounds (a link, a special
+/// file, over 4 MiB) is left out, so its base stays unknown.
+fn disk_versions(
+    state: &State,
+    session_id: &str,
+    files: &[langspan_core::ObservedFile],
+) -> Vec<langspan_core::ObservedFile> {
+    let Some(root) = state
+        .sessions
+        .get(session_id)
+        .and_then(|session| state.workspaces.get(&session.workspace_id))
+        .map(|workspace| Path::new(&workspace.root))
+    else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .filter_map(|file| {
+            Some(langspan_core::ObservedFile {
+                path: file.path.clone(),
+                state: crate::fs::file_state::file_state(root, &file.path)?,
+            })
+        })
+        .collect()
 }
 
 #[cfg(all(test, target_os = "linux"))]

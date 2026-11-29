@@ -106,8 +106,15 @@ pub(super) enum CommandWire {
         paths: Vec<String>,
         ttl_ms: u64,
     },
-    AdmitTool {
+    AdmitExpected {
         session_id: String,
+        paths: Vec<String>,
+        ttl_ms: u64,
+        expected: Vec<ObservedFile>,
+        #[serde(default)]
+        base: Vec<ObservedFile>,
+    },
+    AdmitTool {        session_id: String,
         paths: Vec<String>,
         ttl_ms: u64,
         operation: ToolIdentity,
