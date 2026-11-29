@@ -105,6 +105,9 @@ FinishedTask
 FlakyCount
 FlakyTest
 FoundDefinitions
+GitTrouble
+GitTroubleKind
+GitVerb
 GraphCoverage
 HERMES_HOST
 HISTORY_ATTRIBUTION

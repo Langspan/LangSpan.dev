@@ -117,7 +117,7 @@ pub(crate) fn decide(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{GitTrouble, GitTroubleKind, GitVerb};
 
     #[test]
     fn only_possible_pairs_are_accepted() {
