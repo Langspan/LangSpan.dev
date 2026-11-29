@@ -343,8 +343,13 @@ mod owner_only {
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            // Short: the state directory's socket must fit under it.
-            let path = std::env::temp_dir().join(format!(
+            // Short: the state directory's socket must fit under it, and
+            // macOS's per-user temporary directory is too long for that.
+            #[cfg(unix)]
+            let base = PathBuf::from("/tmp");
+            #[cfg(not(unix))]
+            let base = std::env::temp_dir();
+            let path = base.join(format!(
                 "ls-{name}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
