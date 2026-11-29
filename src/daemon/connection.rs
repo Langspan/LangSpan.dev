@@ -12,12 +12,14 @@ use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, unsupported_version};
 use super::websocket;
 use crate::protocol::{
-    self, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
+    self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
     SubscribeCommand, SubscribeRequest,
 };
-use langspan_core::{Command, ErrorCode, Subscription, validate_request_id};
+use crate::store::EventReader;
+use langspan_core::{Command, ErrorCode, Outcome, Subscription, validate_request_id};
 use serde::Deserialize;
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -310,7 +312,23 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     }
     reply.version = asked;
     let granted = protocol::Capabilities::negotiate(asked, named.as_deref());
-    let bytes = protocol::encode_with(granted, named.as_deref(), &reply).or_else(|_| {
+    let links = match chain_links(directory, granted, &reply.outcome).await {
+        Ok(links) => links,
+        Err(why) => {
+            let message = format!(
+                "the event log's chain could not be read ({why}); retry the request, or ask without chained_events"
+            );
+            reply = error(
+                reply.request_id,
+                reply.generation,
+                ErrorCode::StorageError,
+                message,
+            );
+            reply.version = asked;
+            BTreeMap::new()
+        }
+    };
+    let bytes = protocol::encode_chained(granted, named.as_deref(), &reply, &links).or_else(|_| {
         let mut too_large = error(
             reply.request_id,
             reply.generation,
@@ -321,6 +339,29 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
         protocol::encode(&too_large)
     });
     bytes.unwrap_or_default()
+}
+
+/// The chain's link of each event of `outcome`'s page, for a client
+/// granted `chained_events` (ADR 0043, "The audit log"), read beside the
+/// state owner as a subscription's events are: a row is never changed once
+/// chained, so a read after the page's sees the same links.
+async fn chain_links(
+    directory: &Path,
+    granted: Capabilities,
+    outcome: &Outcome,
+) -> Result<BTreeMap<u64, Link>, crate::Error> {
+    let Outcome::Events { events } = outcome else {
+        return Ok(BTreeMap::new());
+    };
+    let (Some(first), Some(last)) = (events.first(), events.last()) else {
+        return Ok(BTreeMap::new());
+    };
+    if !granted.has("chained_events") {
+        return Ok(BTreeMap::new());
+    }
+    let (first, last, path) = (first.seq, last.seq, directory.join("state.sqlite3"));
+    let read = tokio::task::spawn_blocking(move || EventReader::open(&path)?.links(first, last));
+    read.await?
 }
 
 /// A frame read from a held connection.

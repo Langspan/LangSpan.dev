@@ -20,21 +20,20 @@ appear in all capitals, as shown here.
 
 Protocol 1 is wire version 10 plus four capabilities (ADR 0043,
 "Versioning"). The reference coordinator answers wire version 10 today and
-grants three of the four:
+grants all four:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
 | `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
 | `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
 | `composition_table` | Built in the coordinator | [The conflict table](#the-conflict-table): a lease's `rebased_over` and its `rekeyed`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
-| `chained_events` | Not built | `digest`, `prev_digest` and stored JSON on events; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
+| `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
-This document specifies the frames that exist today in full, with schemas
-and, for the request and answer frames, scenario vectors. It names the frames of the capabilities not built yet
-in [Frames not built yet](#frames-not-built-yet), without schemas or vectors.
-Each slice adds its own when it lands. A coordinator conforms to protocol 1
-when it grants all four capabilities and passes the scenario vectors. No
-coordinator conforms yet, the reference included.
+This document specifies every frame of protocol 1, with schemas and, for the
+request and answer frames, scenario vectors. A coordinator conforms to
+protocol 1 when it grants all four capabilities and passes the scenario
+vectors. The reference coordinator conforms: [the conformance
+suite](#conformance-suite) passes every vector against it.
 
 The suite in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
@@ -512,7 +511,8 @@ Fields: `after` (a `seq`, 0 for the start) and `limit` (1 to 1,000).
 
 The coordinator answers `events` with up to `limit` entries of the log with
 a `seq` greater than `after`, in `seq` order. Each entry is `seq` and
-`event`. It MUST leave out the events of a type the client cannot read under
+`event`, and with `chained_events` its [link in the chain](#the-chain). It
+MUST leave out the events of a type the client cannot read under
 its granted capabilities; those count against neither `limit` nor the
 page's size. It MAY return fewer than `limit` entries to keep the frame
 within its limit. An empty page means that no later event the client reads
@@ -580,7 +580,8 @@ The coordinator writes these frames:
   starts), OPTIONAL `dependents` (the files watched through the source
   index) and `truncated` (a bound cut them).
 - **`event`**: `subscriptions` (the request IDs it matched), `seq`,
-  `digest` (its link in the event log's chain) and `event`. One frame per
+  `digest` (its link in the event log's chain) and `event`, and with
+  `chained_events` [`prev_digest` and `stored`](#the-chain). One frame per
   committed event that a subscription on the connection watches: an
   admission (`lease_granted`, by its symbols, or its files when it holds
   lines or a whole file), a reported write or keys first seen
@@ -620,15 +621,48 @@ The rules:
 - An open subscription is not liveness: it neither extends nor releases a
   lease.
 
-## Frames not built yet
+## The chain
 
-These frames are part of protocol 1 as ADR 0043 decides them. No coordinator
-sends or reads them yet. Each has no schema and no vector until its slice
-lands.
+Capability `chained_events` (ADR 0043, "The audit log"). The log is a hash
+chain: each event's `digest` is SHA-256, as 64 lower-case hexadecimal
+characters, of the hexadecimal digest it chains from followed by the
+event's stored JSON. The first event chains from 64 zeros. An event after
+a run that a compaction deleted chains from the digest of the run's last
+event, which the coordinator keeps.
 
-- **Chained events** (`chained_events`, #91). `digest`, `prev_digest` and
-  the stored JSON on each event of a page or a subscription frame, and
-  `unfiltered: true` on `events`.
+To a client that names `chained_events`, each entry of an `events` page and
+each subscription `event` frame carries, beside `seq` and `event`:
+
+| Field | Meaning |
+| --- | --- |
+| `digest` | The event's link in the chain. |
+| `prev_digest` | The digest it chains from. |
+| `stored` | The event's JSON exactly as hashed, as a string. |
+
+A coordinator MUST send all three, except that it leaves out `digest` and
+`prev_digest` on an event it has not chained yet (the reference chains the
+events an earlier build wrote in the background), and `stored` on an event
+it shows redacted (the reference removes secrets from a check's output when
+it shows one). A client that names no `chained_events` is sent none of them
+on a page.
+
+A client checks two things:
+
+- **That an event belongs at its place.** It recomputes `digest` from
+  `prev_digest` and `stored`. This holds for every event it is sent,
+  whatever its filter.
+- **That nothing between two events is missing or changed.** It checks
+  that each event's `prev_digest` is the `digest` of the one before it.
+  This holds only across a range with no event left out. A subscription
+  filters by key and a page leaves out the types a client cannot read, so
+  for this check the client reads `events` naming both `chained_events` and
+  `opaque_events`: such a page leaves out no type. A jump in `seq` whose
+  `prev_digest` is not the previous event's `digest` is where a compaction
+  deleted events.
+
+The chain shows that the log changed after a person wrote down its head; it
+does not prevent the owner's account from changing it, nobody signs it, and
+the coordinator sends the head nowhere.
 
 ## Scenario vectors
 

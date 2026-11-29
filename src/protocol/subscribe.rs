@@ -61,12 +61,18 @@ pub(crate) enum Frame {
         truncated: bool,
     },
     /// A committed event, in log order, for the subscriptions it touches,
-    /// with its digest in the event log's chain.
+    /// with its digest in the event log's chain; to a stream granted
+    /// `chained_events`, also the digest it chains from and its stored JSON
+    /// (`store::chain::Link`).
     Event {
         subscriptions: Vec<String>,
         seq: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         digest: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prev_digest: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stored: Option<String>,
         event: Box<Event>,
     },
     /// The coordinator stops sending: every matching event up to
@@ -147,6 +153,8 @@ mod tests {
             subscriptions: vec!["s-1".into()],
             seq: 7,
             digest: Some("d".into()),
+            prev_digest: None,
+            stored: None,
             event: Box::new(event),
         };
         let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&[SUBSCRIPTIONS.into()]));

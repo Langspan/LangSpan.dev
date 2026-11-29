@@ -28,6 +28,7 @@ export const CAPABILITIES = [
   "briefing_memory",
   "briefing_outcomes",
   "build_errors",
+  "chained_events",
   "collisions",
   "composition_table",
   "confirmed_briefings",

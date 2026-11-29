@@ -38,7 +38,7 @@ mod unix {
     use super::subscriptions::Hub;
     use crate::{
         auto_check, local, notify,
-        protocol::{self, PROTOCOL_VERSION, Request, Response},
+        protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State, validate_request_id};
@@ -1191,9 +1191,8 @@ mod unix {
         }
         response(id, execution)
     }
-    /// An event page read again for a client that cannot read every event
-    /// type: the reply leaves those out, so they must not fill the page
-    /// (issue #259).
+    /// An event page read again for its client: the types it cannot read must not fill it
+    /// (issue #259), nor the links it is sent with `chained_events` overflow the frame.
     fn events_for_client(
         store: &Store,
         state_dir: &Path,
@@ -1201,11 +1200,12 @@ mod unix {
         command: &Command,
         outcome: &mut Outcome,
     ) {
-        if granted == protocol::Capabilities::ALL || !matches!(outcome, Outcome::Events { .. }) {
+        if !matches!(outcome, Outcome::Events { .. }) {
             return;
         }
         if let Command::Events { after, limit } = command {
-            let page = store.event_page(*after, *limit, |e| protocol::reads_event(granted, e));
+            let chained = granted.has("chained_events");
+            let page = store.event_page(*after, *limit, |e| reads_event(granted, e), chained);
             *outcome = page.unwrap_or_else(|e| Outcome::Error {
                 code: ErrorCode::StorageError.into(),
                 message: store_failed(state_dir, e),
