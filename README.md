@@ -124,8 +124,9 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 - [Quickstart](docs/quickstart.md): five minutes from install to two coordinated agents
 - [Install and verify](docs/install.md): the script, npm, the Claude Code plugin, by hand, and removal
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
-- [Usage guide](docs/usage.md) and [MCP tools](docs/usage/mcp.md): every command and tool
-- [Security model](docs/security/threat-model.md) and [coordination benchmark](benchmarks/coordination/README.md)
+- [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
+- [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
+- [What leaves your machine](docs/reference/what-leaves-your-machine.md), the [security model](docs/security/threat-model.md) and the [coordination benchmark](benchmarks/coordination/README.md)
 
 ## Contributing
 

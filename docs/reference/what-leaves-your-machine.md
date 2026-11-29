@@ -44,8 +44,8 @@ from GitHub Releases when you run it.
 ## A publication, exactly
 
 `langspan remote outbox` prints everything the next publication would send.
-From a run of a trunk build of 0.16.2, with sharing just turned on and no
-live session in the workspace:
+From a run of a trunk build of 0.16.2, right after sharing was turned on, with
+no live session in the workspace:
 
 ```text
 Not yet published. This is everything that leaves the machine for this workspace:

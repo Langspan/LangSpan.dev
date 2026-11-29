@@ -160,6 +160,6 @@ covers the details.
 
 ## Next
 
-- [Retries and recovery](usage/retries-and-recovery.md): what to do after a
-  failed or repeated command.
+- [Troubleshooting](troubleshooting.md): `doctor` problems and refusals, each
+  with its cause and fix.
 - [Documentation index](README.md): every how-to guide.

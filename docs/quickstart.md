@@ -52,6 +52,7 @@ Nothing needs attention.
 ```
 
 A line that starts with `FIX` names the command that fixes it.
+[Troubleshooting](troubleshooting.md) explains each one.
 
 ## 3. See a refusal without an agent
 
