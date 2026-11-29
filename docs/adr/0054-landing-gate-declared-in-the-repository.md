@@ -107,3 +107,48 @@ under the gate the repository declares in `.langspan/land.json`.**
   `git cherry` finds an equivalent of on the fetched branch, such as the
   copy an earlier landing made, oldest first. Commits made before this, or
   by plain `git commit`, are named by hand.
+
+## Promotion
+
+Decided 29 November 2026 ([issue #727](https://github.com/Langspan/LangSpan.dev/issues/727)),
+replacing the dogfood setup's script that kept one pull request from `trunk`
+to `main`. This changes [ADR 0024](0024-write-check-and-landing-depth-beyond-the-launch-bar.md)'s
+row F8: LangSpan now opens that one pull request when asked.
+
+**`langspan promote` keeps one pull request from the integration branch to
+the remote's default branch, and `--merge` asks GitHub to merge it once
+every check on its head has passed. It never pushes.**
+
+- **What it lists.** The integration branch's commits that the default
+  branch lacks and that no merged promotion took, merge commits left out.
+  A merged promotion is any of the last 100 pull requests merged into the
+  default branch whose head commit is in the integration branch's history,
+  whatever branch carried it (this repository promotes through snapshot
+  branches such as `milestone/SHA`). A squash merge leaves the branch's
+  commits off the default branch for ever, so counting from the default
+  branch alone listed 180 commits on 29 November 2026 where 19 were new.
+  Without such a pull request, it counts from the default branch. The body lists each commit's ID and subject, and
+  a `Fixes #N` line for each issue a listed commit closes, read as `land`
+  reads them, so GitHub closes them when the pull request merges into the
+  default branch. The title is `Landed on ONTO: N change(s)`.
+- **Where.** `onto` and `remote` come from `.langspan/land.json` at `HEAD`.
+  The default branch is the one the remote's `HEAD` names, and the
+  repository is `OWNER/NAME` from that remote's `github.com` URL. An
+  integration branch that is the default branch has nothing to promote.
+- **One pull request.** The open one from `onto` to the default branch gets
+  the new title and body, unless they already say this; with none open, one
+  is opened. With nothing new, none is opened.
+- **Merging.** Only with `--merge`, only when GitHub's head for the pull
+  request is the integration branch's commit just fetched, and only when
+  every check and status GitHub reports on it completed with success,
+  skipped or neutral. No check at all is not a pass. The merge is
+  `gh pr merge --squash --match-head-commit HEAD`, so a landing that arrives
+  meanwhile is never merged unchecked. The default branch's own rules
+  (reviews, required checks, a merge queue) still decide; LangSpan has no
+  route that pushes to it. A running check exits 7, a failed one 1.
+- **Through the owner's `gh`.** As for the Value view and `close_issue`,
+  LangSpan keeps no GitHub credential. `--dry-run` prints the title and body
+  and changes nothing.
+
+A person or a loop runs `promote`. Nothing runs it on a timer, and it
+doesn't merge the default branch back into the integration branch.

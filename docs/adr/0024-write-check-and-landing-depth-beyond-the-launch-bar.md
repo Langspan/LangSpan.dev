@@ -25,14 +25,14 @@ further Missing and Partial rows in the same area.
 | F3 | Dependents' tests run after an interface change, and the change graded | None | Built on 25 November 2026 (issue #71): an automatic check can carry the owner's wider command, run whole on the same tree after the regular one when a session's writes changed an indexed export that other files mention, graded `kept` or `broke` and told to the sessions on the mentioning files ([ADR 0030](0030-automatic-checks-after-write-batches.md)). Tests are not chosen from the index. No real-host run yet |
 | F5 (rebase only) | Rebase onto the target when landing | Merge by default ([ADR 0007](0007-check-evidence-integration-and-landing.md)) | Built on 26 November 2026 (issue #72), ahead of the condition below, when the owner took it up: opt-in `land --rebase` and MCP `rebase` replay the branch's commits in the object database, check only the final tree, list each rewritten commit, stop at a conflicting intermediate commit, and push only a fast-forward. Merge stays the default. No real-host run yet |
 | F5 (identifier renames) | Rewrite a landing's uses of an identifier another landing renamed | File renames that landed are followed and reported (L7, `src/landing.rs`) | Built on 26 November 2026 (issue #72): renames the target made in one file with the same body are reported with the branch's uses (`identifier_renames`); opt-in `--adapt-renames` rewrites those uses in one new commit on top of the branch only when ADR 0007's certainty rules hold, and lands it only on its own passing check. The reason given before still limits it: names are matched, not resolved, so the check of the adapted tree is required. No real-host run yet |
-| F8 | Trunk mode, `branches`, `promote` to one pull request | None | Not now. LangSpan does not open pull requests |
+| F8 | Trunk mode, `branches`, `promote` to one pull request | `langspan land` puts commits on the integration branch ([ADR 0054](0054-landing-gate-declared-in-the-repository.md)) | `promote` built 29 November 2026 when the owner took it up (issue #727): one pull request from the integration branch to the default branch, listing what landed since the last promotion merged, merged with `--merge` only once every check on its head passed, never pushed ([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion)). Trunk mode and `branches` stay not now |
 
 ## Consequences
 
 - At launch, a shell script's writes are found after it runs, not decided
   before. The README's shell-command row keeps saying so.
 - No Git hook, timer or pull request is added to the owner's repository by
-  LangSpan.
+  LangSpan, except the one pull request `promote` opens when it is run.
 
 ## Roadmap
 

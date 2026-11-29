@@ -85,7 +85,7 @@ fn setting(root: &Path) -> Result<bool, Error> {
 }
 
 /// `gh` on `path`: the first executable file of that name.
-fn find(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(crate) fn find(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let runnable = |gh: &PathBuf| {
         std::fs::metadata(gh).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -98,7 +98,7 @@ fn find(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 
 /// `OWNER/NAME` from a GitHub remote URL, or `None`. The URL itself may hold
 /// a credential, so it is never kept or shown.
-fn repository(url: &str) -> Option<String> {
+pub(crate) fn repository(url: &str) -> Option<String> {
     let path = match url.strip_prefix("git@github.com:") {
         Some(path) => path,
         None => {
@@ -120,7 +120,7 @@ fn repository(url: &str) -> Option<String> {
 /// output; otherwise that output goes nowhere, unread. Standard input is
 /// closed, standard error is never read, and its process group is stopped at
 /// `deadline` or once the output passes `OUTPUT_LIMIT`.
-fn run(
+pub(crate) fn run(
     gh: &Path,
     args: &[&str],
     deadline: Instant,

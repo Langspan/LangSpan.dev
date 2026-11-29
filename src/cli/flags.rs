@@ -198,6 +198,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before == ["promote"],
+        switches: &["--merge", "--dry-run"],
+        values: &["--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
         values: &["--onto"],
         ..Flags::NONE
