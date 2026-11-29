@@ -187,16 +187,15 @@ fn the_page_meets_the_floor_for_labels_heads_and_states() {
 fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
     let start = SHELL.find("<section id=\"value-view\"").unwrap();
     let markup = &SHELL[start..SHELL.find("<!-- The Files panels").unwrap()];
-    // The owner's order (issue #730): the backlog leads.
+    // The owner's order (issue #743): value delivered leads.
     let order = [
-        "<h2 id=\"value-heading\">Delivery, cost and coordination</h2>",
-        "data-region=\"strip\"",
-        "id=\"value-backlog\"",
-        "id=\"value-delivery\"",
-        "id=\"value-cost\"",
+        "<h2 id=\"value-heading\">Value delivery</h2>",
+        "<h2 id=\"value-val\">Value delivered</h2>",
+        "<h2 id=\"value-dora\">Delivery performance</h2>",
+        "<h2 id=\"value-mix\">Work mix</h2>",
+        "<h2 id=\"value-backlog\">Backlog</h2>",
         "<h2 id=\"value-work\">Coordination</h2>",
         "What LangSpan did between agents, last 24 hours",
-        "id=\"value-flow\"",
         "How these are measured",
         "id=\"value-sheet\"",
     ];
@@ -205,18 +204,20 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
         .map(|part| markup.find(part).unwrap_or_else(|| panic!("no {part}")))
         .collect();
     assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{at:?}");
-    for region in ["strip", "delivery", "backlog", "cost", "work", "flow"] {
+    for region in ["val", "dora", "mix", "backlog", "work"] {
         let (_, after) = markup
             .split_once(&format!("data-region=\"{region}\">"))
             .unwrap_or_else(|| panic!("no {region} region"));
         assert!(
-            after
-                .trim_start()
-                .starts_with("<div class=\"vv-skeleton\">")
-                || after.starts_with("<li class=\"vv-skeleton\">"),
+            after.trim_start().starts_with("<div class=\"vv-skeleton\">"),
             "{region} does not start as a skeleton"
         );
+        assert!(
+            VALUE_VIEW.contains(&format!("{region}: value")),
+            "{region} is drawn"
+        );
     }
+    assert!(!markup.contains("data-region=\"strip\"") && !markup.contains("id=\"value-cost\""));
     // The policy allows no style attribute, and the claims table is gone.
     assert!(!markup.contains(" style=") && !markup.contains("vv-claims"));
     // No controlled-test panel, and no icon in a section title or source tag
