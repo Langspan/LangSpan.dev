@@ -21,6 +21,9 @@ pub(super) const KINDS: [&str; 5] = [
     "Review rework",
     "Automation noise",
 ];
+/// The issue types a `type: NAME` label gives, in the order the page shows
+/// them; any other label, or none, is untyped (issue #743).
+pub(super) const TYPES: [&str; 5] = ["story", "bug", "enabler", "epic", "untyped"];
 /// Words in a title that mark CI or process breakage, matched without case.
 const BREAKAGE: [&str; 8] = [
     "flak",
@@ -74,6 +77,8 @@ struct Issue {
     closed: Option<u64>,
     /// An index into `KINDS`.
     kind: usize,
+    /// One of `TYPES`.
+    type_: &'static str,
     bug: bool,
     follow_up: bool,
 }
@@ -121,6 +126,19 @@ fn names_ci(lower: &str) -> bool {
     lower.match_indices("ci").any(|(at, _)| {
         !word(at.checked_sub(1).and_then(|i| bytes.get(i))) && !word(bytes.get(at + 2))
     })
+}
+
+/// An issue's type: the first `type: NAME` label naming one of `TYPES`,
+/// then the `bug` label, and otherwise untyped.
+fn type_of(labels: &[String]) -> &'static str {
+    let named = labels
+        .iter()
+        .filter_map(|label| label.strip_prefix("type: "));
+    let typed = named
+        .filter_map(|name| TYPES.into_iter().find(|t| *t == name))
+        .next();
+    let bug = labels.iter().any(|label| label == "bug").then_some("bug");
+    typed.or(bug).unwrap_or("untyped")
 }
 
 /// The backlog's kind of an issue, from its labels and title.
@@ -183,6 +201,7 @@ impl Github {
                     created,
                     closed: closed.flatten(),
                     kind: kind(&labels, &issue.title),
+                    type_: type_of(&labels),
                     bug: labels.iter().any(|l| l == "bug"),
                     follow_up: labels.iter().any(|l| l == "review follow-up"),
                 },
@@ -336,7 +355,21 @@ impl Github {
         out.insert("open_by_kind".into(), open_now.into());
         let filed = by_kind(&|i| day.holds(i.created));
         out.insert("filed_by_kind_24h".into(), filed.into());
+        let mut by_type = Map::new();
+        for name in TYPES {
+            let open = self.issues.values().filter(|i| i.closed.is_none());
+            let count = open.filter(|i| i.type_ == name).count();
+            by_type.insert(name.into(), count.into());
+        }
+        out.insert("open_by_type".into(), by_type.into());
         out
+    }
+
+    /// The type of issue `number` while it is open; `None` once it is
+    /// closed, or when GitHub did not list it.
+    pub(super) fn open_type(&self, number: u64) -> Option<&'static str> {
+        let issue = self.issues.get(&number)?;
+        issue.closed.is_none().then_some(issue.type_)
     }
 }
 
@@ -429,6 +462,51 @@ pub(super) mod tests {
         ] {
             assert_eq!(kind(&labels(names), title), expected, "{names:?} {title}");
         }
+        for (names, expected) in [
+            (&["P1", "type: story"][..], "story"),
+            (&["type: spike", "type: enabler"], "enabler"),
+            (&["bug", "type: epic"], "epic"),
+            (&["bug"], "bug"),
+            (&["type: Story"], "untyped"),
+            (&["type: <b>x</b>"], "untyped"),
+            (&[], "untyped"),
+        ] {
+            assert_eq!(type_of(&labels(names)), expected, "{names:?}");
+        }
+    }
+
+    /// An open issue has its type; a closed or unlisted one has none, and
+    /// the open ones are counted by type.
+    #[test]
+    fn open_issues_are_counted_by_type_and_a_closed_one_has_none() {
+        let mut github = Github::default();
+        let issue = |n: u64, label: &str, closed: &str| {
+            json!({"number": n, "title": "t", "labels": [{"name": label}],
+                "created_at": "2026-11-25T10:00:00Z", "closed_at": serde_json::from_str::<Value>(closed).unwrap()})
+        };
+        let page = json!([
+            issue(1, "type: story", "null"),
+            issue(2, "type: story", "null"),
+            issue(3, "bug", "null"),
+            issue(4, "type: story", "\"2026-11-25T12:00:00Z\""),
+        ]);
+        github.add_issues(page.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            (
+                github.open_type(1),
+                github.open_type(3),
+                github.open_type(4),
+                github.open_type(9)
+            ),
+            (Some("story"), Some("bug"), None, None)
+        );
+        let day = Span {
+            from: NOW - 24 * H,
+            to: NOW,
+        };
+        let backlog = github.backlog(NOW - 48 * H, NOW, day);
+        let want = json!({"story": 2, "bug": 1, "enabler": 0, "epic": 0, "untyped": 0});
+        assert_eq!(backlog["open_by_type"], want);
     }
 
     #[test]
