@@ -65,15 +65,9 @@ impl Session<'_> {
         if let Some(Ok(held)) = rename_note {
             return held;
         }
-        // The same call delivered again after a wait that refused it: the
-        // same refusal. The files have changed since, so asking the
-        // coordinator again would not replay it (issue #244).
-        if let Some(kept) = crate::wait::refusal_of(&self.config.state_dir, &ids.operation_id) {
-            return Reply {
-                stdout: kept.stdout,
-                coverage: kept.coverage,
-                detail: kept.detail,
-            };
+        // A call a wait refused, delivered again: the same refusal (#244).
+        if let Some(kept) = crate::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
+            return kept;
         }
         let mut admitted = attached.and_then(|()| admit(ids.admit.clone()));
         // The same call delivered again after a wait that admitted it: its
@@ -103,25 +97,7 @@ impl Session<'_> {
         {
             match self.wait_for_holders(ids, operation, &keys, &base, &regions, holders) {
                 WaitEnd::NotWaited => {}
-                WaitEnd::Decided(reply) => {
-                    // Kept, so this call delivered again gets the same
-                    // refusal, not "historical conflict" (issue #244).
-                    if matches!(reply.coverage, "denied" | "denied_stale") {
-                        let refusal = crate::wait::Refusal {
-                            coverage: reply.coverage,
-                            stdout: reply.stdout.clone(),
-                            detail: reply.detail.clone(),
-                        };
-                        if let Err(why) = crate::wait::mark_refused(
-                            &self.config.state_dir,
-                            &ids.operation_id,
-                            &refusal,
-                        ) {
-                            eprintln!("{}", json!({"event":"wait_refusal_unkept", "detail":why}));
-                        }
-                    }
-                    return reply;
-                }
+                WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
                 WaitEnd::Released(wait) => {
                     admitted = admit(crate::wait::admission_id(&ids.admit));
                     waited = Some(wait);
@@ -235,6 +211,14 @@ impl Session<'_> {
         if let Some(Err(note)) = rename_note {
             reply.detail.push_str(&format!("; {note}"));
         }
+        reply
+    }
+
+    /// Keep a wait's refusal, so the same call delivered again gets it back,
+    /// not "historical conflict": the files have changed since, so asking the
+    /// coordinator again would not replay it (issue #244).
+    fn keep_refusal(&self, ids: &Identities, reply: Reply) -> Reply {
+        crate::wait::keep_refusal(&self.config.state_dir, &ids.operation_id, &reply);
         reply
     }
 
