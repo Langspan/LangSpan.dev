@@ -58,15 +58,16 @@ Command blocked by PreToolUse hook: LangSpan coordination conflict.
 
 ## The result so far
 
-In a benchmark where only the change itself shows its new form, the combined build passed before repair in 5 of 5 trials with LangSpan and in 0 of 5 without, at 2 sessions and again at 5.
+In a benchmark where only the change itself shows its new form, the combined build passed before repair in 5 of 5 trials with LangSpan, at 2 sessions and again at 5. Each LangSpan session worked in its own worktree of one repository, and LangSpan told it when another session changed how a function is called. That notice made the difference; LangSpan held or refused no write. With each session in a separate clone, the build passed in 0 of 5, and also in 0 of 5 when each session was given its peers' task descriptions.
 
 ```mermaid
 flowchart LR
-    W["Worktrees alone"] -->|"merge late"| WF["0 of 5 pass"]
-    L["LangSpan"] -->|"refuse overlaps"| LP["5 of 5 pass"]
+    W["Separate clones"] -->|"merge late"| WF["0 of 5 pass"]
+    T["Clones with peers' tasks"] -->|"merge late"| TF["0 of 5 pass"]
+    L["LangSpan, worktrees"] -->|"told of the changed call"| LP["5 of 5 pass"]
 ```
 
-*Figure 1. The combined build before repair, at each of 2 and 5 sessions. LangSpan used 28% to 43% more tokens than worktrees alone. Claude Code, one Mac, 30 trials: [evidence](docs/evidence/k1-private-decision/README.md).*
+*Figure 1. The combined build before repair, at each of 2 and 5 sessions. The LangSpan arm used worktrees of one repository, not one shared checkout. LangSpan used 1.25 to 1.54 times the tokens of clones with task descriptions, and 1.28 to 1.43 times those of separate clones. Claude Code, one Mac, 30 trials: [evidence](docs/evidence/k1-private-decision/README.md).*
 
 ## How it works
 
