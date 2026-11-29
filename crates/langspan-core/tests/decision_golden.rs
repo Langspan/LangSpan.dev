@@ -369,7 +369,7 @@ cases! {
         SetPresence, SessionStop, SessionEnd, Adopt,
     ],
     "admission" => [
-        IntentSet, IntentEnd, Reserve, Admit, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
+        IntentSet, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
         SetPolicy, ObserveSource, ReportKeys, OutlineRead, Observe, ObserveTool, ObserveToolBatch,
         Complete,
     ],
