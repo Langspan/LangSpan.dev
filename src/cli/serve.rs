@@ -27,6 +27,7 @@ pub(crate) async fn dashboard(
         None => std::env::current_dir()?,
     };
     let onto = options.remove("--onto");
+    let replay = options.remove("--replay").map(PathBuf::from);
     no_unused_options(&options)?;
     let claude_dir = langspan::install::detect::UserHome::new(None)
         .map(|home| home.files(langspan::install::Vendor::ClaudeCode).config_dir)
@@ -39,6 +40,7 @@ pub(crate) async fn dashboard(
         root,
         onto,
         claude_dir,
+        replay,
     };
     if json {
         return Err("--json is not valid for `dashboard`; its JSON is served at /api/state".into());

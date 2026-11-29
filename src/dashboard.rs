@@ -9,6 +9,8 @@
 //! `MAX_CONNECTIONS` are served at once. See ADR 0013.
 
 use crate::{client, count, protocol::Request, value};
+
+mod replay;
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{
     fs,
@@ -60,7 +62,20 @@ const LIVE_VIEW_MARKER: &str = "/*langspan:live-view*/";
 const LIVE_CSS_MARKER: &str = "/*langspan:live-view-css*/";
 /// The Value view (issue #658): its model, its renderer and its styles,
 /// placed the same way.
-const VALUE_PARTS: [(&str, &str); 3] = [
+const VALUE_PARTS: [(&str, &str); 6] = [
+    // The Replay view (issue #495): its model and renderer.
+    (
+        "/*langspan:replay-model*/",
+        include_str!("dashboard-replay.js"),
+    ),
+    (
+        "/*langspan:replay-view*/",
+        include_str!("dashboard-replay-view.js"),
+    ),
+    (
+        "/*langspan:replay-view-css*/",
+        include_str!("dashboard-replay.css"),
+    ),
     (
         "/*langspan:value-model*/",
         include_str!("dashboard-value.js"),
@@ -87,6 +102,9 @@ pub struct Options {
     pub onto: Option<String>,
     /// The Claude Code folder, or why it is unknown.
     pub claude_dir: Result<PathBuf, String>,
+    /// A benchmark results directory `/api/replay` reads two run records
+    /// from; without it the Replay view is not offered.
+    pub replay: Option<PathBuf>,
 }
 
 /// The kit's artwork as inline markup: every line after the header as the
@@ -184,6 +202,7 @@ struct Context {
     /// The coordinator's log as `/api/value` has folded it so far.
     log: Mutex<value::Log>,
     sources: value::Sources,
+    replay: Option<PathBuf>,
 }
 
 /// Bind, print the URL, and serve until the process is stopped.
@@ -242,6 +261,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
             claude_dir: options.claude_dir,
             github: Default::default(),
         },
+        replay: options.replay,
     });
     let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
@@ -472,7 +492,7 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
     }
     if !matches!(
         request.path.as_str(),
-        "/" | "/api/state" | "/api/events" | "/api/value"
+        "/" | "/api/state" | "/api/events" | "/api/value" | "/api/replay"
     ) {
         return Reply::text(404, "not found");
     }
@@ -502,6 +522,16 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
             content_type: "text/html; charset=utf-8",
             body: context.page.as_bytes().to_vec(),
             allow: false,
+        };
+    }
+    // Benchmark records, not the coordinator's: served with or without --demo.
+    if request.path == "/api/replay" {
+        return match &context.replay {
+            Some(dir) => json_reply(200, &replay::read(dir)),
+            None => Reply::text(
+                404,
+                "no replay: start langspan dashboard with --replay DIR, a benchmark results directory",
+            ),
         };
     }
     if context.demo {
