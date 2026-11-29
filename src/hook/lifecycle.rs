@@ -85,6 +85,7 @@ pub fn lifecycle_event(
         Ok(config) => config,
         Err(reply) => return Some(reply),
     };
+    let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
         .filter(|_| matches!(kind, LifecycleKind::Prompt { .. }))
         .map(str::to_owned);
@@ -261,12 +262,13 @@ fn lifecycle(
     } else {
         String::new()
     };
+    let derived_parent = derived_parent(source, host_session);
     let session = Session {
         config,
         deadline,
         root: &config.root,
         source,
-        parent: None,
+        parent: derived_parent.as_deref(),
         headless: headless_host(source),
         unreachable: Default::default(),
         reached: Default::default(),
@@ -311,7 +313,7 @@ fn lifecycle(
                     trail: Some(trail),
                 },
             ) {
-                Ok(_) => Reply::none("session_ended", format!("session marked ended{closed}")),
+                Ok(_) => end_host_sessions(&session, &ids.session_id, &closed),
                 Err(failure) => failed(failure),
             };
         }
@@ -640,6 +642,56 @@ pub fn own_session(
     }
 }
 
+/// End every other session of the host session `own` belongs to: the plain
+/// one and those derived for other workspaces (roadmap A14). A user-level
+/// install only; a failure leaves them to end with the daemon's own
+/// liveness checks, and says so.
+fn end_host_sessions(session: &Session<'_>, own: &str, closed: &str) -> Reply {
+    let others = other_sessions_ended(session, own);
+    Reply::none(
+        "session_ended",
+        format!("session marked ended{others}{closed}"),
+    )
+}
+
+fn other_sessions_ended(session: &Session<'_>, own: &str) -> String {
+    if !session.config.user_level {
+        return String::new();
+    }
+    let Ok(Response {
+        outcome: Outcome::Status { state, .. },
+        ..
+    }) = session.call(
+        wire_id("session-end-status", &[session.source, own]),
+        Command::Status,
+    )
+    else {
+        return "; the host session's sessions in other repositories were not looked up".into();
+    };
+    let host = own
+        .strip_prefix(&format!("{}.", session.source))
+        .unwrap_or(own);
+    let mut ended = 0;
+    for id in sessions_of_host(&state, session.source, host)
+        .into_iter()
+        .filter(|id| id != own)
+    {
+        let result = session.call(
+            wire_id("session-end-derived", &[session.source, &id]),
+            Command::SessionEnd {
+                session_id: id,
+                trail: None,
+            },
+        );
+        ended += usize::from(result.is_ok());
+    }
+    if ended == 0 {
+        String::new()
+    } else {
+        format!("; {ended} session(s) in other repositories ended")
+    }
+}
+
 /// Close `session_id`'s shell runs that got no result, for a hook's detail:
 /// empty when there were none.
 fn closed_runs(state_dir: &Path, session_id: &str, why: &str) -> String {
@@ -712,6 +764,7 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
         Ok(config) => config,
         Err(reply) => return reply,
     };
+    let (own, parent) = enter_session(&config, source, own, parent, deadline);
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }

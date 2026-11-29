@@ -170,8 +170,15 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     else {
         return Reply::none("unsupported", "tool input names no file");
     };
-    let config = match crate::hook::resolve_workspace(config, event.cwd.as_deref(), deadline) {
-        Ok(config) => config,
+    let (config, host_session, parent) = match crate::hook::resolve_and_enter(
+        config,
+        SOURCE,
+        event.cwd.as_deref(),
+        Some(file_path),
+        (host_session, parent),
+        deadline,
+    ) {
+        Ok(entered) => entered,
         Err(reply) => return reply,
     };
     let key = match file_key(&config.root, event.cwd.as_deref(), file_path) {
@@ -239,8 +246,15 @@ fn pre_read(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
     let Some(file_path) = input.get("file_path").and_then(serde_json::Value::as_str) else {
         return Reply::none("unsupported", "tool input names no file");
     };
-    let config = match crate::hook::resolve_workspace(config, event.cwd.as_deref(), deadline) {
-        Ok(config) => config,
+    let (config, host_session, parent) = match crate::hook::resolve_and_enter(
+        config,
+        SOURCE,
+        event.cwd.as_deref(),
+        Some(file_path),
+        (host_session, parent),
+        deadline,
+    ) {
+        Ok(entered) => entered,
         Err(reply) => return reply,
     };
     let key = match file_key(&config.root, event.cwd.as_deref(), file_path) {
@@ -353,8 +367,15 @@ fn shell(
         Ok(identity) => identity,
         Err(reply) => return reply,
     };
-    let config = match crate::hook::resolve_workspace(config, event.cwd.as_deref(), deadline) {
-        Ok(config) => config,
+    let (config, host_session, parent) = match crate::hook::resolve_and_enter(
+        config,
+        SOURCE,
+        event.cwd.as_deref(),
+        None,
+        (host_session, parent),
+        deadline,
+    ) {
+        Ok(entered) => entered,
         Err(reply) => return reply,
     };
     let operation = crate::hook::shell_operation(

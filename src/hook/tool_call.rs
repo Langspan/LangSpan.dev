@@ -278,6 +278,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         )
         && let Some(context) = session.news(&ids)
     {
+        let context = with_entry_heading(config, &ids.session_id, context);
         reply.stdout = json!({
             "hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
