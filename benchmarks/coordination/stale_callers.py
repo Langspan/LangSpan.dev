@@ -1,4 +1,5 @@
-"""Stale callers in a `discovered_change` trial, from its run records.
+"""Stale callers in a trial whose changer changes a shared function
+(`discovered_change`, `private_decision`), from its run records.
 
 Every arm keeps each session's stream-json transcript, so the measure comes
 from there and never from what an agent says: each Write or Edit call's
@@ -6,13 +7,14 @@ input, replayed over the fixture's file; whether its result was an error
 (a refused write is not admitted); and the clock line the driver's tool
 guard adds after each line of tool results (CLOCK_TYPE). Every session
 runs on one machine, so one monotonic clock orders them. The oracle owns
-what an old-form call (`references`) and the changed signature
+what an old-form call (`old_form`) and the changed signature
 (`required_arguments`) are. Nothing here reads a file or a clock.
 """
 
 from pathlib import PurePosixPath
 
-from oracle import references, required_arguments
+from oracle import calls, old_form, required_arguments
+from tasks import INTERFACE_FAMILIES
 
 CLOCK_TYPE = "langspan_bench_clock"
 # The file tools whose input says what they wrote. A write any other way
@@ -94,15 +96,15 @@ def replay(before, tool, args):
 
 
 def stale(text, interface):
-    """Whether TEXT names the changed function in its old form: a call with
-    fewer arguments than the change requires, or not a plain call. Text
-    that does not parse names nothing, as in the oracle."""
+    """Whether TEXT names the changed function in its old form (the
+    oracle's `old_form`). Text that does not parse names nothing, as in the
+    oracle."""
     try:
-        found = references(text, interface["name"]) if text is not None else None
+        found = calls(text, interface["name"]) if text is not None else None
     except (ValueError, RecursionError, MemoryError):
         # A NUL byte, or nesting deeper than the parser takes.
         return False
-    return any(count is None or count < interface["arity"] for count in found or [])
+    return any(old_form(call, interface) for call in found or [])
 
 
 def module_path(module):
@@ -148,7 +150,7 @@ def stale_callers(plan, transcripts, base, committed, changed):
     by whichever session's write puts the old form back, though
     `writes_admitted` counts only the dependents' writes."""
     changer = next((index for index, task in enumerate(plan["tasks"], 1) if task["role"] == "changer"), None)
-    if plan["family"] != "discovered_change" or changer is None:
+    if plan["family"] not in INTERFACE_FAMILIES or changer is None:
         return {"status": "not_applicable", "reason": "the family has no interface change"}
     interface = plan["tasks"][changer - 1]["interface"]
     helper = module_path(interface["module"])
