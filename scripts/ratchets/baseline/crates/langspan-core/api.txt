@@ -79,6 +79,9 @@ DASHBOARD_AGENTS
 DASHBOARD_ITEMS
 DASHBOARD_PATHS
 DASHBOARD_TEXT
+DECISION_LINES
+DECISION_LINE_BYTES
+DECISION_PATHS
 DEFAULT_PATH_HOPS
 DEFAULT_WAIT_MS
 DELIVERED_MEANS
@@ -414,6 +417,8 @@ ReportQuery
 ReportSession
 Reservation
 RetractedMessage
+Reversal
+ReversalKind
 Rewritten
 Route
 SESSION_SEEN_INTERVAL_MS
@@ -450,6 +455,7 @@ StaleKey
 StaleRead
 Stamp
 Standing
+StandingDecision
 StandingQuestion
 Standings
 State
@@ -581,6 +587,7 @@ rename_evidence_words
 renamed_to
 report
 restore_status
+reversals
 session_seen_due
 session_workspaces
 shrink_status
@@ -600,6 +607,7 @@ validate_observed_file
 validate_rank
 validate_renamed
 validate_request_id
+validate_standing_decision
 validate_tag
 validate_tags
 was_outlined
