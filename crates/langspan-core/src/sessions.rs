@@ -766,7 +766,7 @@ fn adopt_reason(
                 Recipient::NextSession {} => {
                     message.acknowledged.iter().any(|taker| taker == session_id)
                 }
-                Recipient::Everyone {} => false,
+                Recipient::Everyone {} | Recipient::Paths { .. } => false,
             }
     });
     if let Some(message) = handoff {

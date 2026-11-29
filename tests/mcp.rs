@@ -927,6 +927,7 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             to: Some("agent-b".into()),
             text: text.clone(),
             paths: paths.clone(),
+            to_paths: Vec::new(),
             remote: false,
             sender_source: None,
         },

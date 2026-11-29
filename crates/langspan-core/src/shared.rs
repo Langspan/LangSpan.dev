@@ -71,7 +71,28 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
             Recipient::Session { session_id: to } => to == session_id,
             Recipient::Everyone {} => true,
             Recipient::NextSession {} => handoffs,
+            // Whether the session is concerned is `reaches`'s question.
+            Recipient::Paths { .. } => true,
         }
+}
+
+/// Whether `message` may be given to `me` now. Only a message to the
+/// sessions concerned with files is ever held back: it reaches `me` while
+/// it is within `BRIEF_HORIZON_MS` of its send on this daemon's run, and one
+/// of its files is among those `me` holds, declared, edited or read.
+pub(crate) fn reaches(state: &State, me: &Session, message: &Message, now_ms: u64) -> bool {
+    let Recipient::Paths {
+        paths,
+        at_ms,
+        generation,
+    } = &message.to
+    else {
+        return true;
+    };
+    *generation == state.generation && now_ms.saturating_sub(*at_ms) <= BRIEF_HORIZON_MS && {
+        let concerned = concerned_paths(state, me, now_ms);
+        paths.iter().any(|path| concerned.contains(path))
+    }
 }
 
 pub(crate) fn validate_notice(notice: &InterfaceNotice) -> Result<(), CoreError> {

@@ -401,6 +401,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words.first() == Some(&"message"),
         values: &["--from", "--to", "--remote"],
+        switches: &["--to-path"],
         ..Flags::NONE
     },
     Flags {

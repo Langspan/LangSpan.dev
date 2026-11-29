@@ -338,6 +338,15 @@ pub(crate) fn request(
                     to: options.remove("--to"),
                     text: (*text).into(),
                     paths: paths.iter().map(|path| (*path).into()).collect(),
+                    // `--to-path`: the files that follow also choose who is told.
+                    to_paths: if options.remove("--to-path").is_some() {
+                        if paths.is_empty() {
+                            return Err("--to-path needs at least one PATH after the text".into());
+                        }
+                        paths.iter().map(|path| (*path).into()).collect()
+                    } else {
+                        Vec::new()
+                    },
                     // A value, as `--remote` takes one wherever else it appears.
                     remote: match options.remove("--remote").as_deref() {
                         None | Some("off") => false,

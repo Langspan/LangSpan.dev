@@ -27,8 +27,8 @@ use crate::{
     UncoordinatedNotice, activity_mut, anchors, concerned_paths, current_session, error,
     fingerprint, fingerprint_u64, inflight_cost, inflight_key, inflight_notice, inflight_told,
     interface_impacts, is_false, is_zero, known_session, known_versions, last_peer_edit, left_work,
-    message_cost, owed_to, own_paths, presence_setting, recent, related_workspace, reservations,
-    retracted_cost, takes_handoff, told_notices, trail, uncoordinated_owed,
+    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
+    reservations, retracted_cost, takes_handoff, told_notices, trail, uncoordinated_owed,
     validate_known_workspace, work_paths,
 };
 
@@ -637,7 +637,7 @@ fn brief(
                 message,
                 session_id,
                 handoffs && takes_handoff(state, me, message),
-            )
+            ) && reaches(state, me, message, now_ms)
         })
         .take(BRIEF_MESSAGES)
         .take_while(|message| {

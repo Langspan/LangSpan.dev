@@ -193,6 +193,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--wait-s", Some("0")),
     ("--session", Some("s1")),
     ("--to", Some("s2")),
+    ("--to-path", None),
     ("--from", Some("s1")),
     ("--adopt", Some("s2")),
     ("--home", Some("HOME2")),

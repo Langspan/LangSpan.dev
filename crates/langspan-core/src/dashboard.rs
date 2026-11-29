@@ -991,6 +991,15 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
                 Recipient::Session { session_id } => Recipient::Session {
                     session_id: clip(session_id),
                 },
+                Recipient::Paths {
+                    paths,
+                    at_ms,
+                    generation,
+                } => Recipient::Paths {
+                    paths: paths.iter().map(|path| clip(path)).collect(),
+                    at_ms: *at_ms,
+                    generation: *generation,
+                },
                 other => other.clone(),
             },
             text: clip(&message.text),
@@ -1004,6 +1013,7 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
             + encoded_opt(&row.from)
             + match &row.to {
                 Recipient::Session { session_id } => encoded(session_id),
+                Recipient::Paths { paths, .. } => paths.iter().map(|path| encoded(path)).sum(),
                 _ => 0,
             }
             + encoded(&row.text)
