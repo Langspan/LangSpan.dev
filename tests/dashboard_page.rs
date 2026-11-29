@@ -209,7 +209,9 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
             .split_once(&format!("data-region=\"{region}\">"))
             .unwrap_or_else(|| panic!("no {region} region"));
         assert!(
-            after.trim_start().starts_with("<div class=\"vv-skeleton\">"),
+            after
+                .trim_start()
+                .starts_with("<div class=\"vv-skeleton\">"),
             "{region} does not start as a skeleton"
         );
         assert!(

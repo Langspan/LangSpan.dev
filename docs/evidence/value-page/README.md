@@ -4,7 +4,7 @@ The dashboard's Value page served by `langspan dashboard` from this
 repository's own data on 29 November 2026, drawn in headless Chrome by
 `scripts/dashboard-browser-check.mjs` in its read-only mode. No figure was
 made up or pinned: every number on the screenshots came from the sources
-below at the time shown on the page ("measured Sun 6:48 AM" to "6:52 AM",
+below at the time shown on the page ("measured Sun 7:03 AM" to "7:08 AM",
 local time).
 
 ## Sources
@@ -45,7 +45,7 @@ What the page showed, in its five sections:
 
 1. **Value delivered**: 56 features and 47 fixes released in the last 24
    hours; 80 features and fixes waiting for a release (54 and 26), 20 of
-   them not yet on `main`, the oldest landed 8.2 hours before; 18 releases
+   them not yet on `main`, the oldest landed 8.5 hours before; 18 releases
    in the 7 days, from `v0.1.0` to `v0.15.1`, each with its features and
    fixes.
 2. **Delivery performance**: 2.6 releases a day (elite), lead time 2.4

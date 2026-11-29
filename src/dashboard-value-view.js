@@ -219,7 +219,7 @@ function valueDora(m) {
 }
 
 // 4. Backlog: open issues by type, and the open ones the repository ranks
-// highest by WSJF, each a link to its issue.
+// highest by WSJF, by number.
 function valueBacklog(m) {
   const g = m.github;
   if (m.connect) return [add(valueState('Needs GitHub', 'Open issues and their types come from GitHub issues.'), connectLink())];
@@ -231,11 +231,9 @@ function valueBacklog(m) {
   const r = g.ranking || {};
   if (r.state !== 'ok') return [cards, add(el('p', 'vv-gap'), icon('arrow-flat'), str(r.detail || r.error || 'The answer has no ranking.'))];
   const top = Array.isArray(r.top) ? r.top.filter((t) => t && typeof t.issue === 'number') : [];
-  const repo = str(g.repository);
+  // The issue's number only: the page holds no address beyond its own origin.
   const body = top.map((t) => {
-    const link = el('a', 'vv-claim', '#' + t.issue);
-    link.href = 'https://github.com/' + repo + '/issues/' + t.issue;
-    link.rel = 'noreferrer';
+    const link = el('span', 'vv-claim', '#' + t.issue);
     const how = el('span', 'vv-how', 'value ' + count(t.value) + ', time ' + count(t.time) + ', risk ' + count(t.risk) + ', size ' + count(t.size));
     return add(el('tr'), add(el('th'), link, how), el('td', null, str(t.type)), el('td', 'vv-n', typeof t.wsjf === 'number' ? t.wsjf.toFixed(1) : ''));
   });
