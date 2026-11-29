@@ -476,6 +476,67 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
     assert!(line.contains("tokens"), "{line}");
 }
 
+/// Issue #753: a start or prompt hook counts its turn before it asks for
+/// the briefing, so a hook that runs out of its budget once the briefing is
+/// delivered has still counted the turn. Before, the turn was counted last,
+/// and a loaded machine's dry run measured sessions with no turn at all. A
+/// process test: the order of the daemon's events from real hook calls is
+/// what it checks.
+#[test]
+fn a_turn_is_counted_before_its_briefing_is_asked_for() {
+    let f = Fixture::new();
+    two_peers_at_work(&f);
+    let start = f.start_session(ALICE);
+    let told = start.context.expect("the first turn carries the full view");
+    f.prompt(ALICE);
+    let page: Value =
+        serde_json::from_str(&f.cli(&["events", "--limit", "1000", "--json"])).unwrap();
+    let session = format!("claude-code.{ALICE}");
+    let order: Vec<&str> = page["outcome"]["events"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{page}"))
+        .iter()
+        .map(|record| &record["event"])
+        .filter(|event| event["session_id"] == session.as_str())
+        .filter_map(
+            |event| match (event["type"].as_str(), event["turn"].as_bool()) {
+                (Some("context_added"), Some(true)) => Some("turn"),
+                (Some("context_added"), Some(false)) => Some("bytes"),
+                (Some("briefing_delivered"), _) => Some("briefing"),
+                _ => None,
+            },
+        )
+        .collect();
+    assert_eq!(order.first(), Some(&"turn"), "{order:?}");
+    let briefed = order.iter().position(|kind| *kind == "briefing");
+    assert_eq!(
+        briefed,
+        Some(1),
+        "the start's turn, then its briefing: {order:?}"
+    );
+    assert_eq!(
+        order.iter().filter(|kind| **kind == "turn").count(),
+        2,
+        "{order:?}"
+    );
+    // The two records add up as one did: every byte placed, in its turn.
+    let status: Value = serde_json::from_str(&f.cli(&["status", "--json"])).unwrap();
+    let context = &status["outcome"]["state"]["activity"][&session]["context"];
+    assert_eq!(context["turns"], 2, "{context}");
+    let bytes = context["bytes"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{status}"));
+    assert!(
+        bytes >= told.len() as u64,
+        "{bytes} bytes counted, {} placed: {context}",
+        told.len()
+    );
+    assert!(
+        context["largest_turn_bytes"].as_u64() >= Some(told.len() as u64),
+        "{context}"
+    );
+}
+
 /// Review comment 4712860167: a client of an earlier build reads state
 /// records with `deny_unknown_fields`, including a record too large for its
 /// page, which comes as parts of its JSON. The daemon encodes those parts
