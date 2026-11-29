@@ -18,13 +18,23 @@
 //!    manual admission is the only live lease on its files. (A host's tool
 //!    call is not held back by an earlier tool call of its own session, so
 //!    one session can hold two tool leases on a file; ADR 0001.)
+//! 5. A lease is never removed and only its status changes, once, from
+//!    active to completed, expired or invalidated; an active lease is of the
+//!    current generation.
+//! 6. A held write always ends: once a command is decided, no active lease
+//!    is past its deadline, the expiry events are then empty, and at the
+//!    latest deadline every lease has ended.
+//! 7. A snapshot, through JSON, gives back the state, and a snapshot taken at
+//!    any point of the log, followed by the rest of the log, gives the same
+//!    state as the whole log: what compaction relies on.
 //!
-//! A failing case is saved under `proptest-regressions/properties.txt` and
+//! [docs/invariants.md](../../../docs/invariants.md) lists each invariant and
+//! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
 //! replayed first on every later run; commit that file with the fix.
 
 use langspan_core::{
-    Command, Decision, Event, LeaseStatus, Outcome, State, ToolIdentity, apply, decide,
-    expiry_events,
+    Command, Decision, Event, Lease, LeaseStatus, Outcome, SnapshotRecord, State, ToolIdentity,
+    apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -103,6 +113,10 @@ enum Check {
     ReplaySame,
     RetryKeepsFirst,
     OneHolder,
+    LeaseLifecycle,
+    ExpiryEnds,
+    SnapshotSame,
+    RefusalUnchanged,
 }
 
 /// The store's loop: decide, then apply what was decided, keeping the log.
@@ -159,6 +173,9 @@ impl Run {
         let id = format!("r{}", self.next_id);
         for event in expiry_events(&self.state, self.now_ms) {
             self.record(event)?;
+        }
+        if self.check == Check::ExpiryEnds {
+            self.none_due()?;
         }
         let before = self.state.clone();
         let decision = decide(&self.state, &command, &id, self.now_ms);
@@ -305,6 +322,118 @@ impl Run {
         Ok(())
     }
 
+    /// Property 5, from the leases before a step to the leases after it.
+    fn lifecycle(
+        &self,
+        before: &BTreeMap<String, Lease>,
+        generation: u64,
+    ) -> Result<(), TestCaseError> {
+        for (id, old) in before {
+            let Some(new) = self.state.leases.get(id) else {
+                return Err(TestCaseError::fail(format!("lease {id} was removed")));
+            };
+            let unchanged = Lease {
+                status: new.status.clone(),
+                ..old.clone()
+            };
+            prop_assert_eq!(new, &unchanged, "lease {} changed more than its status", id);
+            prop_assert!(
+                old.status == new.status || old.status == LeaseStatus::Active,
+                "lease {id} left a final status: {:?} to {:?}",
+                old.status,
+                new.status
+            );
+        }
+        prop_assert!(
+            self.state.generation >= generation,
+            "the generation went back from {generation} to {}",
+            self.state.generation
+        );
+        for lease in self.state.leases.values() {
+            prop_assert!(
+                lease.status != LeaseStatus::Active || lease.generation == self.state.generation,
+                "lease {} is active from generation {} in generation {}",
+                lease.lease_id,
+                lease.generation,
+                self.state.generation
+            );
+        }
+        Ok(())
+    }
+
+    /// Property 6, once the expiry events due now are applied.
+    fn none_due(&self) -> Result<(), TestCaseError> {
+        let due: Vec<&str> = self
+            .state
+            .leases
+            .values()
+            .filter(|lease| lease.status == LeaseStatus::Active)
+            .filter(|lease| lease.expires_at_ms <= self.now_ms)
+            .map(|lease| lease.lease_id.as_str())
+            .collect();
+        prop_assert!(
+            due.is_empty(),
+            "leases past their deadline stay active: {due:?}"
+        );
+        let again = expiry_events(&self.state, self.now_ms);
+        prop_assert!(again.is_empty(), "expiry events repeat: {again:?}");
+        Ok(())
+    }
+
+    /// Property 6 at the end: at the latest deadline, every lease has ended.
+    fn all_end(&mut self) -> Result<(), TestCaseError> {
+        let latest = self.state.leases.values().map(|lease| lease.expires_at_ms);
+        self.now_ms = self.now_ms.max(latest.max().unwrap_or(0));
+        for event in expiry_events(&self.state, self.now_ms) {
+            self.record(event)?;
+        }
+        let held: Vec<&str> = self
+            .state
+            .leases
+            .values()
+            .filter(|lease| lease.status == LeaseStatus::Active)
+            .map(|lease| lease.lease_id.as_str())
+            .collect();
+        prop_assert!(held.is_empty(), "leases never end: {held:?}");
+        Ok(())
+    }
+
+    /// Property 7: a snapshot after the first `at` events, read back from
+    /// JSON, then the rest of the log, folds to the state.
+    fn snapshot_same(&self, at: prop::sample::Index) -> Result<(), TestCaseError> {
+        let at = at.index(self.log.len() + 1);
+        let mut state = State::default();
+        for event in self.log.iter().take(at) {
+            apply(&mut state, event).map_err(|e| TestCaseError::fail(e.message))?;
+        }
+        let snapshot = serde_json::to_string(&SnapshotRecord::of(&state))
+            .map_err(|e| TestCaseError::fail(format!("the snapshot serializes: {e}")))?;
+        let read: SnapshotRecord = serde_json::from_str(&snapshot)
+            .map_err(|e| TestCaseError::fail(format!("the snapshot reads back: {e}")))?;
+        let mut state = read.into_state();
+        for (index, event) in self.log.iter().enumerate().skip(at) {
+            apply(&mut state, event).map_err(|e| {
+                TestCaseError::fail(format!("event {index} after a snapshot: {}", e.message))
+            })?;
+        }
+        prop_assert_eq!(&state, &self.state, "snapshot at event {}", at);
+        Ok(())
+    }
+
+    /// Property 8: each logged event applied again, to the state at the end
+    /// and to an empty one, is accepted or refused with the state unchanged.
+    fn refusal_unchanged(&self) -> Result<(), TestCaseError> {
+        for start in [&self.state, &State::default()] {
+            for (index, event) in self.log.iter().enumerate() {
+                let mut state = start.clone();
+                if apply(&mut state, event).is_err() {
+                    prop_assert_eq!(&state, start, "refusing event {} changed the state", index);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Property 2: the log, through JSON, folds to the state.
     fn replay_same(&self) -> Result<(), TestCaseError> {
         let mut replayed = State::default();
@@ -331,18 +460,24 @@ fn register(session: usize) -> Command {
     }
 }
 
-fn run(check: Check, steps: &[Step]) -> Result<(), TestCaseError> {
+fn run(check: Check, steps: &[Step]) -> Result<Run, TestCaseError> {
     let mut run = Run::new(check)?;
     for step in steps {
+        let (before, generation) = (run.state.leases.clone(), run.state.generation);
         run.step(step)?;
-        if check == Check::OneHolder {
-            run.one_holder()?;
+        match check {
+            Check::OneHolder => run.one_holder()?,
+            Check::LeaseLifecycle => run.lifecycle(&before, generation)?,
+            _ => {}
         }
     }
-    if check == Check::ReplaySame {
-        run.replay_same()?;
+    match check {
+        Check::ReplaySame => run.replay_same()?,
+        Check::ExpiryEnds => run.all_end()?,
+        Check::RefusalUnchanged => run.refusal_unchanged()?,
+        _ => {}
     }
-    Ok(())
+    Ok(run)
 }
 
 proptest! {
@@ -373,5 +508,48 @@ proptest! {
     #[test]
     fn a_file_has_at_most_one_live_holder(steps in steps()) {
         run(Check::OneHolder, &steps)?;
+    }
+
+    #[test]
+    fn a_lease_only_ends_and_ends_once(steps in steps()) {
+        run(Check::LeaseLifecycle, &steps)?;
+    }
+
+    #[test]
+    fn a_held_write_always_ends(steps in steps()) {
+        run(Check::ExpiryEnds, &steps)?;
+    }
+
+    #[test]
+    fn a_snapshot_and_the_rest_of_the_log_give_the_same_state(
+        steps in steps(),
+        at in any::<prop::sample::Index>(),
+    ) {
+        run(Check::SnapshotSame, &steps)?.snapshot_same(at)?;
+    }
+
+    #[test]
+    fn a_refused_event_leaves_the_state_unchanged(steps in steps()) {
+        run(Check::RefusalUnchanged, &steps)?;
+    }
+}
+
+/// Property 9, every case up to a bound: a boot is accepted exactly when it
+/// names a later generation, and a refused one leaves the state unchanged.
+#[test]
+fn a_boot_must_advance_the_generation() {
+    for from in 0..4_u64 {
+        for to in 0..4_u64 {
+            let mut state = State::default();
+            state.set_generation(from);
+            let before = state.clone();
+            let result = apply(&mut state, &Event::Booted { generation: to });
+            assert_eq!(result.is_ok(), to > from, "a boot from {from} to {to}");
+            let expected = if to > from { to } else { from };
+            assert_eq!(state.generation, expected, "a boot from {from} to {to}");
+            if to <= from {
+                assert_eq!(state, before, "a refused boot from {from} to {to}");
+            }
+        }
     }
 }
