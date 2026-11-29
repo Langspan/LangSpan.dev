@@ -1260,6 +1260,7 @@ fn store_records_and_replays_each_command_by_its_route() {
         "events",
         "today",
         "git_trouble",
+        "collisions",
         "report",
         "count",
         "usage",
