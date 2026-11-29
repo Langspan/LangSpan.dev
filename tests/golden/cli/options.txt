@@ -11,7 +11,7 @@
 
 ## langspan setup
 alone: exit 0
-same: --verbose --state-dir --prompt-summary --presence --presence-minutes --home --hosts --statusline --mcp-tools --outline-reads
+same: --verbose --state-dir --prompt-summary --presence --presence-minutes --home --hosts --statusline --mcp-tools --outline-reads --usage
 --json
   exit 1: {"level":"error","message":"--json is not valid for `setup`; run `langspan doctor --json` after it"}
 --apply
@@ -297,7 +297,7 @@ every other option
 
 ## langspan check run w --name n -- true
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
-same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
+same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads --usage
 --help -h
   exit 0: the help
 --name
@@ -307,7 +307,7 @@ every other option
 
 ## langspan check status w
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
-same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --name --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
+same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --name --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads --usage
 --help -h
   exit 0: the help
 every other option
@@ -318,7 +318,7 @@ alone: exit 1: {"level":"error","message":"coordination unavailable: No such fil
 same: --json --apply --off --state-dir --home
 --help -h
   exit 0: the help
---tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
+--tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads --usage
   exit 1: {"level":"error","message":"--name NAME is required: it is how this check's evidence is found again"}
 --name
   exit 1: {"level":"error","message":"give the check command after --, for example: -- cargo test"}
@@ -618,6 +618,18 @@ every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
 ## langspan report w
+alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
+same: --json --state-dir --request-id --since
+--apply
+  exit 1: {"level":"error","message":"--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`"}
+--help -h
+  exit 0: the help
+--home
+  exit 1: {"level":"error","message":"--home is valid only for `install`, `uninstall`, `doctor` and `hosts`"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
+## langspan usage
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --state-dir --request-id --since
 --apply
@@ -1049,7 +1061,7 @@ every other option
 
 ## langspan hook claude-code
 alone: exit 0: {"level":"info","event":"langspan_hook","coverage":"unknown","detail":"malformed host event"}
-same: --json --apply --symbol --tag --state-dir --ttl-ms --budget-ms --prompt-summary --code-briefing --presence --presence-minutes --outline-reads
+same: --json --apply --symbol --tag --state-dir --ttl-ms --budget-ms --prompt-summary --code-briefing --presence --presence-minutes --outline-reads --usage
 --help
   exit 1: {"level":"error","event":"langspan_hook","coverage":"unknown","message":"unknown option --help; use -- before a filename beginning with '-' "}
 -h
@@ -1065,7 +1077,7 @@ every other option
 
 ## langspan hooks install claude-code --workspace w --root ROOT
 alone: exit 0
-same: --json --apply --state-dir --settings --prompt-summary --code-briefing --presence --presence-minutes --outline-reads
+same: --json --apply --state-dir --settings --prompt-summary --code-briefing --presence --presence-minutes --outline-reads --usage
 --help -h
   exit 0: the help
 --skill
@@ -1095,7 +1107,7 @@ every other option
 
 ## langspan install
 alone: exit 0
-same: --json --apply --skill --state-dir --prompt-summary --presence --presence-minutes --home --hosts --statusline --mcp-tools --outline-reads
+same: --json --apply --skill --state-dir --prompt-summary --presence --presence-minutes --home --hosts --statusline --mcp-tools --outline-reads --usage
 --help -h
   exit 0: the help
 --purge
@@ -1105,7 +1117,7 @@ every other option
 
 ## langspan uninstall
 alone: exit 0
-same: --json --apply --purge --state-dir --prompt-summary --presence --presence-minutes --home --hosts --outline-reads
+same: --json --apply --purge --state-dir --prompt-summary --presence --presence-minutes --home --hosts --outline-reads --usage
 --help -h
   exit 0: the help
 --skill
