@@ -1,8 +1,15 @@
 //! Messages.
 
-use langspan_core::{Message, ShownMessage};
+use langspan_core::{Outcome, ShownMessage};
 
-pub(super) fn print_message_sent(message: &Message) {
+pub(super) fn print_message_sent(outcome: &Outcome) {
+    let Outcome::MessageSent {
+        message,
+        now_concerned,
+    } = outcome
+    else {
+        return;
+    };
     println!(
         "{} {}. {}",
         match message.to {
@@ -35,6 +42,13 @@ pub(super) fn print_message_sent(message: &Message) {
             ),
         }
     );
+    if let Some(sessions) = now_concerned.as_deref() {
+        if sessions.is_empty() {
+            println!("No session is concerned now; one that becomes concerned is told.");
+        } else {
+            println!("Concerned now: {}.", sessions.join(", "));
+        }
+    }
 }
 
 pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::Error> {

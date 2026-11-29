@@ -582,7 +582,7 @@ fn sent(
             at_ms: Some(now_ms),
             generation: Some(generation),
         }],
-        outcome: Outcome::MessageSent { message },
+        outcome: sent_outcome(state, message, now_ms),
     })
 }
 

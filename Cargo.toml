@@ -112,6 +112,11 @@ path = "tests/live/claude_examples.rs"
 name = "claude_typed_intents"
 path = "tests/live/claude_typed_intents.rs"
 
+# Issue #63: a message to a file reaches a real session that read it; ignored.
+[[test]]
+name = "claude_message_paths"
+path = "tests/live/claude_message_paths.rs"
+
 [profile.release]
 lto = "thin"
 strip = true

@@ -104,7 +104,7 @@ fn a_path_message_reaches_the_session_on_that_file_and_not_one_on_another() {
         30,
         send_to_paths("alice", "api.rs changed shape", &["src/api.rs"]),
     );
-    let Outcome::MessageSent { message } = sent else {
+    let Outcome::MessageSent { message, .. } = sent else {
         panic!("{sent:?}");
     };
     assert!(matches!(message.to, Recipient::Paths { .. }));
@@ -114,6 +114,33 @@ fn a_path_message_reaches_the_session_on_that_file_and_not_one_on_another() {
         told(&mut state, "alice", "b3", 40).is_empty(),
         "the sender never receives its own message"
     );
+}
+
+#[test]
+fn the_send_result_lists_the_sessions_concerned_at_send_time() {
+    let mut state = ready();
+    work_on(&mut state, "bob", "src/api.rs", 20);
+    work_on(&mut state, "carol", "src/db.rs", 20);
+    let sent = run_at(
+        &mut state,
+        "m1",
+        30,
+        send_to_paths("alice", "api.rs changed shape", &["src/api.rs"]),
+    );
+    let Outcome::MessageSent { now_concerned, .. } = sent else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(now_concerned, Some(vec!["bob".to_owned()]));
+    let nobody = run_at(
+        &mut state,
+        "m2",
+        31,
+        send_to_paths("alice", "unused file", &["src/none.rs"]),
+    );
+    let Outcome::MessageSent { now_concerned, .. } = nobody else {
+        panic!("{nobody:?}");
+    };
+    assert_eq!(now_concerned, Some(Vec::new()));
 }
 
 #[test]
@@ -226,7 +253,7 @@ fn a_message_to_a_name_reaches_a_session_on_a_file_the_index_found_it_in() {
         30,
         send_to_symbol(&["src/upload.rs", "web/client.ts"]),
     );
-    let Outcome::MessageSent { message } = sent else {
+    let Outcome::MessageSent { message, .. } = sent else {
         panic!("{sent:?}");
     };
     assert!(
