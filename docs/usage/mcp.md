@@ -23,6 +23,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_check_write` | Before a write on a host without hooks: per path, its holder, other sessions' recent lines and whether it is stale; per symbol, a peer's recent signature change, removal or body lines, matched by name; records nothing |
 | `langspan_commit_mine` | Commit only this session's own uncommitted changes in a shared checkout, with the owner's identity and hooks |
 | `langspan_complete` | Complete a currently valid held admission |
+| `langspan_doctor` | Read the same findings as `langspan doctor --json`: coordinator state, hooks per host, missing events, publication; changes nothing, so a fix stays the person's own command |
 | `langspan_events` | Read an ordered page of persisted events |
 | `langspan_flaky_tests` | Read which tests are known to flip on unchanged code, with runs, flips and the age of the last flip |
 | `langspan_forget` | Remove a remembered note by ID |
@@ -67,6 +68,16 @@ checkout, inside the `langspan mcp` process rather than the daemon; its output
 goes to that process's standard error. `langspan_land` with `apply` pushes as
 you, and `langspan_commit_mine` commits as you, running your Git hooks. Deny
 any of them in your host's permission settings if agents should not do this.
+
+## Setup stays a person's command
+
+No tool installs, removes or enables anything, or changes host
+configuration or remote sharing ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
+`langspan_doctor` reads: it returns the findings of `langspan doctor --json`
+(`problems`, and `findings` each with `ok` and `detail`), for the home the
+server runs in. An agent that finds a missing hook shows the person the dry
+run of the command that fixes it, such as `langspan install --hosts
+claude-code`, and the person runs it with `--apply`.
 
 ## Live activity as a resource
 

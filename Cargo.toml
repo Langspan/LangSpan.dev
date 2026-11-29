@@ -52,6 +52,11 @@ path = "tests/live/claude_activity.rs"
 name = "claude_tripwire"
 path = "tests/live/claude_tripwire.rs"
 
+# Issue #88: the agent calls langspan_doctor on a real host; ignored.
+[[test]]
+name = "claude_doctor"
+path = "tests/live/claude_doctor.rs"
+
 # Issue #282: a between-step notice reaches an idle interactive session; ignored.
 [[test]]
 name = "claude_between_steps"
