@@ -9,6 +9,7 @@ does, through tests/benchmark_harness.rs); without it the LangSpan-arm
 tests fail.
 """
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -196,8 +197,11 @@ class DriverUnitTests(Temporary):
             self.assertEqual("--append-system-prompt" in argv, arm == "langspan")
             if skill:
                 self.assertEqual(self.option(argv, "--append-system-prompt"), [skill])
-        with self.assertRaisesRegex(ValueError, "skill"):
-            driver.claude_argv("claude", "x", "langspan")
+            # The configuration's user settings (hooks, plugins, permission
+            # rules), skills and commands never load: a sign-in folder used
+            # for LangSpan dogfooding brings nothing into any arm.
+            self.assertEqual(self.option(argv, "--setting-sources"), ["project,local"])
+            self.assertIn("--disable-slash-commands", argv)
             # No MCP server or hosted connector from any configuration.
             self.assertIn("--strict-mcp-config", argv)
             self.assertEqual(json.loads(self.option(argv, "--mcp-config")[0]), {"mcpServers": {}})
@@ -213,6 +217,8 @@ class DriverUnitTests(Temporary):
             # Writing one's own work stays allowed: no rule names `git add` or `git commit`.
             self.assertFalse([rule for rule in denied if rule.startswith(("Bash(git add", "Bash(git commit",
                                                                           "Bash(git *"))], denied)
+        with self.assertRaisesRegex(ValueError, "skill"):
+            driver.claude_argv("claude", "x", "langspan")
         self.assertEqual(driver.claude_argv("claude", "x", "worktrees")[3:],
                          driver.claude_argv("claude", "x", "awareness_only")[3:])
         # Every file tool is denied the other sessions' checkouts and the run's repositories.
@@ -407,13 +413,18 @@ class DriverUnitTests(Temporary):
         transcript = self.root / "transcript.jsonl"
         with open(transcript, "wb") as sink:
             code = driver.guard_session([str(agent)], dict(os.environ), driver.session_tools(arm), sink,
-                                        stop_seconds=2)
+                                        stop_seconds=2, hooks=arm in driver.LANGSPAN_ARMS)
         return code, transcript.read_text()
 
-    def init_line(self, tools, servers=()):
+    def init_line(self, tools, servers=(), **listed):
         return "printf '%%s\\n' %s\n" % shlex.quote(json.dumps(
             {"type": "system", "subtype": "init", "tools": list(tools),
-             "mcp_servers": [{"name": name, "status": "connected"} for name in servers]}))
+             "mcp_servers": [{"name": name, "status": "connected"} for name in servers], **listed}))
+
+    def hook_line(self):
+        return "printf '%%s\\n' %s\n" % shlex.quote(json.dumps(
+            {"type": "system", "subtype": "hook_started", "hook_name": "SessionStart:startup",
+             "hook_event": "SessionStart"}))
 
     def test_the_tool_guard_passes_a_session_whose_tools_are_the_arms_own(self):
         code, text = self.guard(self.init_line(driver.session_tools("worktrees"))
@@ -421,6 +432,12 @@ class DriverUnitTests(Temporary):
         self.assertEqual(code, 0, text)
         self.assertEqual(driver.tool_check(text), {"status": "passed", "unexpected": []})
         self.assertEqual(driver.session_results(text)[0]["num_turns"], 1)
+        # The LangSpan arm runs its worktree's own hooks, and the host's
+        # built-in plugins are no configuration's.
+        code, text = self.guard(self.hook_line() + self.init_line(
+            driver.session_tools("langspan"), skills=[], slash_commands=[],
+            plugins=[{"name": "agents-md", "path": "builtin"}]) + "exit 0\n", "langspan")
+        self.assertEqual((code, driver.tool_check(text)), (0, {"status": "passed", "unexpected": []}), text)
 
     def test_the_tool_guard_stops_a_session_offered_a_cross_session_tool_or_a_connector(self):
         """The preflight: the session's first event lists its tools, and a
@@ -436,6 +453,15 @@ class DriverUnitTests(Temporary):
             "a later tool list": (self.init_line(driver.session_tools("worktrees"))
                                   + self.init_line(driver.session_tools("worktrees"), ["claude.ai Docs"]),
                                   ["MCP server: claude.ai Docs"]),
+            # What the configuration's user level would bring, had it loaded.
+            "a skill": (self.init_line(driver.session_tools("worktrees"), skills=["langspan"]), ["skill: langspan"]),
+            "a command": (self.init_line(driver.session_tools("worktrees"), slash_commands=["review"]),
+                          ["command: review"]),
+            "a plugin not built in": (self.init_line(driver.session_tools("worktrees"), plugins=[
+                {"name": "agents-md", "path": "builtin"}, {"name": "extra", "path": "/plugins/extra"}]),
+                ["plugin: extra"]),
+            "a hook outside the LangSpan arms": (self.hook_line() + self.init_line(driver.session_tools("worktrees")),
+                                                 ["hook: SessionStart:startup"]),
             "a call to an unlisted tool": (self.init_line(driver.session_tools("worktrees")) + "printf '%s\\n' "
                                            + shlex.quote(json.dumps({"type": "assistant", "message": {"content": [
                                                {"type": "tool_use", "name": "SendMessage", "input": {}}]}})) + "\n",
@@ -577,32 +603,28 @@ class DriverUnitTests(Temporary):
         self.assertEqual((record["integrated_tests"], record["tasks_accepted"]), ("unknown", None))
         return result, record
 
-    def test_a_claude_configuration_with_langspan_entries_is_refused_named_by_kind_and_recorded(self):
+    def test_a_claude_configuration_with_langspan_entries_is_not_refused(self):
+        """Its user settings, skills and MCP servers never load (the
+        command line keeps them out, the tool guard checks), so a
+        dogfooding sign-in folder may run the benchmark."""
         config = self.root / "claude-config"
         config.mkdir()
-        command = "'/opt/bin/langspan' hook claude-code --state-dir '/private/state'"
         (config / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Write", "hooks": [
-            {"type": "command", "command": command}]}]}}))
+            {"type": "command", "command": "'/opt/bin/langspan' hook claude-code"}]}]}}))
         (config / "skills" / "langspan").mkdir(parents=True)
         (config / "skills" / "langspan" / "SKILL.md").write_text("skill")
-        (config / ".claude.json").write_text(json.dumps({"mcpServers": {"coordination": {
-            "command": "/opt/bin/langspan", "args": ["mcp", "--state-dir", "/private/state"]}}}))
-        result, record = self.run_claude_preflight(config, {driver.CLAUDE_CONFIG_ENV: str(config)})
-        for words in ("hook in settings.json", "skill in skills/langspan", "MCP server in .claude.json"):
-            self.assertIn(words, result.stderr)
-            self.assertIn(words, record["error"])
-        for private in ("/opt/bin", "--state-dir", "/private/state", "hook claude-code"):
-            self.assertNotIn(private, result.stderr)
-            self.assertNotIn(private, record["error"])
-        # Each kind alone is refused; a configuration without them is not.
-        (config / ".claude.json").write_text(json.dumps({"mcpServers": {"docs": {"command": "docs-server"}}}))
-        (config / "settings.json").write_text("{}")
-        self.assertEqual(driver.user_level_langspan(config), ["skill in skills/langspan"])
-        shutil.rmtree(config / "skills")
-        self.assertEqual(driver.user_level_langspan(config), [])
-        (config / ".claude.json").write_text(json.dumps({"projects": {"/x": {"mcpServers": {"langspan": {
-            "command": "anything"}}}}}))
-        self.assertEqual(driver.user_level_langspan(config), ["MCP server in .claude.json"])
+        (config / ".claude.json").write_text(json.dumps({"mcpServers": {"langspan": {"command": "langspan"}}}))
+        plan = driver.make_plan("worktrees", "rename_vs_new_caller", 2, 1, agent="claude")
+        plan.update(work=str(self.root / "work"))
+        saved = os.environ.get(driver.CLAUDE_CONFIG_ENV)
+        os.environ[driver.CLAUDE_CONFIG_ENV] = str(config)
+        try:
+            self.assertIsNone(driver.preflight(argparse.Namespace(agent="claude", langspan=None), plan))
+        finally:
+            if saved is None:
+                os.environ.pop(driver.CLAUDE_CONFIG_ENV)
+            else:
+                os.environ[driver.CLAUDE_CONFIG_ENV] = saved
 
     def test_a_claude_run_without_the_configuration_variable_is_refused_and_recorded(self):
         result, record = self.run_claude_preflight(None, {})

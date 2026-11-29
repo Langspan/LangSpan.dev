@@ -577,34 +577,32 @@ agents.
 
 ### Prepare a clean agent configuration
 
-A real run needs a Claude Code configuration directory with no LangSpan in
-it. LangSpan's user-level hooks, its skill or a LangSpan MCP server would reach
-every session in every arm. A configuration used for LangSpan dogfooding has
-them, and the driver refuses it, naming only what it found and where, for
-example `hook in settings.json; skill in skills/langspan`.
+A real run needs a Claude Code configuration directory that is signed in.
+Pass it to the driver as `LANGSPAN_BENCH_CLAUDE_CONFIG_DIR`; the driver reads
+nothing in it.
 
-Make a new one for the benchmark:
+Nothing at its user level reaches a session, so a configuration used for
+LangSpan dogfooding, with LangSpan's user-level hooks, skill and MCP server,
+serves as well as a new one. Each session's command line keeps out the
+configuration's user settings, with their hooks, plugins and permission rules
+(`--setting-sources project,local`), its skills and commands
+(`--disable-slash-commands`) and its MCP servers (`--strict-mcp-config`). The
+tool guard checks every session's first event and fails the trial if it lists
+a skill, a command, an MCP server or a plugin not built into the host, or, in
+an arm without LangSpan, if a hook runs. The LangSpan arms' own hooks are each
+worktree's project hooks, in its ignored `.claude/settings.local.json`, and
+its skill is appended to the system prompt.
 
-1. Choose a new, empty directory outside any repository, for example
-   `~/.config/langspan-bench/claude`.
-2. Start Claude Code once with that directory and sign in:
+A probe on Claude Code 2.1.332 with a dogfooding configuration showed the
+difference: without those two options, its user-level LangSpan hook ran at
+the session's start and registered the session with the operator's own
+coordinator, and the session listed 36 skills. With them, no user-level hook
+ran, no session was registered, and the session listed no skill or command,
+while a project hook in `.claude/settings.local.json` still ran.
 
-   ```sh
-   CLAUDE_CONFIG_DIR=~/.config/langspan-bench/claude claude
-   ```
-
-   Run `/login` if it does not ask, then exit.
-3. Install nothing into it: no `langspan install`, no hooks in its
-   `settings.json`, no skill under `skills/`, and no MCP server
-   (`claude mcp add`) that runs LangSpan.
-4. Pass it to the driver as `LANGSPAN_BENCH_CLAUDE_CONFIG_DIR`. The driver
-   reads `settings.json`, the `mcpServers` tables of `.claude.json` and
-   whether `skills/langspan` exists, and nothing else there.
-
-The LangSpan arm installs its own hooks and skill into each worktree's
-ignored `.claude/`, so the configuration stays clean. The account's hosted
-connectors need no change there: `--strict-mcp-config` keeps them out, and
-the tool guard fails the trial if one appears.
+To use a new configuration instead, start Claude Code once with
+`CLAUDE_CONFIG_DIR` set to a new, empty directory outside any repository and
+sign in.
 
 ### Real agents (operator-started)
 
@@ -612,6 +610,7 @@ Only an operator starts these; the test suite never does. Each session is
 `claude -p PROMPT --permission-mode default --permission-prompts none
 --output-format stream-json --verbose --tools ... --strict-mcp-config
 --mcp-config '{"mcpServers": {}}' --settings '{"autoMemoryEnabled": false}'
+--setting-sources project,local --disable-slash-commands
 --disallowedTools ... --allowedTools ...`, with
 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in its environment, built by
 `claude_argv` and `session_env` in `driver.py` with the limits of
