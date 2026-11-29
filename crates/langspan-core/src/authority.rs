@@ -134,6 +134,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::BriefPrepared { .. }
         | Command::RememberPrepared { .. }
         | Command::NoteAnchorsPrepared { .. }
+        | Command::RecordCheckPrepared { .. }
         | Command::Status
         | Command::StatusRecords { .. }
         | Command::Dashboard

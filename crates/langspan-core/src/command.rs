@@ -1107,6 +1107,16 @@ pub enum Command {
         workspace_id: String,
         index: AnchorIndex,
     },
+    /// Prepared adapter input only: the receipt stores the original
+    /// `RecordCheck`, held in `check`. `examples` is what the daemon's index
+    /// found for the sessions a passing check may leave a worked example of
+    /// (roadmap C11), and `wall_ms` the daemon's wall clock for their age.
+    #[serde(skip_serializing)]
+    RecordCheckPrepared {
+        check: Box<Command>,
+        examples: Vec<crate::ExampleFound>,
+        wall_ms: u64,
+    },
     // -----------------------------------------------------------------------
     // Reads of the state and the event log, the version and retention
     // -----------------------------------------------------------------------

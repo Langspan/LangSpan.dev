@@ -1838,3 +1838,108 @@ fn a_build_error_in_one_sessions_file_tells_it_to_fix_it_and_the_other_to_wait()
         "{alice}"
     );
 }
+
+/// The worked examples (roadmap C11) recorded so far, read from the
+/// daemon's event log.
+fn examples_recorded(f: &Fixture) -> Vec<langspan_core::Example> {
+    let request = Request::new(
+        "events",
+        Command::Events {
+            after: 0,
+            limit: 1000,
+        },
+    );
+    let Outcome::Events { events } = client::call(&f.state_dir(), &request).unwrap().outcome else {
+        panic!("no event page");
+    };
+    events
+        .into_iter()
+        .filter_map(|recorded| match recorded.event {
+            Event::ExampleRecorded { example } => Some(example),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Alice is asked for the invoices endpoint, writes `invoices` into
+/// `src/api/invoices.rs` of a checkout whose `paginate` and `require_role`
+/// are committed, and waits until the source index holds it.
+fn invoices_task(f: &Fixture, invoices: &str) {
+    f.commit(&[
+        (
+            "src/api/page.rs",
+            "pub fn paginate(n: u32) -> u32 {\n    n\n}\n",
+        ),
+        (
+            "src/auth.rs",
+            "pub fn require_role(n: u32) -> u32 {\n    n\n}\n",
+        ),
+    ]);
+    f.run(
+        "claude-code",
+        json!({"session_id": ALICE, "cwd": f.root(), "hook_event_name": "UserPromptSubmit",
+               "prompt": "Add list_invoices to the invoices endpoint", "prompt_id": "p-task",
+               "permission_mode": "default"}),
+    );
+    fs::create_dir_all(f.root().join("src/api")).unwrap();
+    f.write_file_batch(ALICE, "call-inv", "src/api/invoices.rs", invoices);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let lookup = json!({"op": "graph_symbol", "workspace_id": "work",
+                            "name": "list_invoices", "limit": 1});
+        let request = Request::new("symbol", serde_json::from_value(lookup).unwrap());
+        if let Outcome::Graph { symbols, .. } =
+            client::call(&f.state_dir(), &request).unwrap().outcome
+            && !symbols.is_empty()
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the index never held list_invoices"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+const INVOICES: &str = "pub fn list_invoices(n: u32) -> u32 {\n    paginate(require_role(n))\n}\n";
+
+/// A real daemon, source index, Git checkout and check command: the pass of
+/// `check run` after the session's last write leaves one example naming
+/// the definition it added and the helpers that calls.
+#[test]
+fn a_passing_check_after_the_last_write_leaves_an_example_naming_its_helpers() {
+    let f = Fixture::new(100);
+    invoices_task(&f, INVOICES);
+    f.check_run(&["true"]);
+    let examples = examples_recorded(&f);
+    assert_eq!(examples.len(), 1, "{examples:?}");
+    let example = &examples[0];
+    assert_eq!(example.session_id, format!("claude-code.{ALICE}"));
+    assert_eq!(example.check_name, "tests");
+    assert!(example.task.contains("list_invoices"), "{}", example.task);
+    assert_eq!(example.files, ["src/api/invoices.rs"]);
+    let names = |definitions: &[langspan_core::ExampleDefinition]| -> Vec<String> {
+        definitions.iter().map(|d| d.name.clone()).collect()
+    };
+    assert_eq!(names(&example.added), ["list_invoices"]);
+    assert_eq!(
+        example.added[0].signature,
+        "pub fn list_invoices(n: u32) -> u32"
+    );
+    assert_eq!(names(&example.used), ["paginate", "require_role"]);
+    assert_eq!(example.used[1].path, "src/auth.rs");
+    // A second pass with no write since leaves no second example.
+    f.check_run(&["true"]);
+    assert_eq!(examples_recorded(&f).len(), 1);
+}
+
+/// As above, with a check that fails after the last write: no example.
+#[test]
+fn a_failing_check_after_the_last_write_leaves_no_example() {
+    let f = Fixture::new(100);
+    invoices_task(&f, INVOICES);
+    f.check_run(&["false"]);
+    assert_eq!(f.checks().len(), 1);
+    assert!(examples_recorded(&f).is_empty());
+}

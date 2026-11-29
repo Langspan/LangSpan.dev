@@ -102,6 +102,8 @@ ErrorCode
 Event
 Example
 ExampleDefinition
+ExampleFound
+ExampleSession
 FILE_MOVED
 FLAKY_DECAY_RUNS
 FLAKY_MIN_FLIPS
@@ -531,6 +533,7 @@ count_refusals
 dashboard_denials
 decide
 definition_history
+example_sessions
 expiry_events
 host_kind
 inflight_cost

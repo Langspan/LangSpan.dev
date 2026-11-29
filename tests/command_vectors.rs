@@ -145,6 +145,7 @@ vectors! {
         BriefPrepared => "brief_prepared",
         RememberPrepared => "remember_prepared",
         NoteAnchorsPrepared => "note_anchors_prepared",
+        RecordCheckPrepared => "record_check_prepared",
     }
 }
 
