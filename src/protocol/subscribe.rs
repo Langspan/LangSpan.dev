@@ -129,6 +129,7 @@ mod tests {
         for frame in [
             include_str!("../../fixtures/subscribed-frame-v10.json"),
             include_str!("../../fixtures/event-frame-v10.json"),
+            include_str!("../../fixtures/intent-event-frame-v10.json"),
             include_str!("../../fixtures/resync-frame-v10.json"),
         ] {
             let read: Frame = serde_json::from_str(frame).unwrap();

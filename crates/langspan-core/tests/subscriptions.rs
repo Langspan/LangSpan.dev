@@ -189,3 +189,40 @@ fn validation_bounds_the_keys_and_the_depth() {
             .is_err()
     );
 }
+
+/// An intent of `session` on `paths` in `workspace`, from JSON so a field
+/// added to `Intent` with a default needs no edit.
+fn intent(workspace: &str, session: &str, paths: &[&str]) -> langspan_core::Intent {
+    serde_json::from_value(serde_json::json!({
+        "session_id": session,
+        "workspace_id": workspace,
+        "paths": paths,
+        "summary": "plan",
+        "generation": 1,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_intent_reaches_the_subscribers_of_its_files_only() {
+    let on_a = watching(vec![KeyPattern {
+        key: file("src/a.rs"),
+        below: false,
+    }]);
+    let on_b = watching(vec![KeyPattern {
+        key: file("src/b.rs"),
+        below: false,
+    }]);
+    let below = watching(vec![KeyPattern {
+        key: symbol("src/a.rs", &["run"]),
+        below: true,
+    }]);
+    let plan = intent("app", "alice", &["src/a.rs"]);
+    assert!(on_a.delivers_intent(&plan));
+    assert!(!on_b.delivers_intent(&plan));
+    // A symbol key of the file sees its file's intent.
+    assert!(below.delivers_intent(&plan));
+    // Not another workspace, and not the subscriber's own intent.
+    assert!(!on_a.delivers_intent(&intent("other", "alice", &["src/a.rs"])));
+    assert!(!on_a.delivers_intent(&intent("app", "bob", &["src/a.rs"])));
+}

@@ -3,7 +3,7 @@
 //! holds the state owner, and a frame never carries an uncommitted event.
 
 use super::{StoreResult, shown_event};
-use langspan_core::Event;
+use langspan_core::{Event, Intent};
 use rusqlite::{Connection, OpenFlags, params};
 use std::path::Path;
 use std::time::Duration;
@@ -41,6 +41,30 @@ impl EventReader {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         Ok((u64::try_from(first)?, u64::try_from(head)?))
+    }
+
+    /// The intent `session_id` last set before `seq`: what an `intent_ended`
+    /// event ended, which names only the session. `None` when the log no
+    /// longer keeps it.
+    pub(crate) fn intent_before(&self, session_id: &str, seq: u64) -> StoreResult<Option<Intent>> {
+        let seq = i64::try_from(seq).unwrap_or(i64::MAX);
+        let mut statement = self.connection.prepare_cached(
+            "SELECT event_json FROM events
+             WHERE seq < ?1 AND event_json LIKE '{\"type\":\"intent_set\",%'
+               AND json_valid(event_json)
+               AND json_extract(event_json, '$.type') = 'intent_set'
+               AND json_extract(event_json, '$.intent.session_id') = ?2
+             ORDER BY seq DESC LIMIT 1",
+        )?;
+        let mut rows = statement.query(params![seq, session_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let stored: String = row.get(0)?;
+        Ok(match serde_json::from_str::<Event>(&stored)? {
+            Event::IntentSet { intent } => Some(intent),
+            _ => None,
+        })
     }
 
     /// At most `limit` events after `after`, oldest first.

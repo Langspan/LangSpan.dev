@@ -1,0 +1,1 @@
+the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717)

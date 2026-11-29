@@ -82,6 +82,7 @@ fn the_golden_subscription_frames_meet_the_schema() {
         ),
         ("subscribed-frame-v10.json", "subscription.schema.json"),
         ("event-frame-v10.json", "subscription.schema.json"),
+        ("intent-event-frame-v10.json", "subscription.schema.json"),
         ("resync-frame-v10.json", "subscription.schema.json"),
     ] {
         let value: Value =

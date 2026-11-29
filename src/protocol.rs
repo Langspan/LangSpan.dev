@@ -51,6 +51,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
+    ("intent_frames", None),
     ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),

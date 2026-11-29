@@ -348,3 +348,91 @@ fn a_file_that_depends_on_a_subscribed_key_is_watched_whole() {
     let seq = coordinator.edit("e-1", "alice", "src/caller.rs");
     assert_eq!(client.frame()["seq"], seq);
 }
+
+/// bob's subscription to `src/a.rs`, naming `intent_frames` when `with`.
+fn subscribe_intents(
+    coordinator: &Coordinator,
+    transport: Transport,
+    with: bool,
+    after_seq: Option<u64>,
+) -> Client {
+    let mut client = Client::open(coordinator, transport);
+    let mut asked = subscribe("s-1", "app", "bob", whole("src/a.rs"), after_seq);
+    if with {
+        asked["capabilities"]
+            .as_array_mut()
+            .unwrap()
+            .push("intent_frames".into());
+    }
+    client.send(&asked);
+    assert_eq!(client.frame()["type"], "subscribed");
+    client
+}
+
+fn plan(coordinator: &Coordinator, id: &str, session: &str, op: &str, path: &str) {
+    let command = match op {
+        "intent_set" => json!({"op":op,"session_id":session,"paths":[path],"summary":"plan"}),
+        _ => json!({"op":op,"session_id":session}),
+    };
+    let reply = coordinator.call(&request(id, command));
+    assert!(reply["outcome"]["type"].is_string(), "{reply}");
+}
+
+/// Intent frames reach only a subscriber that names `intent_frames` and
+/// watches a file of the intent; the socket and the held connection are
+/// what this verifies. Selection itself is tested in the core.
+#[test]
+fn an_intent_set_and_ended_is_pushed_to_a_subscriber_of_its_file_that_names_the_capability() {
+    for transport in BOTH {
+        let (coordinator, _plain, _) = subscribed(transport, None);
+        let mut client = subscribe_intents(&coordinator, transport, true, None);
+        // Another file's intent, and the subscriber's own, are not sent.
+        plan(&coordinator, "i-1", "alice", "intent_set", "src/b.rs");
+        plan(&coordinator, "i-2", "alice", "intent_end", "");
+        plan(&coordinator, "i-3", "alice", "intent_set", "src/a.rs");
+        let set = client.frame();
+        assert_eq!(set["type"], "event", "{transport:?}: {set}");
+        assert_eq!(set["event"]["type"], "intent_set", "{set}");
+        assert_eq!(
+            set["event"]["intent"]["paths"],
+            json!(["src/a.rs"]),
+            "{set}"
+        );
+        assert_eq!(set["event"]["intent"]["summary"], "plan", "{set}");
+        meets_schema(&set);
+        plan(&coordinator, "i-4", "alice", "intent_end", "");
+        let ended = client.frame();
+        assert_eq!(ended["event"]["type"], "intent_ended", "{ended}");
+        assert_eq!(ended["event"]["session_id"], "alice", "{ended}");
+        meets_schema(&ended);
+        // After seq: a resubscription replays what it missed.
+        let seq = set["seq"].as_u64().unwrap() - 1;
+        drop(client);
+        let mut again = subscribe_intents(&coordinator, transport, true, Some(seq));
+        assert_eq!(
+            again.frame()["event"]["type"],
+            "intent_set",
+            "{transport:?}"
+        );
+        assert_eq!(
+            again.frame()["event"]["type"],
+            "intent_ended",
+            "{transport:?}"
+        );
+    }
+}
+
+#[test]
+fn a_subscriber_without_the_capability_gets_no_intent_frame() {
+    for transport in BOTH {
+        let (coordinator, mut client, _) = subscribed(transport, None);
+        plan(&coordinator, "i-1", "alice", "intent_set", "src/a.rs");
+        plan(&coordinator, "i-2", "alice", "intent_end", "");
+        let seq = coordinator.edit("e-1", "alice", "src/a.rs");
+        let next = client.frame();
+        assert_eq!(
+            next["seq"], seq,
+            "{transport:?}: first frame after the intent: {next}"
+        );
+    }
+}
