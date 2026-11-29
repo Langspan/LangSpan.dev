@@ -364,6 +364,13 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| matches!(words, ["refactor", "add-parameter", _]),
+        values: &["--parameter", "--default", "--session"],
+        apply: true,
+        symbol: Repeat::Once("a parameter is added to one definition: give --symbol once"),
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE

@@ -1,11 +1,33 @@
-//! `langspan refactor rename`: the operation in `langspan::refactor`, with
-//! its plan printed for a person.
+//! `langspan refactor rename` and `refactor add-parameter`: the operations
+//! in `langspan::refactor`, with their plan printed for a person.
 
 use langspan::cli::options::no_unused_options;
-use langspan::refactor::{Names, Rename, rename};
+use langspan::refactor::{AddParameter, Addition, Names, Rename, Report, add_parameter, rename};
 use std::collections::BTreeMap;
 
-pub(crate) fn refactor_rename(
+/// `refactor OPERATION WORKSPACE` (`words`), run and printed; its exit code.
+pub(crate) fn refactor(
+    state_dir: &std::path::Path,
+    words: &[&str],
+    symbols: &[String],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let run = match words {
+        [_, "rename", _] => refactor_rename,
+        [_, "add-parameter", _] => refactor_add_parameter,
+        _ => {
+            return Err(
+                "use `refactor rename WORKSPACE` or `refactor add-parameter WORKSPACE`".into(),
+            );
+        }
+    };
+    let workspace = words.get(2).copied().unwrap_or_default();
+    run(state_dir, workspace, symbols, apply, options, json)
+}
+
+fn refactor_rename(
     state_dir: &std::path::Path,
     workspace: &str,
     symbols: &[String],
@@ -32,9 +54,59 @@ pub(crate) fn refactor_rename(
             apply,
         },
     )?;
+    let title = format!("Rename {from} to {to}");
+    show(&report, &title, apply, session.as_deref(), json)
+}
+
+fn refactor_add_parameter(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    symbols: &[String],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let symbol = symbols
+        .first()
+        .ok_or("--symbol NAME is required: the function to add a parameter to")?;
+    let parameter = options.remove("--parameter").ok_or(
+        "--parameter TEXT is required: the parameter as the definition writes it, for example 'retries: u32'",
+    )?;
+    let default = options.remove("--default").ok_or(
+        "--default TEXT is required: the argument every call passes for it, for example 3",
+    )?;
+    let session = options.remove("--session");
+    let request_id = options.remove("--request-id");
+    no_unused_options(options)?;
+    let report = add_parameter(
+        state_dir,
+        &AddParameter {
+            workspace,
+            addition: Addition {
+                symbol,
+                parameter: &parameter,
+                default: &default,
+            },
+            session: session.as_deref(),
+            request_id: request_id.as_deref(),
+            apply,
+        },
+    )?;
+    let title = format!("Add parameter {parameter} to {symbol}, passing {default} in each call");
+    show(&report, &title, apply, session.as_deref(), json)
+}
+
+/// Print `report`; exit code 1 when `apply` wrote nothing.
+fn show(
+    report: &Report,
+    title: &str,
+    apply: bool,
+    session: Option<&str>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
     let code = u8::from(apply && !report.applied);
     if json {
-        println!("{}", serde_json::to_string(&report)?);
+        println!("{}", serde_json::to_string(report)?);
         return Ok(code);
     }
     let plan = &report.plan;
@@ -45,7 +117,7 @@ pub(crate) fn refactor_rename(
         .map(|place| format!(" (defined at {}:{})", place.path, place.line))
         .unwrap_or_default();
     println!(
-        "Rename {from} to {to}{place}: {sites} line(s) in {} file(s).",
+        "{title}{place}: {sites} line(s) in {} file(s).",
         plan.files.len()
     );
     print!("{}", report.diff);
@@ -67,7 +139,7 @@ pub(crate) fn refactor_rename(
         (_, true, true) => println!(
             "Applied: {} file(s) written as one change of {}.",
             plan.files.len(),
-            session.as_deref().unwrap_or_default()
+            session.unwrap_or_default()
         ),
         (Some(why), true, _) => println!("Nothing was changed: {why}."),
         (Some(why), false, _) => {

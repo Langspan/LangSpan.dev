@@ -213,6 +213,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  admitted change of that session; a holder, unread
                                  lines, an incomplete scan or an unresolved site
                                  changes nothing
+  refactor add-parameter WORKSPACE --symbol NAME --parameter TEXT --default TEXT
+                         [--session ID] [--apply]
+                                 Dry run: a diff adding TEXT last to NAME's one
+                                 indexed definition and the default last to every
+                                 call, matched by name. As rename, --apply writes it
+                                 as one admitted change; a use that is not a call, or
+                                 a list ending in a spread, keyword or default item,
+                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.

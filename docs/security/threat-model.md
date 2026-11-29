@@ -694,7 +694,11 @@ commits), both from repository text.
 session's files in the working tree: code LangSpan derived from repository
 text, written as the `--session` session's edit. The MCP tool
 `langspan_refactor` runs the same operation in the adapter process, so an
-agent can ask for it too.
+agent can ask for it too. `refactor add-parameter --apply` writes the same way,
+and also writes the caller's `--parameter` and `--default` text into each
+definition and call: one line each, at most 256 bytes, no control characters,
+written as given and never run. It is the caller's own code, which it could
+write with its own tools; the admission and the journal are the same.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
