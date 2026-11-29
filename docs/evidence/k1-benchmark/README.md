@@ -113,7 +113,9 @@ same seeds.
 - No advantage for LangSpan over plain awareness. The families seed one
   conflict that a single sentence of peer context resolves. A family where
   the conflict appears only while the work is under way, which no list of
-  tasks could predict, is still needed to separate the two.
+  tasks could predict, is still needed to separate the two. A later run of
+  such a family, `private_decision`, is in
+  [k1-private-decision](../k1-private-decision/README.md).
 - Stale-name writes admitted are `unknown` for 3 of 10 `discovered_change`
   trials in the `langspan` arm and 1 of 5 in `langspan_remote`. In those
   trials a session committed a test file whose content was not what its
