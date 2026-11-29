@@ -9,9 +9,9 @@
 var LangSpanMoments = (function () {
   // The scene types the feed's rows can establish. "Landed" comes only from
   // the `landing` field a row carries; a feed without it has no such scene,
-  // never a guess. "Rename held" waits for the feed to serve a held rename
-  // (issue #755): a hook's hold is not in the event log yet.
-  const SCENES = ["briefed", "held_then_wrote", "heard_a_change", "kept_apart", "talked", "landed"];
+  // never a guess. "Rename held" comes only from the `renamed` list a
+  // `rename_held` row carries (issue #811).
+  const SCENES = ["briefed", "held_then_wrote", "heard_a_change", "kept_apart", "talked", "landed", "rename_held"];
   const LABELS = {
     briefed: "Briefed",
     held_then_wrote: "Held then wrote",
@@ -19,6 +19,7 @@ var LangSpanMoments = (function () {
     kept_apart: "Same files kept apart",
     talked: "Talked",
     landed: "Landed",
+    rename_held: "Rename held",
   };
   // A write that follows its own hold within this long counts as the same scene.
   const RETRY_MS = 10 * 60 * 1000;
@@ -47,6 +48,13 @@ var LangSpanMoments = (function () {
         const facts = ["onto " + e.landing.onto, "commit " + short(e.landing.commit)];
         if (inputs.length) facts.push("took in " + inputs.map(short).join(", "));
         add("landed", e.session_id, e.at_ms, e.paths, [e.seq], "", facts);
+      }
+      else if (e.type === "write_refused" && e.refusal === "rename_held") {
+        // From the row's own `renamed` list only; a row without it gets no
+        // scene. Names are repository text, never interpreted.
+        const held = Array.isArray(e.renamed) ? e.renamed.filter((r) => r && typeof r.file === "string" && typeof r.name === "string") : [];
+        if (held.length) add("rename_held", e.session_id, e.at_ms, e.paths, [e.seq], e.peer_session_id,
+          held.map((r) => r.file + ": " + r.name + (typeof r.to === "string" ? " to " + r.to : " removed")));
       }
       else if (e.type === "write_refused") {
         // A hold by a peer on a path, answered by the same session's edit of

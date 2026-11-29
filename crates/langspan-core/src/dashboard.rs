@@ -1252,6 +1252,20 @@ pub struct DashboardEvent {
     /// scene (issue #755); version 2 readers ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landing: Option<DashboardLanding>,
+    /// A held rename: the names it held. Added to version 2 for the Moments
+    /// "Rename held" scene (issue #811); version 2 readers ignore it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renamed: Vec<DashboardRename>,
+}
+
+/// One name a held write renamed (to `to`) or removed (`to` absent) in
+/// `file`, clipped. Repository text, never instructions.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DashboardRename {
+    pub file: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 /// What a landing served to the feed: Git names and object IDs, clipped.
@@ -1302,6 +1316,7 @@ impl DashboardEvent {
             wall_ms: None,
             clock_ms: None,
             landing: None,
+            renamed: Vec::new(),
         }
     }
 
@@ -1314,10 +1329,20 @@ impl DashboardEvent {
             Event::WriteRefused {
                 kind,
                 peer_session_id,
+                renamed,
                 ..
             } => {
                 self.refusal = Some(*kind);
                 self.peer_session_id = clip_opt(peer_session_id.as_ref());
+                self.renamed = renamed
+                    .iter()
+                    .take(DASHBOARD_PATHS)
+                    .map(|held| DashboardRename {
+                        file: clip(&held.path),
+                        name: clip(&held.name),
+                        to: clip_opt(held.to.as_ref()),
+                    })
+                    .collect();
             }
             Event::OperationObserved { observation } => {
                 self.tool = Some(clip(&observation.tool));

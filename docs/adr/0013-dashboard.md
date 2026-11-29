@@ -52,7 +52,11 @@ from one event type only: a `write_refused` row's `peer_session_id` and
 `refusal` kind, an `operation_observed` row's `tool` (clipped) and `result`,
 a `source_observed` row's `origin`, and a `clock_anchored` row's `wall_ms`
 and `clock_ms`, and a `landed` row's `landing` (issue #755): the `onto`
-branch, the landed `commit` and up to eight `inputs`, the commits it took in.
+branch, the landed `commit` and up to eight `inputs`, the commits it took in,
+and a `rename_held` row's `renamed` list (issue #811): up to eight entries of
+`file`, old `name` and new name `to` (absent for a removal), each clipped. The
+Moments "Rename held" scene is read from that list alone; a row without it
+gets none.
 They are IDs, enums, numbers and Git names; the input digest stays out.
 A version 1 reader ignores them, and a version 2 reader decodes a version 1
 row without them (`fixtures/dashboard-events-v2.json` is the golden page).
