@@ -321,6 +321,23 @@
         }
       ]
     },
+    "decisions": {
+      "work": [
+        {
+          "author": "alice",
+          "avoid": [
+            "  uploadId: string,"
+          ],
+          "decision_id": "dec-1",
+          "paths": [
+            "src/api.rs"
+          ],
+          "recorded_ms": 120,
+          "text": "The field is upload_id.",
+          "workspace_id": "work"
+        }
+      ]
+    },
     "generation": 2,
     "intents": {},
     "interface_notices": {

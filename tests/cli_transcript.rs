@@ -271,6 +271,8 @@ cases! {
     Remembered => "remember",
     NoteAnchorsObserved => "observe note anchors",
     Forgotten => "forget",
+    Decided => "decide",
+    Decisions => "decisions",
     MessageSent => "message",
     MessageAcknowledged => "ack",
     MessageShown => "messages show",
@@ -628,6 +630,22 @@ fn transcript_of_the_coordination_commands() {
     t.case("recall", &["recall", "w", "parser"]);
     let note = string(&note, &["note", "note_id"]).to_owned();
     t.case("forget", &["forget", "w", &note, "--request-id", "r-n2"]);
+    t.case(
+        "decide",
+        &[
+            "decide",
+            "w",
+            "The field is upload_id.",
+            "src/lib.rs",
+            "--avoid",
+            "  uploadId: string,",
+            "--keep",
+            "  upload_id: string,",
+            "--request-id",
+            "r-d1",
+        ],
+    );
+    t.case("decisions", &["decisions", "w"]);
     let message = t.case(
         "message",
         &[

@@ -326,6 +326,12 @@ pub(crate) fn request(
                 symbol: symbols.first().cloned(),
                 tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
             },
+            ["decide", workspace, text, paths @ ..] if !paths.is_empty() => {
+                decide_command(&state_dir, workspace, text, paths, &mut options)?
+            }
+            ["decisions", workspace] => Command::Decisions {
+                workspace_id: (*workspace).into(),
+            },
             ["forget", workspace, note] => Command::Forget {
                 workspace_id: (*workspace).into(),
                 note_id: (*note).into(),
@@ -447,6 +453,7 @@ pub(crate) fn request(
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
+                | Command::Decisions { .. }
                 | Command::Collisions { .. }
                 | Command::Today { .. }
                 | Command::Usage { .. }
@@ -565,6 +572,33 @@ fn sender(
     given: Option<String>,
 ) -> Result<Option<String>, langspan::Error> {
     Ok(langspan::shell::sender::resolve(state_dir, &std::env::current_dir()?, given)?.0)
+}
+
+/// `decide WORKSPACE TEXT PATH… [--keep LINE]… [--avoid LINE]…` (issue
+/// #30). The parser joins a repeated option's values with a line break,
+/// which no line holds.
+fn decide_command(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    text: &str,
+    paths: &[&str],
+    options: &mut BTreeMap<String, String>,
+) -> Result<Command, langspan::Error> {
+    let mut lines = |name: &str| -> Vec<String> {
+        options
+            .remove(name)
+            .map(|joined| joined.split('\n').map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let (keep, avoid) = (lines("--keep"), lines("--avoid"));
+    Ok(Command::Decide {
+        workspace_id: workspace.into(),
+        author: sender(state_dir, options.remove("--session"))?,
+        text: text.into(),
+        paths: paths.iter().map(|path| (*path).into()).collect(),
+        keep,
+        avoid,
+    })
 }
 
 /// `usage [WORKSPACE] [--since RFC3339]` (issue #92).

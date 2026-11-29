@@ -1,0 +1,1 @@
+{"version":10,"request_id":"decide-1","replayed":false,"generation":4,"lease_valid":null,"outcome":{"type":"decided","decision":{"decision_id":"decide-1","workspace_id":"app","author":"claude-code.alice","text":"The field is upload_id.","paths":["src/types.ts"],"avoid":["  uploadId: string,"],"recorded_ms":9200}}}

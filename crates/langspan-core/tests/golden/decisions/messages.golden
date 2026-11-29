@@ -594,3 +594,89 @@
     "removed": false
   }
 }
+## decide-avoid-line
+{
+  "events": [
+    {
+      "type": "decided",
+      "decision": {
+        "decision_id": "decide-avoid-line",
+        "workspace_id": "app",
+        "author": "codex.bob",
+        "text": "The field is upload_id.",
+        "paths": [
+          "src/types.ts"
+        ],
+        "avoid": [
+          "  uploadId: string,"
+        ]
+      },
+      "at": {
+        "at_ms": 9200,
+        "generation": 1
+      }
+    }
+  ],
+  "outcome": {
+    "type": "decided",
+    "decision": {
+      "decision_id": "decide-avoid-line",
+      "workspace_id": "app",
+      "author": "codex.bob",
+      "text": "The field is upload_id.",
+      "paths": [
+        "src/types.ts"
+      ],
+      "avoid": [
+        "  uploadId: string,"
+      ],
+      "recorded_ms": 9200
+    }
+  }
+}
+## decide-nothing-held
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_decision",
+    "message": "A decision keeps a line (--keep) or avoids one (--avoid)"
+  }
+}
+## decisions-listed
+{
+  "events": [],
+  "outcome": {
+    "type": "decisions",
+    "decisions": [
+      {
+        "decision_id": "decide-avoid-line",
+        "workspace_id": "app",
+        "author": "codex.bob",
+        "text": "The field is upload_id.",
+        "paths": [
+          "src/types.ts"
+        ],
+        "avoid": [
+          "  uploadId: string,"
+        ],
+        "recorded_ms": 9200
+      }
+    ]
+  }
+}
+## forget-decision
+{
+  "events": [
+    {
+      "type": "decision_forgotten",
+      "workspace_id": "app",
+      "decision_id": "decide-avoid-line"
+    }
+  ],
+  "outcome": {
+    "type": "forgotten",
+    "note_id": "decide-avoid-line",
+    "removed": true
+  }
+}

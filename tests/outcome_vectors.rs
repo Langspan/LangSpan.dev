@@ -89,6 +89,8 @@ vectors! {
     Remembered => "remembered-outcome-v10.json",
     NoteAnchorsObserved => "note-anchors-observed-outcome-v10.json",
     Forgotten => "forgotten-outcome-v10.json",
+    Decided => "decided-outcome-v10.json",
+    Decisions => "decisions-outcome-v10.json",
     MessageSent => "message-sent-outcome-v10.json",
     MessageAcknowledged => "message-acknowledged-outcome-v10.json",
     MessageShown => "message-shown-outcome-v10.json",

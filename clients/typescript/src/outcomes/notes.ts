@@ -14,6 +14,7 @@ import type {
   PolicyRow,
   Recall,
   Recap,
+  RecordedDecision,
   RefusalCount,
   Report,
   ShownMessage,
@@ -47,6 +48,16 @@ export interface RememberedOutcome {
 export interface NoteAnchorsObservedOutcome {
   type: "note_anchors_observed";
   changed: number;
+}
+
+export interface DecidedOutcome {
+  type: "decided";
+  decision: RecordedDecision;
+}
+
+export interface DecisionsOutcome {
+  type: "decisions";
+  decisions: RecordedDecision[];
 }
 
 export interface ForgottenOutcome {

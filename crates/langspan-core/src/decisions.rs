@@ -12,7 +12,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, NOTE_BYTES, error, validate_request_id};
+use crate::validate::{known_session, normalized_paths};
+use crate::{
+    CoreError, Decision, Event, NOTE_BYTES, Outcome, Stamp, State, error, validate_known_workspace,
+    validate_request_id,
+};
 
 /// `keep` lines, and `avoid` lines, one decision holds, at most each.
 pub const DECISION_LINES: usize = 4;
@@ -189,4 +193,111 @@ pub fn reversals(
             line: at.unwrap_or(0),
         })
         .collect()
+}
+
+/// At most this many decisions are held per workspace, newest first; the
+/// oldest is dropped past it, as with notes.
+pub(crate) const MAX_DECISIONS: usize = 64;
+
+/// A held decision and when it was recorded.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecordedDecision {
+    #[serde(flatten)]
+    pub decision: StandingDecision,
+    /// The coordinator's clock when it was recorded.
+    pub recorded_ms: u64,
+}
+
+#[allow(clippy::too_many_arguments, clippy::ptr_arg)]
+pub(crate) fn decide_decide(
+    state: &State,
+    workspace_id: &String,
+    author: &Option<String>,
+    text: &str,
+    paths: &[String],
+    keep: &[String],
+    avoid: &[String],
+    request_id: &str,
+    now_ms: u64,
+) -> Result<Decision, CoreError> {
+    validate_known_workspace(state, workspace_id)?;
+    if let Some(author) = author {
+        known_session(state, author)?;
+    }
+    let decision = StandingDecision {
+        decision_id: request_id.into(),
+        workspace_id: workspace_id.into(),
+        author: author.clone(),
+        text: text.into(),
+        paths: normalized_paths(paths)?,
+        keep: keep.to_vec(),
+        avoid: avoid.to_vec(),
+    };
+    validate_standing_decision(&decision)?;
+    Ok(Decision {
+        events: vec![Event::Decided {
+            decision: decision.clone(),
+            at: Stamp {
+                at_ms: now_ms,
+                generation: state.generation,
+            },
+        }],
+        outcome: Outcome::Decided {
+            decision: RecordedDecision {
+                decision,
+                recorded_ms: now_ms,
+            },
+        },
+    })
+}
+
+#[allow(clippy::ptr_arg)]
+pub(crate) fn decide_decisions(
+    state: &State,
+    workspace_id: &String,
+) -> Result<Decision, CoreError> {
+    validate_known_workspace(state, workspace_id)?;
+    Ok(Decision {
+        events: Vec::new(),
+        outcome: Outcome::Decisions {
+            decisions: state
+                .decisions
+                .get(workspace_id)
+                .cloned()
+                .unwrap_or_default(),
+        },
+    })
+}
+
+pub(crate) fn apply_decided(
+    state: &mut State,
+    decision: &StandingDecision,
+    at: &Stamp,
+) -> Result<(), CoreError> {
+    validate_standing_decision(decision)?;
+    validate_known_workspace(state, &decision.workspace_id)?;
+    let held = state
+        .decisions
+        .entry(decision.workspace_id.clone())
+        .or_default();
+    held.retain(|kept| kept.decision.decision_id != decision.decision_id);
+    held.insert(
+        0,
+        RecordedDecision {
+            decision: decision.clone(),
+            recorded_ms: at.at_ms,
+        },
+    );
+    held.truncate(MAX_DECISIONS);
+    Ok(())
+}
+
+/// Drop decision `id`; whether one was held.
+#[allow(clippy::ptr_arg)]
+pub(crate) fn forget_decision(state: &mut State, workspace_id: &String, id: &String) -> bool {
+    state.decisions.get_mut(workspace_id).is_some_and(|held| {
+        let before = held.len();
+        held.retain(|kept| kept.decision.decision_id != *id);
+        held.len() != before
+    })
 }

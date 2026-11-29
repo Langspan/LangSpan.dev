@@ -477,6 +477,23 @@ pub enum Command {
         workspace_id: String,
         note_id: String,
     },
+    /// Record a standing decision about lines of the named files
+    /// (roadmap B11): `keep` lines must stay, `avoid` lines must not come
+    /// back. The request ID is its ID.
+    Decide {
+        workspace_id: String,
+        author: Option<String>,
+        text: String,
+        paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keep: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        avoid: Vec<String>,
+    },
+    /// Read-only: the workspace's standing decisions, newest first.
+    Decisions {
+        workspace_id: String,
+    },
     // -----------------------------------------------------------------------
     // Messages
     // -----------------------------------------------------------------------

@@ -74,6 +74,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("same_task", None),
     ("sender_source", None),
     ("session_limits", None),
+    ("standing_decisions", None),
     ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
@@ -427,6 +428,7 @@ fn event_needs(event: &Event) -> Needs {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
         E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
+        E::Decided { .. } | E::DecisionForgotten { .. } => Needs::Capability("standing_decisions"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         // A kind no frozen version reads (issue #739).
         E::WriteRefused {
@@ -681,6 +683,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         }
         Command::ReportKeys { .. } => granted.has("versioned_keys"),
         Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
+        Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
         Command::Collisions { .. } => granted.has("collisions"),
         _ => true,
     }

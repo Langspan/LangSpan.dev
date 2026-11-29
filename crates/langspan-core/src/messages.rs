@@ -1251,8 +1251,20 @@ pub(crate) fn decide_forget(
         .notes
         .get(workspace_id)
         .is_some_and(|notes| notes.iter().any(|note| &note.note_id == note_id));
+    // The ID names a note or a standing decision; request IDs are unique
+    // across both, so at most one is held.
+    let decided = state.decisions.get(workspace_id).is_some_and(|held| {
+        held.iter()
+            .any(|kept| &kept.decision.decision_id == note_id)
+    });
+    let removed = removed || decided;
     Ok(Decision {
-        events: if removed {
+        events: if decided {
+            vec![Event::DecisionForgotten {
+                workspace_id: workspace_id.clone(),
+                decision_id: note_id.clone(),
+            }]
+        } else if removed {
             vec![Event::Forgotten {
                 workspace_id: workspace_id.clone(),
                 note_id: note_id.clone(),

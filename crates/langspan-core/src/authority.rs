@@ -80,6 +80,8 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Remember { .. }
         | Command::ObserveNoteAnchors { .. }
         | Command::Forget { .. }
+        | Command::Decide { .. }
+        | Command::Decisions { .. }
         | Command::SendMessage { .. }
         | Command::AckMessage { .. }
         | Command::ShowMessage { .. }

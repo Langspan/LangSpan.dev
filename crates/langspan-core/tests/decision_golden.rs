@@ -418,6 +418,7 @@ cases! {
     "messages" => [
         SendMessage, AckMessage, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Recap, Forget,
+        Decide, Decisions,
     ],
     "remote" => [
         RemoteEnable, RemoteDisable, RemoteOutbox, RemotePublished, RemoteSent, ObserveRemote,

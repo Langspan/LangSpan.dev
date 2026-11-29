@@ -334,7 +334,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  1 to 32 bytes of a-z, 0-9 and '-'. --tripwire (the tag
                                  "tripwire") tells it in the tool result of another
                                  session's first write of PATH, once, not at a prompt
-  forget WORKSPACE NOTE          Remove a note
+  forget WORKSPACE ID            Remove a note or a standing decision
+  decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] --request-id ID
+                                 Record a standing decision about lines of 1 to 8 files:
+                                 each --keep line must stay and each --avoid line must
+                                 not come back, up to 4 of each, 200 bytes a line,
+                                 compared as literal lines. Recorded and listed only:
+                                 a write that reverses it is not held yet
+  decisions WORKSPACE            List the standing decisions, with who recorded each
   recall WORKSPACE QUERY [--path PATH] [--limit N]
                                  Find held notes holding every word of QUERY (1 to 200
                                  bytes, at most 8 words) in their text or paths, without

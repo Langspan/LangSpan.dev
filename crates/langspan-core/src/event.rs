@@ -522,6 +522,16 @@ pub enum Event {
         workspace_id: String,
         note_id: String,
     },
+    /// A standing decision was recorded (roadmap B11). Kept until forgotten.
+    Decided {
+        decision: crate::StandingDecision,
+        at: Stamp,
+    },
+    /// A standing decision was forgotten by its ID.
+    DecisionForgotten {
+        workspace_id: String,
+        decision_id: String,
+    },
     /// An anchored note's definition, compared with a complete scan, is in
     /// a new state (roadmap E1). `anchor` is filled in when the note held
     /// only a name.
