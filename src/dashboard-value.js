@@ -87,16 +87,73 @@ var LangSpanValue = (function () {
       said: dir + " " + size + (tone === "none" ? "" : tone === "good" ? ", better" : ", worse") + " than the 24 hours before" };
   }
 
-  const HEADLINE = [
-    { key: "merged", label: "Changes landed", better: "up", format: "count", from: "delivery" },
-    { key: "closed", label: "Issues closed", better: "up", format: "count", from: "github" },
-    { key: "lead_h", label: "Lead time", better: "down", format: "hours", from: "delivery" },
-    { key: "cfr", label: "Change failure rate", better: "down", format: "percent", change: "points", from: "github" },
-    { key: "recover_min", label: "Recovery time", better: "down", format: "minutes", from: "github" },
-    { key: "per_change_io", label: "Tokens per change without cache reads", better: "down", format: "tokens", from: "tokens" },
-    { key: "open", label: "Open issues", better: "down", format: "count", from: "github" },
-    { key: "deploys", label: "Releases", better: "up", format: "count", from: "delivery" },
+  // DORA's four keys over the last 7 days (issue #743). Deployment
+  // frequency is the week's releases over its 7 days.
+  const DORA = [
+    { key: "deploys", label: "Deployment frequency", format: "perDay", from: "delivery" },
+    { key: "lead_h", label: "Lead time for changes", format: "hours", from: "delivery" },
+    { key: "cfr", label: "Change failure rate", format: "percent", from: "github" },
+    { key: "recover_min", label: "Time to restore", format: "minutes", from: "github" },
   ];
+  // One DORA key: its week's value and band, or the state it is in, as `tile` gives it.
+  function dora(m, spec) {
+    const base = { key: spec.key, label: spec.label };
+    if (spec.from === "github" && m.connect) return Object.assign(base, { state: "connect" });
+    if (m.error || !m[spec.from].ok) return Object.assign(base, { state: "failed", why: m.error || m[spec.from].why });
+    const d = obj(m[spec.from].dora), week = num(obj(d.last_7d)[spec.key]);
+    if (week === null) return Object.assign(base, { state: "none" });
+    const [value, unit] = spec.format === "perDay" ? [(week / 7).toFixed(1), "a day"] : FORMAT[spec.format](week);
+    const band = ["Elite", "High", "Medium", "Low"].includes(obj(d.bands)[spec.key]) ? obj(d.bands)[spec.key] : null;
+    return Object.assign(base, { state: "full", value, unit, week, band, tone: { Elite: "good", High: "good", Medium: "watch", Low: "bad" }[band] || "none" });
+  }
+
+  // Each of the 7 days of DORA's keys, from every source that answered,
+  // joined by their start; the last day ends now.
+  function daily(m) {
+    const answered = [m.delivery, m.github].filter((s) => s.ok);
+    const byStart = answered.map((s) => new Map(list(obj(s.dora).days).map((d) => [d.t, d])));
+    const first = answered.length ? list(obj(answered[0].dora).days) : [];
+    return first.map((d, i) => Object.assign(figures(byStart.map((b) => b.get(d.t))), { at: at(d.t), partial: i === first.length - 1 }))
+      .filter((row) => row.at !== null);
+  }
+
+  // Value delivered (issue #743): the features and fixes the releases of
+  // the last 24 hours, and of the 24 before, were the first to contain;
+  // each release since the oldest window; and the work no release holds
+  // yet, with the hours the oldest of it has waited.
+  function delivered(m) {
+    const d = m.delivery, now = m.asof, day = 24 * 3600 * 1000;
+    const releases = list(d.releases).map((r) => ({ tag: text(r.tag), at: at(r.t), feature: num(r.feature) || 0, bug: num(r.bug) || 0,
+      enabler: num(r.enabler) || 0, unclassified: num(r.unclassified) || 0 })).filter((r) => r.at !== null);
+    const sum = (from, key) => releases.filter((r) => r.at > from && r.at <= from + day).reduce((total, r) => total + r[key], 0);
+    const w = obj(d.waiting), oldest = at(w.oldest);
+    return { releases, day: { feature: sum(now - day, "feature"), bug: sum(now - day, "bug") }, before: { feature: sum(now - 2 * day, "feature"), bug: sum(now - 2 * day, "bug") },
+      waiting: { feature: num(w.feature) || 0, bug: num(w.bug) || 0, total: num(w.total) || 0, promoted: num(w.promoted) || 0, oldest,
+        hours: oldest !== null && now !== null ? Math.max(0, now - oldest) / 3600e3 : null } };
+  }
+
+  // One window of the work mix against the policy's target: each class's
+  // count and share, and the two marks of the target, after its features
+  // and after its features and bugs.
+  const CLASSES = ["feature", "bug", "enabler", "unclassified"];
+  function mix(window, policy) {
+    const w = obj(window), classes = obj(w.classes), target = obj(obj(policy).mix);
+    const parts = CLASSES.map((key) => ({ key, count: num(obj(classes[key]).count) || 0, share: num(obj(classes[key]).share) }));
+    const feature = num(target.feature), bug = num(target.bug);
+    return { total: num(w.total) || 0, parts, target: feature === null || bug === null ? null : { feature, bug, enabler: num(target.enabler) },
+      ticks: feature === null || bug === null ? [] : [feature, feature + bug] };
+  }
+
+  // A sparkline of `rows[key]`, at most W wide: a line and its last point.
+  // Null with fewer than two values.
+  function spark(rows, key, W = 200, H = 34) {
+    const points = rows.map((row, i) => [i, num(row[key])]).filter(([, v]) => v !== null);
+    if (points.length < 2) return null;
+    const top = Math.max(1e-9, ...points.map(([, v]) => v)), X = (i) => px((i / Math.max(1, rows.length - 1)) * W), Y = (v) => px(H - 3 - (v / top) * (H - 6));
+    const [i, v] = points[points.length - 1];
+    return { W, H, shapes: [["path", { class: "line s1", d: points.map(([j, w], n) => (n ? "L" : "M") + X(j) + " " + Y(w)).join(" ") }],
+      ["circle", { class: "dot s1", cx: X(i), cy: Y(v), r: 2.5 }]] };
+  }
   const WORK = [
     { key: "settled_pct", label: "Overlaps settled by agents", better: "up", format: "percent", change: "points", from: "coordination" },
     { key: "iface", label: "Interface notices delivered", better: "up", format: "count", from: "coordination" },
@@ -210,39 +267,6 @@ var LangSpanValue = (function () {
     return { W, H, shapes, trend: line !== null, empty: !any };
   }
 
-  // Issues filed and closed since the oldest window, by hour: both lines,
-  // the gap between them, a tick at each release, and the dotted closing
-  // rate of the last 24 hours. Null with fewer than two hours.
-  function burn(github, releases, clock, W = 1060) {
-    const H = 230, right = 44;
-    const points = list(github.burn).map((b) => ({ at: at(b.t), filed: num(b.filed) || 0, closed: num(b.closed) || 0 })).filter((b) => b.at !== null);
-    if (points.length < 2) return null;
-    const first = points[0].at, last = points[points.length - 1], span = last.at - first;
-    const top = ceiling(Math.max(...points.map((p) => Math.max(p.filed, p.closed))), true);
-    const X = (t) => FRAME.l + ((t - first) / span) * (W - FRAME.l - right), Y = (v) => H - FRAME.b - (v / top) * (H - FRAME.t - FRAME.b);
-    const path = (key, from) => from.map((p, i) => (i ? "L" : "M") + px(X(p.at)) + " " + px(Y(p[key]))).join(" ");
-    const shapes = [];
-    axis(shapes, W - right + FRAME.r, H, top, Y);
-    days(shapes, points.filter((p) => clock.hour(p.at) === 0).map((p) => [X(p.at), p.at]), W, H, clock);
-    shapes.push(["path", { class: "area", d: path("filed", points) + " " + path("closed", points.slice().reverse()).replace("M", "L") + "Z" }],
-      ["path", { class: "line s1", d: path("filed", points) }], ["path", { class: "line s2", d: path("closed", points) }]);
-    for (const release of list(releases)) {
-      const t = at(release.t);
-      if (t !== null && t >= first && t <= last.at) shapes.push(["line", { class: "release", x1: px(X(t)), x2: px(X(t)), y1: H - FRAME.b - 6, y2: H - FRAME.b }]);
-    }
-    const day = points.filter((p) => p.at >= last.at - 24 * 3600 * 1000);
-    if (day.length > 2) shapes.push(["line", { class: "trend", x1: px(X(day[0].at)), x2: px(X(last.at)), y1: px(Y(day[0].closed)), y2: px(Y(last.closed)) }]);
-    for (const key of ["filed", "closed"]) shapes.push(["text", { class: "end", x: px(X(last.at) + 6), y: px(Y(last[key]) + 4) }, shown(last[key])]);
-    return { W, H, shapes, trend: day.length > 2, empty: !points.some((p) => p.filed || p.closed) };
-  }
-
-  // The backlog's 6-hour rows: issues closed, and filed as the sum of kinds.
-  function six(github) {
-    const kinds = Array.isArray(github.kinds) ? github.kinds.filter((k) => typeof k === "string") : [];
-    return list(github.six).map((s) => ({ at: at(s.t), partial: s.partial === true, closed: num(s.closed) || 0,
-      filed: kinds.reduce((sum, kind) => sum + (num(s[kind]) || 0), 0) })).filter((row) => row.at !== null);
-  }
-
   // The bars a chart that needs GitHub keeps its place with: a fixed shape
   // that stands for no data and is hidden from assistive technology.
   function ghost(W = 520, H = 190) {
@@ -286,5 +310,5 @@ var LangSpanValue = (function () {
       + ". Refusals before then, or before the coordinator last started, are not known. The Live view says how to rebind the workspace.";
   }
 
-  return { model, figures, tile, delta, trend, ceiling, plot, burn, six, ghost, table, steps, refused, FORMAT, HEADLINE, WORK };
+  return { model, figures, tile, dora, daily, delivered, mix, spark, delta, trend, ceiling, plot, ghost, table, steps, refused, FORMAT, DORA, WORK };
 })();
