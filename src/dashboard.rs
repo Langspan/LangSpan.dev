@@ -248,7 +248,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
         );
     }
     let context = Arc::new(Context {
-        state_dir,
+        state_dir: state_dir.clone(),
         token,
         csp,
         page,
@@ -256,6 +256,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
         month: Mutex::new(None),
         log: Mutex::new(value::Log::default()),
         sources: value::Sources {
+            state_dir,
             root: options.root,
             onto: options.onto,
             claude_dir: options.claude_dir,

@@ -70,6 +70,7 @@ pub mod user_install;
 // ownership
 pub mod adopt;
 mod formatter;
+mod issue_areas;
 pub mod journal;
 mod lines;
 mod ownership;

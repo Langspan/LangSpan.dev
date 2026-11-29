@@ -52,6 +52,15 @@ by the area of the issue each one's latest prompt names (its `area:` label on
 GitHub, with GitHub data on), and marks an area over the limit. The view
 reports the limit; it doesn't stop a session from starting.
 
+A session is told too. When its prompt names an issue in an area that already
+holds `per_area` other active sessions, its next briefing adds one line: the
+area, the limit and the sessions in it, with `.langspan/work-mix.json` as the
+source. It is a notice, not a block. The hook never runs `gh` or reads the
+policy: with GitHub data on, the dashboard keeps each issue's area and the
+policy's limit in `issue-areas.json` in the state directory, and the hook
+reads that. Without the dashboard's file, a `wip` limit or an issue in the
+prompt, nothing is said.
+
 ## 4. Agree a work mix
 
 Decide what share of landings goes to features, bug fixes and enablers
