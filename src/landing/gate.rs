@@ -389,8 +389,24 @@ pub fn land_commits(
     };
     // Before the turn, so a held landing keeps no one else waiting.
     if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
-        if let (Some(session), Landed::LineStopped { undeclared, .. }) = (session_id, &held) {
+        let mut held = held;
+        if let (
+            Some(session),
+            Landed::LineStopped {
+                undeclared, queued, ..
+            },
+        ) = (session_id, &mut held)
+        {
             super::line::report(state_dir, &root, session, undeclared);
+            // Queued so the agent can take its next task; if the queue can't
+            // be written the hold stands as it did before, and says so.
+            match super::deferred::enqueue(state_dir, session, commits) {
+                Ok(()) => *queued = true,
+                Err(e) => eprintln!(
+                    "{}",
+                    serde_json::json!({"level": "warn", "message": format!("could not queue the held landing: {e}")})
+                ),
+            }
         }
         return Ok(done(0, held));
     }

@@ -395,7 +395,11 @@ fn record_line(state_dir: &Path, root: &Path, head: &str, failed: bool, deadline
         Ok(()) if failed => Line::Red {
             fix_line: super::line::fix_line(head),
         },
-        Ok(()) => Line::Green,
+        Ok(()) => {
+            // The line starts again: landings that waited for it run now.
+            super::deferred::drain(state_dir, root);
+            Line::Green
+        }
         Err(e) => Line::NotRecorded {
             error: e.to_string(),
         },

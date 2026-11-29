@@ -249,6 +249,14 @@ Fixes-promotion: 3f9c2a1
 ```
 
 The hold lifts once `promote` finds every check passed on a later head.
+With a session, a held landing is also queued, and `land` returns at once
+(still exit 7, nothing pushed) so the agent can take its next task. When a
+promotion passes, `promote` runs the queue in the order it was queued,
+each landing through the same gate as any other, and sends the session a
+message saying how it ended (landed, conflict or gate failure) for its next
+turn. Landing the same commits again while queued keeps the first place.
+The queue is one file per landing under `land-queue/` in the state
+directory.
 A held landing shows in its session's lane in the Live dashboard, and the
 dashboard's records show each promotion's verdict. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line).
