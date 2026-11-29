@@ -168,8 +168,16 @@ export type StatusRecord = Fields;
 export type SymbolPath = Fields;
 export type SymbolRef = Fields;
 export type Today = Fields;
+/** One turn's token counts, summed over its assistant messages; capability `usage`. */
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cache_write: number;
+  cache_read: number;
+}
 export type TrailView = Fields;
 export type Turn = Fields;
+export type UsageTotals = Fields;
 export type WorkspaceEnding = Fields;
 export type WorkspaceGit = Fields;
 export type WorkspaceKept = Fields;

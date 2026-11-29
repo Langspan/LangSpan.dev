@@ -92,11 +92,13 @@ import type {
   GitTroubleOutcome,
   ReportOutcome,
   CountOutcome,
+  UsageOutcome,
   StatusLineOutcome,
   RefusalRecordedOutcome,
   PolicyOutcome,
   HoldersOutcome,
   WaitRecordedOutcome,
+  UsageRecordedOutcome,
 } from "./notes.ts";
 import type {
   ScanObservedOutcome,
@@ -223,6 +225,8 @@ export const OUTCOME_TYPES = [
   "turn_waiting",
   "uncoordinated_observed",
   "unread_lines",
+  "usage",
+  "usage_recorded",
   "version",
   "wait_recorded",
   "workspace",
@@ -317,11 +321,13 @@ export type Outcome =
   | GitTroubleOutcome
   | ReportOutcome
   | CountOutcome
+  | UsageOutcome
   | StatusLineOutcome
   | RefusalRecordedOutcome
   | PolicyOutcome
   | HoldersOutcome
   | WaitRecordedOutcome
+  | UsageRecordedOutcome
   | ScanObservedOutcome
   | HostsObservedOutcome
   | CheckoutObservedOutcome
