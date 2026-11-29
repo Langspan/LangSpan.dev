@@ -9,12 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
-    InterfaceChange,
-    KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
-    Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten,
-    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity,
-    ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, is_false, is_one,
-    is_zero_u64,
+    InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
+    ObservedFile, PathRegions, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication,
+    RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults,
+    TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck,
+    WrittenLines, is_false, is_one, is_zero_u64,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
