@@ -85,6 +85,10 @@
       ],
       "summary": "Rework the session handler",
       "generation": 1
+    },
+    "overlaps": {
+      "entries": [],
+      "worktrees_unavailable": true
     }
   }
 }
@@ -133,7 +137,10 @@
         10108658614164078468,
         3551154489461026735
       ],
-      "told_at_ms": 2000
+      "told_at_ms": 2000,
+      "paths": [
+        "src/api.rs"
+      ]
     }
   ],
   "outcome": {
@@ -305,7 +312,10 @@
       "type": "briefing_delivered",
       "session_id": "codex.carol",
       "signature": "4c6e8a3de1be8b2c",
-      "told_at_ms": 5000
+      "told_at_ms": 5000,
+      "paths": [
+        "src/api.rs"
+      ]
     }
   ],
   "outcome": {
