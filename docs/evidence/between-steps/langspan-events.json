@@ -27,13 +27,35 @@
           "type": "clock_anchored",
           "anchor": {
             "generation": 1,
-            "clock_ms": 2278712997,
-            "wall_ms": 1795929376459
+            "clock_ms": 2280054468,
+            "wall_ms": 1795930717930
           }
         }
       },
       {
         "seq": 4,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "codex",
+            "at_ms": 2280054480,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 5,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "cursor",
+            "at_ms": 2280054480,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 6,
         "event": {
           "type": "workspace_registered",
           "workspace": {
@@ -43,35 +65,13 @@
         }
       },
       {
-        "seq": 5,
+        "seq": 7,
         "event": {
           "type": "workspace_git_observed",
           "git": {
             "workspace_id": "live",
-            "repository_id": "local-d43cf1b93d304d79dfe679d4781b9adc",
+            "repository_id": "local-013c756ba7478de0c5d993c61b131991",
             "branch_ref": "refs/heads/main"
-          }
-        }
-      },
-      {
-        "seq": 6,
-        "event": {
-          "type": "host_not_installed",
-          "host": {
-            "host": "codex",
-            "at_ms": 2278713144,
-            "generation": 1
-          }
-        }
-      },
-      {
-        "seq": 7,
-        "event": {
-          "type": "host_not_installed",
-          "host": {
-            "host": "cursor",
-            "at_ms": 2278713144,
-            "generation": 1
           }
         }
       },
@@ -80,7 +80,7 @@
         "event": {
           "type": "session_registered",
           "session": {
-            "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+            "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
             "workspace_id": "live",
             "generation": 1
           }
@@ -90,8 +90,8 @@
         "seq": 9,
         "event": {
           "type": "session_seen",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
-          "at_ms": 2278713165,
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
+          "at_ms": 2280054507,
           "generation": 1
         }
       },
@@ -99,7 +99,7 @@
         "seq": 10,
         "event": {
           "type": "context_added",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "bytes": 77,
           "turn": true,
           "generation": 1
@@ -113,9 +113,9 @@
             "observation_id": "scan-1-10-0",
             "workspace_id": "live",
             "branch_ref": "HEAD",
-            "head_oid": "aa140a9cf09a7bbeb7f869cae49fc556b721ad52",
-            "tree_oid": "0ee9f15e4d5f82dac4e551dd3344fb81e9bbda6d",
-            "observed_at_ms": 2278713367,
+            "head_oid": "2a7834d9f9e208aafd557f412cb4efec58f540a0",
+            "tree_oid": "225470ef189066caec54bbb7cce0617e4349c77f",
+            "observed_at_ms": 2280054656,
             "generation": 1
           }
         }
@@ -128,9 +128,9 @@
             "observation_id": "scan-1-10-1",
             "workspace_id": "live",
             "branch_ref": "refs/heads/main",
-            "head_oid": "aa140a9cf09a7bbeb7f869cae49fc556b721ad52",
-            "tree_oid": "0ee9f15e4d5f82dac4e551dd3344fb81e9bbda6d",
-            "observed_at_ms": 2278713367,
+            "head_oid": "2a7834d9f9e208aafd557f412cb4efec58f540a0",
+            "tree_oid": "225470ef189066caec54bbb7cce0617e4349c77f",
+            "observed_at_ms": 2280054656,
             "generation": 1
           }
         }
@@ -139,12 +139,12 @@
         "seq": 13,
         "event": {
           "type": "session_prompted",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "summary": "Read src/main.rs. Then run `sh wait.sh` with the Bash tool and wait for it. If a system reminder that begins 'LangSpan:' reaches you while it runs, or after it, quote its 'Interface change' line ve…",
           "line_digests": [
             "555bcbf82e163a40cfd05b88813f2def"
           ],
-          "at_ms": 2278727997,
+          "at_ms": 2280069650,
           "generation": 1
         }
       },
@@ -152,11 +152,11 @@
         "seq": 14,
         "event": {
           "type": "prompt_targets_set",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "paths": [
             "src/main.rs"
           ],
-          "at_ms": 2278728041,
+          "at_ms": 2280069679,
           "generation": 1
         }
       },
@@ -164,7 +164,7 @@
         "seq": 15,
         "event": {
           "type": "context_added",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "bytes": 423,
           "turn": true,
           "generation": 1
@@ -174,7 +174,7 @@
         "seq": 16,
         "event": {
           "type": "source_observed",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "files": [
             {
               "path": "src/main.rs",
@@ -185,16 +185,29 @@
             }
           ],
           "origin": "read",
-          "at_ms": 2278731588,
+          "at_ms": 2280072618,
           "generation": 1
         }
       },
       {
         "seq": 17,
         "event": {
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
+          "operation_ids": [
+            "lsh1-op-37773f57c678fef3dd2ca9b414fb9545"
+          ],
+          "calls": 1,
+          "at_ms": 2280072653,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 18,
+        "event": {
           "type": "disk_observed",
           "observation": {
-            "observation_id": "scan-1-16-0",
+            "observation_id": "scan-1-17-0",
             "workspace_id": "live",
             "path": "started",
             "before": {
@@ -205,17 +218,17 @@
               "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
             },
             "related_operation_ids": [],
-            "observed_at_ms": 2278734008,
+            "observed_at_ms": 2280077105,
             "generation": 1
           }
         }
       },
       {
-        "seq": 18,
+        "seq": 19,
         "event": {
           "type": "disk_observed",
           "observation": {
-            "observation_id": "scan-1-17-0",
+            "observation_id": "scan-1-18-0",
             "workspace_id": "live",
             "path": "src/upload.rs",
             "before": {
@@ -227,17 +240,17 @@
               "digest": "ba974f14a7849d904bfe3b26adf9ecd91c0376a3642756e27d378042c1e84c35"
             },
             "related_operation_ids": [],
-            "observed_at_ms": 2278768279,
+            "observed_at_ms": 2280111593,
             "generation": 1
           }
         }
       },
       {
-        "seq": 19,
+        "seq": 20,
         "event": {
           "type": "interface_changed",
           "notice": {
-            "notice_id": "lsh1-interface-4532af66c934e4e6a886499378aa2ff5",
+            "notice_id": "lsh1-interface-6b24b57dfbb12e1684916fba72b42b00",
             "workspace_id": "live",
             "path": "src/upload.rs",
             "changes": [
@@ -263,71 +276,79 @@
               "src/main.rs"
             ],
             "by_session": null,
-            "at_ms": 2278768746,
+            "at_ms": 2280111607,
             "generation": 1
           }
         }
       },
       {
-        "seq": 20,
+        "seq": 21,
         "event": {
           "type": "interface_notices_told",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "notice_ids": [
-            "lsh1-interface-4532af66c934e4e6a886499378aa2ff5"
+            "lsh1-interface-6b24b57dfbb12e1684916fba72b42b00"
           ],
           "via": "between_steps"
         }
       },
       {
-        "seq": 21,
+        "seq": 22,
         "event": {
           "type": "context_added",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "bytes": 479,
           "turn": false,
           "generation": 1
         }
       },
       {
-        "seq": 22,
-        "event": {
-          "type": "session_seen",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
-          "at_ms": 2278833576,
-          "generation": 1
-        }
-      },
-      {
         "seq": 23,
         "event": {
-          "type": "operation_observed",
-          "observation": {
-            "observation_id": "lsh1-observe-shell-28a1f1efa1a80ff3da758e3b2ea6b834",
-            "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
-            "workspace_id": "live",
-            "operation_id": "lsh1-op-17b0c7790f522a55b3a3df9dfa4af5d6",
-            "source": "claude-code",
-            "tool": "Bash",
-            "paths": [
-              "src/upload.rs",
-              "started"
-            ],
-            "result": "succeeded",
-            "lease_id": "lsh1-admit-5f7a2e1734937a891762fbff9ece3f63",
-            "lease_relation": "not_admitted",
-            "concurrent_holders": [],
-            "observed_at_ms": 2278833683,
-            "generation": 1
-          }
+          "type": "session_seen",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
+          "at_ms": 2280175345,
+          "generation": 1
         }
       },
       {
         "seq": 24,
         "event": {
+          "type": "operation_observed",
+          "observation": {
+            "observation_id": "lsh1-observe-shell-ccdb92c95a450ee0ba913fb428ac13f0",
+            "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
+            "workspace_id": "live",
+            "operation_id": "lsh1-op-5eceae7d88e4d01cba78875562e356a5",
+            "source": "claude-code",
+            "tool": "Bash",
+            "paths": [
+              "done",
+              "src/upload.rs",
+              "started"
+            ],
+            "result": "succeeded",
+            "lease_id": "lsh1-admit-00c2efa81933c38740f545635491c164",
+            "lease_relation": "not_admitted",
+            "concurrent_holders": [],
+            "observed_at_ms": 2280175346,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 25,
+        "event": {
           "type": "source_observed",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
           "files": [
+            {
+              "path": "done",
+              "state": {
+                "type": "present",
+                "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              }
+            },
             {
               "path": "src/upload.rs",
               "state": {
@@ -344,49 +365,69 @@
             }
           ],
           "origin": "write",
-          "at_ms": 2278833737,
-          "generation": 1
-        }
-      },
-      {
-        "seq": 25,
-        "event": {
-          "type": "tool_batch_observed",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
-          "operation_ids": [
-            "lsh1-op-ea3db4fbdf40dfc1aec6a6164992c330",
-            "lsh1-op-17b0c7790f522a55b3a3df9dfa4af5d6"
-          ],
-          "calls": 2,
-          "at_ms": 2278836086,
+          "at_ms": 2280175347,
           "generation": 1
         }
       },
       {
         "seq": 26,
         "event": {
-          "type": "session_stopped",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
-          "released": [],
-          "failure": null,
-          "at_ms": 2278840587,
-          "generation": 1,
-          "prompt_id": "5cac7071-d246-4a0a-a9e7-0db75efda483"
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
+          "operation_ids": [
+            "lsh1-op-5eceae7d88e4d01cba78875562e356a5"
+          ],
+          "calls": 1,
+          "at_ms": 2280175388,
+          "generation": 1
         }
       },
       {
         "seq": 27,
         "event": {
-          "type": "session_ended",
-          "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7"
+          "type": "disk_observed",
+          "observation": {
+            "observation_id": "scan-1-26-0",
+            "workspace_id": "live",
+            "path": "done",
+            "before": {
+              "type": "missing"
+            },
+            "after": {
+              "type": "present",
+              "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "related_operation_ids": [],
+            "observed_at_ms": 2280177156,
+            "generation": 1
+          }
         }
       },
       {
         "seq": 28,
         "event": {
+          "type": "session_stopped",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
+          "released": [],
+          "failure": null,
+          "at_ms": 2280179646,
+          "generation": 1,
+          "prompt_id": "638cc962-42dc-4136-9aa7-c5fa5f87aea6"
+        }
+      },
+      {
+        "seq": 29,
+        "event": {
+          "type": "session_ended",
+          "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6"
+        }
+      },
+      {
+        "seq": 30,
+        "event": {
           "type": "trail_recorded",
           "trail": {
-            "session_id": "claude-code.80315e3a-dc63-4a58-ad36-a1cc47817eb7",
+            "session_id": "claude-code.11e8c7c9-9626-4ecf-894e-9072c635ece6",
             "workspace_id": "live",
             "summary": "Read src/main.rs. Then run `sh wait.sh` with the Bash tool and wait for it. If a system reminder that begins 'LangSpan:' reaches you while it runs, or after it, quote its 'Interface change' line ve…",
             "read": [
@@ -404,12 +445,15 @@
                     "end_line": 2
                   }
                 ]
+              },
+              {
+                "path": "done"
               }
             ],
             "uncommitted": [
               "src/upload.rs"
             ],
-            "at_ms": 2278844652,
+            "at_ms": 2280183561,
             "generation": 1
           }
         }

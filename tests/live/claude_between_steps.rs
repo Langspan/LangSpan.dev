@@ -24,7 +24,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::Path,
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 #[path = "../support/mod.rs"]
@@ -64,7 +64,11 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n}\n",
     )
     .unwrap();
-    fs::write(root.join("wait.sh"), "touch started\nsleep 100\n").unwrap();
+    fs::write(
+        root.join("wait.sh"),
+        "touch started\nsleep 100\ntouch done\n",
+    )
+    .unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
     git(&root, &["add", "."]);
     git(
@@ -124,12 +128,11 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         Duration::from_secs(150),
         || root.join("started").exists(),
     );
-    // The condition is a quiet period: no hook call of the session's for
-    // 30 s, measured on the monotonic clock from the command's start.
-    let quiet_from = Instant::now();
-    while quiet_from.elapsed() < QUIET {
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    // The condition is a quiet period: the 100 s command is still running,
+    // so the session makes no hook call, for 35 s on the monotonic clock.
+    support::holds_for("the command is still running", QUIET, || {
+        !root.join("done").exists()
+    });
     // A peer changes the signature `src/main.rs` calls, as a complete edit
     // through the real hook binary.
     let content = "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && !path.is_empty()\n}\n";
@@ -163,8 +166,11 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
     let output = session.wait_with_output().unwrap();
     let answer = String::from_utf8(output.stdout).unwrap();
     let squeezed: String = answer.split_whitespace().collect();
+    // The prompt, echoed in the output, names "Interface change", so match
+    // the notice's own words.
     assert!(
-        squeezed.contains("Interfacechange") && squeezed.contains("upload"),
+        squeezed.contains(r#"Interfacechangein"src/upload.rs""#)
+            && squeezed.contains("retries:u32"),
         "the agent did not quote the notice: {answer}\nstate kept in {}",
         base.display()
     );
