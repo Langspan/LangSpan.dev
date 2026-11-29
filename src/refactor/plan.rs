@@ -87,6 +87,19 @@ pub enum Why {
     /// For `add_parameter`: the list ends in an item a new one cannot
     /// follow (a spread, keyword, default or variadic). Blocks `--apply`.
     NoRoom,
+    /// For `move`: in a file of another indexed language, which the move
+    /// does not rewrite: left, never blocks.
+    OtherLanguage,
+    /// For `move`: used in the Rust file it leaves, which would then need
+    /// an import of it. Blocks `--apply`.
+    LeftBehind,
+    /// For `move`: in a Rust file, named by a grouped or glob import or
+    /// used where no `use` written through its module brings it in.
+    /// Blocks `--apply`.
+    Unqualified,
+    /// For `move`: already used in the Rust file it moves to. Blocks
+    /// `--apply`.
+    InDestination,
 }
 
 impl Why {
@@ -102,10 +115,16 @@ impl Why {
             Why::NoRoom => {
                 "where its list ends in a spread, keyword, default or variadic item, which a new one cannot follow"
             }
+            Why::OtherLanguage => "in a file of another language, which the move does not rewrite",
+            Why::LeftBehind => "in the file it leaves, which would then need an import of it",
+            Why::Unqualified => {
+                "written without a path through the module it leaves, as a grouped or glob import does, so no path can be rewritten"
+            }
+            Why::InDestination => "already in the file it moves to",
         }
     }
     pub(super) fn blocks(self) -> bool {
-        !matches!(self, Why::NotCode | Why::NotIndexed)
+        !matches!(self, Why::NotCode | Why::NotIndexed | Why::OtherLanguage)
     }
 }
 
@@ -301,11 +320,50 @@ fn plan_file(path: &str, text: &str, names: &Names, method: bool) -> FilePlan {
 }
 
 /// `files` as one unified diff without context lines (`git apply
-/// --unidiff-zero` reads it). A rename never adds or removes a line.
+/// --unidiff-zero` reads it). A rename keeps each line where it was, so its
+/// hunks are the lines that differ; a move adds or removes lines, so its
+/// one hunk per file is what lies between the lines both versions share at
+/// the start and at the end.
 pub fn unified_diff(files: &[FileChange]) -> String {
     let mut out = String::new();
     for file in files {
         out.push_str(&format!("--- a/{0}\n+++ b/{0}\n", file.path));
+        let old: Vec<&str> = file.before.split_inclusive('\n').collect();
+        let new: Vec<&str> = file.after.split_inclusive('\n').collect();
+        if old.len() != new.len() {
+            let same = |(one, other): (&&str, &&str)| one == other;
+            let head = old.iter().zip(&new).take_while(|pair| same(*pair)).count();
+            let old: Vec<&str> = old.iter().skip(head).copied().collect();
+            let new: Vec<&str> = new.iter().skip(head).copied().collect();
+            let tail = old
+                .iter()
+                .rev()
+                .zip(new.iter().rev())
+                .take_while(|pair| same(*pair))
+                .count();
+            let (cut, put) = (
+                old.get(..old.len() - tail).unwrap_or_default(),
+                new.get(..new.len() - tail).unwrap_or_default(),
+            );
+            let start = |lines: &[&str]| head + usize::from(!lines.is_empty());
+            out.push_str(&format!(
+                "@@ -{},{} +{},{} @@\n",
+                start(cut),
+                cut.len(),
+                start(put),
+                put.len()
+            ));
+            for (lines, sign) in [(cut, '-'), (put, '+')] {
+                for line in lines {
+                    out.push(sign);
+                    out.push_str(line);
+                    if !line.ends_with('\n') {
+                        out.push_str("\n\\ No newline at end of file\n");
+                    }
+                }
+            }
+            continue;
+        }
         let pairs: Vec<(usize, (&str, &str))> = file
             .before
             .split_inclusive('\n')
