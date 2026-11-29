@@ -92,6 +92,9 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
 
 const _: () = assert!(CAPABILITIES.len() <= 64, "Capabilities is a 64-bit set");
 
+/// `chained_events`' bit: its place in `CAPABILITIES`, which a test checks.
+const CHAINED_EVENTS: u64 = 1 << 4;
+
 /// A set of capabilities from `CAPABILITIES`: what a request is granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities(u64);
@@ -99,6 +102,17 @@ pub struct Capabilities(u64);
 impl Capabilities {
     /// Every capability this build knows.
     pub const ALL: Self = Self(u64::MAX >> (64 - CAPABILITIES.len()));
+
+    /// What this build's own requests name (`Request::new`): all but
+    /// `chained_events`, whose links only a client that checks the log's
+    /// chain reads, and which make each event page hold fewer events.
+    pub(crate) const OWN: Self = Self(Self::ALL.0 & !CHAINED_EVENTS);
+
+    /// Whether a client granted this set reads every field: it lacks at most
+    /// `chained_events`, which only adds the links of a page's events.
+    pub(crate) fn reads_every_field(self) -> bool {
+        self.0 | CHAINED_EVENTS == Self::ALL.0
+    }
 
     /// What a request of `version` that names `named` is granted: the named
     /// capabilities this build knows, or its version's when it names none.
@@ -211,7 +225,7 @@ pub(crate) fn encode_chained(
 ) -> Result<Vec<u8>, crate::Error> {
     let names = granted.names();
     let answer = named.is_some_and(|named| named.iter().any(|name| !names.contains(name)));
-    if granted == Capabilities::ALL && !answer && links.is_empty() {
+    if granted.reads_every_field() && !answer && links.is_empty() {
         return encode(response);
     }
     let mut earlier = response.clone();
@@ -346,7 +360,7 @@ pub fn encode_record_with(
     granted: Capabilities,
     record: &StatusRecord,
 ) -> Result<String, crate::Error> {
-    if granted == Capabilities::ALL {
+    if granted.reads_every_field() {
         return Ok(serde_json::to_string(record)?);
     }
     let mut earlier = record.clone();
@@ -983,14 +997,15 @@ pub struct Request {
 
 impl Request {
     /// A request at the current protocol version, naming every capability
-    /// this build reads. Build every request through this, so a new field
-    /// is added here and not at each call site.
+    /// this build reads but `chained_events` (`Capabilities::OWN`). Build
+    /// every request through this, so a new field is added here and not at
+    /// each call site.
     pub fn new(request_id: impl Into<String>, command: Command) -> Self {
         Self {
             version: PROTOCOL_VERSION,
             request_id: request_id.into(),
             command,
-            capabilities: Some(Capabilities::ALL.names()),
+            capabilities: Some(Capabilities::OWN.names()),
         }
     }
 
@@ -1071,9 +1086,16 @@ mod tests {
                 "version": PROTOCOL_VERSION,
                 "request_id": "r-1",
                 "command": serde_json::to_value(Command::Status).unwrap(),
-                "capabilities": Capabilities::ALL.names(),
+                "capabilities": Capabilities::OWN.names(),
             })
         );
+        // Every capability but the chain's links, which a page sent to this
+        // build's own clients does without.
+        assert_eq!(
+            Capabilities(Capabilities::ALL.0 ^ Capabilities::OWN.0).names(),
+            ["chained_events"]
+        );
+        assert!(Capabilities::OWN.reads_every_field() && Capabilities::ALL.reads_every_field());
         let older = request.with_version(3);
         assert_eq!(older.version, 3);
         assert_eq!(older.request_id, "r-1");
