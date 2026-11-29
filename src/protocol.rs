@@ -55,12 +55,14 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("notice_recipients", None),
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
+    ("place_told", None),
     ("recap_since", None),
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
     ("remote_messages", None),
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
+    ("same_task", None),
     ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
@@ -273,6 +275,13 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     }
     if !granted.has("refusal_outcomes") {
         strip(value, is_counts, &["refusal_outcomes"]);
+    }
+    // A peer's flags (issues #537 and #624); both are skipped when false.
+    if !granted.has("same_task") {
+        strip(value, is_peer, &["same_task"]);
+    }
+    if !granted.has("place_told") {
+        strip(value, is_peer, &["place_told"]);
     }
     if !granted.has("interface_notices") {
         strip(value, is_briefing, &["interface_notice_ids"]);
@@ -690,6 +699,15 @@ fn is_counts(fields: &Map<String, Value>) -> bool {
 /// taken, so a client without `trails` is told none.
 fn is_briefing(fields: &Map<String, Value>) -> bool {
     has_all(fields, &["changed", "omitted_peers"])
+}
+
+/// A peer in a briefing (`PeerWork`, the only object with `session_id`,
+/// `workspace_root`, `same_workspace` and `overlap`).
+fn is_peer(fields: &Map<String, Value>) -> bool {
+    has_all(
+        fields,
+        &["session_id", "workspace_root", "same_workspace", "overlap"],
+    )
 }
 
 /// A recap (`Recap`, with `sessions` and `omitted_sessions`).

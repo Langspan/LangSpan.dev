@@ -654,6 +654,45 @@ fn v10_place_told_briefing_matches_the_committed_golden_vector() {
     assert_eq!(encode(&response).unwrap(), older.as_bytes());
 }
 
+/// Issues #537 and #624: a peer's `same_task` and `place_told` reach only a
+/// client that names the capability, so a release that never declared them
+/// (every one up to 0.8.0 and 0.11.0) keeps reading its briefing.
+#[test]
+fn a_peer_flag_reaches_only_a_client_that_names_its_capability() {
+    for (file, field) in [
+        (
+            &include_bytes!("../fixtures/same-task-briefing-response-v3.json")[..],
+            "same_task",
+        ),
+        (
+            &include_bytes!("../fixtures/place-told-briefing-response-v10.json")[..],
+            "place_told",
+        ),
+    ] {
+        let response: Response = serde_json::from_slice(file).unwrap();
+        let wanted = format!("\"{field}\":true");
+        for (named, sees) in [(vec![field.to_string()], true), (vec![], false)] {
+            let granted = Capabilities::negotiate(10, Some(&named));
+            let wire = encode_with(granted, Some(&named), &response).unwrap();
+            let wire = String::from_utf8(wire).unwrap();
+            assert_eq!(
+                wire.contains(&wanted),
+                sees,
+                "{field} named {named:?}: {wire}"
+            );
+        }
+        // A client that names none, whatever its version, never gets it.
+        for version in 3..=10 {
+            let granted = Capabilities::negotiate(version, None);
+            let wire = encode_with(granted, None, &response).unwrap();
+            assert!(
+                !String::from_utf8(wire).unwrap().contains(field),
+                "{field} {version}"
+            );
+        }
+    }
+}
+
 #[test]
 fn v3_presence_requests_and_briefing_match_the_committed_golden_vectors() {
     use langspan_core::PresenceKind;
