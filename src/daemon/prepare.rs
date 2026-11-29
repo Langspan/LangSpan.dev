@@ -217,6 +217,50 @@ fn same_repository(old: &Path, new: &Path, deadline: Instant) -> Result<(), (Err
     }
 }
 
+/// A registration under an ID that is already bound, when it is not
+/// refused. The registered root reached another way, such as through a link
+/// left where the checkout used to be, is the same registration, kept as
+/// given. A bound root that no longer exists is taken over by the top of a
+/// checkout of the same repository, one whose Git common directory is the
+/// one the workspace's scan recorded, as `workspace move` would rebind it
+/// (issue #726): otherwise every hook from the new checkout is refused.
+fn registered_binding(
+    state: &State,
+    workspace_id: &str,
+    canonical: &Path,
+    deadline: Instant,
+) -> Option<Command> {
+    let existing = state.workspaces.get(workspace_id)?;
+    if crate::observer::same_root(Path::new(&existing.root), canonical) {
+        return Some(Command::WorkspaceRegisterVerified {
+            workspace_id: workspace_id.into(),
+            root: existing.root.clone(),
+            verified_overlaps: existing.verified_overlaps.clone(),
+        });
+    }
+    // Git runs only once the bound root is gone: a refused hook sends a
+    // registration with every tool call.
+    if !matches!(fs::symlink_metadata(&existing.root),
+        Err(error) if error.kind() == io::ErrorKind::NotFound)
+    {
+        return None;
+    }
+    let recorded = &state.workspace_git.get(workspace_id)?.repository_id;
+    let identity = crate::git::identity(canonical, deadline).ok()?;
+    let same_repository = identity
+        .common_dir
+        .to_str()
+        .map(crate::observer::repository_id);
+    if identity.root != canonical || same_repository.as_ref() != Some(recorded) {
+        return None;
+    }
+    Some(Command::WorkspaceMoveVerified {
+        workspace_id: workspace_id.into(),
+        root: canonical.to_str()?.into(),
+        verified_overlaps: verified_overlaps(state, workspace_id, canonical, deadline).ok()?,
+    })
+}
+
 pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate::Error> {
     match command {
         Command::WorkspaceRegister { workspace_id, root } => {
@@ -228,19 +272,10 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             if !canonical.is_dir() {
                 return Err("workspace root must be a directory".into());
             }
-            // The registered root reached another way, such as through a
-            // link left where the checkout used to be: the same
-            // registration, kept as given.
-            if let Some(existing) = state.workspaces.get(workspace_id)
-                && crate::observer::same_root(Path::new(&existing.root), &canonical)
-            {
-                return Ok(Command::WorkspaceRegisterVerified {
-                    workspace_id: workspace_id.clone(),
-                    root: existing.root.clone(),
-                    verified_overlaps: existing.verified_overlaps.clone(),
-                });
-            }
             let deadline = Instant::now() + Duration::from_millis(250);
+            if let Some(command) = registered_binding(state, workspace_id, &canonical, deadline) {
+                return Ok(command);
+            }
             let verified_overlaps = verified_overlaps(state, workspace_id, &canonical, deadline)?;
             Ok(Command::WorkspaceRegisterVerified {
                 workspace_id: workspace_id.clone(),
