@@ -5,9 +5,10 @@
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    Asking, CheckRecord, CheckResult, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Event, Example,
-    ExampleDefinition, FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, State, Workspace,
-    WorkspaceId, apply, is_test_path, keep_example, offer_example, record_example,
+    Asking, CheckRecord, CheckResult, Command, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Event,
+    Example, ExampleDefinition, ExampleFound, FinishedTask, FoundDefinitions, MAX_EXAMPLES,
+    NoExample, Outcome, State, ToolResult, Workspace, WorkspaceId, apply, decide, example_sessions,
+    is_test_path, keep_example, offer_example, record_example,
 };
 
 const WALL: u64 = 1_800_000_000_000;
@@ -539,5 +540,199 @@ fn a_session_offered_an_example_is_remembered_once_and_the_earliest_go_past_the_
     assert_eq!(
         fold(&later).unwrap().examples(&ws())[0].offered_wall_ms,
         WALL + 3
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Recording at a passing check, through `decide`
+// ---------------------------------------------------------------------------
+
+fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
+    let before = state.clone();
+    let decision = decide(state, &command, id, now);
+    assert_eq!(*state, before, "decisions stay pure");
+    for event in decision.events {
+        apply(state, &event).unwrap();
+    }
+    decision.outcome
+}
+
+/// Workspace "ws" with alice, who was asked to add the invoices endpoint
+/// and wrote `files` at 900, and bob, who wrote nothing.
+fn working(files: &[&str]) -> State {
+    let mut state = State::default();
+    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let register = Command::WorkspaceRegister {
+        workspace_id: "ws".into(),
+        root: "/repos/ws".into(),
+    };
+    run(&mut state, "w", register, 0);
+    for session in ["claude-code.alice", "codex.bob"] {
+        let register = Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "ws".into(),
+            parent: None,
+            headless: false,
+        };
+        run(&mut state, &format!("s-{session}"), register, 0);
+    }
+    let prompt = Command::SessionPrompt {
+        session_id: "claude-code.alice".into(),
+        summary: "Add the invoices endpoint".into(),
+        line_digests: Vec::new(),
+    };
+    run(&mut state, "p", prompt, 100);
+    let edit = Command::Observe {
+        session_id: "claude-code.alice".into(),
+        operation_id: "op-1".into(),
+        source: "test".into(),
+        tool: "Edit".into(),
+        paths: files.iter().map(|path| path.to_string()).collect(),
+        result: ToolResult::Succeeded,
+        lease_id: None,
+    };
+    run(&mut state, "o", edit, 900);
+    state
+}
+
+/// `check run tests` of the working tree, `duration_ms` long, prepared
+/// with what the index found for alice.
+fn prepared(result: CheckResult, duration_ms: u64) -> Command {
+    Command::RecordCheckPrepared {
+        check: Box::new(Command::RecordCheck {
+            workspace_id: "ws".into(),
+            name: "tests".into(),
+            command: "cargo test".into(),
+            tree_oid: "a".repeat(40),
+            head_oid: None,
+            inputs: Vec::new(),
+            result,
+            duration_ms,
+            report: None,
+            tests: None,
+            rerun: None,
+            writes_before: None,
+            command_id: None,
+            symbol_findings: None,
+        }),
+        examples: vec![ExampleFound {
+            session_id: "claude-code.alice".into(),
+            example_id: "example-1".into(),
+            found: found(),
+        }],
+        wall_ms: WALL,
+    }
+}
+
+const ALICE_FILES: [&str; 2] = ["src/api/invoices.rs", "tests/invoices.rs"];
+
+#[test]
+fn the_sessions_a_check_looks_up_wrote_outside_tests_and_have_a_task_line() {
+    let state = working(&ALICE_FILES);
+    let sessions = example_sessions(&state, "ws");
+    assert_eq!(sessions.len(), 1, "bob wrote nothing: {sessions:?}");
+    assert_eq!(sessions[0].session_id, "claude-code.alice");
+    assert_eq!(sessions[0].files.len(), 2);
+    assert!(example_sessions(&state, "other").is_empty());
+    // Test files only: nothing to look up.
+    assert!(example_sessions(&working(&["tests/invoices.rs"]), "ws").is_empty());
+}
+
+#[test]
+fn a_passing_check_after_the_last_write_records_the_example_with_the_check() {
+    let mut state = working(&ALICE_FILES);
+    let outcome = run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    assert!(
+        matches!(outcome, Outcome::CheckRecorded { .. }),
+        "{outcome:?}"
+    );
+    let kept = state.examples(&ws());
+    assert_eq!(kept.len(), 1);
+    let example = &kept[0];
+    assert_eq!(example.example_id, "example-1");
+    assert_eq!(example.check_name, "tests");
+    assert_eq!(example.task, "Add the invoices endpoint");
+    let added: Vec<&str> = example.added.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(added, ["list_invoices"]);
+    let used: Vec<&str> = example.used.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(used, ["paginate", "require_role"]);
+    assert_eq!(example.recorded_wall_ms, WALL);
+}
+
+#[test]
+fn a_failed_check_or_one_begun_before_the_last_write_records_no_example() {
+    for (result, duration_ms) in [
+        (CheckResult::Failed { exit_code: 1 }, 500),
+        (CheckResult::Inconclusive {}, 500),
+        // Recorded at 1500 after 700 ms: its tree was taken at 800.
+        (CheckResult::Passed {}, 700),
+    ] {
+        let mut state = working(&ALICE_FILES);
+        let outcome = run(
+            &mut state,
+            "check-1",
+            prepared(result.clone(), duration_ms),
+            1500,
+        );
+        assert!(
+            matches!(outcome, Outcome::CheckRecorded { .. }),
+            "{outcome:?}"
+        );
+        assert!(state.examples(&ws()).is_empty(), "{result:?} {duration_ms}");
+    }
+}
+
+#[test]
+fn only_the_first_passing_check_after_the_last_write_records_it() {
+    let mut state = working(&ALICE_FILES);
+    run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    let mut again = prepared(CheckResult::Passed {}, 500);
+    if let Command::RecordCheckPrepared { examples, .. } = &mut again {
+        examples[0].example_id = "example-2".into();
+    }
+    run(&mut state, "check-2", again, 2500);
+    let ids: Vec<&str> = state
+        .examples(&ws())
+        .iter()
+        .map(|e| e.example_id.as_str())
+        .collect();
+    assert_eq!(ids, ["example-1"]);
+}
+
+#[test]
+fn a_session_without_a_task_line_records_no_example() {
+    let mut state = working(&ALICE_FILES);
+    state.activity.get_mut("claude-code.alice").unwrap().summary = None;
+    run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    assert!(state.examples(&ws()).is_empty());
+}
+
+#[test]
+fn a_prepared_check_holds_a_check_record() {
+    let state = working(&ALICE_FILES);
+    let wrong = Command::RecordCheckPrepared {
+        check: Box::new(Command::Status),
+        examples: Vec::new(),
+        wall_ms: WALL,
+    };
+    let outcome = decide(&state, &wrong, "check-1", 1500).outcome;
+    assert!(
+        matches!(outcome, Outcome::Error { ref code, .. } if code == "invalid_command"),
+        "{outcome:?}"
     );
 }
