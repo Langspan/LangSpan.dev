@@ -413,10 +413,14 @@ marketplace has run.
   owner-only file helpers, job objects that end a check's processes
   together, a process probe that knows a process by its ID and creation
   time, and the owner-only named pipe, whose server and client each refuse
-  the other end's process unless it belongs to the same user. The ACL parsing is tested on every platform; the Win32 tests run only
-  in `windows.yml`. Slice (a)'s passed there on 29 November 2026 (run
-  46262417770, `windows-2025`, 10 tests). The `langspan` crate doesn't use
-  these helpers yet, and doesn't build on Windows.
+  the other end's process unless it belongs to the same user. The ACL
+  parsing is tested on every platform; the Win32 tests run only in
+  `windows.yml`. All of them passed there on 29 November 2026 (run
+  46264923719, `windows-2025`, 23 tests, the pipe's 6 among them). Slice
+  (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
+  that workflow, and `cargo deny` now checks the Windows target. The
+  `langspan` crate doesn't use these helpers yet, and doesn't build on
+  Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
