@@ -408,7 +408,12 @@ marketplace has run.
   the cross-machine arm delivered no interface notice. The duplicate-pickup
   and same-file-edit families have seeded tasks and oracles, tested in dry
   runs only; no live trial has run them.
-- Windows transport is not available.
+- Windows transport is not available. Of [ADR 0055](adr/0055-windows.md)'s
+  slices, only (a) is built: `langspan-windows` has the clock and the
+  owner-only file helpers, whose ACL parsing is tested on every platform and
+  whose Win32 tests run only in `windows.yml`, which hasn't run yet. The
+  `langspan` crate doesn't use the file helpers yet, and doesn't build on
+  Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
