@@ -630,8 +630,7 @@ fn typed_part(
             Ok(Vec::new())
         };
     };
-    let kind = serde_json::from_value(serde_json::Value::String(kind.to_owned())).map_err(|_| {
-        "--kind is rename, change_signature, remove or move"
-    })?;
+    let kind = serde_json::from_value(serde_json::Value::String(kind.to_owned()))
+        .map_err(|_| "--kind is rename, change_signature, remove or move")?;
     Ok(vec![langspan_core::IntentPart { kind, symbol, to }])
 }

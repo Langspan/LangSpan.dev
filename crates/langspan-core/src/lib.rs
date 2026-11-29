@@ -27,7 +27,6 @@ mod git_trouble;
 mod history;
 mod ids;
 mod intent_overlaps;
-mod typed_parts;
 mod keys;
 mod lines;
 mod messages;
@@ -57,6 +56,7 @@ mod status_line;
 mod subscription;
 mod today;
 mod trail;
+mod typed_parts;
 mod usage;
 mod validate;
 mod workspaces;
@@ -118,7 +118,6 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
-pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use keys::Units;
 pub use keys::{
@@ -187,6 +186,7 @@ pub use trail::{
     MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
     TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
 };
+pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
