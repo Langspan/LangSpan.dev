@@ -114,6 +114,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["count"] => return refusal_count(&state_dir, &mut options, json),
+        ["git-trouble", workspace] if command.is_empty() => {
+            return crate::local::git_trouble(&state_dir, workspace, &mut options, json);
+        }
         ["briefing", "stats", workspace] if command.is_empty() => {
             return briefing_stats(&state_dir, workspace, &options, json);
         }

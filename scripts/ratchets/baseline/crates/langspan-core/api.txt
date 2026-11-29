@@ -113,6 +113,7 @@ FinishedTask
 FlakyCount
 FlakyTest
 FoundDefinitions
+GIT_TROUBLE_EVENTS
 GitTrouble
 GitTroubleKind
 GitVerb
@@ -171,6 +172,7 @@ LeftWork
 LimitKind
 Limited
 LineRange
+LiveTrouble
 LivenessStatus
 LookedPath
 MAX_ALERTED
@@ -540,6 +542,7 @@ is_test_path
 keep_example
 known_sessions
 live_sessions
+live_trouble
 message_status
 messages_bytes
 offer_example

@@ -398,6 +398,14 @@ $ langspan request {"version":10,"request_id":"r-g1","command":{"op":"record_git
 exit 0
 {"version":10,"request_id":"r-g1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"git_trouble_recorded","session_id":"s2"}}
 
+## git trouble request
+$ langspan request {"version":10,"request_id":"read","command":{"op":"git_trouble","workspace_id":"w2"}}
+exit 0
+Seen in agents' shells: 0 conflicts, 0 rejected pushes, 0 reverts
+$ langspan request {"version":10,"request_id":"read","command":{"op":"git_trouble","workspace_id":"w2"}} --json
+exit 0
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"git_trouble","live":{"conflicts":0,"rejected_pushes":0,"reverts":0}}}
+
 ## count request
 $ langspan request {"version":10,"request_id":"read","command":{"op":"count","days":[0,86400000]}}
 exit 0

@@ -50,6 +50,7 @@ impl Command {
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::Today { .. }
+            | Command::GitTrouble { .. }
             | Command::Report { .. }
             | Command::Count { .. }
             | Command::History { .. }

@@ -210,6 +210,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| matches!(before, ["git-trouble", _]),
+        values: &["--weeks"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["tokens"],
         values: &["--onto", "--days", "--root"],
         ..Flags::NONE

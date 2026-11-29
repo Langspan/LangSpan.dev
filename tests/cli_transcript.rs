@@ -411,6 +411,7 @@ cases! {
     Recall => "recall",
     History => "graph history",
     Today => "today",
+    GitTrouble => "git trouble request",
     Report => "report",
     Count => "count request",
     StatusLine => "status line",
@@ -1286,6 +1287,12 @@ fn transcript_of_the_remaining_outcomes() {
         "record git trouble",
         "r-g1",
         json!({"op": "record_git_trouble", "session_id": "s2", "kind": "conflict", "verb": "rebase"}),
+    );
+    // A workspace whose shells met none: no wall time to mask.
+    t.request(
+        "git trouble request",
+        "read",
+        json!({"op": "git_trouble", "workspace_id": "w2"}),
     );
     t.request(
         "count request",

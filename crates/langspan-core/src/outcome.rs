@@ -18,6 +18,8 @@ use crate::{
     WrittenLines, is_false, is_zero,
 };
 
+use crate::LiveTrouble;
+
 // One reply per request, built and sent once: its size does not matter, and
 // boxing `Status`'s state would only add an allocation to every status read.
 #[allow(clippy::large_enum_variant)]
@@ -450,6 +452,9 @@ pub enum Outcome {
     },
     Today {
         today: Today,
+    },
+    GitTrouble {
+        live: LiveTrouble,
     },
     Report {
         report: Report,

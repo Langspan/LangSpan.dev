@@ -99,7 +99,9 @@ pub use flaky::{
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
 };
-pub use git_trouble::{GitTrouble, GitTroubleKind, GitVerb};
+pub use git_trouble::{
+    GIT_TROUBLE_EVENTS, GitTrouble, GitTroubleKind, GitVerb, LiveTrouble, live_trouble,
+};
 pub use history::{
     HISTORY_ATTRIBUTION, HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES,
     HISTORY_RELATED, HISTORY_RELATED_MS, History, HistoryEntry, HistoryMessage, HistoryNote,
@@ -971,6 +973,7 @@ fn decide_checked(
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::Today { .. }
+        | Command::GitTrouble { .. }
         | Command::Report { .. }
         | Command::Count { .. }
         | Command::History { .. }

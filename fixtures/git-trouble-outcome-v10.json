@@ -1,0 +1,1 @@
+{"version":10,"request_id":"git-trouble-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"git_trouble","live":{"conflicts":3,"rejected_pushes":1,"reverts":1,"since_ms":1803859200000}}}

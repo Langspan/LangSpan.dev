@@ -240,6 +240,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  kind and workspace, once per session, kind and files
                                  a day, and how many were retried and let through.
                                  Says what LangSpan did, not what it saved. Reads only
+  git-trouble WORKSPACE [--weeks N]
+                                 Per ISO week (default 26, at most 104) of the
+                                 checkout's history: commits, reverts and merges
+                                 that name a conflict, from `git log` (at most 20,000
+                                 commits and 10 s). Then the conflicts, rejected
+                                 pushes and reverts hooks saw in agents' shells.
+                                 Computed here; nothing is sent. Reads only
   briefing stats WORKSPACE       Which briefed files ended sessions used: per path, written
                                  after a read, written unread, read only or unopened,
                                  and the files written that no briefing named. Counts

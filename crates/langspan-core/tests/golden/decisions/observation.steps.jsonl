@@ -22,3 +22,4 @@
 {"name":"git-trouble-alice","now_ms":6400,"command":{"op":"record_git_trouble","session_id":"claude-code.alice","kind":"conflict","verb":"merge"}}
 {"name":"git-trouble-impossible-pair","now_ms":6500,"command":{"op":"record_git_trouble","session_id":"claude-code.alice","kind":"rejected_push","verb":"merge"}}
 {"name":"git-trouble-unknown-session","now_ms":6600,"command":{"op":"record_git_trouble","session_id":"codex.nobody","kind":"revert","verb":"revert"}}
+{"name":"git-trouble-read","now_ms":6700,"command":{"op":"git_trouble","workspace_id":"app"}}

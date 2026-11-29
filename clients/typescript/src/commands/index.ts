@@ -82,6 +82,7 @@ import type {
   RecallCommand,
   HistoryCommand,
   TodayCommand,
+  GitTroubleCommand,
   ReportCommand,
   CountCommand,
   StatusLineCommand,
@@ -168,6 +169,7 @@ export const OPS = [
   "forget_flaky_test",
   "forget_remote",
   "forget_told",
+  "git_trouble",
   "graph_blind_spots",
   "graph_context",
   "graph_export",
@@ -323,6 +325,7 @@ export type Command =
   | RecallCommand
   | HistoryCommand
   | TodayCommand
+  | GitTroubleCommand
   | ReportCommand
   | CountCommand
   | StatusLineCommand

@@ -181,3 +181,14 @@ export type GitTroubleKind = "conflict" | "rejected_push" | "revert";
 
 /** The Git command that met the trouble. */
 export type GitVerb = "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
+
+** One workspace's Git trouble seen in agents' shells; capability `git_trouble`. */
+export interface LiveTrouble {
+  conflicts: number;
+  rejected_pushes: number;
+  reverts: number;
+  /** Wall time (Unix milliseconds) of the first one counted, when known. */
+  since_ms?: number;
+  /** More were recorded than were read: older ones are not counted. */
+  older_unread?: boolean;
+}
