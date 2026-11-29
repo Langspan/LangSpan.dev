@@ -13,6 +13,7 @@ mod briefing;
 mod briefing_stats;
 mod checks;
 mod classes;
+mod collisions;
 mod command;
 mod conflict;
 mod count;
@@ -71,6 +72,10 @@ pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
 };
 pub use command::Command;
+pub use collisions::{
+    COLLISION_EXPIRY_MS, COLLISIONS_CLOSED, COLLISIONS_OPEN, Collision, CollisionKind,
+    CollisionList, CollisionQuery, CollisionState, collisions,
+};
 pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
 pub use count::{
     COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
