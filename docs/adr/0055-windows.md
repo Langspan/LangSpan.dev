@@ -48,7 +48,10 @@ every platform. Only the adapters change.
   process can't open it.
 - **No squatting.** The first instance is created with
   `FILE_FLAG_FIRST_PIPE_INSTANCE`. If another process already holds the name,
-  the coordinator refuses to start and names the holder's process ID.
+  the coordinator refuses to start and says the name is taken. It doesn't
+  name the holder's process ID, as first planned: reading that means
+  connecting to the holder, which sends a request to a process it doesn't
+  trust (changed with slice (c)).
 - **Both ends check the other's user.** The coordinator reads each client's
   process ID with `GetNamedPipeClientProcessId` and refuses a client whose
   token user isn't its own, as `peer_is_owner` does on Unix. The client reads
@@ -66,8 +69,11 @@ every platform. Only the adapters change.
 
 ### Win32 calls in one small crate
 
-A workspace crate, `langspan-windows`, holds every Win32 call. It depends only
-on `windows-sys`, Microsoft's raw bindings, and is empty on other platforms.
+A workspace crate, `langspan-windows`, holds every Win32 call. It depends on
+`windows-sys`, Microsoft's raw bindings, and on `tokio`, whose
+`NamedPipeServer` is the pipe's server end, so the coordinator serves it as it
+serves the socket (added with slice (c); `tokio` was already a dependency of
+`langspan`). It is empty on other platforms.
 `langspan` depends on it only on Windows. The `langspan`, `langspan-core` and
 `langspan-graph` crates keep `unsafe_code = "forbid"`.
 
