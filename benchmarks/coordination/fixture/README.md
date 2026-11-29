@@ -9,6 +9,7 @@ A small stock-keeping package. It needs Python 3.9 or later and nothing else.
   `shelf/ui.py` read.
 - `shelf/dates.py` counts the days left until a date; `shelf/orders.py` uses
   it.
+- `shelf/labels.py` formats the parts of a shelf label, one function each.
 - `shelf/features/` holds small features, one module each.
 
 Run the tests from this directory:

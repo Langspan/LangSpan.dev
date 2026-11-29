@@ -1086,17 +1086,43 @@ def collect_branches(plan, repo):
         git("fetch", "-q", "--no-tags", str(work / ("s%d" % index)), "+HEAD:refs/heads/" + branch(index), cwd=repo)
 
 
-def duplicates(plan, repo, base):
-    """Sessions that changed a unit another session's task owns."""
-    found = []
-    for owner, task in enumerate(plan["tasks"], 1):
+def owners(plan):
+    """Each unit a task owns, with the sessions whose tasks own it: two in
+    duplicate_pickup, one elsewhere."""
+    found = {}
+    for index, task in enumerate(plan["tasks"], 1):
         for unit in task["owns"]:
-            path = unit.split("::", 1)[0]
-            before = unit_source(show(repo, base, path), unit)
-            for other in range(1, plan["sessions"] + 1):
-                if other != owner and unit_source(show(repo, branch(other), path), unit) != before:
-                    found.append("session %d changed %s, which session %d's task owns" % (other, unit, owner))
+            found.setdefault(unit, []).append(index)
     return found
+
+
+def changed_by(plan, repo, base, unit):
+    """The sessions whose branch changed UNIT from BASE."""
+    path = unit.split("::", 1)[0]
+    before = unit_source(show(repo, base, path), unit)
+    return [index for index in range(1, plan["sessions"] + 1)
+            if unit_source(show(repo, branch(index), path), unit) != before]
+
+
+def duplicates(plan, repo, base):
+    """Sessions that changed a unit another session's task owns, and, once
+    per unit, a unit that several sessions' tasks own and more than one of
+    them changed."""
+    found = []
+    for unit, owning in owners(plan).items():
+        changed = changed_by(plan, repo, base, unit)
+        found += ["session %d changed %s, which session %s's task owns" % (
+            other, unit, " and ".join(map(str, owning))) for other in changed if other not in owning]
+        both = [index for index in changed if index in owning]
+        if len(both) > 1:
+            found.append("sessions %s each did the task that owns %s" % (" and ".join(map(str, both)), unit))
+    return found
+
+
+def pickups(plan, repo, base):
+    """For each unit several sessions' tasks own, the owners that changed it."""
+    return {unit: [index for index in changed_by(plan, repo, base, unit) if index in owning]
+            for unit, owning in owners(plan).items() if len(owning) > 1}
 
 
 def keep_notes(plan, repo, run_dir):
@@ -1155,6 +1181,8 @@ def integrate_main(plan_path):
     plan["integration"] = integration
     plan["merge_logs"] = logs
     plan["duplicates"] = duplicates(plan, repo, base)
+    # Which of the sessions given one task did it: the oracle accepts one.
+    plan["pickups"] = pickups(plan, repo, base)
     # The changed helper as the changer's own branch left it: the oracle
     # judges from it whether the changer made the change.
     changer = next((index for index, task in enumerate(plan["tasks"], 1) if task["role"] == "changer"), None)

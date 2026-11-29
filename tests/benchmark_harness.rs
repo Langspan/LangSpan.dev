@@ -202,6 +202,16 @@ fn dry_run_a_changer_that_works_around_the_change_is_change_not_made() {
 }
 
 #[test]
+fn dry_run_duplicate_pickup() {
+    dry_run("dry_run_duplicate_pickup");
+}
+
+#[test]
+fn dry_run_same_file_edits() {
+    dry_run("dry_run_same_file_edits");
+}
+
+#[test]
 fn dry_run_with_stagger_tells_dependents_before_their_first_write() {
     dry_run("dry_run_with_stagger_tells_every_dependent_before_its_first_write");
 }
