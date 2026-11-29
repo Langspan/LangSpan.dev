@@ -26,6 +26,7 @@ export const MAX_FRAME_BYTES = 65_536;
 export const CAPABILITIES = [
   "anchored_notes",
   "briefing_memory",
+  "briefing_outcomes",
   "build_errors",
   "composition_table",
   "confirmed_briefings",

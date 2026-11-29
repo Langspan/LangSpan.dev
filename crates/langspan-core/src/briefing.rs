@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::briefing_stats::{MAX_BRIEFED_PATHS, briefed_paths};
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
     CheckoutNotice, Command, CoreError, Decision, Delivery, Event, INFLIGHT_BYTES,
@@ -1027,9 +1028,9 @@ fn checkout_key(change: &CheckoutNotice) -> u64 {
 }
 
 /// The kinds of a peer's listed paths, each with its own key.
-const PEER_LISTS: [&str; 5] = ["overlap", "target", "editing", "recent", "looking"];
+pub(crate) const PEER_LISTS: [&str; 5] = ["overlap", "target", "editing", "recent", "looking"];
 
-fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
+pub(crate) fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
     match kind {
         "overlap" => peer.overlap.iter().map(String::as_str).collect(),
         "target" => peer.target_overlap.iter().map(String::as_str).collect(),
@@ -1474,6 +1475,7 @@ pub(crate) fn decide_brief(
                 signature,
                 told: told_next,
                 told_at_ms: shown.then_some(now_ms),
+                paths: briefed_paths(&briefing, shown),
             });
         }
         events.extend(
@@ -1606,18 +1608,28 @@ pub(crate) fn apply_trail_taken(
     Ok(())
 }
 
-pub(crate) fn apply_briefing_delivered(
-    state: &mut State,
-    session_id: &String,
-    signature: &String,
-    told: &Vec<u64>,
-    told_at_ms: &Option<u64>,
-) -> Result<(), CoreError> {
+pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
+    let Event::BriefingDelivered {
+        session_id,
+        signature,
+        told,
+        told_at_ms,
+        paths,
+    } = event
+    else {
+        return Ok(());
+    };
     current_session(state, session_id)?;
     if signature.len() > 64 || told.len() > MAX_TOLD {
         return Err(error(
             "invalid_event",
             "A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys",
+        ));
+    }
+    if paths.len() > MAX_BRIEFED_PATHS {
+        return Err(error(
+            "invalid_event",
+            "A delivery names at most 64 briefed paths",
         ));
     }
     let activity = activity_mut(state, session_id);

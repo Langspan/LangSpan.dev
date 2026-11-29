@@ -10,6 +10,7 @@ mod admission;
 mod anchors;
 mod authority;
 mod briefing;
+mod briefing_stats;
 mod checks;
 mod classes;
 mod command;
@@ -58,6 +59,10 @@ pub use anchors::{
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
+pub use briefing_stats::{
+    BRIEFING_STATS_PATHS, BriefingStats, MAX_BRIEFED_PATHS, PathOutcomes, UnbriefedWrite,
+    briefing_stats,
+};
 pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
@@ -1352,12 +1357,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             from,
             session_id,
         } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
-        Event::BriefingDelivered {
-            session_id,
-            signature,
-            told,
-            told_at_ms,
-        } => briefing::apply_briefing_delivered(state, session_id, signature, told, told_at_ms)?,
+        Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => {
             if *generation <= state.generation {

@@ -14,6 +14,7 @@ Arity
 AttemptResult
 Authority
 AutoCheck
+BRIEFING_STATS_PATHS
 BRIEF_HORIZON_MS
 BRIEF_INTERFACE_NOTICES
 BRIEF_LEFT_WORK
@@ -25,6 +26,7 @@ BlindTotals
 BranchObservation
 BranchTip
 Briefing
+BriefingStats
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
@@ -155,6 +157,7 @@ MAX_AUTO_CHECK_ARG_BYTES
 MAX_AUTO_CHECK_TIMEOUT_S
 MAX_AWAY_AFTER_MS
 MAX_BATCH_OPERATIONS
+MAX_BRIEFED_PATHS
 MAX_BRIEF_PEERS
 MAX_CALLER_SITES
 MAX_CALL_BREAKS
@@ -288,6 +291,7 @@ PRESENCE_WINDOW_MS
 PUBLICATION_BYTES
 PartialFile
 PathFacts
+PathOutcomes
 PathRefusal
 PathRegions
 PathStep
@@ -456,6 +460,7 @@ Turn
 TurnQueueing
 TurnWaiter
 UNCOORDINATED_LINE_LIMIT
+UnbriefedWrite
 UncoordinatedChange
 UncoordinatedNotice
 UninstalledHost
@@ -489,6 +494,7 @@ apply
 authority
 briefing_concern
 briefing_keys
+briefing_stats
 call_breaks
 call_candidates
 count_refusals

@@ -1,0 +1,1 @@
+a delivery's `paths` in an event page (issue #43)

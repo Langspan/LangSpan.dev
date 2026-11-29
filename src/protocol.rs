@@ -46,6 +46,7 @@ pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
+    ("briefing_outcomes", None),
     ("build_errors", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
@@ -176,6 +177,9 @@ pub fn encode_with(
     let withheld = without_unread_events(granted, &mut earlier.outcome);
     if !granted.has("outline_reads") {
         without_outline_reads(&mut earlier.outcome);
+    }
+    if !granted.has("briefing_outcomes") {
+        without_briefing_outcomes(&mut earlier.outcome);
     }
     if !granted.has("inflight_partial")
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
@@ -545,6 +549,18 @@ fn without_briefing_memory(outcome: &mut Outcome) {
             {
                 *told = Vec::new();
                 *told_at_ms = None;
+            }
+        }
+    });
+}
+
+/// `outcome` without `briefing_outcomes` (issue #43): the `paths` of each
+/// delivery in an event page.
+fn without_briefing_outcomes(outcome: &mut Outcome) {
+    reshape(outcome, |_| {}, |events| {
+        for recorded in events {
+            if let Event::BriefingDelivered { paths, .. } = &mut recorded.event {
+                *paths = Vec::new();
             }
         }
     });

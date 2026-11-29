@@ -1073,6 +1073,7 @@ pub(crate) fn decide_confirm_told(
                 signature: signature.clone(),
                 told,
                 told_at_ms: None,
+                paths: Vec::new(),
             });
         }
     }

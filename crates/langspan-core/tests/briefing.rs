@@ -2871,3 +2871,280 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
     assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
     assert_eq!(briefing.interface_changes[0].affected, ["src/api.rs"]);
 }
+
+// ---- Which briefed files agents use (issue #43, step 1) ----
+
+use langspan_core::{FileState, ObservedFile, RecordedEvent, SourceOrigin, briefing_stats};
+
+/// Run `command` and keep its events, as the daemon's log would.
+fn logged(
+    state: &mut State,
+    log: &mut Vec<RecordedEvent>,
+    id: &str,
+    command: Command,
+    now: u64,
+) -> Outcome {
+    let decision = decide(state, &command, id, now);
+    for event in decision.events {
+        apply(state, &event).unwrap();
+        log.push(RecordedEvent {
+            seq: log.len() as u64 + 1,
+            event,
+        });
+    }
+    ok(decision.outcome)
+}
+
+fn source(
+    state: &mut State,
+    log: &mut Vec<RecordedEvent>,
+    session: &str,
+    path: &str,
+    origin: SourceOrigin,
+) {
+    let id = format!("src-{}", log.len());
+    logged(
+        state,
+        log,
+        &id,
+        Command::ObserveSource {
+            session_id: session.into(),
+            files: vec![ObservedFile {
+                path: path.into(),
+                state: FileState::Present {
+                    digest: format!("{:064x}", log.len()),
+                    kind: Default::default(),
+                },
+            }],
+            origin,
+        },
+        50_000,
+    );
+}
+
+fn end_logged(state: &mut State, log: &mut Vec<RecordedEvent>, session: &str) {
+    logged(
+        state,
+        log,
+        &format!("end-{session}"),
+        Command::SessionEnd {
+            session_id: session.into(),
+            trail: None,
+        },
+        60_000,
+    );
+}
+
+/// The log of a workspace whose sessions are all registered: `ready`'s
+/// registrations are replayed into `log` from a fresh state.
+fn logged_ready() -> (State, Vec<RecordedEvent>) {
+    let mut state = State::default();
+    let mut log = Vec::new();
+    for event in [Event::Booted { generation: 1 }] {
+        apply(&mut state, &event).unwrap();
+        log.push(RecordedEvent { seq: 1, event });
+    }
+    logged(
+        &mut state,
+        &mut log,
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "main".into(),
+            root: "/repos/app".into(),
+        },
+        0,
+    );
+    for session in ["alice", "bob"] {
+        logged(
+            &mut state,
+            &mut log,
+            &format!("s-{session}"),
+            Command::SessionRegister {
+                session_id: session.into(),
+                workspace_id: "main".into(),
+                parent: None,
+                headless: false,
+            },
+            0,
+        );
+    }
+    (state, log)
+}
+
+fn deliver(state: &mut State, log: &mut Vec<RecordedEvent>, session: &str, id: &str) {
+    logged(
+        state,
+        log,
+        id,
+        Brief {
+            max_peers: 8,
+            deliver: true,
+            ..Brief::default()
+        }
+        .of(session),
+        2_000,
+    );
+}
+
+/// Bob works on three files; alice is briefed on them, reads and writes one,
+/// only reads another, never opens the third, and writes a fourth no
+/// briefing named. This is the pure core over a recorded log, so it needs
+/// no daemon, Git repository or socket.
+#[test]
+fn each_briefed_path_settles_once_when_the_session_ends() {
+    let (mut state, mut log) = logged_ready();
+    for path in ["src/a.rs", "src/b.rs", "src/c.rs"] {
+        logged(
+            &mut state,
+            &mut log,
+            &format!("bob-{}", path.replace(['/', '.'], "-")),
+            Command::Observe {
+                session_id: "bob".into(),
+                operation_id: format!("op-{}", path.replace(['/', '.'], "-")),
+                source: "test".into(),
+                tool: "Edit".into(),
+                paths: vec![path.into()],
+                result: ToolResult::Succeeded,
+                lease_id: None,
+            },
+            1_500,
+        );
+    }
+    deliver(&mut state, &mut log, "alice", "b1");
+    deliver(&mut state, &mut log, "alice", "b2");
+    source(
+        &mut state,
+        &mut log,
+        "alice",
+        "src/a.rs",
+        SourceOrigin::Read,
+    );
+    source(
+        &mut state,
+        &mut log,
+        "alice",
+        "src/a.rs",
+        SourceOrigin::Write,
+    );
+    source(
+        &mut state,
+        &mut log,
+        "alice",
+        "src/b.rs",
+        SourceOrigin::Read,
+    );
+    source(
+        &mut state,
+        &mut log,
+        "alice",
+        "src/z.rs",
+        SourceOrigin::Write,
+    );
+    let unsettled = briefing_stats(&"main".into(), &log);
+    assert_eq!(
+        unsettled.briefed, 0,
+        "nothing settles before the session ends"
+    );
+    end_logged(&mut state, &mut log, "alice");
+    let stats = briefing_stats(&"main".into(), &log);
+    assert_eq!(stats.sessions, 1);
+    assert_eq!((stats.briefed, stats.used), (3, 2));
+    let row = |path: &str| stats.paths.iter().find(|row| row.path == path).unwrap();
+    assert_eq!(row("src/a.rs").written_after_read, 1);
+    assert_eq!(row("src/b.rs").read_only, 1);
+    assert_eq!(row("src/c.rs").unopened, 1);
+    let total =
+        |pick: fn(&langspan_core::PathOutcomes) -> u32| stats.paths.iter().map(pick).sum::<u32>();
+    assert_eq!(total(|row| row.written_unread), 0);
+    assert_eq!(stats.unbriefed_writes.len(), 1);
+    assert_eq!(stats.unbriefed_writes[0].path, "src/z.rs");
+    assert_eq!(
+        briefing_stats(&"other".into(), &log).briefed,
+        0,
+        "one workspace only"
+    );
+}
+
+#[test]
+fn a_write_without_a_read_and_a_peek_settle_as_documented() {
+    let (mut state, mut log) = logged_ready();
+    logged(
+        &mut state,
+        &mut log,
+        "bob-a",
+        Command::Observe {
+            session_id: "bob".into(),
+            operation_id: "op-a".into(),
+            source: "test".into(),
+            tool: "Edit".into(),
+            paths: vec!["src/a.rs".into()],
+            result: ToolResult::Succeeded,
+            lease_id: None,
+        },
+        1_500,
+    );
+    // A peek records no delivery, so it settles nothing.
+    logged(
+        &mut state,
+        &mut log,
+        "peek",
+        Brief {
+            max_peers: 8,
+            deliver: false,
+            ..Brief::default()
+        }
+        .of("alice"),
+        2_000,
+    );
+    source(
+        &mut state,
+        &mut log,
+        "alice",
+        "src/a.rs",
+        SourceOrigin::Write,
+    );
+    end_logged(&mut state, &mut log, "alice");
+    let peeked = briefing_stats(&"main".into(), &log);
+    assert_eq!((peeked.sessions, peeked.briefed), (0, 0));
+    assert!(
+        peeked.unbriefed_writes.is_empty(),
+        "an unbriefed session is not measured"
+    );
+}
+
+#[test]
+fn a_delivered_briefing_records_its_paths_and_a_write_without_a_read_is_unread() {
+    let (mut state, mut log) = logged_ready();
+    logged(
+        &mut state,
+        &mut log,
+        "bob-a",
+        Command::Observe {
+            session_id: "bob".into(),
+            operation_id: "op-a".into(),
+            source: "test".into(),
+            tool: "Edit".into(),
+            paths: vec!["src/a.rs".into()],
+            result: ToolResult::Succeeded,
+            lease_id: None,
+        },
+        1_500,
+    );
+    deliver(&mut state, &mut log, "alice", "b1");
+    let recorded = log.iter().any(|recorded| {
+        matches!(&recorded.event, Event::BriefingDelivered { paths, .. } if paths == &["src/a.rs"])
+    });
+    assert!(recorded, "a delivery records the paths it showed");
+    source(
+        &mut state,
+        &mut log,
+        "alice",
+        "src/a.rs",
+        SourceOrigin::Write,
+    );
+    end_logged(&mut state, &mut log, "alice");
+    let stats = briefing_stats(&"main".into(), &log);
+    assert_eq!(stats.paths.len(), 1);
+    assert_eq!(stats.paths[0].written_unread, 1);
+    assert!(stats.unbriefed_writes.is_empty());
+}

@@ -693,6 +693,44 @@ fn a_peer_flag_reaches_only_a_client_that_names_its_capability() {
     }
 }
 
+/// Issue #43: a delivery's `paths` reach only a client that names
+/// `briefing_outcomes`; any other reads the event page it always did.
+#[test]
+fn a_deliverys_paths_reach_only_a_client_that_names_the_capability() {
+    use langspan_core::{Event, Outcome, RecordedEvent};
+    let response = Response {
+        version: PROTOCOL_VERSION,
+        request_id: "r".into(),
+        replayed: false,
+        generation: 1,
+        lease_valid: None,
+        outcome: Outcome::Events {
+            events: vec![RecordedEvent {
+                seq: 1,
+                event: Event::BriefingDelivered {
+                    session_id: "alice".into(),
+                    signature: "sig".into(),
+                    told: Vec::new(),
+                    told_at_ms: Some(1),
+                    paths: vec!["src/a.rs".into()],
+                },
+            }],
+        },
+    };
+    for (named, sees) in [
+        (vec!["briefing_outcomes".to_string()], true),
+        (vec!["opaque_events".to_string()], false),
+    ] {
+        let granted = Capabilities::negotiate(10, Some(&named));
+        let wire = encode_with(granted, Some(&named), &response).unwrap();
+        let wire = String::from_utf8(wire).unwrap();
+        assert_eq!(wire.contains("\"paths\":[\"src/a.rs\"]"), sees, "{wire}");
+    }
+    let granted = Capabilities::negotiate(10, None);
+    let wire = encode_with(granted, None, &response).unwrap();
+    assert!(!String::from_utf8(wire).unwrap().contains("src/a.rs"));
+}
+
 #[test]
 fn v3_presence_requests_and_briefing_match_the_committed_golden_vectors() {
     use langspan_core::PresenceKind;
@@ -1773,6 +1811,7 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
                 signature: "sig".into(),
                 told: vec![7, 9],
                 told_at_ms: Some(1_000),
+                paths: Vec::new(),
             },
         },
         RecordedEvent {
