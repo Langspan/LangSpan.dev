@@ -21,7 +21,7 @@ often.
 
 | Row | Capability | LangSpan today | Revisit when |
 | --- | --- | --- | --- |
-| B11 | Standing decisions that hold a write which would reverse them | Notes (`remember`) inform; they never hold a write | A run shows an agent undoing a recorded decision |
+| B11 | Standing decisions that hold a write which would reverse them | Notes (`remember`) inform; they never hold a write | A run shows an agent undoing a recorded decision. Taken up at the owner's request before a run showed it; issue #30 builds it in slices. The rules are in the core (`decisions.rs`): what a decision holds (up to 4 `keep` and 4 `avoid` lines of at most 200 bytes, on 1 to 8 files) and which of its lines a write reverses, compared by line content. Not built yet: the stored events, `langspan decide` and `decisions`, the hold at the write hooks, the MCP tool and a real-host run |
 | B16 | `claim`: the next free number in a sequence (migrations, ADRs) | `reserve` takes the next number of a named counter ([ADR 0044](0044-reserved-numbers.md)) | Met on 26 November 2026: five pull requests took protocol versions 6 to 10. Sequences read from files wait on issue #32 |
 | B17 | Typed intents (rename, add a parameter) with conflict prediction | `intent set` on paths with a summary | Path-level intents are shown to miss conflicts that typed ones would predict |
 | B18 | `plan_work`: work units split into independent groups, checked live | None | Measurement shows planning collisions that briefings do not prevent |
