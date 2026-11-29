@@ -88,9 +88,9 @@ mod briefing;
 
 // person
 pub mod briefing_stats;
+mod collisions;
 pub mod count;
 pub mod dashboard;
-mod collisions;
 pub mod git_trouble;
 pub mod notify;
 mod report;
