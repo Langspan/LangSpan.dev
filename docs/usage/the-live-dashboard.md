@@ -76,24 +76,34 @@ dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.
 
 **Value** draws `GET /api/value` (below), read once a minute while the view
-shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom: the
-last 24 hours' merged changes, lead time, change failure rate, recovery time,
-tokens per change, open issues and releases; then Backlog, Delivery, Cost,
-Coordination, Flow, and how these are measured, collapsed. Backlog's "Scope
-and done" is the one large chart; Delivery and Flow are each one row of small
-charts (two rows on a tablet, one column on a phone). Flow opens with a table
-of landed work by Conventional Commits type (`feat`, `fix`, `test`, `docs`,
-`refactor`, `chore`, `ci` and everything else), counted and as a share of the
-landings, over the last 24 hours and 7 days (`delivery.mix` in `/api/value`),
-then a table of features, bug fixes and enablers as a share of the landings
-in both windows beside the share the repository's work-mix policy aims for.
-A figure is a number
-only, with no icon or sparkline. Each figure shows its change from the 24 hours before:
-an arrow for the direction, green when better, red when worse and gray for
-agents working at once, which has no better direction. Each chart is drawn
-per 4-hour window with a dotted least-squares trend over the closed windows
-(at least 3) and, where one is set, its target, and each has a table of its
-numbers. A change failure rate bar is red only above its target. Each chart
+shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom
+(issue #743):
+
+1. **Value delivered**: the features and fixes the last 24 hours' releases
+   delivered, beside the 24 hours before; the features and fixes landed but
+   in no release yet, and how long the oldest of them has waited; and each
+   release of the 7 days, newest first, as a bar of its features and fixes
+   under a hatched bar of the waiting work. "Every release" adds enablers.
+2. **Delivery performance**: DORA's four keys over the 7 days, deployment
+   frequency, lead time from landing to release, change failure rate and
+   time to restore, each with its band (elite, high, medium or low) and a
+   line of its 7 days; then a small chart of each by day, the batch size
+   (landings per promotion), and every day's numbers.
+3. **Work mix**: the landings of the last 24 hours and 7 days by kind
+   (features, bugs, enablers, no type) as one bar each, with the target's
+   two marks, from `.langspan/work-mix.json` or the default of 70, 20 and
+   10; then the numbers, and the landings by Conventional Commits type.
+4. **Backlog**: open issues by type, and the ten open ones the repository
+   ranks highest by WSJF, by issue number (with GitHub data on).
+5. **Coordination**: what LangSpan did between agents.
+
+Then how these are measured, collapsed. Each of the last 24 hours' release
+counts shows its change from the 24 hours before: an arrow for the
+direction, green when better, red when worse and gray where there is no
+better direction. Each chart has a dotted least-squares trend over its
+closed days or windows (at least 3) and, where one is set, its target, and
+each section has a table of its numbers. A change failure rate bar is red
+only above its target. Each chart
 is drawn at the width it is shown at, so its labels are 11 px on every
 screen, and drawn again when that width changes. A region shows a skeleton while loading, "No value yet" while
 empty, and the reason with **Read it again** when its source can't be read.

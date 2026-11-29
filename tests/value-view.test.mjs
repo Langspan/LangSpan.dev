@@ -17,7 +17,8 @@ const clock = {
   day: (ms) => new Date(ms).toISOString().slice(5, 10),
   window: (ms, hours, partial) => new Date(ms).toISOString().slice(5, 13) + "+" + hours + (partial ? ", so far" : ""),
 };
-const tiles = (m, specs = Value.HEADLINE) => Object.fromEntries(specs.map((spec) => [spec.key, Value.tile(m, spec)]));
+const tiles = (m, specs = Value.WORK) => Object.fromEntries(specs.map((spec) => [spec.key, Value.tile(m, spec)]));
+const keys = (m) => Object.fromEntries(Value.DORA.map((spec) => [spec.key, Value.dora(m, spec)]));
 const tagged = (drawn, tag, cls) => drawn.shapes.filter(([t, attrs]) => t === tag && (!cls || String(attrs.class).split(" ").includes(cls)));
 const rows = (values, key = "v") => values.map((v, i) => ({ at: i * 4 * 3600 * 1000, partial: false, [key]: v }));
 
@@ -41,20 +42,24 @@ test("the pinned answer becomes seven days of joined windows and both days", () 
   assert.equal(m.confounders.length, 15);
 });
 
-test("the headline strip is the server's last 24 hours with a measured arrow", () => {
-  const strip = tiles(Value.model(answer()));
-  assert.deepEqual(Object.keys(strip), ["merged", "closed", "lead_h", "cfr", "recover_min", "per_change_io", "open", "deploys"]);
-  assert.equal(strip.merged.label, "Changes landed");
-  const read = (t) => [t.state, t.value, t.unit, t.delta.dir, t.delta.tone, t.delta.text];
-  assert.deepEqual(read(strip.merged), ["full", "1", "", "flat", "none", "No change"]);
-  assert.deepEqual(read(strip.lead_h), ["full", "27.0", "h", "flat", "none", "No earlier value"]);
-  assert.deepEqual(read(strip.cfr), ["full", "50", "%", "flat", "none", "No earlier value"]);
-  assert.deepEqual(read(strip.recover_min), ["full", "60", "min", "flat", "none", "No earlier value"]);
-  assert.deepEqual(read(strip.closed), ["full", "1", "", "up", "good", "+1"]);
-  assert.deepEqual(read(strip.per_change_io), ["full", "63", "k", "up", "bad", "+63k"]);
-  assert.deepEqual(read(strip.open), ["full", "5", "", "up", "bad", "+3"]);
-  assert.deepEqual(read(strip.deploys), ["full", "1", "", "up", "good", "+1"]);
-  assert.equal(strip.deploys.delta.said, "up 1, better than the 24 hours before");
+test("DORA's four keys are the server's 7 days, each with its band", () => {
+  const m = Value.model(answer()), four = keys(m);
+  assert.deepEqual(Object.keys(four), ["deploys", "lead_h", "cfr", "recover_min"]);
+  const read = (t) => [t.state, t.value, t.unit, t.band, t.tone];
+  // One release in 7 days is 0.1 a day, high; the band is the server's.
+  assert.deepEqual(read(four.deploys), ["full", "0.1", "a day", "High", "good"]);
+  assert.deepEqual(read(four.lead_h), ["full", "27.0", "h", "High", "good"]);
+  assert.deepEqual(read(four.cfr), ["full", "50", "%", "Low", "bad"]);
+  assert.deepEqual(read(four.recover_min), ["full", "60", "min", "High", "good"]);
+  const days = Value.daily(m);
+  assert.equal(days.length, 7);
+  assert.deepEqual([days[6].partial, days[5].partial, days[6].deploys, typeof days[6].cfr], [true, false, 1, "number"]);
+  const drawn = Value.spark(days, "deploys");
+  assert.deepEqual(drawn.shapes.map(([tag]) => tag), ["path", "circle"]);
+  assert.equal(Value.spark(days.slice(0, 1), "deploys"), null, "one day is no trend");
+  const unbanded = answer();
+  unbanded.github.dora.bands.cfr = "<b>Elite</b>";
+  assert.deepEqual(read(keys(Value.model(unbanded)).cfr), ["full", "50", "%", null, "none"]);
   const work = tiles(Value.model(answer()), Value.WORK);
   assert.deepEqual([work.settled_pct.value, work.settled_pct.unit, work.iface.delta.text, work.per_agent.state], ["50", "%", "+1", "none"]);
   // Agents working at once has no better direction: its arrow is never green or red.
@@ -77,9 +82,10 @@ test("GitHub figures keep their place until GitHub is connected", () => {
   for (const [state, done] of [["no_cli", [false, false, false]], ["off", [true, null, false]], ["signed_out", [true, false, true]]]) {
     const off = answer();
     off.github = { source: "GitHub, read through gh", state, detail: "why", command: "git -C '/r <b>' config langspan.dashboardGithub true" };
-    const m = Value.model(off), strip = tiles(m);
+    const m = Value.model(off), four = keys(m);
     assert.equal(m.connect, true, state);
-    assert.deepEqual(Object.values(strip).map((t) => t.state), ["full", "connect", "full", "connect", "connect", "full", "connect", "full"], state);
+    assert.deepEqual(Object.values(four).map((t) => t.state), ["full", "full", "connect", "connect"], state);
+    assert.equal(Value.daily(m)[6].cfr, undefined, "no GitHub day is made up");
     assert.equal(m.rows[41].open, undefined, "no GitHub figure is made up");
     const sheet = Value.steps(m.github);
     assert.deepEqual(sheet.map((s) => s.done), done, state);
@@ -91,10 +97,11 @@ test("a source that failed says why on its own tiles and the rest still show", (
   const broken = answer();
   broken.github = { source: "GitHub, read through gh", state: "error", error: "gh api failed: rate limited" };
   broken.delivery = { source: "Git", state: "failed", error: "no branch" };
-  const m = Value.model(broken), strip = tiles(m);
+  const m = Value.model(broken), four = keys(m);
   assert.equal(m.connect, false);
-  assert.deepEqual([strip.cfr.state, strip.cfr.why], ["failed", "gh api failed: rate limited"]);
-  assert.deepEqual([strip.merged.state, strip.merged.why], ["failed", "no branch"]);
+  assert.deepEqual([four.cfr.state, four.cfr.why], ["failed", "gh api failed: rate limited"]);
+  assert.deepEqual([four.deploys.state, four.deploys.why], ["failed", "no branch"]);
+  assert.deepEqual(Value.daily(m), [], "neither source has its days");
   // Tokens answered, but tokens per change needs Git's merged changes.
   assert.equal(m.rows.length, 42);
   assert.equal(m.rows[40].tok_out, 619);
@@ -180,19 +187,26 @@ test("every charted value is also in the table", () => {
   assert.deepEqual(t.body, [["11-25T16+4", "1", "27", "0.2"], ["11-25T20+4, so far", "0", "", "0"]]);
 });
 
-test("the backlog draws filed against closed by hour, then every 6 hours", () => {
+test("value delivered counts each release's features and fixes and the work still waiting", () => {
+  const m = Value.model(answer()), v = Value.delivered(m);
+  // v0.1.0, 3 hours ago, released the feature; the fix of an hour ago waits on main.
+  assert.deepEqual(v.releases.map((r) => [r.tag, r.feature, r.bug]), [["v0.1.0", 1, 0]]);
+  assert.deepEqual([v.day, v.before], [{ feature: 1, bug: 0 }, { feature: 0, bug: 0 }]);
+  assert.deepEqual([v.waiting.bug, v.waiting.total, v.waiting.promoted, v.waiting.oldest], [1, 1, 1, Date.UTC(2026, 10, 25, 19, 30)]);
+  assert.equal(v.waiting.hours, 1);
+  const none = answer();
+  none.delivery.waiting = { total: 0, oldest: null };
+  assert.equal(Value.delivered(Value.model(none)).waiting.hours, null, "nothing waits");
+});
+
+test("the work mix is each class's share beside the target's two marks", () => {
   const m = Value.model(answer());
-  const drawn = Value.burn(m.github, m.delivery.releases, clock);
-  assert.deepEqual([drawn.W, drawn.empty], [1060, false]);
-  assert.deepEqual(tagged(drawn, "path").map(([, a]) => a.class), ["area", "line s1", "line s2"]);
-  assert.ok(tagged(drawn, "path", "area")[0][1].d.endsWith("Z"));
-  assert.equal(tagged(drawn, "line", "release").length, 1, "one tick for v0.1.0");
-  assert.equal(tagged(drawn, "line", "trend").length, 1);
-  assert.deepEqual(tagged(drawn, "text", "end").map((shape) => shape[2]), ["5", "1"]);
-  assert.equal(Value.burn({ burn: [{ t: "2026-11-25T20:00Z", filed: 1, closed: 0 }] }, [], clock), null);
-  const sixes = Value.six(m.github);
-  assert.equal(sixes.length, 28);
-  assert.deepEqual([sixes[27].partial, sixes.reduce((n, s) => n + s.filed, 0), sixes.reduce((n, s) => n + s.closed, 0)], [true, 5, 1]);
+  const day = Value.mix(m.delivery.mix.last_24h, m.delivery.policy);
+  assert.deepEqual([day.total, day.target, day.ticks], [1, { feature: 70, bug: 20, enabler: 10 }, [70, 90]]);
+  assert.deepEqual(day.parts.map((p) => [p.key, p.count, p.share]), [["feature", 0, 0], ["bug", 1, 100], ["enabler", 0, 0], ["unclassified", 0, 0]]);
+  const week = Value.mix(m.delivery.mix.last_7d, m.delivery.policy);
+  assert.equal(week.parts.reduce((n, p) => n + p.count, 0), week.total);
+  assert.deepEqual(Value.mix(m.delivery.mix.last_7d, { state: "failed" }).ticks, [], "no target, no marks");
 });
 
 test("a ghost chart is a fixed shape", () => {
