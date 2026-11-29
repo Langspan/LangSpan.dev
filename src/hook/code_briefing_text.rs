@@ -335,6 +335,7 @@ fn long_peer_briefing() -> Briefing {
                 relation: None,
                 looking: Vec::new(),
                 place_told: false,
+                limited: None,
             })
             .collect(),
         omitted_peers: 0,
