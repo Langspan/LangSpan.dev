@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.2](https://github.com/Langspan/LangSpan.dev/compare/v0.18.1...v0.18.2) (2026-11-29)
+
+
+### Bug fixes
+
+* golden stores and frozen event-type lists of v0.16.2, v0.17.0 and v0.18.0 ([#818](https://github.com/Langspan/LangSpan.dev/issues/818)) ([0b5c049](https://github.com/Langspan/LangSpan.dev/commit/0b5c049ce004d7d2a9290b161532ed227ea988ef))
+
 ## [0.18.1](https://github.com/Langspan/LangSpan.dev/compare/v0.18.0...v0.18.1) (2026-11-29)
 
 
