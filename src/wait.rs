@@ -49,50 +49,58 @@ pub fn mark(_: &Path, _: &str) -> Result<(), String> {
 const REFUSED_DIR: &str = "waited-refused";
 const MAX_REFUSAL_BYTES: u64 = 64 * 1024;
 
-/// A wait's refusal, kept so the same call delivered again gets it back
-/// instead of the conflict that started the wait (review follow-up #244).
-pub(crate) struct Refusal {
-    pub(crate) coverage: &'static str,
-    pub(crate) stdout: String,
-    pub(crate) detail: String,
-}
-
 fn refusal_path(state_dir: &Path, operation_id: &str) -> PathBuf {
     let name = crate::sha256::hex(&crate::sha256::digest(operation_id.as_bytes()));
     state_dir.join(REFUSED_DIR).join(&name[..32])
 }
 
-/// Keep the refusal a wait ended in for `operation_id`.
+/// Keep `reply`, the refusal a wait for `operation_id` ended in, so the same
+/// call delivered again gets it back instead of the conflict that started the
+/// wait (review follow-up #244). Any other reply is not kept. A failure is
+/// logged; the refusal stands.
 #[cfg(unix)]
-pub(crate) fn mark_refused(
+pub(crate) fn keep_refusal(
     state_dir: &Path,
     operation_id: &str,
-    refusal: &Refusal,
-) -> Result<(), String> {
+    reply: &crate::hosts::port::Reply,
+) {
     use std::io::Write;
-    let path = refusal_path(state_dir, operation_id);
-    let dir = path.parent().ok_or("no directory")?;
-    crate::local::private_directory(dir).map_err(|e| e.to_string())?;
-    prune(dir);
+    if !matches!(reply.coverage, "denied" | "denied_stale") {
+        return;
+    }
     let body = serde_json::json!({
-        "coverage": refusal.coverage,
-        "stdout": refusal.stdout,
-        "detail": refusal.detail,
+        "coverage": reply.coverage,
+        "stdout": reply.stdout,
+        "detail": reply.detail,
     })
     .to_string();
-    let mut file = crate::local::private_file(&path, true).map_err(|e| e.to_string())?;
-    file.set_len(0).map_err(|e| e.to_string())?;
-    file.write_all(body.as_bytes()).map_err(|e| e.to_string())
+    let path = refusal_path(state_dir, operation_id);
+    let kept = (|| -> Result<(), crate::Error> {
+        let dir = path.parent().ok_or("no directory")?;
+        crate::local::private_directory(dir)?;
+        prune(dir);
+        let mut file = crate::local::private_file(&path, true)?;
+        file.set_len(0)?;
+        file.write_all(body.as_bytes())?;
+        Ok(())
+    })();
+    if let Err(why) = kept {
+        eprintln!(
+            "{}",
+            serde_json::json!({"event":"wait_refusal_unkept", "detail":why.to_string()})
+        );
+    }
 }
 
 #[cfg(not(unix))]
-pub fn mark_refused(_: &Path, _: &str, _: &Refusal) -> Result<(), String> {
-    Err("waits are implemented for Unix".into())
-}
+pub(crate) fn keep_refusal(_: &Path, _: &str, _: &crate::hosts::port::Reply) {}
 
 /// The refusal a wait for `operation_id` ended in, if one was kept.
 #[cfg(unix)]
-pub(crate) fn refusal_of(state_dir: &Path, operation_id: &str) -> Option<Refusal> {
+pub(crate) fn kept_refusal(
+    state_dir: &Path,
+    operation_id: &str,
+) -> Option<crate::hosts::port::Reply> {
     let bytes =
         crate::local::read_private(&refusal_path(state_dir, operation_id), MAX_REFUSAL_BYTES)
             .ok()??;
@@ -102,15 +110,15 @@ pub(crate) fn refusal_of(state_dir: &Path, operation_id: &str) -> Option<Refusal
         "denied_stale" => "denied_stale",
         _ => return None,
     };
-    Some(Refusal {
-        coverage,
+    Some(crate::hosts::port::Reply {
         stdout: value["stdout"].as_str()?.to_owned(),
+        coverage,
         detail: value["detail"].as_str()?.to_owned(),
     })
 }
 
 #[cfg(not(unix))]
-pub fn refusal_of(_: &Path, _: &str) -> Option<Refusal> {
+pub(crate) fn kept_refusal(_: &Path, _: &str) -> Option<crate::hosts::port::Reply> {
     None
 }
 
