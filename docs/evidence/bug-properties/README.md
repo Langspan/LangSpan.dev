@@ -9,8 +9,9 @@ The property tests are in [`tests/properties/`](../../../tests/properties/),
 one file per module, with shared generators in
 [`generators.rs`](../../../tests/properties/generators.rs). A module that tests
 code private to the crate is compiled into the library's own tests from a
-`#[cfg(test)] #[path]` line beside that code. Run them all with
-`cargo nextest run -p langspan --lib -E 'test(/properties::/)'`.
+`#[cfg(test)] #[path]` line beside that code; the others make up the
+`properties` test binary. Run them all with
+`cargo nextest run -p langspan --lib --test properties -E 'test(/properties::/) | binary(properties)'`.
 
 ## How each test was shown to fail before its fix
 
@@ -38,8 +39,8 @@ since. "Not shown" means no such run was made.
 | #2 | 843da58b | — | None | Which host versions run hooks in a linked worktree is an observation of Codex 0.171.0, not a property. |
 | #3 | 135cfdf6 | Every inconclusive check result names its cause and next step. | Needs a process | A Git repository and a check command that leaves an untracked file. |
 | #4 | 135cfdf6 | A failed Git step's error keeps Git's own message. | Needs a process | A Git repository whose `.git` can't be written. |
-| #8 | 3aad52bf | A check's recorded command line holds no secret once stored. | Planned | `langspan::text::redact::redact_command` on a generated `RecordCheck`. |
-| #95 | a7e21f69 | Redacting a bounded field keeps it within its bound and is a fixed point. | Planned | `redact_command` on every bounded field, near each limit. |
+| #8 | 3aad52bf | A check's recorded command line holds no secret once stored, nor when a record stored earlier is read. | Property test | `redact::a_bounded_field_holds_no_secret_and_stays_within_its_bound` and `a_stored_check_command_is_redacted_when_read`. Each fails without the fix (mutations: a check's command line not redacted; a stored one not redacted when read). |
+| #95 | a7e21f69 | Redacting a bounded field keeps it within its bound and is a fixed point. | Property test | `redact::a_bounded_field_holds_no_secret_and_stays_within_its_bound`, for prompt and intent summaries and check and checkout command lines. Fails without the fix (mutation: redaction not bounded). |
 | #97 | a7e21f69 | A status reply's size doesn't grow with completed history. | Planned | `langspan_core::status_view` and `status_records` paging. |
 | #98 | 75ecd1f5 | A formatter's rewrite keeps each line's author. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: an overlapped command credits no session's lines). |
 | #99 | 75ecd1f5 | A hunk's owner depends on who wrote its lines, not on the rest of the file. | Needs a process | `file_owners` reads the reflog; a Git repository with two sessions' journal entries. |
