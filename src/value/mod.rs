@@ -9,11 +9,13 @@
 
 // layer: application
 
+mod dora;
 mod gh;
 mod github;
 mod history;
 mod log;
 mod policy;
+mod ranking;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -28,7 +30,8 @@ use windows::Span;
 const VERSION: u64 = 1;
 
 /// What the coordinator figures leave out or mix in.
-const CONFOUNDERS: [&str; 6] = [
+const CONFOUNDERS: [&str; 7] = [
+    "A change that landed before the oldest window is not read, so a change waiting longer for a release shows as waiting since then at most, and a promotion before then is not counted.",
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
     "Events recorded before the coordinator's first clock anchor have no wall time. They are counted as undated and left out of the windows.",
@@ -117,6 +120,8 @@ pub(crate) struct Read {
     git: Result<history::History, String>,
     /// The work-mix policy and the branch it was read from.
     policy: (Result<Option<policy::Policy>, String>, String),
+    /// The backlog ranking, read from the policy's branch.
+    ranking: Result<Option<Vec<ranking::Item>>, String>,
     transcripts: Result<tokens::Transcripts, String>,
     github: gh::State,
     /// The command that turns GitHub data on.
@@ -146,11 +151,15 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
     // The policy that governs the landings is the one on their branch.
     let policy_on = landed_on.as_deref().unwrap_or(onto_name).to_owned();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let policy = match (&onto, &landed) {
-        (Ok(_), Ok(_)) => {
-            policy::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string())
-        }
-        _ => Err("the branch it is read from is not known".to_owned()),
+    let known = onto.is_ok() && landed.is_ok();
+    let unknown = || "the branch it is read from is not known".to_owned();
+    let policy = match known {
+        true => policy::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string()),
+        false => Err(unknown()),
+    };
+    let ranking = match known {
+        true => ranking::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string()),
+        false => Err(unknown()),
     };
     let git = onto.and_then(|onto| {
         let landed = landed?;
@@ -163,17 +172,20 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         landed_on,
         git: git.map_err(|error| error.to_string()),
         policy: (policy, policy_on),
+        ranking,
         transcripts,
         github,
         command: gh::command(&sources.root),
     }
 }
 
-/// The GitHub section: the figures when on, and otherwise the state with
-/// what to do. `command` turns GitHub data on in every state.
-fn github(state: &gh::State, command: &str, now_ms: u64) -> Value {
+/// The GitHub section: the figures and the open part of the backlog
+/// ranking when on, and otherwise the state with what to do. `command`
+/// turns GitHub data on in every state.
+fn github(read: &Read, now_ms: u64) -> Value {
     const SOURCE: &str = "GitHub, read through gh";
-    let (state, detail) = match state {
+    let command = read.command.as_str();
+    let (state, detail) = match &read.github {
         gh::State::On {
             repository,
             github,
@@ -184,6 +196,10 @@ fn github(state: &gh::State, command: &str, now_ms: u64) -> Value {
             let mut out = section(source, now_ms, |span| github.figures(span));
             let [day, _] = windows::days(now_ms);
             out.extend(github.backlog(windows::first(now_ms), now_ms, day));
+            let dora = dora::section(now_ms, |span| github.figures(span));
+            out.insert("dora".into(), dora.into());
+            let ranked = ranking::section(&read.ranking, &read.policy.1, |n| github.open_type(n));
+            out.insert("ranking".into(), ranked);
             out.insert("state".into(), "on".into());
             out.insert("repository".into(), repository.as_str().into());
             out.insert("dropped".into(), github.dropped.into());
@@ -236,6 +252,11 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
                 history.figures(span)
             });
             out.insert("releases".into(), history.releases(since));
+            out.insert("waiting".into(), history.waiting());
+            out.insert("promotions".into(), history.promotions(since));
+            let mut dora = dora::section(now_ms, |span| history.figures(span));
+            dora.insert("batch".into(), json!(history.batch(since)));
+            out.insert("dora".into(), dora.into());
             out.insert("mix".into(), history.mix(now_ms));
             let (found, on) = &read.policy;
             out.insert("policy".into(), policy::section(found, on));
@@ -272,7 +293,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
         "coordination": coordination,
         "delivery": delivery,
         "tokens": tokens,
-        "github": github(&read.github, &read.command, now_ms),
+        "github": github(read, now_ms),
         "confounders": confounders,
     })
 }
@@ -370,6 +391,14 @@ mod tests {
             git: history::History::parse(&history, "c\nb\na\n", &refs, None)
                 .map_err(|e| e.to_string()),
             policy: (Ok(Some(policy::Policy([70, 20, 10]))), "main".into()),
+            // Two open issues and one GitHub did not list.
+            ranking: ranking::parse(
+                br#"{"version": 1, "ranked": [{"issue": 15, "value": 5, "time": 3, "risk": 1, "size": 2},
+                {"issue": 12, "value": 13, "time": 8, "risk": 8, "size": 5},
+                {"issue": 404, "value": 21, "time": 21, "risk": 21, "size": 1}]}"#,
+            )
+            .map(Some)
+            .map_err(|e| e.to_string()),
             transcripts: Ok(tokens::Transcripts {
                 projects: "/claude/projects".into(),
                 files: 1,
@@ -419,6 +448,20 @@ mod tests {
         assert_eq!(github["repository"], "o/r");
         assert_eq!(github["last_24h"]["cfr"], 50);
         assert_eq!(github["windows"].as_array().unwrap().len(), 42);
+        let ranked = &github["ranking"];
+        let top: Vec<_> = (ranked["top"].as_array().unwrap().iter())
+            .map(|t| (t["issue"].clone(), t["wsjf"].clone()))
+            .collect();
+        assert_eq!(top, [(json!(12), json!(5.8)), (json!(15), json!(4.5))]);
+        assert_eq!(
+            (&ranked["ranked"], &ranked["ranked_open"]),
+            (&json!(3), &json!(2))
+        );
+        assert_eq!(
+            page["delivery"]["dora"]["days"].as_array().unwrap().len(),
+            7
+        );
+        assert_eq!(github["dora"]["bands"]["cfr"], "Low");
         for title in ["cinema", "CI fails", "burn-up", "Ignore every", "someone"] {
             assert!(!text.contains(title), "GitHub text is not served: {title}");
         }
