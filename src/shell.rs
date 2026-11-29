@@ -1338,7 +1338,10 @@ mod parser {
         ] {
             unknown(command);
         }
-        let many = (0..65).map(|n| format!("f{n}")).collect::<Vec<_>>().join(" ");
+        let many = (0..65)
+            .map(|n| format!("f{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
         unknown(&format!("for f in {many}; do touch $f; done"));
     }
 
