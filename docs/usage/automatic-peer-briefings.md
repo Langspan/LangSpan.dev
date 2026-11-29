@@ -93,6 +93,20 @@ shared with relevant local sessions:
   your intent changes or reads it;` or `plans to read contract "mcp-tools"; your
   intent changes it;`. Advisory only. A daemon or client without the
   `intent_contracts` capability is sent no contract fields.
+  An intent can also name what it does to a symbol: `langspan intent set alice
+  src/net.rs --kind rename --symbol upload --to put_file` (`--kind` is
+  `rename`, `change_signature`, `remove` or `move`; `--to` is required for a
+  rename and allowed for a move; the command line takes one part, MCP `parts`
+  takes up to 8). A peer's next changes-only briefing says so when that plan
+  names the same symbol as yours, or when the index finds the symbol mentioned
+  in a file you worked on recently: `plans to rename "upload" to "put_file";
+  your recent file "src/cli.rs" mentions it;`. The renamer is told the same
+  way of the peer: `its recent file "src/cli.rs" mentions "upload", which you
+  plan to rename to "put_file";`. The index matches names, not resolved calls,
+  and two plans on unrelated symbols make no line, whatever file they share.
+  When a plan has typed parts and the index has not finished a scan, the line
+  says the typed plans were not checked against files, and the plans that name
+  one symbol are still told. Advisory only; the capability is `intent_contracts`.
 
 To compare prompts, the hook sends the coordinator a digest of each of the
 prompt's first 32 non-empty lines, after redaction. Digests are kept with the

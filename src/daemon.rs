@@ -26,6 +26,8 @@ mod repository;
 #[cfg(unix)]
 mod subscriptions;
 #[cfg(unix)]
+mod typed_mentions;
+#[cfg(unix)]
 mod websocket;
 #[cfg(unix)]
 pub use websocket::tokens::{issue_token, revoke_token};
