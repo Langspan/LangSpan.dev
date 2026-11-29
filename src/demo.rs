@@ -255,6 +255,7 @@ pub fn run(executable: &Path, out: &mut dyn Write) -> Result<(), crate::Error> {
         presence: false,
         presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
         outline_reads: false,
+        usage: false,
         vendor: crate::install::Vendor::ClaudeCode,
         user_level: false,
     };

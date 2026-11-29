@@ -84,7 +84,7 @@ transform events, which have no LangSpan counterpart.
 
 - A refusal is `{"decision":"block","reason":R}` with exit 0. The host
   returns R to the model as the tool's error, so the agent sees LangSpan's
-  labelled reason. Exit 2 is never used.
+  labeled reason. Exit 2 is never used.
 - Context, on `pre_llm_call` only, is `{"context":C}`; the host appends it
   to the turn's user message. At most six peers and 2,400 bytes, the
   briefing limit of the other hosts.
@@ -139,9 +139,8 @@ The host asks its user to approve each new `(event, command)` pair on first
 use. LangSpan never writes the host's allowlist: approving a hook is the
 owner's decision. Until it is approved, a gateway, cron or ACP session skips
 the hook with a warning. `doctor` reports the install, and that a Hermes
-session is coordinated only in the directory its gateway started in, until
-[issue #719](https://github.com/Langspan/LangSpan.dev/issues/719) is
-decided.
+session is placed by its profile's `state.db`
+([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719), below).
 
 ### Failure
 
@@ -163,7 +162,7 @@ not reach. Observed:
   `pre_llm_call`. Session IDs are `local-` and 64 hex digits, within the ID
   grammar.
 - A `write_file` of a file another session held was refused, and the model
-  was given LangSpan's labelled reason as the tool's error and reported who
+  was given LangSpan's labeled reason as the tool's error and reported who
   held the file. A `patch` after a change the session had not read was
   refused once as stale, and the same patch at the next turn went through.
 - The `pre_llm_call` context was appended to the user message the model
@@ -177,8 +176,15 @@ second repository reported the first one's. Such a session is placed in the
 wrong workspace, and its relative paths are resolved there. No hook event
 carries the session's own directory; the host keeps it per task, and in
 its `state.db`. [Issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)
-decides how to find it; until then a Hermes session is coordinated
-correctly only in the directory its gateway started in.
+decided how to find it: the hook reads the `cwd` column of the `sessions`
+row whose `id` is the event's session ID, from `$HERMES_HOME/state.db`
+(default `~/.hermes/state.db`), opened read-only with a 500 ms busy wait. The
+event's own `cwd` is never used. A missing file, table, row or empty value
+gives no decision, never a guess, so a session that cannot be placed is not
+coordinated rather than coordinated in the wrong repository. The column
+names come from the issue's reading of the host's source and are tested
+against a SQLite file of that shape; a run of a real host against its own
+`state.db` is still to do.
 
 Still unverified: the first-use approval prompt (the run used
 `--accept-hooks`), `patch` in V4A mode, `search_files`, a session ID

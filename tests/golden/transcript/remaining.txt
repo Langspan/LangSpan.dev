@@ -123,6 +123,30 @@ $ langspan request {"version":10,"request_id":"r-k2","command":{"op":"forget_fla
 exit 0
 {"version":10,"request_id":"r-k2","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"flaky_test_forgotten","workspace_id":"w","test":"parses","forgotten":false}}
 
+## examples
+$ langspan request {"version":10,"request_id":"read","command":{"op":"examples","workspace_id":"w"}}
+exit 0
+No worked example is kept for w.
+$ langspan request {"version":10,"request_id":"read","command":{"op":"examples","workspace_id":"w"}} --json
+exit 0
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"examples","workspace_id":"w","examples":[]}}
+
+## retire example
+$ langspan request {"version":10,"request_id":"r-ex1","command":{"op":"retire_example","workspace_id":"w","example_id":"ex-none"}}
+exit 0
+No worked example ex-none is kept for w; nothing changed.
+$ langspan request {"version":10,"request_id":"r-ex1","command":{"op":"retire_example","workspace_id":"w","example_id":"ex-none"}} --json
+exit 0
+{"version":10,"request_id":"r-ex1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"example_retired","workspace_id":"w","example_id":"ex-none","retired":false}}
+
+## show example
+$ langspan request {"version":10,"request_id":"r-ex2","command":{"op":"show_example","session_id":"s1","example_id":"ex-none"}}
+exit 0
+Example ex-none was not recorded: it is gone, or s1 was offered it before.
+$ langspan request {"version":10,"request_id":"r-ex2","command":{"op":"show_example","session_id":"s1","example_id":"ex-none"}} --json
+exit 0
+{"version":10,"request_id":"r-ex2","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"example_shown","session_id":"s1","example_id":"ex-none","shown":false}}
+
 ## auto check enable
 $ langspan request {"version":10,"request_id":"r-k3","command":{"op":"auto_check_enable","workspace_id":"w","name":"auto","argv":["true"],"timeout_s":30}}
 exit 0
@@ -390,6 +414,22 @@ $ langspan request {"version":10,"request_id":"r-r3","command":{"op":"remote_dis
 exit 0
 {"version":10,"request_id":"r-r3","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"remote_disabled","workspace_id":"w"}}
 
+## record git trouble
+$ langspan request {"version":10,"request_id":"r-g1","command":{"op":"record_git_trouble","session_id":"s2","kind":"conflict","verb":"rebase"}}
+exit 0
+Git trouble recorded for session s2.
+$ langspan request {"version":10,"request_id":"r-g1","command":{"op":"record_git_trouble","session_id":"s2","kind":"conflict","verb":"rebase"}} --json
+exit 0
+{"version":10,"request_id":"r-g1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"git_trouble_recorded","session_id":"s2"}}
+
+## git trouble request
+$ langspan request {"version":10,"request_id":"read","command":{"op":"git_trouble","workspace_id":"w2"}}
+exit 0
+Seen in agents' shells: 0 conflicts, 0 rejected pushes, 0 reverts
+$ langspan request {"version":10,"request_id":"read","command":{"op":"git_trouble","workspace_id":"w2"}} --json
+exit 0
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"git_trouble","live":{"conflicts":0,"rejected_pushes":0,"reverts":0}}}
+
 ## count request
 $ langspan request {"version":10,"request_id":"read","command":{"op":"count","days":[0,86400000]}}
 exit 0
@@ -405,4 +445,22 @@ exit 0
 $ langspan request {"version":10,"request_id":"read","command":{"op":"dashboard"}} --json
 exit 0
 {"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"dashboard","dashboard":{"generation":1,"uptime_ms":"<ms>","active_agents":3,"teammates_heard":0,"teammates_known":0,"agents":[{"id":"local:s3","group":"<group-1>","local":true,"machine":null,"host":"agent","session":"s3","session_id":"s3","workspace_id":"w","branch_ref":"refs/heads/main","task":null,"intent":null,"editing":[],"recent":[],"more_files":0,"state":"active","liveness":null,"active_age_ms":"<ms>","heard_age_ms":null},{"id":"local:s2","group":"<group-1>","local":true,"machine":null,"host":"agent","session":"s2","session_id":"s2","workspace_id":"w","branch_ref":"refs/heads/main","task":null,"intent":null,"editing":[],"recent":[],"more_files":0,"state":"active","liveness":null,"active_age_ms":"<ms>","heard_age_ms":null},{"id":"local:s1","group":"<group-1>","local":true,"machine":null,"host":"agent","session":"s1","session_id":"s1","workspace_id":"w","branch_ref":"refs/heads/main","task":null,"intent":null,"editing":[],"recent":[],"more_files":0,"state":"active","liveness":null,"active_age_ms":"<ms>","heard_age_ms":null}],"more_agents":0,"editing":[],"more_editing":0,"overlaps":[],"more_overlaps":0,"interface_changes":[{"workspace_id":"w","path":"src/lib.rs","by_session":null,"changes":[{"name":"parse","kind":"function","change":"signature_changed"}],"more_changes":0,"dependents":[],"more_dependents":0,"age_ms":"<ms>"}],"more_interface_changes":0,"denials":{"conflicts":[],"more_conflicts":false,"stale_refusals":[{"session_id":"s3","paths":["src/lib.rs"],"more_paths":0,"holders":[],"age_ms":"<ms>"},{"session_id":"s2","paths":["src/lib.rs"],"more_paths":0,"holders":[],"age_ms":"<ms>"}],"more_stale_refusals":false,"window":5000},"checks":[{"workspace_id":"w","name":"unit","result":{"type":"passed"},"tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","combined":false,"applies":"unknown","duration_ms":"<ms>","age_ms":"<ms>"}],"more_checks":0,"landings":[{"workspace_id":"w","onto":"main","commit_oid":"3151388a147d1a4c8b1a5a46910ac04c7cceb909","tree_oid":"e2dd98466274a2f79e9aaf75ddcb0a996b15fe76","check_id":"r-k1","inputs":0}],"more_landings":0,"push_turns":[],"more_push_turns":0,"messages":[],"more_messages":0,"notes":[],"more_notes":0,"workspaces":[{"workspace_id":"w","group":"<group-1>","root":"$TMP/work","branch_ref":"refs/heads/main","sessions":3,"scan_failure":{"detail":"the disk is unreadable","age_ms":"<ms>"},"publishing":{"remote":"origin","name":"alice","enabled":false,"withdrawn":false,"share_task":false,"sequence":1},"teammates":0,"coverage":{"indexable_files":1,"current_files":1,"partial_files":0,"scanned":true}},{"workspace_id":"w2","group":"<group-1>","root":"$TMP/other","branch_ref":"refs/heads/topic","sessions":0,"scan_failure":null,"publishing":null,"teammates":0,"coverage":{"indexable_files":1,"current_files":1,"partial_files":0,"scanned":true}}],"more_workspaces":0,"uninstalled_hosts":["codex"],"clock_anchor":{"generation":1,"clock_ms":"<ms>","wall_ms":"<ms>"}}}}
+
+## record usage
+$ langspan request {"version":10,"request_id":"r-u1","command":{"op":"record_usage","session_id":"s2","model":"claude-opus-5-5","tokens":{"input":12,"output":340,"cache_write":5000,"cache_read":90000}}}
+exit 0
+Usage recorded for s2.
+$ langspan request {"version":10,"request_id":"r-u1","command":{"op":"record_usage","session_id":"s2","model":"claude-opus-5-5","tokens":{"input":12,"output":340,"cache_write":5000,"cache_read":90000}}} --json
+exit 0
+{"version":10,"request_id":"r-u1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"usage_recorded","session_id":"s2"}}
+
+## usage
+$ langspan request {"version":10,"request_id":"read","command":{"op":"usage","workspace_id":"w"}}
+exit 0
+session  host   model            input  output  cache_w  cache_r
+s2       other  claude-opus-5-5  12     340     5.0k     90.0k
+1 turn(s): 12 input, 340 output, 5.0k cache write and 90.0k cache read tokens in all.
+$ langspan request {"version":10,"request_id":"read","command":{"op":"usage","workspace_id":"w"}} --json
+exit 0
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"usage","usage":{"rows":[{"session_id":"s2","host":"other","model":"claude-opus-5-5","tokens":{"input":12,"output":340,"cache_write":5000,"cache_read":90000},"turns":1}],"omitted_rows":0,"tokens":{"input":12,"output":340,"cache_write":5000,"cache_read":90000},"turns":1,"undated_turns":0,"older_unread":false}}}
 

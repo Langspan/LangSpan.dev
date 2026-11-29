@@ -29,6 +29,9 @@ pub struct Config {
     /// A whole read of a large indexed file is refused once with the
     /// file's outline (`--outline-reads on`, roadmap A11). Off by default.
     pub outline_reads: bool,
+    /// At each stop, record the turn's token counts from the host's
+    /// transcript (`--usage on`, issue #92). Off, no transcript is opened.
+    pub usage: bool,
     /// The host whose hook this is.
     pub vendor: Vendor,
     /// Installed once per user rather than per project: `workspace_id` and
@@ -62,6 +65,7 @@ impl Config {
             }
             .window_ms(),
             outline_reads: false,
+            usage: false,
             vendor,
             user_level: false,
         }

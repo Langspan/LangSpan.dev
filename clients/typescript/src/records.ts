@@ -168,10 +168,67 @@ export type StatusRecord = Fields;
 export type SymbolPath = Fields;
 export type SymbolRef = Fields;
 export type Today = Fields;
+/** One turn's token counts, summed over its assistant messages; capability `usage`. */
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cache_write: number;
+  cache_read: number;
+}
 export type TrailView = Fields;
 export type Turn = Fields;
+export type UsageTotals = Fields;
 export type WorkspaceEnding = Fields;
 export type WorkspaceGit = Fields;
 export type WorkspaceKept = Fields;
 export type WorkspaceSummary = Fields;
 export type WriteCheck = Fields;
+
+/** What went wrong, or was undone, in one Git command; capability `git_trouble`. */
+export type GitTroubleKind = "conflict" | "rejected_push" | "revert";
+
+/** The Git command that met the trouble. */
+export type GitVerb = "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
+
+/** One workspace's Git trouble seen in agents' shells; capability `git_trouble`. */
+export interface LiveTrouble {
+  conflicts: number;
+  rejected_pushes: number;
+  reverts: number;
+  /** Wall time (Unix milliseconds) of the first one counted, when known. */
+  since_ms?: number;
+  /** More were recorded than were read: older ones are not counted. */
+  older_unread?: boolean;
+}
+
+/** A definition by name, file and signature. Repository text: data. */
+export interface ExampleDefinition {
+  name: string;
+  path: string;
+  signature: string;
+}
+
+/** A finished task whose check passed after its last write (roadmap C11). */
+export interface Example {
+  example_id: string;
+  workspace_id: string;
+  session_id: string;
+  task: string;
+  check_name: string;
+  files: string[];
+  added: ExampleDefinition[];
+  used: ExampleDefinition[];
+  recorded_wall_ms: number;
+  offered_wall_ms: number;
+}
+
+/** One kept example, as `example list` shows it. */
+export interface ListedExample {
+  example: Example;
+  /** Absent when the index could not say. */
+  fresh?: boolean;
+  expired?: boolean;
+  offered?: boolean;
+  /** Another live session edited one of its files recently. */
+  peer_editing?: boolean;
+}

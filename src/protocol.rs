@@ -50,12 +50,14 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("build_errors", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
+    ("git_trouble", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("intent_contracts", None),
     ("intent_frames", None),
     ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
+    ("message_paths", None),
     ("notice_recipients", None),
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
@@ -68,12 +70,16 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
     ("same_task", None),
+    ("sender_source", None),
+    ("session_limits", None),
     ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
+    ("usage", None),
     ("versioned_keys", None),
     ("withheld_events", None),
+    ("worked_examples", None),
 ];
 
 const _: () = assert!(CAPABILITIES.len() <= 64, "Capabilities is a 64-bit set");
@@ -320,6 +326,9 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("place_told") {
         strip(value, is_peer, &["place_told"]);
     }
+    if !granted.has("intent_contracts") {
+        strip(value, is_peer, &["contract_changes", "contract_reads"]);
+    }
     if !granted.has("interface_notices") {
         strip(value, is_briefing, &["interface_notice_ids"]);
     }
@@ -340,6 +349,12 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     // Stored objects an earlier client reads with unknown fields refused
     // (ADR 0041): a link's choice, a sent message's flag and what a
     // teammate's publication carries.
+    if !granted.has("sender_source") {
+        strip(value, is_message, &["sender_source"]);
+    }
+    if !granted.has("message_paths") {
+        recipients_to_everyone(value);
+    }
     if !granted.has("remote_messages") {
         strip(value, is_remote_link, &["share_messages"]);
         strip(value, is_message, &["remote"]);
@@ -399,13 +414,19 @@ fn event_needs(event: &Event) -> Needs {
     match event {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
+        E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         // Made by a client's reader, never sent: no daemon holds one.
         E::Opaque { .. } => Needs::Capability("opaque_events"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
+        E::SessionLimited { .. } => Needs::Capability("session_limits"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
+        E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
+        E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
+            Needs::Capability("worked_examples")
+        }
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
         // Added at version 4 without a new version (roadmap B28 and C9).
@@ -498,6 +519,26 @@ fn strip(value: &mut Value, is: fn(&Map<String, Value>) -> bool, keys: &[&str]) 
                 }
             }
             fields.values_mut().for_each(|field| strip(field, is, keys));
+        }
+        _ => {}
+    }
+}
+
+/// A message to the sessions concerned with files (roadmap E4) reads, to a
+/// client that does not know the recipient, as one to every session: the
+/// daemon already chose who is shown it.
+fn recipients_to_everyone(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(recipients_to_everyone),
+        Value::Object(fields) => {
+            if fields.get("kind").and_then(Value::as_str) == Some("paths")
+                && has_all(fields, &["paths", "at_ms", "generation"])
+            {
+                fields.clear();
+                fields.insert("kind".into(), Value::String("everyone".into()));
+            } else {
+                fields.values_mut().for_each(recipients_to_everyone);
+            }
         }
         _ => {}
     }
@@ -602,6 +643,9 @@ fn without_briefing_outcomes(outcome: &mut Outcome) {
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
+        Command::Examples { .. } | Command::RetireExample { .. } | Command::ShowExample { .. } => {
+            granted.has("worked_examples")
+        }
         Command::SendMessage { remote, .. } => granted.has("remote_messages") || !remote,
         Command::Reserve { .. } => granted.has("reservations"),
         Command::IntentPlan { .. } => granted.has("intent_contracts"),
@@ -619,6 +663,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             granted.has("rename_holds") || !calls.is_empty() || renamed.is_empty()
         }
         Command::ReportKeys { .. } => granted.has("versioned_keys"),
+        Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
         _ => true,
     }
 }
@@ -668,6 +713,10 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
             symbol_findings, ..
         } if !granted.has("symbol_findings") => *symbol_findings = None,
         Command::CheckCalls { renamed, .. } if !granted.has("rename_holds") => renamed.clear(),
+        // The sender is still recorded; only where it came from is lost.
+        Command::SendMessage { sender_source, .. } if !granted.has("sender_source") => {
+            *sender_source = None;
+        }
         // Decided per file, as ADR 0043 keeps a request without keys.
         Command::AdmitTool { keys, .. } if !granted.has("versioned_keys") => keys.clear(),
         _ => {}

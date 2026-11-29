@@ -59,11 +59,14 @@ under the gate the repository declares in `.langspan/land.json`.**
   `STATE_DIR/land-gate-WORKSPACE.log`, owner-only and replaced on each run,
   not to the caller. When the gate fails, its last 40 lines are printed
   before the outcome line, then where the whole output is.
-- **A stale turn.** The turn records the session that holds it and ends at
-  its deadline: one attempt's Git budgets plus the gate's `timeout_s`. A
-  landing whose process ended leaves the turn to that deadline; the next
-  landing then takes it. Shortening that wait (a turn renewed while the gate
-  runs) is a later slice.
+- **A stale turn.** The turn records the session that holds it and lasts
+  60 s from each renewal. The landing renews it every 20 s while it works,
+  the gate included, so a landing whose process ended leaves the turn for at
+  most 60 s, not the gate's whole `timeout_s`; the next landing in line then
+  takes it. Renewing is the holder asking for its own turn, never liveness:
+  a turn that has ended is not brought back, and the landing that lost it
+  pushes nothing. Renewing stops once every attempt's budget, the gate's
+  `timeout_s` included, has passed, so no turn is held without a limit.
 
 ## Consequences
 
@@ -77,6 +80,22 @@ under the gate the repository declares in `.langspan/land.json`.**
 - A fresh checkout per gate run rebuilds what the gate builds. A repository
   shares build output through its own settings, such as `CARGO_TARGET_DIR`
   in the caller's environment, which the gate inherits.
-- Not yet built (issue #725): closing the issues a landed commit fixes,
-  landing the session's unlanded commits when none are named, and a test
-  that this repository's gate covers every check CI runs on a pull request.
+- This repository's gate, `scripts/land-gate.sh`, runs every check its CI
+  runs on a pull request as the workflow writes it, or lists why not, and
+  `tests/land_gate_ci.rs` fails when a workflow gains one it lacks.
+- **Closing what landed.** An integration branch is often not the default
+  branch, where a host closes an issue on `Fixes #N`. An optional
+  `close_issue` command, read and bounded like the gate and required to
+  name `{issue}`, runs once a landing is pushed, for each issue a landed
+  commit's message closes with a GitHub keyword, with `{issue}` and
+  `{commit}` (the landed commit) replaced. LangSpan doesn't talk to an issue
+  tracker itself; this repository's command is `gh issue close`. A failure
+  doesn't undo the landing; it is reported as not closed.
+- **The session's own commits by default.** `commit --mine` writes the
+  session's ID into the reflog message of the branch move it makes
+  (`langspan commit --mine SESSION`), so Git itself records which session
+  made which commit, on this machine. `land` with no commits named takes
+  the session's commits on `HEAD` from that reflog and leaves out each one
+  `git cherry` finds an equivalent of on the fetched branch, such as the
+  copy an earlier landing made, oldest first. Commits made before this, or
+  by plain `git commit`, are named by hand.

@@ -27,3 +27,14 @@
 {"name":"release-unknown-turn","now_ms":6100,"command":{"op":"release_turn","workspace_id":"app","onto":"main","turn_id":"no-such-turn","attempts":[]}}
 {"name":"leave-queue-bob","now_ms":6200,"command":{"op":"leave_turn_queue","workspace_id":"app","onto":"main","ticket":"take-turn-bob-queued","reason":"cancelled"}}
 {"name":"leave-queue-unknown-ticket","now_ms":6300,"command":{"op":"leave_turn_queue","workspace_id":"app","onto":"main","ticket":"no-such-ticket","reason":"cancelled"}}
+{"name":"prompt-alice","now_ms":7000,"command":{"op":"session_prompt","session_id":"claude-code.alice","summary":"Add the invoices endpoint"}}
+{"name":"edit-alice","now_ms":7100,"command":{"op":"observe","session_id":"claude-code.alice","operation_id":"op-invoices","source":"claude-code","tool":"Edit","paths":["src/api/invoices.rs"],"result":"succeeded"}}
+{"name":"check-passed-example","now_ms":9000,"prepared":{"op":"record_check_prepared","check":{"op":"record_check","workspace_id":"app","name":"unit","command":"cargo test","tree_oid":"6666666666666666666666666666666666666666","inputs":[],"result":{"type":"passed"},"duration_ms":1000},"examples":[{"session_id":"claude-code.alice","example_id":"example-1","added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices() -> u32"}],"used":[{"name":"paginate","path":"src/api/page.rs","signature":"pub fn paginate(n: u32) -> u32"}]},{"session_id":"codex.bob","example_id":"example-2","added":[{"name":"x","path":"src/x.rs","signature":"fn x()"}],"used":[]}],"wall_ms":1800000000000}}
+{"name":"check-prepared-not-a-check","now_ms":9100,"prepared":{"op":"record_check_prepared","check":{"op":"status"},"examples":[],"wall_ms":1800000000000}}
+{"name":"show-example-bob","now_ms":9200,"command":{"op":"show_example","session_id":"codex.bob","example_id":"example-1"}}
+{"name":"show-example-bob-again","now_ms":9300,"command":{"op":"show_example","session_id":"codex.bob","example_id":"example-1"}}
+{"name":"show-example-unknown-session","now_ms":9400,"command":{"op":"show_example","session_id":"codex.nobody","example_id":"example-1"}}
+{"name":"examples-app","now_ms":9500,"command":{"op":"examples","workspace_id":"app"}}
+{"name":"retire-example","now_ms":9600,"command":{"op":"retire_example","workspace_id":"app","example_id":"example-1"}}
+{"name":"retire-example-again","now_ms":9700,"command":{"op":"retire_example","workspace_id":"app","example_id":"example-1"}}
+{"name":"retire-example-bad-id","now_ms":9800,"command":{"op":"retire_example","workspace_id":"app","example_id":"two words"}}

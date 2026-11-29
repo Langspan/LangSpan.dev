@@ -1,6 +1,6 @@
 //! `langspan COMMAND`: which driver each command line goes to.
 
-use crate::check::{auto_check, evidence, flaky_tests};
+use crate::check::{auto_check, evidence, examples, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
@@ -93,6 +93,12 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["check", "flaky", workspace] if command.is_empty() => {
             return flaky_tests(&state_dir, workspace, &mut options, json);
         }
+        ["example", "list", workspace] if command.is_empty() => {
+            return examples(&state_dir, workspace, None, &mut options, json);
+        }
+        ["example", "retire", workspace, id] if command.is_empty() => {
+            return examples(&state_dir, workspace, Some(id), &mut options, json);
+        }
         ["check", "run", workspace] | ["check", "status", workspace] => {
             return evidence(
                 &state_dir,
@@ -114,6 +120,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["count"] => return refusal_count(&state_dir, &mut options, json),
+        ["git-trouble", workspace] if command.is_empty() => {
+            return crate::local::git_trouble(&state_dir, workspace, &mut options, json);
+        }
         ["briefing", "stats", workspace] if command.is_empty() => {
             return briefing_stats(&state_dir, workspace, &options, json);
         }
@@ -138,6 +147,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         }
         ["status"] if options.remove("--mine").is_some() => {
             return status_mine(&state_dir, &mut options, json);
+        }
+        ["land"] if !options.contains_key("--onto") && command.is_empty() => {
+            return crate::land::land_commits(&state_dir, &[], &mut options, json);
         }
         ["integrate", "check", workspace, branches @ ..] | ["land", workspace, branches @ ..] => {
             return integrate(

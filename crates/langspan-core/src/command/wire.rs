@@ -5,9 +5,11 @@ use crate::{
     CallSite, CheckReport, CheckResult, Command, FileState, InterfaceChange, KeyReport, KeyedWrite,
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
     PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom,
-    SourceOrigin, SymbolFindings, TestResults, ToolIdentity, ToolResult, TrailFacts, TurnQueueing,
-    WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
+    SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity, ToolResult, TrailFacts,
+    TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
 };
+
+use crate::{GitTroubleKind, GitVerb};
 
 // Serde's internally tagged unit variants ignore extra fields. The empty struct
 // variant here preserves Command::Status while enforcing the wire contract.
@@ -266,6 +268,22 @@ pub(super) enum CommandWire {
         name: Option<String>,
         test: String,
     },
+    /// Read-only: the workspace's worked examples (roadmap C11).
+    Examples {
+        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
+    /// Retire a worked example: it is offered no more.
+    RetireExample {
+        workspace_id: String,
+        example_id: String,
+    },
+    /// The session's briefing offered it the worked example.
+    ShowExample {
+        session_id: String,
+        example_id: String,
+    },
     /// Run `argv` automatically after a session's writes in the workspace,
     /// recorded as check `name`. Replaces any earlier automatic check.
     AutoCheckEnable {
@@ -395,10 +413,17 @@ pub(super) enum CommandWire {
         to: Option<String>,
         text: String,
         paths: Vec<String>,
+        /// Address it to the sessions concerned with any of these files at
+        /// each briefing (roadmap E4). Exclusive with `to` and `remote`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to_paths: Vec<String>,
         /// Publish it to the sessions on other machines too (ADR 0041,
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]
         remote: bool,
+        /// Where `from` came from: `shell_hook`, `given` or `mcp`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender_source: Option<String>,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
@@ -552,6 +577,9 @@ pub(super) enum CommandWire {
         workspace_id: Option<String>,
         from_ms: u64,
     },
+    GitTrouble {
+        workspace_id: String,
+    },
     /// Read-only, answered from the event log: the coordination report of
     /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
     /// session and per host kind.
@@ -564,6 +592,12 @@ pub(super) enum CommandWire {
     /// being the end, once per session, kind and path set per day (H5).
     Count {
         days: Vec<u64>,
+    },
+    Usage {
+        #[serde(default)]
+        workspace_id: Option<String>,
+        #[serde(default)]
+        from_ms: Option<u64>,
     },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
@@ -621,6 +655,12 @@ pub(super) enum CommandWire {
         changed: Vec<ObservedFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
+    },
+    RecordUsage {
+        session_id: String,
+        #[serde(default)]
+        model: Option<String>,
+        tokens: TokenCounts,
     },
     // -----------------------------------------------------------------------
     // The source graph
@@ -829,6 +869,11 @@ pub(super) enum CommandWire {
         workspace_id: String,
         repository_id: String,
         branch_ref: Option<String>,
+    },
+    RecordGitTrouble {
+        session_id: String,
+        kind: GitTroubleKind,
+        verb: GitVerb,
     },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns

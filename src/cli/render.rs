@@ -1,5 +1,6 @@
 //! What the `langspan` command prints.
 
+mod examples;
 mod graph;
 mod intents;
 mod landing;
@@ -11,6 +12,7 @@ mod workspaces;
 
 use crate::protocol::Response;
 use crate::today::utc;
+use crate::usage;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
     print_paths, print_write_check,
@@ -214,6 +216,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Local branch observation {}: {:?} -> {:?}.",
             observation.observation_id, observation.branch_ref, observation.head_oid
         ),
+        Outcome::GitTroubleRecorded { session_id } => {
+            println!("Git trouble recorded for session {session_id}.")
+        }
         // State, the event log and Git state
         Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
         Outcome::StatusRecords { records, next } => {
@@ -423,6 +428,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::FlakyTestForgotten {
             test, forgotten, ..
         } => println!("Forgot {test:?}: {forgotten}."),
+        Outcome::Examples { .. }
+        | Outcome::ExampleRetired { .. }
+        | Outcome::ExampleShown { .. } => examples::print(&response.outcome),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
         // Landings and landing turns
         Outcome::Landed { landing } => println!(
@@ -597,6 +605,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 crate::today::text(today, &crate::today::shown(&today.window), None)
             );
         }
+        Outcome::GitTrouble { live } => println!("{}", crate::git_trouble::live_line(live)),
         Outcome::Report { report } => println!("{}", crate::report::text(report)),
         Outcome::Count { count } => println!(
             "{} refusals from {} to {} (UTC).",
@@ -604,6 +613,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             utc(count.from_ms),
             utc(count.to_ms)
         ),
+        o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
         Outcome::StatusLine { line } => println!("{}", line.text()),
         // Refusals, the conflict policy and waits
         Outcome::RefusalRecorded { session_id } => {

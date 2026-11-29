@@ -13,6 +13,8 @@ use std::{
 };
 mod admit;
 mod deny;
+mod example_offer;
+mod git_trouble;
 mod lifecycle;
 mod main_moved;
 mod observe;
@@ -23,6 +25,7 @@ mod rename_hold;
 mod search_context;
 mod shell_hooks;
 mod tool_call;
+mod usage;
 mod workspace;
 pub use crate::briefing::BRIEFING_LIMIT;
 use crate::briefing::preview::fits_whole;
@@ -39,6 +42,7 @@ pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 pub(crate) use admit::*;
 pub(crate) use deny::*;
+pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]

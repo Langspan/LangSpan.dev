@@ -4,16 +4,11 @@ use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
 use crate::{install::detect::UserHome, protocol::PROTOCOL_VERSION};
+use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
-/// What `doctor` learned from the coordinator about where LangSpan is in use.
-struct InUse {
-    /// Registered workspace roots.
-    roots: Vec<PathBuf>,
-    /// The hosts named by registered sessions' IDs.
-    hosts: std::collections::BTreeSet<String>,
-}
+mod in_use;
 
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
@@ -25,6 +20,16 @@ pub fn doctor(
     home: &UserHome,
     json: bool,
 ) -> Result<u8, crate::Error> {
+    Ok(report(&findings(state_dir, root, home)?, json))
+}
+
+/// What `doctor` found, each as whether it is fine and what it says. Reads
+/// only; `langspan_doctor` returns it over MCP (ADR 0025).
+pub(crate) fn findings(
+    state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    home: &UserHome,
+) -> Result<Vec<(bool, String)>, crate::Error> {
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
     note(
@@ -66,18 +71,7 @@ pub fn doctor(
             ),
         ),
         Ok((state, _)) => {
-            in_use = Some(InUse {
-                roots: state
-                    .workspaces
-                    .values()
-                    .map(|workspace| PathBuf::from(&workspace.root))
-                    .collect(),
-                hosts: state
-                    .sessions
-                    .keys()
-                    .filter_map(|id| id.as_str().split_once('.').map(|(host, _)| host.to_owned()))
-                    .collect(),
-            });
+            in_use = Some(InUse::new(&state));
             note(
                 true,
                 format!(
@@ -215,7 +209,7 @@ pub fn doctor(
                 }
                 if let Some(link) = state.remote_links.get(id) {
                     let heard = state
-                        .remote_peers
+                        .remote_peers()
                         .values()
                         .filter(|peer| &peer.workspace_id == id)
                         .count();
@@ -367,6 +361,17 @@ pub fn doctor(
                     }
                 ),
             );
+            // Only this coordinator's bindings judge hooks that talk to it.
+            let here = managed
+                .iter()
+                .filter(|hook| install::same_directory(&hook.state_dir, state_dir))
+                .map(|hook| (hook.workspace_id.as_str(), hook.root.as_path()));
+            for text in in_use
+                .iter()
+                .flat_map(|in_use| in_use.misbound(vendor.name(), here.clone()))
+            {
+                note(false, text);
+            }
             if let Some(mcp) = vendor.project_mcp_file() {
                 let name = vendor.name();
                 let mcp = root.join(mcp);
@@ -455,7 +460,17 @@ pub fn doctor(
     for text in gemini_leftovers(home, root) {
         note(false, text);
     }
-    Ok(report(&findings, json))
+    Ok(findings)
+}
+
+/// The `--json` form of `findings`, which `langspan_doctor` returns too.
+pub(crate) fn findings_json(findings: &[(bool, String)]) -> serde_json::Value {
+    let problems = findings.iter().filter(|(ok, _)| !ok).count();
+    let items: Vec<serde_json::Value> = findings
+        .iter()
+        .map(|(ok, text)| serde_json::json!({"ok": ok, "detail": text}))
+        .collect();
+    serde_json::json!({"problems": problems, "findings": items})
 }
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
@@ -463,14 +478,7 @@ pub fn doctor(
 fn report(findings: &[(bool, String)], json: bool) -> u8 {
     let problems = findings.iter().filter(|(ok, _)| !ok).count();
     if json {
-        let items: Vec<serde_json::Value> = findings
-            .iter()
-            .map(|(ok, text)| serde_json::json!({"ok": ok, "detail": text}))
-            .collect();
-        println!(
-            "{}",
-            serde_json::json!({"problems": problems, "findings": items})
-        );
+        println!("{}", findings_json(findings));
     } else {
         for (ok, text) in findings {
             println!("{} {text}", if *ok { "ok" } else { "FIX" });
@@ -892,7 +900,7 @@ fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool,
     };
     let current = hermes_profile::names_state_dir(&block, state_dir);
     let text = if current {
-        "LangSpan's hooks are in {}. A Hermes session is coordinated only in the directory its gateway started in: the hooks report the gateway's directory, not the session's (ADR 0053, issue #719). The Hermes agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
+        "LangSpan's hooks are in {}. A Hermes session is placed in the directory its profile's state.db records for it, since the hooks report the gateway's directory, not the session's; a session with no row there gets no decision (ADR 0053, issue #719). The Hermes agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
     } else {
         "LangSpan's hooks in {} use a different state directory than this command, so they talk to a different coordinator; run `langspan install --hosts hermes --apply` with this command's state directory."
     };

@@ -68,6 +68,11 @@ export interface BranchObservedOutcome {
   observation: BranchObservation;
 }
 
+export interface GitTroubleRecordedOutcome {
+  type: "git_trouble_recorded";
+  session_id: string;
+}
+
 export interface BriefingOutcome {
   type: "briefing";
   briefing: Briefing;

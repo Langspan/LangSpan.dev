@@ -47,11 +47,14 @@ impl Command {
             | Command::GraphExport { .. }
             | Command::GraphImport { .. }
             | Command::CheckWrite { .. }
-            | Command::CheckCalls { .. } => Route::Index,
+            | Command::CheckCalls { .. }
+            | Command::Examples { .. } => Route::Index,
             Command::Events { .. }
             | Command::Today { .. }
+            | Command::GitTrouble { .. }
             | Command::Report { .. }
             | Command::Count { .. }
+            | Command::Usage { .. }
             | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
@@ -103,6 +106,8 @@ impl Command {
             | Command::RemoteWithdrawn { .. }
             | Command::RecordCheck { .. }
             | Command::ForgetFlakyTest { .. }
+            | Command::RetireExample { .. }
+            | Command::ShowExample { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
             | Command::RecordLanding { .. }
@@ -126,6 +131,7 @@ impl Command {
             | Command::RecordRefusal { .. }
             | Command::SetPolicy { .. }
             | Command::RecordWait { .. }
+            | Command::RecordUsage { .. }
             | Command::AcknowledgeInterface { .. }
             | Command::BetweenSteps { .. }
             | Command::InterfaceShown { .. }
@@ -136,6 +142,7 @@ impl Command {
             | Command::ObserveDisk { .. }
             | Command::ObserveBranch { .. }
             | Command::ObserveWorkspaceGit { .. }
+            | Command::RecordGitTrouble { .. }
             | Command::SessionPrompt { .. }
             | Command::SetPromptTargets { .. }
             | Command::ObservePresence { .. }
@@ -147,7 +154,8 @@ impl Command {
             | Command::Adopt { .. }
             | Command::BriefPrepared { .. }
             | Command::RememberPrepared { .. }
-            | Command::NoteAnchorsPrepared { .. } => Route::Decide,
+            | Command::NoteAnchorsPrepared { .. }
+            | Command::RecordCheckPrepared { .. } => Route::Decide,
         }
     }
 }

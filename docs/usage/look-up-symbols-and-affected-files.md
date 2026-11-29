@@ -576,5 +576,117 @@ again is answered as the same call, so a retry after a refusal needs a new one.
 An agent can ask for the same rename with the MCP tool `langspan_refactor`:
 `operation` `rename`, `symbol`, `to`, `request_id`, and with `apply` true the
 `session_id` to journal it as. Its result is the `--json` report with
-`exit_code` and `request_id` added. Adding a parameter, moving a definition and
-recipes are not built yet ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).
+`exit_code` and `request_id` added.
+
+## Add a parameter across files
+
+`refactor add-parameter` adds a last parameter to one function's definition
+and passes a default argument last in every call, as one change:
+
+```sh
+./target/release/langspan refactor add-parameter PROJECT --symbol upload \
+  --parameter 'retries: u32' --default 3
+```
+
+```text
+Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:1): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -5,1 +5,1 @@
+-    net::upload("upload");
++    net::upload("upload", 3);
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -1,1 +1,1 @@
+-pub fn upload(path: &str) -> usize {
++pub fn upload(path: &str, retries: u32) -> usize {
+```
+
+The files are searched, and the plan written, as for a rename. Each site's
+place in the syntax tree decides what changes: a definition with a parameter
+list takes `--parameter` as its last item, a call takes `--default` as its last
+argument, and an import is left. Both texts are written as given, at most 256
+bytes each on one line. Besides the rename's conditions, `--apply` changes
+nothing when a site is used as a value rather than called (`run(upload)`), or
+when a list ends in an item a new one cannot follow: a spread or splat, a
+keyword or named argument, a parameter with a default, an optional or variadic
+parameter, or C's `(void)`. `--json` lists these with `why` `not_called` or
+`no_room`, and the plan has `parameter` with its `text` and `default`. Peers
+working on the affected files are told of the definition's new signature.
+`langspan_refactor` runs it as `operation` `add_parameter`, with `symbol`,
+`parameter` and `default`.
+
+## Move a definition to another file
+
+`refactor move` moves one definition, with the comments and attributes right
+above it, to the end of another file of the same language in the same
+directory, and rewrites the paths that reach it through the module it leaves:
+
+```sh
+./target/release/langspan refactor move PROJECT --symbol upload --to src/transfer.rs
+```
+
+```text
+Move upload to src/transfer.rs (defined at src/net.rs:1): 7 line(s) in 3 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -6,1 +6,1 @@
+-    net::upload("upload");
++    transfer::upload("upload");
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -1,3 +0,0 @@
+-pub fn upload(path: &str) -> usize {
+-    path.len()
+-}
+--- a/src/transfer.rs
++++ b/src/transfer.rs
+@@ -1,0 +2,4 @@
++
++pub fn upload(path: &str) -> usize {
++    path.len()
++}
+```
+
+Rust and Go are moved; other languages refuse `--apply`. The destination must
+already exist (in Rust, with its `mod` declared). A Go package is its
+directory, so no caller changes. In Rust, a path written through the module
+left (`net::upload`, `use crate::net::upload;`) is rewritten to the module
+joined, and a bare `upload` is left where its file imports it that way. Besides
+the rename's conditions, `--apply` changes nothing when the file it leaves
+still uses the name (`why` `left_behind`), a grouped or glob import reaches it
+(`unqualified`), the destination already uses it (`in_destination`), or the
+definition uses a name its file defines (in Rust) or imports that the
+destination does not import the same way. The diff of a file that loses or
+gains lines is one hunk between the lines both versions share.
+`langspan_refactor` runs it as `operation` `move`, with `symbol` and `to` the
+destination.
+
+## Run a recipe of refactors
+
+A recipe is a named list of these operations that you keep in the state
+directory, in `recipes/NAME.json`; LangSpan never reads one from a repository.
+Each step has the fields of `langspan_refactor`:
+
+```json
+[
+  {"operation": "rename", "symbol": "upload", "to": "put_file"},
+  {"operation": "add_parameter", "symbol": "put_file", "parameter": "retries: u32", "default": "3"}
+]
+```
+
+```sh
+./target/release/langspan refactor recipe PROJECT --name tidy
+./target/release/langspan refactor recipe PROJECT --name tidy --apply --session claude-code.alice
+```
+
+A recipe holds 1 to 16 steps in a regular file of at most 64 KiB; a symbolic
+link is refused. The dry run plans only the first step, since each later
+step's plan depends on what the steps before it write. With `--apply`, the
+steps run in order, each its own admitted change of the session, with the same
+refusals as when run alone; a step after the first waits up to 20 seconds for
+the index to see the step before it. The run stops at the first step that
+changes nothing and says how many were applied (`Applied 1 of 2 step(s).`, exit
+code 1); the steps before it stay written. `--json` gives `recipe`,
+`operations`, `steps` (each step's report, as for one operation) and
+`applied`.

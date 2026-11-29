@@ -158,12 +158,36 @@ text, so it can return fewer notes than the CLI (with `truncated: true`) to
 keep the whole reply within one 64 KiB frame.
 
 `message` addresses a registered session in the same workspace. Without `--to`,
-it addresses every other session; without `--from`, its sender label is the
-owner. These labels do not authenticate the sender. Messages arrive through the
+it addresses every other session. Run from an agent's shell tool (Claude Code,
+Codex, Gemini CLI or Cursor with the hooks installed), it takes its sender from
+the session running it, so `--from` is not needed: the message records
+`sender_source: "shell_hook"`. `--from` naming that session is accepted;
+naming another is refused with `sender_differs`, and nothing is sent. If
+several sessions run the command at once it is refused until `--from` names
+one of them. From a terminal, `--from SESSION` is taken as given
+(`sender_source: "given"`, and the reader's line says "sender given by hand"),
+and without it the sender is the owner. A message sent through MCP records
+`sender_source: "mcp"`. `remember` and `handoff` take their session from the
+running call the same way. None of this authenticates the sender: any local
+process that can reach the owner-only socket can still send under any
+registered session. Messages arrive through the
 next session-start or prompt hook; Claude Code can also receive them after a
 completed tool call during a turn. An idle session is not awakened. A handoff
 waits for the next other session's start, prompt or delivered MCP briefing and
 does not change leases, intents or recorded activity.
+
+To tell the sessions working on a file without naming them, add `--to-path`:
+`langspan message demo "api.rs changed shape." src/api.rs --to-path --from alice`.
+The paths after the text then also choose the recipients (at most 8). Who is
+told is decided at each briefing, not at send time: a session receives it when
+one of those files is held, declared in an intent, recently edited or read by
+it, for 30 minutes after the send (the briefing horizon), including a session
+that starts on the file later. The sender never receives it, and each session
+receives it once. It cannot be combined with `--to` or `--remote`. The briefing
+line reads `From session alice to sessions working on "src/api.rs": ...`. A
+client that does not know the recipient (capability `message_paths`) sees it as a
+message to every session. Addressing by symbol and the send result's
+`now_concerned` list are not built yet (issue #63).
 
 Delivery acknowledges a message; it does not establish that the model acted on
 it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To acknowledge

@@ -357,7 +357,7 @@ fn a_received_publication_is_ordered_by_its_senders_sequence_alone() {
             }
         ));
     }
-    let held = &state.remote_peers[&format!("work:{THEM}")];
+    let held = &state.remote_peers()[&format!("work:{THEM}")];
     assert_eq!(held.publication.work[0].recent, ["src/a.rs"]);
     assert_eq!(held.received_ms, 100, "a replay does not refresh its age");
     assert!(accepted(receive(
@@ -477,7 +477,7 @@ fn a_briefing_names_a_teammates_work_until_they_go_quiet_or_publication_is_disab
         },
         2_000_005,
     ));
-    assert!(state.remote_peers.is_empty());
+    assert!(state.remote_peers().is_empty());
     let link = &state.remote_links["work"];
     assert!(
         !link.enabled && !link.withdrawn,
@@ -680,7 +680,7 @@ fn a_withdrawn_publication_removes_the_teammate_and_its_briefing() {
         },
         10,
     ));
-    assert_eq!(state.remote_peers.len(), 1);
+    assert_eq!(state.remote_peers().len(), 1);
     let gone = Publication {
         work: Vec::new(),
         withdrawn: true,
@@ -717,7 +717,7 @@ fn a_withdrawn_publication_removes_the_teammate_and_its_briefing() {
         12,
     ));
     assert!(
-        state.remote_peers.is_empty(),
+        state.remote_peers().is_empty(),
         "the teammate is shown as gone"
     );
     // Seen again on every later pass: nothing more happens.

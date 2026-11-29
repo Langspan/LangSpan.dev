@@ -134,7 +134,7 @@ also drops, on receipt, any failed, passed or skipped name redaction would
 change, so a request made straight to the socket keeps none either. A run that
 passed and skipped more tests than fit teaches nothing, since the skips left
 out would read as passes. A name over 200 bytes, with a control character or
-anything redaction would change is left out. Output no parser recognises
+anything redaction would change is left out. Output no parser recognizes
 names nothing, and nothing is learned from it. `integrate check` sends no
 names: each of its runs is a new combined tree.
 
@@ -202,7 +202,7 @@ known to flip, newest flip first, at most 100: test, check name, runs, flips
 and the age of the last flip (from the daemon's wall clock, for people).
 `--forget TEST [--name NAME] --request-id ID` records `flaky_test_forgotten`
 and clears it, with its result in each check's last result, so no flip is
-counted against a result from before and its next failure is unlabelled. A
+counted against a result from before and its next failure is unlabeled. A
 test or check name that looks like a secret is refused before a receipt or an
 event holds it, since such a name is never learned. Forgetting is the owner's
 choice, so there is no MCP tool for it. Names stay in the local event log;
@@ -224,7 +224,7 @@ Git and a `cargo test`-shaped program that fails on a schedule, in
 `tests/auto_checks.rs`: a failure that passes on its rerun records one flip;
 a failure, a write, then a pass records none; after two flips the briefing
 labels the failure, `check status` still says failed and a landing is not
-ready; `--forget` makes the next failure unlabelled; a failure that took
+ready; `--forget` makes the next failure unlabeled; a failure that took
 longer than `flaky_rerun_max_s` is not run again; a rerun that hangs is
 stopped at `flaky_rerun_max_s`, not the check's limit; a write made and undone
 while the rerun runs records no flip; two `check run`s of one tree record a
@@ -287,7 +287,7 @@ This tree also holds writes by codex session bob since the check before your wri
 
 When the output named more failing tests than the 100 names kept, a line says
 so and that the rest are not listed or classified. Without a baseline the
-failures are listed as before; output no parser recognises gives the same
+failures are listed as before; output no parser recognizes gives the same
 briefing as before.
 
 **Never done.** Classification changes no record, no result and nothing

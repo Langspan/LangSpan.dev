@@ -543,3 +543,224 @@
     "left": false
   }
 }
+## prompt-alice
+{
+  "events": [
+    {
+      "type": "session_prompted",
+      "session_id": "claude-code.alice",
+      "summary": "Add the invoices endpoint",
+      "at_ms": 7000,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "session_prompted",
+    "session_id": "claude-code.alice"
+  }
+}
+## edit-alice
+{
+  "events": [
+    {
+      "type": "operation_observed",
+      "observation": {
+        "observation_id": "edit-alice",
+        "session_id": "claude-code.alice",
+        "workspace_id": "app",
+        "operation_id": "op-invoices",
+        "source": "claude-code",
+        "tool": "Edit",
+        "paths": [
+          "src/api/invoices.rs"
+        ],
+        "result": "succeeded",
+        "lease_id": null,
+        "lease_relation": "not_admitted",
+        "concurrent_holders": [],
+        "observed_at_ms": 7100,
+        "generation": 1
+      }
+    }
+  ],
+  "outcome": {
+    "type": "observed",
+    "observation": {
+      "observation_id": "edit-alice",
+      "session_id": "claude-code.alice",
+      "workspace_id": "app",
+      "operation_id": "op-invoices",
+      "source": "claude-code",
+      "tool": "Edit",
+      "paths": [
+        "src/api/invoices.rs"
+      ],
+      "result": "succeeded",
+      "lease_id": null,
+      "lease_relation": "not_admitted",
+      "concurrent_holders": [],
+      "observed_at_ms": 7100,
+      "generation": 1
+    }
+  }
+}
+## check-passed-example
+{
+  "events": [
+    {
+      "type": "check_recorded",
+      "check": {
+        "check_id": "check-passed-example",
+        "workspace_id": "app",
+        "name": "unit",
+        "command": "cargo test",
+        "tree_oid": "6666666666666666666666666666666666666666",
+        "head_oid": null,
+        "inputs": [],
+        "result": {
+          "type": "passed"
+        },
+        "duration_ms": 1000,
+        "recorded_ms": 9000,
+        "generation": 1
+      }
+    },
+    {
+      "type": "example_recorded",
+      "example": {
+        "example_id": "example-1",
+        "workspace_id": "app",
+        "session_id": "claude-code.alice",
+        "task": "Add the invoices endpoint",
+        "check_name": "unit",
+        "files": [
+          "src/api/invoices.rs"
+        ],
+        "added": [
+          {
+            "name": "list_invoices",
+            "path": "src/api/invoices.rs",
+            "signature": "pub fn list_invoices() -> u32"
+          }
+        ],
+        "used": [
+          {
+            "name": "paginate",
+            "path": "src/api/page.rs",
+            "signature": "pub fn paginate(n: u32) -> u32"
+          }
+        ],
+        "recorded_wall_ms": 1800000000000,
+        "offered_wall_ms": 1800000000000
+      }
+    }
+  ],
+  "outcome": {
+    "type": "check_recorded",
+    "check": {
+      "check_id": "check-passed-example",
+      "workspace_id": "app",
+      "name": "unit",
+      "command": "cargo test",
+      "tree_oid": "6666666666666666666666666666666666666666",
+      "head_oid": null,
+      "inputs": [],
+      "result": {
+        "type": "passed"
+      },
+      "duration_ms": 1000,
+      "recorded_ms": 9000,
+      "generation": 1
+    }
+  }
+}
+## check-prepared-not-a-check
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_command",
+    "message": "A prepared check holds a check record"
+  }
+}
+## show-example-bob
+{
+  "events": [
+    {
+      "type": "example_shown",
+      "workspace_id": "app",
+      "example_id": "example-1",
+      "session_id": "codex.bob",
+      "wall_ms": 1800000000000
+    }
+  ],
+  "outcome": {
+    "type": "example_shown",
+    "session_id": "codex.bob",
+    "example_id": "example-1",
+    "shown": true
+  }
+}
+## show-example-bob-again
+{
+  "events": [],
+  "outcome": {
+    "type": "example_shown",
+    "session_id": "codex.bob",
+    "example_id": "example-1",
+    "shown": false
+  }
+}
+## show-example-unknown-session
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "unknown_session",
+    "message": "Register the session before it is offered an example"
+  }
+}
+## examples-app
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
+  }
+}
+## retire-example
+{
+  "events": [
+    {
+      "type": "example_retired",
+      "workspace_id": "app",
+      "example_id": "example-1"
+    }
+  ],
+  "outcome": {
+    "type": "example_retired",
+    "workspace_id": "app",
+    "example_id": "example-1",
+    "retired": true
+  }
+}
+## retire-example-again
+{
+  "events": [],
+  "outcome": {
+    "type": "example_retired",
+    "workspace_id": "app",
+    "example_id": "example-1",
+    "retired": false
+  }
+}
+## retire-example-bad-id
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_example_id",
+    "message": "An example ID is 1 to 128 bytes without spaces, as `langspan example list` shows it"
+  }
+}

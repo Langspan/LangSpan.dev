@@ -103,7 +103,6 @@ input.control { min-width: 0; width: 190px; }
 .page { width: min(1680px, calc(100% - 48px)); margin-inline: auto; padding: 22px 0 40px; }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px;
   flex-wrap: wrap; margin-bottom: 18px; }
-.context { color: var(--text-muted); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
 .demo-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .demo-controls input[type="range"] { accent-color: var(--coral-ink); width: 130px; }
 .demo-caption { font-size: 13px; color: var(--text-muted); max-width: 520px; }
@@ -240,29 +239,20 @@ input.control { min-width: 0; width: 190px; }
 .chip { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--sunken); overflow-wrap: anywhere; }
 .quote { font-style: italic; }
 
-/* Health: a collapsed section under the Live canvas. */
-.health { margin-top: 18px; }
-.health > summary { cursor: pointer; list-style: none; border-bottom: 0; }
-.health > summary::-webkit-details-marker { display: none; }
-.health[open] > summary { border-bottom: 1px solid var(--rule); }
-.health > summary .disclose { margin-left: auto; color: var(--text-muted); }
-.health:not([open]) > summary .disclose { transform: rotate(-90deg); }
-.health > summary:hover { background: var(--hover); border-radius: 12px; }
 /* A card's file, one click deeper in its details popover. */
 .live .pop .pop-more { margin-top: 8px; border-top: 1px solid var(--rule); padding-top: 8px; display: grid; gap: 10px; }
 .live .pop .pop-more > summary { cursor: pointer; font-weight: 600; font-size: 12px; min-height: 24px; }
 .live .pop .pop-more .facts { font-size: 12px; }
-.health-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0; }
-.health-card { padding: 14px 16px; border-bottom: 1px solid var(--rule); min-width: 0; }
-.health-card h3 { margin-bottom: 8px; display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
-.health-card .facts { font-size: 12.5px; }
+/* Not coordinated: a section under the Live canvas, only while there is a problem. */
+.uncoordinated { margin-top: 18px; }
+.uncoordinated-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0; }
+.uncoordinated-card { padding: 14px 16px; border-bottom: 1px solid var(--rule); min-width: 0; }
+.uncoordinated-card h3 { margin-bottom: 8px; display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
 .install { display: block; margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: var(--sunken); }
 details.explain { padding: 12px 16px; font-size: 13px; }
 details.explain summary { cursor: pointer; font-weight: 600; }
 details.explain dl { margin-top: 10px; }
 details.counts { margin-top: 18px; }
-.footer { width: min(1680px, calc(100% - 48px)); margin: 0 auto; padding: 0 0 32px; font-size: 12px;
-  color: var(--text-muted); display: flex; gap: 8px 24px; flex-wrap: wrap; justify-content: space-between; }
 
 @media (max-width: 1279px) {
   .layout { grid-template-columns: minmax(0, 1fr) 320px; }
@@ -276,7 +266,7 @@ details.counts { margin-top: 18px; }
   .scope { max-height: 70vh; }
 }
 @media (max-width: 767px) {
-  .topbar-inner, .page, .footer { width: calc(100% - 32px); }
+  .topbar-inner, .page { width: calc(100% - 32px); }
   .brand-product { display: none; }
   h1 { font-size: 21px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -355,7 +345,6 @@ details.counts { margin-top: 18px; }
   <div class="intro">
     <div>
       <h1>Shared work, in view</h1>
-      <p class="context" id="context">Waiting for the coordinator.</p>
     </div>
     <div class="demo-controls" id="demo-controls" hidden>
       <p class="demo-caption" id="demo-caption"></p>
@@ -375,15 +364,14 @@ details.counts { margin-top: 18px; }
     <div class="live-band">
     <div class="live-frame">
       <div class="live-bar">
-        <span class="live-repo" id="live-repo"></span><span class="live-sep" aria-hidden="true">/</span><code id="live-branch"></code>
-        <span class="live-agents"><i aria-hidden="true"></i><span id="live-agents">0 agents</span></span>
+        <span class="live-agents"><i aria-hidden="true"></i><span id="live-agents">0 agents active</span></span>
       </div>
       <div class="live-tools" role="group" aria-label="Camera" data-camera hidden>
-        <button type="button" class="live-pause" data-hero-play>Pause</button><button type="button" aria-label="Zoom in" data-cam="in">+</button><button type="button" aria-label="Zoom out" data-cam="out">−</button><button type="button" aria-label="Fit all work" data-cam="fit">Fit</button><button type="button" aria-label="Follow the newest work" aria-pressed="true" data-cam="follow">Follow newest</button>
+        <button type="button" aria-label="Zoom in" data-cam="in"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg></button><button type="button" aria-label="Zoom out" data-cam="out"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9"/></svg></button><button type="button" aria-label="Fit all work" data-cam="fit">Fit</button><button type="button" aria-label="Follow the newest work" aria-pressed="true" data-cam="follow">Follow newest</button>
       </div>
       <div class="live-main">
         <div class="live-canvas" data-canvas tabindex="0" role="group" aria-label="Agent activity. Arrow keys pan, plus and minus zoom, 0 fits all work, L follows the newest work. With the canvas focused, the wheel scrolls the lanes.">
-          <p class="live-status"><strong data-status-agents>0 agents</strong> working · <span data-status-held>0 writes</span> held in the last 10 min</p>
+          <p class="live-status"><span data-status-held>0 writes</span> held in the last 10 min</p>
           <p class="live-empty" id="live-empty" hidden></p>
           <div class="live-world" data-world>
             <svg class="wires" aria-hidden="true" data-wires></svg>
@@ -399,47 +387,40 @@ details.counts { margin-top: 18px; }
   </figure>
   <!-- The Value view (issue #658): each data-region draws loading, empty, error or full. -->
   <section id="value-view" aria-labelledby="value-heading" hidden>
-    <div class="vv-head"><h2 id="value-heading">Is LangSpan paying off?</h2><p id="value-scope">Reading the value data</p></div>
+    <div class="vv-head"><h2 id="value-heading">Delivery, cost and coordination</h2><p id="value-scope">Reading the value data</p></div>
     <div class="vv-connect" id="value-connect" hidden>
       <p><strong>See delivery stability, the backlog and pull-request flow</strong>Connect GitHub to add CI runs, issues and pull requests. LangSpan reads them through the GitHub CLI you already use.</p>
       <button class="button vv-primary" type="button" data-connect>Connect GitHub</button>
     </div>
     <ul class="kpis" aria-label="Last 24 hours" data-region="strip"><li class="vv-skeleton"><span></span><span></span><span></span></li></ul>
-    <section class="panel" aria-labelledby="value-delivery">
-      <div class="panel-head"><div><div class="panel-title" data-value-icon="land"><h2 id="value-delivery">Delivery</h2></div>
-        <p class="panel-sub">DORA’s four keys, per 4-hour window</p></div>
-        <span class="vv-source" data-value-icon="land">Git tags and GitHub checks</span></div>
-      <div data-region="delivery"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
-    </section>
     <section class="panel" aria-labelledby="value-backlog">
-      <div class="panel-head"><div><div class="panel-title" data-value-icon="note"><h2 id="value-backlog">Backlog</h2></div>
-        <p class="panel-sub">Issues filed against closed</p></div>
-        <span class="vv-source" data-value-icon="note">GitHub issues</span></div>
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-backlog">Backlog</h2></div>
+        <p class="panel-sub">Filed against closed; the gap is the open backlog</p></div>
+        <span class="vv-source">GitHub issues</span></div>
       <div data-region="backlog"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
     </section>
-    <div class="layout">
-      <section class="panel" aria-labelledby="value-cost">
-        <div class="panel-head"><div><div class="panel-title" data-value-icon="layers"><h2 id="value-cost">Cost</h2></div>
-          <p class="panel-sub">Tokens, counted as <span class="mono">langspan tokens</span> counts them</p></div>
-          <span class="vv-source" data-value-icon="file">Agent transcripts</span></div>
-        <div data-region="cost"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
-      </section>
-      <section class="panel" aria-labelledby="value-test">
-        <div class="panel-head"><div><div class="panel-title" data-value-icon="scope"><h2 id="value-test">Controlled test</h2></div>
-          <p class="panel-sub">The coordination benchmark</p></div></div>
-        <div class="vv-state"><strong>No value yet</strong>The dashboard does not read the benchmark’s results. Its own report has them.</div>
-      </section>
-    </div>
+    <section class="panel" aria-labelledby="value-delivery">
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-delivery">Delivery</h2></div>
+        <p class="panel-sub">DORA’s four keys, per 4-hour window</p></div>
+        <span class="vv-source">Git tags and GitHub checks</span></div>
+      <div data-region="delivery"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <section class="panel" aria-labelledby="value-cost">
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-cost">Cost</h2></div>
+        <p class="panel-sub">Tokens, counted as <span class="mono">langspan tokens</span> counts them</p></div>
+        <span class="vv-source">Agent transcripts</span></div>
+      <div data-region="cost"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
     <section class="panel" aria-labelledby="value-work">
-      <div class="panel-head"><div><div class="panel-title" data-value-icon="users"><h2 id="value-work">LangSpan at work</h2></div>
-        <p class="panel-sub">What the coordinator did, last 24 hours</p></div>
-        <span class="vv-source" data-value-icon="machine">Coordinator log</span></div>
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-work">Coordination</h2></div>
+        <p class="panel-sub">What LangSpan did between agents, last 24 hours</p></div>
+        <span class="vv-source">Coordinator log</span></div>
       <div data-region="work"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
     </section>
     <section class="panel" aria-labelledby="value-flow">
-      <div class="panel-head"><div><div class="panel-title" data-value-icon="health"><h2 id="value-flow">Flow</h2></div>
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-flow">Flow</h2></div>
         <p class="panel-sub">Per 4-hour window</p></div>
-        <span class="vv-source" data-value-icon="land">Git and GitHub pull requests and issues</span></div>
+        <span class="vv-source">Git and GitHub pull requests and issues</span></div>
       <div data-region="flow"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
     </section>
     <details class="panel explain vv-method" data-keep="method">
@@ -507,17 +488,12 @@ details.counts { margin-top: 18px; }
     <dl class="facts" id="definitions"></dl>
   </details>
   </div>
-  <details class="panel health" id="health-more">
-    <summary class="panel-head">
-      <span class="panel-title" id="health-title-icon"><span><h2 id="health-heading">Coordinator health</h2><span class="panel-sub" id="health-sub"></span></span></span>
-    </summary>
-    <div class="health-grid" id="health"></div>
-  </details>
+  <!-- Shown under Live only while an agent host or a checkout is not coordinated. -->
+  <section class="panel uncoordinated" id="uncoordinated" aria-labelledby="uncoordinated-heading" hidden>
+    <div class="panel-head"><div class="panel-title" id="uncoordinated-title-icon"><h2 id="uncoordinated-heading">Not coordinated</h2></div></div>
+    <div class="uncoordinated-grid" id="uncoordinated-list"></div>
+  </section>
 </main>
-<footer class="footer">
-  <span>Read-only. This page shows what this coordinator reports, within its limits, and changes nothing.</span>
-  <span id="footer-refresh"></span>
-</footer>
 <script>
 'use strict';
 // Every value from the coordinator is placed with textContent or as an
@@ -852,7 +828,7 @@ function renderKpis(d) {
   const refused = list(d.refused_roots).length;
   byId('kpis').replaceChildren(
     kpi('users', 'Active sessions', num(d.active_agents) === null ? '—' : count(d.active_agents), false,
-      refused ? 'Hooks turned away in ' + plural(refused, 'checkout') + ': their sessions are not counted. See Health'
+      refused ? 'Hooks turned away in ' + plural(refused, 'checkout') + ': their sessions are not counted. See Not coordinated'
         : 'Listed: ' + local + ' on this machine, ' + (shown.length - local) + ' from teammates' + (more ? '; ' + more + ' rows not listed' : ''),
       refused ? 't-bad' : ''),
     kpi('layers', 'Shared paths', total(d.overlaps, d.more_overlaps), false, 'Touched by 2+ sessions in 30 min', 't-accent'),
@@ -1247,45 +1223,22 @@ function renderInspector(d) {
   body.replaceChildren(...content);
 }
 
-function coverage(c) {
-  if (!c || typeof c !== 'object') return 'not available';
-  if (!c.scanned) return 'no complete scan yet';
-  return count(c.current_files) + ' of ' + count(c.indexable_files) + ' files current' + (count(c.partial_files) ? ', ' + count(c.partial_files) + ' partial' : '');
-}
-function publishing(w) {
-  const p = w.publishing;
-  if (!p || typeof p !== 'object') return 'Not publishing to teammates';
-  if (!p.enabled) return p.withdrawn ? 'Publishing turned off' : 'Publishing turned off; removing the published ref';
-  return 'Publishing to ' + str(p.remote) + ' as ' + quoted(str(p.name)) + ', sequence ' + count(p.sequence)
-    + (p.share_task ? ', task lines shared' : ', task lines not shared') + '; ' + plural(count(w.teammates), 'teammate') + ' received';
-}
-function renderHealth(d) {
+// What is not coordinated: agent hosts without LangSpan hooks, and
+// checkouts whose hooks the coordinator turned away. The section under Live
+// shows only while there is one.
+function renderUncoordinated(d) {
   const cards = [];
-  cards.push(add(el('div', 'health-card'), add(el('h3'), icon('health'), 'Coordinator'), facts([
-    ['Generation', str(d.generation)], ['Up', num(d.uptime_ms) === null ? 'unknown' : duration(d.uptime_ms)],
-    ['Active sessions', str(count(d.active_agents))], ['Teammates heard', count(d.teammates_heard) + ' of ' + count(d.teammates_known)],
-    ['Refreshed', LIVE ? (lastSuccess ? new Date(lastSuccess).toLocaleTimeString() : 'not yet') : 'simulated']])));
-  for (const w of list(d.workspaces)) {
-    const scan = w.scan_failure && typeof w.scan_failure === 'object'
-      ? el('span', 't-bad', 'Last scan failed ' + ago(w.scan_failure.age_ms) + ': ' + str(w.scan_failure.detail))
-      : el('span', 't-good', 'Scans completing');
-    cards.push(add(el('div', 'health-card'), add(el('h3'), icon('machine'), str(w.workspace_id)), facts([
-      ['Root', el('span', 'mono', str(w.root))], ['Branch', branch(w.branch_ref) || 'not recorded'],
-      ['Sessions', plural(count(w.sessions), 'session') + ' this run'], ['Scans', scan],
-      ['Publishing', publishing(w)], ['Source index', coverage(w.coverage)]])));
-  }
-  if (!list(d.workspaces).length) cards.push(el('p', 'empty', 'No workspace is registered.'));
-  if (count(d.more_workspaces)) cards.push(el('p', 'empty', count(d.more_workspaces) + ' more workspaces not shown.'));
   const hosts = strings(d.uninstalled_hosts);
-  const hostCard = add(el('div', 'health-card'), add(el('h3'), icon('warn'), 'Agent hosts'));
-  if (!hosts.length) add(hostCard, el('p', 'caveat', 'Every agent host found on this machine has a LangSpan install.'));
-  for (const host of hosts) {
-    add(hostCard, add(el('div', 'item'), add(el('div'), el('span', 't-warn', 'Not coordinated: '), el('strong', null, host),
-      el('span', 'muted', ' has a configuration directory but no LangSpan hooks.')),
-      el('div', 'muted', 'Preview the install with this command, then add --apply:'),
-      el('code', 'install', Object.prototype.hasOwnProperty.call(advice, host) ? str(advice[host]) : 'langspan install --hosts ' + host)));
+  if (hosts.length) {
+    const hostCard = add(el('div', 'uncoordinated-card'), add(el('h3'), icon('warn'), 'Agent hosts'));
+    for (const host of hosts) {
+      add(hostCard, add(el('div', 'item'), add(el('div'), el('span', 't-warn', 'Not coordinated: '), el('strong', null, host),
+        el('span', 'muted', ' has a configuration directory but no LangSpan hooks.')),
+        el('div', 'muted', 'Preview the install with this command, then add --apply:'),
+        el('code', 'install', Object.prototype.hasOwnProperty.call(advice, host) ? str(advice[host]) : 'langspan install --hosts ' + host)));
+    }
+    cards.push(hostCard);
   }
-  cards.push(hostCard);
   // A checkout whose hooks register a workspace ID bound to another root
   // is refused before any session registers (issue #714).
   for (const r of list(d.refused_roots)) {
@@ -1293,7 +1246,7 @@ function renderHealth(d) {
     // A root clipped for the view would name the wrong directory.
     const arg = root.endsWith('…') ? 'NEW_ROOT'
       : /^[A-Za-z0-9_./-]+$/.test(root) ? root : "'" + root.replace(/'/g, "'\\''") + "'";
-    cards.push(add(el('div', 'health-card'), add(el('h3'), icon('warn'), 'Hooks turned away'),
+    cards.push(add(el('div', 'uncoordinated-card'), add(el('h3'), icon('warn'), 'Hooks turned away'),
       add(el('div', 'item'), add(el('div'), el('span', 't-bad', 'Not coordinated: '), el('span', 'mono', root),
         el('span', 'muted', ' · ' + plural(count(r.refusals), 'refusal') + ', the last ' + ago(r.age_ms))),
         el('div', 'muted', 'Its hooks name workspace ' + id + ', which is registered at ' + str(r.registered_root)
@@ -1301,15 +1254,8 @@ function renderHealth(d) {
         el('code', 'install', 'langspan workspace move ' + id + ' ' + arg + ' --request-id move-' + id),
         el('div', 'muted', 'Otherwise reinstall this checkout’s hooks with a workspace ID of its own.'))));
   }
-  cards.push(add(el('div', 'health-card'), add(el('h3'), icon('peer'), 'Publication'),
-    el('p', 'caveat', 'Publication failures are written to the daemon’s log, not recorded in state; a sequence that keeps rising means publications are being pushed. Teammates’ work is advisory and never refuses a local edit.')));
-  byId('health').replaceChildren(...cards);
-  // Problems are counted in the summary, so a reader sees them without
-  // reading every workspace card.
-  const failedScans = list(d.workspaces).filter((w) => w.scan_failure && typeof w.scan_failure === 'object').length;
-  byId('health-sub').replaceChildren(plural(list(d.workspaces).length, 'workspace') + ' · ',
-    failedScans ? el('span', 't-bad', failedScans + ' with a failed last scan') : 'scans completing',
-    ' · ' + plural(hosts.length, 'host') + ' not coordinated');
+  byId('uncoordinated-list').replaceChildren(...cards);
+  byId('uncoordinated').hidden = !cards.length || byId('live-view').hidden;
 }
 function renderDefinitions() {
   byId('definitions').replaceChildren(...[
@@ -1347,18 +1293,13 @@ function render(arrived) {
   renderScope(view);
   renderFeed(view);
   renderInspector(view);
-  renderHealth(view);
+  renderUncoordinated(view);
   [scope.scrollLeft, scope.scrollTop] = scroll;
   if (focused) {
     for (const node of document.querySelectorAll('[data-focus]')) {
       if (node.dataset.focus === focused) { node.focus({ preventScroll: true }); break; }
     }
   }
-  const workspaces = list(view.workspaces).map((w) => str(w.workspace_id));
-  byId('context').textContent = LIVE
-    ? (workspaces.length ? plural(workspaces.length, 'workspace') + ': ' + workspaces.slice(0, 4).join(', ') + (workspaces.length > 4 ? ' and more' : '') : 'No workspace registered') + ' · generation ' + str(view.generation)
-    : 'Simulated repository with fictional sessions';
-  byId('footer-refresh').textContent = LIVE ? (lastSuccess ? 'Last refreshed ' + new Date(lastSuccess).toLocaleTimeString() : '') : 'Simulated data';
 }
 
 // ---- Status, theme and controls -------------------------------------------
@@ -1388,10 +1329,9 @@ byId('theme').addEventListener('click', () => {
   ui.themeChosen = true;
   setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 });
-for (const [id, name] of [['scope-title-icon', 'scope'], ['inspector-title-icon', 'inspect'], ['feed-title-icon', 'check'], ['health-title-icon', 'health']]) {
+for (const [id, name] of [['scope-title-icon', 'scope'], ['inspector-title-icon', 'inspect'], ['feed-title-icon', 'check'], ['uncoordinated-title-icon', 'warn']]) {
   byId(id).prepend(icon(name));
 }
-byId('health-more').querySelector('summary').append(icon('down', 'disclose'));
 function choose(action, key) {
   if (action === 'group') {
     if (ui.collapsed.has(key)) ui.collapsed.delete(key); else ui.collapsed.add(key);
@@ -1466,7 +1406,7 @@ const FEED_PAGES = 50, FEED_KEEP = 4000, FEED_TRIM = 6000, FEED_WINDOW_MS = 10 *
 const feed = { events: [], next: 0, started: false };
 let liveView = null;
 // The view lives in the URL as #live or #value; an old #files link, or any
-// other, lands on Live. Coordinator health shows with Live only.
+// other, lands on Live. What is not coordinated shows with Live only.
 const VIEWS = { live: 'live', value: 'value', files: 'live' };
 let viewChoice = null;
 function showView(which) {
@@ -1475,7 +1415,7 @@ function showView(which) {
   byId('view-value').setAttribute('aria-pressed', String(which === 'value'));
   byId('live-view').hidden = which !== 'live';
   byId('value-view').hidden = which !== 'value';
-  byId('health-more').hidden = which !== 'live';
+  byId('uncoordinated').hidden = which !== 'live' || !byId('uncoordinated-list').childElementCount;
   if (location.hash !== '#' + which) history.replaceState(null, '', '#' + which);
   if (which === 'live' && liveView) liveView.relayout();
   if (which === 'value') { renderValue(); valueDue(); }
@@ -1532,15 +1472,8 @@ async function refreshLive() {
   empty.hidden = timing.cards.length > 0 && !failed;
   empty.textContent = failed ? 'The event feed could not be read: ' + failed + '. Trying again in 2 s.'
     : 'No recorded steps yet. Reads, edits and commands appear here as agents work.';
-  // The title names the workspaces and branches of the lanes working now
-  // (every lane when none is).
-  const shown = timing.working.length ? timing.working.map((i) => timing.lanes[i]) : timing.lanes;
-  const some = (items) => items.slice(0, 2).join(', ') + (items.length > 2 ? ' and ' + (items.length - 2) + ' more' : '');
-  const workspaces = [...new Set(shown.map((lane) => lane.workspace).filter(Boolean))];
-  const branches = [...new Set(shown.map((lane) => lane.branch).filter(Boolean))];
-  byId('live-repo').textContent = workspaces.length ? some(workspaces) : 'No workspace';
-  byId('live-branch').textContent = branches.length ? some(branches) : 'no branch recorded';
-  byId('live-agents').textContent = plural(timing.working.length, 'agent');
+  // Each lane names its branch, so the title bar only counts the agents.
+  byId('live-agents').textContent = plural(timing.working.length, 'agent') + ' active';
   if (!viewChoice) showView(hashView());
 }
 

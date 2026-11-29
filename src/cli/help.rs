@@ -98,6 +98,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
                                  Tests that flipped on unchanged code (two results on
                                  one tree, no write between); --forget clears one
+  example list WORKSPACE         Worked examples: a session's task, the definitions it
+                                 added and the helpers they call, kept when a check
+                                 passed after its last write. Names only, no code
+  example retire WORKSPACE ID --request-id ID
+                                 Offer that example to no later prompt
   integrate check WORKSPACE --onto BRANCH --name NAME [--symbols] BRANCH...
        -- COMMAND...
                                  Combine branches onto the remote's BRANCH without
@@ -126,7 +131,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
-  land COMMIT... [--session ID] [--wait-s N] [--root DIR]
+  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR]
                                  Without --onto: land your own commits (oldest first)
                                  on the integration branch that .langspan/land.json
                                  names, cherry-picked in memory onto its newest tip,
@@ -134,6 +139,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  passes on exactly the result. Lands when run. Waits
                                  for the push turn, then pushes and retries as above.
                                  A failing gate prints the end of its output first.
+                                 With no COMMIT, the session's commit --mine commits
+                                 on HEAD that the branch has no copy of. Runs the
+                                 file's close_issue for each issue they fix.
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
@@ -212,6 +220,30 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  admitted change of that session; a holder, unread
                                  lines, an incomplete scan or an unresolved site
                                  changes nothing
+  refactor add-parameter WORKSPACE --symbol NAME --parameter TEXT --default TEXT
+                         [--session ID] [--apply]
+                                 Dry run: a diff adding TEXT last to NAME's one
+                                 indexed definition and the default last to every
+                                 call, matched by name. As rename, --apply writes it
+                                 as one admitted change; a use that is not a call, or
+                                 a list ending in a spread, keyword or default item,
+                                 changes nothing
+  refactor move WORKSPACE --symbol NAME --to FILE [--session ID] [--apply]
+                                 Dry run: a diff moving NAME's one indexed definition
+                                 to FILE, an existing Rust or Go file beside it, and
+                                 rewriting each Rust path through the module it
+                                 leaves. As rename, --apply writes it as one admitted
+                                 change; a use a path rewrite cannot reach, or a name
+                                 the definition needs from the file it leaves,
+                                 changes nothing
+  refactor recipe WORKSPACE --name NAME [--session ID] [--apply]
+                                 Run recipes/NAME.json in the state directory, a
+                                 JSON array of rename, add_parameter and move steps;
+                                 never a file in the repository. Dry run: the first
+                                 step's plan. --apply --session ID writes each step
+                                 in order as its own admitted change, waiting for
+                                 the index between them, and stops at the first that
+                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.
@@ -227,6 +259,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  What each session did since local midnight (or the
                                  time given), refusals by kind, checks, landings, and
                                  what is still open. Reads only; acknowledges nothing
+  usage [WORKSPACE] [--since RFC3339]
+                                 Tokens per session, host and model, as hooks
+                                 installed with --usage on recorded them at each stop.
+                                 Tokens only; a cost column appears only when
+                                 prices.json in the state directory gives prices,
+                                 and says it is computed from that file
   report WORKSPACE [--since RFC3339]
                                  Per session and per host kind: edits admitted, those
                                  not compared with a read, shell writes seen only
@@ -237,6 +275,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  kind and workspace, once per session, kind and files
                                  a day, and how many were retried and let through.
                                  Says what LangSpan did, not what it saved. Reads only
+  git-trouble WORKSPACE [--weeks N]
+                                 Per ISO week (default 26, at most 104) of the
+                                 checkout's history: commits, reverts and merges
+                                 that name a conflict, from `git log` (at most 20,000
+                                 commits and 10 s). Then the conflicts, rejected
+                                 pushes and reverts hooks saw in agents' shells.
+                                 Computed here; nothing is sent. Reads only
   briefing stats WORKSPACE       Which briefed files ended sessions used: per path, written
                                  after a read, written unread, read only or unopened,
                                  and the files written that no briefing named. Counts
@@ -312,7 +357,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  next prompt or start (Claude Code: also mid-turn).
                                  --remote on also tells every session on other
                                  machines, for 30 minutes, where the owner shares
-                                 messages
+                                 messages. --to-path tells each session concerned
+                                 with a PATH, decided at each briefing for 30 minutes
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   ack SESSION MESSAGE            Mark a message seen so it is not delivered again
@@ -446,12 +492,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  --outline-reads on (off by default; Claude Code
                                  and Cursor) refuses a session's first whole read
                                  of a large indexed file once, with the file's
-                                 definitions and their lines as the reason
+                                 definitions and their lines as the reason.
+                                 --usage on (off by default; Claude Code) records
+                                 each turn's token counts from the transcript at
+                                 its stop; off, no transcript is opened
   hooks install claude-code|codex|cursor|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N] [--outline-reads on]
-                                 [--skill] [--apply]
+                                 [--usage on] [--skill] [--apply]
   hooks remove claude-code|codex|cursor|antigravity|gemini-cli --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
@@ -466,7 +515,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,cursor,antigravity]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--outline-reads on] [--skill] [--statusline on|off]
+          [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

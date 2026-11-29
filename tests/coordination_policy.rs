@@ -523,6 +523,28 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
     );
 }
 
+/// Review follow-up #244: the host delivers Bob's pre-tool event again
+/// after his wait ended in a stale refusal, and gets that refusal again,
+/// not "historical conflict". A real daemon and hook: what is verified is
+/// the refusal kept in the state directory across two hook processes.
+#[test]
+fn a_call_delivered_again_after_a_stale_refusal_gets_the_same_refusal() {
+    let f = Fixture::new();
+    f.wait_policy(&[]);
+    f.alice_holds("alice-1");
+    let bob = std::thread::scope(|scope| {
+        let bob = scope.spawn(|| f.claude_write(BOB, "bob-1", "a.txt", "bob\n", Some(4000)));
+        f.waits(&format!("claude-code.{BOB}"), &bob);
+        f.alice_ends("alice-1", true);
+        bob.join().unwrap()
+    });
+    assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
+    let again = f.claude_write(BOB, "bob-1", "a.txt", "bob\n", None);
+    assert_eq!(again.coverage, "denied_stale", "{again:?}");
+    assert_eq!(again.reason, bob.reason);
+    assert_eq!(f.events(&["write_waited"]).len(), 1);
+}
+
 /// `refuse` restores today's behavior; every other kind is fixed.
 #[test]
 fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() {

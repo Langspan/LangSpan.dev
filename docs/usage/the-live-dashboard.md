@@ -19,21 +19,20 @@ its harness beneath; a session that has ended takes its workspace's branch,
 and sessions on one branch are numbered, such as "feat/billing (2)". A lane
 never shows the session's prompt or task line. Paths Git ignores, such as
 build output under `target/`, are left out, as everywhere else in LangSpan.
-The title bar names the workspaces and branches of the
-agents working now. Each card is one recorded step in words:
+The title bar counts the agents active now. Each card is one recorded step in words:
 "Read", "Edited", "Ran a command", "Write held" with the reason, and "Saved
 after re-reading" or "Saved on retry". Edits of one file, or reads, in a row
 within 20 s share a card with a count, such as "3 edits". A line joins each
 of an agent's cards to its next, dashed after a pause of more than 30 s. A
-coral wire labelled "Held" runs from the change that caused a held write to
+coral wire labeled "Held" runs from the change that caused a held write to
 the held card; nothing else draws a wire, and work on another machine never
-does. The line above the lanes counts the agents working, those with a
-recorded tool step or lease in the last 10 minutes (a session that only
-started doesn't count), and the writes held in the same 10 minutes.
+does. An agent is active when it has a recorded tool step or lease in the
+last 10 minutes (a session that only started doesn't count); the line above
+the lanes counts the writes held in the same 10 minutes.
 
-- New work enters from the right while **Follow newest** is on. **Pause**
-  stops the motion; any other interaction pauses it, and it resumes after 8
-  seconds.
+- New work enters from the right while **Follow newest** is on. Any
+  interaction pauses it, and it resumes after 8 seconds, or once a card's
+  details close.
 - **+** and **−** zoom, **Fit** shows all the work, and dragging or pinching
   pans and zooms. With the canvas focused, the arrow keys pan, `+` and `-`
   zoom, `0` fits, and `L` follows the newest work.
@@ -58,17 +57,20 @@ recorded work before it (at most 4,000 rows), so a long log draws at once and
 shows its current work, not its oldest. Steps without a recorded time
 (a session starting, a lease) are never cards; a lane's details list them.
 
-**Coordinator health**, collapsed under the Live canvas, keeps every
-workspace's root, branch, sessions, scans, publishing and source index
-coverage, and the install command for each agent host without LangSpan
-hooks. A checkout whose hooks the coordinator turned away in the last 30
-minutes gets a **Hooks turned away** card (issue #714). Its hooks name a
+**Not coordinated**, under the Live canvas, shows only while there is a
+problem: the install command for each agent host without LangSpan hooks, and
+a **Hooks turned away** card for a checkout whose hooks the coordinator
+turned away in the last 30 minutes (issue #714). Its hooks name a
 workspace ID that is registered at another root, often a checkout this one
 replaced. No session there is registered, so none is counted, briefed or
 admitted, and the Active sessions count says so. The card names both roots
 and gives the `langspan workspace move` command that rebinds the ID; for a
 checkout that is not a replacement, reinstall its hooks with an ID of its
 own. The daemon keeps the last 4 such checkouts in memory, not in its log.
+The Value view's Coordination section names the same checkouts, since its
+figures leave their sessions out (issue #726). A checkout that replaced a
+deleted linked worktree of the same repository is not turned away: its first
+hook moves the workspace to it.
 If the coordinator stops answering, the page keeps the last view,
 dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.
@@ -76,14 +78,22 @@ theme; the theme button switches it.
 **Value** draws `GET /api/value` (below), read once a minute while the view
 shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom: the
 last 24 hours' merged changes, lead time, change failure rate, recovery time,
-tokens per change, open issues and releases; then Delivery, Backlog, Cost
-beside the controlled test, LangSpan at work, Flow, and how these are
-measured, collapsed. Each figure shows its change from the 24 hours before:
+tokens per change, open issues and releases; then Backlog, Delivery, Cost,
+Coordination, Flow, and how these are measured, collapsed. Backlog's "Scope
+and done" is the one large chart; Delivery and Flow are each one row of small
+charts (two rows on a tablet, one column on a phone). Flow opens with a table
+of landed work by Conventional Commits type (`feat`, `fix`, `test`, `docs`,
+`refactor`, `chore`, `ci` and everything else), counted and as a share of the
+landings, over the last 24 hours and 7 days (`delivery.mix` in `/api/value`).
+A figure is a number
+only, with no icon or sparkline. Each figure shows its change from the 24 hours before:
 an arrow for the direction, green when better, red when worse and gray for
 agents working at once, which has no better direction. Each chart is drawn
 per 4-hour window with a dotted least-squares trend over the closed windows
 (at least 3) and, where one is set, its target, and each has a table of its
-numbers. A region shows a skeleton while loading, "No value yet" while
+numbers. A change failure rate bar is red only above its target. Each chart
+is drawn at the width it is shown at, so its labels are 11 px on every
+screen, and drawn again when that width changes. A region shows a skeleton while loading, "No value yet" while
 empty, and the reason with **Read it again** when its source can't be read.
 While GitHub data is off, its figures keep their place with a dash or a gray
 chart and a **Connect GitHub** link; the button opens three steps to copy:
@@ -219,7 +229,7 @@ duration are logged to stderr, never its answer.
 
 `scripts/dashboard-browser-check.mjs` drives the real binary and a headless
 browser that speaks the DevTools protocol (`--browser PATH`; Node 22 or
-later, no packages) at 390, 768, 1024, 1280 and 1600 px in both themes. It checks hostile text, polling, refused tokens,
+later, no packages) at 390, 820, 1024, 1280 and 1680 px in both themes. It checks hostile text, polling, refused tokens,
 the stale view, selection and focus across refreshes, page-level overflow,
 requests beyond the page's origin and accessibility rules, and saves
 screenshots under `target/dashboard-browser`. `--axe PATH` also runs

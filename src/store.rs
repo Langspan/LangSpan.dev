@@ -45,6 +45,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 mod sql;
 pub mod chain;
 mod event_reader;
+mod git_trouble;
 mod messages;
 mod paging;
 mod reads;
@@ -53,6 +54,7 @@ mod replay;
 mod report_reader;
 mod retention;
 mod scan;
+mod usage;
 
 pub(crate) use event_reader::{Committed, EventReader};
 use paging::workspace_page;
@@ -255,10 +257,12 @@ impl Store {
         connection.execute_batch(INTENT_EVENT_INDEX)?;
         // The same for the monthly count (H5): two partial indexes.
         connection.execute_batch(COUNT_INDEXES)?;
+        connection.execute_batch(git_trouble::GIT_TROUBLE_INDEX)?;
         connection.execute_batch(HISTORY_INDEX)?;
         connection.execute_batch(FORGOTTEN_INDEX)?;
         connection.execute_batch(RETRACTED_INDEX)?;
         connection.execute_batch(MOVES_INDEX)?;
+        connection.execute_batch(usage::USAGE_INDEX)?;
 
         if version < 4 {
             // Version 4 adds retention: each record's wall-clock time and the
@@ -519,11 +523,16 @@ impl Store {
                 workspace_id,
                 from_ms,
             } => self.today(workspace_id.as_deref(), *from_ms, wall_now_ms(), now_ms)?,
+            Command::GitTrouble { workspace_id } => self.git_trouble(workspace_id)?,
             Command::Report {
                 workspace_id,
                 from_ms,
             } => self.report(workspace_id, *from_ms, wall_now_ms())?,
             Command::Count { days } => self.count(days)?,
+            Command::Usage {
+                workspace_id,
+                from_ms,
+            } => self.usage(workspace_id.as_deref(), *from_ms)?,
             Command::History {
                 workspace_id,
                 name,
@@ -1436,6 +1445,7 @@ mod tests {
                     acknowledged: Vec::new(),
                     retracted: false,
                     remote: false,
+                    sender_source: None,
                 },
                 at_ms: Some(at.at_ms),
                 generation: Some(at.generation),
@@ -1600,6 +1610,7 @@ mod tests {
                     acknowledged: Vec::new(),
                     retracted: false,
                     remote: false,
+                    sender_source: None,
                 },
                 at_ms: Some(at.at_ms),
                 generation: Some(at.generation),

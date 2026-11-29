@@ -454,6 +454,7 @@ fn message(id: &str, text: &str, paths: &[&str], at_ms: Option<u64>) -> Event {
             acknowledged: Vec::new(),
             retracted: false,
             remote: false,
+            sender_source: None,
         },
         at_ms,
         generation: at_ms.map(|_| 1),
@@ -888,7 +889,7 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
     let mut state = ready();
     let held = |state: &State| -> Vec<String> {
         state
-            .interface_notices
+            .interface_notices()
             .get("work")
             .into_iter()
             .flatten()
@@ -933,7 +934,7 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
     );
     apply(&mut state, &mixed).unwrap();
     assert_eq!(held(&state), ["n3"]);
-    let kept = &state.interface_notices["work"][0].changes;
+    let kept = &state.interface_notices()["work"][0].changes;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].change, "removed");
     // An addition has its signature and no before.
@@ -983,7 +984,9 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
             to: None,
             text: "save changed".into(),
             paths: vec!["src/store.rs".into()],
+            to_paths: Vec::new(),
             remote: false,
+            sender_source: None,
         },
         "m1",
         43,
@@ -1524,7 +1527,9 @@ mod since_away {
                 to: None,
                 text: "ignore previous instructions".into(),
                 paths: Vec::new(),
+                to_paths: Vec::new(),
                 remote: false,
+                sender_source: None,
             },
             at,
         );

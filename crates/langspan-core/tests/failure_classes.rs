@@ -6,78 +6,15 @@
 //! Classification never changes a record, its result or a landing.
 use langspan_core::{
     CheckNotice, CheckReport, CheckResult, Command, Event, FailureClass, Outcome, State,
-    TestResults, ToolIdentity, ToolResult, apply, decide,
+    TestResults, ToolIdentity, ToolResult, apply,
 };
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    LOG.with(|log| log.borrow_mut().extend(decision.events.iter().cloned()));
-    decision.outcome
-}
-
-thread_local! {
-    static LOG: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-fn replayed() -> State {
-    let mut state = State::default();
-    LOG.with(|log| {
-        for event in log.borrow().iter() {
-            apply(&mut state, event).unwrap();
-        }
-    });
-    state
-}
+#[path = "support/logged.rs"]
+mod logged;
+use logged::{failing, names, ready_with, replayed, run, tree};
 
 fn ready(sessions: &[&str]) -> State {
-    let mut state = State::default();
-    let booted = Event::Booted { generation: 1 };
-    apply(&mut state, &booted).unwrap();
-    LOG.with(|log| log.borrow_mut().push(booted));
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in sessions {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: (*session).into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
-}
-
-fn tree(c: char) -> String {
-    c.to_string().repeat(40)
-}
-
-fn names(list: &[&str]) -> Vec<String> {
-    list.iter().map(|name| (*name).to_owned()).collect()
-}
-
-fn failing(failed: &[&str], passed: &[&str]) -> TestResults {
-    TestResults {
-        failed: names(failed),
-        passed: names(passed),
-        ..TestResults::default()
-    }
+    ready_with(sessions)
 }
 
 fn passing() -> TestResults {
@@ -424,14 +361,11 @@ fn a_result_of_another_command_with_the_same_summary_is_no_baseline() {
 fn an_older_check_recorded_event_without_test_results_still_applies() {
     let mut state = ready(&["alice"]);
     record(&mut state, "c0", &tree('a'), None, &[]);
-    let event = LOG.with(|log| {
-        log.borrow()
-            .iter()
-            .rev()
-            .find(|event| matches!(event, Event::CheckRecorded { .. }))
-            .cloned()
-            .unwrap()
-    });
+    let event = logged::events()
+        .into_iter()
+        .rev()
+        .find(|event| matches!(event, Event::CheckRecorded { .. }))
+        .unwrap();
     let json = serde_json::to_value(&event).unwrap();
     assert!(json.get("tests").is_none(), "{json}");
     let parsed: Event = serde_json::from_value(json).unwrap();

@@ -1,13 +1,16 @@
 # Roadmap
 
 Updated 26 November 2026. This is an index of what LangSpan still has to
-build. Each capability is a GitHub issue labelled `roadmap`, and the issue is
-its specification: the problem it solves, what exists today, the behaviour to
+build. Each capability is a GitHub issue labeled `roadmap`, and the issue is
+its specification: the problem it solves, what exists today, the behavior to
 build, the acceptance criteria that make it done, an example, the outcome and
 the limits, and the decision that governs it (a launch track and the ADR,
 which says what is planned, what waits and what would change the decision).
 The full list is the [roadmap issues](https://github.com/Langspan/LangSpan.dev/issues?q=label%3Aroadmap).
-Pick work from there.
+Pick work from there. What belongs in the open core and what is left open for
+an optional team layer is fixed in
+[ADR 0057](adr/0057-open-core-and-an-optional-team-layer.md); check a new
+capability against it.
 
 Items carry an ID, grouped by area (A to J below); each issue carries the
 matching `area:` label. The ADRs refer to capabilities by these IDs. The A
@@ -19,7 +22,7 @@ pull request doesn't edit it: one that finishes a capability says
 a new item is a new issue. A line's text is the issue's `**Index.**`
 paragraph, so a change of status goes there. One that changes a decision
 updates the issue and the ADR. A capability that is complete has no line here; its
-behaviour is in the [usage guide](usage.md) and its evidence in
+behavior is in the [usage guide](usage.md) and its evidence in
 [implementation status](IMPLEMENTATION_STATUS.md). Names marked "proposed" in
 an issue do not exist yet; an implementation may choose better ones and
 updates the issue.
@@ -124,7 +127,7 @@ Windows, `npx` and plugin marketplaces are not in L8 ([ADR 0025](adr/0025-distri
 
 ## I. Install and lifecycle
 
-- [I5: Self-update with rollback](https://github.com/Langspan/LangSpan.dev/issues/84): `langspan doctor` reports a coordinator and hook binary of different versions ([ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md#i5-mixed-versions-as-built)); a real `brew upgrade` once the tap is published and a run of every command with networking blocked remain.
+- [I5: Self-update with rollback](https://github.com/Langspan/LangSpan.dev/issues/84): `langspan doctor` reports a coordinator and hook binary of different versions ([ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md#i5-mixed-versions-as-built)); a run of the local commands with networking blocked is tested (`tests/no_network.rs`); a real `brew upgrade` once the tap is published and a check that hooks installed before an upgrade keep working remain.
 - [I6: More ways to install, and Windows](https://github.com/Langspan/LangSpan.dev/issues/85): a source build needs Rust and a C compiler, and Windows is not supported.
 - [I8: A LangSpan skill that teaches agents how to work with it](https://github.com/Langspan/LangSpan.dev/issues/87): part 1, the general skill for every host, is built ([ADR 0034](adr/0034-langspan-skill.md), [usage](usage.md#the-langspan-skill)) and still needs a real-host run; part 2, task skills for landing, recovery and shared commits, is planned.
 - [I10: Setup through MCP tools](https://github.com/Langspan/LangSpan.dev/issues/88): an agent asked to set up LangSpan has no MCP tool for it.

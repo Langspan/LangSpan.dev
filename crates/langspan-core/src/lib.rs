@@ -13,14 +13,17 @@ mod briefing;
 mod briefing_stats;
 mod checks;
 mod classes;
+mod collisions;
 mod command;
 mod conflict;
 mod count;
 mod dashboard;
+mod decisions;
 mod error_code;
 mod event;
 mod examples;
 mod flaky;
+mod git_trouble;
 mod history;
 mod ids;
 mod intent_overlaps;
@@ -30,10 +33,12 @@ mod messages;
 mod notices;
 mod observation;
 mod outcome;
+mod plan;
 mod policy;
 mod rank;
 mod recall;
 mod recent;
+mod records;
 mod refusal_outcome;
 mod refused;
 mod remote;
@@ -51,6 +56,7 @@ mod status_line;
 mod subscription;
 mod today;
 mod trail;
+mod usage;
 mod validate;
 mod workspaces;
 mod write_check;
@@ -69,6 +75,10 @@ pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
 };
+pub use collisions::{
+    COLLISION_EXPIRY_MS, COLLISIONS_CLOSED, COLLISIONS_OPEN, Collision, CollisionKind,
+    CollisionList, CollisionQuery, CollisionState, collisions,
+};
 pub use command::Command;
 pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
 pub use count::{
@@ -81,17 +91,25 @@ pub use dashboard::{
     DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
     PublishRow, RecentFile, ScanRow, WorkspaceRow, dashboard_denials,
 };
+pub use decisions::{
+    DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, Reversal, ReversalKind, StandingDecision,
+    reversals, validate_standing_decision,
+};
 pub use error_code::ErrorCode;
 pub use event::Event;
 pub use examples::{
     Asking, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, EXAMPLE_LINE_BYTES, Example, ExampleDefinition,
-    FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, is_test_path, keep_example,
-    offer_example, record_example,
+    ExampleFound, ExampleSession, FinishedTask, FoundDefinitions, ListedExample, MAX_EXAMPLES,
+    NoExample, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
+    record_example,
 };
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
+};
+pub use git_trouble::{
+    GIT_TROUBLE_EVENTS, GitTrouble, GitTroubleKind, GitVerb, LiveTrouble, live_trouble,
 };
 pub use history::{
     HISTORY_ATTRIBUTION, HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES,
@@ -109,6 +127,10 @@ pub use messages::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
+pub use plan::{
+    LiveClaim, MAX_PLAN_PATHS, MAX_PLAN_SYMBOLS, MAX_PLAN_UNITS, PlanEdge, PlanLink, PlanLive,
+    PlanReason, PlanUnit, WorkPlan, plan_work,
+};
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
@@ -163,6 +185,7 @@ pub use trail::{
     MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
     TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
 };
+pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -283,14 +306,16 @@ fn decide_checked(
             to,
             text,
             paths,
+            to_paths,
             remote,
+            sender_source,
         } => messages::decide_send_message(
             state,
             workspace_id,
-            from,
+            (from, sender_source),
             to,
             text,
-            paths,
+            (paths, to_paths),
             *remote,
             request_id,
             now_ms,
@@ -337,6 +362,9 @@ fn decide_checked(
             workspace_id,
             index,
         } => messages::decide_note_anchors_prepared(state, workspace_id, index),
+        Command::RecordCheckPrepared { .. }
+        | Command::RetireExample { .. }
+        | Command::ShowExample { .. } => examples::decide(state, command, request_id, now_ms),
         Command::RememberPrepared {
             workspace_id,
             author,
@@ -629,6 +657,14 @@ fn decide_checked(
             repository_id,
             branch_ref,
         ),
+        Command::RecordGitTrouble {
+            session_id,
+            kind,
+            verb,
+        } => {
+            let session_id = SessionId::from(session_id.as_str());
+            git_trouble::decide(state, &session_id, (*kind, *verb), now_ms)
+        }
         Command::ObserveScan {
             workspace_id,
             failure,
@@ -846,40 +882,9 @@ fn decide_checked(
             base,
             regions,
         } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
-        Command::RecordWait {
-            session_id,
-            paths,
-            holder_session_id,
-            waited_ms,
-            result,
-            changed,
-            input_digest,
-        } => policy::decide_wait(
-            state,
-            policy::WaitReport {
-                session_id,
-                paths,
-                holder_session_id: holder_session_id.as_ref(),
-                waited_ms: *waited_ms,
-                result: *result,
-                changed,
-                input_digest: input_digest.as_ref(),
-            },
-            now_ms,
-        ),
-        Command::RecordRefusal {
-            session_id,
-            kind,
-            paths,
-            peer_session_id,
-        } => admission::decide_record_refusal(
-            state,
-            session_id,
-            kind,
-            paths,
-            peer_session_id,
-            now_ms,
-        ),
+        Command::RecordWait { .. }
+        | Command::RecordRefusal { .. }
+        | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
         Command::Brief {
             session_id,
             max_peers,
@@ -954,8 +959,10 @@ fn decide_checked(
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::Today { .. }
+        | Command::GitTrouble { .. }
         | Command::Report { .. }
         | Command::Count { .. }
+        | Command::Usage { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
@@ -975,7 +982,8 @@ fn decide_checked(
         | Command::GraphExport { .. }
         | Command::GraphImport { .. }
         | Command::CheckWrite { .. }
-        | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
+        | Command::CheckCalls { .. }
+        | Command::Examples { .. } => Err(route::answered_elsewhere()),
     }
 }
 
@@ -1132,6 +1140,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::WorkspaceGitObserved { git } => {
             observation::apply_workspace_git_observed(state, git)?
         }
+        Event::GitTroubleObserved { kind, verb, .. } => git_trouble::apply((*kind, *verb))?,
         Event::ScanFailed { failure } => observation::apply_scan_failed(state, failure)?,
         Event::ScanRecovered { workspace_id } => {
             observation::apply_scan_recovered(state, workspace_id)?
@@ -1142,6 +1151,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => observation::apply_scan_coverage_observed(state, workspace_id, coverage)?,
         Event::HostNotInstalled { host } => observation::apply_host_not_installed(state, host)?,
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
+        Event::ExampleRecorded { .. }
+        | Event::ExampleShown { .. }
+        | Event::ExampleRetired { .. } => examples::apply_example_event(state, event)?,
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {
@@ -1249,6 +1261,20 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             prompt_id,
             ..
         } => sessions::apply_session_stopped(state, session_id, failure, generation, prompt_id)?,
+        Event::SessionLimited {
+            session_id,
+            kind,
+            resets_at_ms,
+            at_ms,
+            generation,
+        } => sessions::apply_session_limited(
+            state,
+            session_id,
+            kind,
+            resets_at_ms,
+            at_ms,
+            generation,
+        )?,
         Event::ContextAdded {
             session_id,
             bytes,
@@ -1278,21 +1304,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         )?,
-        Event::WriteWaited {
-            session_id,
-            workspace_id,
-            paths,
-            holder_session_id,
-            waited_ms,
-            ..
-        } => policy::validate_waited(
-            state,
-            &SessionId::from(session_id.as_str()),
-            &WorkspaceId::from(workspace_id.as_str()),
-            paths,
-            holder_session_id.as_ref(),
-            *waited_ms,
-        )?,
+        Event::WriteWaited { .. } | Event::UsageRecorded { .. } => records::apply(state, event)?,
         Event::RefusalSettled {
             session_id,
             kind,

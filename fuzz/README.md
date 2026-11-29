@@ -38,7 +38,7 @@ The nightly job (`.github/workflows/fuzz.yml`) runs every target for three
 minutes on a copy of its seeds; no pull request runs it, and you can start it
 by hand with `gh workflow run fuzz.yml`. A crash fails the run, uploads
 `fuzz/artifacts/` as the `fuzz-artifacts` artifact, and opens the issue
-"Nightly fuzz run on main failed", labelled `bug`, with the artifact's link,
+"Nightly fuzz run on main failed", labeled `bug`, with the artifact's link,
 or comments on that issue while it is open.
 
 `fuzz/Cargo.lock` also locks the main crate's dependencies, at the main

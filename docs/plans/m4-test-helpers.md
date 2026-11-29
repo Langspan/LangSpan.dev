@@ -57,7 +57,7 @@
    measures production code only. One paragraph in
    `docs/development-process.md#ratchets` describes it.
 
-## Behaviour
+## Behavior
 
 No assertion changes and no test added or removed among the moved files. Test
 setup changes in two small ways, said in the PR: every moved `git` call now

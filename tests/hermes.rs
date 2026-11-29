@@ -17,9 +17,8 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -28,7 +27,7 @@ const FIXTURE_ROOT: &str = "/work/demo";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: support::Owned,
 }
 
 #[derive(Debug)]
@@ -75,45 +74,42 @@ impl Fixture {
         git(&root, &["init", "--quiet", "-b", "main"]);
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         git(&root, &["add", "a.txt"]);
-        git(
-            &root,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@example.invalid",
-                "commit",
-                "--quiet",
-                "-m",
-                "init",
-            ],
-        );
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        git(&root, &["commit", "--quiet", "-m", "init"]);
         // Owned before anything can panic, so `Drop` stops it.
-        let fixture = Self {
-            base,
-            child: Some(child),
-        };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
+        let daemon = support::coordinator(&base.join("state"));
+        Self { base, daemon }
     }
     fn root(&self) -> PathBuf {
         self.base.join("work")
     }
     fn run(&self, vendor: &str, event: &Value) -> Run {
+        self.run_in(vendor, event, Some(&self.root()))
+    }
+    /// A Hermes event whose session works in `directory` according to the
+    /// profile's `state.db`, or has no row there when it is `None`. The
+    /// event's own `cwd` is the gateway's and says nothing about it.
+    fn run_in(&self, vendor: &str, event: &Value, directory: Option<&Path>) -> Run {
+        let profile = self.base.join("home/.hermes");
+        fs::create_dir_all(&profile).unwrap();
+        let state = rusqlite::Connection::open(profile.join("state.db")).unwrap();
+        state
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS sessions \
+                 (id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT)",
+            )
+            .unwrap();
+        if let (Some(directory), Some(id)) = (directory, event["session_id"].as_str()) {
+            state
+                .execute(
+                    "INSERT OR REPLACE INTO sessions (id, cwd) VALUES (?1, ?2)",
+                    (id, directory.to_str().unwrap()),
+                )
+                .unwrap();
+        }
+        drop(state);
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
+            .env("HERMES_HOME", &profile)
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
@@ -165,10 +161,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -366,6 +358,39 @@ fn a_completed_search_shows_where_the_session_looks_and_answers_nothing() {
     assert_ne!(search.coverage, "unsupported", "{search:?}");
 }
 
+/// The gateway's directory is in every event's `cwd`; the session's is in
+/// the profile's `state.db` (issue #719). A real SQLite file and the real
+/// hook process are what is verified.
+#[test]
+fn a_session_is_placed_by_its_state_db_directory_not_the_gateways_cwd() {
+    let f = Fixture::new();
+    f.bob_holds_a();
+    // The gateway started in the other repository: the event says so, but
+    // the session works in `work`, where Bob holds `a.txt`.
+    let gateway = f.base.join("gateway");
+    fs::create_dir(&gateway).unwrap();
+    let mut pre = event("pre-write.json", &gateway);
+    pre["tool_input"]["path"] = json!("a.txt");
+    let denied = f.run_in("hermes", &pre, Some(&f.root()));
+    assert_eq!(denied.coverage, "denied", "{denied:?}");
+    // The session works in the gateway's directory instead: `a.txt` there
+    // is nobody's, whatever the event's own `cwd` says.
+    let elsewhere = f.run_in("hermes", &pre, Some(&gateway));
+    assert_ne!(elsewhere.coverage, "denied", "{elsewhere:?}");
+}
+
+#[test]
+fn a_session_with_no_state_db_row_gets_no_decision() {
+    let f = Fixture::new();
+    f.bob_holds_a();
+    let mut pre = event("pre-write.json", &f.root());
+    pre["tool_input"]["path"] = json!("a.txt");
+    let run = f.run_in("hermes", &pre, None);
+    assert_eq!(run.coverage, "unsupported", "{run:?}");
+    assert!(run.stdout.is_empty(), "{}", run.stdout);
+    assert!(run.stderr.contains("state.db"), "{}", run.stderr);
+}
+
 #[test]
 fn an_event_without_a_usable_identity_gets_no_decision() {
     let f = Fixture::new();
@@ -393,9 +418,7 @@ fn an_event_without_a_usable_identity_gets_no_decision() {
 #[test]
 fn with_the_daemon_stopped_a_write_proceeds_and_the_hook_logs_one_line() {
     let mut f = Fixture::new();
-    let mut child = f.child.take().unwrap();
-    child.kill().unwrap();
-    child.wait().unwrap();
+    f.daemon.stop();
     let run = f.hermes("pre-write.json");
     assert!(run.stdout.is_empty(), "no block: {run:?}");
     assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
@@ -475,7 +498,7 @@ fn install_adds_one_hooks_block_and_removal_leaves_the_owners_settings_byte_for_
     let doctor = String::from_utf8(langspan(&f, &["doctor"]).stdout).unwrap();
     assert!(
         doctor.contains("hermes: LangSpan's hooks are in")
-            && doctor.contains("coordinated only in the directory its gateway started in"),
+            && doctor.contains("placed in the directory its profile's state.db records"),
         "{doctor}"
     );
 

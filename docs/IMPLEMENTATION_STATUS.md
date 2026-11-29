@@ -24,11 +24,44 @@ real host. The [Hermes agent](adr/0053-hermes-agent-adapter.md) ran for real
 (Hermes 0.23.5, a local model; events in `fixtures/hermes-0.23.5`, replayed by
 `tests/hermes.rs`): a write to a held file and a stale patch were refused
 with LangSpan's reason, and the first turn was briefed. Its hooks report the
-gateway's directory, not the session's, so a session is coordinated only in
-the directory its gateway started in (issue #719). Gemini CLI support was
+gateway's directory, not the session's, so the hook reads the session's
+directory from the profile's `state.db` and gives no decision without it
+(issue #719; tested against a SQLite file of the documented shape, not yet
+against a real host's `state.db`). Gemini CLI support was
 removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
 and `uninstall --hosts gemini-cli` still removes an earlier install.
+
+**Token accounting (J10, issue #92).** With `--usage on`, off by default, the
+Claude Code hook reads each turn's new transcript lines at its stop and
+records their token counts as `usage_recorded`; `langspan usage` sums them
+per session, host and model, with a cost only from the owner's
+`prices.json`. A real Claude Code run recorded each turn's counts equal to
+the host's own figures, and a resumed turn's stop read only what it added
+([evidence](evidence/token-accounting/README.md)). No host run has started a
+subagent or ended a turn on an error with it on.
+
+**Git trouble baseline (H10, issue #83).** After each `Bash` call on Claude
+Code and Codex, the hook reads the command's result in memory and records a
+conflict, rejected push or revert as `git_trouble_observed` (a kind and a
+verb only); `langspan git-trouble` adds weekly `git log` counts of commits,
+reverts and merges that name a conflict. A real Claude Code merge conflict
+was counted once ([evidence](evidence/git-trouble/README.md)); rejected
+pushes, reverts and Codex's events are covered by integration tests with
+real Git output, not by a real-host run. Not in `report` or the local page.
+
+**Worked examples (C11, issue #48).** A check of the working tree that passes
+after a session's last write keeps that session's task as a worked example:
+its task line, files, the definitions it wrote and the helpers they call,
+from the source index, never code. At a later prompt whose code briefing
+names one of them, another session is offered one line about it, once;
+never while it is stale, expired or a live peer's files. `langspan example
+list|retire` and the MCP tool `langspan_examples` read and retire them. On a
+real Claude Code host the offer reached the second of two sessions on the
+same task. With it, the session made one call in each of three runs,
+against 1, 2 and 2 without it; once, its search went straight to the named
+helpers ([evidence](evidence/worked-examples/README.md)). Fewer steps to a
+first correct edit are not shown.
 
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters; the
@@ -216,12 +249,21 @@ Fixed on `main` since the validation:
   them through the push turn, under the gate that file declares on that
   branch, run on exactly the result; a failing gate prints the end of its
   output first and pushes nothing, and nothing lands without the coordinator.
-  This repository's gate is `scripts/land-gate.sh`. Tested with real Git, a
+  This repository's gate is `scripts/land-gate.sh`, which runs every check
+  CI runs on a pull request; `tests/land_gate_ci.rs` reads the workflows and
+  fails when one gains a check the gate lacks. Tested with real Git, a
   bare remote, a real coordinator and a real gate script, including two
-  landings queued for the turn (`tests/land_gate.rs`). Pending: closing the
-  issues a landing fixes, the default of the session's unlanded commits, a
-  test that the gate covers CI's pull-request checks, retiring the dogfood
-  script, and a run from a real host.
+  landings queued for the turn, and the repository's `close_issue` command
+  run once per issue the landed commits fix (`tests/land_gate.rs`; a script
+  stands in for `gh issue close`, which no test runs against GitHub).
+  `langspan land` with no commits takes the session's own `commit --mine`
+  commits that the branch has no copy of, found through the reflog, tested
+  with real `commit --mine` commits of two sessions. The push turn lasts
+  60 s from each renewal and the landing renews it while its gate runs, so
+  a killed landing holds it up for at most 60 s; tested with a gate longer
+  than the turn's deadline that keeps the turn and lands, and a landing
+  killed during its gate whose turn the next landing takes over. Pending:
+  retiring the dogfood script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the
@@ -249,6 +291,8 @@ Fixed on `main` since the validation:
   `PostToolBatch` ([turn events](evidence/turn-events/README.md), on a debug
   build of the PR #37 branch). Whether the model received a batch briefing was
   not checked.
+- Claude Code 2.1.332 told a tripwire note after another session's first write
+  of its file, and the agent quoted it ([tripwire note](evidence/tripwire-note/README.md)).
 - Claude Code 2.1.330 and Codex 0.171.0 taking sequential turns in one
   checkout on macOS 27.2 arm64 ([mixed hosts](evidence/mixed-hosts/README.md)):
   Codex completed an edit, Claude preserved it, and Codex later declined to
@@ -294,14 +338,20 @@ Fixed on `main` since the validation:
 v0.1.0 (25 November 2026) to v0.10.0 (28 November 2026), cut by the
 [release pipeline](adr/0031-releases.md). v0.1.0 listed four macOS/Linux
 archives, matching CycloneDX SBOMs, SHA256SUMS and a Sigstore provenance
-bundle; the checksums and attestations were last checked on v0.9.0
-([threat model](security/threat-model.md#release-pipeline)). This describes
+bundle; the checksums and attestations were last checked on v0.15.1, and its
+`install.sh` installed it on macOS and in clean Linux containers for both
+targets, writing nothing but the binary
+([evidence](evidence/release-install/README.md),
+[threat model](security/threat-model.md#release-pipeline)). This describes
 published artifacts; it does not extend the native-host acceptance evidence
 above. No Homebrew tap has been published. The `langspan` npm package
 ([install guide](install.md#use-npm), issue #85) is built and not
 published: its install step and launcher are tested against a local HTTP
 server serving staged archives, and the launcher against this build's
-binary, by `packaging/npm/test/`; no registry install has run. The Claude
+binary, by `packaging/npm/test/`. Staged from v0.15.1's `SHA256SUMS` and
+installed from its packed tarball, it fetched and checked the real archive, and
+`npx langspan` passed arguments, output and exit status through
+([evidence](evidence/release-install/README.md)); no registry install has run. The Claude
 Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
 #85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
 MCP server connected and its hooks admitted and completed a `Write`
@@ -327,6 +377,11 @@ marketplace has run.
   failed it, was not re-run, and no real host has run one yet. Other
   heredocs, scripts, loops and variables still get no decision
   ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
+- **A `for` loop over literal words** (`for f in a.txt b.txt; do …; done`)
+  is admitted as each pass's literal form before it runs (issue #24),
+  tested with the real hook, daemon and `/bin/sh`; a glob or any unknown
+  part still gets no decision, and no real host has run one yet
+  ([ADR 0011](adr/0011-shell-writes.md#a-for-loop-over-literal-words)).
 - **A session that ends with neither `Stop` nor `SessionEnd`** (a killed
   host, for example) keeps an unfinished shell run counting for two hours, a
   shell call's supported lifetime (ten minutes before PR #6, which a
@@ -342,11 +397,15 @@ marketplace has run.
   write hook's lookup still grows with that file's own entries (PR #57).
 - No Cursor hook has run on a real host, and none of the launch-bar work
   after 25 November has a Codex or Antigravity run.
-- Comparative evidence of reduced rework or manual relay is still open: no
-  comparison arm of the [coordination benchmark](../benchmarks/coordination/README.md)
-  has been run on current `main`. `matrix.py` runs a whole comparison and
-  writes its results document; only its stand-in dry runs have run, and no
-  live matrix result is kept.
+- Comparative evidence of reduced rework or manual relay is still open. The
+  first live matrix of the [coordination benchmark](../benchmarks/coordination/README.md)
+  ([K1 evidence](evidence/k1-benchmark/README.md), 65 trials, Claude Code,
+  two families at N = 2 and 5) shows worktrees alone failing every combined
+  build, and awareness only and LangSpan passing every one. LangSpan used
+  more tokens and showed no gain over plain awareness on those families, and
+  the cross-machine arm delivered no interface notice. The duplicate-pickup
+  and same-file-edit families have seeded tasks and oracles, tested in dry
+  runs only; no live trial has run them.
 - Windows transport is not available.
 
 For the current implementation and limits, start with the
@@ -378,7 +437,7 @@ in [ADR 0004](adr/0004-automatic-peer-briefing.md).
 | Session discovery | `SessionStart`, `UserPromptSubmit` and Claude Code `SessionEnd` hooks register, describe and end sessions without any agent action | Codex has no session-end event; subagent events are unsupported. |
 | Activity | Per-session record of the 32 most recent successful edits and the owner's task line, derived from events | Times are per daemon generation; a restart hides earlier activity until the session acts again. |
 | Relevance | Same checkout or same repository (linked worktrees), current generation, not exited, active within 30 minutes; overlap with the asker's own work first | A worktree joins its repository as it registers (issue #614); if Git doesn't answer within 500 ms there, not before its first complete scan. Separate clones are not grouped. |
-| Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labelled as data | Mid-turn changes reach a peer at its next prompt. |
+| Delivery | `additionalContext` at session start and at a prompt whose briefing changed; 6 peers, 2,400 bytes, labeled as data | Mid-turn changes reach a peer at its next prompt. |
 | Interfaces | `langspan brief`, MCP `langspan_brief` (ten tools), protocol 3 with golden vectors | Status is still unpaginated. |
 | Portability | Builds and passes the suite on macOS arm64 as well as Linux | Process evidence remains Linux-only. |
 
@@ -439,7 +498,7 @@ two-machine, hosted-remote or two-developer run exists.
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
 | Evidence | `check run` binds a command's result to the exact tree it could read; inconclusive if the tree moved or the command did not finish | The command's environment is not part of the identity. Ignored files are not in the tree. |
-| Applicability | `check status` compares with the tree now; a pass elsewhere is labelled as not applying; observed changes mark records | Records are local to one daemon. |
+| Applicability | `check status` compares with the tree now; a pass elsewhere is labeled as not applying; observed changes mark records | Records are local to one daemon. |
 | Combining | `integrate check` merges branches onto the fetched target in the object database, reports conflicting paths, runs the check in a temporary checkout | No conflict resolution; order is the owner's; dependencies are not inferred. |
 | Landing | `land` pushes only with a passing check for exactly the combined tree; never forced; dry run unless `--apply`; with `--apply` it takes a push turn per workspace and target, fetches inside it, and retries a target that moved up to 3 attempts, landing a new tree only on its own passing check (`--check-again`); MCP `langspan_integrate_check` and `langspan_land` call the same operations | Hosted branch protection untested. Not transactional if recording fails after the push. A landing that finds the turn held waits in a bounded first-come line (8 per target, `--wait-s` default 240 s, cancellable; exit 7 if it does not get the turn). Conflicts are reported with hunks; renames that landed are followed and reported. |
 
@@ -477,7 +536,7 @@ benchmark arm.
 | Queries | `graph symbol`, `graph references`, `graph impact`; three read-only MCP tools; bounded, with coverage. `graph symbol --detail` (roadmap D1) adds each definition's body digest, calls, callers by name, notes on its file and last check, from a `calls` table at schema marker 3 | One level of impact. Callers are name matches. Detail is tested with a real daemon, Git repository and MCP client (`tests/graph.rs`, `tests/mcp.rs`); no agent has called it on a host. |
 | Notices | Removed exported symbols and changed signatures reach sessions whose files mention the name, at their next prompt | One workspace only. A rename that changes only the name, in one file, is a `renamed` notice (roadmap B10); any other rename shows as a removal. Bodies are compared only to link a rename. |
 | Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
-| Typed rename | `refactor rename` (roadmap B20, issue #36): a dry-run diff of one definition and every identifier naming it, with comments, strings and other files listed and left; `--apply` writes it as one admitted, journaled edit of a session, and peers on the callers are told the rename. Planning rules tested in-process; the dry run, a peer's hold refusing all of it, the journal and a peer told at its prompt tested with a real daemon, indexer, Git repository and hook (`tests/refactor.rs`). The MCP tool `langspan_refactor` runs the same rename; its dry run and apply tested through a real `langspan mcp` process | Name matches, not resolved scopes. `add_parameter`, `move` and recipes are not built. No host run. |
+| Typed rename | `refactor rename` (roadmap B20, issue #36): a dry-run diff of one definition and every identifier naming it, with comments, strings and other files listed and left; `--apply` writes it as one admitted, journaled edit of a session, and peers on the callers are told the rename. Planning rules tested in-process; the dry run, a peer's hold refusing all of it, the journal and a peer told at its prompt tested with a real daemon, indexer, Git repository and hook (`tests/refactor.rs`). The MCP tool `langspan_refactor` runs the same rename; its dry run and apply tested through a real `langspan mcp` process. `refactor add-parameter` adds a last parameter to the definition and a default argument to every call, placed by each site's role in the syntax tree (`langspan_graph::Role`, tested in-process for seven languages); its dry run, apply, journal and a peer told of the new signature tested the same way, and its dry run through the MCP tool. `refactor move` (MCP operation `move`) moves one Rust or Go definition to an existing sibling file and rewrites each Rust path through the module it leaves, refusing what a path rewrite cannot reach (planning rules tested in-process for Rust and Go); its dry run, a peer holding the destination refusing all of it, the apply, journal and a peer told tested the same way. `refactor recipe` runs `recipes/NAME.json` from the state directory, step by step, each its own admitted change (file rules tested in-process; a two-step rename then add-parameter, and a repository's recipe file not read, tested with a real daemon, indexer and Git) | Name matches, not resolved scopes. `move` covers Rust and Go only. A recipe's steps are separate changes, not one. One Claude Code run: the agent's dry run and apply of a rename through `langspan_refactor`, journaled as its session, and a peer told ([evidence](evidence/typed-refactor/README.md)); add-parameter, move and recipes not run on a host. |
 
 Tests: four extraction cases across the languages, including hostile and
 oversized input, and two end-to-end cases with a real daemon in which files
@@ -767,7 +826,7 @@ cross-platform acceptance, coverage accounting and retention remain open.
    applicability; keep genuine source-base validation explicitly separate from
    semantic tool-input hashing.
 5. Keep M7 code context conditional on M5's evidence. Validate the selected
-   platforms and distribution/signing path, and settle the release/licence
+   platforms and distribution/signing path, and settle the release/license
    choices before release.
 
 ### Dependency audit caveat

@@ -30,6 +30,7 @@ import type {
   ObserveDiskCommand,
   ObserveBranchCommand,
   ObserveWorkspaceGitCommand,
+  RecordGitTroubleCommand,
 } from "./admission.ts";
 import type {
   RemoteEnableCommand,
@@ -45,6 +46,9 @@ import type {
   RecordCheckCommand,
   FlakyTestsCommand,
   ForgetFlakyTestCommand,
+  ExamplesCommand,
+  RetireExampleCommand,
+  ShowExampleCommand,
   AutoCheckEnableCommand,
   AutoCheckDisableCommand,
   CheckStatusCommand,
@@ -81,8 +85,10 @@ import type {
   RecallCommand,
   HistoryCommand,
   TodayCommand,
+  GitTroubleCommand,
   ReportCommand,
   CountCommand,
+  UsageCommand,
   StatusLineCommand,
   StatusCommand,
   StatusRecordsCommand,
@@ -98,6 +104,7 @@ import type {
   SetPolicyCommand,
   HoldersCommand,
   RecordWaitCommand,
+  RecordUsageCommand,
 } from "./policy.ts";
 import type {
   GraphSymbolCommand,
@@ -162,11 +169,13 @@ export const OPS = [
   "count",
   "dashboard",
   "events",
+  "examples",
   "flaky_tests",
   "forget",
   "forget_flaky_test",
   "forget_remote",
   "forget_told",
+  "git_trouble",
   "graph_blind_spots",
   "graph_context",
   "graph_export",
@@ -211,8 +220,10 @@ export const OPS = [
   "recap",
   "record_check",
   "record_context",
+  "record_git_trouble",
   "record_landing",
   "record_refusal",
+  "record_usage",
   "record_wait",
   "release_turn",
   "remember",
@@ -225,6 +236,7 @@ export const OPS = [
   "report",
   "report_keys",
   "reserve",
+  "retire_example",
   "retract_message",
   "send_message",
   "session_end",
@@ -235,6 +247,7 @@ export const OPS = [
   "set_policy",
   "set_presence",
   "set_prompt_targets",
+  "show_example",
   "show_message",
   "status",
   "status_line",
@@ -243,6 +256,7 @@ export const OPS = [
   "today",
   "trails",
   "turn_queue",
+  "usage",
   "version",
   "workspace_list",
   "workspace_move",
@@ -279,6 +293,7 @@ export type Command =
   | ObserveDiskCommand
   | ObserveBranchCommand
   | ObserveWorkspaceGitCommand
+  | RecordGitTroubleCommand
   | RemoteEnableCommand
   | RemoteDisableCommand
   | RemoteOutboxCommand
@@ -290,6 +305,9 @@ export type Command =
   | RecordCheckCommand
   | FlakyTestsCommand
   | ForgetFlakyTestCommand
+  | ExamplesCommand
+  | RetireExampleCommand
+  | ShowExampleCommand
   | AutoCheckEnableCommand
   | AutoCheckDisableCommand
   | CheckStatusCommand
@@ -320,8 +338,10 @@ export type Command =
   | RecallCommand
   | HistoryCommand
   | TodayCommand
+  | GitTroubleCommand
   | ReportCommand
   | CountCommand
+  | UsageCommand
   | StatusLineCommand
   | StatusCommand
   | StatusRecordsCommand
@@ -335,6 +355,7 @@ export type Command =
   | SetPolicyCommand
   | HoldersCommand
   | RecordWaitCommand
+  | RecordUsageCommand
   | GraphSymbolCommand
   | GraphReferencesCommand
   | GraphImpactCommand

@@ -45,6 +45,27 @@ export interface ForgetFlakyTestCommand {
   test: string;
 }
 
+/** Read-only: the workspace's worked examples (roadmap C11). */
+export interface ExamplesCommand {
+  op: "examples";
+  workspace_id: string;
+  session_id?: string;
+}
+
+/** Retire a worked example: it is offered no more. */
+export interface RetireExampleCommand {
+  op: "retire_example";
+  workspace_id: string;
+  example_id: string;
+}
+
+/** The session's briefing offered it the worked example. */
+export interface ShowExampleCommand {
+  op: "show_example";
+  session_id: string;
+  example_id: string;
+}
+
 /** Run `argv` automatically after a session's writes, as check `name`. */
 export interface AutoCheckEnableCommand {
   op: "auto_check_enable";

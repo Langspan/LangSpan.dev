@@ -138,6 +138,9 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         unsettled: _,
         // Decided against in admission; never part of the status reply.
         units: _,
+        // Offered in briefings and listed on request (roadmap C11).
+        examples: _,
+        example_offers: _,
     } = state;
     let mut summary = StatusSummary::default();
     let mut open = BTreeMap::new();
@@ -233,6 +236,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         conflict_waits: BTreeMap::new(),
         unsettled: BTreeMap::new(),
         units: Default::default(),
+        examples: Default::default(),
+        example_offers: Default::default(),
     };
     (view, summary)
 }

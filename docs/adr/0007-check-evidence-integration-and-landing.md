@@ -39,7 +39,7 @@ the result, not the record: a replay of the same request says only that.
 
 **Applicability is a comparison, not a memory.** `langspan check status`
 builds the tree as it is now and compares. A record applies only if its tree
-is that tree. A pass on any other tree is shown, labelled as not applying.
+is that tree. A pass on any other tree is shown, labeled as not applying.
 Independently, when the Git observer sees a file change, working-tree records
 for that workspace are marked changed-since. History is kept; nothing is
 rewritten.
@@ -67,10 +67,13 @@ workspace and target branch, a lock held in the core as state like a lease:
 `turn_released` and `turn_expired` events, a deadline in the daemon's
 injected clock, and every turn ended when the daemon restarts. If another
 landing holds it, this landing waits in line for it (below).
-The turn lasts one attempt's budget: three Git steps of 120 s, two snapshots,
-the check's time limit when one may run, and 60 s. It is renewed by its holder
-before every attempt and before every push, so a slow check never outlives
-it and a crashed landing blocks its target only until that deadline. A
+The turn lasts 60 s from each renewal. Its holder renews it before every
+attempt and every push, and every 20 s while it works, so a slow check never
+outlives it and a crashed landing blocks its target for at most 60 s
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md)). Renewing stops
+once every attempt's budget has passed (three Git steps of 120 s, two
+snapshots, the check's time limit when one may run, and 60 s, each), so no
+turn is held without a limit. A
 landing whose turn has ended (it expired, or the daemon restarted) is refused
 at the next renewal and pushes nothing more. If the daemon cannot be reached,
 there is no turn and nothing is pushed. The turn is released on every return;
@@ -100,10 +103,10 @@ line is part of `status`, of the `TurnQueue` read (`land-queue`,
 `langspan_land_queue`) and of the dashboard's push-turn section, each with
 position, time waited and time left. A landing that does not get the turn (it
 did not wait and the turn was held or others were in line, the line was full,
-its wait ran out, or it was cancelled) is `busy` with that `reason`, the holder
+its wait ran out, or it was canceled) is `busy` with that `reason`, the holder
 and the line, exit code 7, as before the queue: nothing was fetched or pushed.
-A cancelled landing that asks again is told it is no longer in line even when
-the turn is free, so cancelling never lets it push. Once a landing has the turn
+A canceled landing that asks again is told it is no longer in line even when
+the turn is free, so canceling never lets it push. Once a landing has the turn
 it fetches the target, so it combines onto whatever the landings before it
 pushed, and with `--check-again` checks that new tree before pushing
 (`a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_run_again`).
@@ -151,7 +154,7 @@ containment problem with `git cherry`.
 
 **Three attempts, not four (decided 24 November 2026).** A lander without a
 queue needs more attempts, because every lap of its loop is a race with the
-other agents of the same repository. Here the queue serialises every landing made through LangSpan on
+other agents of the same repository. Here the queue serializes every landing made through LangSpan on
 the machine, so a refused push means something outside it moved the target: a
 teammate on another machine, or a plain `git push`. Three attempts already
 absorb two such moves inside one landing. Each further attempt can run the
@@ -170,7 +173,7 @@ characters replaced. Git's conflict type for each path (`contents`,
 `modify/delete`, `rename/delete` and so on) comes from the messages of
 `merge-tree -z`. A binary file, a file over 1 MiB, or a conflict about a file
 rather than its lines is named with why no lines are shown. The text is the
-repository's: data for the agent, labelled as such
+repository's: data for the agent, labeled as such
 (`a_conflict_reports_its_hunks_per_file_bounded_and_as_data`). Nothing is
 resolved or left in a checkout; the agent resolves the conflict on its own
 branch and lands again.
@@ -358,7 +361,7 @@ rounds of review on PR #576), and Git already has the answer:
   dry run to run
   ([threat model](../security/threat-model.md#checks-combining-and-landing)).
   A dry run that fails or times out, or passes without a readable, non-empty
-  ref list, refuses the push with the reason and Git's words, labelled as data.
+  ref list, refuses the push with the reason and Git's words, labeled as data.
 - The push is routed when any ref the dry run would update, force or delete
   (any line but `=` up to date, a rejected one included) is
   `refs/heads/MAIN` of the pushed remote, with MAIN what
@@ -411,7 +414,14 @@ whole command when that text could push (issue #610:
 `git log --format="$(git push origin HEAD:main)"`). An unquoted heredoc's
 body is not shell: its quotes and `#` are text, so the reader takes the
 substitutions out of it as Bash expands it and reads only those (review of
-PR #613). Deeper than eight substitutions it refuses without reading. A push outside the hooks, through
+PR #613). Deeper than eight substitutions it refuses without reading.
+Inside a double-quoted `${…}`, Bash still pairs single quotes: a pattern's
+(`${x#'…'}`, `%`, `/`) make their text literal, and a default's or a
+replacement's are expanded, substitutions included. zsh doesn't pair them, so
+a single-quoted `}` or `"` there, where the two shells end the expansion or
+the string in different places, is refused. A `}` in a double-quoted string
+inside `${…}` doesn't end it (`"${y:-"}"}"`), as in both shells; the reader
+used to end it there and miss the command after it (issue #625). A push outside the hooks, through
 a Git alias, or in a program a `git …` command runs (`git rebase --exec`)
 is not refused. The dry run costs one round trip to the remote before every
 hooked push, and a remote slower than the hook's budget refuses it. The

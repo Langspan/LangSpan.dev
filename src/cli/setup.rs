@@ -1,7 +1,7 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, outline_reads, presence, switch};
+use super::options::{no_unused_options, outline_reads, presence, switch, usage};
 use crate::install::detect::UserHome;
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -25,21 +25,9 @@ pub fn hooks(
         .remove("--settings")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join(vendor.project_hook_files()[0]));
-    let registration = if install {
-        Some(install::Registration {
-            executable: install::installed_executable(&std::env::current_exe()?)?,
-            state_dir: std::path::absolute(&state_dir)?,
-            workspace_id: options
-                .remove("--workspace")
-                .ok_or("--workspace ID is required")?,
-            root: root.clone(),
-            share_prompt: switch(options, "--prompt-summary")?,
-            code_briefing: switch(options, "--code-briefing")?,
-            presence: presence(options)?,
-            outline_reads: outline_reads(options)?,
-        })
-    } else {
-        None
+    let registration = match install {
+        true => Some(project_registration(options, &state_dir, &root)?),
+        false => None,
     };
     let with_skill = options.remove("--skill").is_some();
     let project_skill = crate::skill::PROJECT_HOSTS.contains(&vendor);
@@ -188,6 +176,45 @@ pub fn hooks(
         );
     }
     Ok(0)
+}
+
+/// What `hooks install` writes into the project's hook commands, from its
+/// options.
+fn project_registration(
+    options: &mut BTreeMap<String, String>,
+    state_dir: &std::path::Path,
+    root: &std::path::Path,
+) -> Result<crate::install::Registration, crate::Error> {
+    use crate::install;
+    Ok(install::Registration {
+        executable: install::installed_executable(&std::env::current_exe()?)?,
+        state_dir: std::path::absolute(state_dir)?,
+        workspace_id: options
+            .remove("--workspace")
+            .ok_or("--workspace ID is required")?,
+        root: root.to_path_buf(),
+        share_prompt: switch(options, "--prompt-summary")?,
+        code_briefing: switch(options, "--code-briefing")?,
+        presence: presence(options)?,
+        outline_reads: outline_reads(options)?,
+        usage: usage(options)?,
+    })
+}
+
+/// The options a user-level install writes into every hook command, read
+/// before the rest are checked; the executable is filled in once known.
+fn user_hook_options(
+    options: &mut BTreeMap<String, String>,
+    state_dir: &std::path::Path,
+) -> Result<crate::install::UserRegistration, crate::Error> {
+    Ok(crate::install::UserRegistration {
+        executable: PathBuf::new(),
+        state_dir: state_dir.to_path_buf(),
+        share_prompt: switch(options, "--prompt-summary")?,
+        presence: presence(options)?,
+        outline_reads: outline_reads(options)?,
+        usage: usage(options)?,
+    })
 }
 
 /// `hosts`: each known host, whether its configuration directory exists and
@@ -406,6 +433,44 @@ fn no_host(home: &UserHome) -> crate::Error {
     .into()
 }
 
+/// Claude Code's task skills, beside the general skill: one line each (path
+/// and size) in a dry run, and each one's text in `setup --verbose`. Returns
+/// how many files change.
+fn report_task_skills(
+    plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
+    install: bool,
+    mode: Mode,
+    apply: bool,
+) -> Result<usize, crate::Error> {
+    let mut changed = 0;
+    for (skill, plan) in plans {
+        if plan.unchanged() {
+            if install {
+                println!(
+                    "{} already matches; nothing to change.",
+                    plan.path.display()
+                );
+            }
+            continue;
+        }
+        changed += 1;
+        if mode == Mode::Brief {
+            println!(
+                "{}",
+                would_be(&plan.path, plan.original.is_some(), plan.planned.is_none())
+            );
+        } else if !apply {
+            println!("{}", plan.shown(mode == Mode::Plan));
+        } else if plan.apply(skill)? {
+            match plan.planned {
+                Some(_) => println!("Wrote {}.", plan.path.display()),
+                None => println!("Removed {}.", plan.path.display()),
+            }
+        }
+    }
+    Ok(changed)
+}
+
 /// A brief plan's line for one file.
 fn would_be(path: &std::path::Path, exists: bool, removed: bool) -> String {
     let what = match (removed, exists) {
@@ -429,9 +494,7 @@ pub fn user_install(
     let apply = matches!(mode, Mode::Apply | Mode::ApplyInSetup);
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
-    let share_prompt = switch(options, "--prompt-summary")?;
-    let presence = presence(options)?;
-    let outline_reads = outline_reads(options)?;
+    let hook_options = user_hook_options(options, &state_dir)?;
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
@@ -511,10 +574,7 @@ pub fn user_install(
     let status_line = &status_line;
     let registration = install.then(|| hooks::UserRegistration {
         executable: executable.clone(),
-        state_dir: state_dir.clone(),
-        share_prompt,
-        presence,
-        outline_reads,
+        ..hook_options
     });
     // Each host's entry: with `--mcp-tools hooked`, the Claude Code and Codex
     // entries list fewer tools while their hooks report (roadmap I11).
@@ -765,6 +825,7 @@ pub fn user_install(
     // LangSpan's is found. Someone else's file of the same name stops an
     // install here, before anything is written.
     let mut skills: Vec<crate::skill::FilePlan> = Vec::new();
+    let mut task_skills = Vec::new();
     for &vendor in &vendors {
         // `uninstall --hosts gemini-cli` takes out the section an earlier
         // `install --skill` put in ~/.gemini/GEMINI.md, which Antigravity
@@ -785,6 +846,10 @@ pub fn user_install(
         }
         let path = crate::skill::path(vendor, &home.files(vendor).config_dir);
         skills.push(crate::skill::plan_file(vendor, &path, install)?);
+        if vendor == Vendor::ClaudeCode {
+            let dir = &home.files(vendor).config_dir;
+            task_skills.extend(crate::task_skills::plan_all(dir, install)?);
+        }
     }
     let mut changed = 0;
     for (path, plan, original, replan, empty) in &plans {
@@ -883,6 +948,7 @@ pub fn user_install(
             );
         }
     }
+    changed += report_task_skills(&task_skills, install, mode, apply)?;
     if !install {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;

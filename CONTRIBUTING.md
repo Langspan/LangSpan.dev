@@ -62,24 +62,24 @@ raises the minor version.
 ## What a pull request needs
 
 - The commands you ran and their results. A failing test is quoted as it
-  failed, never summarised as passing.
+  failed, never summarized as passing.
 - A row in [docs/dependencies.md](docs/dependencies.md) for any new
   dependency, before it is added.
 - An update to [docs/security/threat-model.md](docs/security/threat-model.md)
   for any change that adds or widens a trust boundary.
-- Updated docs where behaviour changed.
+- Updated docs where behavior changed.
 - New and changed text written to [docs/writing-style.md](docs/writing-style.md).
 
-Copied code needs a licence that allows it, and is listed in [NOTICE](NOTICE).
-Never copy from source whose licence forbids it.
+Copied code needs a license that allows it, and is listed in [NOTICE](NOTICE).
+Never copy from source whose license forbids it.
 
-## Licence
+## License
 
 LangSpan is licensed under the [Apache License 2.0](LICENSE). Under its
 section 5, a contribution you submit for inclusion is licensed under the same
 terms, unless you say otherwise.
 
-There is no contributor licence agreement.
+There is no contributor license agreement.
 
 Contributions written with a coding agent are welcome. Say so in the commit
 (a `Co-Authored-By:` line naming the agent) and in the pull request. They pass

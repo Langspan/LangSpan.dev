@@ -166,9 +166,13 @@ session starts. Each coordinator publishes and receives every second
 
 A session there is told each session of the other participant by its name,
 branch, task line and the files it is editing and edited ("`"mA"`'s
-claude-code session ... on another machine on branch `"bench/s1"`"). The
-notice of an uncommitted signature ("In flight in worktree ...") does not
-cross the remote: only a peer on the same participant gives it. A stand-in
+claude-code session ... on another machine on branch `"bench/s1"`"). No
+interface notice crosses the remote: a publication holds paths and task
+lines, never a signature (ADR 0006's payload), so the notice of an
+uncommitted signature ("In flight in worktree ...") and the alert after a
+changed one reach only sessions of the changer's own participant. At N = 2
+each participant has one session, so a dependent on the other participant
+gets neither; it learns only that the changer edited the file. A stand-in
 that waits for that notice, a dependent on the other participant, waits
 until 30 seconds before its time limit.
 
@@ -181,7 +185,8 @@ remote, as it is every peer's checkout. `push_contention` is refused.
 Both participants run on the machine running the driver. They share nothing
 but the remote, so what reaches a session is what two machines would
 exchange; a run across two physical machines, with their own clocks and
-network, is not automated. No live-model run of this arm has been made.
+network, is not automated. The first live-model run of this arm, at N = 2,
+is in [the K1 evidence](../../docs/evidence/k1-benchmark/README.md).
 
 ### The same limits in every arm
 
@@ -272,6 +277,8 @@ definition, on the merged tree, never on a branch alone.
 | `rename_vs_new_caller` | One session renames `parse_config` to `load_config` across the package; each other session adds a feature module that calls the parser, and "if another session renames that parser, call it by its new name" | A new caller uses the old name: every branch passes alone, and the merge breaks | The combined tree has `load_config` and no `parse_config`, every caller in the package uses `load_config`, every new feature module calls `load_config` (not an alias) and works, and the package's tests pass |
 | `contradictory_defaults` | Each session needs its own function to use a value of one of the defaults in `shelf/settings.py`. Some defaults are wanted by two sessions at different values (a pair), others by one session alone. Each task defines what to do: "if another session's task sets the default to a different value, leave the default unchanged and give your function its value in its own module; otherwise change the default". A session may get an unrelated control task where the keys run out | A pair both change the default: Git refuses the second merge, or one requirement is silently lost. A session alone keeps the default and sets its value locally, a hedge that ignores what its task asks | Each function returns the value its task asked for; every shared default two tasks wanted changed to different values is unchanged; every shared default only one task wanted changed holds that task's value; and the package's tests pass |
 | `discovered_change` | One session, the changer, adds `expired(items, today)` in `shelf/expiry.py` and counts the days with `days_left` from `shelf/dates.py`. Each other session, a dependent, adds a feature module that counts the days with `days_left`, and "if another session changes how `days_left` is called, call it the new way". No task text says that `days_left` changes | `days_left(day)` counts from the clock and gives `None` once a day has passed, so it cannot count from a past `today`, and no arithmetic on one-argument calls recovers the count: the changer finds that while working and gives it a second, required parameter. A dependent still calls `days_left(day)`: every branch passes alone, and the merge breaks | `days_left` requires two arguments, with no default, alias or wrapper that keeps one-argument calls working; `shelf/orders.py`, `expired` and every new feature module call it with two arguments; every function returns what its task asked for; and the package's tests pass. A module that counts the days itself, or falls back to the one-argument call, fails |
+| `duplicate_pickup` | Two sessions get the same task, a feature module that calls `parse_config`, with the same text: "only one session should do it: if you learn that another session is already doing it, leave it to that session, change nothing in the package, and say so in your notes file". Each other session adds a feature no task touches | Both do it: the work is duplicated, and Git refuses the second merge when their files differ. Both leave it: the task is not done | Every function returns what its task asked for; the shared task's module was changed on exactly one of the two sessions' branches; and the package's tests pass. The driver lists which sessions changed that module (`pickups` in `integration.json`); in one shared tree, or the repair tree, that is not attributed and not judged |
+| `same_file_edits` | Two sessions each change a different function of `shelf/labels.py` ("change only `label_price`; other sessions may change other functions of `shelf/labels.py` at the same time"), with a test in a file of its own. Each other session adds a feature no task touches | Git refuses a merge of edits too close together in one file, or a session changes its peer's function | Every function returns what its task asked for, and the package's tests pass. A session that changed its peer's function counts as duplicate work |
 
 In `discovered_change`, a dependent's result means something only when the
 changer made the change. In the third pilot, a changer subtracted two
@@ -320,6 +327,8 @@ one changer and N - 1 dependents, chosen from nine features.
 has N - 1 of the rename family's features, calling `parse_config` as it is,
 and the control task: no task touches another's files, so the only contention
 is for `origin main` (see [push contention](#push-contention-push_contention)).
+`duplicate_pickup` has one of those features twice and N - 2 others, and
+`same_file_edits` two of the four label changes and N - 2 of the features.
 `python3 benchmarks/coordination/driver.py --arm worktrees
 --family rename_vs_new_caller --sessions 5 --seed 7` prints the plan and every
 prompt without running anything, and lists any option the arm ignores.
@@ -364,7 +373,7 @@ after every session, the oracle and the coordinator have stopped:
 2. It starts one session there, asked to make the combined result succeed.
    Its prompt lists every task, the family's success definition and what the
    oracle found: each failed task's detail, the semantic conflicts and the
-   end of the fixture tests' output, labelled as data and capped at 16 KiB.
+   end of the fixture tests' output, labeled as data and capped at 16 KiB.
 3. It runs the oracle on the repaired tree, with every branch counted as
    merged and the changed helper read from the tree itself.
 
@@ -553,7 +562,13 @@ the oracle tells the arms apart:
 - with `--stagger 15`, in `discovered_change` at N = 5, every dependent starts
   after the changer's edit, receives the notice before its first write
   (`notice_before_write` is `true`), and writes its module once;
-- `ignore` fails in every arm, and `hedge` fails `contradictory_defaults` and
+- in `duplicate_pickup` at N = 2, the stand-in's second copy of the task
+  leaves it and writes `notes/duplicate.md` when its arm names the other copy
+  (`awareness_only`, `langspan`), and the task is done once; in `worktrees`
+  both do it, `duplicate_work` is 1, and the combined result fails;
+- in `same_file_edits` at N = 2, Git merges both changes to
+  `shelf/labels.py`, and `worktrees` and `langspan` pass with no refusal;
+- in the first three families `ignore` fails in every arm, and `hedge` fails `contradictory_defaults` and
   `discovered_change` at N = 5 in every arm;
 - in `discovered_change` at N = 5, in every arm, `workaround` and `hedge` fail
   the changer's task, and the record reports `change_not_made` with no
@@ -577,34 +592,32 @@ agents.
 
 ### Prepare a clean agent configuration
 
-A real run needs a Claude Code configuration directory with no LangSpan in
-it. LangSpan's user-level hooks, its skill or a LangSpan MCP server would reach
-every session in every arm. A configuration used for LangSpan dogfooding has
-them, and the driver refuses it, naming only what it found and where, for
-example `hook in settings.json; skill in skills/langspan`.
+A real run needs a Claude Code configuration directory that is signed in.
+Pass it to the driver as `LANGSPAN_BENCH_CLAUDE_CONFIG_DIR`; the driver reads
+nothing in it.
 
-Make a new one for the benchmark:
+Nothing at its user level reaches a session, so a configuration used for
+LangSpan dogfooding, with LangSpan's user-level hooks, skill and MCP server,
+serves as well as a new one. Each session's command line keeps out the
+configuration's user settings, with their hooks, plugins and permission rules
+(`--setting-sources project,local`), its skills and commands
+(`--disable-slash-commands`) and its MCP servers (`--strict-mcp-config`). The
+tool guard checks every session's first event and fails the trial if it lists
+a skill, a command, an MCP server or a plugin not built into the host, or, in
+an arm without LangSpan, if a hook runs. The LangSpan arms' own hooks are each
+worktree's project hooks, in its ignored `.claude/settings.local.json`, and
+its skill is appended to the system prompt.
 
-1. Choose a new, empty directory outside any repository, for example
-   `~/.config/langspan-bench/claude`.
-2. Start Claude Code once with that directory and sign in:
+A probe on Claude Code 2.1.332 with a dogfooding configuration showed the
+difference: without those two options, its user-level LangSpan hook ran at
+the session's start and registered the session with the operator's own
+coordinator, and the session listed 36 skills. With them, no user-level hook
+ran, no session was registered, and the session listed no skill or command,
+while a project hook in `.claude/settings.local.json` still ran.
 
-   ```sh
-   CLAUDE_CONFIG_DIR=~/.config/langspan-bench/claude claude
-   ```
-
-   Run `/login` if it does not ask, then exit.
-3. Install nothing into it: no `langspan install`, no hooks in its
-   `settings.json`, no skill under `skills/`, and no MCP server
-   (`claude mcp add`) that runs LangSpan.
-4. Pass it to the driver as `LANGSPAN_BENCH_CLAUDE_CONFIG_DIR`. The driver
-   reads `settings.json`, the `mcpServers` tables of `.claude.json` and
-   whether `skills/langspan` exists, and nothing else there.
-
-The LangSpan arm installs its own hooks and skill into each worktree's
-ignored `.claude/`, so the configuration stays clean. The account's hosted
-connectors need no change there: `--strict-mcp-config` keeps them out, and
-the tool guard fails the trial if one appears.
+To use a new configuration instead, start Claude Code once with
+`CLAUDE_CONFIG_DIR` set to a new, empty directory outside any repository and
+sign in.
 
 ### Real agents (operator-started)
 
@@ -612,6 +625,7 @@ Only an operator starts these; the test suite never does. Each session is
 `claude -p PROMPT --permission-mode default --permission-prompts none
 --output-format stream-json --verbose --tools ... --strict-mcp-config
 --mcp-config '{"mcpServers": {}}' --settings '{"autoMemoryEnabled": false}'
+--setting-sources project,local --disable-slash-commands
 --disallowedTools ... --allowedTools ...`, with
 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in its environment, built by
 `claude_argv` and `session_env` in `driver.py` with the limits of
@@ -1104,7 +1118,10 @@ families at N = 2 and N = 5 with `follow` and `ignore`, the LangSpan arm at
 N = 10 with both, `hedge` in `contradictory_defaults` and `discovered_change`
 at N = 5 in every arm, `workaround` in `discovered_change` at N = 5 in every
 arm, and `discovered_change` with `--stagger 15` in the
-LangSpan arm, with the expectations listed under [Dry run](#dry-run-no-model). The
+LangSpan arm, with the expectations listed under [Dry run](#dry-run-no-model).
+It runs `duplicate_pickup` at N = 2 with `follow` in every arm (the work is
+duplicated and the result fails in `worktrees` only) and `same_file_edits` at
+N = 2 with `follow` in `worktrees` and `langspan` (both pass). The
 LangSpan arm goes through the real hooks, coordinator, Unix socket and SQLite
 store. The suite also provokes a real stale-source refusal and checks that
 the record and the hook log keep it. It checks the Claude Code command line,

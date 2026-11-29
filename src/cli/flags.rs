@@ -65,6 +65,7 @@ const INSTALL_VALUES: &[&str] = &[
     "--presence",
     "--presence-minutes",
     "--outline-reads",
+    "--usage",
     "--statusline",
     "--mcp-tools",
 ];
@@ -87,6 +88,7 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
+            "--usage",
         ],
         ..Flags::NONE
     },
@@ -119,6 +121,7 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
+            "--usage",
         ],
         apply: true,
         ..Flags::NONE
@@ -207,6 +210,11 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |_, before| before == ["count"],
         values: &["--month"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |_, before| matches!(before, ["git-trouble", _]),
+        values: &["--weeks"],
         ..Flags::NONE
     },
     Flags {
@@ -359,6 +367,26 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| matches!(words, ["refactor", "add-parameter", _]),
+        values: &["--parameter", "--default", "--session"],
+        apply: true,
+        symbol: Repeat::Once("a parameter is added to one definition: give --symbol once"),
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| matches!(words, ["refactor", "move", _]),
+        values: &["--to", "--session"],
+        apply: true,
+        symbol: Repeat::Once("a move names one definition: give --symbol once"),
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| matches!(words, ["refactor", "recipe", _]),
+        values: &["--name", "--session"],
+        apply: true,
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE
@@ -389,7 +417,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words.first(), Some(&"today" | &"report")),
+        form: |words, _| matches!(words.first(), Some(&"today" | &"report" | &"usage")),
         values: &["--since"],
         ..Flags::NONE
     },
@@ -401,6 +429,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words.first() == Some(&"message"),
         values: &["--from", "--to", "--remote"],
+        switches: &["--to-path"],
         ..Flags::NONE
     },
     Flags {

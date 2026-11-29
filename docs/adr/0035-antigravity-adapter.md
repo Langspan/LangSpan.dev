@@ -120,7 +120,7 @@ except an optional `error`.
 
 **Answers.** A conflict or stale source on `PreToolUse` is
 `{"decision":"deny","reason":...}`, with the reason text the other hosts get,
-labelled as data, not instructions. Any other `PreToolUse` outcome is
+labeled as data, not instructions. Any other `PreToolUse` outcome is
 `{"decision":"allow"}`, including a hook that cannot decide, cannot start or
 panics once its `--event` is known: Antigravity 1.5.14 reads `{}` there as a
 refusal (answer (a) below). The documentation describes `allow` as "proceed,

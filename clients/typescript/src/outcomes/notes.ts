@@ -6,6 +6,7 @@ import type {
   Conflict,
   History,
   InterfaceNotice,
+  LiveTrouble,
   Message,
   MessageStatus,
   Note,
@@ -18,6 +19,7 @@ import type {
   StatusLine,
   Today,
   TrailView,
+  UsageTotals,
 } from "../records.ts";
 
 export interface InterfaceObservedOutcome {
@@ -115,6 +117,11 @@ export interface TodayOutcome {
   today: Today;
 }
 
+export interface GitTroubleOutcome {
+  type: "git_trouble";
+  live: LiveTrouble;
+}
+
 export interface ReportOutcome {
   type: "report";
   report: Report;
@@ -123,6 +130,11 @@ export interface ReportOutcome {
 export interface CountOutcome {
   type: "count";
   count: RefusalCount;
+}
+
+export interface UsageOutcome {
+  type: "usage";
+  usage: UsageTotals;
 }
 
 export interface StatusLineOutcome {
@@ -148,5 +160,10 @@ export interface HoldersOutcome {
 
 export interface WaitRecordedOutcome {
   type: "wait_recorded";
+  session_id: string;
+}
+
+export interface UsageRecordedOutcome {
+  type: "usage_recorded";
   session_id: string;
 }

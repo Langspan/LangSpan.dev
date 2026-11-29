@@ -113,3 +113,12 @@
 {"type":"message_acknowledged","workspace_id":"work","message_id":"m-remote","session_id":"bob","via":"briefing","at_ms":16,"generation":2}
 {"type":"remote_message_delivered","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","message_id":"m-bob","session_id":"bob","text":"Hold off on the upload API."}
 {"type":"conflict_table_loaded","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}
+{"type":"example_recorded","example":{"example_id":"example-1","workspace_id":"work","session_id":"dana","task":"Add the invoices endpoint","check_name":"tests","files":["src/api/invoices.rs","src/api/mod.rs"],"added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"}],"used":[{"name":"paginate","path":"src/api/mod.rs","signature":"pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"}],"recorded_wall_ms":1800000000000,"offered_wall_ms":1800000000000}}
+{"type":"example_shown","workspace_id":"work","example_id":"example-1","session_id":"bob","wall_ms":1800000060000}
+{"type":"example_retired","workspace_id":"work","example_id":"example-1"}
+{"type":"example_recorded","example":{"example_id":"example-2","workspace_id":"work","session_id":"alice","task":"Add the orders endpoint","check_name":"tests","files":["src/api/invoices.rs","src/api/mod.rs"],"added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"}],"used":[{"name":"paginate","path":"src/api/mod.rs","signature":"pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"}],"recorded_wall_ms":1800000000000,"offered_wall_ms":1800000000000}}
+{"type":"example_shown","workspace_id":"work","example_id":"example-2","session_id":"bob","wall_ms":1800000120000}
+{"type":"session_stopped","session_id":"bob","released":[],"failure":"rate_limit","at_ms":70,"generation":2}
+{"type":"session_limited","session_id":"bob","kind":"rate_limit","at_ms":70,"generation":2}
+{"type":"git_trouble_observed","session_id":"bob","workspace_id":"work","kind":"conflict","verb":"merge","at_ms":71,"generation":2}
+{"type":"usage_recorded","session_id":"bob","workspace_id":"work","model":"claude-opus-5-5","tokens":{"input":2,"output":40,"cache_write":900,"cache_read":12000},"at_ms":72,"generation":2}

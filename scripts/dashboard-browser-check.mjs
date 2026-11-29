@@ -11,7 +11,7 @@
 // directory, with hostile task, path and message text, and checks the live
 // page (polling, token, 401, 403, a restarted dashboard, 503, stale view,
 // selection, focus and scroll
-// across refreshes) and the --demo page at 390, 768, 1024, 1280 and 1600 px
+// across refreshes) and the --demo page at 390, 820, 1024, 1280 and 1680 px
 // in the light and dark themes: no page errors, no request beyond the page's
 // own origin, no page-level horizontal overflow, and accessibility rules
 // (names, labels, headings, unique IDs, text contrast). With --axe it also
@@ -32,7 +32,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all
 const binary = path.resolve(args.binary || 'target/debug/langspan');
 const browserPath = args.browser || process.env.LANGSPAN_BROWSER;
 const out = path.resolve(args.out || 'target/dashboard-browser');
-const WIDTHS = [390, 768, 1024, 1280, 1600];
+const WIDTHS = [390, 820, 1024, 1280, 1680];
 const THEMES = ['light', 'dark'];
 if (!browserPath) fail('pass --browser PATH or set LANGSPAN_BROWSER to a browser executable with the DevTools protocol');
 if (typeof WebSocket !== 'function') fail('Node 22 or later is required for its WebSocket');
@@ -278,6 +278,18 @@ async function audit(p, label, axe) {
   }
 }
 
+// ---- The Live view's frame (issue #730) ----------------------------------------
+// What the frame around the canvas shows, and whether each zoom icon sits
+// at its button's center.
+const LIVE_CHROME_SEEN = "(() => { const q = (s) => document.querySelector(s), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];"
+  + " const off = (k) => { const b = q('[data-cam=' + k + ']'), [bx, by] = mid(b.getBoundingClientRect()), [sx, sy] = mid(b.querySelector('svg').getBoundingClientRect());"
+  + " return Math.max(Math.abs(bx - sx), Math.abs(by - sy)); };"
+  + " return { subtitle: !!q('#context, .context'), list: !!q('#live-repo, #live-branch'), pause: !!q('[data-hero-play]'), footer: !!q('footer'),"
+  + " health: !!q('#health-more'), chip: q('#live-agents').textContent, status: q('.live-status').textContent, zoom: [off('in'), off('out')] }; })()";
+const LIVE_CHROME = "(() => { const s = " + LIVE_CHROME_SEEN + ";"
+  + " return !s.subtitle && !s.list && !s.pause && !s.footer && !s.health && /^\\d+ agents? active$/.test(s.chip)"
+  + " && /^\\d+ writes? held in the last 10 min$/.test(s.status) && s.zoom.every((d) => d < 1); })()";
+
 // ---- The Value view (issue #658) ---------------------------------------------
 // The answer `/api/value` is pinned to, GitHub connected, with hostile text
 // in every string the page shows from an answer.
@@ -286,6 +298,8 @@ function hostileValue() {
   for (const section of ['coordination', 'delivery', 'tokens', 'github']) answer[section].source = HOSTILE;
   Object.assign(answer.github, { kinds: [HOSTILE, ...answer.github.kinds.slice(1)], command: HOSTILE });
   answer.confounders = [HOSTILE];
+  // A failure rate under the target too, so one bar is neutral and one red.
+  answer.github.windows.find((w) => w.cfr === 0).cfr = 3;
   return answer;
 }
 // What the Value view shows, or null while it is hidden or any region is still a skeleton.
@@ -295,8 +309,19 @@ const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), a
   + " off: all('[data-region=strip] .vv-off [data-connect]').length, arrows: all('[data-region=strip] .vv-delta').length, good: all('[data-region=strip] .vv-good').length,"
   + " bad: all('[data-region=strip] .vv-bad').length, ghosts: all('.vv-ghost').length, banner: !document.getElementById('value-connect').hidden,"
   + " plots: all('svg.vv-plot[role=img]').length, trends: all('svg.vv-plot .trend').length, sparks: all('.vv-spark').length, tables: all('.vv-table').length,"
-  + " fit: all('svg.vv-plot').every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(280, s.parentElement.clientWidth)) < 1),"
+  + " fit: all('svg.vv-plot').every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) < 1)"
+  + " && all('svg.vv-plot text').every((t) => getComputedStyle(t).fontSize === '11px'),"
+  + " misfit: all('svg.vv-plot').filter((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) >= 1)"
+  + ".map((s) => s.getAttribute('aria-label') + ' ' + s.viewBox.baseVal.width + '/' + s.parentElement.clientWidth),"
+  + " order: texts('.panel-head h2').join(), icons: all('.kpi-label .icon, .panel-title .icon, .vv-source .icon').length,"
+  + " heights: Object.fromEntries(all('.vv-chart').filter((c) => c.querySelector('svg.vv-plot')).map((c) => [c.querySelector('h3').textContent, Math.round(c.querySelector('svg.vv-plot').getBoundingClientRect().height)])),"
+  + " rows: ['delivery', 'flow'].map((r) => new Set(all('[data-region=' + r + '] > .vv-small > .vv-chart').map((c) => c.offsetTop)).size),"
+  + " cfr: (() => { const c = all('.vv-chart').find((n) => n.querySelector('h3').textContent === 'Change failure rate'), bars = c ? [...c.querySelectorAll('svg.vv-plot rect:not(.hit)')] : [];"
+  + " return c && { neutral: bars.filter((b) => b.classList.contains('s1')).length, over: bars.filter((b) => b.classList.contains('sbad')).length, key: c.querySelector('.vv-key')?.textContent || '' }; })(),"
   + " errors: all('.vv-error').length, retries: all('[data-value-retry]').length, empty: texts('.vv-state:not(.vv-error) strong').length, text: v.textContent }; })()";
+const VALUE_ORDER = 'Backlog,Delivery,Cost,Coordination,Flow';
+// Delivery and Flow are one row of small charts, two rows on a tablet and one column on a phone.
+const SMALL_ROWS = (width) => (width < 768 ? 4 : width < 1024 ? 2 : 1);
 const VALUE_STRIP = 'Changes landed,Issues closed,Lead time,Change failure rate,Recovery time,Tokens per change without cache reads,Open issues,Releases';
 const VALUE_WORK = 'Overlaps settled by agents,Interface notices delivered,Agents working at once,Landed per agent';
 async function valueView(p, live, axe) {
@@ -304,9 +329,13 @@ async function valueView(p, live, axe) {
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
         await p.size(width, theme);
-        await sleep(250);
-        const state = await p.eval(VALUE_DRAWN);
-        check(state && state.fit, label + ' ' + theme + ' ' + width + ': each chart is drawn at its box\'s width');
+        // A resize redraws each chart a frame after its box settles.
+        const state = await until('the Value charts to fit', async () => { const s = await p.eval(VALUE_DRAWN); return s && s.fit && s; }, 3000)
+          .catch(() => p.eval(VALUE_DRAWN));
+        check(state && state.fit, label + ' ' + theme + ' ' + width + ': each chart is drawn at its box\'s width, its labels 11 px'
+          + (state && state.misfit.length ? ' (' + state.misfit.join(', ') + ')' : ''));
+        check(state && state.rows.every((n) => n === SMALL_ROWS(width)), label + ' ' + theme + ' ' + width + ': Delivery and Flow in '
+          + SMALL_ROWS(width) + ' row(s) of small charts (' + JSON.stringify(state && state.rows) + ')');
         await p.shot(label.replace(/\W+/g, '-') + '-' + theme + '-' + width + '.png', 9000);
         await audit(p, label + ' ' + theme + ' ' + width, axe);
       }
@@ -321,8 +350,12 @@ async function valueView(p, live, axe) {
   await p.go(live.url + '#value');
   const real = await until('the Value view to draw /api/value', () => p.eval(VALUE_DRAWN), 30000).catch(() => null);
   check(real && real.tiles === VALUE_STRIP && real.work === VALUE_WORK && real.off === 4 && real.ghosts === 6 && real.banner && real.errors === 0
-    && real.plots >= 1 && real.sparks >= 1 && real.empty >= 2 && /^Last 7 days, measured /.test(real.scope),
+    && real.plots >= 1 && real.empty >= 2 && /^Last 7 days, measured /.test(real.scope),
     'value: /api/value drawn outcomes first, GitHub tiles kept as ghosts with Connect GitHub (' + JSON.stringify({ ...real, text: undefined }) + ')');
+  // The owner's design pass (issue #730): the backlog leads, no controlled
+  // test, stat cards are numbers only, and no icon in a label, title or source.
+  check(real && real.order === VALUE_ORDER && !real.text.includes('Controlled test') && real.sparks === 0 && real.icons === 0,
+    'value: ' + VALUE_ORDER + ', no sparklines and no icons (' + JSON.stringify(real && { order: real.order, sparks: real.sparks, icons: real.icons }) + ')');
   const sheet = await p.eval("(async () => { const $ = (id) => document.getElementById(id), sheet = $('value-sheet'), texts = (s) => [...sheet.querySelectorAll(s)].map((n) => n.textContent);"
     + " const served = (await (await fetch('/api/value', { headers: { 'X-LangSpan-Token': new URLSearchParams(location.search).get('t') } })).json()).github;"
     + " $('value-connect').querySelector('[data-connect]').click();"
@@ -340,13 +373,21 @@ async function valueView(p, live, axe) {
     && full.plots >= 8 && full.trends >= 4 && full.tables === 4 && full.errors === 0,
     'value: the pinned answer draws every tile with its arrow, charts with trend lines and their tables (' + JSON.stringify({ ...full, text: undefined }) + ')');
   check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
+  // "Scope and done" is the one large chart; Cost, Delivery, Flow and
+  // "Filed and closed" are shorter.
+  const h = full.heights;
+  check(h['Scope and done'] === 230 && ['Filed and closed, every 6 hours', 'Tokens used', 'Tokens per landed change', 'Releases', 'Throughput']
+    .every((title) => h[title] === 140) && full.sparks === 0 && full.icons === 0,
+    'value: Scope and done is the one large chart, the others shorter (' + JSON.stringify(h) + ')');
+  check(full.cfr && full.cfr.neutral === 1 && full.cfr.over === 1 && full.cfr.key.includes('Above target'),
+    'value: change failure rate bars are neutral, red only above the target, with an Above target key (' + JSON.stringify(full.cfr) + ')');
   // A redraw keeps an open disclosure open, with focus on it; charts inside
   // a closed one fit their box once it opens.
   const kept = await p.eval("(async () => { const find = (name) => document.querySelector('#value-view details[data-keep=' + name + ']'), before = find('delivery');"
     + " before.open = true; before.querySelector('summary').focus(); renderValue(); const after = find('delivery'), work = find('work');"
     + " work.open = true; await new Promise((r) => setTimeout(r, 200)); const plots = [...work.querySelectorAll('svg.vv-plot')];"
     + " return { redrawn: after !== before, open: after.open, focus: document.activeElement === after.querySelector('summary'), rows: after.querySelectorAll('tbody tr').length,"
-    + " opened: plots.length, fit: plots.every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(280, s.parentElement.clientWidth)) < 1) }; })()");
+    + " opened: plots.length, fit: plots.every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) < 1) }; })()");
   check(kept.redrawn && kept.open && kept.focus && kept.rows === 42 && kept.opened === 4 && kept.fit,
     'value: a redraw keeps a disclosure open and focused, with one table row per window (' + JSON.stringify(kept) + ')');
   await sized('value');
@@ -490,18 +531,20 @@ async function main() {
     check(orphan && orphan.columns === 0 && orphan.card.includes('NOTE-ORPHAN') && orphan.card.includes('MSG-ORPHAN') && orphan.card.includes('No session lists this file now.')
       && !orphan.card.includes('NOTE-ORPHAN-ELSEWHERE'),
       'live: a path with no column still shows its own repository\'s messages and notes (' + JSON.stringify(orphan) + ')');
-    // Two views, Live and Value, kept in the URL; health shows, collapsed, with Live only.
+    // Two views, Live and Value, kept in the URL; what is not coordinated
+    // shows with Live only, and only while this machine has a problem.
     await until('Live', () => p.eval("location.hash === '#live' && !document.getElementById('live-view').hidden"), 15000);
     const views = await p.eval("(async () => { const $ = (id) => document.getElementById(id), wait = () => new Promise((r) => setTimeout(r, 100));"
-      + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, health: !$('health-more').hidden, files: !$('files-view').hidden });"
-      + " const out = { tabs: [...$('views').querySelectorAll('button')].map((b) => b.textContent).join(), closed: !$('health-more').open, first: seen() };"
+      + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, problems: !$('uncoordinated').hidden, files: !$('files-view').hidden });"
+      + " const out = { tabs: [...$('views').querySelectorAll('button')].map((b) => b.textContent).join(), first: seen(),"
+      + " problem: strings(view.uninstalled_hosts).length + list(view.refused_roots).length > 0 };"
       + " $('view-value').click(); out.value = Object.assign(seen(), { text: $('value-heading').textContent });"
       + " location.hash = '#files'; await wait(); out.files = seen();"
       + " location.hash = '#value'; await wait(); out.back = seen(); $('view-live').click(); return out; })()");
-    check(views.tabs === 'Live,Value' && views.closed && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"health":true,"files":false}'
-      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.health && views.value.text === 'Is LangSpan paying off?'
+    check(views.tabs === 'Live,Value' && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"problems":' + views.problem + ',"files":false}'
+      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.problems && views.value.text === 'Delivery, cost and coordination'
       && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
-      'live: Live and Value views in the URL, #files lands on Live, health under Live only (' + JSON.stringify(views) + ')');
+      'live: Live and Value views in the URL, #files lands on Live, problems under Live only (' + JSON.stringify(views) + ')');
     // The page picks its view after its first reads, not at load: wait for the
     // normalized fragment and its panel, the other panel hidden.
     for (const [hash, want, other] of [['#value', 'value', 'live'], ['#files', 'live', 'value']]) {
@@ -549,6 +592,20 @@ async function main() {
     await sleep(4500);
     const polledLater = await p.eval("performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/state')).length");
     check(polledLater >= polled + 2, 'live: polls /api/state about every 2 s (' + polled + ' then ' + polledLater + ')');
+    // With motion on and no Pause button, the view holds while a card's
+    // details are open, past the 8 s after which it otherwise resumes, and
+    // resumes once they close and the view is left alone.
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await p.go(live.url);
+    await until('the a.txt card', () => p.eval("!!document.querySelector('.card-hit[title=\"a.txt\"]')"), 15000);
+    await p.eval("document.querySelector('.card-hit[title=\"a.txt\"]').click()");
+    await sleep(9500);
+    const holding = await p.eval("({ open: !document.querySelector('[data-pop]').hidden, playing: liveView.clock().playing })");
+    await p.eval("document.querySelector('[data-pop-close]').click()");
+    await sleep(9500);
+    const resumed = await p.eval("liveView.clock().playing");
+    check(holding.open && !holding.playing && resumed, 'live: an open card holds the view, which resumes once it closes ('
+      + JSON.stringify({ ...holding, resumed }) + ')');
     const stateRequests = p.requests.filter((url) => url.includes('/api/state'));
     check(stateRequests.length > 0 && stateRequests.every((url) => url === live.origin + '/api/state'),
       'live: requests /api/state without the token in its URL');
@@ -561,6 +618,9 @@ async function main() {
         await p.size(width, theme);
         await p.go(live.url);
         await until('a live view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
+        await until('the Live canvas', () => p.eval("!document.querySelector('[data-camera]').hidden"), 15000);
+        check(await p.eval(LIVE_CHROME), 'live ' + theme + ' ' + width + ': no subtitle, title bar list, Pause or footer; '
+          + '"N agents active", the held count once, + and − centered (' + JSON.stringify(await p.eval(LIVE_CHROME_SEEN)) + ')');
         await p.shot('live-' + theme + '-' + width + '.png');
         await audit(p, 'live ' + theme + ' ' + width, args.axe);
       }

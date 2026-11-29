@@ -64,6 +64,9 @@ pub fn authority(command: &Command) -> Authority {
         | Command::RecordCheck { .. }
         | Command::FlakyTests { .. }
         | Command::ForgetFlakyTest { .. }
+        | Command::Examples { .. }
+        | Command::RetireExample { .. }
+        | Command::ShowExample { .. }
         | Command::AutoCheckDisable { .. }
         | Command::CheckStatus { .. }
         | Command::LandingReadiness { .. }
@@ -93,13 +96,16 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Recall { .. }
         | Command::History { .. }
         | Command::Today { .. }
+        | Command::GitTrouble { .. }
         | Command::Report { .. }
         | Command::Count { .. }
+        | Command::Usage { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
         | Command::Holders { .. }
         | Command::RecordWait { .. }
+        | Command::RecordUsage { .. }
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
@@ -120,6 +126,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveDisk { .. }
         | Command::ObserveBranch { .. }
         | Command::ObserveWorkspaceGit { .. }
+        | Command::RecordGitTrouble { .. }
         | Command::SessionPrompt { .. }
         | Command::SetPromptTargets { .. }
         | Command::ObservePresence { .. }
@@ -132,6 +139,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::BriefPrepared { .. }
         | Command::RememberPrepared { .. }
         | Command::NoteAnchorsPrepared { .. }
+        | Command::RecordCheckPrepared { .. }
         | Command::Status
         | Command::StatusRecords { .. }
         | Command::Dashboard

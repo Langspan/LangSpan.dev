@@ -43,12 +43,14 @@ order. The table below is generated: each row's fields are
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) | none |
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
+| `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
 | `intent_contracts` | an intent's `changes` and `reads` contracts, the `intent_plan` command, and the `contract` overlaps of an intent outcome (ADR 0047, issue #716) | none |
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) | none |
 | `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) | none |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
+| `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` (issue #63) | none |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) | none |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) | 10 |
@@ -61,12 +63,16 @@ order. The table below is generated: each row's fields are
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) | 4 |
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) | none |
 | `same_task` | a briefing peer's `same_task` (issue #537) | none |
+| `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) | none |
+| `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) | none |
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) | 6 |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) | none |
 | `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) | 4 |
+| `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) | none |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) | none |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) | none |
+| `worked_examples` | the `example_recorded`, `example_shown` and `example_retired` events of worked examples (roadmap C11, issue #48) | none |
 
 <!-- end generated -->
 

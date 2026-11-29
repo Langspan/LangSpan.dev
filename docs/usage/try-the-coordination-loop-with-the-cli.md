@@ -71,7 +71,7 @@ Completed, expired and invalidated admissions are counted per session in the
 large for one 64 KiB answer, the summary names what it left out (`omitted`,
 `omitted_sessions`); workspaces, links, turns and open admissions stay, and an
 automatic check is left out only when its command alone is near a frame.
-LangSpan's own commands that decide from one of these parts (`land` recognising
+LangSpan's own commands that decide from one of these parts (`land` recognizing
 a retried landing, `doctor` judging a workspace's scan, `auto-check`) read it
 complete when the view left it out. To read every record, history included,
 page through it:

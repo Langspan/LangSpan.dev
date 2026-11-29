@@ -172,6 +172,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
     // server lists.
     for (what, named) in [
         ("skill", langspan::skill::tools()),
+        ("task skills", langspan::task_skills::tools()),
         ("guidance block", langspan::guidance::tools()),
     ] {
         assert!(!named.is_empty(), "{what}");
@@ -210,7 +211,9 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_report"
                 | "langspan_land_queue"
                 | "langspan_briefing_stats"
+                | "langspan_doctor"
                 | "langspan_flaky_tests"
+                | "langspan_examples"
                 | "langspan_policy"
                 | "langspan_check_write"
         ) {
@@ -925,7 +928,9 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             to: Some("agent-b".into()),
             text: text.clone(),
             paths: paths.clone(),
+            to_paths: Vec::new(),
             remote: false,
+            sender_source: None,
         },
     )
     .await;
@@ -1158,6 +1163,27 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
         .await,
     );
     assert!(matches!(sent.outcome, Outcome::MessageSent { .. }));
+    // `to_paths` addresses the sessions concerned with files (roadmap E4);
+    // naming one session as well is refused.
+    let by_path = response(
+        call_tool(
+            &client,
+            "langspan_send_message",
+            json!({"request_id":"m-2", "workspace_id":"workspace", "session_id":"codex.bob",
+                   "text":"shared.rs changed", "paths":[], "to_paths":["src/shared.rs"]}),
+        )
+        .await,
+    );
+    assert!(matches!(&by_path.outcome, Outcome::MessageSent { message }
+            if matches!(message.to, langspan_core::Recipient::Paths { .. })));
+    let both = call_tool(
+        &client,
+        "langspan_send_message",
+        json!({"request_id":"m-3", "workspace_id":"workspace", "session_id":"codex.bob",
+               "to":"claude-code.alice", "text":"x", "paths":[], "to_paths":["src/shared.rs"]}),
+    )
+    .await;
+    assert_eq!(both.is_error, Some(true), "{both:?}");
 
     let templates = timeout(DEADLINE, client.list_resource_templates(None))
         .await

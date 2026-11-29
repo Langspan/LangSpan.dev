@@ -51,7 +51,7 @@ repository's workflow built.
   `gh attestation verify`. Builds are not promised to be bit-for-bit
   reproducible: the C code and the macOS linker vary between builds.
 - **Signing on macOS.** Archives are not signed with a Developer ID or
-  notarised. That needs the owner's Apple Developer account.
+  notarized. That needs the owner's Apple Developer account.
 
 ## Alternatives considered
 

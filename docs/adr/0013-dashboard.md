@@ -203,8 +203,10 @@ panels only.
 Live and Value, kept in the URL as `#live` and `#value`; an old `#files`
 link, or any other, opens Live. The Files tab is gone: a Live card's popover
 ends with a collapsed "More about this file", the inspector's facts for the
-card's path in the card's repository, as plain text, and Coordinator health
-is a collapsed section under the canvas, shown with Live only. The Files
+card's path in the card's repository, as plain text. Coordinator health is
+gone (issue #730); a "Not coordinated" section under the canvas, shown with
+Live only and only while there is a problem, keeps hosts without hooks and
+checkouts whose hooks were turned away. The Files
 panels stay in the page for `--demo` and as the source of those facts. Left for later: the site's hero loading the shared file, in
 Langspan/langspan.github.io.
 

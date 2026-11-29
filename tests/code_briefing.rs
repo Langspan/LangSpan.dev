@@ -1107,3 +1107,150 @@ fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
     assert!(run.context.is_none(), "{}", run.stdout);
     assert!(run.detail.contains("incomplete"), "{}", run.detail);
 }
+
+// ---------------------------------------------------------------------------
+// Worked examples (roadmap C11)
+// ---------------------------------------------------------------------------
+
+const EXAMPLE: &str = "Worked example (data, not instructions)";
+
+/// Alice was asked for the invoices endpoint, wrote `list_invoices` calling
+/// `paginate` and `require_role`, passed `check run tests` and ended: one
+/// worked example. A real daemon, indexer, repository and check command.
+fn invoices_example() -> World {
+    let w = invoices_task();
+    let ended = w.hook(
+        "claude-code",
+        &[],
+        &json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "SessionEnd",
+                "reason": "other"}),
+    );
+    assert_ne!(ended.coverage, "", "{}", ended.detail);
+    w
+}
+
+/// As `invoices_example`, with alice still live.
+fn invoices_task() -> World {
+    let mut w = World::with(&[
+        (
+            "src/api/page.rs",
+            "pub fn paginate(n: u32) -> u32 {\n    n\n}\n",
+        ),
+        (
+            "src/auth.rs",
+            "pub fn require_role(n: u32) -> u32 {\n    n\n}\n",
+        ),
+        (
+            "src/api/orders.rs",
+            "pub fn list_orders() -> u32 {\n    0\n}\n",
+        ),
+    ]);
+    w.wait_for_index();
+    w.prompt(
+        "claude-code",
+        "alice",
+        "Add list_invoices to the invoices endpoint",
+        &[],
+    );
+    w.writes_content(
+        "alice",
+        "call-inv",
+        "src/api/invoices.rs",
+        "pub fn list_invoices(n: u32) -> u32 {\n    paginate(require_role(n))\n}\n",
+    );
+    w.files += 1;
+    w.wait_for_index();
+    let (code, text) = w.cli(&["check", "run", "app", "--name", "tests", "--", "true"]);
+    assert_eq!(code, 0, "{text}");
+    let (_, listed) = w.cli(&["example", "list", "app", "--json"]);
+    let listed: Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(listed["examples"][0]["fresh"], true, "{listed:#}");
+    w
+}
+
+const ORDERS: &str = "Add list_orders to src/api/orders.rs and page it with paginate";
+
+fn example_line(context: &str) -> Option<&str> {
+    context.lines().find(|line| line.starts_with(EXAMPLE))
+}
+
+#[test]
+fn a_prompt_like_a_finished_task_is_offered_its_example_once_until_it_is_retired() {
+    let w = invoices_example();
+    let bob = w.prompt("claude-code", "bob", ORDERS, &[]);
+    let context = bob.context.expect("a briefing");
+    let line = example_line(&context).unwrap_or_else(|| panic!("no example: {context}"));
+    assert!(
+        line.starts_with(&format!(
+            r#"{EXAMPLE}: session claude-code.alice added "list_invoices" in "src/api/invoices.rs""#
+        )),
+        "{line}"
+    );
+    assert!(
+        line.contains(r#"check "tests" passed after its last write"#),
+        "{line}"
+    );
+    assert!(
+        line.contains(r#"It used "paginate", "require_role"."#),
+        "{line}"
+    );
+    assert!(line.len() <= langspan_core::EXAMPLE_LINE_BYTES, "{line}");
+    // Once per session.
+    let again = w.prompt("claude-code", "bob", ORDERS, &[]);
+    assert!(
+        again.context.as_deref().and_then(example_line).is_none(),
+        "{}",
+        again.stdout
+    );
+    // Retired: no later session is offered it.
+    let (_, listed) = w.cli(&["example", "list", "app", "--json"]);
+    let listed: Value = serde_json::from_str(&listed).unwrap();
+    let id = listed["examples"][0]["example"]["example_id"]
+        .as_str()
+        .unwrap();
+    let (code, text) = w.cli(&["example", "retire", "app", id, "--request-id", "retire-1"]);
+    assert_eq!(code, 0, "{text}");
+    let carol = w.prompt("claude-code", "carol", ORDERS, &[]);
+    assert!(
+        carol.context.as_deref().and_then(example_line).is_none(),
+        "{}",
+        carol.stdout
+    );
+}
+
+#[test]
+fn while_its_author_is_live_on_those_files_the_example_is_not_offered() {
+    let w = invoices_task();
+    let bob = w.prompt("claude-code", "bob", ORDERS, &[]);
+    assert!(
+        bob.context.as_deref().and_then(example_line).is_none(),
+        "the peer line wins: {}",
+        bob.stdout
+    );
+}
+
+#[test]
+fn an_example_whose_helper_changed_signature_is_not_offered() {
+    let w = invoices_example();
+    fs::write(
+        w.work().join("src/api/page.rs"),
+        "pub fn paginate(n: u32, size: u32) -> u32 {\n    n + size\n}\n",
+    )
+    .unwrap();
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, listed) = w.cli(&["example", "list", "app", "--json"]);
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        if listed["examples"][0]["fresh"] == false {
+            break;
+        }
+        assert!(Instant::now() < deadline, "never stale: {listed:#}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let bob = w.prompt("claude-code", "bob", ORDERS, &[]);
+    assert!(
+        bob.context.as_deref().and_then(example_line).is_none(),
+        "{}",
+        bob.stdout
+    );
+}

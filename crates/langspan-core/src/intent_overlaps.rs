@@ -181,9 +181,7 @@ pub(crate) fn intent_overlaps(
             .filter(|intent| intent.generation == state.generation)
         {
             add(OverlapKind::Intent, &intent.paths);
-            let theirs_change = |mine: &[String]| common(mine, &intent.changes);
-            let changes = [theirs_change(&me_changes), theirs_change(&me_reads)].concat();
-            let reads = common(&me_changes, &intent.reads);
+            let (changes, reads) = contract_meetings(&me_changes, &me_reads, intent);
             if !changes.is_empty() || !reads.is_empty() {
                 contract_found.push((
                     seen,
@@ -229,6 +227,23 @@ pub(crate) fn intent_overlaps(
         omitted: u32::try_from(omitted).unwrap_or(u32::MAX),
         worktrees_unavailable: scope_unknown,
     }
+}
+
+/// Where `theirs` meets an intent that changes `my_changes` and reads
+/// `my_reads` (issue #716): the contracts `theirs` changes that this one
+/// changes or reads, and those `theirs` only reads that this one changes.
+/// Two reads never meet.
+pub(crate) fn contract_meetings(
+    my_changes: &[String],
+    my_reads: &[String],
+    theirs: &Intent,
+) -> (Vec<String>, Vec<String>) {
+    let changes = [
+        common(my_changes, &theirs.changes),
+        common(my_reads, &theirs.changes),
+    ]
+    .concat();
+    (changes, common(my_changes, &theirs.reads))
 }
 
 /// The keys in both lists, sorted, from lists that are sorted and without repeats.

@@ -34,7 +34,7 @@ user-level hooks derived from the old root, since new sessions there would
 claim it again; move or delete the old checkout and run the move without
 `--switch`, or register NEW_ROOT with `workspace add`. The ID, notes, pending
 messages, check records, landings, the automatic check and the remote setting
-are kept; an automatic check waiting or running in the old root is cancelled,
+are kept; an automatic check waiting or running in the old root is canceled,
 and the next writes in NEW_ROOT are checked there. File versions sessions read
 under the old root are dropped, so a session's next edit of an existing file
 has an unknown base until it reads it again; the next scan and the source
@@ -43,6 +43,16 @@ which check failed: `not_checkout_top`, `old_root_exists`,
 `old_root_missing`, `root_derived_id`, `different_repository` or
 `workspace_conflict` (NEW_ROOT
 is registered already or overlaps another workspace).
+
+A linked worktree that replaces a deleted one needs no move. When a hook
+registers an ID whose root no longer exists, from the top of a checkout that
+shares the repository's Git directory, the coordinator records the move
+itself (`workspace_moved`), as long as no admission or landing is current
+there. A new clone, or a main checkout moved with its `.git` directory, is
+still refused as `workspace_conflict` until you run `workspace move`. The
+dashboard's **Hooks turned away** card, the Value page's coordination
+section and `langspan doctor`, run in that checkout, say which checkout was
+refused and give the command.
 
 A checkout reached through a symbolic link is the same checkout. LangSpan
 compares a registered root with the root Git reports by resolving links and

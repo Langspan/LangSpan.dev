@@ -48,7 +48,7 @@ stale refusal of ADR 0005.
 Anything else gets no decision: any other variable, globs, `$(…)`, backticks,
 backslashes, `~`, braces, subshells, `||`, `&`, `<`, any other heredoc (the
 parse stops at `<<`, so a body is never read as shell), comments, more than one line,
-any other assignment, `cd`, `eval`, `xargs`, loops, any other command (including
+any other assignment, `cd`, `eval`, `xargs`, any loop but a `for` over literal words (see "A `for` loop over literal words" below), any other command (including
 `python3 fix.py` or `./x.sh`, whose targets are unknown), unsupported options,
 a `sed` script with any command other than `s`, `y`, `d` and `p` or an `s`
 flag of `w` or `e`, `-f` script files, `..`, a target outside the workspace
@@ -314,7 +314,7 @@ November 2026, issue #126). Keeping the author of each line a formatter only
 reformats (#141), and crediting a change of tokens to no one, keeps
 attribution right, but the other session's work still changes under it and
 its next edit of the file is refused as stale. Before a shell command, the pre-tool hook
-reads which recognised formatters it runs (`src/shell/formatters.rs`, a
+reads which recognized formatters it runs (`src/shell/formatters.rs`, a
 lenient reader built on the commit guard's lexer) and how far each reaches:
 
 - `cargo fmt` in any form: every `.rs` file of the workspace. Files given
@@ -358,7 +358,7 @@ after the formatter ran: it says whom to tell and how to format only one's
 own files next time. The skill gives the same advice beforehand. A failure
 to reach the daemon for liveness gives no notice and says so in the hook's
 detail. Other formatters (`gofmt`, `black`, `ruff format`) and a formatter run
-by a script or `npm run` are not recognised. Tests: `tests/formatter_notice.rs`
+by a script or `npm run` are not recognized. Tests: `tests/formatter_notice.rs`
 (two sessions' real hooks, a real daemon and Git repository), the unit tests
 of `src/shell/formatters.rs` and `src/formatter.rs`, and
 `the_formatter_commands_the_skill_names_are_read_as_it_says`.
@@ -586,11 +586,29 @@ no decision:
   read (`plain_name` in [`src/shell/parse.rs`](../../src/shell/parse.rs)).
 
 A heredoc's command is not widened: a variable there gives no decision.
-Loops (`for f in a.txt b.txt`) and scripts are not part of this. Tests:
+Scripts are not part of this. Tests:
 `a_variable_assigned_a_literal_path_earlier_names_that_path` (parser) and
 `a_variable_assigned_a_literal_path_is_admitted_as_that_path`
 (`tests/shell_writes.rs`: a hold denied through the real hook and daemon,
 and the command run by `/bin/sh`). No real host has run one yet.
+
+### A `for` loop over literal words
+
+**Decision: built 29 November 2026 (issue #24).** A command that is exactly
+`for NAME in W1 W2…; do BODY; done` is written out as `NAME=W1; BODY;
+NAME=W2; BODY` and read by the rules above, so each pass is admitted as its
+literal form and one held file denies the loop before it runs. Each word
+must be a value the variable rule accepts (no glob, quote, expansion or
+`..`); at most 64 words. Anything else gives no decision: text before or
+after the loop, newlines instead of `;`, a nested loop (`for` and `done`
+are not programs the parser knows), an empty word list, a name the shell
+treats specially, or a body with any part the parser does not know. A glob
+such as `for f in *.txt` is still compared after the command ran. Tests:
+`a_for_loop_over_literal_words_names_each_passs_targets` (parser) and
+`a_for_loop_over_literal_words_is_admitted_as_each_literal_form`
+(`tests/shell_writes.rs`: a hold denied through the real hook and daemon,
+the command run by `/bin/sh`). No real host has run one yet. The
+after-the-fact notice for an unknown script is still not built.
 
 ## Known limit: BSD `sed -i` on macOS
 

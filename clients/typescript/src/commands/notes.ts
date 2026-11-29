@@ -50,8 +50,12 @@ export interface SendMessageCommand {
   to: string | null;
   text: string;
   paths: string[];
+  /** Tell each session concerned with one of these files at its briefings; capability `message_paths`. */
+  to_paths?: string[];
   /** Publish it to the sessions on other machines too; capability `remote_messages`. */
   remote?: boolean;
+  /** Where `from` came from: `shell_hook`, `given` or `mcp`; capability `sender_source`. */
+  sender_source?: string;
 }
 
 export interface AckMessageCommand {

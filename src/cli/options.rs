@@ -13,6 +13,16 @@ pub fn outline_reads(options: &mut BTreeMap<String, String>) -> Result<bool, cra
     }
 }
 
+/// `--usage on|off` (issue #92): off unless switched on, because it reads
+/// the host's transcript, which holds the owner's prompts.
+pub fn usage(options: &mut BTreeMap<String, String>) -> Result<bool, crate::Error> {
+    match options.remove("--usage").as_deref() {
+        None | Some("off") => Ok(false),
+        Some("on") => Ok(true),
+        Some(_) => Err("--usage must be on or off".into()),
+    }
+}
+
 pub fn switch(options: &mut BTreeMap<String, String>, name: &str) -> Result<bool, crate::Error> {
     match options.remove(name).as_deref() {
         None | Some("on") => Ok(true),

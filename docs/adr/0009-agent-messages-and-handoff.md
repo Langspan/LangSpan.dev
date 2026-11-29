@@ -26,7 +26,7 @@ a session cannot message itself. The message ID is the request ID, so a
 retried send is the same message.
 
 **Bounds.** The text is one line of 1 to 400 bytes without control
-characters, about at most 8 files normalised like any other path. At most 64
+characters, about at most 8 files normalized like any other path. At most 64
 messages per workspace are held; when a 65th arrives the oldest is dropped.
 
 **Acknowledged on delivery, in the same decision.** A briefing carries up to
@@ -85,7 +85,7 @@ Headless is detected only for Claude Code. Its hook payloads do not say: a
 Claude Code 2.1.322 was observed to set `CLAUDE_CODE_SESSION_ATTENDED=0` in
 the environment of every hook it runs under `-p`, and `1` in a terminal
 session; the variable is not documented, so only an explicit `0` counts and
-its absence keeps the earlier behaviour. Codex documents no such field
+its absence keeps the earlier behavior. Codex documents no such field
 (`transcript_path` may be null, but the retained `codex exec` events in
 `fixtures/codex-0.171.0` have a transcript and `source: "startup"`), so a
 `codex exec` session is treated as interactive and can still take a handoff.
@@ -212,13 +212,13 @@ golden vectors in `fixtures/`.
   the owner's name is whatever arrives without one. A local process that can
   reach the socket can already do this.
 - **Prompt injection.** A message is the most direct way for one agent to put
-  text in another's context. It is labelled as data, quoted, one line, capped
+  text in another's context. It is labeled as data, quoted, one line, capped
   and rendered under the same header as peer text. A host model can still be
   persuaded by it.
 - **Delivered is not read.** Acknowledgement means the text was placed in the
   host's context, not that the model acted on it. `messages status` reports
   delivery only and says so in every answer.
-- **`codex exec` is not recognised as headless,** and a future Claude Code
+- **`codex exec` is not recognized as headless,** and a future Claude Code
   that stops setting `CLAUDE_CODE_SESSION_ATTENDED` is not either: both then
   behave as before this rule. A headless session started by hand
   (`claude -p` in a terminal) is still headless.

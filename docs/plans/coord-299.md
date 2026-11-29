@@ -73,7 +73,7 @@ different numbers, and each one's briefing names the other's claim.
    through unchanged (`_ =>`), and a key is charset-bound, so neither changes.
 4. Hook text: a render test in `src/hook/render.rs` (not `src/hook.rs`, which
    lay-b-ids-fs is editing) that a briefing's peer claim appears as one
-   quoted, labelled line, then the rendering there.
+   quoted, labeled line, then the rendering there.
 5. Docs: ADR 0044, ADR 0017 row, ADR 0037 table,
    `docs/usage/try-the-coordination-loop-with-the-cli.md`,
    `src/skill.md`, `docs/roadmap.md` B16 line, `docs/IMPLEMENTATION_STATUS.md`,

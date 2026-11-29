@@ -35,6 +35,11 @@ struct HostEvent {
     tool_input: Option<serde_json::Value>,
     cwd: Option<String>,
     is_interrupt: Option<bool>,
+    /// A completed `Bash` call's `stdout` and `stderr`, read only for Git
+    /// trouble (issue #83).
+    tool_response: Option<serde_json::Value>,
+    /// A failed call's message; for `Bash`, `Exit code N` and its output.
+    error: Option<String>,
     /// Present when the event fired inside a subagent or an in-process
     /// teammate (Claude Code hooks reference, "Common input fields").
     agent_id: Option<String>,
@@ -408,10 +413,57 @@ fn shell(
         true,
         true,
     );
-    let reply = crate::hook::execute(operation, &config, deadline);
+    let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
+    let reply = crate::hook::execute_shell(operation, &config, deadline, result);
     Reply {
         detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
         ..reply
+    }
+}
+
+/// A finished `Bash` call's result, as Claude Code 2.1.332 sends it: a
+/// `PostToolUse` has `tool_response.stdout` and `stderr` and no exit status;
+/// a `PostToolUseFailure` has `error`, `Exit code N` then the output (see
+/// `fixtures/claude-code-2.1.332`). An interrupted call has none.
+fn shell_result(
+    phase: Phase,
+    response: Option<&serde_json::Value>,
+    error: Option<&str>,
+) -> Option<crate::hook::ShellResult> {
+    match phase {
+        Phase::Post(ToolResult::Succeeded) => {
+            let response = response?;
+            if response.get("interrupted") == Some(&serde_json::Value::Bool(true)) {
+                return None;
+            }
+            let text = |key| response.get(key).and_then(serde_json::Value::as_str);
+            Some(crate::hook::ShellResult {
+                exit: None,
+                output: format!(
+                    "{}\n{}",
+                    text("stdout").unwrap_or_default(),
+                    text("stderr").unwrap_or_default()
+                ),
+            })
+        }
+        Phase::Post(ToolResult::Failed) => {
+            let error = error?;
+            let stated = error
+                .strip_prefix("Exit code ")
+                .and_then(|rest| rest.split_once('\n'))
+                .and_then(|(code, output)| Some((code.parse::<i32>().ok()?, output)));
+            Some(match stated {
+                Some((code, output)) => crate::hook::ShellResult {
+                    exit: Some(code),
+                    output: output.into(),
+                },
+                None => crate::hook::ShellResult {
+                    exit: None,
+                    output: error.into(),
+                },
+            })
+        }
+        _ => None,
     }
 }
 

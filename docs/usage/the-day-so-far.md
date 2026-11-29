@@ -22,7 +22,7 @@ files per session, with a count of the rest; `--json` carries `window`
 (`from_ms`, `to_ms`, Unix milliseconds), `sessions`, `refusals`, `checks`,
 `landings`, `open`, `truncated` and, when there are any, `undated` and
 `omitted_sessions`. The MCP tool `langspan_today` (`workspace_id` and `since`,
-both optional) returns the same text, labelled as data, within 2,400 bytes.
+both optional) returns the same text, labeled as data, within 2,400 bytes.
 
 It is a peek, like `recap`: it writes nothing and acknowledges no message.
 Refusals are counted from `write_refused` events, the status line's, by kind:
@@ -31,7 +31,7 @@ hook reported (`commit_held`). Each daemon start records a `clock_anchored` even
 that places that run's times on the wall clock; events recorded by a build
 before this one have no such anchor and are counted only as `undated`. A
 landing is placed at the time it took its turn to land. A
-window with more than 50,000 events is summarised from the newest 50,000 and
+window with more than 50,000 events is summarized from the newest 50,000 and
 says `truncated: true`, as does a window that starts before the newest
 retention cutoff, even though the generation markers retention keeps are
 older than it; when the oldest of those carries no time of its own,

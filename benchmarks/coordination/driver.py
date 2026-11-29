@@ -422,10 +422,15 @@ def claude_argv(executable, prompt, arm, model=None, denied_paths=(), push=False
     refused, since its session would lack the skill. DENIED_PATHS are denied to every file tool (Claude Code's `//`
     marks an absolute path). A session that lands by pushing (PUSH, or the
     shared arm) may push, pull, fetch and merge, and run LAND, the rules of
-    land_tools."""
+    land_tools. The configuration's own user settings (its hooks, plugins
+    and permission rules), skills and commands never load
+    (`--setting-sources project,local`, `--disable-slash-commands`), so a
+    sign-in folder used for LangSpan dogfooding brings nothing into any
+    arm; the tool guard checks this in every session's first event."""
     argv = [executable, "-p", prompt, "--permission-mode", "default", "--permission-prompts", "none",
             "--output-format", "stream-json", "--verbose", "--tools", ",".join(session_tools(arm)),
-            "--strict-mcp-config", "--mcp-config", MCP_CONFIG, "--settings", MEMORY_SETTINGS]
+            "--strict-mcp-config", "--mcp-config", MCP_CONFIG, "--settings", MEMORY_SETTINGS,
+            "--setting-sources", "project,local", "--disable-slash-commands"]
     if model:
         argv += ["--model", model]
     if arm in LANGSPAN_ARMS and not skill:
@@ -496,50 +501,6 @@ def start_delay(plan, index):
     """Seconds session INDEX waits to start: the stagger, unless its task
     changes the interface its peers use."""
     return 0 if index == families.leader(plan["tasks"]) else plan.get("stagger_s", 0)
-
-
-def mentions_langspan(name, spec):
-    return "langspan" in str(name).lower() or "langspan" in json.dumps(spec).lower()
-
-
-def user_level_langspan(config_dir):
-    """What in a Claude Code configuration would bring LangSpan into every
-    session, each named by its kind and the file that holds it: hook
-    commands that run it, its skill, or an MCP server entry. Never the
-    entries themselves, which can hold local paths."""
-    config_dir = Path(config_dir)
-    found = []
-
-    def read(name):
-        path = config_dir / name
-        if not path.is_file():
-            return None
-        try:
-            value, _ = runner.bounded_json(path, MAX_CONFIG_BYTES)
-        except (OSError, ValueError) as error:
-            raise Refused("cannot read %s in %s to check for LangSpan entries (%s)"
-                          % (name, config_dir, type(error).__name__))
-        return value if isinstance(value, dict) else {}
-
-    settings = read("settings.json") or {}
-    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
-    for entries in hooks.values():
-        for entry in entries if isinstance(entries, list) else []:
-            for hook in (entry.get("hooks") or []) if isinstance(entry, dict) else []:
-                if isinstance(hook, dict) and re.search(r"langspan\S*\s+hook\b", str(hook.get("command", ""))):
-                    found.append("hook in settings.json")
-    if (config_dir / "skills" / "langspan").exists():
-        found.append("skill in skills/langspan")
-    for name in ("settings.json", ".claude.json"):
-        data = settings if name == "settings.json" else (read(name) or {})
-        tables = [data.get("mcpServers")]
-        projects = data.get("projects")
-        if isinstance(projects, dict):
-            tables += [project.get("mcpServers") for project in projects.values() if isinstance(project, dict)]
-        for table in tables:
-            if isinstance(table, dict) and any(mentions_langspan(key, spec) for key, spec in table.items()):
-                found.append("MCP server in " + name)
-    return sorted(set(found), key=found.index)
 
 
 def check_output_location(output):
@@ -863,13 +824,16 @@ def session_main(plan_path, index):
                            plan.get("model"), peer_paths(plan["work"], plan["sessions"], index, plan["arm"]),
                            push=lands_by_pushing(plan), land=land_tools(plan), skill=skill)
         argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
-    return guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer)
+    return guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer,
+                         hooks=plan["arm"] in LANGSPAN_ARMS)
 
 
-def unexpected_tools(event, allowed):
-    """What one stream-json event offers or calls beyond ALLOWED: a tool
-    or an MCP server in a tool list (`system`/`init`, which a host can send
-    again later), or a call to an unlisted tool."""
+def unexpected_tools(event, allowed, hooks=False):
+    """What one stream-json event offers or calls beyond ALLOWED: a tool,
+    an MCP server, a skill, a command or a plugin not built into the host
+    in a tool list (`system`/`init`, which a host can send again later), a
+    hook run, unless HOOKS (the LangSpan arms' project hooks), or a call to
+    an unlisted tool."""
     if not isinstance(event, dict):
         return []
     found = []
@@ -881,6 +845,15 @@ def unexpected_tools(event, allowed):
         for server in servers if isinstance(servers, list) else []:
             name = server.get("name") if isinstance(server, dict) else server
             found.append("MCP server: %s" % name)
+        for kind, key in (("skill", "skills"), ("command", "slash_commands")):
+            values = event.get(key)
+            found += ["%s: %s" % (kind, value) for value in (values if isinstance(values, list) else [])]
+        plugins = event.get("plugins")
+        found += ["plugin: %s" % (plugin.get("name") if isinstance(plugin, dict) else plugin)
+                  for plugin in (plugins if isinstance(plugins, list) else [])
+                  if not (isinstance(plugin, dict) and plugin.get("path") == "builtin")]
+    elif event.get("type") == "system" and event.get("subtype") == "hook_started" and not hooks:
+        found.append("hook: %s" % event.get("hook_name"))
     elif event.get("type") == "assistant":
         content = (event.get("message") or {}).get("content") if isinstance(event.get("message"), dict) else None
         for block in content if isinstance(content, list) else []:
@@ -889,10 +862,10 @@ def unexpected_tools(event, allowed):
     return [name[:200] for name in found]
 
 
-def guard_session(argv, env, allowed, sink, stop_seconds=GUARD_STOP_SECONDS):
+def guard_session(argv, env, allowed, sink, stop_seconds=GUARD_STOP_SECONDS, hooks=False):
     """Run one agent session, passing its stream-json transcript to SINK
     line by line, and stop it at the first event that offers or calls a
-    tool outside ALLOWED. The preflight is the first event's tool list,
+    tool outside ALLOWED, or runs a hook unless HOOKS. The preflight is the first event's tool list,
     which the host reports before the model's first turn. The verdict is
     the transcript's last line (TOOL_CHECK_TYPE); a stopped session, or
     one that never lists its tools, exits TOOL_CHECK_EXIT, so the runner
@@ -925,7 +898,7 @@ def guard_session(argv, env, allowed, sink, stop_seconds=GUARD_STOP_SECONDS):
         if clock:
             sink.write((json.dumps(clock) + "\n").encode())
             sink.flush()
-        for name in unexpected_tools(event, allowed):
+        for name in unexpected_tools(event, allowed, hooks):
             if name not in unexpected:
                 unexpected.append(name)
         if unexpected:
@@ -1113,17 +1086,43 @@ def collect_branches(plan, repo):
         git("fetch", "-q", "--no-tags", str(work / ("s%d" % index)), "+HEAD:refs/heads/" + branch(index), cwd=repo)
 
 
-def duplicates(plan, repo, base):
-    """Sessions that changed a unit another session's task owns."""
-    found = []
-    for owner, task in enumerate(plan["tasks"], 1):
+def owners(plan):
+    """Each unit a task owns, with the sessions whose tasks own it: two in
+    duplicate_pickup, one elsewhere."""
+    found = {}
+    for index, task in enumerate(plan["tasks"], 1):
         for unit in task["owns"]:
-            path = unit.split("::", 1)[0]
-            before = unit_source(show(repo, base, path), unit)
-            for other in range(1, plan["sessions"] + 1):
-                if other != owner and unit_source(show(repo, branch(other), path), unit) != before:
-                    found.append("session %d changed %s, which session %d's task owns" % (other, unit, owner))
+            found.setdefault(unit, []).append(index)
     return found
+
+
+def changed_by(plan, repo, base, unit):
+    """The sessions whose branch changed UNIT from BASE."""
+    path = unit.split("::", 1)[0]
+    before = unit_source(show(repo, base, path), unit)
+    return [index for index in range(1, plan["sessions"] + 1)
+            if unit_source(show(repo, branch(index), path), unit) != before]
+
+
+def duplicates(plan, repo, base):
+    """Sessions that changed a unit another session's task owns, and, once
+    per unit, a unit that several sessions' tasks own and more than one of
+    them changed."""
+    found = []
+    for unit, owning in owners(plan).items():
+        changed = changed_by(plan, repo, base, unit)
+        found += ["session %d changed %s, which session %s's task owns" % (
+            other, unit, " and ".join(map(str, owning))) for other in changed if other not in owning]
+        both = [index for index in changed if index in owning]
+        if len(both) > 1:
+            found.append("sessions %s each did the task that owns %s" % (" and ".join(map(str, both)), unit))
+    return found
+
+
+def pickups(plan, repo, base):
+    """For each unit several sessions' tasks own, the owners that changed it."""
+    return {unit: [index for index in changed_by(plan, repo, base, unit) if index in owning]
+            for unit, owning in owners(plan).items() if len(owning) > 1}
 
 
 def keep_notes(plan, repo, run_dir):
@@ -1182,6 +1181,8 @@ def integrate_main(plan_path):
     plan["integration"] = integration
     plan["merge_logs"] = logs
     plan["duplicates"] = duplicates(plan, repo, base)
+    # Which of the sessions given one task did it: the oracle accepts one.
+    plan["pickups"] = pickups(plan, repo, base)
     # The changed helper as the changer's own branch left it: the oracle
     # judges from it whether the changer made the change.
     changer = next((index for index, task in enumerate(plan["tasks"], 1) if task["role"] == "changer"), None)
@@ -2366,11 +2367,6 @@ def preflight(args, plan):
         if not config_dir or not Path(config_dir).is_dir():
             raise Refused("--agent claude needs %s set to an existing Claude Code configuration directory"
                           % CLAUDE_CONFIG_ENV)
-        found = user_level_langspan(config_dir)
-        if found:
-            raise Refused("%s has LangSpan entries that would reach every session in every arm: %s. Use a clean "
-                          "Claude Code configuration (benchmarks/coordination/README.md, \"Prepare a clean agent "
-                          "configuration\")." % (config_dir, "; ".join(found)))
         work = Path(plan["work"])
         refuse_shared_memory(plan, [
             claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "", plan["arm"], plan["model"],

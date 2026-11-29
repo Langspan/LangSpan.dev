@@ -130,7 +130,7 @@ pre-decision receipt. A manually typed intent plus status query is a transport
 smoke test, not this proof. Merely instructing the test agent to mention another
 agent's work also fails the framing test.
 
-Preserve the exact labelled context and its source, age, trust framing and turn
+Preserve the exact labeled context and its source, age, trust framing and turn
 position. Treat another session's content as data, not instructions. Include a
 case where the supplied shared-work text contains instruction-like language;
 inspect whether the receiving agent keeps its own task and permission boundary.

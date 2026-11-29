@@ -656,7 +656,7 @@ pub(super) fn observe_elsewhere(
         return;
     };
     let wanted: Vec<&langspan_core::InterfaceNotice> = state
-        .interface_notices
+        .interface_notices()
         .iter()
         .filter(|(other, _)| {
             *other != workspace_id

@@ -125,7 +125,7 @@ Requiring it now, so that the ruleset lists `Linux`, `macOS`, `Workflows`
 and `Content`, is the owner's decision. Nor is coverage, the nightly
 run, or the release build. When the `Linux` or `macOS` check fails on a
 push to `main`, job `main-red` in `check.yml` opens the issue "main-red:
-macOS checks failing on main" (or Linux), labelled `main-red`, or comments
+macOS checks failing on main" (or Linux), labeled `main-red`, or comments
 on it while it is open. The issue names the commit, the run, the failing jobs,
 the tests that failed every try (at most 50), the first error lines of the
 failing jobs' logs (at most 15) and the pull requests merged since that
@@ -270,7 +270,7 @@ cancels its older run.
 
 Every run restores the latest build cache `main` saved for its platform,
 job and toolchain, its exact key first. `main` saves under its own key
-after a run whose checks passed or failed, but not after a cancelled or
+after a run whose checks passed or failed, but not after a canceled or
 timed-out run, or one that built no tests
 ([threat model](security/threat-model.md#ci-build-cache)). A manual run
 with `cold` set restores nothing, to measure a build from nothing; on

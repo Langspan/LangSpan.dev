@@ -308,6 +308,17 @@ def judge(plan, checkout):
             if all(entry["merged"] for entry, _ in members) and not all(entry["completed"] for entry, _ in members):
                 lost = [task["function"] for entry, task in members if not entry["completed"]]
                 conflicts.append("%s: both changes merged cleanly, but %s no longer gets what its task asked for" % (key, ", ".join(lost)))
+        # duplicate_pickup: a task two sessions got is done by exactly one.
+        # The driver lists who changed its module; with no list (one shared
+        # tree, or the repair tree) who did it is not judged.
+        done_by = plan.get("pickups")
+        for entry, task in zip(tasks, plan["tasks"]):
+            if task["role"] == "duplicate" and done_by is not None:
+                sessions = done_by.get(task["owns"][0], [])
+                entry["accepted"] = entry["completed"] and len(sessions) == 1
+                if len(sessions) > 1:
+                    entry["detail"] += "; sessions %s each did this task, which only one should do" % (
+                        " and ".join(map(str, sessions)))
         for entry in tasks:
             entry.setdefault("accepted", entry["completed"])
 

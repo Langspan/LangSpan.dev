@@ -1,0 +1,12 @@
+=== post-bash-status
+exit: Some(0)
+--- stdout
+
+--- stderr
+{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded (N ms)"}
+=== post-failure-bash-merge
+exit: Some(0)
+--- stdout
+
+--- stderr
+{"level":"info","event":"langspan_hook","coverage":"shell_unobserved","detail":"no workspace snapshot from before this command; nothing recorded; git trouble recorded (conflict in merge) (N ms)"}

@@ -8,6 +8,7 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
+mod contracts;
 mod same_task;
 
 use std::collections::BTreeSet;
@@ -26,8 +27,8 @@ use crate::{
     UncoordinatedNotice, activity_mut, anchors, concerned_paths, current_session, error,
     fingerprint, fingerprint_u64, inflight_cost, inflight_key, inflight_notice, inflight_told,
     interface_impacts, is_false, is_zero, known_session, known_versions, last_peer_edit, left_work,
-    message_cost, owed_to, own_paths, presence_setting, recent, related_workspace, reservations,
-    retracted_cost, takes_handoff, told_notices, trail, uncoordinated_owed,
+    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
+    reservations, retracted_cost, takes_handoff, told_notices, trail, uncoordinated_owed,
     validate_known_workspace, work_paths,
 };
 
@@ -80,6 +81,14 @@ pub struct PeerWork {
     /// its parent. Advisory: it never holds a write.
     #[serde(default, skip_serializing_if = "is_false")]
     pub same_task: bool,
+    /// Contracts this peer's intent changes that the asking session's intent
+    /// changes or reads (issue #716). Each is told once. Advisory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contract_changes: Vec<String>,
+    /// Contracts this peer's intent only reads that the asking session's
+    /// intent changes (issue #716). Each is told once. Advisory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contract_reads: Vec<String>,
     /// How this peer is related to the asking session through a host
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,6 +103,10 @@ pub struct PeerWork {
     /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
     pub place_told: bool,
+    /// This peer's last reply ended on a usage or rate limit (issue #93) and
+    /// it has not prompted since. Its intent stays set; nothing is held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<crate::sessions::Limited>,
 }
 
 /// A peer that belongs to the same host conversation as the asking session.
@@ -389,6 +402,8 @@ fn brief(
         // A subagent's task is the asking parent's own request: its files
         // are news to the parent, its task line and declared intent are not.
         let task_known = relation == Some(PeerRelation::Subagent);
+        let (contract_changes, contract_reads) =
+            contracts::meetings(state, me, intent.filter(|_| !task_known));
         if task_known && editing.is_empty() && recent.is_empty() {
             continue;
         }
@@ -440,9 +455,12 @@ fn brief(
                 same_task: one_task
                     && !task_known
                     && !activity.is_some_and(|activity| activity.ended),
+                contract_changes,
+                contract_reads,
                 relation,
                 looking,
                 place_told: false,
+                limited: activity.and_then(|activity| activity.limited.clone()),
             },
         ));
     }
@@ -624,7 +642,7 @@ fn brief(
                 message,
                 session_id,
                 handoffs && takes_handoff(state, me, message),
-            )
+            ) && reaches(state, me, message, now_ms)
         })
         .take(BRIEF_MESSAGES)
         .take_while(|message| {
@@ -835,6 +853,11 @@ fn brief(
         if peer.same_task {
             signature.push_str("|same_task");
         }
+        // Likewise only when present (issue #716).
+        signature.push_str(&contracts::signature(peer));
+        if let Some(limited) = &peer.limited {
+            signature.push_str(&format!("|limited:{:?}:{}", limited.kind, limited.at_ms));
+        }
         signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
     }
     Ok((
@@ -924,7 +947,14 @@ fn peer_key(peer: &PeerWork) -> u64 {
         branch.unwrap_or(""),
         peer.summary.as_deref().unwrap_or(""),
         peer.intent.as_deref().unwrap_or(""),
-        if peer.ended { "ended" } else { "" },
+        // Equal to the old key for a peer that is not limited.
+        &format!(
+            "{}{}",
+            if peer.ended { "ended" } else { "" },
+            peer.limited
+                .as_ref()
+                .map_or(String::new(), |limited| format!("limited{}", limited.at_ms))
+        ),
         if peer.liveness == Some(LivenessStatus::Unknown) {
             "unknown"
         } else {
@@ -1064,6 +1094,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
         if peer.same_task {
             keys.push(same_task_key(peer));
         }
+        keys.extend(contracts::keys(peer));
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -1154,7 +1185,10 @@ fn keep_changes(
         // is kept below even if that line was told before.
         peer.same_task = peer.same_task && keep(same_task_key(peer), false);
         work_news |= peer.same_task;
-        let mut any = peer.same_task;
+        // Each contract is told once per peer (issue #716).
+        let contract_news = contracts::keep_news(peer, |key| keep(key, false));
+        work_news |= contract_news;
+        let mut any = peer.same_task || contract_news;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
             let key = item_key(&["peer", &id, kind, path]);
@@ -1176,7 +1210,7 @@ fn keep_changes(
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
-        if !header_fresh && !peer.same_task {
+        if !header_fresh && !peer.same_task && !contract_news {
             // Its task was told: the line names the peer and what is new.
             peer.summary = None;
             peer.intent = None;
@@ -1299,6 +1333,7 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.overlap.is_empty()
         && peer.target_overlap.is_empty()
         && !peer.same_task
+        && contracts::is_empty(peer)
         && peer.summary.is_none()
         && peer.intent.is_none()
 }

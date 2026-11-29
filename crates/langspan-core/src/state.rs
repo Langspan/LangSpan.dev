@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Example;
 use crate::remote::{RemoteDelivered, RemoteSent};
 
 // `BTreeMap` is the crate root's import, which the core's import boundary
@@ -39,7 +40,7 @@ pub struct State {
     pub remote_links: BTreeMap<String, RemoteLink>,
     /// Latest publication per teammate, keyed `workspace:participant`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub remote_peers: BTreeMap<String, RemotePeer>,
+    pub(crate) remote_peers: BTreeMap<String, RemotePeer>,
     /// Messages each workspace sent with `--remote`, newest first, while
     /// they may still be published or counted against the send quota.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -60,10 +61,10 @@ pub struct State {
     /// Landings waiting for each push turn, keyed `workspace:onto`, first in
     /// line first, at most `MAX_TURN_QUEUE` each.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub turn_queues: BTreeMap<String, Vec<TurnWaiter>>,
+    pub(crate) turn_queues: BTreeMap<String, Vec<TurnWaiter>>,
     /// Interface changes per workspace, newest first, at most `MAX_NOTICES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub interface_notices: BTreeMap<String, Vec<InterfaceNotice>>,
+    pub(crate) interface_notices: BTreeMap<String, Vec<InterfaceNotice>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<String, Vec<Note>>,
@@ -195,6 +196,15 @@ pub struct State {
     /// unit"). Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) units: Units,
+    /// Worked examples per workspace, at most `MAX_EXAMPLES` (roadmap C11).
+    /// Derived on replay; not part of the status reply.
+    #[serde(skip)]
+    pub(crate) examples: BTreeMap<String, Vec<Example>>,
+    /// Per workspace, then example ID: the sessions it was offered to,
+    /// oldest first, at most `OFFERED_SESSIONS`. Derived on replay; not part
+    /// of the status reply.
+    #[serde(skip)]
+    pub(crate) example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 /// What code outside the core may read of the derived fields, and the two
@@ -209,6 +219,16 @@ impl State {
     /// Each session's activity, to reshape for an older client.
     pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
         self.activity.values_mut()
+    }
+
+    pub fn remote_peers(&self) -> &BTreeMap<String, RemotePeer> {
+        &self.remote_peers
+    }
+
+    /// Holds a teammate's publication under `workspace:participant`, for a
+    /// test that builds a state without replaying the events behind it.
+    pub fn insert_remote_peer(&mut self, key: String, peer: RemotePeer) {
+        self.remote_peers.insert(key, peer);
     }
 
     pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
@@ -250,6 +270,14 @@ impl State {
     pub fn unsettled(&self) -> &BTreeMap<String, Vec<UnsettledRefusal>> {
         &self.unsettled
     }
+    pub fn turn_queues(&self) -> &BTreeMap<String, Vec<TurnWaiter>> {
+        &self.turn_queues
+    }
+
+    pub fn interface_notices(&self) -> &BTreeMap<String, Vec<InterfaceNotice>> {
+        &self.interface_notices
+    }
+
     pub fn checkouts(&self) -> &BTreeMap<String, Vec<CheckoutChange>> {
         &self.checkouts
     }
@@ -320,6 +348,12 @@ pub struct SnapshotRecord {
     /// Versioned keys (ADR 0043).
     #[serde(default, skip_serializing_if = "Units::is_empty")]
     units: Units,
+    /// Each workspace's worked examples (roadmap C11).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    examples: BTreeMap<String, Vec<Example>>,
+    /// The sessions each worked example was offered to (roadmap C11).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 impl SnapshotRecord {
@@ -338,6 +372,8 @@ impl SnapshotRecord {
             renames: state.renames.clone(),
             trails: state.trails.clone(),
             units: state.units.clone(),
+            examples: state.examples.clone(),
+            example_offers: state.example_offers.clone(),
         }
     }
     pub fn into_state(self) -> State {
@@ -354,6 +390,8 @@ impl SnapshotRecord {
         state.renames = self.renames;
         state.trails = self.trails;
         state.units = self.units;
+        state.examples = self.examples;
+        state.example_offers = self.example_offers;
         state
     }
 }

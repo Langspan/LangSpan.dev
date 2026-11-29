@@ -71,7 +71,7 @@ shared with relevant local sessions:
   repository (this checkout or a linked worktree) has a latest prompt that
   begins with the same lines. Then the prompt's first line that differs is
   used, so that sessions started from one template are told apart. A one-line
-  prompt is always summarised by that line.
+  prompt is always summarized by that line.
 - A declared intent (`langspan intent set`, MCP `langspan_intent_set`)
   replaces the task line in briefings while it is set.
   The reply lists the live work that shares a path with the intent (ADR 0047):
@@ -88,9 +88,11 @@ shared with relevant local sessions:
   named in both lists counts as a change. Two running sessions' intents conflict
   on a contract when one changes it and the other changes or reads it; two reads
   don't. The reply lists each conflict, for example `session alice plans to change
-  contract "event-types"`. Only the reply reports it so far; briefings don't yet
-  (issue #716). A daemon or client without the `intent_contracts` capability is
-  sent no contract fields.
+  contract "event-types"`. Each session's next changes-only briefing also says
+  it once, on the other session's line: `plans to change contract "event-types";
+  your intent changes or reads it;` or `plans to read contract "mcp-tools"; your
+  intent changes it;`. Advisory only. A daemon or client without the
+  `intent_contracts` capability is sent no contract fields.
 
 To compare prompts, the hook sends the coordinator a digest of each of the
 prompt's first 32 non-empty lines, after redaction. Digests are kept with the
@@ -128,7 +130,7 @@ After a Claude Code or Cursor `Grep` whose pattern is one plain name (a
 name of 3 to 64 characters, with or without `\b` word boundaries), the model
 is given, next to the host's own result, where the index defines that name:
 its definition, the number of files that mention it and any live peer editing
-there, at most 800 bytes, labelled as data. It is added once per session and
+there, at most 800 bytes, labeled as data. It is added once per session and
 name for a given index state, only from an index that holds every supported
 file at its current content, and only with `--code-briefing on`. A regular
 expression or a phrase adds nothing; the search result is never changed or
@@ -339,9 +341,10 @@ Delivery is advisory and recorded:
   for an interactive session (issue #534). Headless and Agent SDK sessions
   still get the prompt and tool hooks' briefings.
 
-The watcher's mechanism is from Claude Code's documentation and the tests
-run the real hook binary against a real coordinator; a live Claude Code run
-of it is pending. To check it by hand, install for Claude Code, start a
+The watcher's mechanism is from Claude Code's documentation, the tests
+run the real hook binary against a real coordinator, and one live Claude Code
+2.1.332 run is [retained](../evidence/between-steps/README.md): an interactive
+session idle for 35 s was told a changed export and quoted it. To check it by hand, install for Claude Code, start a
 session that runs a long command (`sleep 120`), and from a second session
 change the signature of an exported function the first session's files call.
 The first session receives the notice as a system reminder before the

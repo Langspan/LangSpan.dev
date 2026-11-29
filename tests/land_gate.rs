@@ -211,6 +211,93 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
 }
 
 #[test]
+fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commits() {
+    let w = World::new();
+    // Real `commit --mine` commits by two sessions, interleaved; each takes
+    // a file named on the command line that no session wrote.
+    let commit_mine = |session: &str, file: &str| {
+        fs::write(w.work().join(file), format!("{file}\n")).unwrap();
+        let args = ["commit", "--mine", "-m", file, "--session", session, file];
+        let made = w.command(&args, &[]).output().unwrap();
+        assert!(made.status.success(), "{}", text(&made));
+    };
+    commit_mine("s1", "one.txt");
+    commit_mine("s2", "theirs.txt");
+    commit_mine("s1", "two.txt");
+    let landed = w.land_cli(&["land"], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    assert!(said.contains("2 commit(s)"), "{said}");
+    let hub = w.hub();
+    assert_eq!(
+        git(&hub, &["log", "--format=%s", "trunk"]),
+        "two.txt\none.txt\nbase\n",
+        "this session's two, oldest first, and not the other session's"
+    );
+    // Its copies are on trunk now: nothing of this session's is unlanded.
+    let again = w.land_cli(&["land"], &[]);
+    let said = text(&again);
+    assert_eq!(again.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("No unlanded `commit --mine` commit"),
+        "{said}"
+    );
+    assert_eq!(git(&hub, &["rev-list", "--count", "trunk"]).trim(), "3");
+    // The other session's still is.
+    let theirs = w
+        .command(&["land", "--session", "s2"], &[])
+        .output()
+        .unwrap();
+    assert_eq!(theirs.status.code(), Some(0), "{}", text(&theirs));
+    assert_eq!(w.hub_file("theirs.txt").as_deref(), Some("theirs.txt\n"));
+}
+
+/// The `close_issue` command of the test below: records its words, and
+/// fails for issue 99.
+const CLOSE: &str = "#!/bin/sh\necho \"$*\" >> \"$CLOSED\"\n[ \"$2\" != 99 ]\n";
+
+#[test]
+fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
+    let w = World::new();
+    let work = w.work();
+    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"], "close_issue": ["sh", "close.sh", "issue", "{issue}", "landed as {commit}"]}"#;
+    fs::write(work.join(".langspan/land.json"), config).unwrap();
+    fs::write(work.join("close.sh"), CLOSE).unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "close issues"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let commit = |file: &str, message: &str| {
+        fs::write(work.join(file), "x\n").unwrap();
+        git(&work, &["add", file]);
+        git(&work, &["commit", "-q", "-m", message]);
+        git(&work, &["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    let first = commit("one.txt", "feat: one\n\nFixes #7\nPart of #8");
+    let second = commit("two.txt", "fix: two (closes #99, fixes #7)");
+    let closed = w.base.join("closed.txt");
+    let landed = w.land_cli(&["land", &first, &second], &[("CLOSED", &closed)]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    let tip = w.hub_trunk();
+    assert_eq!(
+        fs::read_to_string(&closed).unwrap(),
+        format!("issue 7 landed as {tip}\nissue 99 landed as {tip}\n"),
+        "once per issue, with the landed commit; never #8"
+    );
+    assert!(
+        said.contains("Closed #7, which these commits fix."),
+        "{said}"
+    );
+    assert!(said.contains("Not closed: #99."), "{said}");
+    // A landing the gate refuses closes nothing.
+    fs::remove_file(&closed).unwrap();
+    let broken = commit("fail.txt", "fix: broken\n\nFixes #5");
+    let refused = w.land_cli(&["land", &broken], &[("CLOSED", &closed)]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert!(!closed.exists(), "{}", text(&refused));
+}
+
+#[test]
 fn a_failing_gate_lands_nothing_and_prints_its_real_error_first() {
     let w = World::new();
     let tip = w.hub_trunk();
@@ -317,6 +404,90 @@ fn two_concurrent_landings_queue_for_the_push_turn_and_both_land() {
     let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
     // `t` wrote the base commit (support::git).
     assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
+}
+
+/// The test-only push turn deadline (`LANGSPAN_TEST_TURN_TTL_MS`).
+const TURN_TTL: &str = "LANGSPAN_TEST_TURN_TTL_MS";
+
+/// The push turn is renewed while the landing that holds it lives: a gate
+/// that runs several times the turn's deadline keeps the turn, and a landing
+/// that arrives meanwhile waits instead of taking it over. Across processes
+/// and the coordinator's clock, so this runs real landings.
+#[test]
+fn a_gate_longer_than_the_turns_deadline_keeps_the_turn_and_lands() {
+    let w = World::new();
+    let first = w.commit("Alice", "one.txt", "1\n");
+    let second = w.commit("Bob", "two.txt", "2\n");
+    let hold = w.base.join("hold");
+    // Renewed every second: a renewal may be 2 s late on a loaded runner
+    // before the turn ends.
+    let ttl = Path::new("3000");
+    let one = Owned::spawn(&mut w.command(
+        &["land", &first, "--session", "s1"],
+        &[("LAND_HOLD", hold.as_path()), (TURN_TTL, ttl)],
+    ));
+    support::wait_until(
+        "the first landing to hold the turn",
+        Duration::from_secs(20),
+        || !w.queue()["holder"].is_null(),
+    );
+    let holder = w.queue()["holder"]["turn_id"].clone();
+    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[]));
+    support::wait_until(
+        "the turn to outlive two of its deadlines with its first holder",
+        Duration::from_secs(20),
+        || {
+            let queue = w.queue();
+            assert_eq!(queue["holder"]["turn_id"], holder, "{queue}");
+            queue["held_ms"].as_u64().is_some_and(|held| held >= 7000)
+        },
+    );
+    fs::write(&hold, "").unwrap();
+    let (one, two) = (one.wait_with_output(), two.wait_with_output());
+    assert_eq!(one.status.code(), Some(0), "{}", text(&one));
+    assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
+    assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
+}
+
+/// A landing killed while its gate runs stops renewing its push turn, so the
+/// turn ends at its short deadline and the next landing takes it over,
+/// instead of waiting out the gate's timeout (1800 s here). This kills a
+/// real landing process, which is what is verified.
+#[test]
+fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
+    let w = World::new();
+    let first = w.commit("Alice", "one.txt", "1\n");
+    let second = w.commit("Bob", "two.txt", "2\n");
+    let hold = w.base.join("hold");
+    // The killed landing's checkout of the result stays behind; here, with
+    // the rest of the test's files.
+    let tmp = w.base.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let ttl = Path::new("2000");
+    let mut one = Owned::spawn(&mut w.command(
+        &["land", &first, "--session", "s1"],
+        &[
+            ("LAND_HOLD", hold.as_path()),
+            (TURN_TTL, ttl),
+            ("TMPDIR", tmp.as_path()),
+        ],
+    ));
+    support::wait_until(
+        "the first landing to hold the turn",
+        Duration::from_secs(20),
+        || !w.queue()["holder"].is_null(),
+    );
+    one.stop();
+    // Lets the killed landing's gate, in a process group of its own, end.
+    fs::write(&hold, "").unwrap();
+    let two = w
+        .command(&["land", &second, "--session", "s2", "--wait-s", "60"], &[])
+        .output()
+        .unwrap();
+    assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    assert_eq!(w.hub_file("two.txt").as_deref(), Some("2\n"));
+    assert_eq!(w.hub_file("one.txt"), None, "the killed landing pushed");
 }
 
 #[test]

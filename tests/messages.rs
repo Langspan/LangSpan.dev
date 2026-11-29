@@ -530,7 +530,10 @@ fn a_message_for_everyone_reaches_a_codex_session_as_it_starts_and_not_its_sende
     assert!(
         mentions(
             &bob,
-            &format!(r#"- From session {alice} to every session: "Rebasing main at noon""#)
+            // Sent from a terminal with --from, so the sender is labeled.
+            &format!(
+                r#"- From session {alice} (sender given by hand) to every session: "Rebasing main at noon""#
+            )
         ),
         "{:?}",
         bob.context
@@ -1602,4 +1605,63 @@ fn a_subagents_reads_and_edits_join_its_parents_trail() {
         json!([{"start_line": 3, "end_line": 3}])
     );
     assert_eq!(trails[0]["trail"]["uncommitted"], json!(["c.txt"]));
+}
+
+// A real daemon and the real hooks: who is concerned with a file is what the
+// hooks recorded, so only a process-level test shows the whole path.
+#[test]
+fn a_message_to_a_file_reaches_the_session_that_wrote_it_and_not_one_on_another_file() {
+    let f = Fixture::new();
+    for session in [ALICE, BOB, CAROL] {
+        f.prompt("claude-code", session);
+    }
+    let alice = format!("claude-code.{ALICE}");
+    f.write(BOB, "w1", "PreToolUse");
+    f.write(BOB, "w1", "PostToolUse");
+    let sent = f.send(&[
+        "message",
+        "work",
+        "b.txt changed shape",
+        "--to-path",
+        "b.txt",
+        "--from",
+        &alice,
+        "--request-id",
+        "p1",
+    ]);
+    assert!(sent.contains("Sent as p1"), "{sent}");
+    let carol = f.prompt("claude-code", CAROL);
+    assert!(
+        !mentions(&carol, "b.txt changed shape"),
+        "{:?}",
+        carol.context
+    );
+    let bob = f.prompt("claude-code", BOB);
+    assert!(
+        mentions(
+            &bob,
+            r#"to sessions working on "b.txt": "b.txt changed shape""#
+        ),
+        "{:?}",
+        bob.context
+    );
+    assert!(
+        !mentions(&f.prompt("claude-code", BOB), "changed shape"),
+        "once"
+    );
+    assert!(!mentions(&f.prompt("claude-code", ALICE), "changed shape"));
+
+    let (code, text) = f.cli(&[
+        "message",
+        "work",
+        "x",
+        "--to-path",
+        "b.txt",
+        "--to",
+        &alice,
+        "--request-id",
+        "p2",
+    ]);
+    assert_eq!(code, 1);
+    assert!(text.contains("invalid_message"), "{text}");
 }

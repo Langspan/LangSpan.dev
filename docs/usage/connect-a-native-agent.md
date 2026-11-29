@@ -247,7 +247,7 @@ Remove the managed entries with the matching vendor:
 ./target/release/langspan hooks remove antigravity --root /path/to/checkout --apply
 ```
 
-A hook returns a labelled denial for a fresh current conflict or a fresh
+A hook returns a labeled denial for a fresh current conflict or a fresh
 `stale_base` result. Admission, unsupported input, unavailable coordination, and
 unknown outcomes return no permission decision. The agent's existing prompts
 and rules remain in control.
@@ -306,7 +306,7 @@ hook names to definitions, so LangSpan's entries are the definition named
 
 | Event | Matcher | What LangSpan does |
 | --- | --- | --- |
-| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Admission; a conflict or stale source is `{"decision":"deny"}` with a labelled reason, anything else `{"decision":"allow"}` |
+| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Admission; a conflict or stale source is `{"decision":"deny"}` with a labeled reason, anything else `{"decision":"allow"}` |
 | `PostToolUse` | the same, and `read_file` and `view_file` | Records the result, the version read, or the shell command's changes |
 | `SessionStart` | none | Registers the session and adds the briefing as a system message in `injectSteps` |
 | `PreInvocation` | none | Before each model call: news from peers since the session was last told, as a system message; at the first call of an execution, the prompt summary and code briefing too |
@@ -341,12 +341,14 @@ evidence and what is still unverified.
 ## The Hermes agent
 
 The Hermes agent adapter is built from the host's documentation and source
-and checked against a real run of v0.23.5. **A Hermes session is coordinated
-only in the directory its gateway started in.** `hermes chat` runs the agent
-and its hooks in the host's gateway process, and each hook reports that
+and checked against a real run of v0.23.5. **A Hermes session is placed in the
+directory its profile's `state.db` records for it.** `hermes chat` runs the
+agent and its hooks in the host's gateway process, and each hook reports that
 process's directory, not the session's
-([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)). Start
-the gateway (`hermes gateway run`) in the repository you work in. The host
+([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)). The hook
+reads the session's directory from `$HERMES_HOME/state.db` (default
+`~/.hermes/state.db`), read-only, by session ID. A session with no row there,
+or no readable database, gets no decision. The host
 reads shell hooks from its profile's `config.yaml`, not from a project, so
 only the user-level install covers it, and only when named:
 
@@ -370,7 +372,7 @@ skips an unapproved hook. `hermes hooks list` shows which it approved, and
 
 | Event | Matcher | What LangSpan does |
 | --- | --- | --- |
-| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labelled reason, which the model gets as the tool's error. Anything else prints nothing |
+| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labeled reason, which the model gets as the tool's error. Anything else prints nothing |
 | `post_tool_call` | the same, and `read_file` and `search_files` | Records the result, the version read, or the shell command's changes |
 | `pre_llm_call` | none | Once per turn: at the first, registers the session and adds the start briefing; at every turn, the prompt summary and news from peers, as `{"context": ...}` |
 | `on_session_finalize` | none | Ends the session when the CLI or gateway tears it down |
@@ -434,6 +436,18 @@ use `status`, `commit --mine`, `integrate check` and `land` (or the matching
 | Codex | A marked section of `~/.codex/AGENTS.md` | `langspan uninstall --apply` |
 | Cursor | The project rule `.cursor/rules/langspan.mdc` | `langspan hooks remove cursor --root DIR --apply` |
 | Antigravity | The rule `~/.gemini/config/rules/langspan.md` (`--hosts antigravity`), or the project rule `.agents/rules/langspan.md` (`hooks install antigravity --skill`), with `trigger: always_on` | `langspan uninstall --apply --hosts antigravity`, or `langspan hooks remove antigravity --root DIR --apply` |
+
+For Claude Code, `install --skill` also writes three short task skills beside
+it, each at most 4 KiB: `langspan-land` (check, land, read the queue when the
+push turn is busy, cancel a waiting landing), `langspan-recover` (after a
+coordinator restart: reattach the session, refresh the intent, read what peers
+did) and `langspan-shared-commit` (when a commit is held, commit only your own
+lines). The dry run lists each file and its size. They are whole files marked
+as LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops
+the install before any write, and `uninstall --apply` removes only LangSpan's.
+Every command and tool they name is checked against the help and the MCP tool
+list. Codex, Cursor and Antigravity have no task skills; none of them
+documents a skill folder LangSpan could write.
 
 An earlier Gemini CLI install may have written a LangSpan section to
 `~/.gemini/GEMINI.md`, which Antigravity also reads. `langspan uninstall

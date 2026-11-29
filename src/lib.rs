@@ -90,6 +90,7 @@ mod briefing;
 pub mod briefing_stats;
 pub mod count;
 pub mod dashboard;
+pub mod git_trouble;
 pub mod notify;
 mod report;
 pub mod status_line;
@@ -125,6 +126,7 @@ pub mod mcp;
 pub mod cli;
 pub mod demo;
 pub mod skill;
+pub mod task_skills;
 
 // Compatibility aliases: old paths kept until importers are repointed.
 pub use briefing::recent;

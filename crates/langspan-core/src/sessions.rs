@@ -211,6 +211,10 @@ pub struct SessionActivity {
     /// `MAX_OUTLINED`. Its next whole read of the same version goes through.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outlined: Vec<OutlinedRead>,
+    /// The last reply ended on a usage or rate limit (issue #93); the
+    /// session's next prompt clears it. Its intent stays set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<Limited>,
 }
 
 /// A file version a session was given an outline of (roadmap A11).
@@ -235,6 +239,32 @@ pub struct OutlineEntry {
     pub line: u32,
     pub end_line: u32,
     pub exported: bool,
+}
+
+/// Which limit stopped a session (issue #93).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitKind {
+    /// The plan's usage allowance ran out.
+    UsageLimit,
+    /// The host's error type for a rate or usage limit (`rate_limit`).
+    RateLimit,
+}
+
+/// A session's reply ended on a limit; its next prompt clears the mark.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Limited {
+    pub kind: LimitKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<u64>,
+    pub at_ms: u64,
+}
+
+/// The host error types that mean a limit (Claude Code's `StopFailure`
+/// `rate_limit`; every other type, such as `server_error`, is not one).
+pub(crate) fn limit_kind(failure: &str) -> Option<LimitKind> {
+    (failure == "rate_limit").then_some(LimitKind::RateLimit)
 }
 
 /// How a session came to look at a path, for presence (roadmap A13).
@@ -736,7 +766,7 @@ fn adopt_reason(
                 Recipient::NextSession {} => {
                     message.acknowledged.iter().any(|taker| taker == session_id)
                 }
-                Recipient::Everyone {} => false,
+                Recipient::Everyone {} | Recipient::Paths { .. } => false,
             }
     });
     if let Some(message) = handoff {
@@ -1275,6 +1305,15 @@ pub(crate) fn decide_session_stop(
         generation: state.generation,
         prompt_id: prompt_id.clone(),
     });
+    if let Some(kind) = failure.as_deref().and_then(limit_kind) {
+        events.push(Event::SessionLimited {
+            session_id: session_id.clone(),
+            kind,
+            resets_at_ms: None,
+            at_ms: now_ms,
+            generation: state.generation,
+        });
+    }
     Ok(Decision {
         events,
         outcome: Outcome::SessionStopped {
@@ -1393,6 +1432,32 @@ pub(crate) fn apply_session_prompted(
     let activity = activity_mut(state, session_id);
     activity.summary = Some(summary.clone());
     activity.line_digests = line_digests.clone();
+    activity.last_ms = activity.last_ms.max(*at_ms);
+    activity.limited = None;
+    Ok(())
+}
+
+pub(crate) fn apply_session_limited(
+    state: &mut State,
+    session_id: &String,
+    kind: &LimitKind,
+    resets_at_ms: &Option<u64>,
+    at_ms: &u64,
+    generation: &u64,
+) -> Result<(), CoreError> {
+    current_session(state, session_id)?;
+    if *generation != state.generation {
+        return Err(error(
+            "invalid_event",
+            "A limit record must belong to the current daemon generation",
+        ));
+    }
+    let activity = activity_mut(state, session_id);
+    activity.limited = Some(Limited {
+        kind: *kind,
+        resets_at_ms: *resets_at_ms,
+        at_ms: *at_ms,
+    });
     activity.last_ms = activity.last_ms.max(*at_ms);
     Ok(())
 }

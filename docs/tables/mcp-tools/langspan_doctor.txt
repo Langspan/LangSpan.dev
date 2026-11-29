@@ -1,0 +1,1 @@
+Read the same findings as `langspan doctor --json`: coordinator state, hooks per host, missing events, publication; changes nothing, so a fix stays the person's own command

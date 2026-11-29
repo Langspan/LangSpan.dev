@@ -469,10 +469,15 @@ pub(crate) fn land_commits(
         remote: config.remote.clone(),
         onto: config.onto.clone(),
         name: "land-gate".into(),
-        branches: commits,
+        branches: result.picked.clone(),
         shape: langspan::integrate::Shape::default(),
     };
     let (remote, onto) = (&config.remote, &config.onto);
+    if commits.is_empty() && result.picked.is_empty() {
+        println!(
+            "No unlanded `commit --mine` commit of this session's is on HEAD; name the commits to land."
+        );
+    }
     if let Landed::CheckFailed { .. } = &result.landing {
         let log = std::fs::read(&result.log).unwrap_or_default();
         let log = String::from_utf8_lossy(&log);
@@ -482,11 +487,30 @@ pub(crate) fn land_commits(
         }
     }
     print_landed(&result.landing, &target, wait_s);
+    let numbers = |issues: &[u64]| {
+        let issues: Vec<String> = issues.iter().map(|issue| format!("#{issue}")).collect();
+        issues.join(", ")
+    };
     match &result.landing {
-        Landed::Landed { landing, .. } => println!(
-            "LANDED {} on {remote}/{onto}: {} commit(s), the gate passed on exactly its tree.",
-            landing.commit_oid, result.commits
-        ),
+        Landed::Landed { landing, .. } => {
+            println!(
+                "LANDED {} on {remote}/{onto}: {} commit(s), the gate passed on exactly its tree.",
+                landing.commit_oid, result.commits
+            );
+            if !result.closed.is_empty() {
+                println!(
+                    "Closed {}, which these commits fix.",
+                    numbers(&result.closed)
+                );
+            }
+            if !result.not_closed.is_empty() {
+                println!(
+                    "Not closed: {}. The close_issue command failed or was not run for them; its output is in {}. Close them yourself.",
+                    numbers(&result.not_closed),
+                    result.log.display()
+                );
+            }
+        }
         Landed::CheckFailed { .. } => println!(
             "Nothing was pushed. The gate `{}` did not pass on top of {remote}/{onto}; its whole output is in {}. Fix it here, commit with --mine and land again.",
             landing::command_line(&config.gate),

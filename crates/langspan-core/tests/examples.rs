@@ -1,12 +1,15 @@
 //! Worked examples (issue #48): which finished task leaves one, and which
-//! prompt is offered it. Pure rules over constructed records.
+//! prompt is offered it, and what their events keep. Pure rules over
+//! constructed records and event logs.
 
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    Asking, CheckRecord, CheckResult, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Example,
-    ExampleDefinition, FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, is_test_path,
-    keep_example, offer_example, record_example,
+    Asking, BRIEF_HORIZON_MS, CheckRecord, CheckResult, Command, EXAMPLE_DEFINITIONS,
+    EXAMPLE_EXPIRY_MS, Event, Example, ExampleDefinition, ExampleFound, FinishedTask,
+    FoundDefinitions, MAX_EXAMPLES, NoExample, Outcome, State, ToolResult, Workspace, WorkspaceId,
+    apply, decide, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
+    record_example,
 };
 
 const WALL: u64 = 1_800_000_000_000;
@@ -389,4 +392,436 @@ fn test_files_are_known_by_their_path() {
     ] {
         assert!(!is_test_path(path), "{path}");
     }
+}
+
+/// The state a log of `events` folds to, after registering workspace "ws".
+fn fold(events: &[Event]) -> Result<State, String> {
+    let mut state = State::default();
+    let registered = Event::WorkspaceRegistered {
+        workspace: Workspace {
+            workspace_id: "ws".into(),
+            root: "/repos/ws".into(),
+            verified_overlaps: Vec::new(),
+        },
+    };
+    for event in std::iter::once(&registered).chain(events) {
+        apply(&mut state, event).map_err(|e| e.to_string())?;
+    }
+    Ok(state)
+}
+
+fn ws() -> WorkspaceId {
+    "ws".into()
+}
+
+fn offered(state: &State, session_id: &str) -> BTreeSet<String> {
+    state.examples_offered(&ws(), &session_id.into())
+}
+
+fn recorded(example: Example) -> Event {
+    Event::ExampleRecorded { example }
+}
+
+fn shown(example_id: &str, session_id: &str, wall_ms: u64) -> Event {
+    Event::ExampleShown {
+        workspace_id: "ws".into(),
+        example_id: example_id.into(),
+        session_id: session_id.into(),
+        wall_ms,
+    }
+}
+
+#[test]
+fn a_recorded_example_is_kept_and_an_offer_is_remembered_per_session() {
+    let state = fold(&[
+        recorded(invoices_example()),
+        shown("example-1", "codex.bob", WALL + 60_000),
+    ])
+    .unwrap();
+    let kept = state.examples(&ws());
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].offered_wall_ms, WALL + 60_000);
+    assert_eq!(offered(&state, "codex.bob"), set(&["example-1"]));
+    assert!(offered(&state, "codex.carol").is_empty());
+    assert!(state.examples(&"other".into()).is_empty());
+}
+
+#[test]
+fn a_retired_example_is_kept_no_more_and_its_offers_go_with_it() {
+    let retired = Event::ExampleRetired {
+        workspace_id: "ws".into(),
+        example_id: "example-1".into(),
+    };
+    let state = fold(&[
+        recorded(invoices_example()),
+        shown("example-1", "codex.bob", WALL + 60_000),
+        retired.clone(),
+        // Shown or retired again after it went: nothing to change.
+        shown("example-1", "codex.bob", WALL + 120_000),
+        retired,
+    ])
+    .unwrap();
+    assert!(state.examples(&ws()).is_empty());
+    assert!(offered(&state, "codex.bob").is_empty());
+}
+
+#[test]
+fn a_sessions_new_example_replaces_its_last_and_starts_unoffered() {
+    let state = fold(&[
+        recorded(invoices_example()),
+        shown("example-1", "codex.bob", WALL + 60_000),
+        recorded(Example {
+            example_id: "example-2".into(),
+            ..invoices_example()
+        }),
+    ])
+    .unwrap();
+    let ids: Vec<&str> = state
+        .examples(&ws())
+        .iter()
+        .map(|e| e.example_id.as_str())
+        .collect();
+    assert_eq!(ids, ["example-2"]);
+    assert!(offered(&state, "codex.bob").is_empty());
+}
+
+#[test]
+fn an_example_past_its_bounds_or_of_an_unknown_workspace_is_refused() {
+    let mut cases = vec![
+        Example {
+            added: Vec::new(),
+            ..invoices_example()
+        },
+        Example {
+            example_id: String::new(),
+            ..invoices_example()
+        },
+        Example {
+            workspace_id: "nowhere".into(),
+            ..invoices_example()
+        },
+    ];
+    let mut wide = invoices_example();
+    wide.files = (0..9).map(|n| format!("src/f{n}.rs")).collect();
+    cases.push(wide);
+    let mut many = invoices_example();
+    many.used = (0..EXAMPLE_DEFINITIONS + 1)
+        .map(|n| def(&format!("h{n}"), "src/h.rs", "fn h()"))
+        .collect();
+    cases.push(many);
+    for example in cases {
+        assert!(fold(&[recorded(example.clone())]).is_err(), "{example:?}");
+    }
+    // Another session's example may not take a kept example's ID.
+    let taken = Example {
+        session_id: "codex.bob".into(),
+        ..invoices_example()
+    };
+    let error = fold(&[recorded(invoices_example()), recorded(taken)]).unwrap_err();
+    assert!(error.contains("another session"), "{error}");
+}
+
+#[test]
+fn a_session_offered_an_example_is_remembered_once_and_the_earliest_go_past_the_bound() {
+    let mut events = vec![recorded(invoices_example())];
+    events.push(shown("example-1", "s0", WALL + 1));
+    for n in 0..64 {
+        events.push(shown("example-1", &format!("s{n}"), WALL + 2));
+    }
+    let state = fold(&events).unwrap();
+    assert!(!offered(&state, "s0").is_empty());
+    events.push(shown("example-1", "s64", WALL + 3));
+    let state = fold(&events).unwrap();
+    assert!(offered(&state, "s0").is_empty());
+    assert!(!offered(&state, "s1").is_empty());
+    assert!(!offered(&state, "s64").is_empty());
+    // An earlier offer's time never winds the example's back.
+    let mut later = events.clone();
+    later.push(shown("example-1", "s9", WALL));
+    assert_eq!(
+        fold(&later).unwrap().examples(&ws())[0].offered_wall_ms,
+        WALL + 3
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Recording at a passing check, through `decide`
+// ---------------------------------------------------------------------------
+
+fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
+    let before = state.clone();
+    let decision = decide(state, &command, id, now);
+    assert_eq!(*state, before, "decisions stay pure");
+    for event in decision.events {
+        apply(state, &event).unwrap();
+    }
+    decision.outcome
+}
+
+/// Workspace "ws" with alice, who was asked to add the invoices endpoint
+/// and wrote `files` at 900, and bob, who wrote nothing.
+fn working(files: &[&str]) -> State {
+    let mut state = State::default();
+    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let register = Command::WorkspaceRegister {
+        workspace_id: "ws".into(),
+        root: "/repos/ws".into(),
+    };
+    run(&mut state, "w", register, 0);
+    for session in ["claude-code.alice", "codex.bob"] {
+        let register = Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "ws".into(),
+            parent: None,
+            headless: false,
+        };
+        run(&mut state, &format!("s-{session}"), register, 0);
+    }
+    let prompt = Command::SessionPrompt {
+        session_id: "claude-code.alice".into(),
+        summary: "Add the invoices endpoint".into(),
+        line_digests: Vec::new(),
+    };
+    run(&mut state, "p", prompt, 100);
+    let edit = Command::Observe {
+        session_id: "claude-code.alice".into(),
+        operation_id: "op-1".into(),
+        source: "test".into(),
+        tool: "Edit".into(),
+        paths: files.iter().map(|path| path.to_string()).collect(),
+        result: ToolResult::Succeeded,
+        lease_id: None,
+    };
+    run(&mut state, "o", edit, 900);
+    state
+}
+
+/// `check run tests` of the working tree, `duration_ms` long, prepared
+/// with what the index found for alice.
+fn prepared(result: CheckResult, duration_ms: u64) -> Command {
+    Command::RecordCheckPrepared {
+        check: Box::new(Command::RecordCheck {
+            workspace_id: "ws".into(),
+            name: "tests".into(),
+            command: "cargo test".into(),
+            tree_oid: "a".repeat(40),
+            head_oid: None,
+            inputs: Vec::new(),
+            result,
+            duration_ms,
+            report: None,
+            tests: None,
+            rerun: None,
+            writes_before: None,
+            command_id: None,
+            symbol_findings: None,
+        }),
+        examples: vec![ExampleFound {
+            session_id: "claude-code.alice".into(),
+            example_id: "example-1".into(),
+            found: found(),
+        }],
+        wall_ms: WALL,
+    }
+}
+
+const ALICE_FILES: [&str; 2] = ["src/api/invoices.rs", "tests/invoices.rs"];
+
+#[test]
+fn the_sessions_a_check_looks_up_wrote_outside_tests_and_have_a_task_line() {
+    let state = working(&ALICE_FILES);
+    let sessions = example_sessions(&state, &ws());
+    assert_eq!(sessions.len(), 1, "bob wrote nothing: {sessions:?}");
+    assert_eq!(sessions[0].session_id, "claude-code.alice");
+    assert_eq!(sessions[0].files.len(), 2);
+    assert!(example_sessions(&state, &"other".into()).is_empty());
+    // Test files only: nothing to look up.
+    assert!(example_sessions(&working(&["tests/invoices.rs"]), &ws()).is_empty());
+}
+
+#[test]
+fn a_passing_check_after_the_last_write_records_the_example_with_the_check() {
+    let mut state = working(&ALICE_FILES);
+    let outcome = run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    assert!(
+        matches!(outcome, Outcome::CheckRecorded { .. }),
+        "{outcome:?}"
+    );
+    let kept = state.examples(&ws());
+    assert_eq!(kept.len(), 1);
+    let example = &kept[0];
+    assert_eq!(example.example_id, "example-1");
+    assert_eq!(example.check_name, "tests");
+    assert_eq!(example.task, "Add the invoices endpoint");
+    let added: Vec<&str> = example.added.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(added, ["list_invoices"]);
+    let used: Vec<&str> = example.used.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(used, ["paginate", "require_role"]);
+    assert_eq!(example.recorded_wall_ms, WALL);
+}
+
+#[test]
+fn a_failed_check_or_one_begun_before_the_last_write_records_no_example() {
+    for (result, duration_ms) in [
+        (CheckResult::Failed { exit_code: 1 }, 500),
+        (CheckResult::Inconclusive {}, 500),
+        // Recorded at 1500 after 700 ms: its tree was taken at 800.
+        (CheckResult::Passed {}, 700),
+    ] {
+        let mut state = working(&ALICE_FILES);
+        let outcome = run(
+            &mut state,
+            "check-1",
+            prepared(result.clone(), duration_ms),
+            1500,
+        );
+        assert!(
+            matches!(outcome, Outcome::CheckRecorded { .. }),
+            "{outcome:?}"
+        );
+        assert!(state.examples(&ws()).is_empty(), "{result:?} {duration_ms}");
+    }
+}
+
+#[test]
+fn only_the_first_passing_check_after_the_last_write_records_it() {
+    let mut state = working(&ALICE_FILES);
+    run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    let mut again = prepared(CheckResult::Passed {}, 500);
+    if let Command::RecordCheckPrepared { examples, .. } = &mut again {
+        examples[0].example_id = "example-2".into();
+    }
+    run(&mut state, "check-2", again, 2500);
+    let ids: Vec<&str> = state
+        .examples(&ws())
+        .iter()
+        .map(|e| e.example_id.as_str())
+        .collect();
+    assert_eq!(ids, ["example-1"]);
+}
+
+#[test]
+fn a_session_without_a_task_line_records_no_example() {
+    let mut state = working(&ALICE_FILES);
+    state.activity.get_mut("claude-code.alice").unwrap().summary = None;
+    run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    assert!(state.examples(&ws()).is_empty());
+}
+
+#[test]
+fn a_prepared_check_holds_a_check_record() {
+    let state = working(&ALICE_FILES);
+    let wrong = Command::RecordCheckPrepared {
+        check: Box::new(Command::Status),
+        examples: Vec::new(),
+        wall_ms: WALL,
+    };
+    let outcome = decide(&state, &wrong, "check-1", 1500).outcome;
+    assert!(
+        matches!(outcome, Outcome::Error { ref code, .. } if code == "invalid_command"),
+        "{outcome:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Listing, offering once and retiring
+// ---------------------------------------------------------------------------
+
+/// Alice's example recorded by a passing check.
+fn recorded_state() -> State {
+    let mut state = working(&ALICE_FILES);
+    run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    state
+}
+
+fn show(state: &mut State, id: &str, session: &str) -> bool {
+    let command = Command::ShowExample {
+        session_id: session.into(),
+        example_id: "example-1".into(),
+    };
+    match run(state, id, command, 2000) {
+        Outcome::ExampleShown { shown, .. } => shown,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_example_is_shown_once_per_session_and_listed_as_offered_to_it() {
+    let mut state = recorded_state();
+    assert!(show(&mut state, "show-1", "codex.bob"));
+    assert!(!show(&mut state, "show-2", "codex.bob"), "once per session");
+    let bob = "codex.bob".into();
+    let listed = listed_examples(&state, &ws(), Some(&bob), (WALL, 2000), |_| Some(true)).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].offered && !listed[0].expired);
+    assert_eq!(listed[0].fresh, Some(true));
+    // Alice, live, edited its files at 900: for bob, her line wins.
+    assert!(listed[0].peer_editing);
+    let later = 900 + BRIEF_HORIZON_MS + 1;
+    let quiet = listed_examples(&state, &ws(), Some(&bob), (WALL, later), |_| None).unwrap();
+    assert!(!quiet[0].peer_editing);
+    let alice = "claude-code.alice".into();
+    let alice = listed_examples(&state, &ws(), Some(&alice), (WALL, 2000), |_| None).unwrap();
+    assert!(!alice[0].offered && !alice[0].peer_editing);
+    assert_eq!(alice[0].fresh, None);
+    assert!(listed_examples(&state, &"nowhere".into(), None, (WALL, 2000), |_| None).is_err());
+}
+
+#[test]
+fn an_example_unoffered_past_its_expiry_is_listed_expired() {
+    let state = recorded_state();
+    let later = WALL + EXAMPLE_EXPIRY_MS;
+    let listed = listed_examples(&state, &ws(), None, (later, 2000), |_| Some(true)).unwrap();
+    assert!(listed[0].expired);
+}
+
+#[test]
+fn a_retired_example_is_listed_no_more_and_its_retirement_is_an_event() {
+    let mut state = recorded_state();
+    let retire = |id: &str| Command::RetireExample {
+        workspace_id: "ws".into(),
+        example_id: id.into(),
+    };
+    let decision = decide(&state, &retire("example-1"), "retire-1", 2000);
+    assert_eq!(
+        decision.events,
+        [Event::ExampleRetired {
+            workspace_id: "ws".into(),
+            example_id: "example-1".into(),
+        }]
+    );
+    run(&mut state, "retire-1", retire("example-1"), 2000);
+    assert!(state.examples(&ws()).is_empty());
+    let again = run(&mut state, "retire-2", retire("example-1"), 2100);
+    assert!(
+        matches!(again, Outcome::ExampleRetired { retired: false, .. }),
+        "{again:?}"
+    );
+    // Shown after its retirement: nothing to record.
+    assert!(!show(&mut state, "show-1", "codex.bob"));
+    let refused = decide(&state, &retire("two words"), "retire-3", 2200).outcome;
+    assert!(
+        matches!(refused, Outcome::Error { ref code, .. } if code == "invalid_example_id"),
+        "{refused:?}"
+    );
 }

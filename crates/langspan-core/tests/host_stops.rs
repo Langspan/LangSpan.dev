@@ -193,8 +193,10 @@ fn a_failed_stop_records_its_error_type_and_refuses_free_text() {
         2,
     );
     assert!(
-        matches!(events.last(), Some(Event::SessionStopped { failure: Some(f), released, .. })
-            if f == "rate_limit" && released == &["open".to_owned()]),
+        events.iter().any(
+            |event| matches!(event, Event::SessionStopped { failure: Some(f), released, .. }
+            if f == "rate_limit" && released == &["open".to_owned()])
+        ),
         "{events:?}"
     );
     for bad in [
@@ -283,4 +285,158 @@ fn a_tool_batch_is_recorded_with_the_operations_it_contained() {
         );
         assert!(events.is_empty());
     }
+}
+
+fn limited(state: &State, session: &str) -> Option<langspan_core::Limited> {
+    state
+        .activity
+        .get(session)
+        .and_then(|activity| activity.limited.clone())
+}
+
+fn set_intent(state: &mut State, session: &str) {
+    run(
+        state,
+        &format!("intent-{session}"),
+        Command::IntentSet {
+            session_id: session.into(),
+            paths: vec!["src/api.rs".into()],
+            summary: "Rename upload fields".into(),
+        },
+        10,
+    );
+}
+
+// Pure core logic (issue #93): no daemon, socket or process.
+#[test]
+fn a_stop_on_a_rate_limit_marks_the_session_limited_and_keeps_its_intent() {
+    let mut state = ready();
+    set_intent(&mut state, "alice");
+    let (_, events) = run(
+        &mut state,
+        "stop-1",
+        Command::SessionStop {
+            session_id: "alice".into(),
+            failure: Some("rate_limit".into()),
+            prompt_id: None,
+        },
+        50,
+    );
+    let marks: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event, Event::SessionLimited { .. }))
+        .collect();
+    assert_eq!(marks.len(), 1, "{events:?}");
+    let mark = limited(&state, "alice").expect("limited");
+    assert_eq!(mark.kind, langspan_core::LimitKind::RateLimit);
+    assert_eq!(mark.at_ms, 50);
+    assert!(state.intents.contains_key("alice"), "the intent stays set");
+    assert_eq!(limited(&state, "bob"), None);
+}
+
+#[test]
+fn a_stop_on_another_error_or_none_marks_nothing() {
+    let mut state = ready();
+    for (id, failure) in [
+        ("a", Some("server_error")),
+        ("b", Some("authentication_failed")),
+        ("c", Some("unknown")),
+        ("d", None),
+    ] {
+        let (_, events) = run(
+            &mut state,
+            id,
+            Command::SessionStop {
+                session_id: "alice".into(),
+                failure: failure.map(str::to_owned),
+                prompt_id: None,
+            },
+            50,
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::SessionLimited { .. })),
+            "{failure:?}"
+        );
+    }
+    assert_eq!(limited(&state, "alice"), None);
+}
+
+#[test]
+fn the_next_prompt_clears_the_limited_mark() {
+    let mut state = ready();
+    stop(&mut state, "stop-1", "alice", Some("rate_limit"), 50);
+    assert!(limited(&state, "alice").is_some());
+    run(
+        &mut state,
+        "prompt-1",
+        Command::SessionPrompt {
+            session_id: "alice".into(),
+            summary: "carry on".into(),
+            line_digests: Vec::new(),
+        },
+        60,
+    );
+    assert_eq!(limited(&state, "alice"), None);
+}
+
+fn brief(state: &mut State, id: &str, now: u64) -> langspan_core::Briefing {
+    let (outcome, _) = run(
+        state,
+        id,
+        Command::BriefPrepared {
+            session_id: "bob".into(),
+            max_peers: 8,
+            deliver: true,
+            mid_turn: false,
+            recent: false,
+            recent_window_ms: None,
+            mcp: false,
+            changes_only: false,
+            confirm: false,
+            remote_messages: false,
+            left: Vec::new(),
+            inflight: Vec::new(),
+            inflight_partial: false,
+            mentioned: Default::default(),
+        },
+        now,
+    );
+    match outcome {
+        Outcome::Briefing { briefing } => briefing,
+        other => panic!("{other:?}"),
+    }
+}
+
+// Pure core logic (issue #93): a peer's briefing names the limited session
+// once, keeps its intent, and drops the mark after its next prompt.
+#[test]
+fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
+    let mut state = ready();
+    set_intent(&mut state, "alice");
+    stop(&mut state, "stop-1", "alice", Some("rate_limit"), 50);
+    let first = brief(&mut state, "b1", 60);
+    let alice = first
+        .peers
+        .iter()
+        .find(|p| p.session_id == "alice")
+        .expect("alice");
+    assert_eq!(alice.limited.as_ref().map(|l| l.at_ms), Some(50));
+    assert_eq!(alice.intent.as_deref(), Some("Rename upload fields"));
+    assert!(first.changed);
+    let again = brief(&mut state, "b2", 70);
+    assert!(!again.changed, "told once");
+    run(
+        &mut state,
+        "prompt-1",
+        Command::SessionPrompt {
+            session_id: "alice".into(),
+            summary: "carry on".into(),
+            line_digests: Vec::new(),
+        },
+        80,
+    );
+    let after = brief(&mut state, "b3", 90);
+    assert!(after.peers.iter().all(|p| p.limited.is_none()));
 }

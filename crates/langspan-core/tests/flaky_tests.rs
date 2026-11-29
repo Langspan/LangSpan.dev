@@ -3,79 +3,16 @@
 //! about a test are one flip; enough flips make the test known to flip, and
 //! a failure of it is labelled so, without ever counting as a pass.
 use langspan_core::{
-    CheckReport, CheckResult, Command, Event, FLAKY_DECAY_RUNS, Outcome, State, TestFailure,
-    TestResults, ToolIdentity, ToolResult, apply, decide,
+    CheckReport, CheckResult, Command, FLAKY_DECAY_RUNS, Outcome, State, TestFailure, TestResults,
+    ToolIdentity, ToolResult, apply, decide,
 };
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    LOG.with(|log| log.borrow_mut().extend(decision.events.iter().cloned()));
-    decision.outcome
-}
-
-thread_local! {
-    /// Every event this test's state took, in order.
-    static LOG: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// The state rebuilt from this test's events alone, as on a restart.
-fn replayed() -> State {
-    let mut state = State::default();
-    LOG.with(|log| {
-        for event in log.borrow().iter() {
-            apply(&mut state, event).unwrap();
-        }
-    });
-    state
-}
+#[path = "support/logged.rs"]
+mod logged;
+use logged::{failing, names, ready_with, replayed, run, tree};
 
 fn ready() -> State {
-    let mut state = State::default();
-    let booted = Event::Booted { generation: 1 };
-    apply(&mut state, &booted).unwrap();
-    LOG.with(|log| log.borrow_mut().push(booted));
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    run(
-        &mut state,
-        "s-alice",
-        Command::SessionRegister {
-            session_id: "alice".into(),
-            workspace_id: "work".into(),
-            parent: None,
-            headless: false,
-        },
-        0,
-    );
-    state
-}
-
-fn tree(c: char) -> String {
-    c.to_string().repeat(40)
-}
-
-fn names(list: &[&str]) -> Vec<String> {
-    list.iter().map(|name| (*name).to_owned()).collect()
-}
-
-fn failing(failed: &[&str], passed: &[&str]) -> TestResults {
-    TestResults {
-        failed: names(failed),
-        passed: names(passed),
-        ..TestResults::default()
-    }
+    ready_with(&["alice"])
 }
 
 fn passing() -> TestResults {

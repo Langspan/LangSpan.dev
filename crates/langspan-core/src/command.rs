@@ -11,8 +11,9 @@ use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
     KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
     Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten,
-    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, ToolIdentity, ToolResult,
-    TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
+    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity,
+    ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, is_false, is_one,
+    is_zero_u64,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -335,6 +336,26 @@ pub enum Command {
         name: Option<String>,
         test: String,
     },
+    /// Read-only: the workspace's worked examples (roadmap C11), newest
+    /// first, each with whether the helpers it used are still indexed as
+    /// they were. Answered by the daemon with its source index; with
+    /// `session_id`, each says whether that session was offered it.
+    Examples {
+        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
+    /// Retire a worked example: it is offered no more.
+    RetireExample {
+        workspace_id: String,
+        example_id: String,
+    },
+    /// The session's briefing offered it the worked example: recorded so
+    /// that it is offered once.
+    ShowExample {
+        session_id: String,
+        example_id: String,
+    },
     /// Run `argv` automatically after a session's writes in the workspace,
     /// recorded as check `name`. Replaces any earlier automatic check.
     AutoCheckEnable {
@@ -464,10 +485,18 @@ pub enum Command {
         to: Option<String>,
         text: String,
         paths: Vec<String>,
+        /// Address it to the sessions concerned with any of these files at
+        /// each briefing (roadmap E4). Exclusive with `to` and `remote`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to_paths: Vec<String>,
         /// Publish it to the sessions on other machines too (ADR 0041,
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]
         remote: bool,
+        /// Where `from` came from: `shell_hook`, `given` or `mcp`. Absent
+        /// in a request from before issue #64 and for the owner.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender_source: Option<String>,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
@@ -621,6 +650,11 @@ pub enum Command {
         workspace_id: Option<String>,
         from_ms: u64,
     },
+    /// Read-only, answered from the event log: the Git trouble hooks saw in
+    /// one workspace's agents' shells (issue #83).
+    GitTrouble {
+        workspace_id: String,
+    },
     /// Read-only, answered from the event log: the coordination report of
     /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
     /// session and per host kind.
@@ -633,6 +667,15 @@ pub enum Command {
     /// being the end, once per session, kind and path set per day (H5).
     Count {
         days: Vec<u64>,
+    },
+    /// Read-only, answered from the event log: the token counts recorded
+    /// per session and model (issue #92), in one workspace or in every one,
+    /// since `from_ms` (wall clock, Unix milliseconds) when given.
+    Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_ms: Option<u64>,
     },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
@@ -690,6 +733,15 @@ pub enum Command {
         changed: Vec<ObservedFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
+    },
+    /// One turn's token counts, read by the hook from its host's transcript
+    /// when usage is on (issue #92), recorded as `UsageRecorded`. `model`
+    /// is the last one the turn named.
+    RecordUsage {
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        tokens: TokenCounts,
     },
     // -----------------------------------------------------------------------
     // The source graph
@@ -917,6 +969,14 @@ pub enum Command {
         repository_id: String,
         branch_ref: Option<String>,
     },
+    /// A hook read a finished Git command's result in the session's shell
+    /// and found trouble (issue #83), recorded as `GitTroubleObserved`. The
+    /// kind and verb only: no command text or output.
+    RecordGitTrouble {
+        session_id: String,
+        kind: crate::GitTroubleKind,
+        verb: crate::GitVerb,
+    },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns
     // -----------------------------------------------------------------------
@@ -1085,6 +1145,16 @@ pub enum Command {
     NoteAnchorsPrepared {
         workspace_id: String,
         index: AnchorIndex,
+    },
+    /// Prepared adapter input only: the receipt stores the original
+    /// `RecordCheck`, held in `check`. `examples` is what the daemon's index
+    /// found for the sessions a passing check may leave a worked example of
+    /// (roadmap C11), and `wall_ms` the daemon's wall clock for their age.
+    #[serde(skip_serializing)]
+    RecordCheckPrepared {
+        check: Box<Command>,
+        examples: Vec<crate::ExampleFound>,
+        wall_ms: u64,
     },
     // -----------------------------------------------------------------------
     // Reads of the state and the event log, the version and retention

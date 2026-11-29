@@ -33,6 +33,7 @@ import type {
   ObservedOutcome,
   DiskObservedOutcome,
   BranchObservedOutcome,
+  GitTroubleRecordedOutcome,
   BriefingOutcome,
   StaleBaseOutcome,
   UnreadLinesOutcome,
@@ -62,6 +63,9 @@ import type {
   ChecksOutcome,
   FlakyTestsOutcome,
   FlakyTestForgottenOutcome,
+  ExamplesOutcome,
+  ExampleRetiredOutcome,
+  ExampleShownOutcome,
   ReadinessOutcome,
   LandedOutcome,
   TurnOutcome,
@@ -88,13 +92,16 @@ import type {
   RecallOutcome,
   HistoryOutcome,
   TodayOutcome,
+  GitTroubleOutcome,
   ReportOutcome,
   CountOutcome,
+  UsageOutcome,
   StatusLineOutcome,
   RefusalRecordedOutcome,
   PolicyOutcome,
   HoldersOutcome,
   WaitRecordedOutcome,
+  UsageRecordedOutcome,
 } from "./notes.ts";
 import type {
   ScanObservedOutcome,
@@ -148,9 +155,14 @@ export const OUTCOME_TYPES = [
   "disk_observed",
   "error",
   "events",
+  "example_retired",
+  "example_shown",
+  "examples",
   "flaky_test_forgotten",
   "flaky_tests",
   "forgotten",
+  "git_trouble",
+  "git_trouble_recorded",
   "graph",
   "graph_blind_spots",
   "graph_context",
@@ -219,6 +231,8 @@ export const OUTCOME_TYPES = [
   "turn_waiting",
   "uncoordinated_observed",
   "unread_lines",
+  "usage",
+  "usage_recorded",
   "version",
   "wait_recorded",
   "workspace",
@@ -260,6 +274,7 @@ export type Outcome =
   | ObservedOutcome
   | DiskObservedOutcome
   | BranchObservedOutcome
+  | GitTroubleRecordedOutcome
   | BriefingOutcome
   | StaleBaseOutcome
   | UnreadLinesOutcome
@@ -285,6 +300,9 @@ export type Outcome =
   | ChecksOutcome
   | FlakyTestsOutcome
   | FlakyTestForgottenOutcome
+  | ExamplesOutcome
+  | ExampleRetiredOutcome
+  | ExampleShownOutcome
   | ReadinessOutcome
   | LandedOutcome
   | TurnOutcome
@@ -309,13 +327,16 @@ export type Outcome =
   | RecallOutcome
   | HistoryOutcome
   | TodayOutcome
+  | GitTroubleOutcome
   | ReportOutcome
   | CountOutcome
+  | UsageOutcome
   | StatusLineOutcome
   | RefusalRecordedOutcome
   | PolicyOutcome
   | HoldersOutcome
   | WaitRecordedOutcome
+  | UsageRecordedOutcome
   | ScanObservedOutcome
   | HostsObservedOutcome
   | CheckoutObservedOutcome

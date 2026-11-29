@@ -362,3 +362,51 @@ fn wider_check(
         _ => Err(USAGE.into()),
     }
 }
+
+/// `example list WORKSPACE`: the worked examples finished, checked tasks left
+/// (roadmap C11); `example retire WORKSPACE ID`: offer one no more.
+pub(crate) fn examples(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    retire: Option<&str>,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let (request_id, command) = match retire {
+        Some(example_id) => (
+            options.remove("--request-id").ok_or(
+                "example retire requires --request-id ID; reuse it only for an identical retry",
+            )?,
+            Command::RetireExample {
+                workspace_id: workspace.into(),
+                example_id: example_id.into(),
+            },
+        ),
+        None => (
+            "read".to_owned(),
+            Command::Examples {
+                workspace_id: workspace.into(),
+                session_id: None,
+            },
+        ),
+    };
+    no_unused_options(options)?;
+    let outcome = ask(state_dir, request_id, command)?;
+    if json {
+        println!("{}", serde_json::to_string(&outcome)?);
+        return Ok(0);
+    }
+    let failed = matches!(outcome, Outcome::Error { .. });
+    print_human(
+        &Response {
+            version: PROTOCOL_VERSION,
+            request_id: String::new(),
+            replayed: false,
+            generation: 0,
+            lease_valid: None,
+            outcome,
+        },
+        state_dir,
+    )?;
+    Ok(u8::from(failed))
+}

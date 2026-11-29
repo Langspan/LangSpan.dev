@@ -734,13 +734,24 @@ fn cut_message_line(line: String, message: &langspan_core::Message) -> String {
 /// and files, within `MESSAGE_LINE_LIMIT`.
 fn message_line(message: &langspan_core::Message) -> String {
     let mut line = match &message.from {
+        Some(session) if message.sender_source.as_deref() == Some("given") => format!(
+            "- From session {} (sender given by hand)",
+            clean(session, 128)
+        ),
         Some(session) => format!("- From session {}", clean(session, 128)),
         None => "- From the owner".into(),
     };
-    match message.to {
+    match &message.to {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),
         langspan_core::Recipient::NextSession {} => line.push_str(" (handoff)"),
         langspan_core::Recipient::Session { .. } => {}
+        langspan_core::Recipient::Paths { paths, .. } => {
+            let paths: Vec<String> = paths.iter().map(|p| quoted(p)).collect();
+            line.push_str(&format!(
+                " to sessions working on {}",
+                clean(&paths.join(", "), 200)
+            ));
+        }
     }
     line.push_str(&format!(
         ": {:?}",
@@ -1180,12 +1191,15 @@ pub(crate) fn render_peers_placed(
         } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
             line.push_str(" (process no longer confirmed running)");
         }
-        line.push(':');
+        line.push_str(&format!("{}:", super::limited::text(peer.limited.as_ref())));
         // The same task first (issue #537), so a shortened line keeps it;
         // the peer's task line, kept for it, comes after its files.
         if peer.same_task {
             line.push_str(" same task as yours: take a different part or agree who does it;");
         }
+        // Named contracts (issue #716), right after the task match: the
+        // meeting is what the reader has to settle before either writes.
+        line.push_str(&super::contracts::clauses(peer));
         // Shared files first: they are what the reader most needs if the
         // line has to be shortened. Each path's end is kept, to tell which
         // a cut left out.
@@ -1244,7 +1258,7 @@ pub(crate) fn render_peers_placed(
             .filter(|full| full.len() <= PEER_LINE_LIMIT + 1);
         // A peer known only by where it looked says nothing without it. One
         // whose only news is that it ended or may have, is told that alone.
-        let status = peer.ended || peer.liveness == Some(langspan_core::LivenessStatus::Unknown);
+        let status = super::limited::status_only(peer);
         let bare = line.ends_with(':') && !(status && peer.looking.is_empty());
         if line.ends_with(':') && !bare {
             line.pop();

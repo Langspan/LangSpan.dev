@@ -188,6 +188,12 @@ pub(crate) fn event_facts(event: &Event) -> (Option<&str>, Option<(u64, u64)>) {
             generation,
             ..
         }
+        | Event::UsageRecorded {
+            session_id,
+            at_ms,
+            generation,
+            ..
+        }
         | Event::WriteRefused {
             session_id,
             at_ms,

@@ -46,3 +46,5 @@
 {"line": 61, "set": {"/peer/generation": 2}}
 {"line": 63, "set": {"/workspace_id": "tree"}}
 {"line": 102, "set": {"/from_root": "/repos/elsewhere"}}
+{"line": 116, "set": {"/example/added": []}}
+{"line": 116, "set": {"/example/workspace_id": "nowhere"}}

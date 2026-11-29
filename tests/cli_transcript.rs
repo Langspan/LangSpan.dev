@@ -351,6 +351,7 @@ cases! {
     Observed => "observe",
     DiskObserved => "observe disk",
     BranchObserved => "observe branch",
+    GitTroubleRecorded => "record git trouble",
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
@@ -381,6 +382,9 @@ cases! {
     Checks => "check status",
     FlakyTests => "flaky tests",
     FlakyTestForgotten => "forget flaky test",
+    Examples => "examples",
+    ExampleRetired => "retire example",
+    ExampleShown => "show example",
     Readiness => "landing readiness",
     Landed => "record landing",
     Turn => "take turn",
@@ -410,13 +414,16 @@ cases! {
     Recall => "recall",
     History => "graph history",
     Today => "today",
+    GitTrouble => "git trouble request",
     Report => "report",
     Count => "count request",
+    Usage => "usage",
     StatusLine => "status line",
     RefusalRecorded => "record refusal",
     Policy => "policy",
     Holders => "holders",
     WaitRecorded => "record wait",
+    UsageRecorded => "record usage",
     Dashboard => "dashboard",
     Version => "version",
     Graph => "graph symbol",
@@ -1070,6 +1077,22 @@ fn transcript_of_the_remaining_outcomes() {
         "r-k2",
         json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
     );
+    // No example is kept here: the list is empty and nothing is retired.
+    t.request(
+        "examples",
+        "read",
+        json!({"op": "examples", "workspace_id": "w"}),
+    );
+    t.request(
+        "retire example",
+        "r-ex1",
+        json!({"op": "retire_example", "workspace_id": "w", "example_id": "ex-none"}),
+    );
+    t.request(
+        "show example",
+        "r-ex2",
+        json!({"op": "show_example", "session_id": "s1", "example_id": "ex-none"}),
+    );
     t.request(
         "auto check enable",
         "r-k3",
@@ -1282,11 +1305,29 @@ fn transcript_of_the_remaining_outcomes() {
         json!({"op": "remote_disable", "workspace_id": "w"}),
     );
     t.request(
+        "record git trouble",
+        "r-g1",
+        json!({"op": "record_git_trouble", "session_id": "s2", "kind": "conflict", "verb": "rebase"}),
+    );
+    // A workspace whose shells met none: no wall time to mask.
+    t.request(
+        "git trouble request",
+        "read",
+        json!({"op": "git_trouble", "workspace_id": "w2"}),
+    );
+    t.request(
         "count request",
         "read",
         json!({"op": "count", "days": [0, 86_400_000]}),
     );
     t.request("dashboard", "read", json!({"op": "dashboard"}));
+    t.request(
+        "record usage",
+        "r-u1",
+        json!({"op": "record_usage", "session_id": "s2", "model": "claude-opus-5-5",
+            "tokens": {"input": 12, "output": 340, "cache_write": 5000, "cache_read": 90000}}),
+    );
+    t.request("usage", "read", json!({"op": "usage", "workspace_id": "w"}));
     let text = std::mem::take(&mut t.text);
     golden::check("transcript/remaining.txt", &text);
 }

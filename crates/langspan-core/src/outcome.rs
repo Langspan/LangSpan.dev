@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::UsageTotals;
 use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
@@ -17,6 +18,9 @@ use crate::{
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero,
 };
+
+use crate::ListedExample;
+use crate::LiveTrouble;
 
 // One reply per request, built and sent once: its size does not matter, and
 // boxing `Status`'s state would only add an allocation to every status read.
@@ -115,6 +119,9 @@ pub enum Outcome {
     },
     BranchObserved {
         observation: BranchObservation,
+    },
+    GitTroubleRecorded {
+        session_id: String,
     },
     // -----------------------------------------------------------------------
     // State, the event log and Git state
@@ -298,6 +305,24 @@ pub enum Outcome {
         test: String,
         forgotten: bool,
     },
+    /// The workspace's worked examples, newest first (roadmap C11).
+    Examples {
+        workspace_id: String,
+        examples: Vec<ListedExample>,
+    },
+    /// `retired` is false when no kept example has that ID.
+    ExampleRetired {
+        workspace_id: String,
+        example_id: String,
+        retired: bool,
+    },
+    /// `shown` is false when the example is gone or was offered to the
+    /// session before.
+    ExampleShown {
+        session_id: String,
+        example_id: String,
+        shown: bool,
+    },
     /// `ready` only when a passing check of that name exists for exactly
     /// the tree asked about. `reason` says what is missing otherwise.
     Readiness {
@@ -448,11 +473,17 @@ pub enum Outcome {
     Today {
         today: Today,
     },
+    GitTrouble {
+        live: LiveTrouble,
+    },
     Report {
         report: Report,
     },
     Count {
         count: RefusalCount,
+    },
+    Usage {
+        usage: UsageTotals,
     },
     StatusLine {
         line: StatusLine,
@@ -471,6 +502,9 @@ pub enum Outcome {
         holders: Vec<Conflict>,
     },
     WaitRecorded {
+        session_id: String,
+    },
+    UsageRecorded {
         session_id: String,
     },
     // -----------------------------------------------------------------------

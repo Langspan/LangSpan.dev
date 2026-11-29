@@ -381,7 +381,7 @@ are compared with the previous version by name and kind. A removed symbol or
 a changed signature produces a notice with the files that mention the name.
 A session whose own or read files are among them is told at its next prompt,
 with the before and after signatures and the session that last reported
-editing the file. Bodies are not compared: a change of behaviour behind an
+editing the file. Bodies are not compared: a change of behavior behind an
 unchanged signature is not reported. A rename is reported as a removal; no
 link to the new name is claimed, unless nothing but the name changed (added
 25 November 2026, roadmap B10): the only exported function or method of a
@@ -453,7 +453,7 @@ a report's counts in the same way; a client now asks an earlier daemon again
 in the version it answers in, 4 or 3
 ([ADR 0019](0019-person-facing-surfaces-and-usage-accounting.md)).
 
-Signatures are compared in a normalised form and shown as written (added 24
+Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to
 punctuation and drops a trailing comma before a closing bracket or at the end,
 so a rustfmt, black, prettier or gofmt rewrap of a parameter list, a magic
@@ -464,7 +464,7 @@ language, since in each a trailing comma in those lists is optional or, in
 Java's and C#'s parameter lists, not allowed, and spacing around punctuation
 means nothing. A google-java-format or `dotnet format` rewrap of a parameter
 list is therefore not a changed signature, and a changed parameter type is. One trailing comma is kept: the only comma of a
-parenthesised group that is not a parameter or argument list (a parenthesis
+parenthesized group that is not a parameter or argument list (a parenthesis
 not right after a name or a closing `>`), because it makes a one-element
 tuple: Python's `(1,)` and `(1)`, or Rust's `(u32,)` and `(u32)`, differ.
 Tests:
@@ -843,7 +843,7 @@ current: 3,850 loaded, and 200 kept that the first pass had already parsed.
   Other machines get none of these.
 - False positives are expected for common names. False negatives occur for
   dynamic uses, reflection, string-built names, macros and generated code.
-- Formatter changes the normalised comparison does not absorb still read as
+- Formatter changes the normalized comparison does not absorb still read as
   a changed signature: prettier adding parentheses around a lone arrow
   parameter, a change of quote style in a default string, or a comment inside
   a parameter list. Conversely, spacing inside a string default is ignored.

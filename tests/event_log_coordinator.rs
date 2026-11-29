@@ -167,7 +167,9 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
                 to: Some("codex.bob".into()),
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
+                to_paths: Vec::new(),
                 remote: false,
+                sender_source: None,
             },
         ),
     ];

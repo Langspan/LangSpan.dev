@@ -1,5 +1,5 @@
 //! Token and model counts from the new lines of a Claude Code transcript
-//! (#62, [ADR 0019](../docs/adr/0019-person-facing-surfaces-and-usage-accounting.md)).
+//! (#62 and #92, [ADR 0019](../docs/adr/0019-person-facing-surfaces-and-usage-accounting.md)).
 //!
 //! A transcript holds the owner's prompts and the model's output, so this
 //! reader parses past them and keeps only the model name and four counts.
@@ -13,18 +13,25 @@
 //! whose lines straddle two calls counts in each; the read ends at a turn's
 //! end, where its lines are complete.
 
+mod report;
+mod turn;
+
 use std::{
     collections::BTreeMap,
+    fs::File,
     io::{Read, Seek, SeekFrom},
+    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
 use serde::Deserialize;
 
 use crate::Error;
+pub use report::print;
+pub(crate) use turn::read_turn;
 
 /// The most bytes one call reads.
-pub const READ_LIMIT: usize = 1 << 20;
+pub const READ_LIMIT: usize = 4 << 20;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Delta {
@@ -83,10 +90,27 @@ struct Message {
 
 /// The counts in the complete lines of `path` after `offset`, at most
 /// `limit` bytes of them. A missing or unreadable file is an error that
-/// names it; the caller records `usage_unavailable` and carries on.
+/// names it; the hook records nothing for that turn and logs why.
 pub fn read_new(path: &Path, offset: u64, limit: usize) -> Result<Delta, Error> {
-    let mut file = std::fs::File::open(path)
+    read_from(&mut open(path)?, offset, limit)
+}
+
+/// `path` opened for reading, when it is a regular file. The open does not
+/// wait, so a pipe put in a transcript's place cannot stall the hook.
+pub(crate) fn open(path: &Path) -> Result<File, Error> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)
         .map_err(|error| format!("cannot open transcript {}: {error}", path.display()))?;
+    if !file.metadata()?.is_file() {
+        return Err(format!("transcript {} is not a regular file", path.display()).into());
+    }
+    Ok(file)
+}
+
+/// `read_new` of a file already open.
+pub(crate) fn read_from(file: &mut File, offset: u64, limit: usize) -> Result<Delta, Error> {
     let length = file.metadata()?.len();
     // A shorter file was replaced: start again rather than skip its new text.
     let start = if offset > length { 0 } else { offset };

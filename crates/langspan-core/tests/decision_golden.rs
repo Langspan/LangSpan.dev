@@ -19,7 +19,10 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use langspan_core::{AnchorIndex, Command, Event, InflightSymbol, State, SymbolRef, apply, decide};
+use langspan_core::{
+    AnchorIndex, Command, Event, ExampleDefinition, ExampleFound, FoundDefinitions, InflightSymbol,
+    State, SymbolRef, apply, decide,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -92,6 +95,21 @@ enum AdapterInput {
         workspace_id: String,
         index: Index,
     },
+    RecordCheckPrepared {
+        check: Command,
+        examples: Vec<Found>,
+        wall_ms: u64,
+    },
+}
+
+/// What the index found for one session at a check (`ExampleFound`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Found {
+    session_id: String,
+    example_id: String,
+    added: Vec<ExampleDefinition>,
+    used: Vec<ExampleDefinition>,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +212,25 @@ impl From<AdapterInput> for Command {
             } => Command::NoteAnchorsPrepared {
                 workspace_id,
                 index: index.into(),
+            },
+            AdapterInput::RecordCheckPrepared {
+                check,
+                examples,
+                wall_ms,
+            } => Command::RecordCheckPrepared {
+                check: Box::new(check),
+                examples: examples
+                    .into_iter()
+                    .map(|found| ExampleFound {
+                        session_id: found.session_id,
+                        example_id: found.example_id,
+                        found: FoundDefinitions {
+                            added: found.added,
+                            used: found.used,
+                        },
+                    })
+                    .collect(),
+                wall_ms,
             },
         }
     }
@@ -366,7 +403,7 @@ cases! {
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
         SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, Adopt,
+        SetPresence, SessionStop, SessionEnd, Adopt, RecordUsage,
     ],
     "admission" => [
         IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
@@ -375,7 +412,7 @@ cases! {
     ],
     "observation" => [
         ObserveWorkspaceGit, ObserveBranch, ObserveDisk, ObserveScan, ObserveUncoordinated,
-        ObserveCheckout, ObserveCheckoutRun,
+        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble, GitTrouble,
     ],
     "messages" => [
         SendMessage, AckMessage, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
@@ -386,7 +423,8 @@ cases! {
         ForgetRemote, RemoteWithdrawn,
     ],
     "checks" => [
-        RecordCheck, CheckStatus, FlakyTests, ForgetFlakyTest, AutoCheckEnable,
+        RecordCheck, RecordCheckPrepared, Examples, RetireExample, ShowExample, CheckStatus,
+        FlakyTests, ForgetFlakyTest, AutoCheckEnable,
         AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],
@@ -400,7 +438,7 @@ cases! {
     "hosts" => [ObserveHosts],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
-        Report, Count, History,
+        Report, Count, Usage, History,
     ],
 }
 

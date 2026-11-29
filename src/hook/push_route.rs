@@ -972,6 +972,41 @@ mod tests {
         }
     }
 
+    /// Issue #625: Bash pairs single quotes inside a double-quoted `${…}`,
+    /// and a `}` in a nested `"…"` does not end it, so each of these runs
+    /// `git push origin main` as a command of its own (checked with Bash
+    /// 3.2; `g\it` keeps the word `git` out of the text, and `legit` gets
+    /// the line past the hook's first look for `git` and `push`), and a
+    /// word's single-quoted substitution runs. The reader missed the first
+    /// three. Through the real hook, each is refused and the bare remote's
+    /// `main` is unchanged.
+    #[test]
+    fn a_push_behind_single_quotes_in_a_double_quoted_parameter_is_refused() {
+        let repo = repo("param-quotes");
+        main_ahead(&repo);
+        let remote_main = || {
+            let out = Command::new("git")
+                .args(["rev-parse", "main"])
+                .current_dir(repo.base.join("origin.git"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let before = remote_main();
+        for command in [
+            "echo \"${y:-'}\"'}\"; g\\it push origin main; echo '\"' legit #\"",
+            "echo \"${x#'}\"'}\"; g\\it push origin main; echo '\"' legit #\"",
+            "echo \"${y:-\"}\"}\"; g\\it push origin main; echo legit #\"",
+            "git log -1 --format=\"${x/a/'$(git push origin main)'}\"",
+        ] {
+            let reason = refused(&repo, command);
+            assert!(reason.contains("command of its own"), "{command}: {reason}");
+            assert_eq!(remote_main(), before, "{command} pushed");
+        }
+    }
+
     /// Review of PR #576: `remote.origin.mirror` makes a plain `git push`
     /// update every ref, the default branch with them.
     #[test]

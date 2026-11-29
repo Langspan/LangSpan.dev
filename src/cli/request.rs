@@ -1,9 +1,10 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
-//! `refactor rename`, which asks several, is passed on to its driver.
+//! `refactor rename` and `refactor add-parameter`, which ask several, are
+//! passed on to their driver.
 
 use crate::flags::{absolute_option, number};
-use crate::refactor::refactor_rename;
+use crate::refactor::refactor;
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
@@ -25,8 +26,8 @@ pub(crate) fn request(
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    if let ["refactor", "rename", workspace] = words.as_slice() {
-        return refactor_rename(&state_dir, workspace, &symbols, apply, &mut options, json);
+    if let ["refactor", _, _] = words.as_slice() {
+        return refactor(&state_dir, &words, &symbols, apply, &mut options, json);
     }
     let mut enable_root: Option<String> = None;
     let request = if let ["request", body] = words.as_slice() {
@@ -275,12 +276,10 @@ pub(crate) fn request(
                     langspan::store::wall_now_ms(),
                 )?,
             },
+            ["usage", workspace @ ..] if workspace.len() <= 1 => usage(workspace, &mut options)?,
             ["report", workspace] => Command::Report {
                 workspace_id: (*workspace).into(),
-                from_ms: match options.remove("--since") {
-                    Some(since) => langspan::today::parse_rfc3339(&since)?,
-                    None => 0,
-                },
+                from_ms: since(&mut options)?.unwrap_or(0),
             },
             ["policy", workspace] => Command::Policy {
                 workspace_id: (*workspace).into(),
@@ -313,7 +312,7 @@ pub(crate) fn request(
             },
             ["remember", workspace, text, paths @ ..] => Command::Remember {
                 workspace_id: (*workspace).into(),
-                author: options.remove("--session"),
+                author: sender(&state_dir, options.remove("--session"))?,
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
                 symbol: symbols.first().cloned(),
@@ -323,21 +322,42 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 note_id: (*note).into(),
             },
-            ["message", workspace, text, paths @ ..] => Command::SendMessage {
-                workspace_id: (*workspace).into(),
-                from: options.remove("--from"),
-                to: options.remove("--to"),
-                text: (*text).into(),
-                paths: paths.iter().map(|path| (*path).into()).collect(),
-                // A value, as `--remote` takes one wherever else it appears.
-                remote: match options.remove("--remote").as_deref() {
-                    None | Some("off") => false,
-                    Some("on") => true,
-                    Some(_) => return Err("--remote must be on or off".into()),
-                },
-            },
+            ["message", workspace, text, paths @ ..] => {
+                // The sender is the session whose shell tool runs this
+                // command; `--from` may only repeat it (issue #64).
+                let (from, sender_source) = langspan::shell::sender::resolve(
+                    &state_dir,
+                    &std::env::current_dir()?,
+                    options.remove("--from"),
+                )?;
+                Command::SendMessage {
+                    workspace_id: (*workspace).into(),
+                    from,
+                    sender_source: sender_source.map(str::to_owned),
+                    to: options.remove("--to"),
+                    text: (*text).into(),
+                    paths: paths.iter().map(|path| (*path).into()).collect(),
+                    // `--to-path`: the files that follow also choose who is told.
+                    to_paths: if options.remove("--to-path").is_some() {
+                        if paths.is_empty() {
+                            return Err("--to-path needs at least one PATH after the text".into());
+                        }
+                        paths.iter().map(|path| (*path).into()).collect()
+                    } else {
+                        Vec::new()
+                    },
+                    // A value, as `--remote` takes one wherever else it appears.
+                    remote: match options.remove("--remote").as_deref() {
+                        None | Some("off") => false,
+                        Some("on") => true,
+                        Some(_) => return Err("--remote must be on or off".into()),
+                    },
+                }
+            }
             ["handoff", session, text, paths @ ..] => Command::Handoff {
-                session_id: (*session).into(),
+                // Run from another session's shell tool, it is refused.
+                session_id: sender(&state_dir, Some((*session).into()))?
+                    .unwrap_or_else(|| (*session).into()),
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
             },
@@ -415,6 +435,7 @@ pub(crate) fn request(
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Today { .. }
+                | Command::Usage { .. }
                 | Command::Report { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
@@ -523,6 +544,34 @@ pub(crate) fn request(
 
 /// `intent set`: an `IntentPlan` when it names contracts (`--changes` and
 /// `--reads`, comma-separated keys), else the plain `IntentSet`.
+/// The session `langspan` runs as in this directory (issue #64): see
+/// `shell::sender::resolve`. Only the session counts here, not its source.
+fn sender(
+    state_dir: &std::path::Path,
+    given: Option<String>,
+) -> Result<Option<String>, langspan::Error> {
+    Ok(langspan::shell::sender::resolve(state_dir, &std::env::current_dir()?, given)?.0)
+}
+
+/// `usage [WORKSPACE] [--since RFC3339]` (issue #92).
+fn usage(
+    workspace: &[&str],
+    options: &mut BTreeMap<String, String>,
+) -> Result<Command, langspan::Error> {
+    Ok(Command::Usage {
+        workspace_id: workspace.first().map(|id| (*id).into()),
+        from_ms: since(options)?,
+    })
+}
+
+/// `--since RFC3339`, as wall-clock Unix milliseconds, when given.
+fn since(options: &mut BTreeMap<String, String>) -> Result<Option<u64>, langspan::Error> {
+    let parsed = options
+        .remove("--since")
+        .map(|time| langspan::today::parse_rfc3339(&time));
+    Ok(parsed.transpose()?)
+}
+
 fn intent_command(
     session: &str,
     paths: &[&str],

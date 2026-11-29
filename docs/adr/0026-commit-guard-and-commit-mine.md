@@ -304,7 +304,7 @@ one.
 A failed Git step, in `commit --mine` or in the guard's own reads, is
 reported with the step, its exit status and Git's standard error as
 `git::said` gives it (the last six lines, at most 1 KiB, control characters
-removed, redacted), labelled `Git said:`. When Git or LangSpan could not
+removed, redacted), labeled `Git said:`. When Git or LangSpan could not
 write (`Read-only file system`, `Permission denied`, `Operation not
 permitted`), the error adds the usual cause, a Git directory that is
 read-only inside an agent's workspace sandbox, and the fix: run the command
@@ -390,9 +390,14 @@ Claude Code run calling it before `commit --mine` is still to be retained.
   change, as ADR 0011 attributes it.
 - `git commit --amend` is read as a plain commit: it can also rewrite what
   the previous commit holds, which is not checked.
-- Git commands reached through scripts, aliases, `xargs`, `bash -c` or a
-  command substitution are not read (`if`, `{`, `time`, `env`, `sudo`,
-  `timeout N`, `nohup` in front are). An unknown or abbreviated `git commit`
+- Git commands reached through scripts, aliases, `xargs` or `bash -c` are
+  not read (`if`, `{`, `time`, `env`, `sudo`, `timeout N`, `nohup` in front
+  are). One in a substitution (`cat <(git commit -m x)`, `$(…)`, a backquote,
+  an unquoted heredoc) is read, before the command it is in and from the
+  directory so far, up to eight levels deep (issue #625). Inside a
+  double-quoted `${…}`, single quotes are read as Bash pairs them, and a
+  single-quoted `}` or `"` there, which zsh reads otherwise, gives no
+  decision. An unknown or abbreviated `git commit`
   long option gives no decision. The guard is cooperative, like every
   admission: it fences nothing.
 - `commit --mine` reads the working tree for whole files when it stages

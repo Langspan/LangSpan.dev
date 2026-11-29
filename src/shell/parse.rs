@@ -94,6 +94,9 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
     if command.len() > MAX_COMMAND_BYTES {
         return Err("command longer than the parsed limit");
     }
+    if let Some(unrolled) = unroll_for(command)? {
+        return write_targets(&unrolled);
+    }
     let tokens = tokenize(command)?;
     let joins: Vec<Join> = tokens
         .iter()
@@ -131,6 +134,43 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
         }
     }
     Ok(targets.into_iter().collect())
+}
+
+/// `for NAME in W1 W2; do BODY; done` as the whole command, written out as
+/// `NAME=W1; BODY; NAME=W2; BODY`, so each pass is admitted as its literal
+/// form (issue #24). `Ok(None)` when the command is not such a loop. Each
+/// word must be a plain literal word (the rule of an assigned value, so a
+/// glob, a quote or an expansion is refused); the body runs in this shell
+/// like any other part, and anything in it the parser does not know is
+/// unknown, as `done` or a nested `for` would be.
+fn unroll_for(command: &str) -> Result<Option<String>, &'static str> {
+    let Some(rest) = command.trim().strip_prefix("for ") else {
+        return Ok(None);
+    };
+    let Some(inner) = rest.strip_suffix("; done") else {
+        return Err("a loop that is not for NAME in WORDS; do COMMANDS; done");
+    };
+    let Some((head, body)) = inner.split_once("; do ") else {
+        return Err("a loop that is not for NAME in WORDS; do COMMANDS; done");
+    };
+    let Some((name, words)) = head.split_once(" in ") else {
+        return Err("a loop that is not for NAME in WORDS; do COMMANDS; done");
+    };
+    let words: Vec<&str> = words.split(' ').filter(|word| !word.is_empty()).collect();
+    if !plain_name(name) || words.is_empty() || body.trim().is_empty() {
+        return Err("a loop whose variable or words are not plain");
+    }
+    if words.len() > MAX_TARGETS {
+        return Err("a loop over more than 64 words");
+    }
+    let mut unrolled = String::new();
+    for word in words {
+        let mut values = BTreeMap::new();
+        assign(&[Token::Assign(format!("{name}={word}"))], &mut values)?;
+        unrolled.push_str(&format!("{name}={word}; {}; ", body.trim()));
+    }
+    unrolled.truncate(unrolled.len() - 2);
+    Ok(Some(unrolled))
 }
 
 /// Keeps each `NAME=value` of an assignment-only part. A value is kept only

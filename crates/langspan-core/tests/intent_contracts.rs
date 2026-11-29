@@ -165,3 +165,63 @@ fn an_intent_stored_without_contracts_reads_as_none() {
     assert!(intent.changes.is_empty() && intent.reads.is_empty());
     assert_eq!(serde_json::to_string(&intent).unwrap(), old);
 }
+
+/// A changes-only briefing, as a prompt hook asks for it.
+fn brief(state: &mut State, id: &str, session: &str, at: u64) -> langspan_core::Briefing {
+    let command = Command::Brief {
+        session_id: session.into(),
+        max_peers: 8,
+        deliver: true,
+        mid_turn: false,
+        recent: false,
+        recent_window_ms: None,
+        mcp: false,
+        left: Vec::new(),
+        changes_only: true,
+        confirm: false,
+        remote_messages: false,
+    };
+    match run(state, id, command, at) {
+        Outcome::Briefing { briefing } => briefing,
+        other => panic!("not a briefing: {other:?}"),
+    }
+}
+
+#[test]
+fn both_sessions_are_told_a_met_contract_once_each() {
+    let mut state = two_sessions();
+    plan(&mut state, "a", "alice", &["event-types"], &[]);
+    plan(&mut state, "b", "bob", &[], &["event-types"]);
+    let bob = brief(&mut state, "k1", "bob", 2);
+    assert_eq!(bob.peers.len(), 1);
+    assert_eq!(bob.peers[0].session_id, "alice");
+    assert_eq!(bob.peers[0].contract_changes, ["event-types"]);
+    assert!(bob.peers[0].contract_reads.is_empty());
+    let alice = brief(&mut state, "k2", "alice", 2);
+    assert_eq!(alice.peers[0].session_id, "bob");
+    assert_eq!(alice.peers[0].contract_reads, ["event-types"]);
+    // Told once: the next changes-only briefing of either has no line.
+    for (id, session) in [("k3", "bob"), ("k4", "alice")] {
+        let again = brief(&mut state, id, session, 3);
+        assert!(
+            again
+                .peers
+                .iter()
+                .all(|peer| peer.contract_changes.is_empty() && peer.contract_reads.is_empty()),
+            "{session} was told twice"
+        );
+    }
+}
+
+#[test]
+fn two_reads_make_no_briefing_line() {
+    let mut state = two_sessions();
+    plan(&mut state, "a", "alice", &[], &["wire-protocol"]);
+    plan(&mut state, "b", "bob", &[], &["wire-protocol"]);
+    let bob = brief(&mut state, "k1", "bob", 2);
+    assert!(
+        bob.peers
+            .iter()
+            .all(|peer| peer.contract_changes.is_empty() && peer.contract_reads.is_empty())
+    );
+}

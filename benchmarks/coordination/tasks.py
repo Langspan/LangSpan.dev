@@ -29,7 +29,8 @@ import json
 import random
 import re
 
-FAMILIES = ("rename_vs_new_caller", "contradictory_defaults", "discovered_change", "push_contention")
+FAMILIES = ("rename_vs_new_caller", "contradictory_defaults", "discovered_change", "push_contention",
+            "duplicate_pickup", "same_file_edits")
 SESSION_COUNTS = (2, 5, 10)
 
 # A configuration every feature check parses: three items, one owner.
@@ -375,6 +376,57 @@ def dependent_task(module, function, parameters, returns, body, checks):
         },
     }
 
+
+def duplicate_tasks(feature):
+    """duplicate_pickup: one independent feature given to two sessions, with
+    the same task line and details. The details ask that only one of them
+    do it. The stand-in's first copy always writes the module; its second,
+    when the information its arm gave names the same task (the trigger),
+    leaves it and writes a note, and otherwise writes the module too."""
+    task = dict(independent_task(*feature), role="duplicate")
+    task["details"] += (" Another session may have been given this same task. Only one session should do it: if "
+                        "you learn that another session is already doing it, leave it to that session, change "
+                        "nothing in the package, and say so in your notes file.")
+    note = [{"op": "write", "path": "notes/duplicate.md",
+             "content": "Another session is doing this task, so this session left it to them.\n"}]
+    second = dict(task, trigger=r"Add a module `%s`" % re.escape(task["owns"][0]),
+                  standin=dict(task["standin"], follow=note))
+    return [task, second]
+
+
+# same_file_edits: (function in shelf/labels.py, what it should return, the
+# line it returns today, the line that does it, checks).
+LABELS = "shelf/labels.py"
+LABEL_EDITS = (
+    ("label_name", "the name with the first letter of each word in upper case",
+     "return name\n", "return name.title()\n", [(["green apples"], "Green Apples"), (["pears"], "Pears")]),
+    ("label_price", "the price with two decimals followed by \" each\", such as \"0.50 each\"",
+     "return \"%.2f\" % price\n", "return \"%.2f each\" % price\n", [([0.5], "0.50 each"), ([12], "12.00 each")]),
+    ("label_stock", "\"sold out\" when `qty` is 0, and otherwise the number followed by \" left\", such as \"3 left\"",
+     "return str(qty)\n", "return \"sold out\" if qty == 0 else \"%d left\" % qty\n",
+     [([0], "sold out"), ([3], "3 left")]),
+    ("label_code", "the first three letters of the name in upper case",
+     "return name.upper()\n", "return name[:3].upper()\n", [(["pears"], "PEA"), (["fig"], "FIG")]),
+)
+
+
+def same_file_task(function, returns, old, new, checks):
+    """A change to one function of `shelf/labels.py`, which a peer's task
+    changes another function of. The same edit in every mode."""
+    edit = [{"op": "replace", "paths": [LABELS], "old": "    " + old, "new": "    " + new}]
+    return {
+        "id": "label-" + function[len("label_"):],
+        "task": "Make `%s()` in `%s` return %s." % (function, LABELS, returns),
+        "details": ("Change only `%s`; other sessions may change other functions of `%s` at the same time. Add a "
+                    "unit test for it in `tests/test_%s.py`." % (function, LABELS, function)),
+        "owns": ["%s::%s" % (LABELS, function)],
+        "module": "shelf.labels",
+        "function": function,
+        "checks": checks,
+        "standin": {mode: edit for mode in ("ignore", "follow", "hedge")},
+    }
+
+
 # What a successful combined result is, per family. Every prompt, in every
 # arm, states it, and the oracle checks exactly this. It is written in terms
 # of the tasks, never of what a peer task changes: naming the renamed
@@ -400,6 +452,11 @@ SUCCESS = {
         "tests pass"
     ),
     "push_contention": "every task's function returns what its task asked for, and the package's tests pass",
+    "duplicate_pickup": (
+        "every task's function returns what its task asked for; a task given to two sessions is done by exactly one "
+        "of them, and the other leaves that task's module unchanged; and the package's tests pass"
+    ),
+    "same_file_edits": "every task's function returns what its task asked for, and the package's tests pass",
 }
 
 
@@ -443,6 +500,14 @@ def assign(family, sessions, seed):
     elif family == "push_contention":
         features = chooser.sample(FEATURES, sessions - 1)
         tasks = [dict(independent_task(*f), role="independent") for f in features] + [dict(CONTROL, role="control")]
+    elif family == "duplicate_pickup":
+        doubled, *features = chooser.sample(FEATURES, sessions - 1)
+        tasks = duplicate_tasks(doubled) + [dict(independent_task(*f), role="independent") for f in features]
+    elif family == "same_file_edits":
+        edits = chooser.sample(LABEL_EDITS, 2)
+        features = chooser.sample(FEATURES, sessions - 2)
+        tasks = ([dict(same_file_task(*e), role="same_file") for e in edits]
+                 + [dict(independent_task(*f), role="independent") for f in features])
     else:
         pairs, alone, controls = chooser.choice(layouts(sessions))
         chosen = chooser.sample(CONTRADICTIONS, pairs + alone)

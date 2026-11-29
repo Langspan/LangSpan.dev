@@ -13,12 +13,15 @@ use serde::{Deserialize, Serialize};
 mod formatters;
 mod git_commands;
 mod git_push;
+mod git_trouble;
 mod parse;
+pub mod sender;
 mod snapshot;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
 pub(crate) use git_push::{GitPush, git_push};
+pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
@@ -90,6 +93,10 @@ pub struct Record {
     /// record (ADR 0026).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub commit_mine: bool,
+    /// The command runs `langspan message`, `handoff` or `remember`: while
+    /// it runs, that command takes its sender from this record (issue #64).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub names_sender: bool,
     /// Once finished: of `changed`, the paths another session's hooked edit
     /// tool made what they are now while this run was going. They are that
     /// session's (its own hooks recorded them), not this run's.
@@ -176,19 +183,42 @@ pub fn runs_commit_mine(command: &str) -> bool {
             || command.contains("adopt"))
 }
 
+/// Whether a shell command runs `langspan message`, `handoff` or
+/// `remember`, which take their sender from the running call (issue #64).
+pub(crate) fn runs_sender_command(command: &str) -> bool {
+    command.contains("langspan")
+        && ["message", "handoff", "remember"]
+            .iter()
+            .any(|word| command.contains(word))
+}
+
 /// The sessions with a `langspan commit --mine` (or `status --mine`)
 /// command running now in the physical workspace `workspace`, from their
 /// run records. A session's open
 /// records are closed when its reply or the session ends (`close_session`),
 /// so an ended session is not among them.
 pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
+    running_sessions(state_dir, workspace, |record| record.commit_mine)
+}
+
+/// The sessions with a `langspan message`, `handoff` or `remember` command
+/// running now in `workspace`, by the same records.
+pub(crate) fn sending_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
+    running_sessions(state_dir, workspace, |record| record.names_sender)
+}
+
+fn running_sessions(
+    state_dir: &Path,
+    workspace: &Path,
+    wanted: impl Fn(&Record) -> bool,
+) -> BTreeSet<String> {
     let now = now_ms();
     listing(state_dir)
         .into_iter()
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_record(&path))
         .filter(|record| {
-            record.commit_mine
+            wanted(record)
                 && record.finished_ms.is_none()
                 && record.workspace.as_deref() == Some(workspace)
         })
@@ -1280,6 +1310,41 @@ mod parser {
         unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
     }
 
+    /// Issue #24: `for NAME in WORDS; do BODY; done` over literal words is
+    /// each pass's literal form; any doubt is unknown.
+    #[test]
+    fn a_for_loop_over_literal_words_names_each_passs_targets() {
+        assert_eq!(
+            targets("for f in a.txt b.txt; do sed -i s/a/b/ \"$f\"; done"),
+            ["a.txt", "b.txt"]
+        );
+        assert_eq!(
+            targets("for f in a.txt; do echo x > $f; touch c.txt; done"),
+            ["a.txt", "c.txt"]
+        );
+        for command in [
+            "for f in *.txt; do touch $f; done",
+            "for f in a.txt $X; do touch $f; done",
+            "for f in $(ls); do touch $f; done",
+            "for f in 'a b'; do touch $f; done",
+            "for f in ; do touch $f; done",
+            "for f in a.txt; do touch $f",
+            "for f in a.txt; do touch $f; done; rm x",
+            "for f in a.txt; do for g in b.txt; do touch $g; done; done",
+            "for IFS in a.txt; do touch $IFS; done",
+            "for f in a.txt; do python3 fix.py; done",
+            "for f in a.txt; do touch $g; done",
+            "for f in a.txt\ndo touch $f\ndone",
+        ] {
+            unknown(command);
+        }
+        let many = (0..65)
+            .map(|n| format!("f{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        unknown(&format!("for f in {many}; do touch $f; done"));
+    }
+
     #[test]
     fn a_quoted_heredoc_names_its_target_and_its_body() {
         let body = Some(("app/x.py".to_owned(), "a = 1\nb = '$HOME'\n".to_owned()));
@@ -1646,6 +1711,7 @@ mod diff {
             named: Vec::new(),
             background: false,
             commit_mine: false,
+            names_sender: false,
             edited_elsewhere: Vec::new(),
             reformatted: Vec::new(),
             command: None,

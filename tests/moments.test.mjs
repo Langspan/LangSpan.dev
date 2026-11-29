@@ -1,0 +1,88 @@
+// The Moments and Scoreboard model, src/dashboard-moments.js (issue #492):
+// pure, so these run on rows shaped like `/api/events` version 2 with no
+// daemon, DOM or clock.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const M = createRequire(import.meta.url)("../src/dashboard-moments.js");
+const isEdit = (tool) => tool === "Edit";
+const row = (seq, type, extra = {}) => ({ seq, type, session_id: "a", paths: [], at_ms: seq * 1000, ...extra });
+
+test("a briefing, a heard change and a message are each one scene with their seq", () => {
+  const scenes = M.classify([
+    row(1, "briefing_delivered"),
+    row(2, "inflight_delivered", { session_id: "b" }),
+    row(3, "interface_alerted"),
+    row(4, "remote_message_delivered"),
+  ], isEdit);
+  assert.deepEqual(scenes.map((s) => [s.type, s.seqs]), [["briefed", [1]], ["heard_a_change", [2]], ["heard_a_change", [3]], ["talked", [4]]]);
+  assert.equal(scenes[0].label, "Briefed");
+});
+
+test("a hold answered by the same session's edit of that path is one Held then wrote scene", () => {
+  const scenes = M.classify([
+    row(1, "write_refused", { refusal: "stale_base", paths: ["src/x.rs"], peer_session_id: "b" }),
+    row(2, "operation_observed", { tool: "Edit", result: "succeeded", paths: ["src/x.rs"] }),
+  ], isEdit);
+  assert.deepEqual(scenes.map((s) => [s.type, s.seqs, s.peer]), [["held_then_wrote", [1, 2], "b"]]);
+});
+
+test("a command, another session, another path or a late edit does not answer a hold", () => {
+  const hold = row(1, "write_refused", { refusal: "stale_base", paths: ["x"] });
+  const none = (after) => M.classify([hold, after], isEdit).filter((s) => s.type === "held_then_wrote");
+  assert.equal(none(row(2, "operation_observed", { tool: "Bash", result: "succeeded", paths: ["x"] })).length, 0);
+  assert.equal(none(row(2, "operation_observed", { tool: "Edit", result: "succeeded", paths: ["x"], session_id: "b" })).length, 0);
+  assert.equal(none(row(2, "operation_observed", { tool: "Edit", result: "succeeded", paths: ["y"] })).length, 0);
+  assert.equal(none(row(2, "operation_observed", { tool: "Edit", result: "succeeded", paths: ["x"], at_ms: 1000 + M.RETRY_MS + 1 })).length, 0);
+  assert.equal(none(row(2, "operation_observed", { tool: "Edit", result: "failed", paths: ["x"] })).length, 0);
+});
+
+test("one edit answers one hold, and without an edit rule no write is found", () => {
+  const rows = [
+    row(1, "write_refused", { paths: ["x"] }),
+    row(2, "write_refused", { paths: ["x"] }),
+    row(3, "operation_observed", { tool: "Edit", result: "succeeded", paths: ["x"] }),
+  ];
+  assert.equal(M.classify(rows, isEdit).filter((s) => s.type === "held_then_wrote").length, 1);
+  assert.equal(M.classify(rows).filter((s) => s.type === "held_then_wrote").length, 0);
+});
+
+test("an unanswered conflict that names a peer is Same files kept apart; other refusals are not", () => {
+  const scenes = M.classify([
+    row(1, "write_refused", { refusal: "conflict", paths: ["x"], peer_session_id: "b" }),
+    row(2, "write_refused", { refusal: "conflict", paths: ["y"] }),
+    row(3, "write_refused", { refusal: "commit_held", peer_session_id: "b" }),
+  ], isEdit);
+  assert.deepEqual(scenes.map((s) => [s.type, s.peer]), [["kept_apart", "b"]]);
+});
+
+test("rows arrive in any order and garbage rows are ignored", () => {
+  const scenes = M.classify([row(2, "briefing_delivered"), null, 7, row(1, "briefing_delivered")], isEdit);
+  assert.deepEqual(scenes.map((s) => s.seqs[0]), [1, 2]);
+  assert.deepEqual(M.classify(undefined, isEdit), []);
+});
+
+test("the tour cuts idle time to IDLE_MS and says how much it skipped", () => {
+  const scenes = M.classify([
+    row(1, "briefing_delivered", { at_ms: 0 }),
+    row(2, "briefing_delivered", { at_ms: 5000 }),
+    row(3, "briefing_delivered", { at_ms: 5000 + 3600 * 1000 }),
+  ], isEdit);
+  const t = M.tour(scenes);
+  assert.deepEqual(t.map((s) => [s.gap_ms, s.skipped_ms]), [[0, 0], [5000, 0], [M.IDLE_MS, 3600 * 1000 - M.IDLE_MS]]);
+});
+
+test("the scoreboard counts the log, shows GitHub only when on, and never shows conflicts as zero", () => {
+  const rows = [row(1, "briefing_delivered"), row(2, "briefing_delivered"), row(3, "write_refused"), row(4, "inflight_delivered"), row(5, "remote_message_delivered")];
+  const board = Object.fromEntries(M.scoreboard(rows, { merged: 9, state: "on" }).map((c) => [c.key, c]));
+  assert.deepEqual([board.briefings.value, board.holds.value, board.changes_heard.value, board.messages.value], [2, 1, 1, 1]);
+  assert.equal(board.briefings.source, "event log");
+  assert.deepEqual([board.merged.value, board.merged.source], [9, "GitHub"]);
+  assert.equal(board.merge_conflicts.value, null);
+  assert.equal(board.merge_conflicts.note, "not measured");
+  const off = Object.fromEntries(M.scoreboard([], { merged: 9, state: "off" }).map((c) => [c.key, c]));
+  assert.equal(off.merged.value, null);
+  assert.equal(off.briefings.value, 0);
+  assert.ok(M.scoreboard([]).every((c) => c.source));
+});

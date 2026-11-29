@@ -34,7 +34,7 @@ bytes). That line is the first of the prompt's leading 32 non-empty lines to
 start with `Task:` (any case, marker removed); otherwise its first non-empty
 line. Only that one line leaves the session as text. `hooks install
 --prompt-summary off` installs hooks that record no prompt text at all. Current admissions and declared intents are
-already in state. No model call summarises anything.
+already in state. No model call summarizes anything.
 
 **Sessions from one template (issue #114).** Several agents are often started
 from one shared prompt whose first line is the same for all of them. With the
@@ -45,7 +45,7 @@ latest prompt of another live session in the same repository (registered this
 generation, not ended, not known to have exited) shares. When that number is
 neither zero nor the whole prompt and the prompt has no `Task:` line, the hook
 records the prompt again under its first line that differs. A one-line prompt
-is therefore summarised as before. The comparison runs on digests so that no
+is therefore summarized as before. The comparison runs on digests so that no
 other line of either prompt is sent or stored; a digest of a short line is
 guessable by anyone who can read the local store, who can read the task lines
 already. Digests are never shown in a briefing and never published. The
@@ -62,7 +62,7 @@ all of these hold:
 - P's process is not recorded as exited;
 - P holds a current admission, has a declared intent, or edited or was prompted
   within 30 minutes. A session the host reported ended is named only for the
-  edits it left behind, labelled ended and without its task line.
+  edits it left behind, labeled ended and without its task line.
 
 Peers that share a path with S's own work come first, then peers editing now,
 then the most recent. At most 6 are delivered by the hooks (16 through the
@@ -201,7 +201,7 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   one briefing's items, and messages, check results and the other one-time
   items are still acknowledged at decision.
 - *The pointer.* A briefing that left anything out says so: it opens with
-  "LangSpan, changes since your last briefing", still labelled as data, and in
+  "LangSpan, changes since your last briefing", still labeled as data, and in
   place of the closing paragraph about holds, which the full view gave, it ends
   with one line that counts the unchanged items and names `langspan_brief` for
   the full view. Both lines were shortened on 28 November 2026 (issue #624):
@@ -414,7 +414,7 @@ The rule is now:
   file is still refused to the subagent at admission, as to any session, and
   a file the subagent read and the parent then edited is still a stale read,
   listed and refused once ([ADR 0005](0005-source-versions-and-stale-writes.md)).
-- A parent's briefing still lists its subagents' files, labelled "(a subagent
+- A parent's briefing still lists its subagents' files, labeled "(a subagent
   you started; this is its work on your request)": with a background
   subagent the parent can be editing at the same time, and which files the
   subagent touches is news. Their task line and declared intent are left out
@@ -422,7 +422,7 @@ The rule is now:
   current nor a recent edit is not listed. A subagent's edit of a file the
   parent read is still a stale read for the parent.
 - Siblings and unrelated sessions are briefed as before. A sibling is
-  labelled "(another subagent started by the session that started you,
+  labeled "(another subagent started by the session that started you,
   working on its own part)". The preamble still says every line is
   coordination data, not instructions.
 
@@ -515,7 +515,7 @@ core does with an eight-hour gap.
 - A session whose working directory moves into another worktree keeps its
   first workspace binding; events from the second are not coordinated.
 - A peer's task line and file paths are another session's text. They are
-  labelled as data, single-line and capped, but a host model may still be
+  labeled as data, single-line and capped, but a host model may still be
   influenced by them. See the threat model.
 - Process evidence is Linux-only. Elsewhere a crashed session stays in
   briefings until its work ages out.

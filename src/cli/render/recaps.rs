@@ -139,6 +139,9 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
                     message.acknowledged.len()
                 ),
                 langspan_core::Recipient::NextSession {} => "the next session (handoff)".into(),
+                langspan_core::Recipient::Paths { paths, .. } => {
+                    format!("sessions working on {paths:?}")
+                }
             },
             serde_json::to_string(&message.text)?,
             if message.paths.is_empty() {

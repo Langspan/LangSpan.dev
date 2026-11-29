@@ -30,6 +30,17 @@ pub struct Plan {
     /// Why `--apply` changes nothing; absent when it would go ahead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// For `add_parameter`: what is added. `to` is then `from`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<Parameter>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Parameter {
+    /// Written last in the definition's parameter list.
+    pub text: String,
+    /// Written last in every call's argument list.
+    pub default: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -70,6 +81,25 @@ pub enum Why {
     /// In an indexed file that did not parse cleanly, or could not be read
     /// as UTF-8 text within the bound. Blocks `--apply`.
     Unparsed,
+    /// For `add_parameter`: used as a value, not called, so no argument
+    /// can be passed there. Blocks `--apply`.
+    NotCalled,
+    /// For `add_parameter`: the list ends in an item a new one cannot
+    /// follow (a spread, keyword, default or variadic). Blocks `--apply`.
+    NoRoom,
+    /// For `move`: in a file of another indexed language, which the move
+    /// does not rewrite: left, never blocks.
+    OtherLanguage,
+    /// For `move`: used in the Rust file it leaves, which would then need
+    /// an import of it. Blocks `--apply`.
+    LeftBehind,
+    /// For `move`: in a Rust file, named by a grouped or glob import or
+    /// used where no `use` written through its module brings it in.
+    /// Blocks `--apply`.
+    Unqualified,
+    /// For `move`: already used in the Rust file it moves to. Blocks
+    /// `--apply`.
+    InDestination,
 }
 
 impl Why {
@@ -81,11 +111,70 @@ impl Why {
                 "written as a member of something else, so which definition it reaches is not known"
             }
             Why::Unparsed => "in a source file that did not parse cleanly or could not be read",
+            Why::NotCalled => "used as a value, not called, so no argument can be passed there",
+            Why::NoRoom => {
+                "where its list ends in a spread, keyword, default or variadic item, which a new one cannot follow"
+            }
+            Why::OtherLanguage => "in a file of another language, which the move does not rewrite",
+            Why::LeftBehind => "in the file it leaves, which would then need an import of it",
+            Why::Unqualified => {
+                "written without a path through the module it leaves, as a grouped or glob import does, so no path can be rewritten"
+            }
+            Why::InDestination => "already in the file it moves to",
         }
     }
-    fn blocks(self) -> bool {
-        matches!(self, Why::Member | Why::Unparsed)
+    pub(super) fn blocks(self) -> bool {
+        !matches!(self, Why::NotCode | Why::NotIndexed | Why::OtherLanguage)
     }
+}
+
+fn places(symbols: &[SymbolRef]) -> String {
+    let places: Vec<String> = symbols
+        .iter()
+        .map(|symbol| format!("{}:{}", symbol.path, symbol.line))
+        .collect();
+    places.join(", ")
+}
+
+/// Why the index's answer for `from` cannot carry an apply: no definition
+/// or several, or an incomplete scan.
+pub(super) fn index_refusal(
+    from: &str,
+    definitions: &[SymbolRef],
+    coverage: &GraphCoverage,
+) -> Option<String> {
+    if definitions.is_empty() {
+        Some(format!("the index holds no definition of {from}"))
+    } else if definitions.len() > 1 {
+        Some(format!(
+            "{from} has {} definitions ({}); a refactor names one, and which one each site reaches is not resolved",
+            definitions.len(),
+            places(definitions)
+        ))
+    } else if !coverage.scanned || coverage.blind_in_scope > 0 {
+        Some(format!(
+            "the index's scan is incomplete ({} source files it cannot read in full; `langspan graph blind-spots` names them), so a site may be missing",
+            coverage.blind_in_scope
+        ))
+    } else {
+        None
+    }
+}
+
+/// The refusal when the definition the index holds is not where the
+/// working tree has it.
+pub(super) fn behind(from: &str, definitions: &[SymbolRef]) -> String {
+    format!(
+        "the index is behind the working tree: {from} is not at {} on disk; try again once it has caught up",
+        places(definitions)
+    )
+}
+
+/// Whether `refused` says only that the index has not yet seen a
+/// definition the working tree has: `behind`, or no definition at all.
+pub(super) fn waits_for_index(refused: &str) -> bool {
+    refused.starts_with("the index is behind")
+        || refused.starts_with("the index holds no definition")
 }
 
 /// The rename of `names` across `files` (path, content or `None` when it
@@ -122,34 +211,16 @@ pub(super) fn plan(
         plan.files.extend(file.change);
         plan.unresolved.extend(file.mentions);
     }
-    let places = |symbols: &[SymbolRef]| -> String {
-        let places: Vec<String> = symbols
-            .iter()
-            .map(|symbol| format!("{}:{}", symbol.path, symbol.line))
-            .collect();
-        places.join(", ")
-    };
     let defined_here = plan.definition.as_ref().is_some_and(|place| {
         plan.files
             .iter()
             .any(|file| file.path == place.path && file.lines.contains(&place.line))
     });
     let blocking = plan.unresolved.iter().find(|m| m.why.blocks());
-    plan.refused = if definitions.is_empty() {
-        Some(format!("the index holds no definition of {from}"))
-    } else if definitions.len() > 1 {
-        Some(format!(
-            "{from} has {} definitions ({}); a rename names one, and which one each site reaches is not resolved",
-            definitions.len(),
-            places(definitions)
-        ))
+    plan.refused = if let Some(why) = index_refusal(from, definitions, coverage) {
+        Some(why)
     } else if !taken.is_empty() {
         Some(format!("{to} is already defined at {}", places(taken)))
-    } else if !coverage.scanned || coverage.blind_in_scope > 0 {
-        Some(format!(
-            "the index's scan is incomplete ({} source files it cannot read in full; `langspan graph blind-spots` names them), so a site may be missing",
-            coverage.blind_in_scope
-        ))
     } else if truncated {
         Some(format!(
             "more than {MAX_FILES} files mention {from} or {to}"
@@ -164,10 +235,7 @@ pub(super) fn plan(
             m.why.text()
         ))
     } else if !defined_here {
-        let place = places(definitions);
-        Some(format!(
-            "the index is behind the working tree: {from} is not at {place} on disk; try again once it has caught up"
-        ))
+        Some(behind(from, definitions))
     } else {
         None
     };
@@ -182,7 +250,7 @@ struct FilePlan {
     collision: Option<(String, u32)>,
 }
 
-fn mention(path: &str, line: u32, why: Why) -> Mention {
+pub(super) fn mention(path: &str, line: u32, why: Why) -> Mention {
     Mention {
         path: path.into(),
         line,
@@ -190,7 +258,7 @@ fn mention(path: &str, line: u32, why: Why) -> Mention {
     }
 }
 
-fn line_at(text: &str, at: usize) -> u32 {
+pub(super) fn line_at(text: &str, at: usize) -> u32 {
     let before = text.get(..at).unwrap_or(text);
     u32::try_from(before.matches('\n').count() + 1).unwrap_or(u32::MAX)
 }
@@ -259,11 +327,50 @@ fn plan_file(path: &str, text: &str, names: &Names, method: bool) -> FilePlan {
 }
 
 /// `files` as one unified diff without context lines (`git apply
-/// --unidiff-zero` reads it). A rename never adds or removes a line.
+/// --unidiff-zero` reads it). A rename keeps each line where it was, so its
+/// hunks are the lines that differ; a move adds or removes lines, so its
+/// one hunk per file is what lies between the lines both versions share at
+/// the start and at the end.
 pub fn unified_diff(files: &[FileChange]) -> String {
     let mut out = String::new();
     for file in files {
         out.push_str(&format!("--- a/{0}\n+++ b/{0}\n", file.path));
+        let old: Vec<&str> = file.before.split_inclusive('\n').collect();
+        let new: Vec<&str> = file.after.split_inclusive('\n').collect();
+        if old.len() != new.len() {
+            let same = |(one, other): (&&str, &&str)| one == other;
+            let head = old.iter().zip(&new).take_while(|pair| same(*pair)).count();
+            let old: Vec<&str> = old.iter().skip(head).copied().collect();
+            let new: Vec<&str> = new.iter().skip(head).copied().collect();
+            let tail = old
+                .iter()
+                .rev()
+                .zip(new.iter().rev())
+                .take_while(|pair| same(*pair))
+                .count();
+            let (cut, put) = (
+                old.get(..old.len() - tail).unwrap_or_default(),
+                new.get(..new.len() - tail).unwrap_or_default(),
+            );
+            let start = |lines: &[&str]| head + usize::from(!lines.is_empty());
+            out.push_str(&format!(
+                "@@ -{},{} +{},{} @@\n",
+                start(cut),
+                cut.len(),
+                start(put),
+                put.len()
+            ));
+            for (lines, sign) in [(cut, '-'), (put, '+')] {
+                for line in lines {
+                    out.push(sign);
+                    out.push_str(line);
+                    if !line.ends_with('\n') {
+                        out.push_str("\n\\ No newline at end of file\n");
+                    }
+                }
+            }
+            continue;
+        }
         let pairs: Vec<(usize, (&str, &str))> = file
             .before
             .split_inclusive('\n')

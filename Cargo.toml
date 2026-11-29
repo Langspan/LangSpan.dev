@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/langspan-core", "crates/langspan-graph"]
+members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-windows"]
 resolver = "3"
 
 [workspace.package]
@@ -28,6 +28,10 @@ rmcp = { version = "=3.11.0", default-features = false, features = ["server", "m
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "sync", "process", "signal", "time"] }
 rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time"] }
 
+# Safe wrappers for the Win32 calls LangSpan needs on Windows (ADR 0055).
+[target.'cfg(windows)'.dependencies]
+langspan-windows = { path = "crates/langspan-windows" }
+
 [dev-dependencies]
 rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
@@ -46,6 +50,56 @@ path = "tests/live/claude_since.rs"
 [[test]]
 name = "claude_activity"
 path = "tests/live/claude_activity.rs"
+
+# Issue #92: token counts recorded at each stop on a real host; ignored.
+[[test]]
+name = "claude_usage"
+path = "tests/live/claude_usage.rs"
+
+# Issue #64: the sender of a message from the agent's Bash tool on a real host; ignored.
+[[test]]
+name = "claude_sender"
+path = "tests/live/claude_sender.rs"
+
+# Issue #31: a tripwire note in a write's tool result on a real host; ignored.
+[[test]]
+name = "claude_tripwire"
+path = "tests/live/claude_tripwire.rs"
+
+# Issue #83: an agent's real merge conflict is counted as Git trouble; ignored.
+[[test]]
+name = "claude_git_trouble"
+path = "tests/live/claude_git_trouble.rs"
+
+# Issue #87 part 2: the agent loads langspan-land and lands two branches; ignored.
+[[test]]
+name = "claude_land_skill"
+path = "tests/live/claude_land_skill.rs"
+
+# Issue #88: the agent calls langspan_doctor on a real host; ignored.
+[[test]]
+name = "claude_doctor"
+path = "tests/live/claude_doctor.rs"
+
+# Issue #36: the agent renames through langspan_refactor and a peer is told; ignored.
+[[test]]
+name = "claude_refactor"
+path = "tests/live/claude_refactor.rs"
+
+# Issue #282: a between-step notice reaches an idle interactive session; ignored.
+[[test]]
+name = "claude_between_steps"
+path = "tests/live/claude_between_steps.rs"
+
+# Issue #85: a published release, its install script and npm launcher; ignored.
+[[test]]
+name = "release_install"
+path = "tests/live/release_install.rs"
+
+# Issue #48: a repeated task is offered the worked example the first left; ignored.
+[[test]]
+name = "claude_examples"
+path = "tests/live/claude_examples.rs"
 
 [profile.release]
 lto = "thin"

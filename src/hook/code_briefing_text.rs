@@ -273,6 +273,7 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
             acknowledged: Vec::new(),
             retracted: false,
             remote: false,
+            sender_source: None,
         })
         .collect();
     let matches = vec![NameContext {
@@ -329,9 +330,12 @@ fn long_peer_briefing() -> Briefing {
                 overlap: Vec::new(),
                 target_overlap: Vec::new(),
                 same_task: false,
+                contract_changes: Vec::new(),
+                contract_reads: Vec::new(),
                 relation: None,
                 looking: Vec::new(),
                 place_told: false,
+                limited: None,
             })
             .collect(),
         omitted_peers: 0,

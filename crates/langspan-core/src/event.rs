@@ -5,14 +5,18 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Example;
+use crate::TokenCounts;
+
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
-    Landing, LandingAttempt, Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation,
-    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey, RefusalKind,
-    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
-    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
+    Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
+    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey,
+    RefusalKind, RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session,
+    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter,
+    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
+    is_false,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -66,6 +70,17 @@ pub enum Event {
         holder_session_id: Option<String>,
         waited_ms: u64,
         result: WaitResult,
+        at_ms: u64,
+        generation: u64,
+    },
+    /// One turn's token counts from the session's host transcript (issue
+    /// #92). Changes no state: `langspan usage` reads these from the log.
+    UsageRecorded {
+        session_id: String,
+        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        tokens: TokenCounts,
         at_ms: u64,
         generation: u64,
     },
@@ -161,6 +176,17 @@ pub enum Event {
     WorkspaceGitObserved {
         git: WorkspaceGit,
     },
+    /// A Git command in the session's shell met trouble (issue #83). Changes
+    /// no state: `langspan git-trouble` counts these from the log. No command
+    /// text, output or commit message is kept.
+    GitTroubleObserved {
+        session_id: String,
+        workspace_id: String,
+        kind: crate::GitTroubleKind,
+        verb: crate::GitVerb,
+        at_ms: u64,
+        generation: u64,
+    },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns
     // -----------------------------------------------------------------------
@@ -228,6 +254,18 @@ pub enum Event {
         /// one (issue #214). Absent from older records.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<String>,
+    },
+    /// The session's reply ended on a usage or rate limit (issue #93). It
+    /// follows the `SessionStopped` of the same stop. The session's intent
+    /// stays set; its next prompt clears the mark. `resets_at_ms` is wall
+    /// time, present only when the host stated it.
+    SessionLimited {
+        session_id: String,
+        kind: LimitKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resets_at_ms: Option<u64>,
+        at_ms: u64,
+        generation: u64,
     },
     /// The host finished a batch of tool calls and is about to ask the model
     /// again (Claude Code's PostToolBatch). `operation_ids` name at most
@@ -575,6 +613,26 @@ pub enum Event {
     /// configuration directory is gone.
     HostCleared {
         host: String,
+    },
+    // -----------------------------------------------------------------------
+    // Worked examples
+    // -----------------------------------------------------------------------
+    /// A session's finished, checked task kept as a worked example (roadmap
+    /// C11): names, paths and signatures, never a body.
+    ExampleRecorded {
+        example: Example,
+    },
+    /// The example was offered in `session_id`'s briefing, at `wall_ms`.
+    ExampleShown {
+        workspace_id: String,
+        example_id: String,
+        session_id: String,
+        wall_ms: u64,
+    },
+    /// The owner retired the example: it is offered no more.
+    ExampleRetired {
+        workspace_id: String,
+        example_id: String,
     },
     // -----------------------------------------------------------------------
     // A type this build does not know

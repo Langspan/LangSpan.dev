@@ -21,7 +21,7 @@ the first independent slice and says "Refs #368".
 3. `src/git.rs`: add `pub enum GitError { Unavailable(String), TimedOut, Failed(String), Corrupt(String), Io(String), Invalid(String) }`.
    - `Display` keeps every current message. `impl Error` and `From<GitError> for String` mean callers that use `?` into `String` don't change.
    - Every public function, plus `owner_ssh`, `crlf_committed`, `run`, `drain` and `drain_tail`, returns it.
-4. The callers that the compile experiment showed don't build after the change. Each fix is the smallest one that compiles; none changes behaviour.
+4. The callers that the compile experiment showed don't build after the change. Each fix is the smallest one that compiles; none changes behavior.
    - `src/auto_check.rs` (its `ask` closure builds `ClientError`)
    - `src/landing.rs` (`?` conversion)
    - `src/hook/workspace.rs` (`.map_err(|e| unsupported(e.into()))`)

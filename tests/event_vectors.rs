@@ -29,6 +29,7 @@ vectors! {
     ClockAnchored => "clock-anchored-event-v10.json",
     WriteRefused => "write-refused-event-v10.json",
     WriteWaited => "write-waited-event-v10.json",
+    UsageRecorded => "usage-recorded-event-v10.json",
     RefusalSettled => "refusal-settled-event-v10.json",
     PolicySet => "policy-set-event-v10.json",
     WorkspaceRegistered => "workspace-registered-event-v10.json",
@@ -47,6 +48,7 @@ vectors! {
     DiskObserved => "disk-observed-event-v10.json",
     BranchObserved => "branch-observed-event-v10.json",
     WorkspaceGitObserved => "workspace-git-observed-event-v10.json",
+    GitTroubleObserved => "git-trouble-observed-event-v10.json",
     SessionPrompted => "session-prompted-event-v10.json",
     PromptTargetsSet => "prompt-targets-set-event-v10.json",
     PresenceObserved => "presence-observed-event-v10.json",
@@ -56,6 +58,7 @@ vectors! {
     TrailRecorded => "trail-recorded-event-v10.json",
     TrailTaken => "trail-taken-event-v10.json",
     SessionStopped => "session-stopped-event-v10.json",
+    SessionLimited => "session-limited-event-v10.json",
     ToolBatchObserved => "tool-batch-observed-event-v10.json",
     BriefingDelivered => "briefing-delivered-event-v10.json",
     ContextAdded => "context-added-event-v10.json",
@@ -106,6 +109,9 @@ vectors! {
     UncoordinatedDelivered => "uncoordinated-delivered-event-v10.json",
     HostNotInstalled => "host-not-installed-event-v10.json",
     HostCleared => "host-cleared-event-v10.json",
+    ExampleRecorded => "example-recorded-event-v10.json",
+    ExampleShown => "example-shown-event-v10.json",
+    ExampleRetired => "example-retired-event-v10.json",
 }
 
 #[test]

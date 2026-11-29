@@ -134,11 +134,12 @@ test("an axis has four even steps, whole ones for counts", () => {
 test("a bar chart draws each value once, the partial window lighter, with the trend and target", () => {
   const data = rows([2, 0, 4, 6, 8], "cfr");
   data[4].partial = true;
-  const drawn = Value.plot(data, { kind: "bars", series: [{ key: "cfr", label: "Failed", color: "sbad" }], unit: "%", target: { v: 5, label: "Elite: 5%" } }, clock);
+  const drawn = Value.plot(data, { kind: "bars", series: [{ key: "cfr", label: "Failed", color: "s1", over: "sbad" }], unit: "%", target: { v: 5, label: "Elite: 5%" } }, clock);
   assert.deepEqual([drawn.W, drawn.H, drawn.trend, drawn.empty], [520, 190, true, false]);
-  const bars = tagged(drawn, "rect", "sbad");
+  const bars = tagged(drawn, "rect").filter(([, a]) => a.class !== "hit");
   assert.equal(bars.length, 4, "a zero draws no bar");
-  assert.deepEqual(bars.map(([, a]) => a.class), ["sbad", "sbad", "sbad", "sbad partial"]);
+  // Neutral at or under the target, red only above it.
+  assert.deepEqual(bars.map(([, a]) => a.class), ["s1", "s1", "sbad", "sbad partial"]);
   // Taller values are taller bars on one shared baseline.
   assert.ok(bars[0][1].height < bars[1][1].height && bars[1][1].height < bars[2][1].height);
   assert.equal(new Set(bars.map(([, a]) => a.y + a.height)).size, 1);
@@ -194,12 +195,23 @@ test("the backlog draws filed against closed by hour, then every 6 hours", () =>
   assert.deepEqual([sixes[27].partial, sixes.reduce((n, s) => n + s.filed, 0), sixes.reduce((n, s) => n + s.closed, 0)], [true, 5, 1]);
 });
 
-test("a ghost chart and a sparkline are fixed shapes of their input", () => {
+test("a ghost chart is a fixed shape", () => {
   const ghost = Value.ghost();
   assert.equal(tagged(ghost, "rect", "ghost").length, 18);
   assert.deepEqual(Value.ghost(), ghost);
-  const spark = Value.spark(rows([1, null, 4, 2]), "v");
-  assert.equal(spark.shapes[0][1].d, "M0 24 L133.3 3 L200 17");
-  assert.deepEqual([spark.shapes[1][1].cx, spark.shapes[1][1].cy], [200, 17]);
-  assert.equal(Value.spark(rows([1, null]), "v"), null);
+});
+
+// Issue #726: hooks turned away register no session, so the coordination
+// figures leave them out, and the section says so and from where.
+test("the coordination section names hooks the coordinator turned away", () => {
+  for (const none of [undefined, null, [], "x", [null, 3]]) assert.equal(Value.refused(none), "", JSON.stringify(none));
+  const row = (id, root, registered) => ({ workspace_id: id, root, registered_root: registered, refusals: 12, age_ms: 1000 });
+  const one = Value.refused([row("lsd-shared", "/v/lsd/shared", "/v/lsd/wt/shared")]);
+  assert.ok(one.startsWith("Not counted: the coordinator turned away the hooks of 1 checkout in the last 30 minutes"), one);
+  assert.ok(one.includes("/v/lsd/shared (workspace lsd-shared, registered at /v/lsd/wt/shared)"), one);
+  assert.ok(one.includes("before the coordinator last started, are not known"), one);
+  const two = Value.refused([row("a", "/r/a", "/old/a"), row("b", "/r/b", "/old/b")]);
+  assert.ok(two.includes("of 2 checkouts") && two.includes("/old/a); /r/b ("), two);
+  // A peer-named root is text, never markup: the page places it with textContent.
+  assert.ok(Value.refused([row("<b>", "<img src=x onerror=1>", "")]).includes("<img src=x onerror=1>"));
 });

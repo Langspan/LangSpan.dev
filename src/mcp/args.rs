@@ -394,11 +394,33 @@ pub(super) struct SendMessageArgs {
     pub(super) text: String,
     /// Workspace-relative files it is about; may be empty. At most 8.
     pub(super) paths: Vec<String>,
+    /// Address it to the sessions concerned with any of these files (held,
+    /// declared, edited or read), decided at each of their briefings for 30
+    /// minutes. At most 8; not with `to` or `remote`.
+    #[serde(default)]
+    pub(super) to_paths: Vec<String>,
     /// Also publish it to the sessions on other machines, for 30 minutes,
     /// readable by everyone who can fetch the repository. Only where the
     /// owner turned message sharing on; not with `to`.
     #[serde(default)]
     pub(super) remote: bool,
+}
+
+impl SendMessageArgs {
+    /// The command it asks for; the caller's own claim names the sender, so
+    /// its source is `mcp` (issue #64).
+    pub(super) fn command(self) -> langspan_core::Command {
+        langspan_core::Command::SendMessage {
+            workspace_id: self.workspace_id,
+            from: Some(self.session_id),
+            to: self.to,
+            text: self.text,
+            paths: self.paths,
+            to_paths: self.to_paths,
+            remote: self.remote,
+            sender_source: Some("mcp".into()),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -518,11 +540,28 @@ pub(super) struct BriefingStatsArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct DoctorArgs {
+    /// A workspace root to check for leftovers; omit to check the
+    /// registered ones.
+    pub(super) root: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FlakyTestsArgs {
     pub(super) workspace_id: String,
     /// Only this check's tests; every check's when left out.
     #[serde(default)]
     pub(super) name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ExamplesArgs {
+    pub(super) workspace_id: String,
+    /// Your session ID: each example then says whether you were offered it.
+    #[serde(default)]
+    pub(super) session_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -600,10 +639,20 @@ pub(super) struct RefactorArgs {
     pub(super) request_id: String,
     pub(super) workspace_id: String,
     pub(super) operation: RefactorOperation,
-    /// The name of the definition to rename: one identifier.
+    /// The name of the definition to change: one identifier.
     pub(super) symbol: String,
-    /// Its new name: one identifier.
-    pub(super) to: String,
+    /// For rename: its new name, one identifier. For move: the file it
+    /// moves to, relative to the workspace's root.
+    #[serde(default)]
+    pub(super) to: Option<String>,
+    /// For add_parameter: the parameter as the definition writes it, for
+    /// example `retries: u32`.
+    #[serde(default)]
+    pub(super) parameter: Option<String>,
+    /// For add_parameter: the argument every call passes for it, for
+    /// example `3`.
+    #[serde(default)]
+    pub(super) default: Option<String>,
     /// The session the change is journaled as, `SOURCE.HOST` (for example
     /// `claude-code.alice`); needed only with apply.
     #[serde(default)]
@@ -619,6 +668,11 @@ pub(super) struct RefactorArgs {
 pub(super) enum RefactorOperation {
     /// Rename one definition and every identifier written as its name.
     Rename,
+    /// Add a last parameter to one definition and a default argument to
+    /// every call.
+    AddParameter,
+    /// Move one definition to a sibling file of the same language.
+    Move,
 }
 
 impl RefactorArgs {
@@ -628,21 +682,28 @@ impl RefactorArgs {
         &self,
         state_dir: &std::path::Path,
     ) -> Result<(crate::refactor::Report, u8), crate::Error> {
-        let RefactorOperation::Rename = self.operation;
         if self.apply && self.session_id.is_none() {
             return Err("apply needs session_id: the session the change is journaled as (SOURCE.HOST, for example claude-code.alice)".into());
         }
-        let rename = crate::refactor::Rename {
-            workspace: &self.workspace_id,
-            names: crate::refactor::Names {
-                from: &self.symbol,
-                to: &self.to,
+        use crate::refactor::StepKind;
+        let step = crate::refactor::Step {
+            operation: match self.operation {
+                RefactorOperation::Rename => StepKind::Rename,
+                RefactorOperation::AddParameter => StepKind::AddParameter,
+                RefactorOperation::Move => StepKind::Move,
             },
+            symbol: self.symbol.clone(),
+            to: self.to.clone(),
+            parameter: self.parameter.clone(),
+            default: self.default.clone(),
+        };
+        let on = crate::refactor::On {
+            workspace: &self.workspace_id,
             session: self.session_id.as_deref(),
             request_id: Some(&self.request_id),
             apply: self.apply,
         };
-        let report = crate::refactor::rename(state_dir, &rename)?;
+        let report = step.run(state_dir, &on)?;
         let code = u8::from(self.apply && !report.applied);
         Ok((report, code))
     }

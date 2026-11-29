@@ -64,7 +64,9 @@ fn send(from: Option<&str>, to: Option<&str>, text: &str, paths: &[&str]) -> Com
         to: to.map(str::to_owned),
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
+        to_paths: Vec::new(),
         remote: false,
+        sender_source: None,
     }
 }
 
@@ -212,7 +214,9 @@ fn recipients_and_senders_must_be_sessions_of_that_workspace() {
             to: None,
             text: "hi".into(),
             paths: Vec::new(),
+            to_paths: Vec::new(),
             remote: false,
+            sender_source: None,
         }),
         "workspace_not_found"
     );
@@ -1156,4 +1160,52 @@ mod retraction {
             .is_err()
         );
     }
+}
+
+/// Issue #64: a message keeps where its sender came from, only for a session
+/// sender, and only one of the three known sources.
+#[test]
+fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
+    let (mut state, mut log) = ready();
+    let with = |from: Option<&str>, source: Option<&str>| match send(from, None, "hi", &[]) {
+        Command::SendMessage {
+            workspace_id,
+            from,
+            to,
+            text,
+            paths,
+            remote,
+            ..
+        } => Command::SendMessage {
+            workspace_id,
+            from,
+            to,
+            text,
+            paths,
+            to_paths: Vec::new(),
+            remote,
+            sender_source: source.map(str::to_owned),
+        },
+        _ => unreachable!(),
+    };
+    let sent = |outcome: Outcome| match outcome {
+        Outcome::MessageSent { message } => message.sender_source,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        sent(run(
+            &mut state,
+            &mut log,
+            "m-1",
+            with(Some("alice"), Some("shell_hook"))
+        )),
+        Some("shell_hook".into())
+    );
+    // The owner has no source to name.
+    assert_eq!(
+        sent(run(&mut state, &mut log, "m-2", with(None, Some("given")))),
+        None
+    );
+    let refused = decide(&state, &with(Some("alice"), Some("guess")), "m-3", 10).outcome;
+    assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
 }

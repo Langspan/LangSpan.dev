@@ -20,8 +20,8 @@ below as Missing or Partial.
 | Row | Capability | LangSpan today | Decision and reason |
 | --- | --- | --- | --- |
 | I5 | Signed self-update and rollback | `doctor` compares the coordinator's version with each hook's binary | Self-update not building. Updates come through the release and the package manager. A binary that replaces itself would make a network call the docs do not otherwise need. The version check is built ([issue #84](https://github.com/Langspan/LangSpan.dev/issues/84)); see below |
-| I6 (rest) | Windows, `npx`, plugin marketplaces | Release archives, the install script, an npm package (not published) and a Claude Code plugin; Unix sockets only | Not now for Windows and the other hosts' marketplaces. Windows needs a named-pipe transport and a process probe. The npm package is built 28 November 2026 ([issue #85](https://github.com/Langspan/LangSpan.dev/issues/85)), now that releases exist: it pins each archive's digest when it is staged from a release and adds no download beyond the archive ([install guide](../install.md#use-npm)). The Claude Code plugin is built the same day, its condition (a first release) met: this repository is its marketplace, and it holds the user-level install's hook entries and `langspan mcp`, run from `PATH`, and no binary ([install guide](../install.md#use-the-claude-code-plugin)). A Gemini CLI extension is not building, as Gemini CLI support was removed ([ADR 0033](0033-gemini-cli-adapter.md)); Codex and Cursor follow when they document an equivalent |
-| I10 | Setup and hook installation through MCP tools | CLI only | Not building. Installation changes the owner's host configuration, so it stays an owner command, as with `remote enable` ([ADR 0006](0006-remote-awareness-through-git-refs.md)) |
+| I6 (rest) | Windows, `npx`, plugin marketplaces | Release archives, the install script, an npm package (not published) and a Claude Code plugin; Unix sockets only | Not now for the other hosts' marketplaces. Windows is planned 29 November 2026 ([ADR 0055](0055-windows.md)): a named-pipe transport with an owner-only security descriptor, job objects and a process probe, in five slices. The npm package is built 28 November 2026 ([issue #85](https://github.com/Langspan/LangSpan.dev/issues/85)), now that releases exist: it pins each archive's digest when it is staged from a release and adds no download beyond the archive ([install guide](../install.md#use-npm)). The Claude Code plugin is built the same day, its condition (a first release) met: this repository is its marketplace, and it holds the user-level install's hook entries and `langspan mcp`, run from `PATH`, and no binary ([install guide](../install.md#use-the-claude-code-plugin)). A Gemini CLI extension is not building, as Gemini CLI support was removed ([ADR 0033](0033-gemini-cli-adapter.md)); Codex and Cursor follow when they document an equivalent |
+| I10 | Setup and hook installation through MCP tools | CLI only | Not building. Installation changes the owner's host configuration, so it stays an owner command, as with `remote enable` ([ADR 0006](0006-remote-awareness-through-git-refs.md)). The read half is built 28 November 2026 ([issue #88](https://github.com/Langspan/LangSpan.dev/issues/88)): `langspan_doctor` returns what `langspan doctor --json` prints and writes nothing, so an agent can diagnose the setup and tell the person which command to run with `--apply` |
 | G6 | Move and remove workspaces | `workspace add`, `list`, `move [--switch]`, `remove [--apply]` | Built 25 November 2026 ([issue #75](https://github.com/Langspan/LangSpan.dev/issues/75)), ahead of the condition below; see the amendment. Not yet run on a host |
 | J7 | Retention limits for the event log and publications | `langspan compact` and `retention_days` | Built ([issue #90](https://github.com/Langspan/LangSpan.dev/issues/90)): compaction into a checked snapshot, below |
 | J9 | A hash-chained ledger with replay | `langspan events verify`, `langspan replay --at SEQ` and the head digest in `doctor` | Built 28 November 2026 ([ADR 0043](0043-coordination-protocol.md#the-audit-log), [issue #91](https://github.com/Langspan/LangSpan.dev/issues/91)): a standard protocol needs a record a person or a second implementation can check. It was "not now" because the store has one writer and is owner-only; a chain still shows tampering and does not prevent it. Digests in event pages and frames (`chained_events`) are not built yet; see below |
@@ -84,7 +84,7 @@ against, so it stays an owner command, as with `remote enable`.
   old root): the ID, notes, pending messages, check records, landings, the
   automatic check and the remote setting stay, since they name
   workspace-relative paths. An automatic check waiting to run or running in
-  the old root is cancelled when the move is recorded (as turning the check
+  the old root is canceled when the move is recorded (as turning the check
   off cancels it), and a run that already ended is not reported: the worker
   asks the state owner, before it starts a run and before it records one,
   whether the workspace is still at the root the run was for. The setting
@@ -112,6 +112,21 @@ against, so it stays an owner command, as with `remote enable`.
   workspace, so its next hook event is refused (`workspace_conflict` or
   `session_conflict`); a new session there registers the old root as a new
   workspace, as any unregistered checkout is.
+- A registration takes over an ID whose bound root no longer exists (issue
+  #726). The ID's root must be gone (`lstat` finds nothing), the registering
+  root must be the top of a Git checkout, and that checkout's Git common
+  directory must digest to the repository the workspace's scan recorded, so
+  it is a linked worktree or the same main checkout of that repository. The
+  coordinator then records it as the move without `--switch` would, with the
+  same checks after it (`workspace_busy` while an admission or landing is
+  current) and the same `workspace_moved` event. Anything else is refused as
+  before. A checkout moved with its `.git` directory, or a new clone, has
+  another common directory and stays refused until `workspace move`. The
+  dashboard's Hooks turned away card, the Value page's coordination section
+  and `langspan doctor` (for the project hooks of the checkout it runs in)
+  name each refusal, the bound root, and the move command. Before this, the
+  shared checkout's hooks were refused for a day after the linked worktree
+  the ID was bound to was deleted, and nothing a person looks at said so.
 - `langspan workspace remove ID [--request-id ID]` is a dry run, a read that
   lists what would end: current sessions (by ID, at most 32, the rest
   counted), intents, notes, pending messages and the automatic check.
@@ -181,7 +196,7 @@ built ([issue #94](https://github.com/Langspan/LangSpan.dev/issues/94)):
   session, the time and the generation, at most once per
   `SESSION_SEEN_INTERVAL_MS` (30 seconds) per session. A hook run that sent
   nothing else for the session (a shell command that writes no file by its
-  parse, with no recognised host) sends `session_seen` itself; inside the
+  parse, with no recognized host) sends `session_seen` itself; inside the
   interval it writes nothing, not even a receipt. It never registers a
   session, and it grants, renews and releases nothing.
 - The event advances the session's `last_hook_ms`. A session is current
@@ -206,7 +221,7 @@ built ([issue #94](https://github.com/Langspan/LangSpan.dev/issues/94)):
   saw alive less than 15 seconds before.
 - `status` and `langspan_status` give `summary.last_hook_age_ms` per shown
   session, next to the probe result in `session_liveness`. No new command.
-- Cursor process names are not recognised yet (Gemini CLI support was removed,
+- Cursor process names are not recognized yet (Gemini CLI support was removed,
   ADR 0033): they are added
   on both platforms once seen on a real host. Until then their sessions rely
   on hook runs alone.
@@ -289,9 +304,14 @@ for a marker split across every read boundary, two markers, malformed
 markers, a FIFO with and without a writer, a device, a directory, symlinks
 and version order; and the `version` golden vectors
 (`tests/protocol.rs`). Breaking the overlap between reads made the boundary
-test fail. Still to retain: a real `brew upgrade` on macOS once the tap
-exists, and the issue's test that runs every command with networking
-blocked.
+test fail. `tests/no_network.rs` (macOS) runs the local commands and a real
+coordinator under `sandbox-exec` with every IP connection, bind and
+listener denied, after a control shows the sandbox refuses a loopback
+connection a plain process makes. `dashboard`, `websocket` and `remote`
+(which serve on loopback or reach a remote) and `land`, `ship` and
+`catch-up` (which push or fetch) are not in it. Still to retain: a real
+`brew upgrade` on macOS once the tap exists, and a check that hooks
+installed before an upgrade keep working.
 
 ## J7: retention, as built
 
@@ -413,4 +433,4 @@ and the head in `doctor` are built
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
-LangSpan itself; the release does not wait for them. What would change it: Windows follows demand and a named-pipe transport design; G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043), and J9 is built, as recorded above. Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.
+LangSpan itself; the release does not wait for them. What would change it: Windows followed demand and a named-pipe transport design, now planned (ADR 0055); G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043), and J9 is built, as recorded above. Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.

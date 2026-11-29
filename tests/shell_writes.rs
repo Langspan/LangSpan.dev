@@ -281,6 +281,36 @@ fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
     assert_eq!(fs::read_to_string(f.work().join("other.txt")).unwrap(), "x");
 }
 
+/// Issue #24: a `for` loop over literal words is admitted as each pass's
+/// literal form, so one held file denies the whole loop before it runs. Real
+/// daemon and hook: the hold is the daemon's state, and the loop is run by
+/// the real `/bin/sh`.
+#[test]
+fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
+    let f = Fixture::new();
+    assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
+    let (denied, post) = f.bash_call(
+        ALICE,
+        "alice-1",
+        "for f in other.txt a.txt; do printf x > \"$f\"; done",
+    );
+    assert_eq!(denied.coverage, "denied", "{denied:?}");
+    assert!(post.is_none());
+    assert!(denied.reason.unwrap().contains("\"a.txt\""));
+    assert!(!f.work().join("other.txt").exists());
+    // A glob is not literal: no decision, and the loop is compared after.
+    let (pre, post) = f.bash_call(ALICE, "alice-2", "for f in *.nomatch; do echo $f; done");
+    assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
+    assert!(post.is_some());
+    let (admitted, _) = f.bash_call(
+        ALICE,
+        "alice-3",
+        "for f in x.txt y.txt; do printf x > \"$f\"; done",
+    );
+    assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
+    assert_eq!(fs::read_to_string(f.work().join("y.txt")).unwrap(), "x");
+}
+
 /// Issue #24: a heredoc rewrite from an old read is refused once as stale,
 /// naming the peer, and the same command again is admitted. Real
 /// daemon, Git and `/bin/sh`: the known version is the daemon's state, and
@@ -361,7 +391,7 @@ fn the_sessions_own_shell_write_is_its_known_version() {
     );
     assert_eq!(read.coverage, "read_recorded");
     // An unparsed command changes the file Alice read.
-    let (pre, post) = f.bash_call(ALICE, "alice-1", "for f in a.txt; do printf y >> $f; done");
+    let (pre, post) = f.bash_call(ALICE, "alice-1", "for f in a.txt*; do printf y >> $f; done");
     assert_eq!(pre.coverage, "shell_observing");
     assert_eq!(post.unwrap().coverage, "shell_observed");
     // Her next edit is compared against what her command wrote, not refused.
@@ -474,13 +504,13 @@ fn nothing_is_denied_while_a_merge_is_in_progress() {
 #[test]
 fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
     let f = Fixture::new();
-    let command = "for f in x.txt; do printf 1 > $f; done";
+    let command = "for f in x.txt*; do printf 1 > $f; done";
     assert_eq!(
         f.bash(ALICE, "PreToolUse", "alice-1", command).coverage,
         "shell_observing"
     );
     assert_eq!(
-        f.bash(BOB, "PreToolUse", "bob-1", "for f in y.txt; do true; done")
+        f.bash(BOB, "PreToolUse", "bob-1", "for f in y.txt*; do true; done")
             .coverage,
         "shell_observing"
     );
@@ -494,13 +524,18 @@ fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
         alice.detail
     );
     // Bob sees the same change, which Alice's finished run also saw.
-    let bob = f.bash(BOB, "PostToolUse", "bob-1", "for f in y.txt; do true; done");
+    let bob = f.bash(
+        BOB,
+        "PostToolUse",
+        "bob-1",
+        "for f in y.txt*; do true; done",
+    );
     assert_eq!(bob.coverage, "contested", "{bob:?}");
     let context = f.prompt(BOB).unwrap_or_default();
     assert!(!context.contains("x.txt"), "{context}");
 
     // A later run of Alice's alone is hers again.
-    let (_, post) = f.bash_call(ALICE, "alice-2", "for f in z.txt; do printf 2 > $f; done");
+    let (_, post) = f.bash_call(ALICE, "alice-2", "for f in z.txt*; do printf 2 > $f; done");
     assert_eq!(post.unwrap().coverage, "shell_observed");
 }
 
@@ -554,7 +589,7 @@ fn a_post_without_a_snapshot_or_outside_git_records_nothing() {
 fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
     let f = Fixture::new();
     f.repository("other");
-    let unknown = "for f in y.txt; do true; done";
+    let unknown = "for f in y.txt*; do true; done";
     let alice = "printf x > a.txt";
     assert_eq!(
         f.bash(ALICE, "PreToolUse", "alice-1", alice).coverage,
@@ -589,7 +624,7 @@ fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
     // The same overlap inside one repository still contests a change that
     // Alice's command does not name (one it names is hers, see
     // `concurrent_commands_credit_a_change_to_the_one_that_names_the_file`).
-    let unnamed = "for f in a.txt; do printf z > $f; done";
+    let unnamed = "for f in a.txt*; do printf z > $f; done";
     assert_eq!(
         f.bash(ALICE, "PreToolUse", "alice-2", unnamed).coverage,
         "shell_observing"
@@ -702,7 +737,7 @@ fn credited(f: &Fixture, session: &str) -> Vec<String> {
 #[test]
 fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
     let f = Fixture::new();
-    let unnamed = "for f in nothing; do true; done";
+    let unnamed = "for f in nothing*; do true; done";
     assert_eq!(
         f.bash(BOB, "PreToolUse", "bob-1", unnamed).coverage,
         "shell_observing"
@@ -743,8 +778,8 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
 #[test]
 fn a_change_no_concurrent_command_names_is_credited_to_no_session() {
     let f = Fixture::new();
-    let first = "for f in x.txt; do printf 1 > $f; done";
-    let second = "for f in y.txt; do true; done";
+    let first = "for f in x.txt*; do printf 1 > $f; done";
+    let second = "for f in y.txt*; do true; done";
     f.bash(ALICE, "PreToolUse", "alice-1", first);
     f.bash(BOB, "PreToolUse", "bob-1", second);
     f.shell(first);
@@ -778,7 +813,11 @@ fn a_running_background_command_contests_changes_no_command_names() {
     let started = background("PostToolUse");
     assert_eq!(started.coverage, "shell_unchanged", "{started:?}");
     // Carol's command changes a file it does not name, while the server runs.
-    let (_, carol) = f.bash_call(CAROL, "carol-1", "for f in gen.txt; do printf g > $f; done");
+    let (_, carol) = f.bash_call(
+        CAROL,
+        "carol-1",
+        "for f in gen.txt*; do printf g > $f; done",
+    );
     let carol = carol.unwrap();
     assert_eq!(carol.coverage, "contested", "{carol:?}");
     assert!(credited(&f, CAROL).is_empty(), "{:?}", credited(&f, CAROL));

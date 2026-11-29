@@ -123,8 +123,8 @@ the project files a given session's chain includes.
   after a stale-source refusal and uses `commit --mine` in a shared checkout,
   is left to the maintainers.
 - The skill describes only what the code does today, and a renamed command,
-  option, tool or message fails a test. A change of behaviour that keeps the
-  same words is not caught: the text must still be read when behaviour
+  option, tool or message fails a test. A change of behavior that keeps the
+  same words is not caught: the text must still be read when behavior
   changes.
 - The skill is advice. Nothing is held or refused through it, and on a host
   whose hooks are not installed or not trusted it is the only coordination the
@@ -139,5 +139,14 @@ the project files a given session's chain includes.
   CLI's GEMINI.md page and Claude Code's skills page). That check corrected
   Codex's limit to the combined chain and found that Cursor's documentation
   does not say whether its CLI reads project rules; the rest was confirmed.
-- Part 2 of I8, the task skills (`langspan-land` and others), builds on this
-  module and is not part of this decision.
+- Part 2 of I8, the task skills, builds on this module. **Update, 29
+  November 2026:** for Claude Code, `install --skill` also writes
+  `skills/langspan-land`, `skills/langspan-recover` and
+  `skills/langspan-shared-commit` (`src/task_skills.rs`, texts in
+  `src/task_skills/`), each a whole file marked
+  `<!-- langspan-managed:task-skill:v1 -->` and at most 4 KiB; they ride on the
+  existing `--skill` switch instead of a second flag. Same rules as above: a
+  file of the name without the mark stops the install before any write,
+  `uninstall` removes only LangSpan's. Codex, Cursor and Antigravity get none:
+  no documented skill folder. No agent has been observed loading them on a
+  real host yet.
