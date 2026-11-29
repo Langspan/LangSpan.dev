@@ -6,7 +6,8 @@ name: Release
 # the binaries from that tag, run the two-developer demonstration on each,
 # write checksums, an SBOM per target and attestations, attach them to the
 # draft and publish it. verify-published then downloads each archive, checks
-# it and runs the demonstration again; withdraw handles a failure.
+# it and runs the demonstration again; withdraw handles a failure, and
+# homebrew-tap updates the Homebrew formula after a pass.
 # release-fixtures and release-fixtures-pr open the pull request that adds
 # the release's golden stores and frozen event-type list, and when it merges
 # release-pr-refresh updates the open release pull request with main.
@@ -498,6 +499,75 @@ jobs:
           [ "$got" = "langspan ${TAG#v}" ]
       - name: Two-developer demonstration on the installed binary
         run: LANGSPAN="$RUNNER_TEMP/install-home/.local/bin/langspan" bash source/scripts/demo-two-developers.sh
+
+  # The Homebrew tap (issue #84): once every published archive passed
+  # verify-published, write Formula/langspan.rb in the owner's homebrew-tap
+  # repository from the release's SHA256SUMS, each archive checked against it
+  # and its attestation first. The release app's token reaches only the tap,
+  # and is minted after the formula is written.
+  homebrew-tap:
+    name: Update the Homebrew formula
+    needs: [release-please, verify-published]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # download the release assets
+      attestations: read # gh attestation verify
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+      GH_REPO: ${{ github.repository }}
+      TAP: ${{ github.repository_owner }}/homebrew-tap
+    steps:
+      # Only the formula script is taken from the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          path: source
+          sparse-checkout: scripts/homebrew-formula.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Download, check SHA256SUMS and verify the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir published && cd published
+          gh release download "$TAG" --pattern SHA256SUMS --pattern "langspan-$TAG-*.tar.gz"
+          awk '$2 ~ /\.tar\.gz$/' SHA256SUMS > archives
+          [ "$(awk 'END { print NR }' archives)" = 4 ] || { echo "SHA256SUMS lists $(awk 'END { print NR }' archives) archives, not 4" >&2; exit 1; }
+          sha256sum -c archives
+          workflow="$GH_REPO/.github/workflows/release.yml"
+          for archive in langspan-"$TAG"-*.tar.gz; do
+            gh attestation verify "$archive" --repo "$GH_REPO" --signer-workflow "$workflow"
+          done
+      - name: Write the formula
+        run: |
+          set -euo pipefail
+          sh source/scripts/homebrew-formula.sh "$TAG" published/SHA256SUMS > langspan.rb
+          cat langspan.rb
+      - id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: homebrew-tap
+          permission-contents: write # commit Formula/langspan.rb
+      # Through the contents API, so nothing is cloned or run from the tap.
+      - name: Commit the formula to the tap
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          path="repos/$TAP/contents/Formula/langspan.rb"
+          current=$(gh api "$path?ref=main" --jq .sha)
+          if [ "$(gh api "$path?ref=main" --jq .content | base64 -d)" = "$(cat langspan.rb)" ]; then
+            echo "The tap already has the $TAG formula; nothing to commit."
+            exit 0
+          fi
+          gh api --method PUT "$path" -f branch=main -f sha="$current" \
+            -f message="feat: langspan ${TAG#v}" -f content="$(base64 -w0 langspan.rb)" --jq .commit.html_url
 
   # A published release that fails verification stops being the one users
   # get: it is marked a prerelease, the previous release becomes latest

@@ -252,7 +252,7 @@ be retained.
 Built 26 November 2026
 ([issue #84](https://github.com/Langspan/LangSpan.dev/issues/84)). Nothing
 downloads, replaces or rolls back the binary; the owner upgrades through
-Homebrew (`brew upgrade langspan`, once the tap is published) or a release archive checked with
+Homebrew (`brew upgrade langspan` from `Langspan/homebrew-tap`) or a release archive checked with
 `gh attestation verify` ([ADR 0031](0031-releases.md)), and rolls back the
 same way or by keeping the previous archive. The earlier build reads the
 store only until the later one records an event kind or field it doesn't
@@ -309,9 +309,11 @@ coordinator under `sandbox-exec` with every IP connection, bind and
 listener denied, after a control shows the sandbox refuses a loopback
 connection a plain process makes. `dashboard`, `websocket` and `remote`
 (which serve on loopback or reach a remote) and `land`, `ship` and
-`catch-up` (which push or fetch) are not in it. Still to retain: a real
-`brew upgrade` on macOS once the tap exists, and a check that hooks
-installed before an upgrade keep working.
+`catch-up` (which push or fetch) are not in it. `tests/binary_versions.rs`
+checks that hooks installed before an upgrade keep working once the binary
+is replaced and the coordinator restarted. A real `brew upgrade` from
+v0.16.1 to v0.16.2 on macOS arm64 kept the `opt` path that hooks name and
+ran the new build from it ([evidence](../evidence/homebrew/README.md)).
 
 ## J7: retention, as built
 

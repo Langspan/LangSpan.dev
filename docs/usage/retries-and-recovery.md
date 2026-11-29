@@ -103,8 +103,9 @@ an earlier client gets instead:
 LangSpan never downloads or replaces its own binary and makes no update
 check. Upgrade with a new release archive, checked as in
 [Verify the binary](../install.md#verify-a-download), or by rebuilding from
-source; roll back by keeping the previous archive. `brew upgrade langspan`
-applies once the Homebrew tap is published. The earlier build reads the
+source; roll back by keeping the previous archive. A
+[Homebrew](../install.md#use-homebrew) install upgrades with
+`brew upgrade langspan`. The earlier build reads the
 store only until the later one records an event kind or field it doesn't
 know, which can happen within minutes. From then on an earlier build that
 has [ADR 0038](../adr/0038-store-rollback.md) refuses with one line naming the
