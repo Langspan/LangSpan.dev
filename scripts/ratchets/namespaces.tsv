@@ -52,6 +52,7 @@ allow	remote	fs
 allow	client	fs
 allow	autostart	client
 allow	autostart	fs
+allow	autostart	process
 allow	shell	fs
 allow	shell	git
 allow	store	observer
@@ -61,6 +62,7 @@ allow	graph	observer
 allow	user_install	install
 allow	guidance	install
 allow	service	install
+allow	service	process
 
 # application
 namespace	journal	application

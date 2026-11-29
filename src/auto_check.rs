@@ -61,7 +61,7 @@ const TAIL_LINES: usize = 20;
 pub type WriteCounts = Arc<Mutex<BTreeMap<String, u64>>>;
 
 /// The process group of the command a run has going now, if any.
-type Group = Arc<Mutex<Option<rustix::process::Pid>>>;
+type Group = Arc<Mutex<Option<crate::process::group::ProcessGroup>>>;
 
 /// The automatic checks running now, each by run with its cancel flag and
 /// its command's process group. The daemon reads it so that it neither
@@ -102,11 +102,8 @@ impl Runs {
         while self.any() {
             if Instant::now() >= deadline {
                 for (_, group) in self.lock().values() {
-                    if let Some(group) = *group.lock().unwrap_or_else(|e| e.into_inner()) {
-                        let _ = rustix::process::kill_process_group(
-                            group,
-                            rustix::process::Signal::KILL,
-                        );
+                    if let Some(group) = &*group.lock().unwrap_or_else(|e| e.into_inner()) {
+                        let _ = group.kill();
                     }
                 }
                 return false;
@@ -1050,7 +1047,6 @@ fn run_command(
     slot: &Group,
     mut stop: impl FnMut(Instant) -> bool,
 ) -> Result<(Option<Exit>, u64, Output), String> {
-    use std::os::unix::process::CommandExt;
     let (program, args) = argv.split_first().ok_or("the check has no command")?;
     let (mut reader, writer) =
         std::io::pipe().map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
@@ -1059,26 +1055,25 @@ fn run_command(
         .map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
     let started = Instant::now();
     let deadline = started + limit;
-    let mut child = Process::new(program)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(writer)
-        .stderr(error_writer)
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("cannot start {program:?}: {e}"))?;
-    let group = rustix::process::Pid::from_child(&child);
+    let (mut child, group) = crate::process::group::spawn(
+        Process::new(program)
+            .args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(writer)
+            .stderr(error_writer),
+    )
+    .map_err(|e| format!("cannot start {program:?}: {e}"))?;
     let set_slot = |held| *slot.lock().unwrap_or_else(|e| e.into_inner()) = held;
     // Held until the group's last kill, so `Runs::cancel_all` can kill it
     // while this thread is held elsewhere.
-    set_slot(Some(group));
+    set_slot(Some(group.clone()));
     // The pipe's writing ends now belong to the command alone, so the
     // reader sees its end when the command's process group is gone.
     let stop_all = |child: &mut std::process::Child| {
         let _ = child.kill();
         let _ = child.wait();
-        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        let _ = group.kill();
         set_slot(None);
     };
     let kept = Arc::new(Mutex::new(Output::default()));
@@ -1135,7 +1130,7 @@ fn run_command(
             }
         }
     };
-    let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    let _ = group.kill();
     set_slot(None);
     // A process that left the group can hold the pipe open: its output is
     // not waited for beyond a second.
@@ -1267,16 +1262,13 @@ mod tests {
     /// A process test: killing a real process group is the behavior.
     #[test]
     fn cancel_all_kills_the_group_of_a_run_that_does_not_end_in_time() {
-        use std::os::unix::process::{CommandExt, ExitStatusExt};
-        let mut sleeper = Process::new("sleep")
-            .arg("30")
-            .process_group(0)
-            .spawn()
-            .unwrap();
+        use std::os::unix::process::ExitStatusExt;
+        let (mut sleeper, group) =
+            crate::process::group::spawn(Process::new("sleep").arg("30")).unwrap();
         let runs = Runs::default();
         // A cancel flag nobody reads, as when the worker is held in a snapshot.
         let entered = runs.enter(1, Arc::default());
-        *entered.group.lock().unwrap() = Some(rustix::process::Pid::from_child(&sleeper));
+        *entered.group.lock().unwrap() = Some(group);
         assert!(!runs.cancel_all(Duration::from_millis(50)));
         let deadline = Instant::now() + Duration::from_secs(10);
         let status = loop {
@@ -1305,7 +1297,7 @@ mod tests {
             Duration::from_secs(20),
             &group,
             |_| {
-                seen = *group.lock().unwrap();
+                seen = group.lock().unwrap().clone();
                 true
             },
         )

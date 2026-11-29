@@ -443,9 +443,13 @@ marketplace has run.
   (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
   that workflow, and `cargo deny` now checks the Windows target. The
   `langspan` crate's owner-only state files and directories use the
-  helpers (issue #757). A cross-target `cargo check` shows no error from file
-  modes, but the crate still doesn't build on Windows: process control, IPC
-  and the transcript's file identity remain.
+  helpers (issue #757). Its process control uses the job objects and the
+  probe (issue #758): every check, notifier and helper it starts runs in a
+  process group on Unix or a job on Windows, through `src/process/group.rs`,
+  and the on-demand coordinator starts with no console. A cross-target
+  `cargo check` shows no error from file modes or process control, but the
+  crate still doesn't build on Windows: IPC and the transcript's file
+  identity remain.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
