@@ -359,6 +359,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"remember"),
+        switches: &["--tripwire"],
         values: &["--session"],
         symbol: Repeat::Once("a note is anchored to one definition: give --symbol once"),
         tag: Repeat::Any,

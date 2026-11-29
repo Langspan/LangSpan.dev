@@ -336,6 +336,11 @@ pub(super) struct RememberArgs {
     /// '-'.
     #[serde(default)]
     pub(super) tags: Vec<String>,
+    /// Tell the note in the tool result of another session's first write
+    /// of one of `paths`, once, instead of at a prompt: the tag
+    /// `tripwire`. A tripwire informs; the write goes through.
+    #[serde(default)]
+    pub(super) tripwire: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

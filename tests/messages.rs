@@ -579,6 +579,46 @@ fn a_message_sent_mid_turn_arrives_after_the_next_completed_tool_call() {
     );
 }
 
+/// A tripwire note (B12) reaches each other session in the result of its first
+/// write of the file, once, and never the session that recorded it. It needs
+/// the real hook and coordinator: delivery is the hook's reply.
+#[test]
+fn a_tripwire_note_is_in_the_tool_result_of_each_other_sessions_first_write_only() {
+    let f = Fixture::new();
+    for session in [ALICE, BOB, CAROL] {
+        f.prompt("claude-code", session);
+    }
+    let alice = format!("claude-code.{ALICE}");
+    let (code, out) = f.cli(&[
+        "remember",
+        "work",
+        "Token checks must stay constant-time.",
+        "b.txt",
+        "--tripwire",
+        "--session",
+        &alice,
+        "--request-id",
+        "note-7",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    // Neither a prompt nor a read says it before a write.
+    assert!(!mentions(&f.prompt("claude-code", BOB), "constant-time"));
+    f.write(BOB, "w1", "PreToolUse");
+    let first = f.write(BOB, "w1", "PostToolUse");
+    assert!(mentions(&first, "constant-time"), "{:?}", first.context);
+    assert!(!first.stdout.contains("permissionDecision"));
+    f.write(BOB, "w2", "PreToolUse");
+    let second = f.write(BOB, "w2", "PostToolUse");
+    assert!(!mentions(&second, "constant-time"), "{:?}", second.context);
+    assert!(!mentions(&f.prompt("claude-code", BOB), "constant-time"));
+    f.write(CAROL, "c1", "PreToolUse");
+    let carol = f.write(CAROL, "c1", "PostToolUse");
+    assert!(mentions(&carol, "constant-time"), "{:?}", carol.context);
+    f.write(ALICE, "a1", "PreToolUse");
+    let own = f.write(ALICE, "a1", "PostToolUse");
+    assert!(!mentions(&own, "constant-time"), "{:?}", own.context);
+}
+
 #[test]
 fn a_handoff_reaches_the_next_session_that_starts_and_no_other() {
     let f = Fixture::new();

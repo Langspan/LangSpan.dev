@@ -137,6 +137,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("-h", None),
     ("--symbol", Some("name")),
     ("--tag", Some("t")),
+    ("--tripwire", None),
     ("--since-away", None),
     ("--since-seq", Some("3")),
     ("--open", None),

@@ -988,7 +988,7 @@ impl McpAdapter {
     }
 
     #[tool(
-        description = "Remember one line about a workspace or about specific files, for example a decision or a hazard. Other sessions working on those files (or any session, for a workspace-wide note) are told at their next prompt. It survives sessions and coordinator restarts until forgotten; at most 64 per workspace, oldest dropped. With `symbol`, the note is anchored to one indexed definition: it reaches sessions whose files are that definition's file or mention the name, and after each complete scan its `anchor_state` says whether the definition is `current`, `changed`, `gone` or `unknown` (not yet checked). A changed or gone note stays until forgotten. `tags` (up to 4) group notes for `langspan_recap`. Do not store secrets: every local session can read it."
+        description = "Remember one line about a workspace or about specific files, for example a decision or a hazard. Other sessions working on those files (or any session, for a workspace-wide note) are told at their next prompt. It survives sessions and coordinator restarts until forgotten; at most 64 per workspace, oldest dropped. With `symbol`, the note is anchored to one indexed definition: it reaches sessions whose files are that definition's file or mention the name, and after each complete scan its `anchor_state` says whether the definition is `current`, `changed`, `gone` or `unknown` (not yet checked). A changed or gone note stays until forgotten. `tags` (up to 4) group notes for `langspan_recap`. With `tripwire` (true), the note is told in the tool result of another session's first write of one of `paths`, once, and not at a prompt; it informs and never holds the write. Do not store secrets: every local session can read it."
     )]
     async fn langspan_remember(
         &self,
@@ -1002,7 +1002,13 @@ impl McpAdapter {
                 text: args.text,
                 paths: args.paths,
                 symbol: args.symbol,
-                tags: args.tags,
+                tags: {
+                    let mut tags = args.tags;
+                    if args.tripwire {
+                        tags.push(langspan_core::TRIPWIRE_TAG.into());
+                    }
+                    tags
+                },
             },
         )
         .await

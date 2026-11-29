@@ -123,6 +123,14 @@ not publish them. Notes written before anchors are plain notes, read as
 unanchored. A client of protocol version 7 or earlier is told an anchored
 note only while it is `current`, as a plain note.
 
+`--tripwire` marks a note as a tripwire: it carries the tag `tripwire` (one of
+the 4) and is told in the tool result of another session's first write of a
+file it names, once per session, instead of at a prompt or after a read. It
+informs; the write is never held, and the session that recorded it is not told.
+With `--symbol`, it fires on a write of the definition's file. MCP
+`langspan_remember` takes `tripwire: true`. Claude Code reports a completed
+write's context mid-turn; hosts that don't are told at their next prompt.
+
 `recall` searches all the notes a workspace holds, including notes about other
 files:
 

@@ -330,6 +330,21 @@ pub(crate) fn note_reaches(
     }
 }
 
+/// The tag that makes a note a tripwire (roadmap B12): it is told to a
+/// session in the result of its first write of a file the note names, not
+/// at a prompt or after a read.
+pub const TRIPWIRE_TAG: &str = "tripwire";
+
+/// Whether a tripwire note fires for a session that has written `written`:
+/// the file the note names, or its definition's file. Any other note is
+/// told by `note_reaches`.
+pub(crate) fn tripwire_reaches(note: &Note, written: &BTreeSet<String>) -> bool {
+    note.paths
+        .iter()
+        .chain(note.anchor.iter().flat_map(|anchor| &anchor.path))
+        .any(|path| written.contains(path))
+}
+
 /// The anchors of a workspace's held notes, for the daemon to look up: a
 /// resolved anchor in its own file, an unresolved one in the files its
 /// note names, or across the workspace when it names none. Each looked-up

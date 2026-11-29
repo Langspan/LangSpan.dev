@@ -572,6 +572,7 @@ fn brief(
     });
     remote.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
+    let written = own_paths(state, me, now_ms);
     // A notice already told between steps is not told again (issue #214).
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, now_ms)
@@ -593,7 +594,11 @@ fn brief(
         .iter()
         .filter(|note| {
             note.author.as_deref() != Some(session_id)
-                && anchors::note_reaches(note, &concerned, mentioned)
+                && if note.tags.iter().any(|tag| tag == anchors::TRIPWIRE_TAG) {
+                    anchors::tripwire_reaches(note, &written)
+                } else {
+                    anchors::note_reaches(note, &concerned, mentioned)
+                }
         })
         .collect();
     notes.sort_by_key(|note| AnchorState::rank(note.anchor_state));

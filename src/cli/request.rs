@@ -311,7 +311,13 @@ pub(crate) fn request(
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
                 symbol: symbols.first().cloned(),
-                tags: tags.clone(),
+                tags: {
+                    let mut tags = tags.clone();
+                    if options.remove("--tripwire").is_some() {
+                        tags.push(langspan_core::TRIPWIRE_TAG.into());
+                    }
+                    tags
+                },
             },
             ["forget", workspace, note] => Command::Forget {
                 workspace_id: (*workspace).into(),
