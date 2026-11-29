@@ -363,7 +363,11 @@ targets, writing nothing but the binary
 ([evidence](evidence/release-install/README.md),
 [threat model](security/threat-model.md#release-pipeline)). This describes
 published artifacts; it does not extend the native-host acceptance evidence
-above. No Homebrew tap has been published. The `langspan` npm package
+above. The Homebrew tap `Langspan/homebrew-tap`
+([install guide](install.md#use-homebrew), issue #84) holds a v0.16.2
+formula that installed, passed `brew test` and `brew audit --strict` on
+macOS arm64 ([evidence](evidence/homebrew/README.md)); the release job that
+updates it for each release has not yet run. The `langspan` npm package
 ([install guide](install.md#use-npm), issue #85) is built and not
 published: its install step and launcher are tested against a local HTTP
 server serving staged archives, and the launcher against this build's
