@@ -17,7 +17,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { CoordinatorError, connect } from "../src/node.ts";
-import type { Answer, Client, Command, RecordedEvent } from "../src/node.ts";
+import type { Answer, Client, Command, EventLink, RecordedEvent } from "../src/node.ts";
 import { startCoordinator } from "./daemon.ts";
 
 interface Step {
@@ -71,7 +71,8 @@ async function eventsAfter(client: Client, seq: number): Promise<RecordedEvent[]
     const page = await client.request({ op: "events", after: recorded.at(-1)?.seq ?? seq, limit: 20 });
     assert.ok(page.type === "events", page.type);
     if (page.events.length === 0) return recorded;
-    for (const { seq, event, digest, prev_digest, stored } of page.events) {
+    for (const entry of page.events) {
+      const { seq, event, digest, prev_digest, stored }: RecordedEvent & EventLink = entry;
       assert.ok(digest && prev_digest && stored !== undefined, `event ${seq} carries its link`);
       assert.equal(createHash("sha256").update(prev_digest + stored).digest("hex"), digest, `event ${seq}'s digest`);
       assert.deepEqual(JSON.parse(stored), event, `event ${seq}'s stored JSON`);
