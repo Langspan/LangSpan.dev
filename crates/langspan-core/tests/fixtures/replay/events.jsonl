@@ -132,6 +132,8 @@
 {"type":"wake_started","workspace_id":"quiet","run":{"wake_id":"wake-1","message_id":"m-quiet-1","host":"claude-code","pid":41822,"started":{"at_ms":60125,"generation":2}}}
 {"type":"session_registered","session":{"session_id":"woken","workspace_id":"work","generation":2,"headless":true}}
 {"type":"wake_bound","workspace_id":"quiet","wake_id":"wake-1","session_id":"woken"}
+{"type":"wake_answered","workspace_id":"quiet","wake_id":"wake-1","text":"Finished the retry test."}
 {"type":"wake_finished","workspace_id":"quiet","ended":{"wake_id":"wake-1","message_id":"m-quiet-1","host":"claude-code","step":{"step":"finished","result":"exited","exit_code":0},"duration_ms":25,"at":{"at_ms":60150,"generation":2}}}
+{"type":"message_sent","message":{"message_id":"wake-1-done","workspace_id":"quiet","from":"woken","to":{"kind":"next_session"},"text":"Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"","paths":[],"sender_source":"wake"},"at_ms":60150,"generation":2}
 {"type":"wake_failed","workspace_id":"quiet","ended":{"wake_id":"wake-2","message_id":"m-quiet-2","host":"claude-code","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"},"at":{"at_ms":60200,"generation":2}}}
 {"type":"wake_disabled","workspace_id":"quiet"}

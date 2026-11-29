@@ -109,6 +109,13 @@ export interface WakeAttachCommand {
   wake_id: string;
 }
 
+/** A woken session's final reply: what its wake answers the owner. */
+export interface WakeAnswerCommand {
+  op: "wake_answer";
+  session_id: string;
+  text: string;
+}
+
 /** Read-only: every check record and whether it applies to `tree_oid`. */
 export interface CheckStatusCommand {
   op: "check_status";

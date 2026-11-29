@@ -4,6 +4,7 @@
 pub(crate) mod port;
 pub(crate) mod tool_names;
 pub(crate) mod vendor;
+pub(crate) mod wake;
 
 use std::time::Duration;
 

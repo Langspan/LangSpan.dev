@@ -120,6 +120,13 @@ pub(crate) fn request(
                 // Shown as they would be told; a look delivers none.
                 remote_messages: true,
             },
+            ["wake", "enable", workspace] => Command::WakeEnable {
+                workspace_id: (*workspace).into(),
+                setting: crate::wake::setting(&mut options)?,
+            },
+            ["wake", "disable", workspace] => Command::WakeDisable {
+                workspace_id: (*workspace).into(),
+            },
             ["remote", "enable", workspace] => Command::RemoteEnable {
                 workspace_id: (*workspace).into(),
                 remote: options

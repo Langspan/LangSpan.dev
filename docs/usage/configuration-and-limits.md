@@ -75,6 +75,7 @@ does and names the setting:
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `langspan compact` | Deletes events and receipts. |
+| `langspan wake enable WORKSPACE` | Starts an agent unattended for an owner message nobody took ([wake](wake-an-agent.md)). |
 
 A dry run of `compact`, `workspace remove` or `graph import` is refused too.
 To run one, add `"owner_grants": true` to `config.json` (owner-only, `0600`;

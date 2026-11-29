@@ -321,6 +321,10 @@ pub(super) enum CommandWire {
         session_id: String,
         wake_id: String,
     },
+    WakeAnswer {
+        session_id: String,
+        text: String,
+    },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.
     CheckStatus {

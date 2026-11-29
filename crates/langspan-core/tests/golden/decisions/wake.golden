@@ -342,6 +342,66 @@
     }
   }
 }
+## answer-from-woken
+{
+  "events": [
+    {
+      "type": "wake_answered",
+      "workspace_id": "app",
+      "wake_id": "wake-1",
+      "text": "Finished the retry test; it passes."
+    }
+  ],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      },
+      "running": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "pid": 41822,
+        "started": {
+          "at_ms": 70300,
+          "generation": 1
+        },
+        "session_id": "claude-code.woken",
+        "answer": "Finished the retry test; it passes."
+      },
+      "waiting": {
+        "owner-message": {
+          "at_ms": 2000,
+          "generation": 1
+        }
+      },
+      "woken": [
+        "owner-message"
+      ],
+      "starts": [
+        {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      ]
+    }
+  }
+}
+## answer-from-alice
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "unknown_wake",
+    "message": "No running wake started this session; nothing was recorded"
+  }
+}
 ## finish-at-limit
 {
   "events": [
@@ -363,6 +423,22 @@
           "generation": 1
         }
       }
+    },
+    {
+      "type": "message_sent",
+      "message": {
+        "message_id": "wake-1-done",
+        "workspace_id": "app",
+        "from": "claude-code.woken",
+        "to": {
+          "kind": "next_session"
+        },
+        "text": "Woken for message owner-message: it was stopped at its time limit after 30 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test; it passes.\"",
+        "paths": [],
+        "sender_source": "wake"
+      },
+      "at_ms": 1870300,
+      "generation": 1
     }
   ],
   "outcome": {

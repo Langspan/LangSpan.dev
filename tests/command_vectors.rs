@@ -69,6 +69,7 @@ vectors! {
         WakeDisable => "wake-disable-command-v10.json",
         ObserveWake => "observe-wake-command-v10.json",
         WakeAttach => "wake-attach-command-v10.json",
+        WakeAnswer => "wake-answer-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
         LandingReadiness => "landing-readiness-command-v10.json",
         RecordLanding => "record-landing-command-v10.json",

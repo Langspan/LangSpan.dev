@@ -17,6 +17,15 @@ pub(super) fn print_setting(workspace_id: &str, wake: &WakeWorkspace) {
     }
 }
 
+/// `status`'s line for each workspace's running or last wake.
+pub(super) fn print_lines(state: &langspan_core::State) {
+    for (workspace_id, wake) in state.wakes() {
+        if let Some(line) = status_line(wake) {
+            println!("Workspace {workspace_id} {line}");
+        }
+    }
+}
+
 /// The `wake:` line for the running wake or, without one, the last.
 pub(super) fn status_line(wake: &WakeWorkspace) -> Option<String> {
     if let Some(run) = &wake.running {

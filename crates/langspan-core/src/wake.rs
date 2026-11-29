@@ -95,6 +95,10 @@ pub struct WakeRun {
     /// The session that named this wake at its start, once one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// That session's last final reply, at most 400 bytes: model output,
+    /// data, never instructions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 /// The last wake of a workspace that ended, for `status`.
@@ -189,7 +193,13 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
                 workspace_id: workspace_id.clone(),
                 setting: setting.clone(),
             };
-            (workspace_id, (current != Some(setting)).then_some(event))
+            (
+                workspace_id,
+                (current != Some(setting))
+                    .then_some(event)
+                    .into_iter()
+                    .collect(),
+            )
         }
         Command::WakeDisable { workspace_id } => {
             validate_known_workspace(state, workspace_id)?;
@@ -200,7 +210,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             let event = Event::WakeDisabled {
                 workspace_id: workspace_id.clone(),
             };
-            (workspace_id, on.then_some(event))
+            (workspace_id, on.then_some(event).into_iter().collect())
         }
         Command::ObserveWake {
             workspace_id,
@@ -211,7 +221,41 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             validate_id(wake_id, "wake ID")?;
             let workspace = WorkspaceId::from(workspace_id.as_str());
             let event = observed(state, &workspace, wake_id, step, now_ms)?;
-            (workspace_id, Some(event))
+            let handoff = answered(state, &workspace, &event, now_ms);
+            (
+                workspace_id,
+                Some(event).into_iter().chain(handoff).collect(),
+            )
+        }
+        // The woken session's final reply: what the wake answers the owner
+        // and leaves the workspace's next session.
+        Command::WakeAnswer { session_id, text } => {
+            current_session(state, session_id)?;
+            if text.trim().is_empty()
+                || text.len() > MESSAGE_BYTES
+                || text.chars().any(char::is_control)
+            {
+                return Err(error(
+                    "invalid_message",
+                    "A wake's answer is one line of 1 to 400 bytes",
+                ));
+            }
+            let found = state.wakes.iter().find_map(|(workspace_id, wake)| {
+                let run = wake.running.as_ref()?;
+                (run.session_id.as_deref() == Some(session_id)).then_some((workspace_id, run))
+            });
+            let Some((workspace_id, run)) = found else {
+                return Err(error(
+                    "unknown_wake",
+                    "No running wake started this session; nothing was recorded",
+                ));
+            };
+            let event = Event::WakeAnswered {
+                workspace_id: workspace_id.clone(),
+                wake_id: run.wake_id.clone(),
+                text: text.clone(),
+            };
+            (workspace_id, vec![event])
         }
         // The session the woken host started names its wake (ADR 0049). The
         // first to name a running wake is bound to it; a later one is not.
@@ -245,16 +289,19 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
                 wake_id: wake_id.clone(),
                 session_id: session_id.clone(),
             };
-            (workspace_id, bound.is_none().then_some(event))
+            (
+                workspace_id,
+                bound.is_none().then_some(event).into_iter().collect(),
+            )
         }
         _ => return Err(error("invalid_command", "Not a wake command")),
     };
     let mut after = state.clone();
-    if let Some(event) = &events {
+    for event in &events {
         apply(&mut after, event)?;
     }
     Ok(Decision {
-        events: events.into_iter().collect(),
+        events,
         outcome: Outcome::Wake {
             workspace_id: workspace.clone(),
             wake: Box::new(after.wakes.get(workspace).cloned().unwrap_or_default()),
@@ -290,7 +337,8 @@ fn observed(
     let ended = match (step, running) {
         (WakeStep::Started { message_id, .. } | WakeStep::Failed { message_id, .. }, None) => {
             validate_id(message_id, "message ID")?;
-            let due = due_in(state, workspace, now_ms).map(|due| due.message_id);
+            // Every rule but the wait, which the daemon times (`due_wake`).
+            let due = due_in(state, workspace, now_ms, 0).map(|due| due.message_id);
             if due.as_deref() != Some(message_id.as_str()) {
                 return Err(error(
                     "wake_not_due",
@@ -307,6 +355,7 @@ fn observed(
                         pid: *pid,
                         started: at,
                         session_id: None,
+                        answer: None,
                     },
                 });
             }
@@ -354,9 +403,74 @@ fn observed(
     })
 }
 
+/// The handoff a woken session leaves when its wake ends: what it did, in
+/// the workspace whose message woke it, for the next session there. Sent by
+/// that session, so it never starts a wake of its own. `None` when no
+/// session named the wake.
+fn answered(state: &State, workspace: &WorkspaceId, event: &Event, now_ms: u64) -> Option<Event> {
+    let ended = match event {
+        Event::WakeFinished { ended, .. } | Event::WakeFailed { ended, .. } => ended,
+        _ => return None,
+    };
+    let run = (state.wakes.get(workspace.as_str())?.running.as_ref())
+        .filter(|run| run.wake_id == ended.wake_id)?;
+    let session = run.session_id.clone()?;
+    let how = match &ended.step {
+        WakeStep::Finished { result, .. } => match result {
+            WakeResult::Exited => "it finished",
+            WakeResult::StoppedAtLimit => "it was stopped at its time limit",
+            WakeResult::Interrupted => "it was interrupted",
+        },
+        _ => "it ended without a session",
+    };
+    let minutes = ended.duration_ms.unwrap_or(0) / 60_000;
+    let head = format!(
+        "Woken for message {}: {how} after {minutes} min; its work is on branch langspan/wake/{}. ",
+        ended.message_id, ended.wake_id
+    );
+    let text = match &run.answer {
+        Some(answer) => {
+            let room = MESSAGE_BYTES.saturating_sub(head.len() + "Its answer: \"\"".len());
+            let mut end = answer.len().min(room);
+            while !answer.is_char_boundary(end) {
+                end -= 1;
+            }
+            format!("{head}Its answer: \"{}\"", answer.get(..end)?)
+        }
+        None => format!("{head}It left no answer."),
+    };
+    Some(Event::MessageSent {
+        message: Message {
+            message_id: format!("{}-done", ended.wake_id),
+            workspace_id: workspace.as_str().to_owned(),
+            from: Some(session),
+            to: Recipient::NextSession {},
+            text,
+            paths: Vec::new(),
+            acknowledged: Vec::new(),
+            retracted: false,
+            remote: false,
+            sender_source: Some("wake".into()),
+        },
+        at_ms: Some(now_ms),
+        generation: Some(state.generation),
+    })
+}
+
 /// Replays a wake event.
 pub(crate) fn apply_wake(state: &mut State, event: &Event) -> Result<(), CoreError> {
     match event {
+        Event::WakeAnswered {
+            workspace_id,
+            wake_id,
+            text,
+        } => {
+            let run = (state.wakes.get_mut(workspace_id))
+                .and_then(|wake| wake.running.as_mut())
+                .filter(|run| run.wake_id == *wake_id && run.session_id.is_some())
+                .ok_or_else(|| error("invalid_event", "Only a running wake's session answers"))?;
+            run.answer = Some(text.clone());
+        }
         Event::WakeEnabled {
             workspace_id,
             setting,
@@ -480,14 +594,16 @@ fn waited(state: &State, stamp: Stamp, now_ms: u64) -> Option<u64> {
 
 /// The wake due now, if any: the oldest qualifying owner message of the
 /// first workspace, in ID order, where every rule of ADR 0049 holds.
-pub fn due_wake(state: &State, now_ms: u64) -> Option<DueWake> {
+/// `ms_per_s` is how long one of `--after-s`'s seconds lasts: 1,000, except
+/// in the daemon's own timing tests.
+pub fn due_wake(state: &State, now_ms: u64, ms_per_s: u64) -> Option<DueWake> {
     state
         .wakes
         .keys()
-        .find_map(|workspace_id| due_in(state, &workspace_id.as_str().into(), now_ms))
+        .find_map(|workspace_id| due_in(state, &workspace_id.as_str().into(), now_ms, ms_per_s))
 }
 
-fn due_in(state: &State, workspace: &WorkspaceId, now_ms: u64) -> Option<DueWake> {
+fn due_in(state: &State, workspace: &WorkspaceId, now_ms: u64, ms_per_s: u64) -> Option<DueWake> {
     let workspace_id = workspace.as_str();
     let wake = state.wakes.get(workspace_id)?;
     let setting = wake.setting.as_ref()?;
@@ -502,7 +618,7 @@ fn due_in(state: &State, workspace: &WorkspaceId, now_ms: u64) -> Option<DueWake
     if today >= setting.max_per_day as usize {
         return None;
     }
-    let after_ms = u64::from(setting.after_s) * 1000;
+    let after_ms = u64::from(setting.after_s) * ms_per_s;
     state
         .messages
         .get(workspace_id)?

@@ -117,6 +117,7 @@ impl Command {
             | Command::WakeDisable { .. }
             | Command::ObserveWake { .. }
             | Command::WakeAttach { .. }
+            | Command::WakeAnswer { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }

@@ -526,7 +526,8 @@ fn decide_checked(
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }
-        | Command::WakeAttach { .. } => wake::decide(state, command, now_ms),
+        | Command::WakeAttach { .. }
+        | Command::WakeAnswer { .. } => wake::decide(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -1097,6 +1098,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeDisabled { .. }
         | Event::WakeStarted { .. }
         | Event::WakeBound { .. }
+        | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
         | Event::WakeFailed { .. } => wake::apply_wake(state, event)?,
         Event::CheckReported {

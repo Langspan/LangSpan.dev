@@ -101,6 +101,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  When the writes changed an indexed export that other
                                  files mention, COMMAND2 runs whole after COMMAND on the
                                  same tree, recorded as NAME2 and graded kept or broke
+  wake enable WORKSPACE --host claude-code [--after-s N] [--max-per-day N] [--run-limit-s N] --request-id ID
+                                 Off by default; an owner grant. When on, the daemon
+                                 starts the host headless, in a Git worktree of its own,
+                                 for an owner message nobody has taken for N s (600), once
+                                 no session there is live: at most N a day (4), each
+                                 stopped after N s (1800). It gets only what the host's
+                                 own settings allow unattended
+  wake disable WORKSPACE --request-id ID
+                                 Turn wake off
   check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
                                  Tests that flipped on unchanged code (two results on
                                  one tree, no write between); --forget clears one

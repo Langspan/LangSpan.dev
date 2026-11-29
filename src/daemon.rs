@@ -16,6 +16,7 @@ mod repository;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
+mod wake_worker;
 mod websocket;
 pub use websocket::tokens::{issue_token, revoke_token};
 
@@ -587,6 +588,8 @@ mod unix {
                     )
                 })?;
         }
+        let mut wakes =
+            super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
         let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
         {
             // Read again for each notice, so `langspan notify on|off` needs
@@ -617,6 +620,7 @@ mod unix {
                 // Holding the file handle keeps ownership for exactly the writer's lifetime.
                 let _lock = lock;
                 let mut handoffs = notify::Handoffs::default();
+                super::wake_worker::record_interrupted(&mut store);
                 // Never waits: a notice that finds the queue full is dropped.
                 let raise = |notice: notify::Notice| {
                     let kind = notice.kind.name();
@@ -760,6 +764,7 @@ mod unix {
                     }
                     if Instant::now() >= next_liveness {
                         observe_processes(&mut store, &mut previous_session, now);
+                        wakes.tick(store.state());
                         for notice in handoffs.due(store.state(), Instant::now(), handoff_after) {
                             raise(notice);
                         }
