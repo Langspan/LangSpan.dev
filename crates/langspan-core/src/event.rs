@@ -164,6 +164,17 @@ pub enum Event {
     WorkspaceGitObserved {
         git: WorkspaceGit,
     },
+    /// A Git command in the session's shell met trouble (issue #83). Changes
+    /// no state: `langspan git-trouble` counts these from the log. No command
+    /// text, output or commit message is kept.
+    GitTroubleObserved {
+        session_id: String,
+        workspace_id: String,
+        kind: crate::GitTroubleKind,
+        verb: crate::GitVerb,
+        at_ms: u64,
+        generation: u64,
+    },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns
     // -----------------------------------------------------------------------

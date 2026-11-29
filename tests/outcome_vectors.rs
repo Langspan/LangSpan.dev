@@ -41,6 +41,7 @@ vectors! {
     Observed => "observed-outcome-v10.json",
     DiskObserved => "disk-observed-outcome-v10.json",
     BranchObserved => "branch-observed-outcome-v10.json",
+    GitTroubleRecorded => "git-trouble-recorded-outcome-v10.json",
     Status => "status-outcome-v10.json",
     StatusRecords => "status-records-outcome-v10.json",
     Events => "events-outcome-v10.json",

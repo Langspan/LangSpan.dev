@@ -390,6 +390,14 @@ $ langspan request {"version":10,"request_id":"r-r3","command":{"op":"remote_dis
 exit 0
 {"version":10,"request_id":"r-r3","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"remote_disabled","workspace_id":"w"}}
 
+## record git trouble
+$ langspan request {"version":10,"request_id":"r-g1","command":{"op":"record_git_trouble","session_id":"s2","kind":"conflict","verb":"rebase"}}
+exit 0
+Git trouble recorded for session s2.
+$ langspan request {"version":10,"request_id":"r-g1","command":{"op":"record_git_trouble","session_id":"s2","kind":"conflict","verb":"rebase"}} --json
+exit 0
+{"version":10,"request_id":"r-g1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"git_trouble_recorded","session_id":"s2"}}
+
 ## count request
 $ langspan request {"version":10,"request_id":"read","command":{"op":"count","days":[0,86400000]}}
 exit 0

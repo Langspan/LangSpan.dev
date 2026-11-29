@@ -120,3 +120,4 @@
 {"type":"example_shown","workspace_id":"work","example_id":"example-2","session_id":"bob","wall_ms":1800000120000}
 {"type":"session_stopped","session_id":"bob","released":[],"failure":"rate_limit","at_ms":70,"generation":2}
 {"type":"session_limited","session_id":"bob","kind":"rate_limit","at_ms":70,"generation":2}
+{"type":"git_trouble_observed","session_id":"bob","workspace_id":"work","kind":"conflict","verb":"merge","at_ms":71,"generation":2}

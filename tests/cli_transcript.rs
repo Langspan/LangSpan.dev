@@ -351,6 +351,7 @@ cases! {
     Observed => "observe",
     DiskObserved => "observe disk",
     BranchObserved => "observe branch",
+    GitTroubleRecorded => "record git trouble",
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
@@ -1280,6 +1281,11 @@ fn transcript_of_the_remaining_outcomes() {
         "remote disable",
         "r-r3",
         json!({"op": "remote_disable", "workspace_id": "w"}),
+    );
+    t.request(
+        "record git trouble",
+        "r-g1",
+        json!({"op": "record_git_trouble", "session_id": "s2", "kind": "conflict", "verb": "rebase"}),
     );
     t.request(
         "count request",

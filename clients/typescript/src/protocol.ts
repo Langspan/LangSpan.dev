@@ -30,6 +30,7 @@ export const CAPABILITIES = [
   "build_errors",
   "composition_table",
   "confirmed_briefings",
+  "git_trouble",
   "inflight_partial",
   "intent_contracts",
   "intent_frames",

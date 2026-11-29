@@ -288,6 +288,7 @@ fn covering_line(event: &Event) -> usize {
         Event::DiskObserved { .. } => 32,
         Event::BranchObserved { .. } => 33,
         Event::WorkspaceGitObserved { .. } => 6,
+        Event::GitTroubleObserved { .. } => 123,
         Event::SessionPrompted { .. } => 18,
         Event::PromptTargetsSet { .. } => 19,
         Event::PresenceObserved { .. } => 23,

@@ -925,6 +925,14 @@ pub enum Command {
         repository_id: String,
         branch_ref: Option<String>,
     },
+    /// A hook read a finished Git command's result in the session's shell
+    /// and found trouble (issue #83), recorded as `GitTroubleObserved`. The
+    /// kind and verb only: no command text or output.
+    RecordGitTrouble {
+        session_id: String,
+        kind: crate::GitTroubleKind,
+        verb: crate::GitVerb,
+    },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns
     // -----------------------------------------------------------------------

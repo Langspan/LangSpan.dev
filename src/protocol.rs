@@ -50,6 +50,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("build_errors", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
+    ("git_trouble", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("intent_contracts", None),
     ("intent_frames", None),
@@ -412,6 +413,7 @@ fn event_needs(event: &Event) -> Needs {
     match event {
         E::ContextAdded { .. } | E::ToldForgotten { .. } => Needs::Capability("briefing_memory"),
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
+        E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         // Made by a client's reader, never sent: no daemon holds one.
         E::Opaque { .. } => Needs::Capability("opaque_events"),

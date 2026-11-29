@@ -13,6 +13,7 @@ use std::{
 };
 mod admit;
 mod deny;
+mod git_trouble;
 mod lifecycle;
 mod main_moved;
 mod observe;
@@ -39,6 +40,7 @@ pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 pub(crate) use admit::*;
 pub(crate) use deny::*;
+pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]

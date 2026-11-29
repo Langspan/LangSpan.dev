@@ -116,6 +116,9 @@ pub enum Outcome {
     BranchObserved {
         observation: BranchObservation,
     },
+    GitTroubleRecorded {
+        session_id: String,
+    },
     // -----------------------------------------------------------------------
     // State, the event log and Git state
     // -----------------------------------------------------------------------

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 mod formatters;
 mod git_commands;
 mod git_push;
+mod git_trouble;
 mod parse;
 pub mod sender;
 mod snapshot;
@@ -20,6 +21,7 @@ pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
 pub(crate) use git_push::{GitPush, git_push};
+pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
