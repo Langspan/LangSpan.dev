@@ -35,9 +35,9 @@ use windows_sys::Win32::{
         SE_DACL_PROTECTED, SECURITY_ATTRIBUTES,
     },
     Storage::FileSystem::{
-        CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        OPEN_ALWAYS, OPEN_EXISTING,
+        CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING,
     },
 };
 
@@ -69,12 +69,26 @@ pub fn create_private_directory(path: &Path) -> io::Result<()> {
 /// [`create_private_directory`]. An existing file is never truncated, and its
 /// permissions are not changed: check them with [`is_owner_only`].
 pub fn open_private_file(path: &Path, create: bool) -> io::Result<File> {
-    let descriptor = create.then(|| owner_only_descriptor(false)).transpose()?;
+    open_file(path, create.then_some(OPEN_ALWAYS))
+}
+
+/// Creates the file at `path`, owner-only as in [`open_private_file`], and
+/// opens it for reading and writing. An existing path, a link included, is
+/// an error of kind [`io::ErrorKind::AlreadyExists`]: the counterpart of
+/// `create_new` with mode 0600.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    open_file(path, Some(CREATE_NEW))
+}
+
+/// Opens `path` without following a final link: for reading only when
+/// `create` is `None`, else also for writing, creating a missing file
+/// owner-only with that disposition.
+fn open_file(path: &Path, create: Option<u32>) -> io::Result<File> {
+    let descriptor = create.map(|_| owner_only_descriptor(false)).transpose()?;
     let attributes = descriptor.as_ref().map(security_attributes);
-    let (access, disposition) = if create {
-        (GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS)
-    } else {
-        (GENERIC_READ, OPEN_EXISTING)
+    let (access, disposition) = match create {
+        Some(disposition) => (GENERIC_READ | GENERIC_WRITE, disposition),
+        None => (GENERIC_READ, OPEN_EXISTING),
     };
     let path = wide(path.as_os_str());
     // SAFETY: `path` is NUL-terminated UTF-16, the security attributes are
@@ -331,5 +345,19 @@ mod tests {
 
         let missing = open_private_file(&scratch.0.join("missing"), false).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    }
+
+    /// Real files with real ACLs, as above.
+    #[test]
+    fn a_created_file_is_new_and_owner_only() {
+        let scratch = Scratch::new("create");
+        let path = scratch.0.join("marker");
+        let mut file = create_private_file(&path).unwrap();
+        file.write_all(b"x").unwrap();
+        assert!(is_owner_only(&file).unwrap());
+        drop(file);
+        let again = create_private_file(&path).unwrap_err();
+        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::metadata(&path).unwrap().len(), 1, "not truncated");
     }
 }

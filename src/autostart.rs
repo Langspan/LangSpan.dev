@@ -394,18 +394,33 @@ fn detach(command: &mut Command) {
 /// grown past `LOG_LIMIT` is moved aside first, so it stays bounded across
 /// starts.
 pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
-    use std::os::unix::fs::OpenOptionsExt;
     let path = directory.join(LOG);
     if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.len() > LOG_LIMIT) {
         fs::rename(&path, directory.join(format!("{LOG}.1")))?;
     }
     local::check_existing_file(&path)?;
+    open_to_append(&path)
+}
+
+#[cfg(unix)]
+fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
+    use std::os::unix::fs::OpenOptionsExt;
     Ok(fs::OpenOptions::new()
         .append(true)
         .create(true)
         .mode(0o600)
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(&path)?)
+        .open(path)?)
+}
+
+/// Windows has no owner-only append mode: the file is opened owner-only and
+/// positioned at its end, which serves its one writer, the coordinator.
+#[cfg(windows)]
+fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
+    use std::io::Seek;
+    let mut file = local::private_file(path, true)?;
+    file.seek(std::io::SeekFrom::End(0))?;
+    Ok(file)
 }
 
 /// Refuses a state directory too long for the coordinator's socket, before

@@ -50,11 +50,15 @@ fn prefix() -> &'static [u8] {
 /// `InvalidInput` before any read. The open does not block, so a FIFO with
 /// no writer cannot hold it either. A symlink is followed.
 pub(crate) fn of_file(path: &Path) -> io::Result<Option<String>> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // Windows has no FIFO in the file system, so there is nothing to wait on.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        rustix::fs::OFlags::NONBLOCK.bits() as i32,
+    );
+    let file = options.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

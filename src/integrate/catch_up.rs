@@ -524,21 +524,13 @@ fn take(root: &Path, change: &Change, deadline: Instant) -> Result<(), crate::Er
 /// Replace `path` with `bytes` in one rename, keeping its permissions and
 /// setting the executable bits as `entry`'s mode says.
 fn write(root: &Path, path: &str, bytes: &[u8], entry: Option<&Entry>) -> Result<(), crate::Error> {
-    use std::os::unix::fs::PermissionsExt;
     let full = root.join(path);
     let failed = |e: std::io::Error| format!("cannot write {path}: {e}");
     let dir = full
         .parent()
         .ok_or_else(|| format!("cannot write {path}: it has no directory"))?;
     fs::create_dir_all(dir).map_err(failed)?;
-    let mut mode = fs::metadata(&full)
-        .map(|meta| meta.permissions().mode() & 0o777)
-        .unwrap_or(0o644);
-    if entry.is_some_and(|(mode, _)| mode == "100755") {
-        mode |= (mode & 0o444) >> 2;
-    } else {
-        mode &= !0o111;
-    }
+    let permissions = permissions(&full, entry);
     let name = full
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -550,7 +542,9 @@ fn write(root: &Path, path: &str, bytes: &[u8], entry: Option<&Entry>) -> Result
             .create_new(true)
             .open(&temporary)?;
         file.write_all(bytes)?;
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions)?;
+        }
         file.sync_all()?;
         fs::rename(&temporary, &full)
     })();
@@ -558,6 +552,29 @@ fn write(root: &Path, path: &str, bytes: &[u8], entry: Option<&Entry>) -> Result
         let _ = fs::remove_file(&temporary);
     }
     result.map_err(|e| failed(e).into())
+}
+
+/// `full`'s mode, 0644 when it is missing, with the executable bits set as
+/// `entry`'s mode says.
+#[cfg(unix)]
+fn permissions(full: &Path, entry: Option<&Entry>) -> Option<fs::Permissions> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut mode = fs::metadata(full)
+        .map(|meta| meta.permissions().mode() & 0o777)
+        .unwrap_or(0o644);
+    if entry.is_some_and(|(mode, _)| mode == "100755") {
+        mode |= (mode & 0o444) >> 2;
+    } else {
+        mode &= !0o111;
+    }
+    Some(fs::Permissions::from_mode(mode))
+}
+
+/// Windows files have no executable bits, so the new file keeps the
+/// directory's defaults.
+#[cfg(windows)]
+fn permissions(_full: &Path, _entry: Option<&Entry>) -> Option<fs::Permissions> {
+    None
 }
 
 /// Point the index at the new version of every changed path. Retried for
