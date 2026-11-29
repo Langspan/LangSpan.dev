@@ -1,0 +1,1 @@
+{"version":10,"request_id":"admit-expected-1","command":{"op":"admit_expected","session_id":"mcp.alice","paths":["src/api.rs"],"ttl_ms":5000,"expected":[{"path":"src/api.rs","state":{"type":"present","digest":"9c1e0000000000000000000000000000000000000000000000000000000000aa"}}]}}

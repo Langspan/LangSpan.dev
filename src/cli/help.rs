@@ -126,6 +126,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
+  land COMMIT... [--session ID] [--wait-s N] [--root DIR]
+                                 Without --onto: land your own commits (oldest first)
+                                 on the integration branch that .langspan/land.json
+                                 names, cherry-picked in memory onto its newest tip,
+                                 only if the gate that file declares on that branch
+                                 passes on exactly the result. Lands when run. Waits
+                                 for the push turn, then pushes and retries as above.
+                                 A failing gate prints the end of its output first.
+                                 No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
                                  request BRANCH without touching your checkout:
@@ -137,6 +146,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   ship BRANCH --sync [--remote NAME] [--root DIR]
                                  Merge the remote's default branch into its BRANCH in
                                  memory and push the merge, as for ship
+  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
+                                 Bring this checkout's branch up to date with the
+                                 remote's BRANCH (default: the same name) file by file:
+                                 a file nobody edits takes the new version, an edited
+                                 one gets the change merged into its working copy. Any
+                                 conflict with an edit changes nothing (exit 1). The
+                                 sessions editing those files are told
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

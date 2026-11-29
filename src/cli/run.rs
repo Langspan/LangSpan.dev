@@ -131,6 +131,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with
+        ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         // a hyphen.
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);

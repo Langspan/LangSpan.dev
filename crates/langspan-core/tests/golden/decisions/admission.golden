@@ -1073,3 +1073,174 @@
     "message": "A key hash is 64 hexadecimal characters or \"missing\""
   }
 }
+## admit-expected-current
+{
+  "events": [
+    {
+      "type": "lease_granted",
+      "lease": {
+        "lease_id": "admit-expected-current",
+        "session_id": "codex.bob",
+        "workspace_id": "app",
+        "paths": [
+          "src/exp1.rs"
+        ],
+        "generation": 1,
+        "expires_at_ms": 69000,
+        "status": "active"
+      }
+    }
+  ],
+  "outcome": {
+    "type": "admitted",
+    "lease": {
+      "lease_id": "admit-expected-current",
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "paths": [
+        "src/exp1.rs"
+      ],
+      "generation": 1,
+      "expires_at_ms": 69000,
+      "status": "active"
+    }
+  }
+}
+## admit-expected-stale
+{
+  "events": [
+    {
+      "type": "source_observed",
+      "session_id": "codex.bob",
+      "files": [
+        {
+          "path": "src/exp2.rs",
+          "state": {
+            "type": "present",
+            "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+          }
+        }
+      ],
+      "origin": "refused",
+      "at_ms": 9100,
+      "generation": 1
+    },
+    {
+      "type": "write_refused",
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "kind": "stale_base",
+      "paths": [
+        "src/exp2.rs"
+      ],
+      "at_ms": 9100,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "stale_base",
+    "stale": [
+      {
+        "path": "src/exp2.rs",
+        "read": {
+          "type": "present",
+          "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2"
+        },
+        "current": {
+          "type": "present",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+        },
+        "changed_by": null
+      }
+    ]
+  }
+}
+## admit-expected-retry
+{
+  "events": [
+    {
+      "type": "lease_granted",
+      "lease": {
+        "lease_id": "admit-expected-retry",
+        "session_id": "codex.bob",
+        "workspace_id": "app",
+        "paths": [
+          "src/exp2.rs"
+        ],
+        "generation": 1,
+        "expires_at_ms": 69200,
+        "status": "active"
+      }
+    }
+  ],
+  "outcome": {
+    "type": "admitted",
+    "lease": {
+      "lease_id": "admit-expected-retry",
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "paths": [
+        "src/exp2.rs"
+      ],
+      "generation": 1,
+      "expires_at_ms": 69200,
+      "status": "active"
+    }
+  }
+}
+## admit-expected-missing
+{
+  "events": [
+    {
+      "type": "source_observed",
+      "session_id": "codex.bob",
+      "files": [
+        {
+          "path": "src/exp3.rs",
+          "state": {
+            "type": "missing"
+          }
+        }
+      ],
+      "origin": "refused",
+      "at_ms": 9300,
+      "generation": 1
+    },
+    {
+      "type": "write_refused",
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "kind": "stale_base",
+      "paths": [
+        "src/exp3.rs"
+      ],
+      "at_ms": 9300,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "stale_base",
+    "stale": [
+      {
+        "path": "src/exp3.rs",
+        "read": {
+          "type": "present",
+          "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2"
+        },
+        "current": {
+          "type": "missing"
+        },
+        "changed_by": null
+      }
+    ]
+  }
+}
+## admit-expected-unrequested-path
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_expected",
+    "message": "Expected version names \"src/other.rs\", which this admission does not request"
+  }
+}

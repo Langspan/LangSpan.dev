@@ -689,16 +689,34 @@ commits), both from repository text.
 
 `refactor rename --apply` is the first LangSpan command that writes a
 session's files in the working tree: code LangSpan derived from repository
-text, written as the `--session` session's edit.
+text, written as the `--session` session's edit. The MCP tool
+`langspan_refactor` runs the same operation in the adapter process, so an
+agent can ask for it too.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | `--session` names any session; the CLI runs as the owner, with the owner's access to the state directory, so it can journal a write as any of the owner's sessions, as `langspan hook` can. Nothing proves the session asked for it. |
+| Spoofing | `--session` (the tool's `session_id`) names any session; the CLI and the MCP adapter run as the owner, with the owner's access to the state directory, so either can journal a write as any of the owner's sessions, as `langspan hook` can. Nothing proves the session asked for it. |
 | Tampering | What is rewritten is decided by repository text: the index's definitions and the identifiers a parser finds, matched by name and not resolved, so an author of the code can shape which sites change. The write changes only identifier bytes of files `git grep` lists under the workspace root; a symbolic link, a file over 1 MiB or one that is not UTF-8 is never written. The files are admitted together first, so a holder, a peer's unread lines or a stale read refuses all of it; each file is compared with the version planned just before the write, and a failed write puts back the files written before it. Writes outside the hooks can still race it, as for any edit (admission is cooperative). |
 | Repudiation | The write is an ordinary admitted and observed edit with tool `refactor`, in the event log and the line journal under the named session. |
 | Information disclosure | The plan prints paths, line numbers and the changed lines of the workspace's own files to the owner's terminal, as data. Nothing leaves the machine. |
 | Denial of service | At most 256 files are read, each bounded to 1 MiB; the search and the admission each have a 10 s deadline. |
-| Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. |
+| Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. An agent that calls `langspan_refactor` with `apply` writes files it could already edit with its own tools, but through LangSpan rather than its host's edit tool; the host's permission prompt for the MCP tool is the gate, and the write is still admitted against the other sessions first. |
+
+### Bringing a shared checkout up to date
+
+`langspan catch-up` (issue #728) is the one integration command that writes
+the owner's working tree, index and branch, because the owner runs it for
+that purpose. It merges the fetched integration branch into the checkout's
+branch file by file, so that sessions' uncommitted edits stay in place.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The messages it sends come from the owner. The sessions it tells are the writers the line journal names for a file, which are cooperative identifiers, as for `commit --mine`. |
+| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Remaining: a session that writes one of those files in the milliseconds between that last read and the rename loses that write, as with any editor saving over another's; the commit guard and admission do not cover catch-up's own writes. |
+| Repudiation | The branch move is in the reflog (`langspan catch-up`); each message is an event in the coordinator's log. |
+| Information disclosure | Paths are repository text, printed with control characters replaced. Messages name at most 10 paths and stay on this machine. |
+| Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
+| Elevation of privilege | It writes only inside the checkout, as the owner, with the owner's Git configuration (its clean filters run when files are hashed, as for `git status`). It fetches with the owner's credentials and no prompt, as for `land`, and never pushes. |
 
 ### Shipping commits to a pull-request branch
 
@@ -715,6 +733,25 @@ same Git steps as a rebase landing.
 | Information disclosure | Conflicting paths are repository text, printed one per line as data (at most 64). The remote's refusal text is relayed as `git::said` bounds it: at most 1 KiB of its last six lines, control characters removed, redacted. |
 | Denial of service | All Git steps of one run share a 300 s deadline. Concurrent runs in one clone fetch into the same LangSpan ref; one that cannot lock it fails with an error and pushes nothing. |
 | Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, with no prompt (SSH in batch mode, no askpass), as for `land`. An agent with a shell tool can already push; ship adds a way that cannot force and cannot reach the default branch. |
+
+### Landing commits under the repository's gate
+
+`langspan land COMMIT...` without `--onto` (issue #725,
+[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md)) pushes a
+session's commits to the integration branch that `.langspan/land.json`
+names, after running the gate command that file declares. **The new
+boundary is a command read from the repository and run as the owner.** The
+landing itself is the `land --rebase --check-again` path above, with its
+turn, deadlines and push rules.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A landed commit keeps its author, date and message; the committer is the owner's Git identity. Any commit in the repository can be named, not only the caller's session's. The turn's holder is the `--session` the caller gives, or the one session running `commit --mine` there, a cooperative label as for every landing. |
+| Tampering | The gate is read from the integration branch as fetched, at most 64 KiB, through `git cat-file`, never from the commits being landed or the working tree, so a landing cannot weaken its own gate's command. It is parsed into typed fields; an unknown key, another version, an empty gate, more than 64 words, a word over 4096 bytes or a NUL is refused, and the branch and remote names get the same option and revision-expression refusal as every `land` name. The command runs without a shell. The scripts it names come from the result being landed, so a commit can change what they do: the gate guards against mistakes, not a hostile session, and review of the integration branch remains the control. The shared checkout's working tree, index, `HEAD` and branches are not changed: commits are replayed in the object database and the gate runs in a temporary checkout of its own. |
+| Repudiation | The check on the result and the landing are events, as for every `land`; the check's name is `land-gate`. |
+| Information disclosure | The gate's output, which can hold whatever the project's tests print, goes to `STATE_DIR/land-gate-WORKSPACE.log`, owner-only (`0600`, opened without following a link) and replaced on each run. A failing gate's last 40 lines are printed to the caller, which may be an agent: they are the project's own output, relayed as a test run's would be. Conflict hunks are bounded and labelled as for `land`. |
+| Denial of service | The gate is killed with its process group at `timeout_s` (default 1800 s, at most 3600 s). Reading the file, fetching and replaying before the turn share a 120 s deadline. Without the coordinator there is no landing (fail closed). A landing whose process ended holds the turn until the turn's deadline, one attempt's budget including `timeout_s`. |
+| Elevation of privilege | The gate runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced and only after the gate passed on exactly the pushed tree. |
 
 ## Automatic checks after a session's writes
 

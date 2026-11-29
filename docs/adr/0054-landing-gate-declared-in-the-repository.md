@@ -1,0 +1,82 @@
+# ADR 0054: The landing gate is declared in the repository
+
+**Status:** Implementation decision, 28 November 2026
+([issue #725](https://github.com/Langspan/LangSpan.dev/issues/725), part of
+[issue #682](https://github.com/Langspan/LangSpan.dev/issues/682)). Builds on
+[ADR 0007](0007-check-evidence-integration-and-landing.md) (checks bound to
+exact trees, the push turn) and
+[ADR 0046](0046-shared-checkout-by-default.md) (the shared checkout).
+
+## Context
+
+Sessions in a shared checkout commit their own lines with `commit --mine`
+and then have to put those commits on the integration branch. On 28
+November 2026 the dogfood setup did that with a hand-written script. Each
+gate the script lacked and CI had let a failure through for hours: the
+TypeScript client tests, the content check, fixed sleeps, a ratchet test
+that ran only in CI's full lane, and clippy on one crate only. Tolerating a
+test that "already fails on trunk" let one break ride through every later
+landing. A push lock held by a session that had ended blocked everyone.
+
+`land --rebase --check-again -- COMMAND` already had the coordinator's push
+turn, the check on exactly the combined tree, and a push that is never
+forced. It took branches, though, and each caller named its own check
+command, so the check could drift from CI and from other callers.
+
+## Decision
+
+**`langspan land COMMIT...`, without `--onto`, lands a session's own commits
+under the gate the repository declares in `.langspan/land.json`.**
+
+```json
+{"version": 1, "onto": "trunk", "remote": "origin", "gate": ["sh", "scripts/land-gate.sh"], "timeout_s": 1800}
+```
+
+- **One command, declared once.** `gate` is one command, run without a shell
+  in the result's own checkout. A repository that wants several checks lists
+  them in a script, and its CI runs the same script or the same steps, so
+  landing and CI read one list. `remote` defaults to `origin` and
+  `timeout_s` to 1800 (1 to 3600). An unknown key, another `version`, an
+  empty gate, a name Git could read as an option, more than 64 words or a
+  word over 4096 bytes is refused: a misspelt key never drops a gate.
+- **Read from the integration branch.** `onto` and `remote` are read from
+  the checkout's `HEAD` commit. The gate is read from the integration branch
+  as fetched, never from the commits being landed, so a commit can't change
+  the gate it lands under. A gate change takes effect after it lands.
+- **The landing.** The commits are cherry-picked, oldest first, in the
+  object database onto the fetched branch, author and message kept; a commit
+  whose change the branch has is left out. That chain then goes through the
+  `land --rebase --check-again` path: the push turn, a fetch once the turn
+  is held, the gate on exactly the result, a fast-forward push, and up to 3
+  attempts when the branch moved. The shared checkout's working tree, index,
+  `HEAD` and branches are not changed.
+- **Strict.** Only a passing gate lands. A test that fails on the branch
+  already fails the landing too; nothing compares against the branch's own
+  result.
+- **Fail closed.** Without the coordinator there is no push turn and no
+  landing. A checkout that is not a registered workspace is refused.
+- **The real error first.** The gate's output goes to
+  `STATE_DIR/land-gate-WORKSPACE.log`, owner-only and replaced on each run,
+  not to the caller. When the gate fails, its last 40 lines are printed
+  before the outcome line, then where the whole output is.
+- **A stale turn.** The turn records the session that holds it and ends at
+  its deadline: one attempt's Git budgets plus the gate's `timeout_s`. A
+  landing whose process ended leaves the turn to that deadline; the next
+  landing then takes it. Shortening that wait (a turn renewed while the gate
+  runs) is a later slice.
+
+## Consequences
+
+- The commands agents run to land are the ones the repository reviewed.
+  A commit can still change the script the gate runs, as it can change any
+  code CI runs: the gate guards against mistakes, not against a hostile
+  session, and review of the integration branch remains the control.
+- The first `.langspan/land.json` of a repository reaches its integration
+  branch by another route (a pull request or `ship`), because landing reads
+  the gate from that branch.
+- A fresh checkout per gate run rebuilds what the gate builds. A repository
+  shares build output through its own settings, such as `CARGO_TARGET_DIR`
+  in the caller's environment, which the gate inherits.
+- Not yet built (issue #725): closing the issues a landed commit fixes,
+  landing the session's unlanded commits when none are named, and a test
+  that this repository's gate covers every check CI runs on a pull request.

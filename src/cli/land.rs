@@ -11,7 +11,8 @@ use langspan::cli::render::{
 use std::collections::BTreeMap;
 
 /// `integrate check` and `land`: the shared operations in
-/// `langspan::landing`, with their results printed for a person.
+/// `langspan::landing`, with their results printed for a person. Without
+/// `--onto`, `land` takes commits and the repository's gate instead.
 pub(crate) fn integrate(
     state_dir: &std::path::Path,
     workspace: &str,
@@ -21,8 +22,11 @@ pub(crate) fn integrate(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::{self, Check, Integrated, Landed, Target};
+    use langspan::landing::{self, Check, Integrated, Target};
     use langspan_core::CheckResult;
+    if landing.is_some() && !options.contains_key("--onto") && command.is_empty() {
+        return land_commits(state_dir, &[&[workspace], branches].concat(), options, json);
+    }
     let name = check_name(options)?;
     let onto = options
         .remove("--onto")
@@ -64,6 +68,7 @@ pub(crate) fn integrate(
         argv: command.to_vec(),
         timeout_s,
         symbols,
+        log: None,
     };
     let Some(apply) = landing else {
         if check_again {
@@ -156,6 +161,25 @@ pub(crate) fn integrate(
         println!("{}", serde_json::to_string(&report)?);
         return Ok(report.exit_code());
     }
+    print_landed(&report, &target, wait_s);
+    Ok(report.exit_code())
+}
+
+/// A landing's result for a person, for both forms of `land`.
+fn print_landed(
+    report: &langspan::landing::Landed,
+    target: &langspan::landing::Target,
+    wait_s: u64,
+) {
+    use langspan::landing::Landed;
+    use langspan_core::CheckResult;
+    let (workspace, onto, remote, name, branches) = (
+        &target.workspace_id,
+        &target.onto,
+        &target.remote,
+        &target.name,
+        &target.branches,
+    );
     let attempts = |attempts: &[langspan_core::LandingAttempt]| {
         if attempts.len() > 1 {
             println!(
@@ -218,7 +242,7 @@ pub(crate) fn integrate(
         } => {
             attempts(tried);
             print_replay_conflict(commit.as_deref());
-            print_conflict(branch, paths, conflicts, &onto, &remote)
+            print_conflict(branch, paths, conflicts, onto, remote)
         }
         Landed::NotAdapted {
             branch,
@@ -254,7 +278,7 @@ pub(crate) fn integrate(
             ..
         } => {
             attempts(tried);
-            print_combined(&target, target_oid, combined);
+            print_combined(target, target_oid, combined);
             if *moved {
                 println!(
                     "Not landed: {onto:?} moved during the landing, and the new combined tree has no passing check."
@@ -285,7 +309,7 @@ pub(crate) fn integrate(
                 combined.tree
             );
             if check.result == (CheckResult::Inconclusive {}) {
-                print_inconclusive(&name, inconclusive);
+                print_inconclusive(name, inconclusive);
             }
         }
         Landed::Ready {
@@ -294,7 +318,7 @@ pub(crate) fn integrate(
             check,
             ..
         } => {
-            print_combined(&target, target_oid, combined);
+            print_combined(target, target_oid, combined);
             println!(
                 "Ready: check {:?} ({}) passed on exactly this tree.",
                 check.name, check.check_id
@@ -400,7 +424,80 @@ pub(crate) fn integrate(
             );
         }
     }
-    Ok(report.exit_code())
+}
+
+/// The tail of a failing gate's output printed before the outcome.
+const GATE_TAIL_LINES: usize = 40;
+
+/// `land [COMMIT...]` without `--onto`: the operation in
+/// `langspan::landing::gate`, the gate's real error first when it fails.
+pub(crate) fn land_commits(
+    state_dir: &std::path::Path,
+    commits: &[&str],
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::landing::{self, Landed, gate};
+    let root = match options.remove("--root") {
+        Some(root) => std::path::PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    let session = options.remove("--session");
+    let wait_s = number(options, "--wait-s", landing::DEFAULT_WAIT_S)?;
+    let request_id = options
+        .remove("--request-id")
+        .unwrap_or_else(|| unique("land", commits));
+    no_unused_options(options)?;
+    let session = session.or_else(|| langspan::commit::running_session(state_dir, &root).ok());
+    let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    let result = gate::land_commits(
+        state_dir,
+        &root,
+        &request_id,
+        &commits,
+        session.as_deref(),
+        wait_s,
+    )?;
+    let code = result.landing.exit_code();
+    if json {
+        println!("{}", serde_json::to_string(&result)?);
+        return Ok(code);
+    }
+    let config = &result.config;
+    let target = landing::Target {
+        workspace_id: String::new(),
+        remote: config.remote.clone(),
+        onto: config.onto.clone(),
+        name: "land-gate".into(),
+        branches: commits,
+        shape: langspan::integrate::Shape::default(),
+    };
+    let (remote, onto) = (&config.remote, &config.onto);
+    if let Landed::CheckFailed { .. } = &result.landing {
+        let log = std::fs::read(&result.log).unwrap_or_default();
+        let log = String::from_utf8_lossy(&log);
+        let skip = log.lines().count().saturating_sub(GATE_TAIL_LINES);
+        for line in log.lines().skip(skip) {
+            println!("{line}");
+        }
+    }
+    print_landed(&result.landing, &target, wait_s);
+    match &result.landing {
+        Landed::Landed { landing, .. } => println!(
+            "LANDED {} on {remote}/{onto}: {} commit(s), the gate passed on exactly its tree.",
+            landing.commit_oid, result.commits
+        ),
+        Landed::CheckFailed { .. } => println!(
+            "Nothing was pushed. The gate `{}` did not pass on top of {remote}/{onto}; its whole output is in {}. Fix it here, commit with --mine and land again.",
+            landing::command_line(&config.gate),
+            result.log.display()
+        ),
+        Landed::NotCombinable { .. } | Landed::NotRebased { .. } => println!(
+            "Nothing was pushed. Edit those files here so your change fits {remote}/{onto}, commit with --mine and land again."
+        ),
+        _ => {}
+    }
+    Ok(code)
 }
 
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
@@ -565,4 +662,102 @@ pub(crate) fn landing_queue(
         );
     }
     Ok(0)
+}
+
+/// `catch-up`: bring the checkout's branch up to date with the integration
+/// branch file by file (`langspan::integrate::catch_up`), then tell the
+/// sessions whose edits it merged into, or whose edits hold it back.
+pub(crate) fn catch_up(
+    state_dir: &std::path::Path,
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::integrate::catch_up::{self, CaughtUp};
+    if apply {
+        return Err(
+            "catch-up has no dry run and takes no --apply: it changes the checkout when run".into(),
+        );
+    }
+    let remote = options
+        .remove("--remote")
+        .unwrap_or_else(|| "origin".into());
+    let onto = options.remove("--onto");
+    let root = match options.remove("--root") {
+        Some(root) => std::path::PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    no_unused_options(options)?;
+    let caught = catch_up::catch_up(&root, &remote, onto.as_deref())?;
+    let told = catch_up::tell(state_dir, &root, &caught);
+    if json {
+        let mut value = serde_json::to_value(&caught)?;
+        if let Some(object) = value.as_object_mut() {
+            object.insert("told".into(), serde_json::json!(told.as_ref().ok()));
+            let not_told = told.as_ref().err().map(ToString::to_string);
+            object.insert("not_told".into(), serde_json::json!(not_told));
+        }
+        println!("{value}");
+        return Ok(caught.exit_code());
+    }
+    let shown = |path: &str| -> String {
+        path.chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .collect()
+    };
+    match &caught {
+        CaughtUp::UpToDate { branch, upstream } => {
+            println!("{branch} already contains {upstream}; nothing was changed.")
+        }
+        CaughtUp::Moved {
+            branch,
+            upstream,
+            commit,
+            taken,
+            merged,
+        } => {
+            println!(
+                "Moved {branch} to {commit}, which contains {upstream}: {} file(s) taken, {} merged into uncommitted edits.",
+                taken.len(),
+                merged.len()
+            );
+            for path in merged {
+                println!("  merged into an edit: {}", shown(path));
+            }
+        }
+        CaughtUp::Waiting {
+            branch,
+            upstream,
+            left,
+            ..
+        } => {
+            println!(
+                "{branch} was not brought up to date with {upstream}; nothing was written or moved, because of:"
+            );
+            for left in left {
+                println!("  {}: {}", shown(&left.path), left.why.says());
+            }
+            println!("Run catch-up again once those are resolved.");
+        }
+        CaughtUp::Raced {
+            branch, written, ..
+        } => println!(
+            "{branch} or a file it changes moved while catch-up ran, so {branch} was not moved{}. Run it again.",
+            if *written {
+                "; the files it changes already hold the new versions"
+            } else {
+                " and nothing was written"
+            }
+        ),
+    }
+    match told {
+        Ok(told) if !told.is_empty() => println!(
+            "Told {} session(s) editing those files: {}.",
+            told.len(),
+            told.join(", ")
+        ),
+        Ok(_) => {}
+        Err(e) => println!("The sessions editing those files were not told: {e}."),
+    }
+    Ok(caught.exit_code())
 }

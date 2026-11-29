@@ -358,6 +358,7 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::IntentSet { session_id, .. }
         | Command::IntentEnd { session_id }
         | Command::Admit { session_id, .. }
+        | Command::AdmitExpected { session_id, .. }
         | Command::AdmitTool { session_id, .. }
         | Command::ObserveSource { session_id, .. }
         | Command::ReportKeys { session_id, .. }

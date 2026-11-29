@@ -8,6 +8,8 @@
 //! fetches and combines again, at most `MAX_LANDING_ATTEMPTS` times in all.
 //! Nothing is ever forced and the turn is released on every return.
 
+pub mod gate;
+
 use crate::{
     client,
     integrate::{self, Combination, ConflictFile, Merged, Ran, Rename},
@@ -71,6 +73,9 @@ pub struct Check {
     /// Compare the combined branches' definitions before the command runs
     /// and keep what that finds with the record (`integrate check` only).
     pub symbols: bool,
+    /// Where the command's output goes instead of standard error, replaced
+    /// on each run (`land COMMIT...`).
+    pub log: Option<PathBuf>,
 }
 
 // One result per operation, returned once: its size does not matter.
@@ -671,7 +676,13 @@ fn run_check(
                 integrate::working_tree(dir, Instant::now() + SNAPSHOT_BUDGET).map(|(_, tree)| tree)
             };
             let before = snapshot()?;
-            let (ran, duration_ms) = integrate::run_command(dir, &check.argv, limit)?;
+            let (ran, duration_ms) = match &check.log {
+                None => integrate::run_command(dir, &check.argv, limit)?,
+                Some(path) => crate::fs::local::private_file(path, true)
+                    .and_then(|log| Ok(log.set_len(0).map(|()| log)?))
+                    .and_then(|log| integrate::run_command_logged(dir, &check.argv, limit, &log))
+                    .map_err(|e| e.to_string())?,
+            };
             let after = snapshot()?;
             let held = before == merged.tree && after == merged.tree;
             let differed = |cause, tree: &str| {

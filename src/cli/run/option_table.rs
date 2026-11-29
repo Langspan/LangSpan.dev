@@ -70,6 +70,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "integrate check w --onto main --name n b -- true",
     "land w --onto main --name n b",
     "ship feat c1",
+    "catch-up",
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
     "graph symbol w name",

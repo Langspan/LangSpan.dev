@@ -178,6 +178,7 @@ const COMMANDS: &[Flags] = &[
             "--timeout-s",
             "--session",
             "--wait-s",
+            "--root",
         ],
         apply: true,
         ..Flags::NONE
@@ -186,6 +187,11 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| matches!(before, ["ship", _, ..]),
         switches: &["--sync"],
         values: &["--remote", "--root"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |_, before| before == ["catch-up"],
+        values: &["--remote", "--onto", "--root"],
         ..Flags::NONE
     },
     Flags {

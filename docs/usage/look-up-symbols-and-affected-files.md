@@ -571,5 +571,10 @@ that the definition was renamed. `--request-id ID` names the write; the same ID
 again is answered as the same call, so a retry after a refusal needs a new one.
 `--json` prints the plan (`files` with their changed `lines`, `unresolved` with
 `why`: `not_code`, `not_indexed`, `member` or `unparsed`, and `refused`), the
-`diff` and `applied`. Adding a parameter, moving a definition, recipes and an
-MCP tool are not built yet ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).
+`diff` and `applied`.
+
+An agent can ask for the same rename with the MCP tool `langspan_refactor`:
+`operation` `rename`, `symbol`, `to`, `request_id`, and with `apply` true the
+`session_id` to journal it as. Its result is the `--json` report with
+`exit_code` and `request_id` added. Adding a parameter, moving a definition and
+recipes are not built yet ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).

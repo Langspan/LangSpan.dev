@@ -90,6 +90,7 @@ impl Command {
             | Command::IntentEnd { .. }
             | Command::Reserve { .. }
             | Command::Admit { .. }
+            | Command::AdmitExpected { .. }
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
             | Command::ReportKeys { .. }

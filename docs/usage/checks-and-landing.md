@@ -133,6 +133,37 @@ value or a key-shaped argument is stored and shown as `[redacted]`, while the
 check's name and program stay readable. Prefer passing secrets through the
 environment, which is never recorded.
 
+### Land your own commits under the repository's gate
+
+To put the commits `langspan commit --mine` printed on the team's
+integration branch, run `langspan land COMMIT...` from the checkout, oldest
+first, without `--onto`. The repository declares the branch and the gate once,
+in a committed `.langspan/land.json`:
+
+```json
+{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh"]}
+```
+
+`remote` (default `origin`) and `timeout_s` (default 1800, at most 3600) are
+optional; any other key is refused. `land` reads `onto` from your `HEAD`
+commit and the gate from the integration branch as fetched, so a commit
+can't change the gate it lands under. It cherry-picks the named commits in
+memory onto that branch, leaving out any whose change is already there, and
+then lands them as `land --rebase --check-again` does: it waits for the push
+turn (`--wait-s`, default 240), fetches, runs the gate in a temporary
+checkout of exactly the result, and pushes without force, combining again
+when the branch moved. Your checkout, index and branches are not changed, so
+other sessions' uncommitted work in a shared checkout stays as it is.
+
+The gate's output goes to `STATE_DIR/land-gate-WORKSPACE.log`. If the gate
+fails, `land` prints its last 40 lines first, then the outcome, and pushes
+nothing (exit 1). A conflict prints the hunks (exit 2). A landing prints
+`LANDED COMMIT on REMOTE/BRANCH` (exit 0). Without a running coordinator,
+nothing lands. `--session ID` names the session holding the turn (default:
+the one session running `commit --mine` here), and `--json` prints the
+configuration, the log's path and the landing's result. See
+[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md).
+
 ### An agent's push to the default branch
 
 In a hooked session, an agent's `git push` that would update the remote's

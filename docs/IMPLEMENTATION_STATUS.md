@@ -210,12 +210,33 @@ Fixed on `main` since the validation:
   staged and unstaged edit left as it was (`tests/ship.rs`). Pending: the
   default of the session's own commits since its last ship, an MCP tool, and
   a run from a real host in a shared checkout.
+- Issue #725, first part ([ADR 0054](adr/0054-landing-gate-declared-in-the-repository.md)):
+  `langspan land COMMIT...` without `--onto` cherry-picks the named commits
+  in memory onto the integration branch `.langspan/land.json` names and lands
+  them through the push turn, under the gate that file declares on that
+  branch, run on exactly the result; a failing gate prints the end of its
+  output first and pushes nothing, and nothing lands without the coordinator.
+  This repository's gate is `scripts/land-gate.sh`. Tested with real Git, a
+  bare remote, a real coordinator and a real gate script, including two
+  landings queued for the turn (`tests/land_gate.rs`). Pending: closing the
+  issues a landing fixes, the default of the session's unlanded commits, a
+  test that the gate covers CI's pull-request checks, retiring the dogfood
+  script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the
   watcher now exits 0 at once unless `CLAUDE_CODE_ENTRYPOINT` is `cli`
   ([ADR 0002](adr/0002-claude-code-adapter.md)). Tested with the real hook
   binary against a real coordinator (`tests/between_steps.rs`); the live
+- Issue #728: `langspan catch-up` brings a shared checkout's branch up to
+  date with its integration branch file by file: files nobody edits take the
+  new version, edited ones get the incoming change merged into their working
+  copy, and any conflict with an edit changes nothing. The sessions whose
+  edits were merged into or hold it back are told through the coordinator.
+  Tested with real Git and a bare remote, and with a real coordinator and the
+  Claude Code hook carrying the message to the edited session's next prompt
+  (`tests/catch_up.rs`). Pending: running it after each `langspan land`, and
+  checkouts whose filters rewrite files.
   headless run (`tests/live/claude_headless.rs`, run by the owner) and a
   benchmark trial of the LangSpan arm are pending.
 
@@ -456,7 +477,7 @@ benchmark arm.
 | Queries | `graph symbol`, `graph references`, `graph impact`; three read-only MCP tools; bounded, with coverage. `graph symbol --detail` (roadmap D1) adds each definition's body digest, calls, callers by name, notes on its file and last check, from a `calls` table at schema marker 3 | One level of impact. Callers are name matches. Detail is tested with a real daemon, Git repository and MCP client (`tests/graph.rs`, `tests/mcp.rs`); no agent has called it on a host. |
 | Notices | Removed exported symbols and changed signatures reach sessions whose files mention the name, at their next prompt | One workspace only. A rename that changes only the name, in one file, is a `renamed` notice (roadmap B10); any other rename shows as a removal. Bodies are compared only to link a rename. |
 | Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
-| Typed rename | `refactor rename` (roadmap B20, issue #36): a dry-run diff of one definition and every identifier naming it, with comments, strings and other files listed and left; `--apply` writes it as one admitted, journaled edit of a session, and peers on the callers are told the rename. Planning rules tested in-process; the dry run, a peer's hold refusing all of it, the journal and a peer told at its prompt tested with a real daemon, indexer, Git repository and hook (`tests/refactor.rs`) | Name matches, not resolved scopes. `add_parameter`, `move`, recipes and the MCP tool are not built. No host run. |
+| Typed rename | `refactor rename` (roadmap B20, issue #36): a dry-run diff of one definition and every identifier naming it, with comments, strings and other files listed and left; `--apply` writes it as one admitted, journaled edit of a session, and peers on the callers are told the rename. Planning rules tested in-process; the dry run, a peer's hold refusing all of it, the journal and a peer told at its prompt tested with a real daemon, indexer, Git repository and hook (`tests/refactor.rs`). The MCP tool `langspan_refactor` runs the same rename; its dry run and apply tested through a real `langspan mcp` process | Name matches, not resolved scopes. `add_parameter`, `move` and recipes are not built. No host run. |
 
 Tests: four extraction cases across the languages, including hostile and
 oversized input, and two end-to-end cases with a real daemon in which files

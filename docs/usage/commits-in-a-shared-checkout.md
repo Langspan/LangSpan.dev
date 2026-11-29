@@ -166,6 +166,50 @@ checkout and ship a commit instead.
 later version is to default to the session's own `commit --mine` commits
 since its last ship.
 
+## Keep the checkout current with the integration branch
+
+When the integration branch moves (another session landed, or a promotion
+was merged back), bring the shared checkout's branch up to date without
+disturbing the edits sessions have in progress:
+
+```sh
+langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--json]
+```
+
+```text
+Moved trunk to 9c2e…, which contains origin/trunk: 14 file(s) taken, 1 merged into uncommitted edits.
+  merged into an edit: docs/security/threat-model.md
+Told 1 session(s) editing those files: claude-code.4fb7….
+```
+
+It fetches the remote's `BRANCH` (by default the branch the checkout is on)
+and makes the merge in memory. Each file the merge changes is then handled
+on its own: a file nobody edited takes the new version, and a file with an
+uncommitted edit gets the incoming change merged into its working copy, the
+edit staying uncommitted. The branch moves (a fast-forward when it has no
+commits of its own, otherwise a merge commit), and the index takes the new
+versions of those files only. A whole-tree `git merge` would refuse while
+any session edits a file the integration branch changed, and a reset would
+drop the edit.
+
+Any of these changes nothing at all and is listed (exit 1): the branch's own
+commits conflict with the incoming ones, the incoming change conflicts with
+an uncommitted edit, deletes an edited file or changes a deleted one, adds a
+file that is untracked here with other content, a file has a staged change,
+or a path is a symbolic link, a submodule or under a symbolic link. A file
+or the branch that changes while it runs also stops it before it moves the
+branch; run it again.
+
+The sessions whose edits were merged into, or whose edits hold the round
+back, get a message from the owner through the coordinator, naming the files
+and what to do. They are found from the [line journal](../adr/0026-commit-guard-and-commit-mine.md).
+
+`--json` gives `result` (`up_to_date`, `moved`, `waiting` or `raced`),
+`branch`, `upstream`, and as they apply `commit`, `taken`, `merged`, `left`
+(each a `path` and a `why`), `told` and `not_told`. Files are written as Git
+stores them, so a checkout whose filters or line-ending conversion rewrite
+files on checkout is not supported yet.
+
 ## Take over an ended session's uncommitted work
 
 A session that ends before it commits (its process crashed or was killed, the

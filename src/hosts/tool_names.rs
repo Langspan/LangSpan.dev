@@ -35,6 +35,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_policy",
     "langspan_recall",
     "langspan_recap",
+    "langspan_refactor",
     "langspan_references",
     "langspan_remember",
     "langspan_report",

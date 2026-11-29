@@ -815,19 +815,9 @@ fn decide_checked(
             prompt_id,
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
         Command::Adopt { .. } => adopt(state, command, now_ms),
-        Command::Admit {
-            session_id,
-            paths,
-            ttl_ms,
+        Command::Admit { .. } | Command::AdmitExpected { .. } | Command::AdmitTool { .. } => {
+            admission::decide_admit(state, command, request_id, now_ms)
         }
-        | Command::AdmitTool {
-            session_id,
-            paths,
-            ttl_ms,
-            ..
-        } => admission::decide_admit(
-            state, command, session_id, paths, ttl_ms, request_id, now_ms,
-        ),
         Command::Complete {
             session_id,
             lease_id,
