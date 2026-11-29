@@ -223,6 +223,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
                 history.figures(span)
             });
             out.insert("releases".into(), history.releases(since));
+            out.insert("mix".into(), history.mix(now_ms));
             out.insert("landed_on".into(), json!(read.landed_on));
             Value::Object(out)
         }

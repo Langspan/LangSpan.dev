@@ -193,8 +193,24 @@ function valueWork(m) {
       { from: 'coordination', title: 'Agents working at once', kind: 'line', series: one('conc', 'Agents'), what: 'working agents' },
       { from: 'coordination', title: 'Landed per agent', kind: 'line', series: one('per_agent', 'Landed per agent'), what: 'landed changes while agents worked' }]))];
 }
+// The share of landed changes by Conventional Commits type, last 24 h and 7 days.
+function valueMix(m) {
+  const mix = m.delivery.ok ? m.delivery.mix : null;
+  if (!mix || typeof mix !== 'object') return [];
+  const names = [['feat', 'Features'], ['fix', 'Fixes'], ['test', 'Tests'], ['docs', 'Docs'], ['refactor', 'Refactors'], ['chore', 'Chores'], ['ci', 'CI'], ['other', 'Other']];
+  const cell = (window, key) => {
+    const entry = window && window.types && window.types[key];
+    return entry && typeof entry.count === 'number' ? entry.count + (typeof entry.share === 'number' ? ' (' + entry.share + '%)' : '') : '0';
+  };
+  const day = mix.last_24h, week = mix.last_7d;
+  const body = names.map(([key, label]) => [label, cell(day, key), cell(week, key)]);
+  body.push(['All landed', String(count(day && day.total)), String(count(week && week.total))]);
+  const table = valueTable(['Type', 'Last 24 h', 'Last 7 days'], body, 'Landed work by type');
+  table.querySelector('tbody').lastChild.className = 'vv-all';
+  return [table];
+}
 function valueFlow(m) {
-  return [valueCharts(m, [
+  return [...valueMix(m), valueCharts(m, [
     { from: 'delivery', title: 'Throughput', sub: 'Changes landed' + (m.delivery.landed_on ? ' on ' + str(m.delivery.landed_on) : ''), kind: 'stack', whole: true, what: 'landed changes',
       series: [{ key: 'feat', label: 'Features', color: 's1' }, { key: 'fix', label: 'Fixes', color: 's2' }, { key: 'other', label: 'Docs, tests and CI', color: 's3' }] },
     { from: 'github', title: 'Cycle time', sub: 'Minutes, opened to merged', kind: 'line', series: one('cycle_min', 'Cycle time'), unit: ' min',

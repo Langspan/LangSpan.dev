@@ -81,7 +81,11 @@ last 24 hours' merged changes, lead time, change failure rate, recovery time,
 tokens per change, open issues and releases; then Backlog, Delivery, Cost,
 Coordination, Flow, and how these are measured, collapsed. Backlog's "Scope
 and done" is the one large chart; Delivery and Flow are each one row of small
-charts (two rows on a tablet, one column on a phone). A figure is a number
+charts (two rows on a tablet, one column on a phone). Flow opens with a table
+of landed work by Conventional Commits type (`feat`, `fix`, `test`, `docs`,
+`refactor`, `chore`, `ci` and everything else), counted and as a share of the
+landings, over the last 24 hours and 7 days (`delivery.mix` in `/api/value`).
+A figure is a number
 only, with no icon or sparkline. Each figure shows its change from the 24 hours before:
 an arrow for the direction, green when better, red when worse and gray for
 agents working at once, which has no better direction. Each chart is drawn
