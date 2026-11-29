@@ -197,6 +197,13 @@ fn send(port: u16, request: &[u8]) -> Http {
     }
 }
 
+/// `body` without the SVG namespace URI, which names the element type for
+/// `createElementNS` and is never fetched, so that a check for external
+/// loads sees only real ones.
+fn without_svg_namespace(body: &str) -> String {
+    body.replace("'http://www.w3.org/2000/svg'", "''")
+}
+
 fn get(port: u16, target: &str, extra: &str) -> Http {
     send(
         port,
@@ -290,7 +297,7 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     assert!(!policy.contains("unsafe"), "{policy}");
     assert!(page.headers.contains("x-frame-options: deny"));
     assert!(page.headers.contains("referrer-policy: no-referrer"));
-    let html = &page.body;
+    let html = &without_svg_namespace(&page.body);
     assert!(
         !html.contains("langspan-demo-scenes-v1"),
         "the live page never loads the demo scenes"
@@ -455,7 +462,7 @@ fn the_demo_is_labeled_simulated_and_serves_no_coordinator_state() {
     assert!(!page.body.contains("real task line"));
     for external in ["http:", "https:", "src=", "href=", "url(", "innerHTML"] {
         assert!(
-            !page.body.contains(external),
+            !without_svg_namespace(&page.body).contains(external),
             "the demo page holds {external}"
         );
     }
