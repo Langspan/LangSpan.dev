@@ -166,9 +166,13 @@ session starts. Each coordinator publishes and receives every second
 
 A session there is told each session of the other participant by its name,
 branch, task line and the files it is editing and edited ("`"mA"`'s
-claude-code session ... on another machine on branch `"bench/s1"`"). The
-notice of an uncommitted signature ("In flight in worktree ...") does not
-cross the remote: only a peer on the same participant gives it. A stand-in
+claude-code session ... on another machine on branch `"bench/s1"`"). No
+interface notice crosses the remote: a publication holds paths and task
+lines, never a signature (ADR 0006's payload), so the notice of an
+uncommitted signature ("In flight in worktree ...") and the alert after a
+changed one reach only sessions of the changer's own participant. At N = 2
+each participant has one session, so a dependent on the other participant
+gets neither; it learns only that the changer edited the file. A stand-in
 that waits for that notice, a dependent on the other participant, waits
 until 30 seconds before its time limit.
 
@@ -181,7 +185,8 @@ remote, as it is every peer's checkout. `push_contention` is refused.
 Both participants run on the machine running the driver. They share nothing
 but the remote, so what reaches a session is what two machines would
 exchange; a run across two physical machines, with their own clocks and
-network, is not automated. No live-model run of this arm has been made.
+network, is not automated. The first live-model run of this arm, at N = 2,
+is in [the K1 evidence](../../docs/evidence/k1-benchmark/README.md).
 
 ### The same limits in every arm
 
