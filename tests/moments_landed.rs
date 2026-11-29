@@ -5,6 +5,9 @@
 //! and a socket are what is verified here: the feed must carry what the
 //! daemon recorded.
 
+mod support;
+use support::git;
+
 use serde_json::Value;
 use std::{
     fs,
@@ -18,27 +21,6 @@ use std::{
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn git(root: &Path, args: &[&str]) -> String {
-    let output = Process::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "-c",
-            "user.name=Dev",
-            "-c",
-            "user.email=dev@example.invalid",
-        ])
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
 
 struct World {
     base: PathBuf,
@@ -221,7 +203,9 @@ fn the_event_feed_serves_a_landing_with_its_branch_and_commits() {
         .concat(),
     );
     assert_eq!(code, 0, "{text}");
-    let landed = git(&w.base.join("hub.git"), &["rev-parse", "refs/heads/main"]);
+    let landed = git(&w.base.join("hub.git"), &["rev-parse", "refs/heads/main"])
+        .trim()
+        .to_owned();
 
     let feed = w.feed();
     let row = feed["events"]
