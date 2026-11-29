@@ -202,7 +202,7 @@ export type WriteCheck = Fields;
 export type PushReason = "not_accepting" | "no_listener" | "timeout" | "rate_limited";
 
 /** What refused the work of a collision; capability `collisions`. */
-export type CollisionKind = "conflict" | "stale" | "unread_lines" | "commit";
+export type CollisionKind = "conflict" | "stale" | "unread_lines" | "commit" | "landing";
 
 /** Where a collision stands: resolved by the refused session's admitted retry, or expired after 24 hours. */
 export type CollisionState = "open" | "resolved" | "expired";

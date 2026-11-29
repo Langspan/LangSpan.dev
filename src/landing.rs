@@ -1293,8 +1293,8 @@ fn attempt(
         // Always fetched after the turn is held: whatever landed while this
         // landing waited is part of what it combines.
         let (tip, combination) = fetch_and_combine(root, target)?;
-        if !matches!(combination, Combination::Clean(_)) {
-            record(attempts, &tip, None, AttemptResult::NotCombinable {});
+        if let Some(paths) = combination.conflict_paths() {
+            record(attempts, &tip, None, AttemptResult::not_combinable(paths));
         }
         let merged = match clean_or_stopped(tip.clone(), combination, attempts) {
             Ok(merged) => merged,

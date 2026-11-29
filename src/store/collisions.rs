@@ -10,18 +10,20 @@ use langspan_core::{CollisionQuery, Event, Outcome, RecordedEvent, collisions};
 /// How many of the newest refusal and settlement events one list reads.
 const COLLISION_EVENTS: usize = 5000;
 
-/// The events that open and settle a collision.
+/// The events that open and settle a collision: refusals, and landing turns.
 macro_rules! collision_kinds {
     () => {
         "CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END
-         IN ('write_refused', 'refusal_settled')"
+         IN ('write_refused', 'refusal_settled', 'turn_taken', 'turn_released')"
     };
 }
 
 /// A partial index of those events: an index, not a format change, so a
-/// store of any version gains it when opened.
+/// store of any version gains it when opened. It replaces the index of the
+/// refusals alone, which a store opened by an earlier version holds.
 pub(super) const COLLISION_INDEX: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_collisions ON events(seq) WHERE ",
+    "DROP INDEX IF EXISTS events_collisions;
+     CREATE INDEX IF NOT EXISTS events_collision_items ON events(seq) WHERE ",
     collision_kinds!()
 );
 

@@ -105,6 +105,23 @@ pub(crate) fn validate_relative_path(path: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Conflicting files one landing attempt records, at most.
+pub(crate) const MAX_CONFLICT_PATHS: usize = 64;
+
+/// The files a landing attempt that did not combine names: file keys, at
+/// most `MAX_CONFLICT_PATHS` of them.
+pub(crate) fn validate_conflict_paths(paths: &[String]) -> Result<(), CoreError> {
+    if paths.len() > MAX_CONFLICT_PATHS {
+        return Err(error(
+            "too_many_paths",
+            "A landing attempt records at most 64 conflicting paths; record the first 64",
+        ));
+    }
+    paths
+        .iter()
+        .try_for_each(|path| validate_relative_path(path))
+}
+
 pub(crate) fn normalized_paths(paths: &[String]) -> Result<Vec<String>, CoreError> {
     if paths.is_empty() {
         return Err(error(
