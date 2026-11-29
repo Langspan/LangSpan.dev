@@ -305,14 +305,20 @@ Fixed on `main` since the validation:
 v0.1.0 (25 November 2026) to v0.10.0 (28 November 2026), cut by the
 [release pipeline](adr/0031-releases.md). v0.1.0 listed four macOS/Linux
 archives, matching CycloneDX SBOMs, SHA256SUMS and a Sigstore provenance
-bundle; the checksums and attestations were last checked on v0.9.0
-([threat model](security/threat-model.md#release-pipeline)). This describes
+bundle; the checksums and attestations were last checked on v0.15.1, and its
+`install.sh` installed it on macOS and in clean Linux containers for both
+targets, writing nothing but the binary
+([evidence](evidence/release-install/README.md),
+[threat model](security/threat-model.md#release-pipeline)). This describes
 published artifacts; it does not extend the native-host acceptance evidence
 above. No Homebrew tap has been published. The `langspan` npm package
 ([install guide](install.md#use-npm), issue #85) is built and not
 published: its install step and launcher are tested against a local HTTP
 server serving staged archives, and the launcher against this build's
-binary, by `packaging/npm/test/`; no registry install has run. The Claude
+binary, by `packaging/npm/test/`. Staged from v0.15.1's `SHA256SUMS` and
+installed from its packed tarball, it fetched and checked the real archive, and
+`npx langspan` passed arguments, output and exit status through
+([evidence](evidence/release-install/README.md)); no registry install has run. The Claude
 Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
 #85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
 MCP server connected and its hooks admitted and completed a `Write`
