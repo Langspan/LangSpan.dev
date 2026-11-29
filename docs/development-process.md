@@ -72,7 +72,10 @@ explains them for any team using LangSpan.
   labels break ties ([Backlog](#backlog)).
 - **Keep batches small.** Land each change alone with
   [`langspan land`](usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate),
-  and promote often. The Value view reports the batch size.
+  and promote as soon as the integration branch is green, without waiting
+  for more. `langspan promote` reports each promotion's batch and warns
+  above `max_batch` (20 landings by default), and the Value view reports
+  the batch size.
 - **Limit work in progress.** The [limits above](#work-in-progress) apply,
   and at most one session works in each roadmap area (`area:` label) at
   once, the `wip` limit in `.langspan/work-mix.json`, which the Value view's

@@ -12,6 +12,7 @@ mod c;
 mod calls;
 mod csharp;
 mod resolve;
+mod ruby;
 mod sites;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
 pub use resolve::resolve_import;
@@ -41,11 +42,12 @@ pub enum Language {
     /// `c::visit`). A C++ header parses as C as far as it can and is
     /// marked partial.
     CHeader,
+    Ruby,
 }
 
 impl Language {
     /// Every indexed language, in the order `langspan doctor` lists them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -55,6 +57,7 @@ impl Language {
         Self::CSharp,
         Self::C,
         Self::CHeader,
+        Self::Ruby,
     ];
 
     /// Chosen by file extension only. Content is never sniffed.
@@ -70,6 +73,7 @@ impl Language {
             "cs" => Self::CSharp,
             "c" => Self::C,
             "h" => Self::CHeader,
+            "rb" => Self::Ruby,
             _ => return None,
         })
     }
@@ -85,6 +89,7 @@ impl Language {
             Self::CSharp => "csharp",
             Self::C => "c",
             Self::CHeader => "c_header",
+            Self::Ruby => "ruby",
         }
     }
 
@@ -98,6 +103,7 @@ impl Language {
             Self::Java => tree_sitter_java::LANGUAGE.into(),
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::C | Self::CHeader => tree_sitter_c::LANGUAGE.into(),
+            Self::Ruby => tree_sitter_ruby::LANGUAGE.into(),
         }
     }
 }
@@ -266,6 +272,8 @@ fn is_type_body(language: Language, kind: &str) -> bool {
         // C has no methods; this marks a function's body, whose
         // declarations are local.
         Language::C | Language::CHeader => kind == "compound_statement",
+        // A `def` in a class or module is a method; `class << self` too.
+        Language::Ruby => matches!(kind, "class" | "module" | "singleton_class"),
     }
 }
 
@@ -352,7 +360,7 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
         }
         Language::Java => java_exported(node),
         // `csharp::visit` and `c::visit` judge their exports themselves.
-        Language::CSharp | Language::C | Language::CHeader => false,
+        Language::CSharp | Language::C | Language::CHeader | Language::Ruby => false,
     }
 }
 
@@ -583,6 +591,7 @@ fn is_reference(language: Language, kind: &str) -> bool {
         }
         Language::Java => matches!(kind, "identifier" | "type_identifier"),
         Language::CSharp => kind == "identifier",
+        Language::Ruby => matches!(kind, "identifier" | "constant"),
     }
 }
 
@@ -685,6 +694,10 @@ fn visit(
         });
     } else if matches!(language, Language::C | Language::CHeader)
         && let Some(defined) = c::visit(language, node, in_type, source, graph)
+    {
+        return defined;
+    } else if language == Language::Ruby
+        && let Some(defined) = ruby::visit(node, in_type, source, graph)
     {
         return defined;
     }

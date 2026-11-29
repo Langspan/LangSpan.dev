@@ -189,10 +189,25 @@ disturbing the edits sessions have in progress:
 langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--json]
 ```
 
+In this run of langspan 0.16.0, a teammate had pushed a new file and a line
+at the top of `notes.txt` to `main`, while session `claude-code.carol` had an
+uncommitted line at the bottom of `notes.txt`:
+
 ```text
-Moved trunk to 9c2e…, which contains origin/trunk: 14 file(s) taken, 1 merged into uncommitted edits.
-  merged into an edit: docs/security/threat-model.md
-Told 1 session(s) editing those files: claude-code.4fb7….
+$ langspan catch-up
+Moved main to d02e8246c5b623d84fd32092791180ca6ee40c19, which contains origin/main: 1 file(s) taken, 1 merged into uncommitted edits.
+  merged into an edit: notes.txt
+Told 1 session(s) editing those files: claude-code.carol.
+```
+
+`notes.txt` then held both lines, and carol's stayed uncommitted. When the
+incoming change overlaps an edit, nothing moves (exit 1):
+
+```text
+main was not brought up to date with origin/main; nothing was written or moved, because of:
+  notes.txt: the incoming change conflicts with an uncommitted edit
+Run catch-up again once those are resolved.
+Told 1 session(s) editing those files: claude-code.carol.
 ```
 
 It fetches the remote's `BRANCH` (by default the branch the checkout is on)

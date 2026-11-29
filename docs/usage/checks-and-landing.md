@@ -155,7 +155,9 @@ once for each issue a landed commit's message closes (`Fixes #12`,
 ```
 
 `land` then prints `Closed #12`, or `Not closed: #12` when the command
-failed; the landing stands either way. Any other key is refused.
+failed; the landing stands either way. `max_batch` (default 20, at most
+10000) is the number of landings one promotion may carry before `promote`
+warns. Any other key is refused.
 
 Run `langspan land` with no commits to land your session's own: the commits
 `langspan commit --mine` made for this session on `HEAD` (Git's reflog
@@ -178,6 +180,15 @@ nothing lands. `--session ID` names the session holding the turn (default:
 the one session running `commit --mine` here), and `--json` prints the
 configuration, the log's path and the landing's result. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md).
+
+In this run of langspan 0.16.0, `land.json` named `trunk` and the gate
+`["sh", "-c", "test -f notes.txt"]`, and the commit was the session's own:
+
+```text
+$ langspan land 40997ee --session claude-code.carol
+Landed 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk, on check lsh1-check-47a8a55e234533989099da83bfc364a8 for exactly its tree. Your local branches were not changed.
+LANDED 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk: 1 commit(s), the gate passed on exactly its tree.
+```
 
 ### Promote the integration branch with one pull request
 
@@ -206,6 +217,24 @@ when a check failed; nothing is merged then. The default branch's own rules,
 such as reviews or a merge queue, still apply. `promote` never pushes.
 `--dry-run` prints the title and body and changes nothing. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion).
+
+`promote` works only with a `github.com` remote. With any other remote,
+including `--dry-run`, it changes nothing and exits 1:
+
+```text
+origin is not a github.com remote; promote opens its pull request on GitHub through gh
+```
+
+The tests run `promote` against real Git with a stand-in for `gh`; no run
+against GitHub is recorded in these docs.
+
+Nothing holds a green branch back to collect more landings: run
+`promote --merge` again once the checks pass, and it merges then. Each run
+prints the batch, the number of landings it carries and how long ago the
+oldest landed (its commit's committer time, which `land` sets), and
+`--json` gives it as `batch`. The pull request body records the batch
+size, the oldest landing's ID and its time. A batch over `max_batch` adds a
+warning to the output and to the body.
 
 ### Stop the line while the integration branch is red
 

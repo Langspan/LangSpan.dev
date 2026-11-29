@@ -57,7 +57,7 @@ The checksum line prints `OK`. Each `&&` runs the next step only if the one befo
 
 Setup shows one plan and asks once. It connects the agent hosts it finds, starts the coordinator as a login service, and runs `langspan doctor`. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. In Codex, review and trust the hooks with `/hooks`.
 
-To see a refusal before you open an agent, run `langspan demo`. It starts a coordinator of its own in a temporary directory and sends two example sessions' edits of one file through the Claude Code hook. Then it removes everything it made. Your agents, settings and repositories aren't used. Output on macOS; the directory differs on each run:
+To see a refusal before you open an agent, run `langspan demo`. It runs its own coordinator in a temporary directory, sends two example sessions' edits of one file through the Claude Code hook, and removes everything it made. Output on macOS:
 
 ```text
 LangSpan demo: two example sessions, alice and bob, edit one workspace. No agent runs.
@@ -87,7 +87,7 @@ Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigrav
 <details>
 <summary>Limits</summary>
 
-Coordination covers edits that go through the hooks. Interface notices match names and are advisory. The [coordination benchmark](benchmarks/coordination/README.md) has no published result yet. The one-checkout default rests on an unpublished run of one benchmark family with 5 agents ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)); 16 or more agents and the other families are not measured. In one checkout, one agent's unfinished edit can break another's build.
+Coordination covers edits that go through the hooks. Interface notices match names and are advisory. The [coordination benchmark](benchmarks/coordination/README.md) has two runs, with Claude Code on one Mac. In the [first](docs/evidence/k1-benchmark/README.md), knowing peers' tasks was enough, and LangSpan cost more tokens. In the [second](docs/evidence/k1-private-decision/README.md), only the change itself showed its new form: LangSpan passed 10 of 10 combined builds, the other arms 0 of 20. The one-checkout default rests on an unpublished run of one benchmark family with 5 agents ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)); 16 or more agents and the other families are not measured. In one checkout, one agent's unfinished edit can break another's build.
 
 Writes outside the hooks, and edits a host approves after a hold ends, can bypass coordination; your agent host's permissions and your review still apply. A hold doesn't establish that changes in different files are compatible. LangSpan runs on macOS and Linux (glibc 2.35 or later). The macOS binary isn't signed with an Apple Developer ID, so macOS rejects it after a browser download; use the install script or `curl`, or see the [install guide](docs/install.md#a-browser-download-on-macos). No Homebrew formula is published yet.
 
@@ -143,24 +143,26 @@ rm "$(command -v langspan)"
 
 - **Briefings.** At session start and at each new prompt, an agent gets a short summary of related work: other sessions' tasks, the files they're editing and their recent edits, including uncommitted work and linked worktrees.
 - **Edit coordination.** In a shared checkout, the hook refuses a supported edit that overlaps another session's hold on a file or symbol, or that starts from a stale read. The agent can reread, retry or choose other work. A workspace can instead [wait briefly for an active hold](docs/usage.md#coordination-policies); this is off by default.
-- **Interface notices.** A local source index notices changed signatures, renames and removals in Rust, Python, TypeScript and JavaScript, Go, Java, C# and C, and tells related sessions. It matches names, not resolved types.
+- **Interface notices.** A local source index notices changed signatures, renames and removals in Rust, Python, TypeScript and JavaScript, Go, Java, C#, C and Ruby, and tells related sessions. It matches names, not resolved types.
+- **Declared changes and messages.** An intent can name a planned rename, signature change, removal or move of a symbol, and LangSpan tells the sessions whose files mention it. `langspan message --to-path` or `--to-symbol` reaches the sessions working on a file or a name. Claude Code runs record [both](docs/evidence/typed-intents/README.md) [features](docs/evidence/message-paths/README.md).
+- **Typed refactors.** `langspan refactor rename`, `add-parameter` and `move` change one definition and its calls as one admitted edit.
 - **Checks on the combined tree.** Record a check against an exact Git tree, test combined branches, and land only on a matching pass.
-- **Commits in a shared checkout.** `langspan commit --mine` commits only the session's own files and hunks.
+- **Commits and landings in a shared checkout.** `langspan commit --mine` commits only the session's own lines. `langspan land` puts them on an integration branch when the repository's declared check passes; `langspan promote` keeps one pull request from there to the default branch.
 - **Teammates on other machines.** Opt-in sharing through your Git remote publishes work metadata, not source contents. Remote activity informs agents and never blocks a local edit.
 - **CLI and MCP.** Agents and people reach the same operations through hooks, the `langspan` CLI and an MCP server.
 
 ## How it works
 
-One Rust executable runs the local coordinator, the hooks, the CLI and a stdio MCP server, with history in a local SQLite database. You start your agents as usual; their hooks ask the coordinator before supported edits and receive briefings at session start and on each prompt. No account or hosted service is required. [ADR 0001](docs/adr/0001-local-coordination.md) and the [architecture overview](docs/architecture.md) explain the design.
+One Rust executable runs the local coordinator, the hooks, the CLI and a stdio MCP server, with history in a local SQLite database. You start your agents as usual, and their hooks ask the coordinator before supported edits. No account or hosted service is required. [ADR 0001](docs/adr/0001-local-coordination.md) and the [architecture overview](docs/architecture.md) explain the design.
 
 | Host | Status |
 | --- | --- |
 | Claude Code | Verified on a real host |
 | Codex | Verified on a real host (codex-cli 0.171.0) |
-| Antigravity, the Google host | Verified on a real host (Antigravity CLI `agy` 1.5.14): edit admission, conflict and stale-source refusals, and the install ([evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496)). `admit --ttl-ms` is capped at 60 seconds, and a resumed conversation sends no `SessionStart`; its first `PreInvocation` registers it. |
+| Antigravity, the Google host | Verified on a real host (Antigravity CLI `agy` 1.5.14): edit admission, conflict and stale-source refusals, and the install ([evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496)), with [two limits](docs/usage/connect-a-native-agent.md#antigravity). |
 | Cursor | Built from documentation; not yet verified on a real host |
 
-Gemini CLI support was removed after Google deprecated it. To remove an earlier install, run `langspan uninstall --hosts gemini-cli --apply`.
+LangSpan no longer supports Gemini CLI; to remove an earlier install, see [the connect guide](docs/usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install).
 
 ## Documentation
 

@@ -5,13 +5,20 @@ this machine. The hooks record a turn's counts at its stop, but only when you
 turn it on, because it means reading the session's transcript, which holds
 your prompts and the model's replies.
 
+To turn it on, run `langspan install --hosts claude-code --usage on --apply`.
+In this run of langspan 0.16.0, the `Stop` hook read one real Claude Code
+transcript, recorded its 42 messages as one turn of session `carol`, and
+`usage` printed:
+
 ```text
-$ langspan install --hosts claude-code --usage on --apply
-$ langspan usage demo --since 2027-03-12T00:00:00Z
+$ langspan usage demo
 session            host         model            input  output  cache_w  cache_r
-claude-code.4f1a…  claude-code  claude-opus-5-5  41.2k  18.9k   220k     3.1M
-12 turn(s): 41.2k input, 18.9k output, 220k cache write and 3.1M cache read tokens in all.
+claude-code.caro…  claude-code  claude-opus-5-5  82     16.8k   110k     3.6M
+1 turn(s): 82 input, 16.8k output, 110k cache write and 3.6M cache read tokens in all.
 ```
+
+Before any turn is recorded, it prints `No token counts recorded. Install the
+hooks with --usage on to record each turn's at its stop.`
 
 `--usage on` works with `install`, `setup` and `hooks install claude-code`;
 installing again without it turns it off. Off, the hooks open no transcript.

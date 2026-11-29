@@ -178,12 +178,55 @@ fn csharp_call_site(node: Node, source: &[u8]) -> Option<Call> {
     })
 }
 
+/// A Ruby call with an argument list: `a.f(x)`, `f(x)` and `f x`. `a.f`
+/// and a bare `f` have none and are left out. Keyword arguments are counted
+/// as the one hash they make; a splat makes the count unknown.
+fn ruby_call_site(node: Node, source: &[u8]) -> Option<Call> {
+    if node.kind() != "call" {
+        return None;
+    }
+    let name = node.child_by_field_name("method")?;
+    let arguments = node.child_by_field_name("arguments")?;
+    let name_text = text(name, source);
+    if name_text.is_empty() || name_text.len() > NAME_BYTES {
+        return None;
+    }
+    let mut count = 0u32;
+    let mut hash = false;
+    let mut cursor = arguments.walk();
+    let mut known = true;
+    for argument in arguments.named_children(&mut cursor) {
+        match argument.kind() {
+            kind if kind.contains("comment") => {}
+            "block_argument" => {}
+            "splat_argument" | "hash_splat_argument" => known = false,
+            "pair" => {
+                if !hash {
+                    count += 1;
+                }
+                hash = true;
+            }
+            _ => count += 1,
+        }
+    }
+    Some(Call {
+        name: name_text.to_owned(),
+        line: line(name),
+        lines: (line(node), end_line(node)),
+        args: known.then_some(count),
+        member: node.child_by_field_name("receiver").is_some(),
+    })
+}
+
 fn call_site(language: Language, node: Node, source: &[u8]) -> Option<Call> {
     if language == Language::Java {
         return java_call_site(node, source);
     }
     if language == Language::CSharp {
         return csharp_call_site(node, source);
+    }
+    if language == Language::Ruby {
+        return ruby_call_site(node, source);
     }
     let call_kind = match language {
         Language::Python => "call",
@@ -257,6 +300,7 @@ pub fn arity(language: Language, signature: &str) -> Option<Arity> {
             vec![format!("{signature} {{}}")]
         }
         Language::Python => vec![format!("{signature}:\n    pass\n")],
+        Language::Ruby => vec![format!("{signature}\nend\n")],
         Language::TypeScript | Language::Tsx => vec![
             format!("{signature} {{}}"),
             format!("{signature} => {{}}"),
@@ -310,6 +354,7 @@ fn is_function(language: Language, kind: &str) -> bool {
             matches!(kind, "method_declaration" | "constructor_declaration")
         }
         Language::C | Language::CHeader => kind == "function_definition",
+        Language::Ruby => matches!(kind, "method" | "singleton_method"),
     }
 }
 
@@ -379,6 +424,9 @@ fn parameters(language: Language, function: Node, source: &[u8]) -> Option<Arity
     }
     if matches!(language, Language::C | Language::CHeader) {
         return crate::c::arity(function, source);
+    }
+    if language == Language::Ruby {
+        return crate::ruby::arity(function);
     }
     let list = function.child_by_field_name("parameters")?;
     if language == Language::CSharp {

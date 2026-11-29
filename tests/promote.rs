@@ -132,14 +132,15 @@ impl World {
         let _ = fs::remove_dir_all(&dir);
         calls
     }
-    fn promote(&self, flags: &[&str]) -> (i32, Value) {
+    /// `langspan promote` with `flags`, the fake `gh` first on `PATH`.
+    fn run(&self, flags: &[&str]) -> std::process::Output {
         let path = format!(
             "{}:{}",
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["promote", "--json", "--state-dir"])
+        Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .args(["promote", "--state-dir"])
             .arg(self.base.join("state"))
             .args(flags)
             .current_dir(self.work())
@@ -147,7 +148,10 @@ impl World {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
-            .unwrap();
+            .unwrap()
+    }
+    fn promote(&self, flags: &[&str]) -> (i32, Value) {
+        let output = self.run(&[&["--json"], flags].concat());
         let stdout = String::from_utf8_lossy(&output.stdout);
         let value = serde_json::from_str(&stdout).unwrap_or_else(
             |_| json!({"stdout": stdout, "stderr": String::from_utf8_lossy(&output.stderr)}),
@@ -316,6 +320,80 @@ fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
         main,
         "promote never pushes"
     );
+}
+
+/// Issue #740. Real Git, because the batch's oldest landing is Git's
+/// committer time across the range, which history order doesn't give.
+#[test]
+fn each_promotion_records_its_batch_and_warns_over_max_batch() {
+    let (world, old, _) = World::new();
+    world.github(
+        "merged",
+        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    let (code, small) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{small}");
+    assert_eq!(
+        (&small["batch"]["over"], &small["batch"]["max_batch"]),
+        (&json!(false), &json!(20)),
+        "{small}"
+    );
+    assert!(
+        !small["body"].as_str().unwrap().contains("max_batch"),
+        "{small}"
+    );
+    // A landing in the middle of the history is the oldest by its landing
+    // time, and it lowers the repository's limit below the four landings
+    // then waiting.
+    let work = world.work();
+    let config = json!({"version": 1, "onto": "trunk", "gate": ["true"], "max_batch": 2});
+    fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+    git(&work, &["add", "."]);
+    let landed_s: u64 = 1_793_491_200; // 2026-11-01T00:00:00Z
+    let status = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["commit", "-q", "-m", "chore: smaller batches"])
+        .current_dir(&work)
+        .env("GIT_COMMITTER_DATE", format!("@{landed_s} +0000"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let oldest = git(&work, &["rev-parse", "--short", "HEAD"]);
+    world.commit("e.txt", "feat: e");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let (code, large) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "a large batch still promotes: {large}");
+    let batch = &large["batch"];
+    assert_eq!(
+        (
+            large["changes"].as_u64(),
+            batch["over"].as_bool(),
+            batch["max_batch"].as_u64()
+        ),
+        (Some(4), Some(true), Some(2)),
+        "{large}"
+    );
+    assert_eq!(batch["oldest"], oldest.trim(), "{large}");
+    assert_eq!(batch["oldest_landed_ms"], landed_s * 1000, "{large}");
+    assert!(
+        batch["oldest_age_s"].as_u64().unwrap() >= 28 * 86_400,
+        "{large}"
+    );
+    // Git writes a zero offset as `Z` or `+00:00`, by version.
+    let at = batch["oldest_landed_at"].as_str().unwrap();
+    assert!(at.starts_with("2026-11-01T00:00:00"), "{large}");
+    let body = large["body"].as_str().unwrap();
+    assert!(body.contains(oldest.trim()) && body.contains(at), "{body}");
+    assert!(body.contains("max_batch of 2"), "{body}");
+    // The person reading the plain output is warned too.
+    let said = String::from_utf8_lossy(&world.run(&["--dry-run"]).stdout).into_owned();
+    let warned: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains("max_batch 2"))
+        .collect();
+    assert_eq!(warned.len(), 1, "{said}");
 }
 
 #[test]

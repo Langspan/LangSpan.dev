@@ -1129,6 +1129,114 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
     );
 }
 
+/// Roadmap D6, Ruby: a Rails-style layout is indexed, looked up and counted,
+/// a private method is no one's interface, and the issue's example notice, in
+/// Ruby, reaches the session whose file calls the changed method. A real
+/// coordinator and Git repository: the scan, the index pass and the notice at
+/// a prompt are what is verified.
+#[test]
+fn a_ruby_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    let orders = "require_relative \"cart\"\n\nmodule Shop\n  class Orders\n    def place(cart)\n      audit(cart)\n      cart\n    end\n\n    private\n\n    def audit(cart)\n      cart\n    end\n  end\nend\n";
+    let checkout = "require_relative \"orders\"\n\nmodule Shop\n  class Checkout\n    def submit(cart)\n      Orders.new.place(cart)\n    end\n  end\nend\n";
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            ("lib/shop/orders.rb", orders),
+            ("lib/shop/checkout.rb", checkout),
+            (
+                "lib/shop/report.rb",
+                "module Shop\n  def self.total = 0\nend\n",
+            ),
+            ("Gemfile", "source 'https://rubygems.org'\n"),
+        ],
+    );
+    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
+    let place = &found["symbols"][0];
+    assert_eq!(place["path"], "lib/shop/orders.rb");
+    assert_eq!(
+        (place["line"].as_u64(), place["kind"].as_str()),
+        (Some(5), Some("method"))
+    );
+    assert_eq!(place["signature"], "def place(cart)");
+    assert_eq!(place["exported"], true);
+    let audit = w.graph("symbol", "audit");
+    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
+    assert_eq!(
+        paths(&w.graph("references", "place")["references"]),
+        ["lib/shop/checkout.rb:6"]
+    );
+    let impact = w.graph("impact", "lib/shop/orders.rb");
+    assert!(
+        paths(&impact["references"])
+            .iter()
+            .any(|path| path.starts_with("lib/shop/checkout.rb")),
+        "{impact:#}"
+    );
+    // Ruby is indexed, so it is not reported as another language.
+    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
+    let spots: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        spots["outcome"]["blind_spots"]["unsupported_languages"],
+        json!([]),
+        "{spots:#}"
+    );
+
+    // Bob works on checkout.rb; Alice changes `audit`, then `place`.
+    w.edits(
+        "bob",
+        "b1",
+        "lib/shop/checkout.rb",
+        &format!("{checkout}# touched\n"),
+    );
+    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits(
+        "alice",
+        "a1",
+        "lib/shop/orders.rb",
+        &orders.replace("def audit(cart)", "def audit(cart, level)"),
+    );
+    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
+        outcome["symbols"][0]["signature"] == "def audit(cart, level)"
+    });
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "a private method is no one's interface"
+    );
+    w.edits(
+        "alice",
+        "a2",
+        "lib/shop/orders.rb",
+        &orders.replace("def place(cart)", "def place(cart, coupon)"),
+    );
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    assert!(
+        context.contains(r#"Interface change in "lib/shop/orders.rb""#),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.alice"), "{context}");
+    assert!(
+        context.contains(
+            r#"method "place" changed from "def place(cart)" to "def place(cart, coupon)""#
+        ),
+        "{context}"
+    );
+    assert!(context.contains(r#""lib/shop/checkout.rb""#), "{context}");
+    assert!(
+        !context.contains("report.rb"),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
 /// A workspace removed, changed while unregistered, and registered again
 /// under the same ID and root is a new start: its next scan is a baseline,
 /// not a comparison with what was indexed before the removal.

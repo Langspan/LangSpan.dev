@@ -167,6 +167,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--prompt-summary", Some("off")),
     ("--code-briefing", Some("off")),
     ("--presence", Some("off")),
+    ("--replay", Some("RESULTS")),
     ("--presence-minutes", Some("5")),
     ("--max-peers", Some("4")),
     ("--remote", Some("origin")),

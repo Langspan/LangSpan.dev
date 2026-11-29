@@ -150,6 +150,16 @@ every check on its head has passed. It never pushes.**
   LangSpan keeps no GitHub credential. `--dry-run` prints the title and body
   and changes nothing.
 
+- **Small batches** (29 November 2026, [issue #740](https://github.com/Langspan/LangSpan.dev/issues/740),
+  part of #738). `promote` has no minimum batch and no schedule: `--merge`
+  asks for the merge the first time every check has passed. Each run
+  reports its batch: the landings it carries, and the oldest of them by
+  committer time, which `land` sets when it replays a commit, with its age.
+  The body records the size, the oldest landing's ID and its committer time
+  as Git gives it, not its age, so the same batch keeps the same body. Above `max_batch` in
+  `.langspan/land.json` (default 20) it warns, in the output and the body;
+  it still promotes, because holding a batch back would only grow it.
+
 A person or a loop runs `promote`. Nothing runs it on a timer, and it
 doesn't merge the default branch back into the integration branch.
 

@@ -1,7 +1,7 @@
 # Look up symbols and affected files
 
 The source index finds definitions and name mentions in Rust, Python,
-TypeScript/JavaScript (including TSX/JSX), Go, Java, C# and C; `langspan doctor`
+TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C and Ruby; `langspan doctor`
 lists them. A Java definition is exported when another package can reach it:
 `public` or `protected`, or a member of an interface that is not `private`.
 A C# definition is exported when another assembly can reach it: `public`,
@@ -12,6 +12,11 @@ A C function or `const` object in a `.c` file is exported unless it is
 `static`; everything in a header (`.h`) is exported, since every file that
 includes it can use it. A `.h` file of a C++ project parses only as far as C
 allows and is marked partial.
+A Ruby method is exported unless a bare `private` or `protected` precedes it
+in its class, it follows `private def`, or `private :name` names it; a
+constant is exported unless `private_constant` names it. Only that text is
+read, not what runs: a method made private by `define_method` or a computed
+argument stays exported. A `Foo::Bar` class is the symbol `Bar`.
 It updates after complete Git
 scans and can lag changes on disk. Replace `PROJECT` with a registered workspace,
 `upload` with the name to look up, and `src/api.rs` with the file to inspect:
@@ -126,7 +131,9 @@ definition was found:
   imports in TypeScript and JavaScript (`./store` is `src/store.ts`,
   `src/store/index.ts` or the `.ts` file a `./store.js` is built from), Python
   modules, Rust `crate::`, `super::` and `self::` paths, and a C
-  `#include "..."` from the including file's directory are resolved.
+  `#include "..."` from the including file's directory, and a Ruby
+  `require_relative`, are resolved. A Ruby `require` goes through the load
+  path, which is not read.
 - `name`: every function, method or type of the name. Go, Java and C# imports
   name packages and namespaces, not files, so their steps are always found
   by name.
@@ -622,18 +629,21 @@ and passes a default argument last in every call, as one change:
   --parameter 'retries: u32' --default 3
 ```
 
+Output of langspan 0.16.0:
+
 ```text
-Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:1): 2 line(s) in 2 file(s).
+Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:2): 2 line(s) in 2 file(s).
 --- a/src/cli.rs
 +++ b/src/cli.rs
-@@ -5,1 +5,1 @@
--    net::upload("upload");
-+    net::upload("upload", 3);
+@@ -4,1 +4,1 @@
+-    net::upload("a.txt")
++    net::upload("a.txt", 3)
 --- a/src/net.rs
 +++ b/src/net.rs
-@@ -1,1 +1,1 @@
--pub fn upload(path: &str) -> usize {
-+pub fn upload(path: &str, retries: u32) -> usize {
+@@ -2,1 +2,1 @@
+-pub fn upload(path: &str) -> bool {
++pub fn upload(path: &str, retries: u32) -> bool {
+Dry run: nothing was changed. Add --apply --session ID to write it as that session's change.
 ```
 
 The files are searched, and the plan written, as for a rename. Each site's
@@ -660,26 +670,31 @@ directory, and rewrites the paths that reach it through the module it leaves:
 ./target/release/langspan refactor move PROJECT --symbol upload --to src/transfer.rs
 ```
 
+Output of langspan 0.16.0; the doc comment moves with the function:
+
 ```text
-Move upload to src/transfer.rs (defined at src/net.rs:1): 7 line(s) in 3 file(s).
+Move upload to src/transfer.rs (defined at src/net.rs:2): 9 line(s) in 3 file(s).
 --- a/src/cli.rs
 +++ b/src/cli.rs
-@@ -6,1 +6,1 @@
--    net::upload("upload");
-+    transfer::upload("upload");
+@@ -4,1 +4,1 @@
+-    net::upload("a.txt")
++    transfer::upload("a.txt")
 --- a/src/net.rs
 +++ b/src/net.rs
-@@ -1,3 +0,0 @@
--pub fn upload(path: &str) -> usize {
--    path.len()
+@@ -1,4 +0,0 @@
+-/// Sends a file.
+-pub fn upload(path: &str) -> bool {
+-    !path.is_empty()
 -}
 --- a/src/transfer.rs
 +++ b/src/transfer.rs
-@@ -1,0 +2,4 @@
+@@ -2,0 +3,5 @@
 +
-+pub fn upload(path: &str) -> usize {
-+    path.len()
++/// Sends a file.
++pub fn upload(path: &str) -> bool {
++    !path.is_empty()
 +}
+Dry run: nothing was changed. Add --apply --session ID to write it as that session's change.
 ```
 
 Rust and Go are moved; other languages refuse `--apply`. The destination must
@@ -713,6 +728,42 @@ Each step has the fields of `langspan_refactor`:
 ./target/release/langspan refactor recipe PROJECT --name tidy
 ./target/release/langspan refactor recipe PROJECT --name tidy --apply --session claude-code.alice
 ```
+
+Output of langspan 0.16.0 for the `--apply` run of that recipe, as the hook
+session `claude-code.carol`:
+
+```text
+Recipe tidy: 2 step(s).
+Step 1 of 2, upload to put_file (defined at src/net.rs:2): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -4,1 +4,1 @@
+-    net::upload("a.txt")
++    net::put_file("a.txt")
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -2,1 +2,1 @@
+-pub fn upload(path: &str) -> bool {
++pub fn put_file(path: &str) -> bool {
+Applied: 2 file(s) written as one change of claude-code.carol.
+Step 2 of 2, add parameter retries: u32 to put_file (defined at src/net.rs:2): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -4,1 +4,1 @@
+-    net::put_file("a.txt")
++    net::put_file("a.txt", 3)
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -2,1 +2,1 @@
+-pub fn put_file(path: &str) -> bool {
++pub fn put_file(path: &str, retries: u32) -> bool {
+Applied: 2 file(s) written as one change of claude-code.carol.
+Applied 2 of 2 step(s).
+```
+
+`--session` takes the ID a hook registered, `SOURCE.HOST` as `langspan
+status` shows it. A session started with `langspan session start` under a
+bare name is refused with that reason, and nothing is written.
 
 A recipe holds 1 to 16 steps in a regular file of at most 64 KiB; a symbolic
 link is refused. The dry run plans only the first step, since each later
