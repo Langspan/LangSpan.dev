@@ -149,6 +149,7 @@ InflightSymbol
 Intent
 IntentOverlap
 IntentOverlaps
+IntentPart
 InterfaceCause
 InterfaceChange
 InterfaceGrade
@@ -214,6 +215,7 @@ MAX_HOSTS
 MAX_IMPACT_DEPTH
 MAX_INFLIGHT_TOLD
 MAX_INTENT_OVERLAPS
+MAX_INTENT_PARTS
 MAX_INTENT_SUMMARY_BYTES
 MAX_KEYS
 MAX_KEY_BASES
@@ -331,6 +333,7 @@ PUBLICATION_BYTES
 PartialFile
 PathFacts
 PathOutcomes
+PartKind
 PathRefusal
 PathRegions
 PathStep

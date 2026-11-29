@@ -54,7 +54,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  for its push turn, or remote sharing is on
   session start ID WORKSPACE      Register or reattach a logical session
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS
+  intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
+                                 --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
   intent end SESSION             End a work intention
   reserve SESSION KEY [AFTER]    Take the next number of KEY (adr, migration) for this
                                  repository: above AFTER and every number given out

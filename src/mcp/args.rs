@@ -41,6 +41,24 @@ pub(super) struct IntentSetArgs {
     /// Contracts the work reads, in the same form, at most 8.
     #[serde(default)]
     pub(super) reads: Vec<String>,
+    /// Typed parts of the work, at most 8: `kind` (`rename`, `change_signature`,
+    /// `remove` or `move`) of `symbol`, with `to` for a rename or move. A peer
+    /// whose plan or files meet the symbol is told. Advisory.
+    #[serde(default)]
+    pub(super) parts: Vec<IntentPartArg>,
+}
+
+/// One typed part of an intent (issue #33).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct IntentPartArg {
+    /// `rename`, `change_signature`, `remove` or `move`.
+    pub(super) kind: String,
+    /// The name acted on: 1 to 128 letters, digits, underscores, dollars, dots or colons.
+    pub(super) symbol: String,
+    /// The new name, required for a rename; optional for a move.
+    #[serde(default)]
+    pub(super) to: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

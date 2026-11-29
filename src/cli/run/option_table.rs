@@ -151,6 +151,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--summary", Some("text")),
     ("--changes", Some("event-types,mcp-tools")),
     ("--reads", Some("wire-protocol")),
+    ("--kind", Some("rename")),
     ("--ttl-ms", Some("1000")),
     ("--after", Some("0")),
     ("--limit", Some("5")),

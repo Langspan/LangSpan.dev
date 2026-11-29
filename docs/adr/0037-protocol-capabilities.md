@@ -46,7 +46,7 @@ order. The table below is generated: each row's fields are
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
 | `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
-| `intent_contracts` | an intent's `changes` and `reads` contracts, the `intent_plan` command, and the `contract` overlaps of an intent outcome (ADR 0047, issue #716) | none |
+| `intent_contracts` | an intent's `changes` and `reads` contracts and its typed `parts` (a rename, signature change, removal or move of a symbol), the `intent_plan` command, the `contract` overlaps of an intent outcome (ADR 0047, issue #716), and a briefing peer's `predicted` and `prediction_unavailable` (ADR 0017, issue #33) | none |
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) | none |
 | `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) | none |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
