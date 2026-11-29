@@ -121,3 +121,4 @@
 {"type":"session_stopped","session_id":"bob","released":[],"failure":"rate_limit","at_ms":70,"generation":2}
 {"type":"session_limited","session_id":"bob","kind":"rate_limit","at_ms":70,"generation":2}
 {"type":"git_trouble_observed","session_id":"bob","workspace_id":"work","kind":"conflict","verb":"merge","at_ms":71,"generation":2}
+{"type":"usage_recorded","session_id":"bob","workspace_id":"work","model":"claude-opus-5-5","tokens":{"input":2,"output":40,"cache_write":900,"cache_read":12000},"at_ms":72,"generation":2}

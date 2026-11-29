@@ -30,6 +30,15 @@ removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
 and `uninstall --hosts gemini-cli` still removes an earlier install.
 
+**Token accounting (J10, issue #92).** With `--usage on`, off by default, the
+Claude Code hook reads each turn's new transcript lines at its stop and
+records their token counts as `usage_recorded`; `langspan usage` sums them
+per session, host and model, with a cost only from the owner's
+`prices.json`. A real Claude Code run recorded each turn's counts equal to
+the host's own figures, and a resumed turn's stop read only what it added
+([evidence](evidence/token-accounting/README.md)). No host run has started a
+subagent or ended a turn on an error with it on.
+
 **Git trouble baseline (H10, issue #83).** After each `Bash` call on Claude
 Code and Codex, the hook reads the command's result in memory and records a
 conflict, rejected push or revert as `git_trouble_observed` (a kind and a
