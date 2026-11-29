@@ -1,0 +1,340 @@
+{
+  "version": 10,
+  "request_id": "read",
+  "replayed": false,
+  "generation": 1,
+  "lease_valid": null,
+  "outcome": {
+    "type": "events",
+    "events": [
+      {
+        "seq": 1,
+        "event": {
+          "type": "booted",
+          "generation": 1
+        }
+      },
+      {
+        "seq": 2,
+        "event": {
+          "type": "conflict_table_loaded",
+          "sha256": "86a8c19bdbddde102aaa360802ea6618c40e6240ed18ce7693bb75f74d240eb3"
+        }
+      },
+      {
+        "seq": 3,
+        "event": {
+          "type": "clock_anchored",
+          "anchor": {
+            "generation": 1,
+            "clock_ms": 2310224979,
+            "wall_ms": 1795960888440
+          }
+        }
+      },
+      {
+        "seq": 4,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "codex",
+            "at_ms": 2310224995,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 5,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "cursor",
+            "at_ms": 2310224995,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 6,
+        "event": {
+          "type": "workspace_registered",
+          "workspace": {
+            "workspace_id": "live",
+            "root": "/work/demo"
+          }
+        }
+      },
+      {
+        "seq": 7,
+        "event": {
+          "type": "workspace_git_observed",
+          "git": {
+            "workspace_id": "live",
+            "repository_id": "local-00707ed919c9f80919aacf14aeb74e50",
+            "branch_ref": "refs/heads/main"
+          }
+        }
+      },
+      {
+        "seq": 8,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.starter-0034",
+            "workspace_id": "live",
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 9,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.starter-0034",
+          "at_ms": 2310225052,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 10,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.starter-0034",
+          "bytes": 53,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 11,
+        "event": {
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-10-0",
+            "workspace_id": "live",
+            "branch_ref": "HEAD",
+            "head_oid": "46c980214174767ca75d497cef3d8e2876fb8e84",
+            "tree_oid": "ade6a4e1774f6a214f8c08652549a52bb48f7828",
+            "observed_at_ms": 2310225127,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 12,
+        "event": {
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-10-1",
+            "workspace_id": "live",
+            "branch_ref": "refs/heads/main",
+            "head_oid": "46c980214174767ca75d497cef3d8e2876fb8e84",
+            "tree_oid": "ade6a4e1774f6a214f8c08652549a52bb48f7828",
+            "observed_at_ms": 2310225127,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 13,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+            "workspace_id": "live",
+            "generation": 1,
+            "headless": true
+          }
+        }
+      },
+      {
+        "seq": 14,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "at_ms": 2310225382,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 15,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+            "workspace_id": "live",
+            "generation": 1,
+            "headless": true
+          }
+        }
+      },
+      {
+        "seq": 16,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+          "at_ms": 2310225389,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 17,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "bytes": 77,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 18,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+          "bytes": 77,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 19,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "summary": "Run exactly this command with the Bash tool, once: langspan --state-dir /work/demo/state admit claude…",
+          "line_digests": [
+            "708ab5e95146013edce7c94b4e13499a",
+            "ef4015f1204dfd8cdf62cbabe134dbf1"
+          ],
+          "at_ms": 2310225611,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 20,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+          "summary": "Run exactly this command with the Bash tool, once: langspan --state-dir /work/demo/state admit claude…",
+          "line_digests": [
+            "708ab5e95146013edce7c94b4e13499a",
+            "ef4015f1204dfd8cdf62cbabe134dbf1"
+          ],
+          "at_ms": 2310225616,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 21,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "signature": "57f40c279f94bcb6",
+          "told_at_ms": 2310225635
+        }
+      },
+      {
+        "seq": 22,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "bytes": 774,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 23,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "signature": "57f40c279f94bcb6",
+          "told": [
+            5347805975011463919,
+            6373500547618639273
+          ]
+        }
+      },
+      {
+        "seq": 24,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+          "signature": "cb4c269602718385",
+          "told_at_ms": 2310225641
+        }
+      },
+      {
+        "seq": 25,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+          "bytes": 774,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 26,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+          "signature": "cb4c269602718385",
+          "told": [
+            6663905294203510836,
+            15412383743506560038
+          ]
+        }
+      },
+      {
+        "seq": 27,
+        "event": {
+          "type": "lease_granted",
+          "lease": {
+            "lease_id": "a-1",
+            "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+            "workspace_id": "live",
+            "paths": [
+              "src/cli.rs",
+              "src/net.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 2310290345,
+            "status": "active"
+          }
+        }
+      },
+      {
+        "seq": 28,
+        "event": {
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.00000034-0000-4000-8000-000000000001",
+          "operation_ids": [
+            "lsh1-op-9af664357464f4e4d9cc0573072a2404"
+          ],
+          "calls": 1,
+          "at_ms": 2310230436,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 29,
+        "event": {
+          "type": "lease_granted",
+          "lease": {
+            "lease_id": "a-2",
+            "session_id": "claude-code.00000034-0000-4000-8000-000000000002",
+            "workspace_id": "live",
+            "paths": [
+              "src/ui.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 2310290843,
+            "status": "active"
+          }
+        }
+      }
+    ]
+  }
+}
