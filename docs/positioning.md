@@ -98,7 +98,9 @@ symbol publication is not a released capability. See
   [K1: coordination benchmark](https://github.com/Langspan/LangSpan.dev/issues/172).
   External research motivates the problem, not LangSpan's efficacy.
 - The current core is Apache-2.0. Do not announce enterprise features, a
-  hosted service, a pricing commitment, or unshipped roadmap work.
+  hosted service, a pricing commitment, or unshipped roadmap work. Say
+  "open source"; make no promise about what stays free
+  ([ADR 0057](adr/0057-open-core-and-an-optional-team-layer.md)).
 
 ## Public entry points
 
