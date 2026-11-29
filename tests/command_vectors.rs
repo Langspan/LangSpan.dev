@@ -94,6 +94,7 @@ vectors! {
         History => "history-command-v10.json",
         Today => "today-command-v10.json",
         GitTrouble => "git-trouble-command-v10.json",
+        Collisions => "collisions-command-v10.json",
         Report => "report-command-v10.json",
         Count => "count-command-v10.json",
         Usage => "usage-command-v10.json",
@@ -238,6 +239,7 @@ fn recorded_route(op: &str) -> Route {
         "check_write" | "check_calls" | "examples" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "git_trouble" => Route::Store,
+        "collisions" => Route::Store,
         "events" | "today" | "report" | "count" | "history" | "status_records" | "changes"
         | "remote_sent" | "compact" | "show_message" | "message_status" | "usage" => Route::Store,
         "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"

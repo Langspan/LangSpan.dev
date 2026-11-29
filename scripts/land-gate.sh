@@ -2,9 +2,9 @@
 # The landing gate: what `langspan land COMMIT...` runs on exactly the result
 # before it pushes (.langspan/land.json, ADR 0054). It runs every check CI
 # runs on a pull request, as CI writes it (tests/land_gate_ci.rs fails when a
-# workflow gains one this lacks), and the tests CI's full lane alone runs
-# that once broke trunk: each check CI had and landing lacked let a failure
-# through for hours on 28 November 2026. Each step's output is kept; the
+# workflow gains one this lacks), and CI's full lane, which the merge queue
+# and main run: each check CI had and landing lacked let a failure through
+# for hours on 28 and 29 November 2026. Each step's output is kept; the
 # last line names the step that failed, after its real error.
 #
 # Build output is shared through the caller's environment (CARGO_TARGET_DIR,
@@ -41,14 +41,16 @@ step "architecture ratchets" python3 -I -B scripts/ratchets.py --check .
 # Before the TypeScript step, whose node_modules the content check would scan.
 step "content check" python3 -I -B scripts/content-check.py .
 step "workflow audit" zizmor --offline .
-# CI's own check, its pull-request lane: format, dependency policy,
-# advisories, unused dependencies, both clippy passes, the docs and the fast
-# tests with HOME at a foreign home.
-step "CI's check, fast lane" env LANGSPAN_CHECK_LANE=fast sh scripts/check.sh
-# CI's full lane only, so the fast lane above leaves them out.
-step "ratchet and docs version tests" cargo nextest run --locked --test ratchets --test versions_in_docs \
-  --status-level fail --final-status-level fail
-step "benchmark dry runs" cargo nextest run --locked --profile ci --test benchmark_harness -E 'test(/^dry_run_/)' \
-  --status-level fail --final-status-level fail
+# CI's own check, its full lane: format, dependency policy, advisories,
+# unused dependencies, both clippy passes over the workspace, the docs,
+# every test of the workspace under nextest's default profile with HOME at a
+# foreign home (the benchmark dry runs included) and the demonstration.
+# Every setting is given, so one the landing inherits cannot narrow it. The
+# release build is left out, as CI does except at night. A failed test gets
+# two more tries, as in CI's full lane, so load on a shared machine does not
+# refuse a landing; a test that fails every try still does.
+step "CI's check, full lane" env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true \
+  LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default \
+  NEXTEST_RETRIES=2 sh scripts/check.sh
 step "TypeScript client" typescript
 echo "land-gate: passed"

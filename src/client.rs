@@ -405,6 +405,54 @@ mod unix {
         }
 
         #[test]
+        fn a_status_too_large_for_a_frame_is_read_from_its_records() {
+            // 29 November 2026: the dogfood coordinator's status no longer
+            // fitted a frame, so `land` and `status` refused before starting.
+            use langspan_core::{Command, ErrorCode, Outcome, StatusRecord, Workspace};
+            let workspace = Workspace {
+                workspace_id: "app".into(),
+                root: "/w".into(),
+                verified_overlaps: Vec::new(),
+            };
+            let mut asked = Vec::new();
+            let (state, summary) = crate::client::status_with(
+                |command| {
+                    asked.push(format!("{command:?}"));
+                    Ok(match command {
+                        Command::Status => Outcome::Error {
+                            code: ErrorCode::ResponseTooLarge.as_str().into(),
+                            message: "response exceeds 64 KiB".into(),
+                        },
+                        _ => Outcome::StatusRecords {
+                            records: vec![StatusRecord::Workspace {
+                                key: "app".into(),
+                                workspace: workspace.clone(),
+                            }],
+                            next: None,
+                        },
+                    })
+                },
+                &["workspaces"],
+            )
+            .unwrap();
+            assert_eq!(state.workspaces.get("app"), Some(&workspace));
+            assert!(summary.omitted.is_empty());
+            assert_eq!(asked.len(), 2, "{asked:?}");
+            // Any other refusal is still the caller's error.
+            let refused = crate::client::status_with(
+                |_| {
+                    Ok(Outcome::Error {
+                        code: "busy".into(),
+                        message: "later".into(),
+                    })
+                },
+                &[],
+            )
+            .unwrap_err();
+            assert_eq!(refused.to_string(), "busy: later");
+        }
+
+        #[test]
         fn a_refused_status_page_is_told_from_an_unreadable_one() {
             use langspan_core::{Outcome, StatusRecord};
             let refused = crate::client::read_all(|_| {
@@ -974,14 +1022,18 @@ pub fn full_state(state_dir: &std::path::Path) -> Result<langspan_core::State, C
 /// (`read_all`). A caller that decides from one of these parts (a retry's
 /// earlier landing, a workspace's scan) names it here rather than trusting
 /// a view that may have left it out. Names are those of
-/// `StatusSummary::omitted`.
+/// `StatusSummary::omitted`. A coordinator whose view does not fit a frame
+/// even so refuses it as too large; then every record is read instead.
 pub fn status_with(
     mut ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
     needed: &[&str],
 ) -> Result<(langspan_core::State, langspan_core::StatusSummary), ClientError> {
-    use langspan_core::{Command, Outcome};
+    use langspan_core::{Command, ErrorCode, Outcome};
     let (mut view, mut summary) = match ask(Command::Status)? {
         Outcome::Status { state, summary } => (state, summary.unwrap_or_default()),
+        Outcome::Error { code, .. } if code == ErrorCode::ResponseTooLarge.as_str() => {
+            return Ok((read_all(&mut ask)?, Default::default()));
+        }
         Outcome::Error { code, message } => {
             return Err(ClientError::Refused(format!("{code}: {message}")));
         }

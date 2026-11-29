@@ -35,6 +35,11 @@ const NOT_AS_WRITTEN: &[(&str, Option<&str>, &str)] = &[
         "the online audits need CI's token, which a landing never reads",
     ),
     (
+        "cargo nextest run --locked --profile ci --test benchmark_harness",
+        Some("LANGSPAN_CHECK_LANE=full"),
+        "the full lane runs every test, the benchmark dry runs included",
+    ),
+    (
         "bash scripts/ci-changes.sh",
         None,
         "picks which CI jobs a change needs; the gate runs all of them",
@@ -181,6 +186,35 @@ fn the_landing_gate_runs_every_check_ci_runs_on_a_pull_request() {
         "scripts/land-gate.sh lacks what CI runs on a pull request; add it to the gate, or list it in NOT_AS_WRITTEN with the reason:\n{}",
         missing.join("\n")
     );
+}
+
+/// CI's full lane as the gate runs it: every test under nextest's default
+/// profile and both clippy passes over the whole workspace, with the two
+/// retries check.yml gives the full lane. Each setting is given, so a value
+/// the landing inherits cannot narrow the lane.
+const FULL_LANE: &str = "env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default NEXTEST_RETRIES=2 sh scripts/check.sh";
+
+#[test]
+fn the_landing_gate_runs_ci_s_full_lane_not_only_the_pull_request_lane() {
+    // 28 and 29 November 2026: tests only the full lane (the merge queue
+    // and main) runs got past a gate that ran the fast lane, and blocked
+    // every merge into main until someone fixed them.
+    // A line continued with a backslash reads as one line.
+    let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
+    let gate = squeeze(&gate.replace("\\\n", " "));
+    assert!(
+        gate.contains(FULL_LANE),
+        "scripts/land-gate.sh must run `{FULL_LANE}`"
+    );
+    for narrower in ["LANGSPAN_CHECK_LANE=fast", "LANGSPAN_BENCH_DRY_RUNS"] {
+        assert!(!gate.contains(narrower), "the gate sets {narrower}");
+    }
+    // The full lane runs the whole suite and the workspace's lint.
+    let check = squeeze(&fs::read_to_string("scripts/check.sh").unwrap());
+    let suite = squeeze(&fs::read_to_string("scripts/test-foreign-home.sh").unwrap());
+    assert!(check.contains("cargo clippy --workspace --all-targets --locked -- -D warnings"));
+    assert!(check.contains("else sh scripts/test-foreign-home.sh fi"));
+    assert!(suite.contains("cargo nextest run --workspace --locked --no-run"));
 }
 
 #[test]

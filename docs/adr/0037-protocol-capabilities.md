@@ -41,6 +41,7 @@ order. The table below is generated: each row's fields are
 | `briefing_memory` | a session activity's `told`, `told_at_ms` and `context`; a briefing's `unchanged`; a delivery's `told` and `told_at_ms`; the `context_added` and `told_forgotten` events; `brief`'s `changes_only` (issue #222) | 7 |
 | `briefing_outcomes` | a delivery's `paths` in an event page (issue #43) | none |
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) | none |
+| `collisions` | the `collisions` command and its `collisions` outcome: the refused writes and held commits of a workspace still to reconcile, derived from the event log (roadmap B19) | none |
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
 | `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) | none |

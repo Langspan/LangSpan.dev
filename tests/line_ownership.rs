@@ -641,3 +641,47 @@ fn a_shell_write_with_an_incomplete_snapshot_gives_no_decision_and_says_why() {
         "{run:?}"
     );
 }
+
+/// `langspan collisions` (roadmap B19) through the real CLI and daemon: an
+/// `unread_lines` refusal is an open item naming both sessions, and the
+/// refused session's admitted retry resolves it. Read from the event log by
+/// the daemon, so this needs the process and the store, not just the core.
+#[test]
+fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
+    let f = Fixture::new();
+    let collisions = |open: bool| -> Value {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["collisions", "work", "--json", "--state-dir"])
+            .arg(f.base.join("state"));
+        if open {
+            command.arg("--open");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let answer = &answer["outcome"];
+        assert_eq!(answer["type"], "collisions", "{answer}");
+        answer["list"].clone()
+    };
+    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    let refused = f.edit(CAROL, "alice 3", "carol 3");
+    assert_eq!(refused.coverage, "denied_unread");
+    let list = collisions(true);
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{list}");
+    assert_eq!(items[0]["kind"], "unread_lines");
+    assert_eq!(items[0]["state"], "open");
+    assert_eq!(
+        items[0]["sessions"],
+        json!([claude_session(CAROL), claude_session(ALICE)])
+    );
+    assert!(items[0]["id"].as_str().unwrap().starts_with("c-"));
+    // The refused session reads the file and retries: the item resolves.
+    assert_eq!(f.read(CAROL).coverage, "read_recorded");
+    assert_eq!(f.edit(CAROL, "alice 3", "carol 3").coverage, "admitted");
+    assert_eq!(collisions(true)["items"], json!([]));
+    let all = collisions(false);
+    assert_eq!(all["items"][0]["state"], "resolved", "{all}");
+}

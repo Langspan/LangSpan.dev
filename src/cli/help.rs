@@ -275,6 +275,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  kind and workspace, once per session, kind and files
                                  a day, and how many were retried and let through.
                                  Says what LangSpan did, not what it saved. Reads only
+  collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
+                                 (at most 20 open), each naming both sessions: open
+                                 until the refused session's retry is admitted, expired
+                                 after 24 hours. --open leaves out the closed ones.
+                                 Reads only
   git-trouble WORKSPACE [--weeks N]
                                  Per ISO week (default 26, at most 104) of the
                                  checkout's history: commits, reverts and merges

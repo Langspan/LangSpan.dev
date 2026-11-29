@@ -19,6 +19,7 @@ use crate::{
     WrittenLines, is_false, is_zero,
 };
 
+use crate::CollisionList;
 use crate::ListedExample;
 use crate::LiveTrouble;
 
@@ -475,6 +476,11 @@ pub enum Outcome {
     },
     GitTrouble {
         live: LiveTrouble,
+    },
+    /// The workspace's collisions, open ones first (roadmap B19).
+    Collisions {
+        workspace_id: String,
+        list: CollisionList,
     },
     Report {
         report: Report,

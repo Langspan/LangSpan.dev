@@ -415,6 +415,7 @@ cases! {
     History => "graph history",
     Today => "today",
     GitTrouble => "git trouble request",
+    Collisions => "collisions request",
     Report => "report",
     Count => "count request",
     Usage => "usage",
@@ -1314,6 +1315,11 @@ fn transcript_of_the_remaining_outcomes() {
         "git trouble request",
         "read",
         json!({"op": "git_trouble", "workspace_id": "w2"}),
+    );
+    t.request(
+        "collisions request",
+        "read",
+        json!({"op": "collisions", "workspace_id": "w2", "open_only": true}),
     );
     t.request(
         "count request",

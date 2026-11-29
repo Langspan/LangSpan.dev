@@ -13,6 +13,7 @@ mod gh;
 mod github;
 mod history;
 mod log;
+mod policy;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -114,6 +115,8 @@ pub(crate) struct Read {
     /// The branch changes land on, when not the one releases are tagged on.
     landed_on: Option<String>,
     git: Result<history::History, String>,
+    /// The work-mix policy and the branch it was read from.
+    policy: (Result<Option<policy::Policy>, String>, String),
     transcripts: Result<tokens::Transcripts, String>,
     github: gh::State,
     /// The command that turns GitHub data on.
@@ -140,6 +143,15 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
     };
     let branch = (onto.as_deref().ok()).map(|b| b.strip_prefix("origin/").unwrap_or(b));
     let github = gh::read(&sources.root, branch, &sources.github, since);
+    // The policy that governs the landings is the one on their branch.
+    let policy_on = landed_on.as_deref().unwrap_or(onto_name).to_owned();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let policy = match (&onto, &landed) {
+        (Ok(_), Ok(_)) => {
+            policy::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string())
+        }
+        _ => Err("the branch it is read from is not known".to_owned()),
+    };
     let git = onto.and_then(|onto| {
         let landed = landed?;
         history::History::read(&sources.root, &onto, landed.as_deref(), since)
@@ -150,6 +162,7 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         git_source,
         landed_on,
         git: git.map_err(|error| error.to_string()),
+        policy: (policy, policy_on),
         transcripts,
         github,
         command: gh::command(&sources.root),
@@ -224,6 +237,8 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
             });
             out.insert("releases".into(), history.releases(since));
             out.insert("mix".into(), history.mix(now_ms));
+            let (found, on) = &read.policy;
+            out.insert("policy".into(), policy::section(found, on));
             out.insert("landed_on".into(), json!(read.landed_on));
             Value::Object(out)
         }
@@ -354,6 +369,7 @@ mod tests {
             landed_on: None,
             git: history::History::parse(&history, "c\nb\na\n", &refs, None)
                 .map_err(|e| e.to_string()),
+            policy: (Ok(Some(policy::Policy([70, 20, 10]))), "main".into()),
             transcripts: Ok(tokens::Transcripts {
                 projects: "/claude/projects".into(),
                 files: 1,

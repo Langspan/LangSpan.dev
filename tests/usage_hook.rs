@@ -461,3 +461,34 @@ fn an_unreadable_transcript_records_nothing_and_the_stop_still_ends() {
     }
     assert!(fixture.usage().is_empty());
 }
+
+/// `langspan recap work --json` against the fixture's coordinator, answered
+/// by the real daemon from its stored events.
+fn recap_json(fixture: &Fixture) -> Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(fixture.state_dir())
+        .args(["recap", "work", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn the_recap_shows_the_recorded_tokens_of_the_session_and_none_while_usage_is_off() {
+    let fixture = Fixture::new();
+    fixture.start();
+    fixture.append(0..7, "");
+    let sessions = |recap: &Value| recap["outcome"]["recap"]["sessions"].clone();
+
+    let off = fixture.stop(false, &fixture.transcript());
+    assert!(!off.contains("tokens of"), "{off}");
+    assert!(sessions(&recap_json(&fixture))[0].get("usage").is_none());
+
+    says_recorded(&fixture.stop(true, &fixture.transcript()), 2);
+    let usage = sessions(&recap_json(&fixture))[0]["usage"].clone();
+    assert_eq!(usage["tokens"]["output"], 914, "{usage}");
+    assert_eq!(usage["model"], "claude-fable-5-2", "{usage}");
+}

@@ -57,8 +57,11 @@ under the gate the repository declares in `.langspan/land.json`.**
   landing. A checkout that is not a registered workspace is refused.
 - **The real error first.** The gate's output goes to
   `STATE_DIR/land-gate-WORKSPACE.log`, owner-only and replaced on each run,
-  not to the caller. When the gate fails, its last 40 lines are printed
-  before the outcome line, then where the whole output is.
+  not to the caller. When the gate fails, its first error lines (a compiler
+  or lint error, a format diff, a failing test and its panic message, a
+  script's refusal), at most 12, and its last line are printed before the
+  outcome line, then where the whole output is. With no error line found,
+  its last 12 lines are printed instead.
 - **A stale turn.** The turn records the session that holds it and lasts
   60 s from each renewal. The landing renews it every 20 s while it works,
   the gate included, so a landing whose process ended leaves the turn for at
@@ -82,7 +85,12 @@ under the gate the repository declares in `.langspan/land.json`.**
   in the caller's environment, which the gate inherits.
 - This repository's gate, `scripts/land-gate.sh`, runs every check its CI
   runs on a pull request as the workflow writes it, or lists why not, and
-  `tests/land_gate_ci.rs` fails when a workflow gains one it lacks.
+  `tests/land_gate_ci.rs` fails when a workflow gains one it lacks. It runs
+  CI's full lane too (`scripts/check.sh` with `LANGSPAN_CHECK_LANE=full`:
+  every test of the workspace and the workspace's lint, a failed test tried
+  twice more as CI's full lane does), not only the fast
+  lane a pull request gets: on 28 and 29 November 2026 tests only the full
+  lane runs got past a fast-lane gate and blocked every merge into `main`.
 - **Closing what landed.** An integration branch is often not the default
   branch, where a host closes an issue on `Fixes #N`. An optional
   `close_issue` command, read and bounded like the gate and required to

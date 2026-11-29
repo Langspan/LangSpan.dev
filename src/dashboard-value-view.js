@@ -207,7 +207,21 @@ function valueMix(m) {
   body.push(['All landed', String(count(day && day.total)), String(count(week && week.total))]);
   const table = valueTable(['Type', 'Last 24 h', 'Last 7 days'], body, 'Landed work by type');
   table.querySelector('tbody').lastChild.className = 'vv-all';
-  return [table];
+  return [table, ...valuePolicy(m.delivery.policy, day, week)];
+}
+// The landed classes against the repository's work-mix policy (issue #741).
+function valuePolicy(policy, day, week) {
+  if (!policy || typeof policy !== 'object') return [];
+  if (policy.state !== 'ok') return [add(el('p', 'vv-gap'), icon('arrow-flat'), str(policy.detail || policy.error))];
+  const share = (window, key) => {
+    const entry = window && window.classes && window.classes[key];
+    return entry && typeof entry.share === 'number' ? entry.share + '%' : '–';
+  };
+  const mix = policy.mix && typeof policy.mix === 'object' ? policy.mix : {};
+  const target = (key) => (typeof mix[key] === 'number' ? mix[key] + '%' : '–');
+  const names = [['feature', 'Features'], ['bug', 'Bug fixes'], ['enabler', 'Enablers'], ['unclassified', 'No type']];
+  const body = names.map(([key, label]) => [label, key === 'unclassified' ? '–' : target(key), share(day, key), share(week, key)]);
+  return [valueTable(['Class', 'Policy', 'Last 24 h', 'Last 7 days'], body, 'Landed work against the work-mix policy in ' + str(policy.source))];
 }
 function valueFlow(m) {
   return [...valueMix(m), valueCharts(m, [

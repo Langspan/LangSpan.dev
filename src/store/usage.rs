@@ -4,7 +4,9 @@
 
 use super::sql::ANCHOR_LOOKUP;
 use super::{Store, StoreResult, wall_now_ms};
-use langspan_core::{Event, Outcome, RecordedEvent, USAGE_EVENTS, UsageQuery, usage_totals};
+use langspan_core::{
+    Event, Outcome, RecordedEvent, USAGE_EVENTS, UsageQuery, UsageTotals, usage_totals,
+};
 use rusqlite::OptionalExtension;
 
 /// The recorded turns, and the markers that place them on the wall clock.
@@ -48,6 +50,17 @@ impl Store {
                 message: "the window starts after now; give a --since time in the past".into(),
             });
         }
+        Ok(Outcome::Usage {
+            usage: self.read_usage(workspace_id, from_ms)?,
+        })
+    }
+
+    /// The summed turns of a workspace (or all), read from the log.
+    pub(super) fn read_usage(
+        &self,
+        workspace_id: Option<&str>,
+        from_ms: Option<u64>,
+    ) -> StoreResult<UsageTotals> {
         let mut statement = self.connection.prepare_cached(USAGE_NEWEST)?;
         let mut rows = statement.query([i64::try_from(USAGE_EVENTS)?])?;
         let mut events = Vec::new();
@@ -73,13 +86,12 @@ impl Store {
             Some(Event::ClockAnchored { anchor }) => Some(anchor),
             _ => None,
         };
-        let usage = usage_totals(&UsageQuery {
+        Ok(usage_totals(&UsageQuery {
             workspace_id,
             from_ms,
             events: &events,
             anchor,
             older_unread,
-        });
-        Ok(Outcome::Usage { usage })
+        }))
     }
 }

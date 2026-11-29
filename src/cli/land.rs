@@ -426,8 +426,48 @@ fn print_landed(
     }
 }
 
-/// The tail of a failing gate's output printed before the outcome.
-const GATE_TAIL_LINES: usize = 40;
+/// A failing gate's lines printed before the outcome, at most.
+const GATE_ERROR_LINES: usize = 12;
+
+/// The lines of a failing gate's `log` to print: its first errors (a
+/// compiler or lint error, a format diff, a failing test and its panic
+/// message, a script's own refusal), then its last line, which names the
+/// step that failed. With no error line found, its last lines.
+fn first_errors(log: &str) -> Vec<&str> {
+    let error = |line: &str| {
+        line.starts_with("error")
+            || line.starts_with("Diff in")
+            || line.contains("FAIL [")
+            || line.contains("panicked at")
+            || line.contains(".sh: ")
+    };
+    let lines: Vec<&str> = log.lines().collect();
+    let mut picked: Vec<&str> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if picked.len() + 1 >= GATE_ERROR_LINES {
+            break;
+        }
+        if !error(line) || picked.contains(line) {
+            continue;
+        }
+        picked.push(line);
+        // The panic's message is on the line after it.
+        if line.contains("panicked at")
+            && let Some(message) = lines.get(at + 1)
+        {
+            picked.push(message);
+        }
+    }
+    let last = lines.last().copied().unwrap_or_default();
+    if picked.is_empty() {
+        let skip = lines.len().saturating_sub(GATE_ERROR_LINES);
+        return lines.into_iter().skip(skip).collect();
+    }
+    if picked.last() != Some(&last) {
+        picked.push(last);
+    }
+    picked
+}
 
 /// `land [COMMIT...]` without `--onto`: the operation in
 /// `langspan::landing::gate`, the gate's real error first when it fails.
@@ -480,9 +520,7 @@ pub(crate) fn land_commits(
     }
     if let Landed::CheckFailed { .. } = &result.landing {
         let log = std::fs::read(&result.log).unwrap_or_default();
-        let log = String::from_utf8_lossy(&log);
-        let skip = log.lines().count().saturating_sub(GATE_TAIL_LINES);
-        for line in log.lines().skip(skip) {
+        for line in first_errors(&String::from_utf8_lossy(&log)) {
             println!("{line}");
         }
     }
@@ -784,4 +822,46 @@ pub(crate) fn catch_up(
         Err(e) => println!("The sessions editing those files were not told: {e}."),
     }
     Ok(caught.exit_code())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GATE_ERROR_LINES, first_errors};
+
+    #[test]
+    fn a_failing_gate_shows_its_first_errors_and_the_step_not_its_tail() {
+        let mut log = String::from("land-gate: CI's check, full lane\n   Compiling x\n");
+        log.push_str("        FAIL [   0.1s] langspan::ratchets a_test\n");
+        log.push_str("thread 'a_test' panicked at tests/ratchets.rs:9:5:\n");
+        log.push_str("src/x.rs grows past 1500 lines\n");
+        log.push_str(&"        PASS [   0.1s] another\n".repeat(200));
+        log.push_str("        FAIL [   0.1s] langspan::ratchets a_test\n");
+        log.push_str("error: test run failed\n");
+        log.push_str("land-gate: CI's check, full lane failed (exit 100)\n");
+        assert_eq!(
+            first_errors(&log),
+            [
+                "        FAIL [   0.1s] langspan::ratchets a_test",
+                "thread 'a_test' panicked at tests/ratchets.rs:9:5:",
+                "src/x.rs grows past 1500 lines",
+                "error: test run failed",
+                "land-gate: CI's check, full lane failed (exit 100)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_gate_with_no_error_line_shows_its_last_lines_and_many_errors_are_cut() {
+        let log: String = (0..50).map(|n| format!("line {n}\n")).collect();
+        let shown = first_errors(&log);
+        assert_eq!(shown.len(), GATE_ERROR_LINES);
+        assert_eq!(shown.last(), Some(&"line 49"));
+        let mut log: String = (0..50).map(|n| format!("error[E{n}]: x\n")).collect();
+        log.push_str("land-gate: lint failed (exit 1)\n");
+        let shown = first_errors(&log);
+        assert_eq!(shown.len(), GATE_ERROR_LINES);
+        assert_eq!(shown.first(), Some(&"error[E0]: x"));
+        assert_eq!(shown.last(), Some(&"land-gate: lint failed (exit 1)"));
+        assert!(first_errors("").is_empty());
+    }
 }

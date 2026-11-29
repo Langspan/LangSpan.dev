@@ -655,6 +655,14 @@ pub enum Command {
     GitTrouble {
         workspace_id: String,
     },
+    /// Read-only, answered from the event log: the collisions of one
+    /// workspace, refusals still to reconcile first (roadmap B19, capability
+    /// `collisions`). With `open_only`, the closed ones are left out.
+    Collisions {
+        workspace_id: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        open_only: bool,
+    },
     /// Read-only, answered from the event log: the coordination report of
     /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
     /// session and per host kind.
