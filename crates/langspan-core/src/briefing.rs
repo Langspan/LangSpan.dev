@@ -8,6 +8,7 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
+mod contracts;
 mod same_task;
 
 use std::collections::BTreeSet;
@@ -393,15 +394,7 @@ fn brief(
             .cloned()
             .collect();
         let claims = editing.iter().cloned().collect();
-        let (contract_changes, contract_reads) = match (my_intent, intent) {
-            (Some(mine), Some(theirs)) => {
-                let (mut changes, reads) =
-                    crate::intent_overlaps::contract_meetings(&mine.changes, &mine.reads, theirs);
-                changes.sort();
-                (changes, reads)
-            }
-            _ => (Vec::new(), Vec::new()),
-        };
+        let (contract_changes, contract_reads) = contracts::meetings(my_intent, intent);
         let one_task = same_task::same_task((&my_targets, &my_claims), (&targets, &claims));
         editing.truncate(BRIEF_PATHS);
         recent.truncate(BRIEF_PATHS);
@@ -859,14 +852,7 @@ fn brief(
             signature.push_str("|same_task");
         }
         // Likewise only when present (issue #716).
-        for (label, keys) in [
-            ("contract_changes", &peer.contract_changes),
-            ("contract_reads", &peer.contract_reads),
-        ] {
-            if !keys.is_empty() {
-                signature.push_str(&format!("|{label}:{}", keys.join(",")));
-            }
-        }
+        signature.push_str(&contracts::signature(peer));
         signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
     }
     Ok((
@@ -974,10 +960,6 @@ fn place_key(peer: &PeerWork) -> u64 {
 
 fn peer_path_key(peer: &PeerWork, kind: &str, path: &str) -> u64 {
     item_key(&["peer", &peer.session_id, kind, path])
-}
-
-fn contract_key(peer: &PeerWork, kind: &str, contract: &str) -> u64 {
-    item_key(&["peer", &peer.session_id, kind, contract])
 }
 
 fn same_task_key(peer: &PeerWork) -> u64 {
@@ -1100,16 +1082,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
         if peer.same_task {
             keys.push(same_task_key(peer));
         }
-        keys.extend(
-            peer.contract_changes
-                .iter()
-                .map(|key| contract_key(peer, "contract_changes", key)),
-        );
-        keys.extend(
-            peer.contract_reads
-                .iter()
-                .map(|key| contract_key(peer, "contract_reads", key)),
-        );
+        keys.extend(contracts::keys(peer));
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -1201,16 +1174,7 @@ fn keep_changes(
         peer.same_task = peer.same_task && keep(same_task_key(peer), false);
         work_news |= peer.same_task;
         // Each contract is told once per peer (issue #716).
-        let mut told_contracts = |peer: &PeerWork, kind: &str, keys: &mut Vec<String>| {
-            keys.retain(|key| keep(contract_key(peer, kind, key), false));
-        };
-        let mut changes = std::mem::take(&mut peer.contract_changes);
-        told_contracts(peer, "contract_changes", &mut changes);
-        peer.contract_changes = changes;
-        let mut reads = std::mem::take(&mut peer.contract_reads);
-        told_contracts(peer, "contract_reads", &mut reads);
-        peer.contract_reads = reads;
-        let contract_news = !peer.contract_changes.is_empty() || !peer.contract_reads.is_empty();
+        let contract_news = contracts::keep_news(peer, |key| keep(key, false));
         work_news |= contract_news;
         let mut any = peer.same_task || contract_news;
         let id = peer.session_id.clone();
@@ -1357,8 +1321,7 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.overlap.is_empty()
         && peer.target_overlap.is_empty()
         && !peer.same_task
-        && peer.contract_changes.is_empty()
-        && peer.contract_reads.is_empty()
+        && contracts::is_empty(peer)
         && peer.summary.is_none()
         && peer.intent.is_none()
 }
