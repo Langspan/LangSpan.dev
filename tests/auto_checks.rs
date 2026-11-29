@@ -302,6 +302,11 @@ impl Fixture {
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.state_dir())
+            // A hook prints nothing once its budget (1.5 s by default) is
+            // spent, as designed. These tests read what a hook delivers, not
+            // how fast it is, so a loaded runner must not decide the outcome:
+            // the budget is the largest the hook allows (4 s).
+            .args(["--budget-ms", "4000"])
             .args(["--workspace", "work", "--root"])
             .arg(self.root())
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
