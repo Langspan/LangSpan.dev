@@ -83,6 +83,8 @@ export interface AckMessageCommand {
   op: "ack_message";
   session_id: string;
   message_id: string;
+  /** The session's `langspan mcp` process pushed it; capability `push_messages`. */
+  pushed?: boolean;
 }
 
 /** Read-only: one message as it was sent. */

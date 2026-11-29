@@ -431,6 +431,10 @@ fn event_needs(event: &Event) -> Needs {
         E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
         E::Decided { .. } | E::DecisionForgotten { .. } => Needs::Capability("standing_decisions"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
+        E::MessageAcknowledged {
+            via: Some(langspan_core::Delivery::Push),
+            ..
+        } => Needs::Capability("push_messages"),
         // A kind no frozen version reads (issue #739).
         E::WriteRefused {
             kind: langspan_core::RefusalKind::LandingHeld,
@@ -669,6 +673,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::SendMessage { remote, now, .. } => {
             (granted.has("remote_messages") || !remote) && (granted.has("push_messages") || !now)
         }
+        Command::AckMessage { pushed, .. } => granted.has("push_messages") || !pushed,
         Command::Reserve { .. } => granted.has("reservations"),
         Command::IntentPlan { .. } => granted.has("intent_contracts"),
         Command::RecordLanding {

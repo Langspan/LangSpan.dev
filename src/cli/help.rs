@@ -18,11 +18,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  with a coordinator of the demo's own. Removes
                                  everything it made
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|hooked --host claude-code|codex]
+  mcp [--tools all|hooked --host claude-code|codex] [--accept-push on]
                                  Serve MCP over stdin/stdout using the coordinator.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
-                                 each still answers when called
+                                 each still answers when called. --accept-push on lets
+                                 a message sent with --now reach the Claude Code
+                                 session at once, through its channel
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
             [--root DIR] [--onto BRANCH] [--replay DIR]
                                  Serve a live, read-only page of every agent on this
@@ -560,7 +562,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   install [--home DIR] [--hosts claude-code,codex,cursor,antigravity]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
-          [--mcp-tools all|hooked] [--apply]
+          [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to those
@@ -577,7 +579,10 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  statusLine to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
-                                 Claude Code and Codex (default all)
+                                 Claude Code and Codex (default all). --accept-push on
+                                 writes `mcp --accept-push on` for Claude Code, which
+                                 shows a pushed message only when started with its
+                                 development channel for server:langspan enabled
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and

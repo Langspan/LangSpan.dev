@@ -154,6 +154,7 @@ pub(super) fn print_message_status(status: &langspan_core::MessageStatus) {
                         Delivery::MidTurn => " (mid-turn)",
                         Delivery::McpBrief => " (langspan_brief)",
                         Delivery::Ack => " (ack)",
+                        Delivery::Push => " (pushed)",
                     });
                 }
                 line

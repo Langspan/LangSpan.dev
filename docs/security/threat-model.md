@@ -991,6 +991,19 @@ Asking who was given a message (`langspan messages status`, `langspan_message_st
 
 Withdrawing a message (`langspan messages retract`, `langspan_retract_message`, issue #66) adds no boundary: it uses the same socket and the same session labels.
 
+## Pushed messages
+
+Decided in [ADR 0048](../adr/0048-push-a-message-into-an-open-session.md) (issue #21). A message sent with `--now` reaches an opted-in recipient's running Claude Code session through its `langspan mcp` process and Claude Code's channel, instead of at the next hook. No new listener or address: the `langspan mcp` process holds a connection on the existing owner-only socket (`src/daemon/relay.rs`), registered under the host process it runs under, and relays each message as a `notifications/claude/channel` notification (`src/mcp/channel.rs`). The daemon answers the sender only after the listener confirms, within 1 second.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | Same boundary as messages above: any local process that can reach the socket can send as a registered session, or listen under a session's host process (its PID and start token) and receive that session's pushes. The owner-only socket is the boundary. |
+| Tampering (prompt injection) | Mid-thought delivery is where text is most likely to be acted on. Both sides opt in: the recipient's server runs with `--accept-push` and Claude Code is started with its channel enabled, and the sender names `--now` and one session. The text is the briefing's line: at most 400 bytes, quoted, control characters replaced, under a heading that calls it data, not instructions; one push per recipient per 30 seconds. |
+| Repudiation | The push is a `message_acknowledged` event with `via: push`; a push not made is named in the sender's result (`not_accepting`, `no_listener`, `timeout`, `rate_limited`). |
+| Information disclosure | The same text a briefing carries, to the recipient only. Nothing is published, and nothing crosses machines. |
+| Denial of service | One push per recipient per 30 seconds; a listener that does not confirm within 1 second is dropped and the message waits for the next hook. A listener takes one of the 64 held connections that subscriptions share, so it never crowds out the hooks' request slots. |
+| Elevation of privilege | A message grants nothing; the push changes no lease or admission. |
+
 ## Reserved numbers
 
 A reservation ([ADR 0044](../adr/0044-reserved-numbers.md)) is a key and a number one session records and other sessions of the same repository are shown. It adds no boundary: it crosses the same socket, and LangSpan reads no repository file to choose the number. The key is 1 to 64 bytes of `[a-z0-9._-]`, refused otherwise at the core, so a briefing line built from it carries no quoting or instructions; the session and workspace IDs in the line are cleaned. A same-user client can reserve under any registered session, or take numbers to push a counter ahead; the effect is a gap in the numbering, never a held or refused write. At most 256 keys per repository and 16 claims per key are kept, and a briefing names at most 8 claims.

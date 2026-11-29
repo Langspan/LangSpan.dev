@@ -102,3 +102,34 @@ with `pushed: false`; a session without `--accept-push on` gets it only at its
 next hook; with the MCP process gone it stays pending and the sender's JSON
 says so. Evidence: `tests/messages.rs` cases with a real daemon and a real
 `langspan mcp` child process, and a run on a real host naming its version.
+
+## Changes made while building (29 November 2026)
+
+Proposed with the build, in the same pull request as the code:
+
+- **Storage.** No separate `message_pushed` event: a push is the existing
+  `message_acknowledged` event with `via: push`, which already names the
+  message and the recipient and is what marks a message delivered. One event,
+  one owner of "delivered".
+- **Wire.** A daemon of an earlier build refuses an unknown `now` rather than
+  ignoring it, so a client sends `now` only to a daemon that grants the
+  `push_messages` capability ([ADR 0037](0037-protocol-capabilities.md)) and
+  otherwise says the coordinator cannot push. `ack_message` gains `pushed`,
+  under the same capability, and an event page leaves a `via: push`
+  acknowledgement out for a client without it.
+- **Path.** The listener is keyed by the host process the session's hooks
+  report (its PID and start token), not by session ID: the MCP process does
+  not know its session ID, and after `/clear` the same process carries a new
+  one. The daemon resolves the recipient's process when the message is sent.
+  The listener is one held connection on the owner-only socket, beside the
+  subscriptions of ADR 0043, and confirms each push after the host took it.
+- **Recipient opt-in.** `langspan mcp --accept-push`, which `langspan install
+  --accept-push on` writes into the host's MCP entry. Claude Code's channels
+  are a research preview (version 2.1.332, documentation read 29 November
+  2026): a server that is not on its allowlist delivers only when Claude Code
+  starts with `--dangerously-load-development-channels server:<name>`, which
+  shows a warning the person confirms and which `claude -p` ignores. Without
+  it the notification is dropped by the host, so the push reports success
+  while the model sees nothing; the documentation says so too.
+- **Bound.** The 30-second interval is fixed; a setting follows when a run
+  shows a need for another value.

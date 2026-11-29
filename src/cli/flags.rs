@@ -68,6 +68,7 @@ const INSTALL_VALUES: &[&str] = &[
     "--usage",
     "--statusline",
     "--mcp-tools",
+    "--accept-push",
 ];
 
 /// What each command takes. A form that decides `--apply`, `--symbol` or
@@ -274,7 +275,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["mcp"],
-        values: &["--tools", "--host"],
+        values: &["--tools", "--host", "--accept-push"],
         ..Flags::NONE
     },
     Flags {

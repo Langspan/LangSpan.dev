@@ -311,6 +311,7 @@ impl History {
                     Command::AckMessage {
                         session_id: to,
                         message_id: message,
+                        pushed: false,
                     },
                     now,
                 );

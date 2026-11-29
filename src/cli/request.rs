@@ -349,6 +349,7 @@ pub(crate) fn request(
             ["ack", session, message] => Command::AckMessage {
                 session_id: (*session).into(),
                 message_id: (*message).into(),
+                pushed: false,
             },
             ["messages", "show", workspace, message] => Command::ShowMessage {
                 workspace_id: (*workspace).into(),

@@ -16,6 +16,23 @@ pub const HIDDEN_WHEN_HOOKED: &[&str] = &[
 /// shown again.
 pub const HOOK_QUIET_MS: u64 = 10 * 60 * 1000;
 
+/// The quiet period: `HOOK_QUIET_MS`, or for tests only
+/// `LANGSPAN_TEST_HOOK_QUIET_MS`, between 1 second and `HOOK_QUIET_MS`, so a
+/// test can see the list come back without waiting ten minutes. Not a
+/// setting: it is undocumented for users and can only shorten the period.
+pub(super) fn quiet_ms() -> u64 {
+    std::env::var("LANGSPAN_TEST_HOOK_QUIET_MS")
+        .ok()
+        .and_then(|text| text.parse::<u64>().ok())
+        .map_or(HOOK_QUIET_MS, |ms| ms.clamp(1_000, HOOK_QUIET_MS))
+}
+
+/// How often a hooked server asks the daemon: a hundredth of the quiet
+/// period, 6 seconds for ten minutes, and never more often than every 50 ms.
+pub(super) fn poll_interval(quiet_ms: u64) -> std::time::Duration {
+    std::time::Duration::from_millis((quiet_ms / 100).clamp(50, 10_000))
+}
+
 /// Which tools `langspan mcp` lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolList {

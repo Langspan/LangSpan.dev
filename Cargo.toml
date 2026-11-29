@@ -107,6 +107,11 @@ path = "tests/live/claude_refactor.rs"
 name = "claude_between_steps"
 path = "tests/live/claude_between_steps.rs"
 
+# Issue #21: a message sent with --now reaches an idle session through its channel; ignored.
+[[test]]
+name = "claude_push"
+path = "tests/live/claude_push.rs"
+
 # Issue #85: a published release, its install script and npm launcher; ignored.
 [[test]]
 name = "release_install"
