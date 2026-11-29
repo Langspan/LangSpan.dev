@@ -80,6 +80,10 @@ retention snapshot; removing the workspace removes it.
    stale or unread-lines refusal can still follow. An admission holds under
    that second ID; the pre-tool run leaves an owner-only mark under
    `STATE/waited/` so that its post-tool run observes and completes it.
+   A wait that ends in a refusal (conflict or stale) keeps that reply in an
+   owner-only file under `STATE/waited-refused/`, so the same call delivered
+   again gets the same refusal, not a historical conflict (review follow-up
+   #244). Files a day old are removed.
 
 When the holder writes the file, the wait ends in `stale_base`, not an
 admission. The wait admits only when the holder's admission ends with the
