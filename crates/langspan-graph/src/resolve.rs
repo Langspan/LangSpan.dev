@@ -53,6 +53,20 @@ pub fn resolve_import(
             joined(directory(importer), target).into_iter().collect()
         }
         Language::C | Language::CHeader => Vec::new(),
+        // Only `require_relative` ("./cart", written by the extractor) names
+        // a file; a `require` goes through the load path, which is not read.
+        Language::Ruby if target.starts_with('.') => {
+            let base = joined(directory(importer), target);
+            let with_extension = base.as_ref().map(|path| {
+                if path.ends_with(".rb") {
+                    path.clone()
+                } else {
+                    format!("{path}.rb")
+                }
+            });
+            with_extension.into_iter().collect()
+        }
+        Language::Ruby => Vec::new(),
     };
     candidates.into_iter().find(|candidate| exists(candidate))
 }

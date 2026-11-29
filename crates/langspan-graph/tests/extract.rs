@@ -462,6 +462,7 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
         Language::CSharp => "cs",
         Language::C => "c",
         Language::CHeader => "h",
+        Language::Ruby => "rb",
     };
     for language in Language::ALL {
         assert_eq!(
@@ -1341,4 +1342,104 @@ fn an_over_long_function_variable_name_is_left_out_like_any_other() {
             ("plain", SymbolKind::Function, true),
         ]
     );
+}
+
+const RUBY: &str = r#"require_relative "cart"
+require 'json'
+
+module Shop
+  MAX = 3
+  HIDDEN = 1
+  private_constant :HIDDEN
+
+  class Orders < Base
+    # Places an order.
+    def place(cart, coupon = nil)
+      cart.total(coupon)
+    end
+
+    def self.build(cart) = new(cart)
+
+    def audit; end
+
+    private
+
+    def secret(x); end
+
+    protected def guarded; end
+
+    public
+
+    def open_again; end
+
+    def named; end
+    private :named
+  end
+
+  class Shop::Orders::Line; end
+end
+
+def helper(a, b)
+  a + b
+end
+"#;
+
+#[test]
+fn ruby_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+    let graph = extract(Language::Ruby, RUBY.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    assert_eq!(
+        names(&graph),
+        [
+            ("Shop", SymbolKind::Module, true),
+            ("MAX", SymbolKind::Constant, true),
+            ("HIDDEN", SymbolKind::Constant, false),
+            ("Orders", SymbolKind::Type, true),
+            ("place", SymbolKind::Method, true),
+            ("build", SymbolKind::Method, true),
+            ("audit", SymbolKind::Method, true),
+            ("secret", SymbolKind::Method, false),
+            ("guarded", SymbolKind::Method, false),
+            ("open_again", SymbolKind::Method, true),
+            ("named", SymbolKind::Method, false),
+            ("Line", SymbolKind::Type, true),
+            ("helper", SymbolKind::Function, true),
+        ]
+    );
+    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
+    assert_eq!(find("place").signature, "def place(cart, coupon = nil)");
+    assert_eq!((find("place").line, find("place").end_line), (11, 13));
+    assert_eq!(find("build").signature, "def self.build(cart)");
+    assert_eq!(find("Orders").signature, "class Orders < Base");
+    assert_eq!(find("audit").signature, "def audit");
+    assert_eq!(find("helper").signature, "def helper(a, b)");
+    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(imports, ["./cart", "json"]);
+    assert!(refers(&graph, "Base") && refers(&graph, "total"));
+    // A definition's own name is not a reference to it.
+    assert!(!refers(&graph, "helper"));
+}
+
+#[test]
+fn a_ruby_rewrap_is_not_a_signature_change_and_a_parameter_change_is() {
+    let changed = |before: &str, after: &str| {
+        let before = extract(Language::Ruby, before.as_bytes()).unwrap();
+        let after = extract(Language::Ruby, after.as_bytes()).unwrap();
+        diff(&before, &after)
+    };
+    let one_line = "def place(cart, coupon = nil)\n  1\nend\n";
+    let wrapped = "def place(cart,\n          coupon = nil)\n  2\nend\n";
+    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
+    let more = "def place(cart, coupon = nil, note)\n  1\nend\n";
+    let changes = changed(one_line, more);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].name, "place");
+    assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
+}
+
+#[test]
+fn a_ruby_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    let graph = extract(Language::Ruby, b"def fine(a)\n  a\nend\ndef half(( {{{\n").unwrap();
+    assert!(graph.partial);
+    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }

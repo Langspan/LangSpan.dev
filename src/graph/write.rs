@@ -1109,7 +1109,7 @@ pub const MAX_UNREAD: usize = 4096;
 pub(super) const OTHER_SOURCE: &[&str] = &[
     "cc", "clj", "cljs", "cpp", "cxx", "dart", "elm", "erl", "ex", "exs", "fs", "fsx", "groovy",
     "hh", "hpp", "hrl", "hs", "jl", "kt", "kts", "lua", "m", "ml", "mli", "mm", "nim", "php", "pl",
-    "pm", "r", "rb", "scala", "svelte", "swift", "vue", "zig",
+    "pm", "r", "scala", "svelte", "swift", "vue", "zig",
 ];
 
 /// What the last complete scan listed but the index cannot read. It is kept
