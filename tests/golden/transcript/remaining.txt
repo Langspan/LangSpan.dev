@@ -123,6 +123,30 @@ $ langspan request {"version":10,"request_id":"r-k2","command":{"op":"forget_fla
 exit 0
 {"version":10,"request_id":"r-k2","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"flaky_test_forgotten","workspace_id":"w","test":"parses","forgotten":false}}
 
+## examples
+$ langspan request {"version":10,"request_id":"read","command":{"op":"examples","workspace_id":"w"}}
+exit 0
+No worked example is kept for w.
+$ langspan request {"version":10,"request_id":"read","command":{"op":"examples","workspace_id":"w"}} --json
+exit 0
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"examples","workspace_id":"w","examples":[]}}
+
+## retire example
+$ langspan request {"version":10,"request_id":"r-ex1","command":{"op":"retire_example","workspace_id":"w","example_id":"ex-none"}}
+exit 0
+No worked example ex-none is kept for w; nothing changed.
+$ langspan request {"version":10,"request_id":"r-ex1","command":{"op":"retire_example","workspace_id":"w","example_id":"ex-none"}} --json
+exit 0
+{"version":10,"request_id":"r-ex1","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"example_retired","workspace_id":"w","example_id":"ex-none","retired":false}}
+
+## show example
+$ langspan request {"version":10,"request_id":"r-ex2","command":{"op":"show_example","session_id":"s1","example_id":"ex-none"}}
+exit 0
+Example ex-none was not recorded: it is gone, or s1 was offered it before.
+$ langspan request {"version":10,"request_id":"r-ex2","command":{"op":"show_example","session_id":"s1","example_id":"ex-none"}} --json
+exit 0
+{"version":10,"request_id":"r-ex2","replayed":true,"generation":1,"lease_valid":null,"outcome":{"type":"example_shown","session_id":"s1","example_id":"ex-none","shown":false}}
+
 ## auto check enable
 $ langspan request {"version":10,"request_id":"r-k3","command":{"op":"auto_check_enable","workspace_id":"w","name":"auto","argv":["true"],"timeout_s":30}}
 exit 0

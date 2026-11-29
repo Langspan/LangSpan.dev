@@ -18,6 +18,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_complete",
     "langspan_doctor",
     "langspan_events",
+    "langspan_examples",
     "langspan_flaky_tests",
     "langspan_forget",
     "langspan_handoff",

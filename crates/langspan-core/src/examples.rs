@@ -114,7 +114,7 @@ pub struct ExampleFound {
 /// The sessions of `workspace_id` that a passing check may leave an example
 /// of: in this generation, with a task line and a write outside test files,
 /// the latest writers first, at most `EXAMPLE_SESSIONS`.
-pub fn example_sessions(state: &State, workspace_id: &str) -> Vec<ExampleSession> {
+pub fn example_sessions(state: &State, workspace_id: &WorkspaceId) -> Vec<ExampleSession> {
     let mut found: Vec<(u64, ExampleSession)> = state
         .activity
         .values()
@@ -128,7 +128,7 @@ pub fn example_sessions(state: &State, workspace_id: &str) -> Vec<ExampleSession
                 && state
                     .sessions
                     .get(activity.session_id.as_str())
-                    .is_some_and(|session| session.workspace_id == workspace_id)
+                    .is_some_and(|session| session.workspace_id == workspace_id.as_str())
         })
         .map(|activity| {
             let last = activity.touched.iter().map(|t| t.at_ms).max();
@@ -148,21 +148,30 @@ pub fn example_sessions(state: &State, workspace_id: &str) -> Vec<ExampleSession
         .collect()
 }
 
-/// `RecordCheckPrepared`: its check as the core decides it, and the examples
-/// that check leaves beside it.
+/// The worked-example commands the core decides: `RecordCheckPrepared`,
+/// its check as the core decides it and the examples that check leaves
+/// beside it; `RetireExample`; and `ShowExample`.
 pub(crate) fn decide(
     state: &State,
     command: &Command,
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let Command::RecordCheckPrepared {
-        check,
-        examples,
-        wall_ms,
-    } = command
-    else {
-        return Err(error("invalid_command", "Not a prepared check"));
+    let (check, examples, wall_ms) = match command {
+        Command::RecordCheckPrepared {
+            check,
+            examples,
+            wall_ms,
+        } => (check, examples, wall_ms),
+        Command::RetireExample {
+            workspace_id,
+            example_id,
+        } => return decide_retire(state, &workspace_id.as_str().into(), example_id),
+        Command::ShowExample {
+            session_id,
+            example_id,
+        } => return decide_show(state, &session_id.as_str().into(), example_id, now_ms),
+        _ => return Err(error("invalid_command", "Not a worked-example command")),
     };
     if !matches!(check.as_ref(), Command::RecordCheck { .. }) {
         return Err(error(
@@ -176,6 +185,137 @@ pub(crate) fn decide(
         decision.events.extend(found);
     }
     Ok(decision)
+}
+
+/// The longest example ID a command may name.
+const EXAMPLE_ID_BYTES: usize = 128;
+
+fn validate_example_id(example_id: &str) -> Result<(), CoreError> {
+    if example_id.is_empty()
+        || example_id.len() > EXAMPLE_ID_BYTES
+        || example_id
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(error(
+            "invalid_example_id",
+            "An example ID is 1 to 128 bytes without spaces, as `langspan example list` shows it",
+        ));
+    }
+    Ok(())
+}
+
+fn decide_retire(
+    state: &State,
+    workspace_id: &WorkspaceId,
+    example_id: &str,
+) -> Result<Decision, CoreError> {
+    validate_known_workspace(state, workspace_id.as_str())?;
+    validate_example_id(example_id)?;
+    let kept = state
+        .examples(workspace_id)
+        .iter()
+        .any(|held| held.example_id == example_id);
+    let events = kept.then(|| Event::ExampleRetired {
+        workspace_id: workspace_id.to_string(),
+        example_id: example_id.into(),
+    });
+    Ok(Decision {
+        events: events.into_iter().collect(),
+        outcome: Outcome::ExampleRetired {
+            workspace_id: workspace_id.to_string(),
+            example_id: example_id.into(),
+            retired: kept,
+        },
+    })
+}
+
+/// Recorded once per session and example: one gone, or offered to the
+/// session before, records nothing. Its time is the wall time of the
+/// daemon's clock, or the example's last offer when no anchor is kept.
+fn decide_show(
+    state: &State,
+    session_id: &SessionId,
+    example_id: &str,
+    now_ms: u64,
+) -> Result<Decision, CoreError> {
+    validate_example_id(example_id)?;
+    let session = state.sessions.get(session_id.as_str()).ok_or_else(|| {
+        error(
+            "unknown_session",
+            "Register the session before it is offered an example",
+        )
+    })?;
+    let workspace_id = WorkspaceId::from(session.workspace_id.as_str());
+    let example = state
+        .examples(&workspace_id)
+        .iter()
+        .find(|held| held.example_id == example_id);
+    let offered = state.examples_offered(&workspace_id, session_id);
+    let event = example
+        .filter(|_| !offered.contains(example_id))
+        .map(|example| Event::ExampleShown {
+            workspace_id: session.workspace_id.clone(),
+            example_id: example_id.into(),
+            session_id: session_id.to_string(),
+            wall_ms: state
+                .clock_anchor()
+                .filter(|anchor| anchor.generation == state.generation)
+                .map_or(example.offered_wall_ms, |anchor| anchor.wall(now_ms)),
+        });
+    Ok(Decision {
+        outcome: Outcome::ExampleShown {
+            session_id: session_id.to_string(),
+            example_id: example_id.into(),
+            shown: event.is_some(),
+        },
+        events: event.into_iter().collect(),
+    })
+}
+
+/// One kept example as `langspan example list` and `langspan_examples`
+/// show it. A reply only: never stored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ListedExample {
+    pub example: Example,
+    /// Every helper it used is indexed now with the signature it had;
+    /// absent when the index could not say. A stale example is not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh: Option<bool>,
+    /// Neither recorded nor offered for `EXAMPLE_EXPIRY_MS`: not offered.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub expired: bool,
+    /// Already offered to the session that asked.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub offered: bool,
+}
+
+/// The workspace's examples, newest first, each marked by `fresh` (what the
+/// index says of its helpers), its expiry at `wall_ms`, and whether
+/// `session_id` was offered it.
+pub fn listed_examples(
+    state: &State,
+    workspace_id: &WorkspaceId,
+    session_id: Option<&SessionId>,
+    wall_ms: u64,
+    fresh: impl Fn(&Example) -> Option<bool>,
+) -> Result<Vec<ListedExample>, CoreError> {
+    validate_known_workspace(state, workspace_id.as_str())?;
+    let offered = session_id
+        .map(|session| state.examples_offered(workspace_id, session))
+        .unwrap_or_default();
+    let mut listed: Vec<ListedExample> = state
+        .examples(workspace_id)
+        .iter()
+        .map(|example| ListedExample {
+            fresh: fresh(example),
+            expired: wall_ms.saturating_sub(example.offered_wall_ms) >= EXAMPLE_EXPIRY_MS,
+            offered: offered.contains(&example.example_id),
+            example: example.clone(),
+        })
+        .collect();
+    listed.sort_by_key(|listed| u64::MAX - listed.example.recorded_wall_ms);
+    Ok(listed)
 }
 
 /// The examples the recorded `check` leaves: one for each session in

@@ -60,6 +60,9 @@ vectors! {
         RecordCheck => "record-check-command-v10.json",
         FlakyTests => "flaky-tests-command-v10.json",
         ForgetFlakyTest => "forget-flaky-test-command-v10.json",
+        Examples => "examples-command-v10.json",
+        RetireExample => "retire-example-command-v10.json",
+        ShowExample => "show-example-command-v10.json",
         AutoCheckEnable => "auto-check-enable-command-v10.json",
         AutoCheckDisable => "auto-check-disable-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
@@ -232,7 +235,7 @@ fn the_fields_of_messages_to_other_machines_round_trip_byte_for_byte() {
 fn recorded_route(op: &str) -> Route {
     match op {
         "version" => Route::Internal,
-        "check_write" | "check_calls" => Route::Index,
+        "check_write" | "check_calls" | "examples" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "git_trouble" => Route::Store,
         "events" | "today" | "report" | "count" | "history" | "status_records" | "changes"

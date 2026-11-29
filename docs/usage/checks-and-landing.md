@@ -372,3 +372,31 @@ name is never learned, so there is nothing to forget. The MCP tool `langspan_fla
 names are kept, in the local event log; no output, and nothing is published.
 Names are read from at most 4 MiB of output (at most 100 names and 10 KiB per
 run); a runner LangSpan does not recognise teaches nothing.
+
+### Worked examples from finished, checked tasks
+
+When a check of the working tree passes (`check run` or an automatic check),
+and it started after a session's last write, that session's task can be kept
+as a worked example. It needs a task line (the prompt summary, so nothing is
+kept with `--prompt-summary off`) and a write outside test files. The example
+keeps the task line, the files the session changed, the definitions its writes
+were placed in (names, paths and signatures from the source index), and the
+indexed definitions those call that it did not write. It never keeps code.
+Only the first passing check after the last write keeps one. A workspace keeps
+at most 32, and a session's newer example replaces its older one.
+
+```sh
+langspan example list WORKSPACE [--json]
+lsh1-example-…  session claude-code.alice  task "Add the invoices endpoint"  check "tests" passed, recorded 3d ago
+  added: "list_invoices" in "src/api/invoices.rs"
+  used: "paginate" in "src/api/page.rs", "require_role" in "src/auth.rs"
+  files: ["src/api/invoices.rs", "src/api/mod.rs"]
+langspan example retire WORKSPACE ID --request-id ID
+```
+
+An example is marked stale when a helper it used has since changed its
+signature or gone from the index, and expired after 30 days without being
+recorded or offered. `example retire` stops it being offered, and the
+retirement is kept in the event log (`example_retired`). The MCP tool
+`langspan_examples` reads the same list. Offering an example at the prompt
+hook is not built yet ([roadmap C11](https://github.com/Langspan/LangSpan.dev/issues/48)).

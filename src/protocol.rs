@@ -643,6 +643,9 @@ fn without_briefing_outcomes(outcome: &mut Outcome) {
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
+        Command::Examples { .. } | Command::RetireExample { .. } | Command::ShowExample { .. } => {
+            granted.has("worked_examples")
+        }
         Command::SendMessage { remote, .. } => granted.has("remote_messages") || !remote,
         Command::Reserve { .. } => granted.has("reservations"),
         Command::IntentPlan { .. } => granted.has("intent_contracts"),

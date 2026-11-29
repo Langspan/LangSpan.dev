@@ -96,6 +96,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
                                  Tests that flipped on unchanged code (two results on
                                  one tree, no write between); --forget clears one
+  example list WORKSPACE         Worked examples: a session's task, the definitions it
+                                 added and the helpers they call, kept when a check
+                                 passed after its last write. Names only, no code
+  example retire WORKSPACE ID --request-id ID
+                                 Offer that example to no later prompt
   integrate check WORKSPACE --onto BRANCH --name NAME [--symbols] BRANCH...
        -- COMMAND...
                                  Combine branches onto the remote's BRANCH without

@@ -8,7 +8,7 @@ use langspan_core::{
     Asking, CheckRecord, CheckResult, Command, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Event,
     Example, ExampleDefinition, ExampleFound, FinishedTask, FoundDefinitions, MAX_EXAMPLES,
     NoExample, Outcome, State, ToolResult, Workspace, WorkspaceId, apply, decide, example_sessions,
-    is_test_path, keep_example, offer_example, record_example,
+    is_test_path, keep_example, listed_examples, offer_example, record_example,
 };
 
 const WALL: u64 = 1_800_000_000_000;
@@ -629,13 +629,13 @@ const ALICE_FILES: [&str; 2] = ["src/api/invoices.rs", "tests/invoices.rs"];
 #[test]
 fn the_sessions_a_check_looks_up_wrote_outside_tests_and_have_a_task_line() {
     let state = working(&ALICE_FILES);
-    let sessions = example_sessions(&state, "ws");
+    let sessions = example_sessions(&state, &ws());
     assert_eq!(sessions.len(), 1, "bob wrote nothing: {sessions:?}");
     assert_eq!(sessions[0].session_id, "claude-code.alice");
     assert_eq!(sessions[0].files.len(), 2);
-    assert!(example_sessions(&state, "other").is_empty());
+    assert!(example_sessions(&state, &"other".into()).is_empty());
     // Test files only: nothing to look up.
-    assert!(example_sessions(&working(&["tests/invoices.rs"]), "ws").is_empty());
+    assert!(example_sessions(&working(&["tests/invoices.rs"]), &ws()).is_empty());
 }
 
 #[test]
@@ -734,5 +734,88 @@ fn a_prepared_check_holds_a_check_record() {
     assert!(
         matches!(outcome, Outcome::Error { ref code, .. } if code == "invalid_command"),
         "{outcome:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Listing, offering once and retiring
+// ---------------------------------------------------------------------------
+
+/// Alice's example recorded by a passing check.
+fn recorded_state() -> State {
+    let mut state = working(&ALICE_FILES);
+    run(
+        &mut state,
+        "check-1",
+        prepared(CheckResult::Passed {}, 500),
+        1500,
+    );
+    state
+}
+
+fn show(state: &mut State, id: &str, session: &str) -> bool {
+    let command = Command::ShowExample {
+        session_id: session.into(),
+        example_id: "example-1".into(),
+    };
+    match run(state, id, command, 2000) {
+        Outcome::ExampleShown { shown, .. } => shown,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_example_is_shown_once_per_session_and_listed_as_offered_to_it() {
+    let mut state = recorded_state();
+    assert!(show(&mut state, "show-1", "codex.bob"));
+    assert!(!show(&mut state, "show-2", "codex.bob"), "once per session");
+    let bob = "codex.bob".into();
+    let listed = listed_examples(&state, &ws(), Some(&bob), WALL, |_| Some(true)).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].offered && !listed[0].expired);
+    assert_eq!(listed[0].fresh, Some(true));
+    let alice = "claude-code.alice".into();
+    let alice = listed_examples(&state, &ws(), Some(&alice), WALL, |_| None).unwrap();
+    assert!(!alice[0].offered);
+    assert_eq!(alice[0].fresh, None);
+    assert!(listed_examples(&state, &"nowhere".into(), None, WALL, |_| None).is_err());
+}
+
+#[test]
+fn an_example_unoffered_past_its_expiry_is_listed_expired() {
+    let state = recorded_state();
+    let later = WALL + EXAMPLE_EXPIRY_MS;
+    let listed = listed_examples(&state, &ws(), None, later, |_| Some(true)).unwrap();
+    assert!(listed[0].expired);
+}
+
+#[test]
+fn a_retired_example_is_listed_no_more_and_its_retirement_is_an_event() {
+    let mut state = recorded_state();
+    let retire = |id: &str| Command::RetireExample {
+        workspace_id: "ws".into(),
+        example_id: id.into(),
+    };
+    let decision = decide(&state, &retire("example-1"), "retire-1", 2000);
+    assert_eq!(
+        decision.events,
+        [Event::ExampleRetired {
+            workspace_id: "ws".into(),
+            example_id: "example-1".into(),
+        }]
+    );
+    run(&mut state, "retire-1", retire("example-1"), 2000);
+    assert!(state.examples(&ws()).is_empty());
+    let again = run(&mut state, "retire-2", retire("example-1"), 2100);
+    assert!(
+        matches!(again, Outcome::ExampleRetired { retired: false, .. }),
+        "{again:?}"
+    );
+    // Shown after its retirement: nothing to record.
+    assert!(!show(&mut state, "show-1", "codex.bob"));
+    let refused = decide(&state, &retire("two words"), "retire-3", 2200).outcome;
+    assert!(
+        matches!(refused, Outcome::Error { ref code, .. } if code == "invalid_example_id"),
+        "{refused:?}"
     );
 }

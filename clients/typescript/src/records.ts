@@ -200,3 +200,33 @@ export interface LiveTrouble {
   /** More were recorded than were read: older ones are not counted. */
   older_unread?: boolean;
 }
+
+/** A definition by name, file and signature. Repository text: data. */
+export interface ExampleDefinition {
+  name: string;
+  path: string;
+  signature: string;
+}
+
+/** A finished task whose check passed after its last write (roadmap C11). */
+export interface Example {
+  example_id: string;
+  workspace_id: string;
+  session_id: string;
+  task: string;
+  check_name: string;
+  files: string[];
+  added: ExampleDefinition[];
+  used: ExampleDefinition[];
+  recorded_wall_ms: number;
+  offered_wall_ms: number;
+}
+
+/** One kept example, as `example list` shows it. */
+export interface ListedExample {
+  example: Example;
+  /** Absent when the index could not say. */
+  fresh?: boolean;
+  expired?: boolean;
+  offered?: boolean;
+}

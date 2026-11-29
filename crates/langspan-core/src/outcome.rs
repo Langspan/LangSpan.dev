@@ -19,6 +19,7 @@ use crate::{
     WrittenLines, is_false, is_zero,
 };
 
+use crate::ListedExample;
 use crate::LiveTrouble;
 
 // One reply per request, built and sent once: its size does not matter, and
@@ -303,6 +304,24 @@ pub enum Outcome {
         workspace_id: String,
         test: String,
         forgotten: bool,
+    },
+    /// The workspace's worked examples, newest first (roadmap C11).
+    Examples {
+        workspace_id: String,
+        examples: Vec<ListedExample>,
+    },
+    /// `retired` is false when no kept example has that ID.
+    ExampleRetired {
+        workspace_id: String,
+        example_id: String,
+        retired: bool,
+    },
+    /// `shown` is false when the example is gone or was offered to the
+    /// session before.
+    ExampleShown {
+        session_id: String,
+        example_id: String,
+        shown: bool,
     },
     /// `ready` only when a passing check of that name exists for exactly
     /// the tree asked about. `reason` says what is missing otherwise.

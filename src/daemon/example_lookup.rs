@@ -12,8 +12,9 @@
 
 use super::Registration;
 use langspan_core::{
-    CheckResult, Command, EXAMPLE_DEFINITIONS, ExampleDefinition, ExampleFound, ExampleSession,
-    FoundDefinitions, State, SymbolRef, is_test_path,
+    CheckResult, Command, EXAMPLE_DEFINITIONS, ErrorCode, ExampleDefinition, ExampleFound,
+    ExampleSession, FoundDefinitions, Outcome, SessionId, State, SymbolRef, WorkspaceId,
+    is_test_path,
 };
 use std::collections::BTreeSet;
 
@@ -45,7 +46,7 @@ pub(super) fn prepare_record_check(
     if !inputs.is_empty() || !matches!(result, CheckResult::Passed {}) {
         return command.clone();
     }
-    let sessions = langspan_core::example_sessions(state, workspace_id);
+    let sessions = langspan_core::example_sessions(state, &workspace_id.as_str().into());
     let (Some(graph), Some(of)) = (graph, Registration::of(state, workspace_id)) else {
         return command.clone();
     };
@@ -79,6 +80,78 @@ pub(super) fn prepare_record_check(
             command.clone()
         }
     }
+}
+
+/// `Examples`: the workspace's worked examples, each with whether every
+/// helper it used is indexed now with the signature it had, from one
+/// snapshot of the index. Without a complete scan, or with an index that
+/// cannot be read, that is left unsaid (`fresh` absent), and such an
+/// example is not offered.
+pub(super) fn listed(
+    graph: Option<&crate::graph::Index>,
+    state: &State,
+    command: &Command,
+) -> Result<Outcome, (ErrorCode, String)> {
+    let Command::Examples {
+        workspace_id,
+        session_id,
+    } = command
+    else {
+        return Err((ErrorCode::InvalidCommand, "not an examples query".into()));
+    };
+    let examples = state.examples(&workspace_id.as_str().into());
+    // Each helper an example used, as the index holds its name now.
+    let mut current = std::collections::BTreeMap::new();
+    if let (Some(graph), Some(of)) = (graph, Registration::of(state, workspace_id)) {
+        let names: BTreeSet<&str> = examples
+            .iter()
+            .flat_map(|example| &example.used)
+            .map(|helper| helper.name.as_str())
+            .collect();
+        let looked_up = graph.with_coverage(&of, |graph| {
+            let mut found = std::collections::BTreeMap::new();
+            for name in names {
+                found.insert(
+                    name,
+                    graph.symbol(workspace_id, name, crate::graph::MAX_RESULTS)?,
+                );
+            }
+            Ok(found)
+        });
+        match looked_up {
+            Ok((found, coverage)) if coverage.scanned && coverage.blind_in_scope == 0 => {
+                current = found;
+            }
+            Ok(_) => {}
+            Err(failure) => eprintln!(
+                "{}",
+                serde_json::json!({"level":"warn","event":"examples_unchecked","workspace_id":workspace_id,"detail":failure.to_string()})
+            ),
+        }
+    }
+    let checked = !current.is_empty() || examples.iter().all(|example| example.used.is_empty());
+    let fresh = |example: &langspan_core::Example| {
+        checked.then(|| {
+            example.used.iter().all(|helper| {
+                current.get(helper.name.as_str()).is_some_and(|symbols| {
+                    symbols.iter().any(|symbol| {
+                        symbol.path == helper.path
+                            && langspan_graph::same_signature(&symbol.signature, &helper.signature)
+                    })
+                })
+            })
+        })
+    };
+    let wall_ms = crate::store::wall_now_ms();
+    let session = session_id.as_deref().map(SessionId::from);
+    let workspace = WorkspaceId::from(workspace_id.as_str());
+    let examples =
+        langspan_core::listed_examples(state, &workspace, session.as_ref(), wall_ms, fresh)
+            .map_err(|error| (ErrorCode::UnknownWorkspace, error.message))?;
+    Ok(Outcome::Examples {
+        workspace_id: workspace_id.clone(),
+        examples,
+    })
 }
 
 fn definition(symbol: &SymbolRef) -> ExampleDefinition {
