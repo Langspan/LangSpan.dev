@@ -26,7 +26,9 @@ Checks:
   repository is closed or needs access;
 - literal live-key-shaped strings (build test values at run time instead);
 - in the tree only: a file over 1 MiB, a relative Markdown link or a
-  CLAUDE.md import that does not resolve, and a missing Apache-2.0 licence.
+  CLAUDE.md import that does not resolve, a missing Apache-2.0 licence, and
+  a symbolic link to an absolute path (it names one machine's files and
+  resolves nowhere else).
 
 It does not judge prose and does not replace secret scanning.
 """
@@ -155,12 +157,17 @@ class Checker:
 
 
 def tree_files(root):
+    """Yield (path, is_link) for each file and each symbolic link.
+
+    A link to a directory is listed, not followed.
+    """
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d != ".git")
-        for name in sorted(filenames):
+        for name in sorted(dirnames + filenames):
             path = os.path.join(dirpath, name)
-            if not os.path.islink(path):
-                yield path
+            link = os.path.islink(path)
+            if link or name in filenames:
+                yield path, link
 
 
 LINK = re.compile(r"\]\(([^)]+)\)")
@@ -188,8 +195,12 @@ def broken_links(root, rel, text):
 
 
 def check_tree(checker, root):
-    for path in tree_files(root):
+    for path, link in tree_files(root):
         rel = os.path.relpath(path, root)
+        if link:
+            if os.path.isabs(os.readlink(path)):
+                checker.hits.append((rel, "symbolic link to an absolute path"))
+            continue
         size = os.path.getsize(path)
         if size > MAX_BYTES:
             checker.hits.append((rel, "file over 1 MiB"))

@@ -3,10 +3,16 @@
 `collisions` lists the refusals nobody has reconciled yet, so a person has one
 place to look after a multi-agent run instead of scrolling each session.
 
+In this run of langspan 0.16.0, session `carol` held `src/cli.rs` through
+the Claude Code hook, and the hook refused `dave`'s edit of the same file:
+
 ```text
 $ langspan collisions demo --open
-c-41  unread_lines  src/config.rs  codex.a vs claude-code.b  3m ago
+c-27  conflict  src/cli.rs  claude-code.dave vs claude-code.carol  0s ago
 ```
+
+A conflict from `langspan admit` on the command line opens no item; a write a
+hook refused, or a held commit, does.
 
 Each item has an `id`, a `kind` (`conflict`, `stale`, `unread_lines` or
 `commit`), the `paths`, the two `sessions` (the refused one first), the time of

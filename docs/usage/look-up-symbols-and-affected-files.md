@@ -629,18 +629,21 @@ and passes a default argument last in every call, as one change:
   --parameter 'retries: u32' --default 3
 ```
 
+Output of langspan 0.16.0:
+
 ```text
-Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:1): 2 line(s) in 2 file(s).
+Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:2): 2 line(s) in 2 file(s).
 --- a/src/cli.rs
 +++ b/src/cli.rs
-@@ -5,1 +5,1 @@
--    net::upload("upload");
-+    net::upload("upload", 3);
+@@ -4,1 +4,1 @@
+-    net::upload("a.txt")
++    net::upload("a.txt", 3)
 --- a/src/net.rs
 +++ b/src/net.rs
-@@ -1,1 +1,1 @@
--pub fn upload(path: &str) -> usize {
-+pub fn upload(path: &str, retries: u32) -> usize {
+@@ -2,1 +2,1 @@
+-pub fn upload(path: &str) -> bool {
++pub fn upload(path: &str, retries: u32) -> bool {
+Dry run: nothing was changed. Add --apply --session ID to write it as that session's change.
 ```
 
 The files are searched, and the plan written, as for a rename. Each site's
@@ -667,26 +670,31 @@ directory, and rewrites the paths that reach it through the module it leaves:
 ./target/release/langspan refactor move PROJECT --symbol upload --to src/transfer.rs
 ```
 
+Output of langspan 0.16.0; the doc comment moves with the function:
+
 ```text
-Move upload to src/transfer.rs (defined at src/net.rs:1): 7 line(s) in 3 file(s).
+Move upload to src/transfer.rs (defined at src/net.rs:2): 9 line(s) in 3 file(s).
 --- a/src/cli.rs
 +++ b/src/cli.rs
-@@ -6,1 +6,1 @@
--    net::upload("upload");
-+    transfer::upload("upload");
+@@ -4,1 +4,1 @@
+-    net::upload("a.txt")
++    transfer::upload("a.txt")
 --- a/src/net.rs
 +++ b/src/net.rs
-@@ -1,3 +0,0 @@
--pub fn upload(path: &str) -> usize {
--    path.len()
+@@ -1,4 +0,0 @@
+-/// Sends a file.
+-pub fn upload(path: &str) -> bool {
+-    !path.is_empty()
 -}
 --- a/src/transfer.rs
 +++ b/src/transfer.rs
-@@ -1,0 +2,4 @@
+@@ -2,0 +3,5 @@
 +
-+pub fn upload(path: &str) -> usize {
-+    path.len()
++/// Sends a file.
++pub fn upload(path: &str) -> bool {
++    !path.is_empty()
 +}
+Dry run: nothing was changed. Add --apply --session ID to write it as that session's change.
 ```
 
 Rust and Go are moved; other languages refuse `--apply`. The destination must
@@ -720,6 +728,42 @@ Each step has the fields of `langspan_refactor`:
 ./target/release/langspan refactor recipe PROJECT --name tidy
 ./target/release/langspan refactor recipe PROJECT --name tidy --apply --session claude-code.alice
 ```
+
+Output of langspan 0.16.0 for the `--apply` run of that recipe, as the hook
+session `claude-code.carol`:
+
+```text
+Recipe tidy: 2 step(s).
+Step 1 of 2, upload to put_file (defined at src/net.rs:2): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -4,1 +4,1 @@
+-    net::upload("a.txt")
++    net::put_file("a.txt")
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -2,1 +2,1 @@
+-pub fn upload(path: &str) -> bool {
++pub fn put_file(path: &str) -> bool {
+Applied: 2 file(s) written as one change of claude-code.carol.
+Step 2 of 2, add parameter retries: u32 to put_file (defined at src/net.rs:2): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -4,1 +4,1 @@
+-    net::put_file("a.txt")
++    net::put_file("a.txt", 3)
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -2,1 +2,1 @@
+-pub fn put_file(path: &str) -> bool {
++pub fn put_file(path: &str, retries: u32) -> bool {
+Applied: 2 file(s) written as one change of claude-code.carol.
+Applied 2 of 2 step(s).
+```
+
+`--session` takes the ID a hook registered, `SOURCE.HOST` as `langspan
+status` shows it. A session started with `langspan session start` under a
+bare name is refused with that reason, and nothing is written.
 
 A recipe holds 1 to 16 steps in a regular file of at most 64 KiB; a symbolic
 link is refused. The dry run plans only the first step, since each later

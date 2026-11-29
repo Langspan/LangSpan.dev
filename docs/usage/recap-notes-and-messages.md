@@ -197,6 +197,18 @@ message to every session. The send result's `now_concerned` lists the
 other sessions that would receive it at a briefing now (empty when none is
 concerned yet; absent for a message to a session or to everyone).
 
+In this run of langspan 0.16.0, `bob`'s intent named `src/cli.rs`, which
+calls `upload`, and no session was working on `src/net.rs` yet:
+
+```text
+$ langspan message demo "net.rs changes shape." src/net.rs --to-path --from alice --request-id r7
+Sent as r7. Each other session concerned with ["src/net.rs"] is told once, at its next briefing within 30 minutes.
+No session is concerned now; one that becomes concerned is told.
+$ langspan message demo "upload becomes put_file." --to-symbol upload --from alice --request-id r8
+Sent as r8. Each other session working on upload (2 files) is told once, at its next briefing within 30 minutes.
+Concerned now: bob.
+```
+
 Delivery acknowledges a message; it does not establish that the model acted on
 it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To acknowledge
 one explicitly, use `langspan ack bob MESSAGE_ID --request-id ack-1`.
