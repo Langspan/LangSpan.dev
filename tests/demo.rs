@@ -137,10 +137,11 @@ fn demo_shows_the_real_refusal_and_leaves_nothing_behind() {
     assert_eq!(Base::snapshot(&base.home()), home_before, "{stdout}");
 }
 
-/// The README's quickstart quotes the demo's output: it must match a run,
-/// except for the temporary directory, which differs on each run.
+/// The quickstart, which the README links for the demo, quotes the demo's
+/// output: it must match a run, except for the temporary directory, which
+/// differs on each run.
 #[test]
-fn the_readme_quotes_the_demo_output_as_it_is() {
+fn the_quickstart_quotes_the_demo_output_as_it_is() {
     let base = Base::new();
     let output = base.run(&["demo"]);
     assert!(output.status.success());
@@ -152,19 +153,22 @@ fn the_readme_quotes_the_demo_output_as_it_is() {
         .map(str::to_owned)
         .collect();
     let readme = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
-    let start = readme
+    assert!(readme.contains("`langspan demo`") && readme.contains("(docs/quickstart.md)"));
+    let quickstart =
+        fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/quickstart.md")).unwrap();
+    let start = quickstart
         .find("```text\nLangSpan demo:")
-        .expect("the README quotes `langspan demo`")
+        .expect("the quickstart quotes `langspan demo`")
         + "```text\n".len();
-    let end = start + readme[start..].find("\n```").unwrap();
-    let quoted: Vec<String> = readme[start..end]
+    let end = start + quickstart[start..].find("\n```").unwrap();
+    let quoted: Vec<String> = quickstart[start..end]
         .lines()
         .filter(|line| !directory_line(line))
         .map(str::to_owned)
         .collect();
-    assert_eq!(quoted, run, "update the README's demo output");
+    assert_eq!(quoted, run, "update the quickstart's demo output");
     // Before the two-session walkthrough, as issue #290 asks.
-    assert!(start < readme.find("### See coordination happen").unwrap());
+    assert!(start < quickstart.find("## 4. Try it with two agents").unwrap());
 }
 
 #[test]
