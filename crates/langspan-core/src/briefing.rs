@@ -947,11 +947,14 @@ fn peer_key(peer: &PeerWork) -> u64 {
         branch.unwrap_or(""),
         peer.summary.as_deref().unwrap_or(""),
         peer.intent.as_deref().unwrap_or(""),
-        if peer.ended { "ended" } else { "" },
-        &peer
-            .limited
-            .as_ref()
-            .map_or(String::new(), |limited| format!("limited{}", limited.at_ms)),
+        // Equal to the old key for a peer that is not limited.
+        &format!(
+            "{}{}",
+            if peer.ended { "ended" } else { "" },
+            peer.limited
+                .as_ref()
+                .map_or(String::new(), |limited| format!("limited{}", limited.at_ms))
+        ),
         if peer.liveness == Some(LivenessStatus::Unknown) {
             "unknown"
         } else {
