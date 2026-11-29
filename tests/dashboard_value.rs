@@ -159,11 +159,11 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     fs::write(root.join("a.txt"), "hello\n").unwrap();
     git(&root, &["init", "--quiet", "--initial-branch=main"]);
     git(&root, &["add", "."]);
-    git(&root, &["commit", "--quiet", "-m", "first"]);
+    git(&root, &["commit", "--quiet", "-m", "feat: first"]);
     git(&root, &["tag", "v1"]);
     git(
         &root,
-        &["commit", "--quiet", "--allow-empty", "-m", "second"],
+        &["commit", "--quiet", "--allow-empty", "-m", "docs: second"],
     );
 
     let now = SystemTime::now()
@@ -233,6 +233,15 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     );
     assert!(day["lead_h"].as_f64().unwrap() < 1.0, "{day}");
     assert_eq!(delivery["releases"][0]["tag"], "v1");
+    // The mix of landed work matches `git log --no-merges` on main: one
+    // feat and one docs commit, in both windows.
+    for window in ["last_24h", "last_7d"] {
+        let mix = &delivery["mix"][window];
+        assert_eq!(mix["total"], 2, "{mix}");
+        assert_eq!(mix["types"]["feat"], json!({"count": 1, "share": 50}));
+        assert_eq!(mix["types"]["docs"], json!({"count": 1, "share": 50}));
+        assert_eq!(mix["types"]["fix"], json!({"count": 0, "share": 0}));
+    }
 
     let tokens = &value["tokens"];
     let day = &tokens["last_24h"];

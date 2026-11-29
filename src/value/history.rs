@@ -14,7 +14,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::windows::{Span, hours, median, minute};
+use super::windows::{HOUR_MS, Span, hours, median, minute};
 use crate::{Error, git};
 
 const GIT_LIMIT: usize = 16 << 20;
@@ -69,9 +69,12 @@ pub(super) struct History {
     releases: Vec<(String, u64)>,
 }
 
-/// `feat` or `fix` when `subject` starts with that type and `:`, `(` or `!`.
+/// The types the mix of landed work counts; any other type, or none, is "other".
+pub(super) const TYPES: [&str; 7] = ["feat", "fix", "test", "docs", "refactor", "chore", "ci"];
+
+/// A type of `TYPES` when `subject` starts with it and `:`, `(` or `!`.
 pub(super) fn kind(subject: &str) -> Option<&'static str> {
-    ["feat", "fix"].into_iter().find(|kind| {
+    TYPES.into_iter().find(|kind| {
         (subject.strip_prefix(kind)).is_some_and(|rest| rest.starts_with([':', '(', '!']))
     })
 }
@@ -391,6 +394,30 @@ impl History {
         })
     }
 
+    /// What kind of work landed in the last 24 hours and 7 days before
+    /// `now_ms`: each type's count and its share of the landings, in percent.
+    pub(super) fn mix(&self, now_ms: u64) -> Value {
+        let of = |back_ms: u64| {
+            let span = Span {
+                from: now_ms.saturating_sub(back_ms),
+                to: now_ms.saturating_add(1),
+            };
+            let held: Vec<_> = self.changes.iter().filter(|c| span.holds(c.at)).collect();
+            let total = held.len() as u64;
+            let mut types = serde_json::Map::new();
+            for name in TYPES.iter().map(|t| Some(*t)).chain([None]) {
+                let count = held.iter().filter(|c| c.kind == name).count() as u64;
+                let share = (total > 0).then(|| (count * 200 + total) / (2 * total));
+                types.insert(
+                    name.unwrap_or("other").to_owned(),
+                    json!({"count": count, "share": share}),
+                );
+            }
+            json!({"total": total, "types": types})
+        };
+        json!({"last_24h": of(24 * HOUR_MS), "last_7d": of(7 * 24 * HOUR_MS)})
+    }
+
     pub(super) fn releases(&self, from: u64) -> Value {
         let shown = self.releases.iter().filter(|(_, at)| *at >= from);
         shown
@@ -423,6 +450,33 @@ mod tests {
 
     fn tagged() -> Vec<(String, u64, String)> {
         tags("21600\0t1\0m\0v1\n39600\0s\0\0v2\n50000\0x\0\0off\nnot a time\0\0\0bad\n")
+    }
+
+    #[test]
+    fn the_mix_counts_each_type_in_both_windows_with_shares_of_the_landings() {
+        let now = 10 * 24 * H;
+        let at = |hours_ago: u64, kind| change(now - hours_ago * H, kind, None);
+        let found = History {
+            changes: vec![
+                at(1, Some("feat")),
+                at(2, Some("fix")),
+                at(3, Some("test")),
+                at(30, Some("docs")),
+                at(100, None),
+                at(200, Some("feat")),
+            ],
+            releases: Vec::new(),
+        };
+        let mix = found.mix(now);
+        let (day, week) = (&mix["last_24h"], &mix["last_7d"]);
+        assert_eq!((&day["total"], &week["total"]), (&json!(3), &json!(5)));
+        assert_eq!(day["types"]["feat"], json!({"count": 1, "share": 33}));
+        assert_eq!(week["types"]["feat"], json!({"count": 1, "share": 20}));
+        assert_eq!(week["types"]["docs"], json!({"count": 1, "share": 20}));
+        assert_eq!(week["types"]["other"], json!({"count": 1, "share": 20}));
+        assert_eq!(day["types"]["docs"], json!({"count": 0, "share": 0}));
+        let empty = History::default().mix(now);
+        assert_eq!(empty["last_24h"]["types"]["feat"]["share"], Value::Null);
     }
 
     #[test]
@@ -732,7 +786,13 @@ mod tests {
             ("fix!: y", Some("fix")),
             ("fixture: y", None),
             ("Feat: y", None),
-            ("refactor: fix", None),
+            ("refactor: fix", Some("refactor")),
+            ("test(core): y", Some("test")),
+            ("docs: y", Some("docs")),
+            ("chore!: y", Some("chore")),
+            ("ci: y", Some("ci")),
+            ("perf: y", None),
+            ("circle: y", None),
         ] {
             assert_eq!(kind(subject), expected, "{subject}");
         }
