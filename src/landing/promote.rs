@@ -13,6 +13,14 @@
 //! commit whose checks passed (`gh pr merge --match-head-commit`), so a
 //! landing that arrives meanwhile is never merged unchecked. GitHub is
 //! reached through the person's own `gh`, which keeps every credential.
+//!
+//! Small batches (issue #740): nothing holds a green branch back to gather
+//! more landings, so `--merge` asks for the merge the first time every check
+//! has passed. Each run reports its batch, the landings it carries and the
+//! oldest of them, and the pull request body keeps that record. A landing's
+//! time is its commit's committer time, which `land` sets when it replays
+//! the commit onto the integration branch. A batch over the repository's
+//! `max_batch` warns the person.
 
 use super::gate;
 use crate::{git, integrate, value::gh};
@@ -49,6 +57,9 @@ pub struct Promotion {
     /// Commits since then, merges left out, and the issues they fix.
     pub changes: usize,
     pub fixes: Vec<u64>,
+    /// The batch `changes` makes: its oldest landing and whether it is over
+    /// the limit.
+    pub batch: Batch,
     #[serde(flatten)]
     pub result: Promoted,
     /// The verdict recorded for `land` when the pull request is at `head`
@@ -56,6 +67,59 @@ pub struct Promotion {
     /// otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<Line>,
+}
+
+/// A promotion's batch. Its size is the promotion's `changes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Batch {
+    /// The oldest landing's short ID, its landing time as Git gives it (ISO
+    /// 8601 at the committer's offset) and in Unix milliseconds, and its age
+    /// in seconds when `promote` ran; absent with no landing.
+    pub oldest: Option<String>,
+    pub oldest_landed_at: Option<String>,
+    pub oldest_landed_ms: Option<u64>,
+    pub oldest_age_s: Option<u64>,
+    /// `.langspan/land.json`'s `max_batch`, and whether `changes` is over it.
+    pub max_batch: usize,
+    pub over: bool,
+}
+
+/// A landing as `landed` reads it: short ID, milliseconds and ISO time.
+type Landing = (String, u64, String);
+
+impl Batch {
+    /// The batch of `landings` whose oldest is `oldest`, at `now_ms`.
+    fn new(landings: usize, oldest: Option<Landing>, max_batch: usize, now_ms: u64) -> Self {
+        let (oldest, oldest_landed_ms, oldest_landed_at) = match oldest {
+            Some((id, ms, at)) => (Some(id), Some(ms), Some(at)),
+            None => (None, None, None),
+        };
+        Self {
+            oldest_age_s: oldest_landed_ms.map(|at| now_ms.saturating_sub(at) / 1000),
+            oldest,
+            oldest_landed_at,
+            oldest_landed_ms,
+            max_batch,
+            over: landings > max_batch,
+        }
+    }
+
+    /// The body's record of it. It names times, not ages, so the same batch
+    /// gives the same text on every run.
+    fn record(&self, landings: usize, onto: &str) -> String {
+        let mut line = format!("Batch: {landings} landing(s)");
+        if let (Some(oldest), Some(at)) = (&self.oldest, &self.oldest_landed_at) {
+            line.push_str(&format!(", the oldest {oldest} landed {}", shown(at)));
+        }
+        line.push_str(".\n");
+        if self.over {
+            line.push_str(&format!(
+                "Over this repository's max_batch of {}: promote as soon as `{onto}` is green, rather than waiting for more.\n",
+                self.max_batch
+            ));
+        }
+        line
+    }
 }
 
 /// What every check on the integration branch's head says, as recorded.
@@ -198,6 +262,7 @@ fn text(
     changes: &[(String, String)],
     total: usize,
     fixes: &[u64],
+    batch: &Batch,
 ) -> (String, String) {
     let title = format!("Landed on {onto}: {total} change(s)");
     let from = match since {
@@ -219,6 +284,8 @@ fn text(
     if total > MAX_LISTED {
         body.push_str(&format!("    and {} more\n", total - MAX_LISTED));
     }
+    body.push('\n');
+    body.push_str(&batch.record(total, onto));
     if !fixes.is_empty() {
         body.push('\n');
     }
@@ -260,17 +327,20 @@ fn promoted(root: &Path, head: &str, mut merged: Vec<Merged>, deadline: Instant)
         .collect()
 }
 
+/// What `landed` reads.
+type Listing = (usize, Vec<(String, String)>, Vec<u64>, Option<Landing>);
+
 /// What `head` has that `main` and the `promoted` heads lack, merges left
-/// out: how many commits, the newest `MAX_READ` as (short ID, message), and
-/// the issues those messages fix.
-#[allow(clippy::type_complexity)]
+/// out: how many commits, the newest `MAX_READ` as (short ID, message), the
+/// issues those messages fix, and the oldest of all of them by committer
+/// time.
 fn landed(
     root: &Path,
     head: &str,
     main: &str,
     promoted: &[String],
     deadline: Instant,
-) -> Result<(usize, Vec<(String, String)>, Vec<u64>), crate::Error> {
+) -> Result<Listing, crate::Error> {
     let mut range = vec![head.to_owned(), format!("^{main}")];
     range.extend(promoted.iter().map(|oid| format!("^{oid}")));
     let range: Vec<&str> = range.iter().map(String::as_str).collect();
@@ -297,7 +367,39 @@ fn landed(
     for (_, message) in &changes {
         gate::fixed_issues(message, &mut fixes);
     }
-    Ok((total, changes, fixes.into_iter().take(MAX_FIXES).collect()))
+    // Every commit's time, not only the newest `MAX_READ`'s: Git lists them
+    // newest first by default, but a commit's time is not its order.
+    let times = ["log", "--no-merges", "--format=%ct %h %cI"];
+    let times = git::output(
+        root,
+        &[times.as_slice(), &range, &["--"]].concat(),
+        deadline,
+        16 << 20,
+    )?;
+    let oldest = String::from_utf8_lossy(&times)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split(' ');
+            let ms = words.next()?.parse::<u64>().ok()?.saturating_mul(1000);
+            Some((ms, words.next()?.to_owned(), words.next()?.to_owned()))
+        })
+        .min()
+        .map(|(ms, id, at)| (id, ms, at));
+    let fixes = fixes.into_iter().take(MAX_FIXES).collect();
+    Ok((total, changes, fixes, oldest))
+}
+
+/// Record for `land` that a check on `head` `failed`, or every one passed.
+fn record_line(state_dir: &Path, root: &Path, head: &str, failed: bool, deadline: Instant) -> Line {
+    match super::line::record(state_dir, root, head, !failed, deadline) {
+        Ok(()) if failed => Line::Red {
+            fix_line: super::line::fix_line(head),
+        },
+        Ok(()) => Line::Green,
+        Err(e) => Line::NotRecorded {
+            error: e.to_string(),
+        },
+    }
 }
 
 /// Open, update and with `merge` merge the promotion pull request of the
@@ -343,7 +445,8 @@ pub fn promote(
         })?;
     let promoted = promoted(root, &head, merged, deadline);
     let since = promoted.first().cloned();
-    let (total, changes, fixes) = landed(root, &head, &main, &promoted, deadline)?;
+    let (total, changes, fixes, oldest) = landed(root, &head, &main, &promoted, deadline)?;
+    let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
     let done = |result| Promotion {
         onto: onto.to_owned(),
         into: into.clone(),
@@ -351,13 +454,22 @@ pub fn promote(
         since: since.clone(),
         changes: total,
         fixes: fixes.clone(),
+        batch: batch.clone(),
         result,
         line: None,
     };
     if total == 0 {
         return Ok(done(Promoted::NothingToPromote));
     }
-    let (title, body) = text(onto, &into, since.as_deref(), &changes, total, &fixes);
+    let (title, body) = text(
+        onto,
+        &into,
+        since.as_deref(),
+        &changes,
+        total,
+        &fixes,
+        &batch,
+    );
     if dry_run {
         return Ok(done(Promoted::DryRun { title, body }));
     }
@@ -404,20 +516,8 @@ pub fn promote(
         call(&gh, &args, deadline)?;
     }
     let verdict = not_passed(&open.status_check_rollup);
-    let failed = verdict.1;
-    let decided = open.head_ref_oid == head && (failed || verdict.0.is_empty());
-    let line =
-        decided.then(
-            || match super::line::record(state_dir, root, &head, !failed, deadline) {
-                Ok(()) if failed => Line::Red {
-                    fix_line: super::line::fix_line(&head),
-                },
-                Ok(()) => Line::Green,
-                Err(e) => Line::NotRecorded {
-                    error: e.to_string(),
-                },
-            },
-        );
+    let decided = open.head_ref_oid == head && (verdict.1 || verdict.0.is_empty());
+    let line = decided.then(|| record_line(state_dir, root, &head, verdict.1, deadline));
     let done = |result| Promotion {
         line: line.clone(),
         ..done(result)
@@ -506,6 +606,7 @@ mod tests {
             &changes,
             2,
             &[12],
+            &Batch::new(2, None, 20, 0),
         );
         assert_eq!(title, "Landed on trunk: 2 change(s)");
         assert!(
@@ -525,7 +626,8 @@ mod tests {
         let many: Vec<(String, String)> = (0..MAX_LISTED + 5)
             .map(|n| (format!("c{n}"), "s".into()))
             .collect();
-        let (_, body) = text("trunk", "main", None, &many, many.len(), &[]);
+        let batch = Batch::new(many.len(), None, 20, 0);
+        let (_, body) = text("trunk", "main", None, &many, many.len(), &[], &batch);
         assert_eq!(
             body.lines().filter(|l| l.starts_with("    ")).count(),
             MAX_LISTED + 1
@@ -533,6 +635,35 @@ mod tests {
         assert!(
             body.contains("    and 5 more") && body.contains("since `main`"),
             "{body}"
+        );
+    }
+
+    #[test]
+    fn a_batch_is_over_only_past_its_limit_and_its_record_does_not_age() {
+        let landed = 1_764_410_400_000;
+        let at = "2025-11-29T10:00:00+00:00";
+        let oldest = || Some(("abc1234".to_owned(), landed, at.to_owned()));
+        let at_limit = Batch::new(3, oldest(), 3, landed + 7_200_500);
+        assert_eq!((at_limit.over, at_limit.oldest_age_s), (false, Some(7200)));
+        let over = Batch::new(4, oldest(), 3, landed + 7_200_500);
+        assert!(over.over);
+        let record = over.record(4, "trunk");
+        assert!(
+            record.contains("abc1234") && record.contains(at),
+            "{record}"
+        );
+        assert!(record.contains("max_batch of 3"), "{record}");
+        assert!(!at_limit.record(3, "trunk").contains("max_batch"));
+        // A later run says the same, so the pull request is not edited.
+        let later = Batch::new(4, oldest(), 3, landed + 86_400_000);
+        assert_ne!(later.oldest_age_s, over.oldest_age_s);
+        assert_eq!(later.record(4, "trunk"), record);
+        // A clock behind the landing gives no negative age.
+        assert_eq!(Batch::new(1, oldest(), 3, 0).oldest_age_s, Some(0));
+        let none = Batch::new(0, None, 3, landed);
+        assert_eq!(
+            (none.oldest, none.oldest_age_s, none.over),
+            (None, None, false)
         );
     }
 }

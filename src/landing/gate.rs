@@ -29,6 +29,10 @@ const CONFIG_PATH: &str = ".langspan/land.json";
 /// The largest configuration file read.
 const CONFIG_LIMIT: usize = 64 * 1024;
 const DEFAULT_TIMEOUT_S: u64 = 1800;
+/// The landings one promotion may carry before `promote` warns (issue #740),
+/// and the most a repository may allow.
+const DEFAULT_MAX_BATCH: usize = 20;
+const MAX_MAX_BATCH: usize = 10_000;
 /// Bounds on the gate command: words, and bytes in each.
 const MAX_WORDS: usize = 64;
 const MAX_WORD_BYTES: usize = 4096;
@@ -54,6 +58,7 @@ struct File {
     gate: Vec<String>,
     timeout_s: Option<u64>,
     close_issue: Option<Vec<String>>,
+    max_batch: Option<usize>,
 }
 
 /// A repository's landing gate.
@@ -69,6 +74,8 @@ pub struct Config {
     /// `{issue}` and `{commit}` in its words replaced, without a shell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close_issue: Option<Vec<String>>,
+    /// `promote` warns when a promotion carries more landings than this.
+    pub max_batch: usize,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -145,12 +152,20 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         ))
         .into());
     }
+    let max_batch = file.max_batch.unwrap_or(DEFAULT_MAX_BATCH);
+    if !(1..=MAX_MAX_BATCH).contains(&max_batch) {
+        return Err(bad(format!(
+            "has max_batch {max_batch}; give 1 to {MAX_MAX_BATCH} landings"
+        ))
+        .into());
+    }
     Ok(Config {
         onto: file.onto,
         remote,
         gate: file.gate,
         timeout_s,
         close_issue: file.close_issue,
+        max_batch,
     })
 }
 
@@ -463,13 +478,23 @@ mod tests {
                 gate: vec!["sh".into(), "gate.sh".into()],
                 timeout_s: DEFAULT_TIMEOUT_S,
                 close_issue: None,
+                max_batch: DEFAULT_MAX_BATCH,
             }
         );
         let config = parse(
-            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60}"#,
+            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60, "max_batch": 5}"#,
         )
         .unwrap();
-        assert_eq!((config.remote.as_str(), config.timeout_s), ("up", 60));
+        assert_eq!(
+            (config.remote.as_str(), config.timeout_s, config.max_batch),
+            ("up", 60, 5)
+        );
+        for max_batch in [0, MAX_MAX_BATCH + 1] {
+            let text = format!(
+                r#"{{"version": 1, "onto": "trunk", "gate": ["make"], "max_batch": {max_batch}}}"#
+            );
+            assert!(error(&text).contains("has max_batch"), "{max_batch}");
+        }
     }
 
     #[test]
