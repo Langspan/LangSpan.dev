@@ -169,6 +169,8 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--state-dir", Some("STATE")),
     ("--request-id", Some("r2")),
     ("--summary", Some("text")),
+    ("--changes", Some("event-types,mcp-tools")),
+    ("--reads", Some("wire-protocol")),
     ("--ttl-ms", Some("1000")),
     ("--after", Some("0")),
     ("--limit", Some("5")),

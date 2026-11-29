@@ -275,7 +275,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["intent", "set"]),
-        values: &["--summary"],
+        values: &["--summary", "--changes", "--reads"],
         ..Flags::NONE
     },
     Flags {

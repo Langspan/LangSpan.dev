@@ -259,6 +259,8 @@ fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
                     .collect(),
                 summary: "refresh sessions".into(),
                 generation: 2,
+                changes: Vec::new(),
+                reads: Vec::new(),
             },
         );
     }

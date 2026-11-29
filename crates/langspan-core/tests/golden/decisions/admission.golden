@@ -1244,3 +1244,44 @@
     "message": "Expected version names \"src/other.rs\", which this admission does not request"
   }
 }
+## intent-plan-bob
+{
+  "events": [
+    {
+      "type": "intent_set",
+      "intent": {
+        "session_id": "codex.bob",
+        "workspace_id": "app",
+        "paths": [
+          "src/api.rs"
+        ],
+        "summary": "Add an event type",
+        "generation": 1,
+        "changes": [
+          "event-types"
+        ],
+        "reads": [
+          "wire-protocol"
+        ]
+      }
+    }
+  ],
+  "outcome": {
+    "type": "intent",
+    "intent": {
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "paths": [
+        "src/api.rs"
+      ],
+      "summary": "Add an event type",
+      "generation": 1,
+      "changes": [
+        "event-types"
+      ],
+      "reads": [
+        "wire-protocol"
+      ]
+    }
+  }
+}

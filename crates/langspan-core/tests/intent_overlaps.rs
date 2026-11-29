@@ -105,6 +105,8 @@ fn an_admission_on_the_same_path_is_listed() {
             session_id: "alice".into(),
             kind: OverlapKind::Admission,
             paths: paths(&["src/a.rs"]),
+            changes: Vec::new(),
+            reads: Vec::new(),
             worktree: Some("/repos/main".into()),
         }]
     );

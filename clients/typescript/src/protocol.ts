@@ -31,6 +31,7 @@ export const CAPABILITIES = [
   "composition_table",
   "confirmed_briefings",
   "inflight_partial",
+  "intent_contracts",
   "intent_frames",
   "intent_overlaps",
   "interface_notices",

@@ -673,10 +673,20 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         self.forward(
             args.request_id,
-            Command::IntentSet {
-                session_id: args.session_id,
-                paths: args.paths,
-                summary: args.summary,
+            if args.changes.is_empty() && args.reads.is_empty() {
+                Command::IntentSet {
+                    session_id: args.session_id,
+                    paths: args.paths,
+                    summary: args.summary,
+                }
+            } else {
+                Command::IntentPlan {
+                    session_id: args.session_id,
+                    paths: args.paths,
+                    summary: args.summary,
+                    changes: args.changes,
+                    reads: args.reads,
+                }
             },
         )
         .await

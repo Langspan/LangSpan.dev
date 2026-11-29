@@ -21,6 +21,17 @@ export interface IntentSetCommand {
   summary: string;
 }
 
+/** `intent_set` that also names contracts; capability `intent_contracts`. */
+export interface IntentPlanCommand {
+  op: "intent_plan";
+  session_id: string;
+  paths: string[];
+  summary: string;
+  /** Keys of 1 to 64 lowercase letters, digits, dots, underscores or hyphens; at most 8. */
+  changes?: string[];
+  reads?: string[];
+}
+
 export interface IntentEndCommand {
   op: "intent_end";
   session_id: string;

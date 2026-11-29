@@ -663,6 +663,8 @@ fn corrupt_events_are_rejected_without_partially_mutating_state() {
                 paths: paths(&["b.rs", "a.rs"]),
                 summary: String::new(),
                 generation: 1,
+                changes: Vec::new(),
+                reads: Vec::new(),
             },
         },
         Event::LeaseGranted {

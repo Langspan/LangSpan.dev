@@ -72,11 +72,9 @@ pub(crate) fn request(
                 )?,
                 status: langspan_core::LivenessStatus::Alive,
             },
-            ["intent", "set", session, paths @ ..] if !paths.is_empty() => Command::IntentSet {
-                session_id: (*session).into(),
-                paths: paths.iter().map(|p| (*p).into()).collect(),
-                summary: options.remove("--summary").unwrap_or_default(),
-            },
+            ["intent", "set", session, paths @ ..] if !paths.is_empty() => {
+                intent_command(session, paths, &mut options)
+            }
             ["intent", "end", session] => Command::IntentEnd {
                 session_id: (*session).into(),
             },
@@ -521,4 +519,38 @@ pub(crate) fn request(
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })
+}
+
+/// `intent set`: an `IntentPlan` when it names contracts (`--changes` and
+/// `--reads`, comma-separated keys), else the plain `IntentSet`.
+fn intent_command(
+    session: &str,
+    paths: &[&str],
+    options: &mut BTreeMap<String, String>,
+) -> Command {
+    let keys = |value: Option<String>| -> Vec<String> {
+        value
+            .map(|list| list.split(',').map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let (changes, reads) = (options.remove("--changes"), options.remove("--reads"));
+    let (session_id, summary) = (
+        session.to_owned(),
+        options.remove("--summary").unwrap_or_default(),
+    );
+    let paths = paths.iter().map(|path| (*path).to_owned()).collect();
+    if changes.is_none() && reads.is_none() {
+        return Command::IntentSet {
+            session_id,
+            paths,
+            summary,
+        };
+    }
+    Command::IntentPlan {
+        session_id,
+        paths,
+        summary,
+        changes: keys(changes),
+        reads: keys(reads),
+    }
 }
