@@ -1,19 +1,16 @@
-/* Hallmark · v2.0.0 · shape: app screen · theme: LangSpan dashboard tokens (project system, src/dashboard.html) · screen: Value view, a headline strip, then backlog, delivery, cost, coordination and flow panels · states: loading, empty, error, full · signature: the headline strip, each figure with its measured change from the 24 hours before */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, it shares the Live page's panel recipe on purpose (one product, one system); the strip of measured arrows is the one object this view is known by */
+/* Hallmark · v2.0.0 · shape: app screen · theme: LangSpan dashboard tokens (project system, src/dashboard.html) · screen: Value view, value delivered first, then DORA's four keys, work mix, backlog and coordination (issue #743) · states: loading, empty, error, full · signature: the release ledger, each release beside the features and fixes it delivered, with the waiting work on top */
+/* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V3 · weakest: V, it shares the Live page's panel recipe on purpose (one product, one system); the release ledger is the one object this view is known by */
 /* Hallmark · waive 24b · the Value view's 6, 14 and 18px spacing copies the dashboard's panel recipe · Value must sit beside the Live view's panels without a visible seam */
 /* The Value view (issue #658, ADR 0045). It reuses the dashboard's parts
    (kpis, kpi, layout, panel, facts, explain) and adds only vv- ones. A chart
    has at most three series, told apart by lightness (ink-slate, coral, rule
    gray); red marks failures and green marks targets. Each chart is drawn at
    its box's own width, so its text keeps one size on every screen. */
-:root{--vv-s1:#3f3e44;--vv-s2:#d87859;--vv-s3:#c2c0b6;--vv-grid:#e7e5de;--vv-scrim:#15151366}
-[data-theme="dark"]{--vv-s1:#c9c9cf;--vv-s2:#e08a6c;--vv-s3:#55544c;--vv-grid:#2a2a27;--vv-scrim:#000000a6}
+:root{--vv-s1:#3f3e44;--vv-s2:#d87859;--vv-s3:#c2c0b6;--vv-grid:#e7e5de;--vv-scrim:#15151366;--vv-on2:#151513}
+[data-theme="dark"]{--vv-s1:#c9c9cf;--vv-s2:#e08a6c;--vv-s3:#55544c;--vv-grid:#2a2a27;--vv-scrim:#000000a6;--vv-on2:#151513}
 #value-view { display: grid; gap: 18px; margin-bottom: 24px; }
 #value-view > * { min-width: 0; }
-#value-view .kpis, #value-view .layout { margin: 0; }
-/* Eight headline figures: one row when wide, two of four below (the page's own breakpoint). */
-@media (min-width: 1280px) { #value-view .kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-.kpis .vv-skeleton, .kpis .vv-state { grid-column: 1 / -1; }
+#value-view .layout { margin: 0; }
 .vv-head h2 { font-size: 18px; }
 .vv-head p { color: var(--text-muted); font-size: 13px; margin-top: 3px; }
 .vv-source { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
@@ -45,7 +42,7 @@
 .vv-plot text { font: 11px var(--sans); fill: var(--text-muted); font-variant-numeric: tabular-nums; }
 .vv-plot .end { fill: var(--text); font-weight: 600; stroke: var(--raised); stroke-width: 4px; paint-order: stroke; }
 .vv-plot .target-label { fill: var(--good); }
-.s1 { --c: var(--vv-s1); } .s2 { --c: var(--vv-s2); } .s3 { --c: var(--vv-s3); } .sbad { --c: var(--bad); }
+.s0 { --c: var(--sunken); } .s1 { --c: var(--vv-s1); } .s2 { --c: var(--vv-s2); } .s3 { --c: var(--vv-s3); } .sbad { --c: var(--bad); }
 .vv-plot rect, .vv-plot .dot { fill: var(--c); }
 .vv-plot .line { fill: none; stroke: var(--c); stroke-width: 2px; stroke-linejoin: round; }
 .vv-plot .dot, .vv-plot .open { stroke: var(--raised); stroke-width: 2px; }
@@ -115,6 +112,52 @@ dialog.vv-sheet::backdrop { background: var(--vv-scrim); }
 .vv-state.vv-error { color: var(--text); background: var(--bad-tint); }
 .vv-state .button { margin-top: 10px; display: flex; }
 .vv-chart .vv-state { padding: 18px 0; background: none; }
+.vv-work .kpi:first-child { border-left: 0; }
+/* Value delivered: one row per release, the waiting work on top, hatched. */
+.vv-rels { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.vv-rel { display: grid; grid-template-columns: 112px minmax(0, 1fr) 58px; gap: 10px; align-items: center; font-size: 12px;
+  font-variant-numeric: tabular-nums; }
+.vv-rname { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.vv-rname b { font-weight: 600; overflow-wrap: anywhere; }
+.vv-rname span { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-rbar { display: flex; gap: 2px; height: 14px; min-width: 0; }
+.vv-rbar i, .vv-mix-bar i { display: block; height: 100%; border-radius: 2px; min-width: 0; background: var(--c); }
+.vv-waiting { padding-bottom: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 2px; }
+.vv-waiting .vv-rbar i, .vv-swatch.vv-wait-i { background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--raised) 3px 5px); }
+.vv-swatch.vv-wait-i { --c: var(--vv-s1); }
+.vv-rn { text-align: right; white-space: nowrap; font-weight: 600; }
+.vv-sep { color: var(--text-muted); margin: 0 4px; font-weight: 400; }
+/* Delivery performance: a band and a line of the 7 days under each key. */
+.vv-band { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; margin: 4px 0 2px; }
+.vv-band .icon { width: 14px; height: 14px; }
+.vv-watch { color: var(--warn); }
+.vv-spark { display: block; width: 100%; height: 34px; margin-top: 8px; overflow: visible; }
+.vv-spark .line { fill: none; stroke: var(--c); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.vv-spark .dot { fill: var(--c); }
+/* Work mix: one 100% bar per period, the target as two green marks. */
+.vv-mix { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 12px; font-size: 12px; }
+.vv-mix-l { display: flex; flex-direction: column; line-height: 1.3; }
+.vv-mix-l b { font-weight: 600; }
+.vv-mix-l span { color: var(--text-muted); font-size: 11px; }
+.vv-mix-bar { position: relative; display: flex; gap: 2px; height: 24px; }
+.vv-mix-bar i { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 11px; font-weight: 600;
+  overflow: hidden; color: var(--text); font-variant-numeric: tabular-nums; }
+.vv-mix-bar i.s1 { color: var(--surface); }
+.vv-mix-bar i.s2 { color: var(--vv-on2); }
+.vv-tick { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px solid var(--good); transform: translateX(-1px); }
+.vv-swatch.vv-tick-k { width: 0; height: 12px; border-radius: 0; border-left: 2px solid var(--good); background: none; vertical-align: -2px; }
+.vv-swatch.s0 { box-shadow: inset 0 0 0 1px var(--rule); }
+.vv-mix-note { margin-top: 12px; }
+/* Backlog: the open issues the repository ranks highest. */
+.vv-claims th, .vv-claims td { text-align: left; }
+.vv-claims .vv-n { text-align: right; white-space: nowrap; }
+.vv-claim { display: block; font-weight: 600; color: var(--accent-text); }
+.vv-claim:hover { text-decoration: underline; }
+.vv-how { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; font-weight: 400; }
+@media (max-width: 767px) {
+  .vv-rel { grid-template-columns: 96px minmax(0, 1fr) 50px; gap: 8px; }
+  .vv-mix { grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }
+}
 @media (max-width: 1023px) {
   .vv-work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vv-work .kpi:nth-child(3) { border-left: 0; }

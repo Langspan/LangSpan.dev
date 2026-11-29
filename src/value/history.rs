@@ -63,6 +63,10 @@ struct Change {
     /// When it first reached the release branch: its own time there, or for
     /// a landing the first release-branch commit that carries its tree.
     promoted: Option<u64>,
+    /// Whether it is a commit of the release branch's own line: no
+    /// promotion carried it, such as a landing from before the landing
+    /// branch began.
+    direct: bool,
 }
 
 #[derive(Debug, Default)]
@@ -188,7 +192,8 @@ fn history(
             first
         });
     let own = |_: &str, commit: &Commit| Some(commit.committer_ms);
-    let mut changes = walk(&line, |id, _| tag_at.get(id).copied(), own, |_| false);
+    let tagged_at = |id: &str, _: &Commit| tag_at.get(id).copied();
+    let mut changes = walk(&line, tagged_at, own, |_| false, |_| true);
     if let Some((landing, landed)) = landing {
         // Every onto commit is a change, so the two line up.
         let (mut released, mut promoted) = (BTreeMap::new(), BTreeMap::new());
@@ -218,6 +223,7 @@ fn history(
             |_, commit| carried(&released, commit),
             |_, commit| carried(&promoted, commit),
             merges_onto,
+            |id| onto.contains(id),
         );
     }
     let landed = landing.is_some();
@@ -237,12 +243,14 @@ fn held<'a>(line: &str, all: &'a BTreeMap<String, Commit>) -> Vec<(&'a String, &
 
 /// Each change on `line` (tip first) but those `skip` leaves out, with its
 /// release and its promotion: the earliest time `released` or `promoted`
-/// gives it or a newer commit on the line, which contains it.
+/// gives it or a newer commit on the line, which contains it, and whether
+/// `direct` finds it on the release branch's own line.
 fn walk(
     line: &[(&String, &Commit)],
     released: impl Fn(&str, &Commit) -> Option<u64>,
     promoted: impl Fn(&str, &Commit) -> Option<u64>,
     skip: impl Fn(&Commit) -> bool,
+    direct: impl Fn(&str) -> bool,
 ) -> Vec<Change> {
     let earliest = |seen: Option<u64>, at: Option<u64>| match (seen, at) {
         (Some(seen), Some(at)) => Some(seen.min(at)),
@@ -259,6 +267,7 @@ fn walk(
                 kind: commit.kind,
                 release,
                 promoted: promotion,
+                direct: direct(id),
             });
         }
     }
@@ -483,7 +492,8 @@ impl History {
     /// How many landings each promotion was the first to carry, by its time.
     fn batches(&self) -> BTreeMap<u64, u64> {
         let mut batches: BTreeMap<u64, u64> = BTreeMap::new();
-        for at in self.changes.iter().filter_map(|c| c.promoted) {
+        let carried = self.changes.iter().filter(|c| !c.direct);
+        for at in carried.filter_map(|c| c.promoted) {
             *batches.entry(at).or_default() += 1;
         }
         batches
@@ -531,6 +541,21 @@ mod tests {
             kind,
             release,
             promoted,
+            direct: true,
+        }
+    }
+
+    /// A landing a promotion carried to the release branch.
+    fn carried(
+        at: u64,
+        kind: Option<&'static str>,
+        release: Option<u64>,
+        promoted: Option<u64>,
+    ) -> Change {
+        let direct = false;
+        Change {
+            direct,
+            ..change(at, kind, release, promoted)
         }
     }
 
@@ -667,18 +692,22 @@ mod tests {
         assert_eq!(
             found.changes,
             [
-                change(40_000 * s, Some("feat"), None, None),
-                change(20_000 * s, Some("fix"), Some(50_000 * s), Some(30_000 * s)),
-                change(10_000 * s, Some("feat"), Some(50_000 * s), Some(30_000 * s)),
+                carried(40_000 * s, Some("feat"), None, None),
+                carried(20_000 * s, Some("fix"), Some(50_000 * s), Some(30_000 * s)),
+                carried(10_000 * s, Some("feat"), Some(50_000 * s), Some(30_000 * s)),
                 change(0, None, Some(50_000 * s), Some(0))
             ]
         );
         assert_eq!(found.releases, [("v1".to_owned(), 50_000 * s)]);
-        // `s` carried `l1` and `l2` to main at once; `a` was there before.
-        let batches = json!([{"t": minute(30_000 * s), "batch": 2}, {"t": minute(0), "batch": 1}]);
+        // `s` carried `l1` and `l2` to main at once; `a` is main's own commit,
+        // from before trunk began, so no promotion carried it.
+        let batches = json!([{"t": minute(30_000 * s), "batch": 2}]);
         assert_eq!(found.promotions(0), batches);
-        assert_eq!(found.promotions(1), json!([batches[0]]));
-        assert_eq!((found.batch(0), found.batch(1)), (Some(1), Some(2)));
+        assert_eq!(found.promotions(30_000 * s + 1), json!([]));
+        assert_eq!(
+            (found.batch(0), found.batch(30_000 * s + 1)),
+            (Some(2), None)
+        );
         let own = History::parse("a 1 1\0feat: a\n", "a\n", "", None).unwrap();
         assert_eq!(own.batch(0), None, "a release branch's own commits");
         let waiting = found.waiting();

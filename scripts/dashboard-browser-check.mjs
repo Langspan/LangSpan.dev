@@ -296,33 +296,39 @@ const LIVE_CHROME = "(() => { const s = " + LIVE_CHROME_SEEN + ";"
 function hostileValue() {
   const answer = JSON.parse(fs.readFileSync(new URL('../fixtures/value-v1.json', import.meta.url), 'utf8'));
   for (const section of ['coordination', 'delivery', 'tokens', 'github']) answer[section].source = HOSTILE;
-  Object.assign(answer.github, { kinds: [HOSTILE, ...answer.github.kinds.slice(1)], command: HOSTILE });
+  Object.assign(answer.github, { command: HOSTILE });
+  Object.assign(answer.github.ranking, { source: HOSTILE });
+  answer.delivery.releases[0].tag = HOSTILE;
   answer.confounders = [HOSTILE];
-  // A failure rate under the target too, so one bar is neutral and one red.
-  answer.github.windows.find((w) => w.cfr === 0).cfr = 3;
+  // A day's failure rate under the target too, so one bar is neutral and one red.
+  answer.github.dora.days[0].cfr = 3;
   return answer;
 }
 // What the Value view shows, or null while it is hidden or any region is still a skeleton.
 const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), all = (s) => [...v.querySelectorAll(s)], texts = (s) => all(s).map((n) => n.textContent);"
   + " if (v.hidden || all('.vv-skeleton').length) return null;"
-  + " return { scope: document.getElementById('value-scope').textContent, tiles: texts('[data-region=strip] .kpi-label').join(), work: texts('.vv-work .kpi-label').join(),"
-  + " off: all('[data-region=strip] .vv-off [data-connect]').length, arrows: all('[data-region=strip] .vv-delta').length, good: all('[data-region=strip] .vv-good').length,"
-  + " bad: all('[data-region=strip] .vv-bad').length, ghosts: all('.vv-ghost').length, banner: !document.getElementById('value-connect').hidden,"
-  + " plots: all('svg.vv-plot[role=img]').length, trends: all('svg.vv-plot .trend').length, sparks: all('.vv-spark').length, tables: all('.vv-table').length,"
+  + " return { scope: document.getElementById('value-scope').textContent, val: texts('[data-region=val] .kpi-label').join(), dora: texts('[data-region=dora] .kpi-label').join(),"
+  + " work: texts('[data-region=work] .vv-work .kpi-label').join(), off: all('[data-region=dora] .vv-off [data-connect]').length, bands: all('[data-region=dora] .vv-band').length,"
+  + " arrows: all('[data-region=val] .vv-delta').length, rels: all('.vv-rel').length, waiting: all('.vv-rel.vv-waiting').length, mixes: all('.vv-mix-bar[role=img]').length,"
+  + " ticks: all('.vv-tick').length, ranked: all('.vv-claims tbody tr').length, links: all('.vv-claims a').filter((a) => a.href.startsWith('https://github.com/')).length,"
+  + " needs: texts('[data-region=backlog] .vv-state strong').join(), ghosts: all('.vv-ghost').length, banner: !document.getElementById('value-connect').hidden,"
+  + " plots: all('svg.vv-plot[role=img]').length, trends: all('svg.vv-plot .trend').length, sparks: all('svg.vv-spark').length, tables: all('.vv-table').length,"
   + " fit: all('svg.vv-plot').every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) < 1)"
   + " && all('svg.vv-plot text').every((t) => getComputedStyle(t).fontSize === '11px'),"
   + " misfit: all('svg.vv-plot').filter((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) >= 1)"
   + ".map((s) => s.getAttribute('aria-label') + ' ' + s.viewBox.baseVal.width + '/' + s.parentElement.clientWidth),"
   + " order: texts('.panel-head h2').join(), icons: all('.kpi-label .icon, .panel-title .icon, .vv-source .icon').length,"
   + " heights: Object.fromEntries(all('.vv-chart').filter((c) => c.querySelector('svg.vv-plot')).map((c) => [c.querySelector('h3').textContent, Math.round(c.querySelector('svg.vv-plot').getBoundingClientRect().height)])),"
-  + " rows: ['delivery', 'flow'].map((r) => new Set(all('[data-region=' + r + '] > .vv-small > .vv-chart').map((c) => c.offsetTop)).size),"
+  + " rows: ['dora'].map((r) => new Set(all('[data-region=' + r + '] > .vv-small > .vv-chart').map((c) => c.offsetTop)).size),"
   + " cfr: (() => { const c = all('.vv-chart').find((n) => n.querySelector('h3').textContent === 'Change failure rate'), bars = c ? [...c.querySelectorAll('svg.vv-plot rect:not(.hit)')] : [];"
   + " return c && { neutral: bars.filter((b) => b.classList.contains('s1')).length, over: bars.filter((b) => b.classList.contains('sbad')).length, key: c.querySelector('.vv-key')?.textContent || '' }; })(),"
   + " errors: all('.vv-error').length, retries: all('[data-value-retry]').length, empty: texts('.vv-state:not(.vv-error) strong').length, text: v.textContent }; })()";
-const VALUE_ORDER = 'Backlog,Delivery,Cost,Coordination,Flow';
-// Delivery and Flow are one row of small charts, two rows on a tablet and one column on a phone.
+// The owner's order (issue #743): value delivered first.
+const VALUE_ORDER = 'Value delivered,Delivery performance,Work mix,Backlog,Coordination';
+// Delivery performance's charts are one row of small ones, two rows on a tablet and one column on a phone.
 const SMALL_ROWS = (width) => (width < 768 ? 4 : width < 1024 ? 2 : 1);
-const VALUE_STRIP = 'Changes landed,Issues closed,Lead time,Change failure rate,Recovery time,Tokens per change without cache reads,Open issues,Releases';
+const VALUE_VAL = 'Features released, 24 h,Fixes released, 24 h,Waiting for a release,Oldest waiting change';
+const VALUE_DORA = 'Deployment frequency,Lead time for changes,Change failure rate,Time to restore';
 const VALUE_WORK = 'Overlaps settled by agents,Interface notices delivered,Agents working at once,Landed per agent';
 async function valueView(p, live, axe) {
   const sized = async (label) => {
@@ -334,7 +340,7 @@ async function valueView(p, live, axe) {
           .catch(() => p.eval(VALUE_DRAWN));
         check(state && state.fit, label + ' ' + theme + ' ' + width + ': each chart is drawn at its box\'s width, its labels 11 px'
           + (state && state.misfit.length ? ' (' + state.misfit.join(', ') + ')' : ''));
-        check(state && state.rows.every((n) => n === SMALL_ROWS(width)), label + ' ' + theme + ' ' + width + ': Delivery and Flow in '
+        check(state && state.rows.every((n) => n === SMALL_ROWS(width)), label + ' ' + theme + ' ' + width + ': Delivery performance in '
           + SMALL_ROWS(width) + ' row(s) of small charts (' + JSON.stringify(state && state.rows) + ')');
         await p.shot(label.replace(/\W+/g, '-') + '-' + theme + '-' + width + '.png', 9000);
         await audit(p, label + ' ' + theme + ' ' + width, axe);
@@ -349,13 +355,13 @@ async function valueView(p, live, axe) {
   await p.go('about:blank');
   await p.go(live.url + '#value');
   const real = await until('the Value view to draw /api/value', () => p.eval(VALUE_DRAWN), 30000).catch(() => null);
-  check(real && real.tiles === VALUE_STRIP && real.work === VALUE_WORK && real.off === 4 && real.ghosts === 6 && real.banner && real.errors === 0
-    && real.plots >= 1 && real.empty >= 2 && /^Last 7 days, measured /.test(real.scope),
-    'value: /api/value drawn outcomes first, GitHub tiles kept as ghosts with Connect GitHub (' + JSON.stringify({ ...real, text: undefined }) + ')');
-  // The owner's design pass (issue #730): the backlog leads, no controlled
-  // test, stat cards are numbers only, and no icon in a label, title or source.
-  check(real && real.order === VALUE_ORDER && !real.text.includes('Controlled test') && real.sparks === 0 && real.icons === 0,
-    'value: ' + VALUE_ORDER + ', no sparklines and no icons (' + JSON.stringify(real && { order: real.order, sparks: real.sparks, icons: real.icons }) + ')');
+  check(real && real.dora === VALUE_DORA && real.work === VALUE_WORK && real.off === 2 && real.ghosts === 2 && real.needs === 'Needs GitHub'
+    && real.banner && real.errors === 0 && /^Last 7 days, measured /.test(real.scope),
+    'value: /api/value drawn value first, GitHub keys and charts kept as ghosts with Connect GitHub (' + JSON.stringify({ ...real, text: undefined }) + ')');
+  // The owner's order (issue #743): value delivered leads, no controlled
+  // test, and no icon in a label, title or source.
+  check(real && real.order === VALUE_ORDER && !real.text.includes('Controlled test') && real.icons === 0,
+    'value: ' + VALUE_ORDER + ', and no icons in labels, titles or sources (' + JSON.stringify(real && { order: real.order, icons: real.icons }) + ')');
   const sheet = await p.eval("(async () => { const $ = (id) => document.getElementById(id), sheet = $('value-sheet'), texts = (s) => [...sheet.querySelectorAll(s)].map((n) => n.textContent);"
     + " const served = (await (await fetch('/api/value', { headers: { 'X-LangSpan-Token': new URLSearchParams(location.search).get('t') } })).json()).github;"
     + " $('value-connect').querySelector('[data-connect]').click();"
@@ -369,34 +375,37 @@ async function valueView(p, live, axe) {
   // next poll held off: every tile full, with its measured arrow.
   const full = await p.eval("(() => { Object.assign(valueView, { asked: Date.now() + 3600e3, failure: '', model: LangSpanValue.model(" + JSON.stringify(hostileValue()) + ") });"
     + " renderValue(); return Object.assign(" + VALUE_DRAWN + ", { pwned: window.__pwned === undefined, scripts: document.scripts.length, imgs: document.images.length }); })()");
-  check(full.tiles === VALUE_STRIP && full.off === 0 && full.ghosts === 0 && !full.banner && full.arrows === 8 && full.good === 2 && full.bad === 2
-    && full.plots >= 8 && full.trends >= 4 && full.tables === 4 && full.errors === 0,
-    'value: the pinned answer draws every tile with its arrow, charts with trend lines and their tables (' + JSON.stringify({ ...full, text: undefined }) + ')');
+  // Value delivered: the waiting row above v0.1.0. Delivery performance:
+  // four keys with a band each, and a line where two days have a value
+  // (releases and failure rate). Work mix: two bars, each with the
+  // target's two marks. Backlog: the two open ranked issues, each a link.
+  check(full.val === VALUE_VAL && full.dora === VALUE_DORA && full.arrows === 2 && full.rels === 2 && full.waiting === 1 && full.bands === 4
+    && full.sparks === 2 && full.text.includes('Too few days for a trend') && full.mixes === 2 && full.ticks === 4 && full.ranked === 2
+    && full.links === 2 && full.off === 0 && full.ghosts === 0 && !full.banner && full.plots >= 8 && full.trends >= 1 && full.tables === 5 && full.errors === 0,
+    'value: the pinned answer draws all five sections from its figures (' + JSON.stringify({ ...full, text: undefined }) + ')');
   check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
-  // "Scope and done" is the one large chart; Cost, Delivery, Flow and
-  // "Filed and closed" are shorter.
+  // Delivery performance's four charts are the short ones.
   const h = full.heights;
-  check(h['Scope and done'] === 230 && ['Filed and closed, every 6 hours', 'Tokens used', 'Tokens per landed change', 'Releases', 'Throughput']
-    .every((title) => h[title] === 140) && full.sparks === 0 && full.icons === 0,
-    'value: Scope and done is the one large chart, the others shorter (' + JSON.stringify(h) + ')');
+  check(['Releases', 'Lead time', 'Change failure rate', 'Time to restore'].every((title) => h[title] === 140) && full.icons === 0,
+    'value: Delivery performance draws four short charts (' + JSON.stringify(h) + ')');
   check(full.cfr && full.cfr.neutral === 1 && full.cfr.over === 1 && full.cfr.key.includes('Above target'),
     'value: change failure rate bars are neutral, red only above the target, with an Above target key (' + JSON.stringify(full.cfr) + ')');
   // A redraw keeps an open disclosure open, with focus on it; charts inside
   // a closed one fit their box once it opens.
-  const kept = await p.eval("(async () => { const find = (name) => document.querySelector('#value-view details[data-keep=' + name + ']'), before = find('delivery');"
-    + " before.open = true; before.querySelector('summary').focus(); renderValue(); const after = find('delivery'), work = find('work');"
+  const kept = await p.eval("(async () => { const find = (name) => document.querySelector('#value-view details[data-keep=' + name + ']'), before = find('dora');"
+    + " before.open = true; before.querySelector('summary').focus(); renderValue(); const after = find('dora'), work = find('work');"
     + " work.open = true; await new Promise((r) => setTimeout(r, 200)); const plots = [...work.querySelectorAll('svg.vv-plot')];"
     + " return { redrawn: after !== before, open: after.open, focus: document.activeElement === after.querySelector('summary'), rows: after.querySelectorAll('tbody tr').length,"
     + " opened: plots.length, fit: plots.every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) < 1) }; })()");
-  check(kept.redrawn && kept.open && kept.focus && kept.rows === 42 && kept.opened === 4 && kept.fit,
-    'value: a redraw keeps a disclosure open and focused, with one table row per window (' + JSON.stringify(kept) + ')');
+  check(kept.redrawn && kept.open && kept.focus && kept.rows === 7 && kept.opened === 4 && kept.fit,
+    'value: a redraw keeps a disclosure open and focused, with one table row per day (' + JSON.stringify(kept) + ')');
   await sized('value');
   // No answer: every region says so with a way to read again, which asks the server.
   const failed = await p.eval("(() => { Object.assign(valueView, { model: null, failure: 'The dashboard server gave no value data (it answered HTTP 503).' }); renderValue(); return " + VALUE_DRAWN + "; })()");
-  check(failed.errors === 6 && failed.retries === 6 && failed.text.includes('HTTP 503'), 'value: without an answer every region shows the error state and Read it again');
+  check(failed.errors === 5 && failed.retries === 5 && failed.text.includes('HTTP 503'), 'value: without an answer every region shows the error state and Read it again');
   await p.eval("document.querySelector('#value-view [data-value-retry]').click()");
   const again = await until('the Value view to read again', async () => { const state = await p.eval(VALUE_DRAWN); return state && state.errors === 0 && state; }, 30000).catch(() => null);
-  check(again && again.tiles === VALUE_STRIP && again.off === 4, 'value: Read it again draws the server\'s answer');
+  check(again && again.dora === VALUE_DORA && again.off === 2, 'value: Read it again draws the server\'s answer');
   const asked = p.requests.filter((url) => url.includes('/api/value'));
   check(asked.length >= 2 && asked.every((url) => url === live.origin + '/api/value'), 'value: requests /api/value without the token in its URL (' + asked.length + ' requests)');
 }
@@ -407,8 +416,10 @@ async function main() {
   const b = await browser();
   try {
     if (args['state-dir']) {
-      // Read-only: only `langspan dashboard` against an existing coordinator.
-      const live = await dashboard(path.resolve(String(args['state-dir'])), false);
+      // Read-only: only `langspan dashboard` against an existing coordinator,
+      // with its Value view read from --root and --onto when given.
+      const more = ['root', 'onto'].flatMap((name) => (typeof args[name] === 'string' ? ['--' + name, args[name]] : []));
+      const live = await dashboard(path.resolve(String(args['state-dir'])), false, undefined, more);
       const p = await page(b, live.origin);
       for (const theme of THEMES) {
         for (const width of WIDTHS) {
@@ -420,6 +431,22 @@ async function main() {
           // A full 390 px page is too tall to read when scaled down; keep its top too.
           if (width === 390) await p.shot('real-' + theme + '-390-top.png', 1400);
           if (!args['screens-only']) await audit(p, 'real ' + theme + ' ' + width, args.axe);
+          // The Value view of the same run, once every region has drawn.
+          await p.go(live.url.replace(/#.*$/, '') + '#value');
+          // A cold first read of a large log can pass the page's 60 s wait;
+          // then the page offers Read it again, which a person would press.
+          const drawn = await until('the Value view to draw', async () => {
+            const state = await p.eval(VALUE_DRAWN);
+            if (state && state.errors && state.text.includes('no answer within 60 s')) {
+              await p.eval("document.querySelector('#value-view [data-value-retry]').click()");
+              return null;
+            }
+            return state;
+          }, 180000).catch(() => p.eval(VALUE_DRAWN));
+          check(drawn && drawn.order === VALUE_ORDER && drawn.errors === 0, 'real value ' + theme + ' ' + width + ': five sections, none failed ('
+            + JSON.stringify(drawn && { ...drawn, text: undefined }) + ')');
+          await p.shot('real-value-' + theme + '-' + width + '.png', 9000);
+          if (!args['screens-only']) await audit(p, 'real value ' + theme + ' ' + width, args.axe);
         }
       }
       check(p.errors.length === 0, 'real: no page errors ' + p.errors.join(' | '));
@@ -542,7 +569,7 @@ async function main() {
       + " location.hash = '#files'; await wait(); out.files = seen();"
       + " location.hash = '#value'; await wait(); out.back = seen(); $('view-live').click(); return out; })()");
     check(views.tabs === 'Live,Value' && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"problems":' + views.problem + ',"files":false}'
-      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.problems && views.value.text === 'Delivery, cost and coordination'
+      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.problems && views.value.text === 'Value delivery'
       && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
       'live: Live and Value views in the URL, #files lands on Live, problems under Live only (' + JSON.stringify(views) + ')');
     // The page picks its view after its first reads, not at load: wait for the
