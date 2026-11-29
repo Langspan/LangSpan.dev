@@ -101,6 +101,11 @@ path = "tests/live/release_install.rs"
 name = "claude_examples"
 path = "tests/live/claude_examples.rs"
 
+# Issue #33: a declared typed rename reaches a real session that has read a caller; ignored.
+[[test]]
+name = "claude_typed_intents"
+path = "tests/live/claude_typed_intents.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
