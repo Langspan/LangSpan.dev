@@ -151,6 +151,7 @@ pub(super) fn held(
     Ok((!undeclared.is_empty()).then(|| Landed::LineStopped {
         target_oid: base.to_owned(),
         fix_line: fix_line(&red),
+        queued: false,
         red,
         undeclared,
     }))
