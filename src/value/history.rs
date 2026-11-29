@@ -1,9 +1,9 @@
 //! The Git figures. A merged change is a first-parent commit of the branch,
 //! at its committer time, as `langspan tokens` counts it. A release is a tag
 //! on that first-parent line, at the tag's own time. A change's lead time
-//! runs from its first commit (the earliest author time of the commits it
-//! brought in) to the first release that contains it. A change's subject is
-//! repository text: it is only matched against `feat` and `fix`, the
+//! runs from its landing (that committer time) to the first release that
+//! contains it (issue #743). A change waits while no release contains it. A
+//! change's subject is repository text: it is only matched against the
 //! Conventional Commits types, and never kept or shown.
 
 use std::{
@@ -47,7 +47,6 @@ const TAG_CHARS: usize = 100;
 #[derive(Debug, PartialEq, Eq)]
 struct Commit {
     parents: Vec<String>,
-    author_ms: u64,
     committer_ms: u64,
     /// `feat` or `fix`, from the subject's Conventional Commits type.
     kind: Option<&'static str>,
@@ -59,8 +58,15 @@ struct Commit {
 struct Change {
     at: u64,
     kind: Option<&'static str>,
-    /// The first release's time and the lead time to it.
-    release: Option<(u64, u64)>,
+    /// The first release's time.
+    release: Option<u64>,
+    /// When it first reached the release branch: its own time there, or for
+    /// a landing the first release-branch commit that carries its tree.
+    promoted: Option<u64>,
+    /// Whether it is a commit of the release branch's own line: no
+    /// promotion carried it, such as a landing from before the landing
+    /// branch began.
+    direct: bool,
 }
 
 #[derive(Debug, Default)]
@@ -68,6 +74,8 @@ pub(super) struct History {
     changes: Vec<Change>,
     /// Newest first.
     releases: Vec<(String, u64)>,
+    /// Whether the changes are a landing branch's, promoted in batches.
+    landed: bool,
 }
 
 /// The types the mix of landed work counts; any other type, or none, is "other".
@@ -94,12 +102,12 @@ fn commits(log: &str) -> Result<BTreeMap<String, Commit>, Error> {
             return Err(format!("Git's log had an unreadable line: {line:?}").into());
         };
         let ms = |text: &str| text.parse::<u64>().map(|s| s.saturating_mul(1000));
+        ms(author).map_err(|_| "Git's log had a commit without an author time")?;
         let commit = Commit {
             parents: words
                 .filter(|word| !word.is_empty())
                 .map(str::to_owned)
                 .collect(),
-            author_ms: ms(author).map_err(|_| "Git's log had a commit without an author time")?,
             committer_ms: ms(committer)
                 .map_err(|_| "Git's log had a commit without a committer time")?,
             kind: kind(subject),
@@ -183,25 +191,47 @@ fn history(
             *entry = (*entry).min(*at);
             first
         });
-    let mut changes = walk(&line, all, |id, _| tag_at.get(id).copied(), |_| false);
+    let own = |_: &str, commit: &Commit| Some(commit.committer_ms);
+    let tagged_at = |id: &str, _: &Commit| tag_at.get(id).copied();
+    let mut changes = walk(&line, tagged_at, own, |_| false, |_| true);
     if let Some((landing, landed)) = landing {
         // Every onto commit is a change, so the two line up.
-        let mut by_tree: BTreeMap<&str, u64> = BTreeMap::new();
+        let (mut released, mut promoted) = (BTreeMap::new(), BTreeMap::new());
         for ((_, commit), change) in line.iter().zip(&changes) {
-            if let (Some(tree), Some((at, _))) = (&commit.tree, change.release) {
-                let entry = by_tree.entry(tree.as_str()).or_insert(at);
-                *entry = (*entry).min(at);
+            let Some(tree) = commit.tree.as_deref() else {
+                continue;
+            };
+            let found = [
+                (&mut released, change.release),
+                (&mut promoted, change.promoted),
+            ];
+            for (by_tree, at) in found {
+                if let Some(at) = at {
+                    let entry: &mut u64 = by_tree.entry(tree).or_insert(at);
+                    *entry = (*entry).min(at);
+                }
             }
         }
-        let release = |_: &str, commit: &Commit| {
+        let carried = |by_tree: &BTreeMap<&str, u64>, commit: &Commit| {
             (commit.tree.as_deref()).and_then(|tree| by_tree.get(tree).copied())
         };
         let merges_onto = |commit: &Commit| {
             (commit.parents.get(1)).is_some_and(|parent| onto.contains(parent.as_str()))
         };
-        changes = walk(&held(landing, landed), landed, release, merges_onto);
+        changes = walk(
+            &held(landing, landed),
+            |_, commit| carried(&released, commit),
+            |_, commit| carried(&promoted, commit),
+            merges_onto,
+            |id| onto.contains(id),
+        );
     }
-    History { changes, releases }
+    let landed = landing.is_some();
+    History {
+        changes,
+        releases,
+        landed,
+    }
 }
 
 /// The commits of the first-parent `line`, tip first, that `all` holds.
@@ -212,60 +242,36 @@ fn held<'a>(line: &str, all: &'a BTreeMap<String, Commit>) -> Vec<(&'a String, &
 }
 
 /// Each change on `line` (tip first) but those `skip` leaves out, with its
-/// first commit and its release: the earliest time `released` gives it or
-/// a newer commit on the line.
+/// release and its promotion: the earliest time `released` or `promoted`
+/// gives it or a newer commit on the line, which contains it, and whether
+/// `direct` finds it on the release branch's own line.
 fn walk(
     line: &[(&String, &Commit)],
-    all: &BTreeMap<String, Commit>,
     released: impl Fn(&str, &Commit) -> Option<u64>,
+    promoted: impl Fn(&str, &Commit) -> Option<u64>,
     skip: impl Fn(&Commit) -> bool,
+    direct: impl Fn(&str) -> bool,
 ) -> Vec<Change> {
-    // Oldest first, so each change's commits are those no earlier one brought.
-    let mut delivered = BTreeSet::new();
-    let mut firsts: Vec<u64> = (line.iter().rev())
-        .map(|(id, commit)| {
-            delivered.insert(id.as_str());
-            brought_in(commit, all, &mut delivered)
-        })
-        .collect();
-    firsts.reverse();
-    let mut release = None::<u64>;
+    let earliest = |seen: Option<u64>, at: Option<u64>| match (seen, at) {
+        (Some(seen), Some(at)) => Some(seen.min(at)),
+        (seen, at) => seen.or(at),
+    };
+    let (mut release, mut promotion) = (None, None);
     let mut changes = Vec::new();
-    for ((id, commit), first) in line.iter().zip(firsts) {
-        if let Some(at) = released(id, commit) {
-            release = Some(release.map_or(at, |seen| seen.min(at)));
-        }
+    for (id, commit) in line {
+        release = earliest(release, released(id, commit));
+        promotion = earliest(promotion, promoted(id, commit));
         if !skip(commit) {
             changes.push(Change {
                 at: commit.committer_ms,
                 kind: commit.kind,
-                release: release.map(|at| (at, at.saturating_sub(first))),
+                release,
+                promoted: promotion,
+                direct: direct(id),
             });
         }
     }
     changes
-}
-
-/// The earliest author time of `merge` and the commits its other parents
-/// brought in, leaving out those in `delivered`: everything its first parent
-/// reaches, which the line's earlier changes brought. Adds what it finds.
-fn brought_in<'a>(
-    merge: &'a Commit,
-    all: &'a BTreeMap<String, Commit>,
-    delivered: &mut BTreeSet<&'a str>,
-) -> u64 {
-    let mut earliest = merge.author_ms;
-    let mut queue: Vec<&str> = merge.parents.iter().skip(1).map(String::as_str).collect();
-    while let Some(id) = queue.pop() {
-        if !delivered.insert(id) {
-            continue;
-        }
-        if let Some(commit) = all.get(id) {
-            earliest = earliest.min(commit.author_ms);
-            queue.extend(commit.parents.iter().map(String::as_str));
-        }
-    }
-    earliest
 }
 
 impl History {
@@ -376,9 +382,10 @@ impl History {
     }
 
     pub(super) fn figures(&self, span: Span) -> Value {
-        let leads = (self.changes.iter())
-            .filter_map(|change| change.release.filter(|(at, _)| span.holds(*at)))
-            .map(|(_, lead)| lead);
+        let leads = (self.changes.iter()).filter_map(|change| {
+            let release = change.release.filter(|at| span.holds(*at))?;
+            Some(release.saturating_sub(change.at))
+        });
         let merged = self.merged(span);
         let of = |kind| {
             let changes = self.changes.iter().filter(|c| span.holds(c.at));
@@ -429,12 +436,80 @@ impl History {
         json!({"last_24h": of(24 * HOUR_MS), "last_7d": of(7 * 24 * HOUR_MS)})
     }
 
+    /// The releases since `from`, newest first, each with the changes it
+    /// was the first to contain, by work-mix class. Two tags at one time
+    /// share those changes; the first named holds them.
     pub(super) fn releases(&self, from: u64) -> Value {
+        let mut seen = BTreeSet::new();
         let shown = self.releases.iter().filter(|(_, at)| *at >= from);
         shown
-            .map(|(tag, at)| json!({"tag": tag, "t": minute(*at)}))
+            .map(|(tag, at)| {
+                let first = seen.insert(*at);
+                let held = self
+                    .changes
+                    .iter()
+                    .filter(|c| first && c.release == Some(*at));
+                let mut out = classes(held);
+                out.insert("tag".into(), tag.as_str().into());
+                out.insert("t".into(), minute(*at).into());
+                Value::Object(out)
+            })
             .collect()
     }
+
+    /// The changes no release contains yet, by class: how many, how many of
+    /// them reached the release branch, and when the oldest landed.
+    pub(super) fn waiting(&self) -> Value {
+        let waiting = || self.changes.iter().filter(|c| c.release.is_none());
+        let mut out = classes(waiting());
+        let promoted = waiting().filter(|c| c.promoted.is_some()).count();
+        out.insert("promoted".into(), promoted.into());
+        let oldest = waiting().map(|c| c.at).min().map(minute);
+        out.insert("oldest".into(), json!(oldest));
+        Value::Object(out)
+    }
+
+    /// For landings, each promotion since `from`, newest first: its time and
+    /// how many landings it was the first to carry. `null` when the changes
+    /// are the release branch's own commits, which come one at a time.
+    pub(super) fn promotions(&self, from: u64) -> Value {
+        if !self.landed {
+            return Value::Null;
+        }
+        let batches = self.batches();
+        let shown = batches.range(from..).rev();
+        let shown = shown.map(|(at, batch)| json!({"t": minute(*at), "batch": batch}));
+        shown.collect()
+    }
+
+    /// The median landings per promotion since `from`, for landings.
+    pub(super) fn batch(&self, from: u64) -> Option<u64> {
+        let batches = self.batches();
+        let sizes = batches.range(from..).map(|(_, batch)| *batch);
+        self.landed.then(|| median(sizes.collect())).flatten()
+    }
+
+    /// How many landings each promotion was the first to carry, by its time.
+    fn batches(&self) -> BTreeMap<u64, u64> {
+        let mut batches: BTreeMap<u64, u64> = BTreeMap::new();
+        let carried = self.changes.iter().filter(|c| !c.direct);
+        for at in carried.filter_map(|c| c.promoted) {
+            *batches.entry(at).or_default() += 1;
+        }
+        batches
+    }
+}
+
+/// How many of `changes` are in each work-mix class, and in all.
+fn classes<'a>(changes: impl Iterator<Item = &'a Change>) -> serde_json::Map<String, Value> {
+    let held: Vec<Option<&str>> = changes.map(|c| policy::class(c.kind)).collect();
+    let mut counts = serde_json::Map::new();
+    for name in policy::CLASSES.iter().map(|c| Some(*c)).chain([None]) {
+        let count = held.iter().filter(|class| **class == name).count();
+        counts.insert(name.unwrap_or("unclassified").to_owned(), count.into());
+    }
+    counts.insert("total".into(), held.len().into());
+    counts
 }
 
 #[cfg(test)]
@@ -455,8 +530,33 @@ mod tests {
     /// `LOG`'s first-parent line, as `git rev-list --first-parent` gives it.
     const LINE: &str = "s\nm\na\n";
 
-    fn change(at: u64, kind: Option<&'static str>, release: Option<(u64, u64)>) -> Change {
-        Change { at, kind, release }
+    fn change(
+        at: u64,
+        kind: Option<&'static str>,
+        release: Option<u64>,
+        promoted: Option<u64>,
+    ) -> Change {
+        Change {
+            at,
+            kind,
+            release,
+            promoted,
+            direct: true,
+        }
+    }
+
+    /// A landing a promotion carried to the release branch.
+    fn carried(
+        at: u64,
+        kind: Option<&'static str>,
+        release: Option<u64>,
+        promoted: Option<u64>,
+    ) -> Change {
+        let direct = false;
+        Change {
+            direct,
+            ..change(at, kind, release, promoted)
+        }
     }
 
     fn tagged() -> Vec<(String, u64, String)> {
@@ -466,8 +566,9 @@ mod tests {
     #[test]
     fn the_mix_counts_each_type_in_both_windows_with_shares_of_the_landings() {
         let now = 10 * 24 * H;
-        let at = |hours_ago: u64, kind| change(now - hours_ago * H, kind, None);
+        let at = |hours_ago: u64, kind| change(now - hours_ago * H, kind, None, None);
         let found = History {
+            landed: false,
             changes: vec![
                 at(1, Some("feat")),
                 at(2, Some("fix")),
@@ -505,9 +606,9 @@ mod tests {
         assert_eq!(
             found.changes,
             [
-                change(36_000_000, Some("fix"), Some((39_600_000, H))),
-                change(18_000_000, None, Some((21_600_000, 4 * H))),
-                change(0, Some("feat"), Some((21_600_000, 6 * H)))
+                change(36_000_000, Some("fix"), Some(39_600_000), Some(36_000_000)),
+                change(18_000_000, None, Some(21_600_000), Some(18_000_000)),
+                change(0, Some("feat"), Some(21_600_000), Some(0))
             ]
         );
         assert_eq!(
@@ -518,9 +619,10 @@ mod tests {
             from: 0,
             to: 40_000_000,
         };
+        // Lead times run from each landing: 1 h, 1 h and 6 h.
         assert_eq!(
             found.figures(span),
-            json!({"merged": 3, "feat": 1, "fix": 1, "rework": 33, "deploys": 2, "lead_h": 4.0})
+            json!({"merged": 3, "feat": 1, "fix": 1, "rework": 33, "deploys": 2, "lead_h": 1.0})
         );
         let later = Span {
             from: 30_000_000,
@@ -530,33 +632,45 @@ mod tests {
             found.figures(later),
             json!({"merged": 1, "feat": 0, "fix": 1, "rework": 100, "deploys": 1, "lead_h": 1.0})
         );
+        let v2 = json!({"tag": "v2", "t": "1970-01-01T11:00Z", "feature": 0, "bug": 1,
+            "enabler": 0, "unclassified": 0, "total": 1});
+        assert_eq!(found.releases(30_000_000), json!([v2]));
+        let v1 = &found.releases(0)[1];
         assert_eq!(
-            found.releases(30_000_000),
-            json!([{"tag": "v2", "t": "1970-01-01T11:00Z"}])
+            (&v1["feature"], &v1["unclassified"]),
+            (&json!(1), &json!(1))
         );
+        let waiting = found.waiting();
+        assert_eq!(
+            (&waiting["total"], &waiting["oldest"]),
+            (&json!(0), &Value::Null)
+        );
+        assert_eq!(found.promotions(0), Value::Null, "no landing branch");
     }
 
-    /// `t1` is merged by `m1`, then `t2` is added on the same topic branch
-    /// and merged by `m2`: `m2` brings only `t2`, so its first commit is
-    /// `t2`'s, not `t1`'s, which `m1` already delivered.
+    /// Two tags at one time, and a change after the last release: the first
+    /// tag holds the changes they share, and the new change waits on the
+    /// release branch itself.
     #[test]
-    fn a_branch_merged_twice_brings_only_its_new_commits() {
-        let log = "m2 50000 50000 m1 t2\0Merge again\n\
-                   t2 40000 40000 t1\0second on the topic\n\
-                   m1 30000 30000 a t1\0Merge\n\
-                   t1 10000 10000 a\0first on the topic\n\
-                   a 0 0\0start\n";
-        let all = commits(log).unwrap();
-        let found = history("m2\nm1\na\n", &all, &tags("60000\0m2\0\0v\n"), None);
-        let leads: Vec<_> = found.changes.iter().map(|c| c.release).collect();
+    fn shared_tags_count_once_and_a_change_after_the_last_release_waits() {
+        let log = "b 50000 50000 a\0feat: after\na 10000 10000\0fix: first\n";
+        let refs = "20000\0a\0\0v1\n20000\0a\0\0v1-again\n";
+        let found = History::parse(log, "b\na\n", refs, None).unwrap();
+        let released = found.releases(0);
+        let totals: Vec<_> = (released.as_array().unwrap().iter())
+            .map(|r| (r["tag"].clone(), r["total"].clone(), r["bug"].clone()))
+            .collect();
         assert_eq!(
-            leads,
+            totals,
             [
-                Some((60_000_000, 20_000_000)),
-                Some((60_000_000, 50_000_000)),
-                Some((60_000_000, 60_000_000))
+                (json!("v1"), json!(1), json!(1)),
+                (json!("v1-again"), json!(0), json!(0))
             ]
         );
+        let waiting = found.waiting();
+        let want = json!({"feature": 1, "bug": 0, "enabler": 0, "unclassified": 0,
+            "total": 1, "promoted": 1, "oldest": minute(50_000_000)});
+        assert_eq!(waiting, want);
     }
 
     /// Changes land on `trunk` one by one, and `s` on main squashes them up
@@ -578,13 +692,33 @@ mod tests {
         assert_eq!(
             found.changes,
             [
-                change(40_000 * s, Some("feat"), None),
-                change(20_000 * s, Some("fix"), Some((50_000 * s, 30_000 * s))),
-                change(10_000 * s, Some("feat"), Some((50_000 * s, 40_000 * s))),
-                change(0, None, Some((50_000 * s, 50_000 * s)))
+                carried(40_000 * s, Some("feat"), None, None),
+                carried(20_000 * s, Some("fix"), Some(50_000 * s), Some(30_000 * s)),
+                carried(10_000 * s, Some("feat"), Some(50_000 * s), Some(30_000 * s)),
+                change(0, None, Some(50_000 * s), Some(0))
             ]
         );
         assert_eq!(found.releases, [("v1".to_owned(), 50_000 * s)]);
+        // `s` carried `l1` and `l2` to main at once; `a` is main's own commit,
+        // from before trunk began, so no promotion carried it.
+        let batches = json!([{"t": minute(30_000 * s), "batch": 2}]);
+        assert_eq!(found.promotions(0), batches);
+        assert_eq!(found.promotions(30_000 * s + 1), json!([]));
+        assert_eq!(
+            (found.batch(0), found.batch(30_000 * s + 1)),
+            (Some(2), None)
+        );
+        let own = History::parse("a 1 1\0feat: a\n", "a\n", "", None).unwrap();
+        assert_eq!(own.batch(0), None, "a release branch's own commits");
+        let waiting = found.waiting();
+        assert_eq!(
+            (
+                &waiting["feature"],
+                &waiting["promoted"],
+                &waiting["oldest"]
+            ),
+            (&json!(1), &json!(0), &json!(minute(40_000 * s)))
+        );
     }
 
     #[test]
@@ -625,10 +759,10 @@ mod tests {
         assert_eq!(previous(since, &tags(refs), "b\na\n").as_deref(), Some("a"));
         // The log `read` asks for, which leaves out `a`.
         let found = History::parse("b 20000 20000 a\0feat: b\n", "b\na\n", refs, None).unwrap();
-        assert_eq!(
-            found.releases(since),
-            json!([{"tag": "v1", "t": minute(90_000_000)}])
-        );
+        // The candidate released `b` first, so the stable release adds none.
+        let v1 = json!({"tag": "v1", "t": minute(90_000_000), "feature": 0, "bug": 0,
+            "enabler": 0, "unclassified": 0, "total": 0});
+        assert_eq!(found.releases(since), json!([v1]));
         let figures = found.figures(Span {
             from: since,
             to: 100_000_000,
@@ -734,10 +868,9 @@ mod tests {
         let since = (now - 2 * day) * 1000;
         let found = History::read(&root, "main", None, since).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(
-            found.releases(since),
-            json!([{"tag": "v1", "t": minute((now - 3600) * 1000)}])
-        );
+        let v1 = json!({"tag": "v1", "t": minute((now - 3600) * 1000), "feature": 1, "bug": 1,
+            "enabler": 0, "unclassified": 0, "total": 2});
+        assert_eq!(found.releases(since), json!([v1]));
         let all = Span {
             from: 0,
             to: now * 1000,
@@ -790,6 +923,21 @@ mod tests {
             figures,
             json!({"merged": 3, "feat": 2, "fix": 1, "rework": 33, "deploys": 1, "lead_h": 2.0})
         );
+        // The squash carried both landings to main in one batch, and v1
+        // released them; "feat: three" waits, not yet on main.
+        let batch = &found.promotions(since)[0];
+        assert_eq!(
+            (&batch["t"], &batch["batch"]),
+            (&json!(minute((NOW_S - 3 * h) * 1000)), &json!(2))
+        );
+        let v1 = &found.releases(since)[0];
+        assert_eq!((&v1["feature"], &v1["bug"]), (&json!(1), &json!(1)));
+        let waiting = found.waiting();
+        assert_eq!(
+            (&waiting["feature"], &waiting["total"], &waiting["promoted"]),
+            (&json!(1), &json!(1), &json!(0))
+        );
+        assert_eq!(waiting["oldest"], json!(minute((NOW_S - h) * 1000)));
     }
 
     #[test]

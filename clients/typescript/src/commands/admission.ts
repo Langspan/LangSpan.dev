@@ -13,7 +13,7 @@ import type {
   ToolResult,
   WrittenLines,
 } from "../values.ts";
-import type { GitTroubleKind, GitVerb } from "../records.ts";
+import type { GitTroubleKind, GitVerb, IntentPart } from "../records.ts";
 
 export interface IntentSetCommand {
   op: "intent_set";
@@ -31,6 +31,8 @@ export interface IntentPlanCommand {
   /** Keys of 1 to 64 lowercase letters, digits, dots, underscores or hyphens; at most 8. */
   changes?: string[];
   reads?: string[];
+  /** Typed parts, at most 8 (issue #33). */
+  parts?: IntentPart[];
 }
 
 export interface IntentEndCommand {

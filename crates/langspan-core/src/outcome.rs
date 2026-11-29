@@ -409,6 +409,10 @@ pub enum Outcome {
     // -----------------------------------------------------------------------
     MessageSent {
         message: Message,
+        /// For a message to files or a name: the other sessions that would
+        /// receive it at a briefing now (roadmap E4). Absent otherwise.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        now_concerned: Option<Vec<String>>,
     },
     /// `acknowledged` is false when the message was not owed to the
     /// session: already acknowledged, dropped, or never addressed to it.

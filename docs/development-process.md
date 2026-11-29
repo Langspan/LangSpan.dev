@@ -118,6 +118,13 @@ merge, as the ruleset for `main` requires them
 test shards ([which tests run when](#which-tests-run-when)), so a ruleset
 lists those two names and none of `Linux build` or `Linux tests 1`.
 
+The `CLA` status, from `cla.yml`, reports whether each author of a pull
+request has signed the [contributor license agreement](../CLA.md). It is a
+commit status rather than a check run, because a `pull_request_target`
+job's check run belongs to the base branch's commit; on a queued commit it
+passes at once. It isn't required yet: adding `CLA` to the ruleset is the
+owner's decision.
+
 `macOS` isn't required: the full macOS lane runs on the queue's commit and
 again on `main`, but the queue doesn't wait for it, because waiting doubled
 the time a pull request spent in the queue before the tests ran in shards.
@@ -211,9 +218,9 @@ the event (`LANGSPAN_CHECK_LANE`):
   profile selects: every unit test, every test of `langspan-core` and
   `langspan-graph`, and the integration tests of the protocol, the store,
   Git output, MCP framing, the workflows and the docs. None of those
-  starts a coordinator, except the CLI's golden transcripts
+  starts a coordinator, except the CLI's transcript and option tests
   (`tests/cli_transcript.rs`, `tests/cli_golden.rs`), so that output that
-  differs on Linux shows on the pull request. nextest builds every target
+  breaks on Linux shows on the pull request. nextest builds every target
   it is given before its filter applies, so the lane passes Cargo only the
   targets the filter can select (`scripts/ci-fast-targets.sh`, which reads
   the filter's `binary_id(langspan::NAME)` names): it no longer compiles

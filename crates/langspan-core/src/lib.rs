@@ -29,6 +29,7 @@ mod ids;
 mod intent_overlaps;
 mod keys;
 mod lines;
+mod message_symbol;
 mod messages;
 mod notices;
 mod observation;
@@ -56,6 +57,7 @@ mod status_line;
 mod subscription;
 mod today;
 mod trail;
+mod typed_parts;
 mod usage;
 mod validate;
 mod workspaces;
@@ -123,6 +125,7 @@ pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
     MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
 };
+pub use message_symbol::ToSymbol;
 pub use messages::*;
 pub use notices::*;
 pub use observation::*;
@@ -177,14 +180,15 @@ pub use status_line::{
 };
 pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
 pub use today::{
-    OpenAdmission, OpenCheck, OpenIntent, OpenMessage, TODAY_EVENTS, TODAY_FILES, TODAY_OPEN,
-    TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery, TodaySession,
-    TodayWindow, today,
+    OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
+    TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
+    TodaySession, TodayWindow, today,
 };
 pub use trail::{
     MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
     TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
 };
+pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
@@ -307,6 +311,7 @@ fn decide_checked(
             text,
             paths,
             to_paths,
+            to_symbol,
             remote,
             sender_source,
         } => messages::decide_send_message(
@@ -315,7 +320,7 @@ fn decide_checked(
             (from, sender_source),
             to,
             text,
-            (paths, to_paths),
+            (paths, to_paths, to_symbol),
             *remote,
             request_id,
             now_ms,

@@ -76,24 +76,34 @@ dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.
 
 **Value** draws `GET /api/value` (below), read once a minute while the view
-shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom: the
-last 24 hours' merged changes, lead time, change failure rate, recovery time,
-tokens per change, open issues and releases; then Backlog, Delivery, Cost,
-Coordination, Flow, and how these are measured, collapsed. Backlog's "Scope
-and done" is the one large chart; Delivery and Flow are each one row of small
-charts (two rows on a tablet, one column on a phone). Flow opens with a table
-of landed work by Conventional Commits type (`feat`, `fix`, `test`, `docs`,
-`refactor`, `chore`, `ci` and everything else), counted and as a share of the
-landings, over the last 24 hours and 7 days (`delivery.mix` in `/api/value`),
-then a table of features, bug fixes and enablers as a share of the landings
-in both windows beside the share the repository's work-mix policy aims for.
-A figure is a number
-only, with no icon or sparkline. Each figure shows its change from the 24 hours before:
-an arrow for the direction, green when better, red when worse and gray for
-agents working at once, which has no better direction. Each chart is drawn
-per 4-hour window with a dotted least-squares trend over the closed windows
-(at least 3) and, where one is set, its target, and each has a table of its
-numbers. A change failure rate bar is red only above its target. Each chart
+shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom
+(issue #743):
+
+1. **Value delivered**: the features and fixes the last 24 hours' releases
+   delivered, beside the 24 hours before; the features and fixes landed but
+   in no release yet, and how long the oldest of them has waited; and each
+   release of the 7 days, newest first, as a bar of its features and fixes
+   under a hatched bar of the waiting work. "Every release" adds enablers.
+2. **Delivery performance**: DORA's four keys over the 7 days, deployment
+   frequency, lead time from landing to release, change failure rate and
+   time to restore, each with its band (elite, high, medium or low) and a
+   line of its 7 days; then a small chart of each by day, the batch size
+   (landings per promotion), and every day's numbers.
+3. **Work mix**: the landings of the last 24 hours and 7 days by kind
+   (features, bugs, enablers, no type) as one bar each, with the target's
+   two marks, from `.langspan/work-mix.json` or the default of 70, 20 and
+   10; then the numbers, and the landings by Conventional Commits type.
+4. **Backlog**: open issues by type, and the ten open ones the repository
+   ranks highest by WSJF, by issue number (with GitHub data on).
+5. **Coordination**: what LangSpan did between agents.
+
+Then how these are measured, collapsed. Each of the last 24 hours' release
+counts shows its change from the 24 hours before: an arrow for the
+direction, green when better, red when worse and gray where there is no
+better direction. Each chart has a dotted least-squares trend over its
+closed days or windows (at least 3) and, where one is set, its target, and
+each section has a table of its numbers. A change failure rate bar is red
+only above its target. Each chart
 is drawn at the width it is shown at, so its labels are 11 px on every
 screen, and drawn again when that width changes. A region shows a skeleton while loading, "No value yet" while
 empty, and the reason with **Read it again** when its source can't be read.
@@ -162,19 +172,29 @@ answer:
 - `delivery`: from Git in the repository at `--root` (default: the current
   directory), the first-parent commits of `--onto` (default: the branch
   `origin/HEAD` names) as merged changes, its tags as releases, and lead
-  time from a change's first commit to the first tag that contains it.
+  time from a change's landing to the first tag that contains it (issue
+  #743). `delivery.releases` counts, for each release, the changes it was
+  the first to contain by class; `delivery.waiting` counts the changes no
+  release contains yet, how many of them are on `--onto`, and when the
+  oldest landed. `delivery.dora` has each of the last seven days' figures,
+  the week's (`last_7d`) and its DORA band (`bands`: releases elite at
+  seven a week and high at one; lead time elite under 24 hours, high under
+  a week and medium under 30 days), and `batch`, the median landings per
+  promotion.
   When changes land on another branch first and reach `--onto` as squashes,
   name it with `git config langspan.dashboardLanded origin/trunk` (read at
   each request). Its first-parent commits are then the changes (a merge of
   `--onto` back into it is none), `landed_on` names it, and a landing is
   released by the first tag of an `--onto` commit whose tree is the
-  landing's or a newer landing's, as a squash's is.
+  landing's or a newer landing's, as a squash's is. That first `--onto`
+  commit promotes it: `delivery.promotions` lists each promotion of the
+  last seven days with its batch, the landings it was the first to carry.
   `delivery.policy` is the work mix the repository aims for, read from
   `.langspan/work-mix.json` as committed on that branch (issue #741), such as
   `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`; the
   shares are percent and add up to 100, and any other key or version is
-  refused with what is wrong. Its `state` is `none`, with how to declare
-  one, when the branch has no such file. Each window of `delivery.mix` counts
+  refused with what is wrong. Its `state` is `none`, with the default of 70,
+  20 and 10 and how to declare one, when the branch has no such file. Each window of `delivery.mix` counts
   the landings by class in `classes`: `feat` is a feature, `fix` a bug fix,
   `test`, `docs`, `refactor`, `chore` and `ci` are enablers, and a change of
   any other type, or none, is `unclassified`.
@@ -183,7 +203,18 @@ answer:
   with the uncached input, cache reads and output per change apart.
 - `github`: change failure rate, recovery time, the backlog and pull request
   flow, from GitHub through your own `gh` sign-in. It is off until you turn
-  it on (below).
+  it on (below). `github.dora` has the seven days of change failure rate and
+  recovery time with the week's bands (failure rate elite to 5%, high to 10%
+  and medium to 15%; recovery elite under an hour, high under a day and
+  medium under a week). `github.open_by_type` counts open issues by their
+  `type: story`, `type: bug`, `type: enabler` or `type: epic` label (a `bug`
+  label counts as a bug), and the rest as `untyped`. `github.ranking` lists
+  the ten open issues with the highest weighted shortest job first (WSJF)
+  from `.langspan/wsjf.json` on the landing branch, such as
+  `{"version": 1, "ranked": [{"issue": 12, "value": 8, "time": 5, "risk": 3, "size": 2}]}`:
+  WSJF is the value, time criticality and risk reduction added up and divided
+  by the size, to one decimal. Its `state` is `none`, with how to declare
+  one, when the branch has no such file.
 
 The answer lists its confounders. The same log, history, transcripts, GitHub
 answers and time give the same answer; `fixtures/value-v1.json` pins its

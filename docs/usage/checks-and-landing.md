@@ -179,6 +179,34 @@ the one session running `commit --mine` here), and `--json` prints the
 configuration, the log's path and the landing's result. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md).
 
+### Promote the integration branch with one pull request
+
+```sh
+langspan promote [--merge | --dry-run] [--root DIR] [--json]
+```
+
+`promote` keeps one pull request open from the integration branch
+`.langspan/land.json` names (`onto`) to the remote's default branch. It
+uses your own `gh`, signed in. The pull request lists the commits that
+landed since the last promotion merged, as ID and subject, and gets a
+`Fixes #N` line for each issue they close, so GitHub closes those issues
+when it merges. A squash merge leaves the integration branch's older
+commits off the default branch, so `promote` leaves out the commits of
+every recent pull request merged into the default branch whose head is in
+the integration branch's history, from whatever branch it came. With none
+yet, it counts from the default branch. A run opens the pull
+request, or brings its title and body up to date, or does nothing when the
+default branch already has every change.
+
+With `--merge`, it then asks GitHub to merge the pull request, as a squash
+pinned to the integration branch's commit it just fetched, but only when
+GitHub's head for the pull request is that commit and every check on it
+has passed. It exits 7 while a check runs or GitHub hasn't caught up, and 1
+when a check failed; nothing is merged then. The default branch's own rules,
+such as reviews or a merge queue, still apply. `promote` never pushes.
+`--dry-run` prints the title and body and changes nothing. See
+[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion).
+
 ### An agent's push to the default branch
 
 In a hooked session, an agent's `git push` that would update the remote's

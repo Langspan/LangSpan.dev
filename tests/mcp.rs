@@ -929,6 +929,7 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             text: text.clone(),
             paths: paths.clone(),
             to_paths: Vec::new(),
+            to_symbol: None,
             remote: false,
             sender_source: None,
         },
@@ -1174,8 +1175,10 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
         )
         .await,
     );
-    assert!(matches!(&by_path.outcome, Outcome::MessageSent { message }
-            if matches!(message.to, langspan_core::Recipient::Paths { .. })));
+    assert!(
+        matches!(&by_path.outcome, Outcome::MessageSent { message, .. }
+            if matches!(message.to, langspan_core::Recipient::Paths { .. }))
+    );
     let both = call_tool(
         &client,
         "langspan_send_message",

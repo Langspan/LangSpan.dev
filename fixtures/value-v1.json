@@ -981,10 +981,105 @@
     },
     "releases": [
       {
+        "feature": 1,
+        "bug": 0,
+        "enabler": 0,
+        "unclassified": 1,
+        "total": 2,
         "tag": "v0.1.0",
         "t": "2026-11-25T17:30Z"
       }
     ],
+    "waiting": {
+      "feature": 0,
+      "bug": 1,
+      "enabler": 0,
+      "unclassified": 0,
+      "total": 1,
+      "promoted": 1,
+      "oldest": "2026-11-25T19:30Z"
+    },
+    "promotions": null,
+    "dora": {
+      "days": [
+        {
+          "t": "2026-11-19T00:00Z",
+          "merged": 0,
+          "feat": 0,
+          "fix": 0,
+          "rework": null,
+          "deploys": 0,
+          "lead_h": null
+        },
+        {
+          "t": "2026-11-20T00:00Z",
+          "merged": 0,
+          "feat": 0,
+          "fix": 0,
+          "rework": null,
+          "deploys": 0,
+          "lead_h": null
+        },
+        {
+          "t": "2026-11-21T00:00Z",
+          "merged": 0,
+          "feat": 0,
+          "fix": 0,
+          "rework": null,
+          "deploys": 0,
+          "lead_h": null
+        },
+        {
+          "t": "2026-11-22T00:00Z",
+          "merged": 1,
+          "feat": 0,
+          "fix": 0,
+          "rework": 0,
+          "deploys": 0,
+          "lead_h": null
+        },
+        {
+          "t": "2026-11-23T00:00Z",
+          "merged": 0,
+          "feat": 0,
+          "fix": 0,
+          "rework": null,
+          "deploys": 0,
+          "lead_h": null
+        },
+        {
+          "t": "2026-11-24T00:00Z",
+          "merged": 1,
+          "feat": 1,
+          "fix": 0,
+          "rework": 0,
+          "deploys": 0,
+          "lead_h": null
+        },
+        {
+          "t": "2026-11-25T00:00Z",
+          "merged": 1,
+          "feat": 0,
+          "fix": 1,
+          "rework": 100,
+          "deploys": 1,
+          "lead_h": 27.0
+        }
+      ],
+      "bands": {
+        "deploys": "High",
+        "lead_h": "High"
+      },
+      "last_7d": {
+        "merged": 3,
+        "feat": 1,
+        "fix": 1,
+        "rework": 33,
+        "deploys": 1,
+        "lead_h": 27.0
+      },
+      "batch": null
+    },
     "mix": {
       "last_24h": {
         "total": 1,
@@ -3641,12 +3736,181 @@
       "Review rework": 1,
       "Automation noise": 0
     },
+    "open_by_type": {
+      "story": 0,
+      "bug": 0,
+      "enabler": 0,
+      "epic": 0,
+      "untyped": 5
+    },
+    "dora": {
+      "days": [
+        {
+          "t": "2026-11-19T00:00Z",
+          "main_runs": 0,
+          "main_fail": 0,
+          "cfr": null,
+          "recover_min": null,
+          "prs": 0,
+          "pr_feat": 0,
+          "pr_fix": 0,
+          "cycle_min": null,
+          "filed": 0,
+          "bugs": 0,
+          "closed": 0,
+          "open": 1,
+          "debt": 0
+        },
+        {
+          "t": "2026-11-20T00:00Z",
+          "main_runs": 0,
+          "main_fail": 0,
+          "cfr": null,
+          "recover_min": null,
+          "prs": 0,
+          "pr_feat": 0,
+          "pr_fix": 0,
+          "cycle_min": null,
+          "filed": 0,
+          "bugs": 0,
+          "closed": 0,
+          "open": 1,
+          "debt": 0
+        },
+        {
+          "t": "2026-11-21T00:00Z",
+          "main_runs": 0,
+          "main_fail": 0,
+          "cfr": null,
+          "recover_min": null,
+          "prs": 0,
+          "pr_feat": 0,
+          "pr_fix": 0,
+          "cycle_min": null,
+          "filed": 0,
+          "bugs": 0,
+          "closed": 0,
+          "open": 1,
+          "debt": 0
+        },
+        {
+          "t": "2026-11-22T00:00Z",
+          "main_runs": 0,
+          "main_fail": 0,
+          "cfr": null,
+          "recover_min": null,
+          "prs": 0,
+          "pr_feat": 0,
+          "pr_fix": 0,
+          "cycle_min": null,
+          "filed": 0,
+          "bugs": 0,
+          "closed": 0,
+          "open": 1,
+          "debt": 0
+        },
+        {
+          "t": "2026-11-23T00:00Z",
+          "main_runs": 0,
+          "main_fail": 0,
+          "cfr": null,
+          "recover_min": null,
+          "prs": 0,
+          "pr_feat": 0,
+          "pr_fix": 0,
+          "cycle_min": null,
+          "filed": 0,
+          "bugs": 0,
+          "closed": 0,
+          "open": 1,
+          "debt": 0
+        },
+        {
+          "t": "2026-11-24T00:00Z",
+          "main_runs": 0,
+          "main_fail": 0,
+          "cfr": null,
+          "recover_min": null,
+          "prs": 1,
+          "pr_feat": 0,
+          "pr_fix": 0,
+          "cycle_min": 60,
+          "filed": 1,
+          "bugs": 0,
+          "closed": 0,
+          "open": 2,
+          "debt": 0
+        },
+        {
+          "t": "2026-11-25T00:00Z",
+          "main_runs": 4,
+          "main_fail": 2,
+          "cfr": 50,
+          "recover_min": 60,
+          "prs": 2,
+          "pr_feat": 1,
+          "pr_fix": 1,
+          "cycle_min": 10,
+          "filed": 4,
+          "bugs": 1,
+          "closed": 1,
+          "open": 5,
+          "debt": 1
+        }
+      ],
+      "bands": {
+        "cfr": "Low",
+        "recover_min": "High"
+      },
+      "last_7d": {
+        "main_runs": 4,
+        "main_fail": 2,
+        "cfr": 50,
+        "recover_min": 60,
+        "prs": 3,
+        "pr_feat": 1,
+        "pr_fix": 1,
+        "cycle_min": 60,
+        "filed": 5,
+        "bugs": 1,
+        "closed": 1,
+        "open": 5,
+        "debt": 1
+      }
+    },
+    "ranking": {
+      "source": ".langspan/wsjf.json on main",
+      "state": "ok",
+      "top": [
+        {
+          "issue": 12,
+          "type": "untyped",
+          "wsjf": 5.8,
+          "value": 13,
+          "time": 8,
+          "risk": 8,
+          "size": 5
+        },
+        {
+          "issue": 15,
+          "type": "untyped",
+          "wsjf": 4.5,
+          "value": 5,
+          "time": 3,
+          "risk": 1,
+          "size": 2
+        }
+      ],
+      "ranked": 3,
+      "ranked_open": 2
+    },
     "repository": "o/r",
     "dropped": 2,
     "truncated": false,
     "command": "git -C /repo config langspan.dashboardGithub true"
   },
   "confounders": [
+    "A change that landed before the oldest window is not read, so a change waiting longer for a release shows as waiting since then at most, and a promotion before then is not counted.",
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
     "Events recorded before the coordinator's first clock anchor have no wall time. They are counted as undated and left out of the windows.",

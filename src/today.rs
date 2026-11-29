@@ -355,10 +355,18 @@ pub fn lines(today: &Today, since: &Since, month: Option<&str>) -> Vec<String> {
             check.tree_oid.chars().take(12).collect::<String>()
         ));
     }
+    for limited in &open.limited {
+        lines.push(format!(
+            "Open: session {}{}; its intent stays set",
+            limited.session_id,
+            crate::briefing::render::limited_text(Some(&limited.limited))
+        ));
+    }
     if open.omitted > 0 {
         lines.push(format!("Open: {} more item(s) not shown.", open.omitted));
     }
-    if open.admissions.is_empty()
+    if open.limited.is_empty()
+        && open.admissions.is_empty()
         && open.intents.is_empty()
         && open.messages.is_empty()
         && open.handoffs.is_empty()

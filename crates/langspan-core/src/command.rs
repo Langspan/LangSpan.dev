@@ -8,12 +8,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
-    KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
-    Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten,
-    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity,
-    ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, is_false, is_one,
-    is_zero_u64,
+    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
+    InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
+    ObservedFile, PathRegions, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication,
+    RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults,
+    ToSymbol, TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult,
+    WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -160,6 +160,9 @@ pub enum Command {
         changes: Vec<String>,
         #[serde(default)]
         reads: Vec<String>,
+        /// Typed parts (capability `intent_contracts`, issue #33).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<IntentPart>,
     },
     IntentEnd {
         session_id: String,
@@ -489,6 +492,11 @@ pub enum Command {
         /// each briefing (roadmap E4). Exclusive with `to` and `remote`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_paths: Vec<String>,
+        /// Address it to the sessions concerned with a name (roadmap E4).
+        /// A client gives the name; the daemon fills in the files the
+        /// index finds it in. Exclusive with `to`, `to_paths` and `remote`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_symbol: Option<ToSymbol>,
         /// Publish it to the sessions on other machines too (ADR 0041,
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]
@@ -1133,6 +1141,9 @@ pub enum Command {
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,
+        /// The files that mention each typed intent symbol (issue #33).
+        #[serde(default)]
+        typed: crate::TypedMentions,
     },
     /// Prepared adapter input only: the receipt stores the original
     /// `Remember`. `index` is what the daemon's source index holds of

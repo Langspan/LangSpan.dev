@@ -1234,6 +1234,7 @@ mod tests {
                             generation,
                             changes: Vec::new(),
                             reads: Vec::new(),
+                            parts: Vec::new(),
                         },
                     }
                 } else {

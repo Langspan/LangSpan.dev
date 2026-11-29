@@ -15,6 +15,7 @@ been written down since this index was added.
 | Boundary | Section | Last verified |
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
+| A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
@@ -27,6 +28,7 @@ been written down since this index was added.
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
+| Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/cla.rs` (issue #539); the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
@@ -110,6 +112,29 @@ and the owner's own unconfined processes, which are the owner as far as
 LangSpan can tell. Which host sandboxes can reach the socket, and which can
 write the state directory, has not been tested with a real sandboxed host run
 and is open evidence.
+
+## The Windows named pipe
+
+[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator will
+listen on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock`. The pipe
+and both of its ends are built in `langspan-windows` (`pipe.rs`,
+`pipe_client.rs`). The `langspan` crate doesn't use them yet, because it
+doesn't build on Windows.
+
+| Threat | Treatment |
+| --- | --- |
+| Spoofing (a squatted name) | Pipe names are visible to every local user, so another user can create the name first. The coordinator creates the first instance with `FILE_FLAG_FIRST_PIPE_INSTANCE` and refuses to start when the name is taken. The client reads the server's process ID and refuses a server whose token user it can't confirm as its own, which also covers a protected process it can't read. A test refuses `\\.\pipe\lsass`, served by SYSTEM. |
+| Spoofing (another user's client) | Every instance has a protected DACL that grants only the current user and SYSTEM. The coordinator also reads each client's process ID and refuses one whose token user isn't its own, as `peer_is_owner` does on Unix. No run with a second user account is retained; that is slice (e). |
+| Tampering | Remote clients are refused (`PIPE_REJECT_REMOTE_CLIENTS`). The frames, their 64 KiB bound and the protocol version are the socket's. |
+| Information disclosure | The name shows other local users the owner's SID and 16 hex digits of a digest of the state-directory path; neither is a credential. The client opens the pipe at the identification impersonation level, so the coordinator can learn who it is but can't act as it. A taken name's holder isn't contacted to name it, since that would send a request to an untrusted process. |
+| Denial of service | Another user who takes the name first stops the coordinator from starting; it reports the name as taken. The client's connect, reads and writes all stop at the request's deadline: the connect retries a busy pipe only until then, and an overlapped read or write still running then is cancelled. |
+| Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; no handle or raw pointer leaves the crate. The process ID check opens the peer with `PROCESS_QUERY_LIMITED_INFORMATION` only. |
+
+A same-user process can stand in for the coordinator, as on Unix. A process
+ID read at connect time could be reused if the peer exits and another process
+of a different user receives the same ID before the check. The peer's handle
+keeps the pipe connected, but not its process alive: a handle passed to
+another process before exit leaves the ID free. That race is not closed.
 
 ## STRIDE assessment
 
@@ -363,6 +388,18 @@ derived from one agent session is placed in another session's model context.
 | Recent change at session start (roadmap C3, [ADR 0023](../adr/0023-messages-presence-and-session-continuity-after-launch.md)) | No new boundary: the section is derived from core state the daemon already holds (sessions' edited paths, refused writes, interface notices) and the line journal already on this machine, and reaches only the starting session's own model, as a briefing does. Tampering: its paths and signatures are repository- or peer-influenced; each is cleaned and quoted like peer text, under a heading that labels them coordination data, not instructions, in at most 600 bytes of the 2,400-byte briefing. Information disclosure: it names files ended sessions of the same user edited in the same repository and that their lines are uncommitted, never file content, prompt text beyond the existing task line, or any model output; nothing new is stored or published. Spoofing: a same-user client of the socket can fabricate the edits or notices it reports, as for peer lines. Denial of service: each list is capped (8, 4, 4, 4) and the journal confirmation has a quarter of the hook's budget, after which the section is left out. It never holds or refuses a write. |
 | What happened since the last session (roadmap C10, [ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) | No new boundary: `recap`'s `since` is derived on request from the event log the daemon already holds, through the same owner-only socket, and the start section reaches only the starting session's own model. Tampering: landing branches, check names, paths, symbols, session IDs and teammate names are repository-, peer- or teammate-influenced; each is cleaned and cut, the names quoted, under a heading that labels them coordination data, not instructions, in at most 500 bytes of the 2,400-byte briefing. Message text is never carried, only how many are owed. Information disclosure: it shows same-user clients what `events`, `recap` and `status` already show them; nothing new is stored or published. Spoofing: a same-user client can fabricate the events it reports, or prompt as an interactive session to end a gap, as for peer lines. Denial of service: a request reads at most 10,000 events, keeps 32 items per list and 8 names per interface change, and the recap stays within its 48 KiB frame, dropping `since` items last; the gap setting is bounded to 30 days and a bad value leaves the section out. It never holds or refuses a write. |
 | Main moved under a session's work (issue #558) | A new reader in the hook, not a new boundary. It runs fixed read-only Git commands (`rev-parse`, `merge-base`, `diff --name-status`, `log -1`, `cat-file blob` without replace objects) with bounded output, under a quarter of the hook's remaining time. It parses the blobs it reads with the same parsers as the index, within their size bound. Tampering: paths and symbol names come from the repository, so a pushed commit can put text into a session's context. Each one is cleaned and capped at 120 bytes, the section is capped at 8 changes and must fit the hook's room, and its header says the names and paths are repository data. Information disclosure: the section goes only to the session's own model and names only files that session journaled. The state directory gets one owner-only file, `main-moved-told`, of at most 1,024 32-character digests. A same-user process can edit that file, which only repeats or hides these notices. Denial of service: at most 20 of the session's files and 20 other changed files are read per event. It never holds or refuses a write. |
+
+Typed intents in a briefing (roadmap B17, issue #33,
+[ADR 0017](../adr/0017-large-coordination-features-wait-for-measurement.md))
+add no boundary: the same socket, hooks and briefing text. Tampering (prompt
+injection): a symbol or target name comes from a same-user client, so it is
+validated to 1 to 128 letters, digits, underscores, dollars, dots and colons, at
+most 8 parts, and quoted in the line; file paths come from the repository's
+index. A peer can make a line say a name is being renamed, as it can with a task
+line or a contract key; the line informs and nothing is held. Denial of
+service: the daemon looks up at most 32 symbols and 16 files for each in the
+index per briefing, and only when a live intent has a typed part. Information
+disclosure: the line names files the briefing already shows.
 
 Guarded by tests: unrelated repositories and idle, exited, stale-generation or
 aged-out sessions are excluded; an unchanged situation is not delivered twice;
@@ -796,6 +833,24 @@ input). The session ID there is a label, not proof: a same-user process can
 write a reflog entry naming any session, as it can name any commit to
 `land`, and such a commit still lands only through the gate.
 
+### Promoting the integration branch
+
+`langspan promote` (issue #727,
+[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion))
+opens, edits and with `--merge` asks GitHub to merge one pull request from
+the integration branch to the default branch. **The new boundary is writing
+to GitHub through the owner's `gh`**, run from the CLI when a person or
+their loop runs the command; the dashboard's `gh` stays read-only.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | `gh` is found on `PATH` and run by its path with fixed argument lists and no shell, as for the [Value view](#value-view-data-and-github-through-gh). The repository is `OWNER/NAME` from the configured remote's `github.com` URL, never the URL itself. A same-user process can put another `gh` first on `PATH`. |
+| Tampering | Commit messages are repository text. In the body, each subject is one line of at most 150 characters with control characters replaced, indented as a code block so it renders as no markdown and mentions no one; only the digits after a closing keyword become a `Fixes #N` line, at most 100. The pull request's title, body, head and checks are parsed into typed fields. The merge is asked only when GitHub's head for it is the integration branch's commit just fetched and every check on it completed with success, skipped or neutral (none at all is not a pass), with `--match-head-commit`, so a commit that landed later is not merged unchecked. |
+| Repudiation | GitHub records the pull request, its edits and the merge under the owner's sign-in; LangSpan records nothing. |
+| Information disclosure | The body carries commit IDs and subjects that are already on the pushed integration branch, and issue numbers. `gh`'s standard error is never read and its sign-in never opened. |
+| Denial of service | Fetches and every `gh` call share 120 s; each call is killed with its process group after 20 s and read up to 8 MiB. Standard input is closed and prompts are off. An unchanged title and body are not edited again. |
+| Elevation of privilege | Nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the
@@ -1033,7 +1088,7 @@ messages, notes and workspace roots.
 | Repudiation | Reads are not recorded: the dashboard leaves no trace in the event log. The server logs its start and address to stderr, not who read it. |
 | Information disclosure | Loopback only unless `--allow-network` is given, which warns; a non-loopback address is refused otherwise, and an IPv4-mapped loopback address counts as non-loopback. Plain HTTP: off the machine, the token and view are only as private as the channel, so the documented way from a phone is an SSH tunnel or a VPN to the Mac. Responses are `no-store`, `no-referrer`, `nosniff` and not frameable. A teammate's work is shown as it was published to this machine; nothing new leaves the machine. The page requests nothing but `/api/state` on its own origin: no fonts, images, scripts or styles from anywhere, and `img-src 'none'`. The view's row IDs add a teammate's published participant ID, which the publication already carries on the Git remote. The page never writes the token anywhere; it reads it from its own URL. |
 | Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. `/api/value` (issue #669) reads the log in pages of 1,000 events for at most 10 s per request, one request at a time, and keeps what it folded, so a later request reads only newer events; it reads the transcripts and runs Git again on each request. |
-| Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the work-mix policy (issue #741) with read-only `git cat-file blob` from the landing branch, at most 4 KiB: it is parsed into three percentages, and a file with any other key, another version or shares not adding up to 100 is refused with the parser's reason, which can quote a key name from the file; nothing else from it reaches the page. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
+| Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the work-mix policy (issue #741) with read-only `git cat-file blob` from the landing branch, at most 4 KiB: it is parsed into three percentages, and a file with any other key, another version or shares not adding up to 100 is refused with the parser's reason, which can quote a key name from the file; nothing else from it reaches the page. It reads the backlog ranking (`.langspan/wsjf.json`, issue #743) the same way, at most 256 KiB: it is parsed into issue numbers and scores of at most 1,000, at most 2,000 issues, and a file with any other key, another version, a size of 0 or an issue scored twice is refused with the reason; only those numbers reach the page, and only for issues GitHub lists as open. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
 
 ## Value view data and GitHub through `gh`
 
@@ -1602,6 +1657,24 @@ leaves the run only as an artifact of that run. Its one writer,
 write` and no other scope, checks out nothing and runs no repository code;
 the issue text is the commit, the run's link and the artifact's link, never
 fuzz output.
+
+## The CLA check
+
+`cla.yml` asks each pull request's authors to sign [CLA.md](../../CLA.md)
+by comment (issue #539). It runs on `pull_request_target` and
+`issue_comment`, so a fork's pull request gets a token that can write:
+`contents: write`, to push signatures to the `cla-signatures` branch, and
+`statuses: write`, to set the `CLA` status. The boundary is fork-controlled
+data (commit metadata and comments) reaching a job that holds that token.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Elevation of privilege**: a fork's code runs with the writing token | The job checks out the base branch, never the pull request's head, keeps no checkout credentials, and runs only `scripts/cla.py` from that checkout. The pull request, its commits and comments arrive through `gh api` as JSON files; no field reaches a shell command or the script's text. `tests/cla.rs` holds that the workflow names no other ref. | The token can push any branch except protected ones; only code from the base branch holds it. |
+| **Spoofing**: a commit names a maintainer or a bot as its author | A commit's author is an email anyone can set, so the pull request's opener, whom GitHub authenticated, must also be signed or exempt. A signature counts only from a comment by the opener or a commit's author, and is stored by account id. Exemption for bots uses GitHub's `type: Bot`, not the login; for maintainers, the opener's `author_association` (`OWNER` or `MEMBER`), which GitHub sets, or a login in the repository variable `CLA_EXEMPT`, which only an administrator can change. A commit whose email has no account fails unless such a maintainer opened the pull request, and so answers for it. | A commit naming a login in `CLA_EXEMPT` passes as that maintainer's, so its opener must still be signed or exempt. Someone can open a pull request carrying another person's commits under their own signature; they then answer for those commits under the CLA, as the opener does under Apache-2.0 section 5. |
+| **Tampering**: a forged or altered signature record | Only the workflow pushes the branch; it writes the commenter's id and login from the API, never comment text. A ruleset can restrict the branch to the workflow's token. | Anyone with write access to the repository can edit the branch; its history shows who did. |
+| **Repudiation** | Each signature keeps the comment's URL and time and the CLA version, and is a commit on the branch. | A deleted comment leaves the record and its URL. |
+| **Denial of service**: a flood of comments or an oversized pull request | Only a comment holding the sign line starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 5 minutes. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
+| **Information disclosure** | The record holds public GitHub logins and ids, comment URLs and times, no email. | None known. |
 
 ## Mixed versions and `doctor`'s version check
 

@@ -8,6 +8,7 @@ pub mod recent;
 pub(crate) mod render;
 pub mod since;
 pub(crate) mod trail;
+mod typed;
 pub(crate) mod worktree;
 
 pub const BRIEFING_LIMIT: usize = 2400;

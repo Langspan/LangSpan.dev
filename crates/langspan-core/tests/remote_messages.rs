@@ -102,6 +102,7 @@ fn send_as(from: &str, to: Option<&str>, text: &str, paths: &[&str], remote: boo
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
         to_paths: Vec::new(),
+        to_symbol: None,
         remote,
         sender_source: None,
     }
@@ -246,7 +247,7 @@ fn a_shared_message_is_published_for_thirty_minutes_and_delivered_locally_too() 
         ),
         1_000,
     ));
-    assert!(matches!(sent, Outcome::MessageSent { message } if message.remote));
+    assert!(matches!(sent, Outcome::MessageSent { message, .. } if message.remote));
     let publication = outbox(&mut state, &mut log, 1_000);
     assert_eq!(
         publication.messages,
@@ -844,6 +845,7 @@ fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
         }],
         inflight_partial: false,
         mentioned: Default::default(),
+        typed: Default::default(),
     };
     let briefed = |outcome| match ok(outcome) {
         Outcome::Briefing { briefing } => briefing,

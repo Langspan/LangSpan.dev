@@ -408,7 +408,19 @@ marketplace has run.
   the cross-machine arm delivered no interface notice. The duplicate-pickup
   and same-file-edit families have seeded tasks and oracles, tested in dry
   runs only; no live trial has run them.
-- Windows transport is not available.
+- Windows transport is not available. Of [ADR 0055](adr/0055-windows.md)'s
+  slices, (a) to (c) are built in `langspan-windows`: the clock, the
+  owner-only file helpers, job objects that end a check's processes
+  together, a process probe that knows a process by its ID and creation
+  time, and the owner-only named pipe, whose server and client each refuse
+  the other end's process unless it belongs to the same user. The ACL
+  parsing is tested on every platform; the Win32 tests run only in
+  `windows.yml`. All of them passed there on 29 November 2026 (run
+  46264923719, `windows-2025`, 23 tests, the pipe's 6 among them). Slice
+  (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
+  that workflow, and `cargo deny` now checks the Windows target. The
+  `langspan` crate doesn't use these helpers yet, and doesn't build on
+  Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
@@ -539,6 +551,20 @@ benchmark arm.
 | Notices | Removed exported symbols and changed signatures reach sessions whose files mention the name, at their next prompt | One workspace only. A rename that changes only the name, in one file, is a `renamed` notice (roadmap B10); any other rename shows as a removal. Bodies are compared only to link a rename. |
 | Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
 | Typed rename | `refactor rename` (roadmap B20, issue #36): a dry-run diff of one definition and every identifier naming it, with comments, strings and other files listed and left; `--apply` writes it as one admitted, journaled edit of a session, and peers on the callers are told the rename. Planning rules tested in-process; the dry run, a peer's hold refusing all of it, the journal and a peer told at its prompt tested with a real daemon, indexer, Git repository and hook (`tests/refactor.rs`). The MCP tool `langspan_refactor` runs the same rename; its dry run and apply tested through a real `langspan mcp` process. `refactor add-parameter` adds a last parameter to the definition and a default argument to every call, placed by each site's role in the syntax tree (`langspan_graph::Role`, tested in-process for seven languages); its dry run, apply, journal and a peer told of the new signature tested the same way, and its dry run through the MCP tool. `refactor move` (MCP operation `move`) moves one Rust or Go definition to an existing sibling file and rewrites each Rust path through the module it leaves, refusing what a path rewrite cannot reach (planning rules tested in-process for Rust and Go); its dry run, a peer holding the destination refusing all of it, the apply, journal and a peer told tested the same way. `refactor recipe` runs `recipes/NAME.json` from the state directory, step by step, each its own admitted change (file rules tested in-process; a two-step rename then add-parameter, and a repository's recipe file not read, tested with a real daemon, indexer and Git) | Name matches, not resolved scopes. `move` covers Rust and Go only. A recipe's steps are separate changes, not one. One Claude Code run: the agent's dry run and apply of a rename through `langspan_refactor`, journaled as its session, and a peer told ([evidence](evidence/typed-refactor/README.md)); add-parameter, move and recipes not run on a host. |
+
+**Typed intents (roadmap B17, issue #33).** `intent set --kind
+rename|change_signature|remove|move --symbol NAME [--to NAME]` and the MCP
+tool's `parts` (up to 8; capability `intent_contracts`) record what a session
+plans to do to a symbol. A peer is told in its next briefing when a typed plan
+names the same symbol as its own, or when the index finds the symbol mentioned
+in a file the other session worked on, and the renamer is told of that peer;
+with no finished scan the briefing says prediction is unavailable. Informs
+only. A name match, not a resolved call; the command line takes one part. Tests:
+`tests/typed_intents.rs` (real daemon, index and Claude Code hook) and
+`crates/langspan-core/tests/typed_intents.rs` (in process). One run of two
+real Claude Code sessions, one declaring the rename, had the other quote the
+plan and answer with the new name
+([evidence](evidence/typed-intents/README.md)); no other host has run it.
 
 Tests: four extraction cases across the languages, including hostile and
 oversized input, and two end-to-end cases with a real daemon in which files

@@ -5,6 +5,8 @@ pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
 use serde_json::Value;
 
+pub(crate) use super::limited::text as limited_text;
+
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.
 pub(crate) fn checkout_text(
@@ -745,6 +747,9 @@ fn message_line(message: &langspan_core::Message) -> String {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),
         langspan_core::Recipient::NextSession {} => line.push_str(" (handoff)"),
         langspan_core::Recipient::Session { .. } => {}
+        langspan_core::Recipient::Paths {
+            symbol: Some(name), ..
+        } => line.push_str(&format!(" to sessions working on {}", quoted(name))),
         langspan_core::Recipient::Paths { paths, .. } => {
             let paths: Vec<String> = paths.iter().map(|p| quoted(p)).collect();
             line.push_str(&format!(
@@ -1200,6 +1205,7 @@ pub(crate) fn render_peers_placed(
         // Named contracts (issue #716), right after the task match: the
         // meeting is what the reader has to settle before either writes.
         line.push_str(&super::contracts::clauses(peer));
+        line.push_str(&super::typed::clauses(peer));
         // Shared files first: they are what the reader most needs if the
         // line has to be shortened. Each path's end is kept, to tell which
         // a cut left out.

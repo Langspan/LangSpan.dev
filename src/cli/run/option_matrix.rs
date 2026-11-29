@@ -1,5 +1,5 @@
 //! Every command in the help alone and with every option, checked against
-//! `tests/golden/cli/options.txt` in-process (issue #458): the same
+//! the rules of `option_table::broken` in-process (issue #458): the same
 //! dispatch, parser and drivers as the binary, without starting it 6,156
 //! times. The commands read `HOME`, the state directory, the working
 //! directory and stdin, which a test cannot set within its own process,
@@ -7,9 +7,6 @@
 //! process runs each of the command's lines in turn. `tests/cli_golden.rs`
 //! runs a sample of the table through the binary, which checks that `main`
 //! wires this dispatch.
-
-#[path = "../../../tests/support/golden.rs"]
-mod golden;
 
 use super::option_table as table;
 use std::path::{Path, PathBuf};
@@ -93,7 +90,7 @@ fn lines_of(stdout: &str, stderr: &str) -> Vec<(i32, String, String)> {
 
 /// The results of one command alone and with each option, from a process
 /// of this test's own executable run in `dir`; killed after 60 seconds.
-fn row(command: usize, dir: &Path) -> Vec<String> {
+fn row(command: usize, dir: &Path) -> Vec<table::Line> {
     std::fs::create_dir_all(dir).unwrap();
     let home = dir.join("owner");
     let name = concat!(module_path!(), "::one_command_in_process");
@@ -145,11 +142,9 @@ fn row(command: usize, dir: &Path) -> Vec<String> {
     assert!(status.success(), "{stdout}\n{stderr}");
     let lines = lines_of(&stdout, &stderr);
     assert_eq!(lines.len(), OPTIONS.len() + 1, "{stdout}\n{stderr}");
-    let options = std::iter::once(None).chain(OPTIONS.iter().copied().map(Some));
     lines
         .iter()
-        .zip(options)
-        .map(|((code, out, err), option)| table::result_of(option, *code, out, err, dir))
+        .map(|(code, out, err)| table::result_of(*code, out, err))
         .collect()
 }
 
@@ -172,7 +167,7 @@ fn every_option_against_every_command_matches_the_table() {
     let _ = std::fs::remove_dir_all(&scratch.0);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(16));
-    let mut rows: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
+    let mut rows: Vec<(usize, Vec<table::Line>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
@@ -192,35 +187,22 @@ fn every_option_against_every_command_matches_the_table() {
             .flat_map(|worker| worker.join().unwrap())
             .collect()
     });
-    rows.sort();
-    for (command, row) in &mut rows {
-        if COMMANDS[*command] == "demo" {
-            demo_as_the_binary(row);
+    rows.sort_by_key(|(command, _)| *command);
+    let mut broken = Vec::new();
+    for (command, row) in &rows {
+        let form = COMMANDS[*command];
+        let options = std::iter::once(None).chain(OPTIONS.iter().map(|(name, _)| Some(*name)));
+        for (line, option) in row.iter().zip(options) {
+            if let Some(why) = table::broken(form, option, line) {
+                broken.push(format!("langspan {form} {}: {why}", option.unwrap_or("")));
+            }
+        }
+        // An option the command does not take is refused, not ignored.
+        if !row.iter().any(table::refused_as_not_valid) {
+            broken.push(format!("langspan {form} refuses no option as not valid"));
         }
     }
-    let results: Vec<String> = rows.into_iter().flat_map(|(_, row)| row).collect();
-    golden::check("cli/options.txt", &table::table(&results));
-}
-
-/// Past its options `demo` starts the running executable as its
-/// coordinator, which here is this test's, not `langspan`. Each line that
-/// gets that far takes the golden's `alone` line instead, which
-/// `tests/cli_golden.rs` checks against the binary.
-fn demo_as_the_binary(row: &mut [String]) {
-    let alone = row[0].clone();
-    assert!(
-        alone.contains("the demo's coordinator exited before it accepted connections"),
-        "`langspan demo` stopped before it started its coordinator: {alone}"
-    );
-    let golden = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/cli/options.txt"),
-    )
-    .unwrap();
-    let (_, section) = golden.split_once("\n## langspan demo\nalone: ").unwrap();
-    let binary = section.lines().next().unwrap();
-    for result in row.iter_mut().filter(|result| **result == alone) {
-        *result = binary.to_owned();
-    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
 }
 
 /// The table covers every option and command the help names, so a new one

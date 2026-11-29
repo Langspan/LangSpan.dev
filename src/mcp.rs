@@ -711,7 +711,7 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         self.forward(
             args.request_id,
-            if args.changes.is_empty() && args.reads.is_empty() {
+            if args.changes.is_empty() && args.reads.is_empty() && args.parts.is_empty() {
                 Command::IntentSet {
                     session_id: args.session_id,
                     paths: args.paths,
@@ -724,6 +724,24 @@ impl McpAdapter {
                     summary: args.summary,
                     changes: args.changes,
                     reads: args.reads,
+                    parts: args
+                        .parts
+                        .into_iter()
+                        .map(|part| {
+                            let kind = serde_json::from_value(serde_json::Value::String(part.kind))
+                                .map_err(|_| {
+                                    ErrorData::invalid_params(
+                                        "kind is rename, change_signature, remove or move",
+                                        None,
+                                    )
+                                })?;
+                            Ok(langspan_core::IntentPart {
+                                kind,
+                                symbol: part.symbol,
+                                to: part.to,
+                            })
+                        })
+                        .collect::<Result<_, ErrorData>>()?,
                 }
             },
         )

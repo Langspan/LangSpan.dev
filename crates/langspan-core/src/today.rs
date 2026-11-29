@@ -88,6 +88,12 @@ pub struct OpenIntent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OpenLimited {
+    pub session_id: String,
+    pub limited: crate::Limited,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OpenMessage {
     pub message_id: String,
     /// The sending session; `None` for the owner.
@@ -112,6 +118,10 @@ pub struct TodayOpen {
     pub handoffs: Vec<OpenMessage>,
     /// Check names whose newest record failed.
     pub failing_checks: Vec<OpenCheck>,
+    /// Sessions whose last reply ended on a usage or rate limit and that
+    /// have not prompted since (issue #93). Capability `session_limits`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limited: Vec<OpenLimited>,
     /// Items left out after each list's cap.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted: u32,
@@ -549,12 +559,29 @@ fn open(state: &State, workspace_id: Option<&str>, now_ms: u64) -> TodayOpen {
         }
     }
     let failing_checks = capped(&mut omitted, failing);
+    let limited = capped(
+        &mut omitted,
+        state
+            .sessions
+            .values()
+            .filter(|session| ours(&session.workspace_id))
+            .filter_map(|session| {
+                let activity = state.activity.get(&session.session_id)?;
+                (activity.generation == state.generation).then_some(())?;
+                Some(OpenLimited {
+                    session_id: session.session_id.clone(),
+                    limited: activity.limited.clone()?,
+                })
+            })
+            .collect(),
+    );
     TodayOpen {
         admissions,
         intents,
         messages,
         handoffs,
         failing_checks,
+        limited,
         omitted: u32::try_from(omitted).unwrap_or(u32::MAX),
     }
 }
@@ -587,7 +614,8 @@ impl Today {
 impl TodayOpen {
     /// Remove one item, from the last list that has one.
     fn pop(&mut self) -> bool {
-        self.failing_checks.pop().is_some()
+        self.limited.pop().is_some()
+            || self.failing_checks.pop().is_some()
             || self.handoffs.pop().is_some()
             || self.messages.pop().is_some()
             || self.intents.pop().is_some()

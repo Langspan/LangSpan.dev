@@ -1,7 +1,7 @@
 // Commands: interface changes and notes; messages (`CommandWire` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
-import type { InterfaceChange } from "../values.ts";
+import type { InterfaceChange, ToSymbol } from "../values.ts";
 
 export interface ObserveInterfaceCommand {
   op: "observe_interface";
@@ -52,6 +52,8 @@ export interface SendMessageCommand {
   paths: string[];
   /** Tell each session concerned with one of these files at its briefings; capability `message_paths`. */
   to_paths?: string[];
+  /** Tell the sessions working on a name; the coordinator fills `files` from its index. Capability `message_paths`. */
+  to_symbol?: ToSymbol;
   /** Publish it to the sessions on other machines too; capability `remote_messages`. */
   remote?: boolean;
   /** Where `from` came from: `shell_hook`, `given` or `mcp`; capability `sender_source`. */

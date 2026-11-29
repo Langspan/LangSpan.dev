@@ -1254,3 +1254,85 @@ fn an_example_whose_helper_changed_signature_is_not_offered() {
         bob.stdout
     );
 }
+
+// A real daemon, the real indexer, a real Git repository and the real hooks:
+// which files mention a name is what the index holds, and who is concerned
+// with a file is what the hooks recorded, so only this path shows both.
+#[test]
+fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a_later_one() {
+    let w = World::new();
+    w.wait_for_index();
+    for session in ["alice", "bob", "carol"] {
+        w.prompt("claude-code", session, "start", &[]);
+    }
+    // bob is on a file that mentions `upload`, carol on one that does not.
+    w.writes_content(
+        "bob",
+        "b1",
+        "src/main.rs",
+        "mod upload;\nfn main() {\n    upload::upload(\"b.txt\");\n}\n",
+    );
+    w.writes_content("carol", "c1", "src/http.rs", "pub fn other() {}\n");
+    let sent = w.cli(&[
+        "message",
+        "app",
+        "upload now takes a Path",
+        "--to-symbol",
+        "upload",
+        "--from",
+        "claude-code.alice",
+        "--request-id",
+        "sym1",
+    ]);
+    assert_eq!(sent.0, 0, "{}", sent.1);
+    let carol = w.batch("carol", "c2");
+    assert!(
+        !carol.stdout.contains("upload now takes a Path"),
+        "{}",
+        carol.stdout
+    );
+    let bob = w.batch("bob", "b2");
+    let context = bob.context.expect("bob is told");
+    assert!(
+        context.contains(r#"to sessions working on "upload": "upload now takes a Path""#),
+        "{context}"
+    );
+    assert!(
+        !w.batch("bob", "b3").stdout.contains("upload now takes"),
+        "each recipient is told once"
+    );
+    assert!(
+        !w.batch("alice", "a1").stdout.contains("upload now takes"),
+        "the sender is never told its own message"
+    );
+    // A session that starts on the file afterwards is told at its first
+    // delivery point after it works on it: here, around its own write.
+    w.prompt("claude-code", "dave", "start", &[]);
+    let content = "pub fn upload(path: &std::path::Path) -> bool {\n    path.exists()\n}\n";
+    let mut event = json!({
+        "session_id": "dave", "cwd": w.work(), "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": "d1",
+        "tool_input": {"file_path": w.work().join("src/upload.rs"), "content": content},
+    });
+    let pre = w.hook("claude-code", &[], &event);
+    fs::write(w.work().join("src/upload.rs"), content).unwrap();
+    event["hook_event_name"] = json!("PostToolUse");
+    let post = w.hook("claude-code", &[], &event);
+    let batch = w.batch("dave", "d2");
+    let told = [pre.stdout, post.stdout, batch.stdout].concat();
+    assert!(told.contains("upload now takes a Path"), "{told}");
+    // A name and a named session together are refused.
+    let both = w.cli(&[
+        "message",
+        "app",
+        "x",
+        "--to-symbol",
+        "upload",
+        "--to",
+        "claude-code.bob",
+        "--request-id",
+        "sym2",
+    ]);
+    assert_eq!(both.0, 1);
+    assert!(both.1.contains("invalid_message"), "{}", both.1);
+}

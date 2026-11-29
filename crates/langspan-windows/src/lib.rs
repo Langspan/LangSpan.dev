@@ -7,16 +7,51 @@
 //!
 //! - `interrupt_time_ms`: the sleep-inclusive monotonic clock behind
 //!   `langspan::clock`.
+//! - `create_private_directory`, `open_private_file`, `open_no_follow` and
+//!   `is_owner_only`: owner-only files and directories, the Windows
+//!   counterpart of modes 0700 and 0600.
+//! - `Job`: a job object that ends a check's processes together, the
+//!   counterpart of a process group.
+//! - `sample_process`: the process probe, which knows a process by its ID and
+//!   creation time.
+//! - `pipe_name`, `PipeListener`, `connect_pipe` and `PipeStream`: the
+//!   coordinator's owner-only named pipe, the counterpart of `daemon.sock`.
 //!
-//! (A plain name, not a link: on other platforms the crate is empty, so a
-//! link would have no target there.)
+//! (Plain names, not links: on other platforms the crate is empty, so a link
+//! would have no target there.)
 //!
-//! Each `unsafe` block is one documented Win32 call with a `SAFETY` comment.
-//! No raw pointer or handle leaves the crate. On other platforms the crate is
-//! empty, and `langspan` depends on it only on Windows.
+//! Each `unsafe` block is one documented Win32 call, or one read of memory a
+//! call returned that is bounded by a size the API reported, and has a
+//! `SAFETY` comment. No raw pointer or handle leaves the crate. On other
+//! platforms the crate is empty (only the ACL parsing is built there, for its
+//! tests), and `langspan` depends on it only on Windows.
 
+#[cfg(any(windows, test))]
+mod acl;
 #[cfg(windows)]
 mod clock;
+#[cfg(windows)]
+mod job;
+#[cfg(windows)]
+mod owner_only;
+#[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+mod pipe_client;
+#[cfg(windows)]
+mod probe;
+#[cfg(windows)]
+mod token;
 
 #[cfg(windows)]
 pub use clock::interrupt_time_ms;
+#[cfg(windows)]
+pub use job::Job;
+#[cfg(windows)]
+pub use owner_only::{create_private_directory, is_owner_only, open_no_follow, open_private_file};
+#[cfg(windows)]
+pub use pipe::{PipeListener, pipe_name};
+#[cfg(windows)]
+pub use pipe_client::{PipeStream, connect_pipe};
+#[cfg(windows)]
+pub use probe::{ProcessSample, sample_process};

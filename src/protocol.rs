@@ -229,6 +229,7 @@ pub fn encode_with(
     {
         intent.changes.clear();
         intent.reads.clear();
+        intent.parts.clear();
         overlaps
             .entries
             .retain(|entry| entry.kind != langspan_core::OverlapKind::Contract);
@@ -328,7 +329,16 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
         strip(value, is_peer, &["place_told"]);
     }
     if !granted.has("intent_contracts") {
-        strip(value, is_peer, &["contract_changes", "contract_reads"]);
+        strip(
+            value,
+            is_peer,
+            &[
+                "contract_changes",
+                "contract_reads",
+                "predicted",
+                "prediction_unavailable",
+            ],
+        );
     }
     if !granted.has("interface_notices") {
         strip(value, is_briefing, &["interface_notice_ids"]);

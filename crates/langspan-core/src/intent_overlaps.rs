@@ -259,24 +259,26 @@ pub(crate) fn decide_intent(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let none: &[String] = &[];
-    let (session_id, paths, summary, changes, reads) = match command {
+    let (session_id, paths, summary, changes, reads, parts) = match command {
         Command::IntentSet {
             session_id,
             paths,
             summary,
-        } => (session_id, paths, summary, none, none),
+        } => (session_id, paths, summary, none, none, &[][..]),
         Command::IntentPlan {
             session_id,
             paths,
             summary,
             changes,
             reads,
+            parts,
         } => (
             session_id,
             paths,
             summary,
             changes.as_slice(),
             reads.as_slice(),
+            parts.as_slice(),
         ),
         _ => return Err(error("internal", "not an intent command")),
     };
@@ -291,6 +293,7 @@ pub(crate) fn decide_intent(
         generation: state.generation,
         changes,
         reads,
+        parts: crate::typed_parts::clean(parts)?,
     };
     let overlaps = intent_overlaps(state, session, &intent, now_ms);
     let events = if state.intents.get(session_id) == Some(&intent) {

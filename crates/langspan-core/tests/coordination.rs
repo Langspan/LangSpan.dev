@@ -665,6 +665,7 @@ fn corrupt_events_are_rejected_without_partially_mutating_state() {
                 generation: 1,
                 changes: Vec::new(),
                 reads: Vec::new(),
+                parts: Vec::new(),
             },
         },
         Event::LeaseGranted {

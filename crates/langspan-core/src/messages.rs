@@ -57,6 +57,10 @@ pub enum Recipient {
         paths: Vec<String>,
         at_ms: u64,
         generation: u64,
+        /// Set when the files are where the index found this name when the
+        /// message was sent: it is for sessions working on the name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        symbol: Option<String>,
     },
 }
 
@@ -445,6 +449,10 @@ pub struct RecapSession {
     /// most `RECAP_ITEMS`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adopted: Vec<String>,
+    /// The last reply ended on a usage or rate limit and the session has not
+    /// prompted since (issue #93). Capability `session_limits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<Limited>,
     /// Token counts the session's hook recorded (issue #62); absent while
     /// usage is off or nothing was recorded. Counts and a model name only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -574,7 +582,7 @@ fn sent(
             at_ms: Some(now_ms),
             generation: Some(generation),
         }],
-        outcome: Outcome::MessageSent { message },
+        outcome: sent_outcome(state, message, now_ms),
     })
 }
 
@@ -836,6 +844,7 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
                         .take(RECAP_ITEMS)
                         .map(|adoption| adoption.from.clone())
                         .collect(),
+                    limited: in_generation.and_then(|activity| activity.limited.clone()),
                     usage: None,
                 },
             )
@@ -982,7 +991,7 @@ pub(crate) fn decide_send_message(
     (from, sender_source): (&Option<String>, &Option<String>),
     to: &Option<String>,
     text: &str,
-    (paths, to_paths): (&[String], &[String]),
+    (paths, to_paths, to_symbol): (&[String], &[String], &Option<ToSymbol>),
     remote: bool,
     request_id: &str,
     now_ms: u64,
@@ -996,10 +1005,12 @@ pub(crate) fn decide_send_message(
             "The sender source is shell_hook, given or mcp",
         ));
     }
-    if !to_paths.is_empty() && (to.is_some() || remote) {
+    if (!to_paths.is_empty() || to_symbol.is_some())
+        && (to.is_some() || remote || (!to_paths.is_empty() && to_symbol.is_some()))
+    {
         return Err(error(
             "invalid_message",
-            "A message to the sessions concerned with files cannot also name one session or go to other machines; send one or the other",
+            "A message to the sessions concerned with files or a name cannot also name one session, go to other machines or give both; send one or the other",
         ));
     }
     if let Some(from) = from
@@ -1015,7 +1026,12 @@ pub(crate) fn decide_send_message(
             paths: normalized_paths(to_paths)?,
             at_ms: now_ms,
             generation: state.generation,
+            symbol: None,
         },
+        None if to_symbol.is_some() => to_symbol
+            .clone()
+            .unwrap_or_default()
+            .recipient(state, now_ms)?,
         Some(to) => {
             validate_id(to, "session ID")?;
             if state
@@ -1040,7 +1056,11 @@ pub(crate) fn decide_send_message(
         }
         None => Recipient::Everyone {},
     };
-    if let Recipient::Paths { paths, .. } = &to
+    if let Recipient::Paths {
+        paths,
+        symbol: None,
+        ..
+    } = &to
         && paths.len() > BRIEF_PATHS
     {
         return Err(error(

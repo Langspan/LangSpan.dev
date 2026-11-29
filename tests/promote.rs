@@ -1,0 +1,335 @@
+#![cfg(unix)]
+//! `langspan promote` (issue #727): one rolling pull request from the
+//! integration branch to the default branch. These run the real binary on
+//! real Git repositories with a bare remote, because what they verify is
+//! Git's answer to which commits are new since the last promotion after a
+//! squash merge and a merge back. GitHub is the one thing not run: a `gh`
+//! first on `PATH` answers `pr list` from files and records every call, so
+//! the test can see what was asked and that nothing was merged unless every
+//! check passed. The pure parts (the body, the checks' verdict) are tested
+//! in `src/landing/promote.rs`.
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+mod support;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+const URL: &str = "https://github.com/acme/shop.git";
+
+/// Answers `pr list --state S` with `S.json` (default `[]`), `pr create`
+/// with a URL, and writes each call's words, each ended by a NUL byte, to
+/// `calls/N`, numbered in order.
+const GH: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+mkdir -p "$dir/calls"
+printf '%s\0' "$@" > "$dir/calls/$(ls "$dir/calls" | wc -l | tr -d ' ')"
+case "$1 $2" in
+  "pr list")
+    while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
+    cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
+  "pr create") echo "https://github.com/acme/shop/pull/7" ;;
+esac
+"#;
+
+struct World {
+    base: PathBuf,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+use support::git;
+
+impl World {
+    /// `main` and `trunk` on a bare remote that `work` reaches by a GitHub
+    /// URL. An earlier promotion's head `old` was squash-merged into main
+    /// as a different commit, main was merged back into trunk, and two
+    /// commits landed after it.
+    fn new() -> (Self, String, String) {
+        let base = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "ls-promote-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+        fs::create_dir_all(base.join("bin")).unwrap();
+        let hub = base.join("hub.git");
+        let hub = hub.to_str().unwrap();
+        git(
+            &base,
+            &["init", "-q", "--bare", "--initial-branch=main", hub],
+        );
+        git(&base, &["init", "-q", "--initial-branch=main", "work"]);
+        let world = Self { base };
+        let work = world.work();
+        git(&work, &["remote", "add", "origin", URL]);
+        git(&work, &["config", &format!("url.{hub}.insteadOf"), URL]);
+        fs::create_dir(work.join(".langspan")).unwrap();
+        let config = json!({"version": 1, "onto": "trunk", "gate": ["true"]});
+        fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+        world.commit("a.txt", "chore: start");
+        git(&work, &["push", "-q", "origin", "main"]);
+        git(&work, &["checkout", "-q", "-b", "trunk"]);
+        let old = world.commit("old.txt", "feat: old work\n\nFixes #5");
+        git(&work, &["push", "-q", "origin", "trunk"]);
+        // The promotion of `old`, squash-merged: main gets its tree as a
+        // new commit, and trunk takes main back with a merge.
+        git(&work, &["checkout", "-q", "main"]);
+        git(&work, &["merge", "-q", "--squash", "trunk"]);
+        git(
+            &work,
+            &["commit", "-q", "-m", "Landed on trunk: 1 change(s) (#6)"],
+        );
+        git(&work, &["push", "-q", "origin", "main"]);
+        git(&work, &["checkout", "-q", "trunk"]);
+        git(&work, &["merge", "-q", "--no-edit", "main"]);
+        world.commit("b.txt", "feat: b\n\nFixes #12");
+        let c = world.commit("c.txt", "fix: c\n\nPart of #9");
+        git(&work, &["push", "-q", "origin", "trunk"]);
+        let gh = world.base.join("bin/gh");
+        fs::write(&gh, GH).unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        (world, old, c)
+    }
+    fn work(&self) -> PathBuf {
+        self.base.join("work")
+    }
+    fn commit(&self, file: &str, message: &str) -> String {
+        fs::write(self.work().join(file), message).unwrap();
+        git(&self.work(), &["add", "."]);
+        git(&self.work(), &["commit", "-q", "-m", message]);
+        git(&self.work(), &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+    /// What GitHub answers `pr list --state STATE` with.
+    fn github(&self, state: &str, answer: Value) {
+        fs::write(
+            self.base.join(format!("bin/{state}.json")),
+            answer.to_string(),
+        )
+        .unwrap();
+    }
+    /// The `gh` calls since the last look, each as its words.
+    fn calls(&self) -> Vec<Vec<String>> {
+        let dir = self.base.join("bin/calls");
+        let mut calls = Vec::new();
+        for n in 0.. {
+            let Ok(text) = fs::read_to_string(dir.join(n.to_string())) else {
+                break;
+            };
+            calls.push(text.split_terminator('\0').map(str::to_owned).collect());
+        }
+        let _ = fs::remove_dir_all(&dir);
+        calls
+    }
+    fn promote(&self, flags: &[&str]) -> (i32, Value) {
+        let path = format!(
+            "{}:{}",
+            self.base.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .args(["promote", "--json", "--state-dir"])
+            .arg(self.base.join("state"))
+            .args(flags)
+            .current_dir(self.work())
+            .env("PATH", path)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let value = serde_json::from_str(&stdout).unwrap_or_else(
+            |_| json!({"stdout": stdout, "stderr": String::from_utf8_lossy(&output.stderr)}),
+        );
+        (output.status.code().unwrap(), value)
+    }
+}
+
+/// The value after `flag` in a call's words.
+fn after<'a>(call: &'a [String], flag: &str) -> &'a str {
+    let at = call.iter().position(|word| word == flag).unwrap();
+    &call[at + 1]
+}
+
+#[test]
+fn the_pull_request_lists_only_what_landed_since_the_last_promotion_merged() {
+    let (world, old, c) = World::new();
+    // Counted from main alone, the squash-merged commit is new again.
+    let (code, first) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{first}");
+    assert_eq!(
+        (first["changes"].as_u64(), first["since"].as_str()),
+        (Some(3), None),
+        "{first}"
+    );
+    // The promotion came from a snapshot branch of trunk; a newer pull
+    // request merged from a branch trunk never had is not a promotion.
+    let elsewhere = "f".repeat(40);
+    world.github(
+        "merged",
+        json!([{"headRefOid": elsewhere, "mergedAt": "2026-11-29T10:00:00Z"},
+            {"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    world.calls();
+    let (code, opened) = world.promote(&[]);
+    assert_eq!(code, 0, "{opened}");
+    assert_eq!(opened["result"], "opened", "{opened}");
+    assert_eq!(
+        (opened["changes"].as_u64(), opened["since"].as_str()),
+        (Some(2), Some(old.as_str()))
+    );
+    assert_eq!(
+        opened["fixes"],
+        json!([12]),
+        "Part of #9 closes nothing; #5 was promoted before"
+    );
+    assert_eq!(opened["head"], c.as_str());
+    let calls = world.calls();
+    let create = calls
+        .iter()
+        .find(|call| call[..2] == ["pr", "create"])
+        .unwrap();
+    assert_eq!(
+        (
+            after(create, "--head"),
+            after(create, "--base"),
+            after(create, "-R")
+        ),
+        ("trunk", "main", "acme/shop")
+    );
+    let body = after(create, "--body");
+    assert!(
+        body.contains("    ") && body.contains("feat: b") && body.contains("fix: c"),
+        "{create:?}"
+    );
+    assert!(
+        !body.contains("old work") && !body.contains("#5"),
+        "{create:?}"
+    );
+    assert_eq!(body.matches("\nFixes #12\n").count(), 1, "{create:?}");
+    assert!(calls.iter().all(|call| call[1] != "merge"), "{calls:?}");
+    // Merged pull requests are read from every branch; the open one only
+    // from the integration branch.
+    let lists: Vec<&Vec<String>> = calls.iter().filter(|call| call[1] == "list").collect();
+    let state = |call: &[String]| after(call, "--state").to_owned();
+    let merged = lists.iter().find(|call| state(call) == "merged").unwrap();
+    let open = lists.iter().find(|call| state(call) == "open").unwrap();
+    assert!(!merged.iter().any(|word| word == "--head"), "{merged:?}");
+    assert_eq!(
+        (after(open, "--head"), after(open, "--base")),
+        ("trunk", "main")
+    );
+}
+
+#[test]
+fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
+    let (world, old, c) = World::new();
+    world.github(
+        "merged",
+        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    let (_, plan) = world.promote(&["--dry-run"]);
+    let main = git(&world.work(), &["ls-remote", "origin", "main"]);
+    let open = |head: &str, checks: Value| {
+        world.github("open", json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+            "title": plan["title"], "body": plan["body"], "headRefOid": head, "statusCheckRollup": checks}]));
+        world.calls();
+    };
+    let passed = json!({"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"});
+    let running = json!({"name": "macOS", "status": "IN_PROGRESS", "conclusion": null});
+    let failed = json!({"context": "ci/legacy", "state": "FAILURE"});
+    let merges = |calls: Vec<Vec<String>>| {
+        calls
+            .into_iter()
+            .filter(|call| call[1] == "merge")
+            .collect::<Vec<_>>()
+    };
+    // Without --merge it is only kept current: the same text is not edited.
+    open(&c, json!([passed]));
+    let (code, kept) = world.promote(&[]);
+    assert_eq!(
+        (code, &kept["result"], &kept["changed"]),
+        (0, &json!("updated"), &json!(false)),
+        "{kept}"
+    );
+    assert!(
+        world
+            .calls()
+            .iter()
+            .all(|call| call[1] != "edit" && call[1] != "merge")
+    );
+    for (checks, expected, result) in [
+        (json!([passed, running]), 7, "checks_pending"),
+        (json!([passed, failed]), 1, "checks_failed"),
+        (json!([]), 7, "checks_pending"),
+    ] {
+        open(&c, checks);
+        let (code, said) = world.promote(&["--merge"]);
+        assert_eq!(
+            (code, said["result"].as_str()),
+            (expected, Some(result)),
+            "{said}"
+        );
+        assert!(merges(world.calls()).is_empty());
+    }
+    // GitHub's head is not trunk's yet: what passed is not what is listed.
+    open(&old, json!([passed]));
+    let (code, said) = world.promote(&["--merge"]);
+    assert_eq!(
+        (code, said["result"].as_str()),
+        (7, Some("head_not_current")),
+        "{said}"
+    );
+    assert!(merges(world.calls()).is_empty());
+    open(
+        &c,
+        json!([passed, {"name": "Docs", "status": "COMPLETED", "conclusion": "SKIPPED"}]),
+    );
+    let (code, said) = world.promote(&["--merge"]);
+    assert_eq!(
+        (code, said["result"].as_str(), said["checks"].as_u64()),
+        (0, Some("merge_requested"), Some(2)),
+        "{said}"
+    );
+    let merged = merges(world.calls());
+    assert_eq!(merged.len(), 1);
+    assert_eq!(
+        (
+            after(&merged[0], "merge"),
+            after(&merged[0], "--match-head-commit")
+        ),
+        ("7", c.as_str())
+    );
+    assert_eq!(
+        git(&world.work(), &["ls-remote", "origin", "main"]),
+        main,
+        "promote never pushes"
+    );
+}
+
+#[test]
+fn nothing_is_opened_when_the_default_branch_has_every_change() {
+    let (world, _, c) = World::new();
+    world.github(
+        "merged",
+        json!([{"headRefOid": c, "mergedAt": "2026-11-29T10:00:00Z"}]),
+    );
+    let (code, said) = world.promote(&[]);
+    assert_eq!(
+        (code, said["result"].as_str(), said["changes"].as_u64()),
+        (0, Some("nothing_to_promote"), Some(0)),
+        "{said}"
+    );
+    assert!(world.calls().iter().all(|call| call[1] == "list"));
+}

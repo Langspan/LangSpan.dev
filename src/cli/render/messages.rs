@@ -1,8 +1,15 @@
 //! Messages.
 
-use langspan_core::{Message, ShownMessage};
+use langspan_core::{Outcome, ShownMessage};
 
-pub(super) fn print_message_sent(message: &Message) {
+pub(super) fn print_message_sent(outcome: &Outcome) {
+    let Outcome::MessageSent {
+        message,
+        now_concerned,
+    } = outcome
+    else {
+        return;
+    };
     println!(
         "{} {}. {}",
         match message.to {
@@ -22,11 +29,26 @@ pub(super) fn print_message_sent(message: &Message) {
                 "The next other session to start or be prompted in {} is told.",
                 message.workspace_id
             ),
+            langspan_core::Recipient::Paths {
+                symbol: Some(name),
+                paths,
+                ..
+            } => format!(
+                "Each other session working on {name} ({} files) is told once, at its next briefing within 30 minutes.",
+                paths.len()
+            ),
             langspan_core::Recipient::Paths { paths, .. } => format!(
                 "Each other session concerned with {paths:?} is told once, at its next briefing within 30 minutes."
             ),
         }
     );
+    if let Some(sessions) = now_concerned.as_deref() {
+        if sessions.is_empty() {
+            println!("No session is concerned now; one that becomes concerned is told.");
+        } else {
+            println!("Concerned now: {}.", sessions.join(", "));
+        }
+    }
 }
 
 pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::Error> {
@@ -42,6 +64,9 @@ pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::E
             langspan_core::Recipient::Session { session_id } => format!("session {session_id}"),
             langspan_core::Recipient::Everyone {} => "every session".into(),
             langspan_core::Recipient::NextSession {} => "the next session (handoff)".into(),
+            langspan_core::Recipient::Paths {
+                symbol: Some(name), ..
+            } => format!("sessions working on {name}"),
             langspan_core::Recipient::Paths { paths, .. } => {
                 format!("sessions working on {paths:?}")
             }
@@ -73,6 +98,9 @@ pub(super) fn print_message_status(status: &langspan_core::MessageStatus) {
         Recipient::Session { session_id } => session_id.clone(),
         Recipient::Everyone {} => "every session".into(),
         Recipient::NextSession {} => "the next session (handoff)".into(),
+        Recipient::Paths {
+            symbol: Some(name), ..
+        } => format!("sessions working on {name}"),
         Recipient::Paths { paths, .. } => format!("sessions working on {paths:?}"),
     };
     let state = match status.state {

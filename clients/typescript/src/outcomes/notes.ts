@@ -58,6 +58,8 @@ export interface ForgottenOutcome {
 export interface MessageSentOutcome {
   type: "message_sent";
   message: Message;
+  /** For a message to files or a name: the sessions that would receive it now. */
+  now_concerned?: string[];
 }
 
 /**

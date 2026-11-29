@@ -55,7 +55,11 @@ impl Shipped {
 }
 
 /// The branch the remote's `HEAD` names.
-fn default_branch(root: &Path, remote: &str, deadline: Instant) -> Result<String, crate::Error> {
+pub(crate) fn default_branch(
+    root: &Path,
+    remote: &str,
+    deadline: Instant,
+) -> Result<String, crate::Error> {
     let (status, bytes) = git::run_network_output(
         root,
         &["ls-remote", "--symref", remote, "HEAD"],

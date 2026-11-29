@@ -83,7 +83,8 @@ model's "Usage from a host transcript" section is that review. Decided:
   read with the same query as `langspan usage` and adds no transcript read.
   No billing kind or cost reaches the recap; that stays with `prices.json`
   in `langspan usage`.
-- *Not built.* Quota detection stays J11's.
+- *Built for J11 (issue #93).* A Claude Code `StopFailure` whose error type is `rate_limit` appends `session_limited` (capability `session_limits`) and marks the session limited. A peer's briefing line names it once; `recap` and `today` list it under the session and under open items; the session's next prompt clears the mark. Its intent stays set and nothing is held or refused.
+- *Not built.* Reading a limit notice from the transcript for other hosts or other error types, which needs J10 and its accepted STRIDE review. No real Claude Code run that reached a limit has been captured; the evidence is the hook's recorded `StopFailure` event through a real daemon.
 
 **Desktop notices (H3), built 25 November 2026.** The daemon shows a
 desktop notice for facts it already records, so no host integration is

@@ -54,7 +54,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  for its push turn, or remote sharing is on
   session start ID WORKSPACE      Register or reattach a logical session
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS
+  intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
+                                 --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
   intent end SESSION             End a work intention
   reserve SESSION KEY [AFTER]    Take the next number of KEY (adr, migration) for this
                                  repository: above AFTER and every number given out
@@ -161,6 +162,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one gets the change merged into its working copy. Any
                                  conflict with an edit changes nothing (exit 1). The
                                  sessions editing those files are told
+  promote [--merge | --dry-run] [--root DIR]
+                                 Open or update the one pull request from the
+                                 integration branch .langspan/land.json names to the
+                                 remote's default branch, through gh: what landed
+                                 since the last promotion merged, and the issues it
+                                 fixes. --merge asks GitHub to merge it at that head
+                                 only once every check on it passed (exit 7 while one
+                                 runs, 1 if one failed). Never pushes
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID
@@ -362,7 +371,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  next prompt or start (Claude Code: also mid-turn).
                                  --remote on also tells every session on other
                                  machines, for 30 minutes, where the owner shares
-                                 messages. --to-path tells each session concerned
+                                 messages. --to-symbol NAME tells the sessions working on a
+                                 file that mentions NAME. --to-path tells each session concerned
                                  with a PATH, decided at each briefing for 30 minutes
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace

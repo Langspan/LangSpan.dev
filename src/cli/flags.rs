@@ -198,6 +198,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before == ["promote"],
+        switches: &["--merge", "--dry-run"],
+        values: &["--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
         values: &["--onto"],
         ..Flags::NONE
@@ -288,7 +294,8 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["intent", "set"]),
-        values: &["--summary", "--changes", "--reads"],
+        values: &["--summary", "--changes", "--reads", "--kind", "--to"],
+        symbol: Repeat::Once("an intent's typed part names one symbol: give --symbol once"),
         ..Flags::NONE
     },
     Flags {
@@ -433,7 +440,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to", "--remote"],
+        values: &["--from", "--to", "--remote", "--to-symbol"],
         switches: &["--to-path"],
         ..Flags::NONE
     },

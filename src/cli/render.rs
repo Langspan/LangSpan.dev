@@ -516,7 +516,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         ),
         // Messages
-        Outcome::MessageSent { message } => print_message_sent(message),
+        Outcome::MessageSent { .. } => print_message_sent(&response.outcome),
         Outcome::MessageAcknowledged {
             message_id,
             acknowledged,

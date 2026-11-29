@@ -10,9 +10,25 @@ homepage.workspace = true
 description = "The Win32 calls LangSpan needs on Windows, behind a safe API"
 
 # Empty on every other platform; `langspan` depends on it only on Windows
-# (ADR 0055). Each later slice adds the features its calls need.
+# (ADR 0055). Each later slice adds the features its calls need. Tokio is
+# the coordinator's runtime; the pipe server is its `NamedPipeServer`.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_WindowsProgramming"] }
+tokio = { version = "=1.54.1", features = ["net"] }
+windows-sys = { version = "=0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_JobObjects",
+  "Win32_System_Pipes",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "=1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync"] }
 
 # The one LangSpan crate that allows `unsafe`: each block is one documented
 # Win32 call, and nothing unsafe leaves the crate (see src/lib.rs).

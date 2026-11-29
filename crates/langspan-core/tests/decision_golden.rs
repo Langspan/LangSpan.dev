@@ -188,6 +188,7 @@ impl From<AdapterInput> for Command {
                 inflight,
                 inflight_partial,
                 mentioned,
+                typed: Default::default(),
             },
             AdapterInput::RememberPrepared {
                 workspace_id,

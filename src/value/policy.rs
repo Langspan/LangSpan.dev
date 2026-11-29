@@ -19,6 +19,12 @@ const LIMIT: usize = 4096;
 
 /// The classes of work, in the order the policy and the page give them.
 pub(super) const CLASSES: [&str; 3] = ["feature", "bug", "enabler"];
+/// The mix a repository that declares none is measured against.
+const DEFAULT: Mix = Mix {
+    feature: 70,
+    bug: 20,
+    enabler: 10,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +33,7 @@ struct File {
     mix: Mix,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Mix {
     feature: u64,
@@ -82,14 +88,25 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Policy, Error> {
 /// The policy as committed on `branch` in `root`, or `None` when the branch
 /// has no policy file.
 pub(super) fn read(root: &Path, branch: &str, deadline: Instant) -> Result<Option<Policy>, Error> {
-    let spec = format!("{branch}:{PATH}");
+    blob(root, branch, PATH, LIMIT, deadline)?
+        .map(|bytes| parse(&bytes))
+        .transpose()
+}
+
+/// The file at `path` as committed on `branch` in `root`, at most `limit`
+/// bytes, or `None` when the branch has no such file.
+pub(super) fn blob(
+    root: &Path,
+    branch: &str,
+    path: &str,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Option<Vec<u8>>, Error> {
+    let spec = format!("{branch}:{path}");
     let args = ["cat-file", "blob", "--end-of-options", &spec];
-    let (status, bytes) = crate::git::run_with_env(root, &args, &[], deadline, LIMIT)
-        .map_err(|e| format!("cannot read {PATH} on {branch}: {e}"))?;
-    if !status.success() {
-        return Ok(None);
-    }
-    parse(&bytes).map(Some)
+    let (status, bytes) = crate::git::run_with_env(root, &args, &[], deadline, limit)
+        .map_err(|e| format!("cannot read {path} on {branch}: {e}"))?;
+    Ok(status.success().then_some(bytes))
 }
 
 /// The page's policy section: where it was read, then its shares, that
@@ -103,8 +120,9 @@ pub(super) fn section(policy: &Result<Option<Policy>, String>, branch: &str) -> 
                 .collect();
             json!({"source": source, "state": "ok", "mix": mix})
         }
-        Ok(None) => json!({"source": source, "state": "none", "detail": format!(
-            "{branch} declares no work mix. To set one, commit {PATH} there, such as {{\"version\": 1, \"mix\": {{\"feature\": 70, \"bug\": 20, \"enabler\": 10}}}}"
+        // Without one, the page measures against the default (issue #743).
+        Ok(None) => json!({"source": source, "state": "none", "mix": DEFAULT, "detail": format!(
+            "{branch} declares no work mix, so the default of 70% features, 20% bugs and 10% enablers applies. To set one, commit {PATH} there, such as {{\"version\": 1, \"mix\": {{\"feature\": 70, \"bug\": 20, \"enabler\": 10}}}}"
         )}),
         Err(error) => json!({"source": source, "state": "failed", "error": error}),
     }
@@ -223,6 +241,7 @@ mod tests {
         assert_eq!(ok["source"], ".langspan/work-mix.json on trunk");
         let none = section(&Ok(None), "trunk");
         assert_eq!(none["state"], "none");
+        assert_eq!(none["mix"], ok["mix"], "the default is 70/20/10");
         let detail = none["detail"].as_str().unwrap();
         let example = detail.split_once("such as ").unwrap().1;
         assert!(parse(example.as_bytes()).is_ok(), "{detail}");

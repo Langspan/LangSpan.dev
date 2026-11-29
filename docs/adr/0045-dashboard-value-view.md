@@ -38,26 +38,32 @@ command for each agent host without hooks and the "Hooks turned away" card
 of issue #714, since nothing else shows them. The URL names the view (`#live`,
 `#value`); an old `#files` link lands on Live.
 
-**Value is ordered for a chief technology officer (CTO), outcomes first.**
-Its title is "Delivery, cost and coordination". Top to bottom, in the order
-of the owner's design pass of 29 November (issue #730):
+**Value is ordered around delivery to customers, value first.** Its title
+is "Value delivery". Top to bottom, in the order of the owner's approved
+reference of 29 November
+([issue #743](https://github.com/Langspan/LangSpan.dev/issues/743)), which
+replaced the headline strip, the burn-up backlog, Cost and Flow of the
+earlier pass (issue #730):
 
-1. A headline strip for the last 24 hours: merged changes, lead time, change
-   failure rate, recovery time, tokens per change, open issues and releases.
-2. Backlog: "Scope and done", issues filed against closed by hour, the
-   view's one large chart; then filed and closed every 6 hours, and a table
-   of open and newly filed issues by kind.
-3. Delivery: the four keys of DevOps Research and Assessment (DORA) per
-   4-hour window, one row of small charts, each beside its
-   **Target**, the elite level of the 2024 DORA report as the approved
-   prototype states it (lead time 24 hours, change failure rate 5 %,
-   recovery 60 minutes). These levels were not checked against the report
-   again for this record. A change failure rate bar is neutral, and red
-   only above the target.
-4. Cost: tokens and tokens per merged change, counted by the method and terms
-   of `langspan tokens` (one owner, `src/tokens.rs`), across the full row.
-   The controlled-test panel is dropped: the dashboard does not read the
-   benchmark's results, and its own report has them.
+1. Value delivered: the features and fixes each release was the first to
+   contain, the work landed but in no release yet and the age of the
+   oldest of it, and each release of the 7 days beside the waiting work.
+2. Delivery performance: the four keys of DevOps Research and Assessment
+   (DORA) over the last 7 days (deployment frequency, lead time from
+   landing to release, change failure rate and time to restore), each with
+   its band at the reference's levels and a line of its days, then one row
+   of small charts by day, each beside its **Target**, the elite level
+   (lead time 24 hours, change failure rate 5 %, restore 60 minutes), and
+   batch size as a supporting line. These levels were not checked against
+   the DORA report again for this record. A change failure rate bar is
+   neutral, and red only above the target.
+3. Work mix: landed changes by Conventional Commits class against the
+   repository's `.langspan/work-mix.json` (issue #741), or 70 % features,
+   20 % bugs and 10 % enablers, over 24 hours and 7 days.
+4. Backlog: open issues by their `type:` label, and the open issues with
+   the highest weighted shortest job first (WSJF) in the repository's
+   `.langspan/wsjf.json`, by number; titles and links stay off the page,
+   which holds no address beyond its own origin.
 5. Coordination, what LangSpan did between agents: overlaps settled by
    agents, interface notices that reached dependents, agents working at
    once, and merged changes per agent, as numbers, with their charts under a
@@ -66,13 +72,12 @@ of the owner's design pass of 29 November (issue #730):
    the registered root, since those sessions are in none of the figures
    (issue #726). It comes from the Live view's last answer
    (`refused_roots`), which the coordinator keeps in memory only.
-6. Flow: throughput by kind of change, cycle time, bugs filed and review
-   debt (**Target**: 45 minutes and 5 open follow-ups, the owner's), one row
-   of small charts.
-7. How these are measured, collapsed: the rules and the confounders.
+6. How these are measured, collapsed: the rules and the confounders.
 
-Stat cards, section titles and source tags carry no icon, and every chart
-is drawn at the width it is shown at.
+Token use stays in `/api/value` and `langspan tokens`; the page no longer
+draws it. Stat labels, section titles and source tags carry no icon (a
+DORA band carries one beside its word), and every chart is drawn at the
+width it is shown at.
 
 The claims table of the first prototype is dropped. The view uses the
 dashboard's own tokens and parts (KPI strip, panels, facts, the explain
@@ -116,7 +121,8 @@ so one failing source never blanks the others. Issue #669 pins the fields.
 - **Git**, through the dashboard's existing Git runner, read-only: merged
   changes are main's first-parent commits; a release is a tag on that
   history; lead time is the median, over the changes a tag released, of the
-  tag's time minus the change's first commit time; rework rate is the share
+  tag's time minus the change's landing time (issue #743; it ran from the
+  change's first commit before); rework rate is the share
   of merged changes whose subject is a `fix:`. Where changes land on another
   branch and reach main as squashes, `langspan.dashboardLanded` names that
   branch: its landings are the changes, and a squash's tree ties each to its
@@ -151,12 +157,11 @@ LangSpan at work. A record of each time a person steps in is separate work.
 
 | Panel | Sources | Off | Failing |
 | --- | --- | --- | --- |
-| Headline strip | Git, transcripts, GitHub | Each figure from GitHub (change failure rate, recovery time, open issues) reads "GitHub data is off" with how to turn it on; the rest show. | The failing figure shows "Not read" and the source's reason; its arrow is left out. |
-| Delivery | Git (releases, lead time), GitHub (failure rate, recovery) | Releases and lead time show; the two GitHub charts say how to turn the setting on. | The failing charts show the error state with the reason and a retry; the others show. |
-| Backlog | GitHub | The panel says how to turn GitHub data on. | Error state with the reason and a retry. |
-| Cost | Transcripts, Git, benchmark results | Not applicable: transcripts and Git are always read. | Without transcripts, the empty state names the folder read. A Git failure shows tokens without the per-change figure. No retained benchmark results: the controlled test shows its empty state. |
-| LangSpan at work | Coordinator log, transcripts, Git | Not applicable. | An unreachable coordinator gives the error state with the reason and a retry, as `/api/state` does (503); agents at once and merged per agent keep showing from transcripts and Git. |
-| Flow | GitHub | The panel says how to turn GitHub data on. | Error state with the reason and a retry. |
+| Value delivered | Git | Not applicable: Git is always read. | Error state with the reason and a retry. |
+| Delivery performance | Git (releases, lead time, batch size), GitHub (failure rate, time to restore) | Releases and lead time show; the two GitHub keys and charts say how to turn the setting on. | The failing keys show "Not read" with the reason and its charts the error state; the others show. |
+| Work mix | Git | Not applicable. | Error state with the reason and a retry. A work-mix file that can't be read says why, and no target is drawn; with no file, the default applies. |
+| Backlog | GitHub, the ranking file on the landing branch | The panel says how to turn GitHub data on. | Error state with the reason and a retry. A ranking file that is missing or refused says why under the counts. |
+| Coordination | Coordinator log, Git | Not applicable. | An unreachable coordinator gives the error state with the reason and a retry, as `/api/state` does (503). |
 | How these are measured | Fixed text | Always shown. | Always shown. |
 
 A window with no data is empty, not zero: "No value yet" until the first

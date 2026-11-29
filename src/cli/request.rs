@@ -74,7 +74,7 @@ pub(crate) fn request(
                 status: langspan_core::LivenessStatus::Alive,
             },
             ["intent", "set", session, paths @ ..] if !paths.is_empty() => {
-                intent_command(session, paths, &mut options)
+                intent_command(session, paths, &symbols, &mut options)?
             }
             ["intent", "end", session] => Command::IntentEnd {
                 session_id: (*session).into(),
@@ -350,6 +350,10 @@ pub(crate) fn request(
                     } else {
                         Vec::new()
                     },
+                    // The daemon fills in the files its index finds the name in.
+                    to_symbol: options
+                        .remove("--to-symbol")
+                        .map(langspan_core::ToSymbol::named),
                     // A value, as `--remote` takes one wherever else it appears.
                     remote: match options.remove("--remote").as_deref() {
                         None | Some("off") => false,
@@ -580,8 +584,9 @@ fn since(options: &mut BTreeMap<String, String>) -> Result<Option<u64>, langspan
 fn intent_command(
     session: &str,
     paths: &[&str],
+    symbols: &[String],
     options: &mut BTreeMap<String, String>,
-) -> Command {
+) -> Result<Command, langspan::Error> {
     let keys = |value: Option<String>| -> Vec<String> {
         value
             .map(|list| list.split(',').map(str::to_owned).collect())
@@ -593,18 +598,43 @@ fn intent_command(
         options.remove("--summary").unwrap_or_default(),
     );
     let paths = paths.iter().map(|path| (*path).to_owned()).collect();
-    if changes.is_none() && reads.is_none() {
-        return Command::IntentSet {
+    let parts = typed_part(symbols, options)?;
+    if changes.is_none() && reads.is_none() && parts.is_empty() {
+        return Ok(Command::IntentSet {
             session_id,
             paths,
             summary,
-        };
+        });
     }
-    Command::IntentPlan {
+    Ok(Command::IntentPlan {
         session_id,
         paths,
         summary,
         changes: keys(changes),
         reads: keys(reads),
-    }
+        parts,
+    })
+}
+
+/// `--kind rename|change_signature|remove|move --symbol NAME [--to NAME]`: the
+/// one typed part a command line names (issue #33); the MCP tool takes several.
+fn typed_part(
+    symbols: &[String],
+    options: &mut BTreeMap<String, String>,
+) -> Result<Vec<langspan_core::IntentPart>, langspan::Error> {
+    let (kind, symbol, to) = (
+        options.remove("--kind"),
+        symbols.first().cloned(),
+        options.remove("--to"),
+    );
+    let (Some(kind), Some(symbol)) = (kind.as_deref(), symbol) else {
+        return if to.is_some() || kind.is_some() {
+            Err("--kind and --symbol go together, and --to needs both".into())
+        } else {
+            Ok(Vec::new())
+        };
+    };
+    let kind = serde_json::from_value(serde_json::Value::String(kind.to_owned()))
+        .map_err(|_| "--kind is rename, change_signature, remove or move")?;
+    Ok(vec![langspan_core::IntentPart { kind, symbol, to }])
 }
