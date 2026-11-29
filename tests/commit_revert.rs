@@ -65,7 +65,8 @@ impl Fixture {
         self.base.join("work")
     }
 
-    fn hook(&self, event: Value) -> String {
+    /// The coverage the hook reports for `event`, through tests/support.
+    fn coverage(&self, event: Value) -> String {
         let output = support::hook_call(
             &self.state(),
             "claude-code",
@@ -91,9 +92,9 @@ impl Fixture {
                 "tool_response": {"filePath": path},
             })
         };
-        assert_eq!(self.hook(event("PreToolUse")), "admitted");
+        assert_eq!(self.coverage(event("PreToolUse")), "admitted");
         fs::write(&path, content).unwrap();
-        assert_eq!(self.hook(event("PostToolUse")), "observed");
+        assert_eq!(self.coverage(event("PostToolUse")), "observed");
     }
 
     /// A whole Claude Code `Read` of `file`.
@@ -106,8 +107,8 @@ impl Fixture {
                 "tool_response": {"type": "text", "file": {"filePath": path}},
             })
         };
-        self.hook(event("PreToolUse"));
-        self.hook(event("PostToolUse"));
+        self.coverage(event("PreToolUse"));
+        self.coverage(event("PostToolUse"));
     }
 
     /// A whole Bash call: its pre hook, the command, its post hook.
@@ -120,7 +121,7 @@ impl Fixture {
                 "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
             })
         };
-        let pre = self.hook(event("PreToolUse"));
+        let pre = self.coverage(event("PreToolUse"));
         assert!(!pre.starts_with("denied"), "{pre}");
         let ran = Process::new("/bin/sh")
             .args(["-c", command])
@@ -128,11 +129,11 @@ impl Fixture {
             .status()
             .unwrap();
         assert!(ran.success(), "{command}");
-        self.hook(event("PostToolUse"));
+        self.coverage(event("PostToolUse"));
     }
 
     fn end(&self, session: &str) {
-        let ended = self.hook(json!({
+        let ended = self.coverage(json!({
             "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
             "hook_event_name": "SessionEnd", "reason": "other",
         }));
