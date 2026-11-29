@@ -1,0 +1,102 @@
+# LangSpan with Antigravity
+
+**For:** developers who run Google's Antigravity (its App, CLI `agy` or IDE)
+and want its sessions coordinated with other agents in the same repository.
+**Covers:** installing LangSpan for Antigravity, what a session gets, how to
+check it, how to remove it, and its limits.
+**Before you start:** install the `langspan` binary
+([install guide](../install.md)) and run Antigravity once, so that
+`~/.gemini/config` exists.
+
+Status: verified on a real host, Antigravity CLI `agy` 1.5.14, for edit
+admission, conflict and stale-source refusals, and the install
+([evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496)).
+Linked worktrees, subagents and mixed-host runs aren't observed yet.
+
+## Install
+
+Other Google tools also use `~/.gemini`, so setup connects Antigravity only
+when you name it.
+
+1. Run setup with Antigravity among the hosts:
+
+   ```sh
+   langspan setup --hosts claude-code,codex,antigravity
+   ```
+
+   List only the hosts you use.
+2. Read the plan it prints and confirm it.
+
+Setup writes these files:
+
+| File | What LangSpan adds |
+| --- | --- |
+| `~/.gemini/config/hooks.json` | A hook definition named `langspan` for 4 events, beside your own |
+| `~/.gemini/config/mcp_config.json` | The MCP server `langspan` |
+| `~/.gemini/config/rules/langspan.md` | The LangSpan skill, as an always-on rule |
+
+Antigravity's App, CLI and IDE all read these files.
+
+## What the agent sees
+
+Antigravity runs `langspan hook antigravity --event EVENT` at these events,
+each with a 5-second timeout:
+
+| Event | Tools | What LangSpan does |
+| --- | --- | --- |
+| `SessionStart` | | Registers the session and adds the briefing as a system message. |
+| `PreInvocation` | | Before each model call, adds news from peers since the session was last told. |
+| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Answers `deny` with a labeled reason for a conflict or stale source, and `allow` otherwise. |
+| `PostToolUse` | the same, and `read_file`, `view_file` | Records the version read or written and a shell command's changes. |
+
+`allow` passes the call on to Antigravity's own permission policy; the hook
+never approves a call by itself.
+
+## Check that it works
+
+Run:
+
+```sh
+langspan doctor
+```
+
+Look for three `ok` lines for Antigravity. From a run of a trunk build of
+0.16.2, with the home directory shown as `~`:
+
+```text
+ok antigravity: the LangSpan skill is installed and up to date in ~/.gemini/config/rules/langspan.md.
+ok antigravity: user-level hooks installed in ~/.gemini/config/hooks.json for 4 event(s), state directory ~/.local/state/langspan.
+ok antigravity: MCP server `langspan` registered in ~/.gemini/config/mcp_config.json, state directory ~/.local/state/langspan.
+```
+
+If `doctor` reports that a matcher doesn't name the tools this version
+handles, an earlier install wrote it: run setup again.
+
+## Remove it
+
+To see what would change, then remove LangSpan's Antigravity entries:
+
+```sh
+langspan uninstall --hosts antigravity
+langspan uninstall --hosts antigravity --apply
+```
+
+Your own hook definitions and settings stay byte for byte.
+
+## Limits
+
+- `admit --ttl-ms` is capped at 60 seconds.
+- A resumed conversation (`--conversation`) sends no `SessionStart`; its first
+  `PreInvocation` registers it.
+- Antigravity has no session-end event, so LangSpan isn't told when a
+  conversation ends.
+
+LangSpan no longer supports Gemini CLI. To remove an earlier install, see
+[removing an earlier Gemini CLI install](../usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install).
+
+## Next
+
+- [Quickstart](../quickstart.md): try two agents in one checkout.
+- [Antigravity in the connect guide](../usage/connect-a-native-agent.md#antigravity)
+  and [ADR 0035](../adr/0035-antigravity-adapter.md): the sources and what is
+  still unverified.

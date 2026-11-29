@@ -69,7 +69,7 @@ recent lines are matched.
 ## What a refused write says
 
 Each refusal names the file, the session that changed it and the next step.
-The following replies are from a run of a trunk build of 0.16.1 in which two
+The following replies are from a run of a trunk build of 0.16.2 in which two
 Claude Code sessions, A and B, change `src/session.rs`. The hook events were
 written by hand in Claude Code's event shape; no Claude Code process ran.
 
