@@ -1,6 +1,7 @@
-//! C (`.c` and `.h`, roadmap D6): definitions, the export rule, signatures
-//! and parameter counts. `#include` targets are imports (`import_target`),
-//! and call sites need no rule of their own.
+//! C (`.c` and `.h`) and C++ (`.cpp`, `.hpp` and the rest; roadmap D6):
+//! definitions, the export rule, signatures and parameter counts. C++ is C's
+//! grammar grown, so one walk serves both. `#include` targets are imports
+//! (`import_target`), and call sites need no rule of their own.
 
 use crate::{
     Arity, FileGraph, Language, NAME_BYTES, SIGNATURE_BYTES, Symbol, SymbolKind, between, line,
@@ -27,6 +28,16 @@ type Found<'a> = (Node<'a>, SymbolKind, Node<'a>, String, Option<Node<'a>>);
 /// can call or read it: a function or object that is not `static`. A type,
 /// macro or enumerator in a `.c` file has no linkage and reaches no other
 /// file.
+///
+/// C++ adds methods (a function declared in a class body, or defined
+/// outside it under a qualified name such as `Orders::place`), `class`,
+/// `using` aliases, and named namespaces as modules. A template's
+/// definition starts at its `template <...>`, which its signature keeps.
+/// The export rule is C's, but for three things. A class member in a header
+/// is exported only when it is `public`: a `class` starts private, a
+/// `struct` or `union` public. In a source file, a member is not exported,
+/// nor is anything in an anonymous namespace, nor a constant that is not
+/// `extern`, since C++ gives a `const` object internal linkage.
 pub(crate) fn visit(
     language: Language,
     node: Node,
@@ -34,10 +45,11 @@ pub(crate) fn visit(
     source: &[u8],
     graph: &mut FileGraph,
 ) -> Option<Option<usize>> {
-    use SymbolKind::{Constant, Function, Type};
+    use SymbolKind::{Constant, Function, Method, Module, Type};
     if in_body {
         return None;
     }
+    let cpp = matches!(language, Language::Cpp | Language::CppHeader);
     let (name, kind, whole, signature, block) = match node.kind() {
         "function_definition" => (
             declared(node.child_by_field_name("declarator")?)?.0,
@@ -61,7 +73,7 @@ pub(crate) fn visit(
             )
         }
         // `struct order;` declares a type defined elsewhere.
-        "struct_specifier" | "union_specifier" | "enum_specifier" => {
+        "struct_specifier" | "union_specifier" | "enum_specifier" | "class_specifier" => {
             node.child_by_field_name("body")?;
             let name = node.child_by_field_name("name")?;
             (name, Type, node, signature(node, source), None)
@@ -70,34 +82,117 @@ pub(crate) fn visit(
             let name = node.child_by_field_name("name")?;
             (name, Constant, node, text(name, source).to_owned(), None)
         }
-        _ => declarator(node, source)?,
+        // An anonymous namespace names nothing.
+        "namespace_definition" => {
+            let name = node.child_by_field_name("name")?;
+            (name, Module, node, signature(node, source), None)
+        }
+        "alias_declaration" => {
+            let name = node.child_by_field_name("name")?;
+            (name, Type, node, signature(node, source), None)
+        }
+        _ => declarator(cpp, node, source)?,
     };
     let name_text = text(name, source);
     if name_text.is_empty() || name_text.len() > NAME_BYTES {
         return Some(Some(name.id()));
     }
+    let class = member_of(whole).filter(|_| cpp);
+    let qualified = name
+        .parent()
+        .is_some_and(|parent| parent.kind() == "qualified_identifier");
+    let kind = match kind {
+        Function if class.is_some() || qualified => Method,
+        kind => kind,
+    };
+    // `template <typename T>` leads what it declares.
+    let template = whole
+        .parent()
+        .filter(|parent| parent.kind() == "template_declaration");
+    let (outer, signature) = match template {
+        Some(template) => {
+            let end = template
+                .child_by_field_name("parameters")
+                .map_or(template.start_byte(), |parameters| parameters.end_byte());
+            let head = between(source, template.start_byte(), end);
+            (
+                template,
+                one_line(&format!("{head} {signature}"), SIGNATURE_BYTES),
+            )
+        }
+        None => (whole, signature),
+    };
+    let header = matches!(language, Language::CHeader | Language::CppHeader);
     let linked = matches!(whole.kind(), "function_definition" | "declaration");
+    let exported = match class {
+        Some(class) => header && public(class, outer, source),
+        None if header => true,
+        None => {
+            linked
+                && !is_static(whole, source)
+                && !(cpp && (anonymous(whole) || (kind == Constant && !is_extern(whole, source))))
+        }
+    };
     graph.symbols.push(Symbol {
         name: name_text.to_owned(),
         kind,
-        line: line(whole),
-        end_line: last_line(whole),
+        line: line(outer),
+        end_line: last_line(outer),
         signature,
-        exported: language == Language::CHeader || (linked && !is_static(whole, source)),
-        bytes: whole.byte_range(),
+        exported,
+        bytes: outer.byte_range(),
         block: block.map(|block| block.byte_range()),
         block_digest: None,
     });
     Some(Some(name.id()))
 }
 
+/// The C++ class body `declaration` is a member of, past a `template`.
+fn member_of(declaration: Node) -> Option<Node> {
+    let mut parent = declaration.parent()?;
+    if parent.kind() == "template_declaration" {
+        parent = parent.parent()?;
+    }
+    (parent.kind() == "field_declaration_list").then_some(parent)
+}
+
+/// Whether `member` of the class body `class` is `public`: by the nearest
+/// access label before it, or else by the class's own default.
+fn public(class: Node, member: Node, source: &[u8]) -> bool {
+    let mut sibling = member.prev_sibling();
+    while let Some(node) = sibling {
+        if node.kind() == "access_specifier" {
+            return text(node, source).starts_with("public");
+        }
+        sibling = node.prev_sibling();
+    }
+    class
+        .parent()
+        .is_none_or(|owner| owner.kind() != "class_specifier")
+}
+
+/// Whether `node` is inside an anonymous namespace, which no other file
+/// reaches.
+fn anonymous(node: Node) -> bool {
+    let mut parent = node.parent();
+    while let Some(scope) = parent {
+        if scope.kind() == "namespace_definition" && scope.child_by_field_name("name").is_none() {
+            return true;
+        }
+        parent = scope.parent();
+    }
+    false
+}
+
 /// A declarator of a file-scope declaration or of a `typedef`: a function's
-/// prototype, a constant or a type's name. `None` for a variable.
-fn declarator<'a>(node: Node<'a>, source: &[u8]) -> Option<Found<'a>> {
+/// prototype, a constant or a type's name. `None` for a variable. In C++, a
+/// function declared in a class body too, but no data member.
+fn declarator<'a>(cpp: bool, node: Node<'a>, source: &[u8]) -> Option<Found<'a>> {
     let parent = node.parent()?;
     let typedef = match parent.kind() {
         "type_definition" => true,
         "declaration" => false,
+        "field_declaration" if cpp => false,
         _ => return None,
     };
     let mut cursor = parent.walk();
@@ -121,6 +216,9 @@ fn declarator<'a>(node: Node<'a>, source: &[u8]) -> Option<Found<'a>> {
     if function.is_some() {
         let prototype = between(source, start, end);
         return Some((name, SymbolKind::Function, parent, prototype, None));
+    }
+    if parent.kind() == "field_declaration" {
+        return None;
     }
     let object = match node.kind() {
         "init_declarator" => node.child_by_field_name("declarator")?,
@@ -149,14 +247,18 @@ fn declarator<'a>(node: Node<'a>, source: &[u8]) -> Option<Found<'a>> {
 /// The name a declarator declares, and the function declarator that makes
 /// it a function: the one nearest the name, apart from parentheses. So
 /// `int (*f)(int)` declares a pointer, and `int (*f(void))(int)` a function
-/// that returns one.
+/// that returns one. In C++, the last part of a qualified name
+/// (`Orders::place`), a member's, a destructor's or an operator's name, and
+/// `int &f()` as `int *f()`.
 pub(crate) fn declared(declarator: Node) -> Option<(Node, Option<Node>)> {
     let mut node = declarator;
     let mut function = None;
     loop {
         node = match node.kind() {
-            "identifier" | "type_identifier" => return Some((node, function)),
+            "identifier" | "type_identifier" | "field_identifier" | "destructor_name"
+            | "operator_name" => return Some((node, function)),
             "parenthesized_declarator" => node.named_child(0)?,
+            "qualified_identifier" | "template_function" => node.child_by_field_name("name")?,
             "function_declarator" => {
                 function = Some(node);
                 node.child_by_field_name("declarator")?
@@ -165,15 +267,20 @@ pub(crate) fn declared(declarator: Node) -> Option<(Node, Option<Node>)> {
                 function = None;
                 node.child_by_field_name("declarator")?
             }
+            "reference_declarator" => {
+                function = None;
+                node.named_child(0)?
+            }
             _ => return None,
         };
     }
 }
 
-/// An object is a constant when it is itself `const`: `const int A`,
-/// `int const A` or `const char *const NAME`, where the qualifier of the
-/// pointer nearest the name is the object's own. A pointer to constant data
-/// (`const char *name`) can be pointed elsewhere, so it is not one.
+/// An object is a constant when it is itself `const` (or, in C++,
+/// `constexpr`): `const int A`, `int const A` or `const char *const NAME`,
+/// where the qualifier of the pointer nearest the name is the object's own.
+/// A pointer to constant data (`const char *name`) can be pointed elsewhere,
+/// so it is not one.
 fn constant(declaration: Node, object: Node, source: &[u8]) -> bool {
     let mut owner = declaration;
     let mut node = Some(object);
@@ -182,10 +289,15 @@ fn constant(declaration: Node, object: Node, source: &[u8]) -> bool {
         node = pointer.child_by_field_name("declarator");
     }
     has_keyword(owner, "type_qualifier", "const", source)
+        || has_keyword(owner, "type_qualifier", "constexpr", source)
 }
 
 fn is_static(declaration: Node, source: &[u8]) -> bool {
     has_keyword(declaration, "storage_class_specifier", "static", source)
+}
+
+fn is_extern(declaration: Node, source: &[u8]) -> bool {
+    has_keyword(declaration, "storage_class_specifier", "extern", source)
 }
 
 fn has_keyword(node: Node, kind: &str, keyword: &str, source: &[u8]) -> bool {
@@ -227,16 +339,21 @@ fn last_line(node: Node) -> u32 {
     u32::try_from(row).unwrap_or(u32::MAX)
 }
 
-/// A C function's parameter count, from the function declarator nearest its
-/// name. `(void)` takes none; `()` declares no parameters before C23 and so
-/// accepts any call, and has no count. `...` takes any number more.
-pub(crate) fn arity(function: Node, source: &[u8]) -> Option<Arity> {
+/// A C or C++ function's parameter count, from the function declarator
+/// nearest its name. `(void)` takes none; in C, `()` declares no parameters
+/// before C23 and so accepts any call, and has no count, while in C++ it
+/// takes none. `...` takes any number more, and so does a C++ parameter pack
+/// (`Args... rest`); a C++ parameter with a default can be left out.
+pub(crate) fn arity(cpp: bool, function: Node, source: &[u8]) -> Option<Arity> {
     let (_, declarator) = declared(function.child_by_field_name("declarator")?)?;
     let list = declarator?.child_by_field_name("parameters")?;
     let mut cursor = list.walk();
+    // C++'s `...` is a bare token, not a node of its own as in C.
     let parameters: Vec<Node> = list
-        .named_children(&mut cursor)
-        .filter(|parameter| !parameter.kind().contains("comment"))
+        .children(&mut cursor)
+        .filter(|parameter| {
+            !parameter.kind().contains("comment") && !matches!(parameter.kind(), "(" | ")" | ",")
+        })
         .collect();
     let mut arity = Arity {
         min: 0,
@@ -252,7 +369,7 @@ pub(crate) fn arity(function: Node, source: &[u8]) -> Option<Arity> {
         return Some(arity);
     }
     if parameters.is_empty() {
-        return None;
+        return cpp.then_some(arity);
     }
     for parameter in parameters {
         match parameter.kind() {
@@ -260,7 +377,8 @@ pub(crate) fn arity(function: Node, source: &[u8]) -> Option<Arity> {
                 arity.min += 1;
                 arity.max = arity.max.map(|max| max + 1);
             }
-            "variadic_parameter" => arity.max = None,
+            "optional_parameter_declaration" => arity.max = arity.max.map(|max| max + 1),
+            "variadic_parameter" | "variadic_parameter_declaration" | "..." => arity.max = None,
             // A K&R identifier list or anything else: the count would be a
             // guess.
             _ => return None,

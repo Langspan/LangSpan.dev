@@ -1355,6 +1355,114 @@ fn a_php_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sessi
     );
 }
 
+/// Roadmap D6, C++ (#782): a header and its sources are indexed, looked up
+/// and counted, a private member is no one's interface, and the issue's
+/// example notice, in C++, reaches the session whose file calls the changed
+/// method. A real coordinator and Git repository: the scan, the index pass
+/// and the notice at a prompt are what is verified.
+#[test]
+fn a_cpp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    let orders = "#pragma once\n#include \"cart.hpp\"\nnamespace shop {\nclass Orders {\npublic:\n  Order place(Cart cart);\nprivate:\n  int audit(Cart cart);\n};\n}\n";
+    let checkout = "#include \"../include/shop/orders.hpp\"\nshop::Order submit(shop::Orders& orders, shop::Cart cart) {\n  return orders.place(cart);\n}\n";
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            ("include/shop/orders.hpp", orders),
+            ("src/checkout.cpp", checkout),
+            ("src/report.cc", "int total() { return 0; }\n"),
+            ("CMakeLists.txt", "project(shop CXX)\n"),
+        ],
+    );
+    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
+    let place = &found["symbols"][0];
+    assert_eq!(place["path"], "include/shop/orders.hpp");
+    assert_eq!(
+        (place["line"].as_u64(), place["kind"].as_str()),
+        (Some(6), Some("method"))
+    );
+    assert_eq!(place["signature"], "Order place(Cart cart)");
+    assert_eq!(place["exported"], true);
+    let audit = w.graph("symbol", "audit");
+    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
+    assert_eq!(
+        paths(&w.graph("references", "place")["references"]),
+        ["src/checkout.cpp:3"]
+    );
+    let impact = w.graph("impact", "include/shop/orders.hpp");
+    assert!(
+        paths(&impact["references"])
+            .iter()
+            .any(|path| path.starts_with("src/checkout.cpp")),
+        "{impact:#}"
+    );
+    // C++ is indexed, so it is not reported as another language.
+    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
+    let spots: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        spots["outcome"]["blind_spots"]["unsupported_languages"],
+        json!([]),
+        "{spots:#}"
+    );
+
+    // Bob works on checkout.cpp; Alice changes `audit`, then `place`.
+    w.edits(
+        "bob",
+        "b1",
+        "src/checkout.cpp",
+        &format!("{checkout}// touched\n"),
+    );
+    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits(
+        "alice",
+        "a1",
+        "include/shop/orders.hpp",
+        &orders.replace("int audit(Cart cart)", "int audit(Cart cart, int level)"),
+    );
+    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
+        outcome["symbols"][0]["signature"] == "int audit(Cart cart, int level)"
+    });
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "a private member is no one's interface"
+    );
+    w.edits(
+        "alice",
+        "a2",
+        "include/shop/orders.hpp",
+        &orders.replace(
+            "Order place(Cart cart)",
+            "Order place(Cart cart, Coupon coupon)",
+        ),
+    );
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    assert!(
+        context.contains(r#"Interface change in "include/shop/orders.hpp""#),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.alice"), "{context}");
+    assert!(
+        context.contains(
+            r#"method "place" changed from "Order place(Cart cart)" to "Order place(Cart cart, Coupon coupon)""#
+        ),
+        "{context}"
+    );
+    assert!(context.contains(r#""src/checkout.cpp""#), "{context}");
+    assert!(
+        !context.contains("report.cc"),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
 /// A workspace removed, changed while unregistered, and registered again
 /// under the same ID and root is a new start: its next scan is a baseline,
 /// not a comparison with what was indexed before the removal.

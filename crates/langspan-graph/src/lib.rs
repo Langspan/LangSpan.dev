@@ -40,16 +40,22 @@ pub enum Language {
     CSharp,
     C,
     /// A C header (`.h`): parsed as C, with its own export rule (see
-    /// `c::visit`). A C++ header parses as C as far as it can and is
-    /// marked partial.
+    /// `c::visit`). A C++ header named `.h` parses as C as far as it can
+    /// and is marked partial.
     CHeader,
     Ruby,
     Php,
+    /// C++ source (`.cpp`, `.cc`, `.cxx`, `.c++`), indexed by `c::visit`
+    /// with the C++ grammar.
+    Cpp,
+    /// A C++ header (`.hpp`, `.hh`, `.hxx`, `.h++`), with a header's export
+    /// rule.
+    CppHeader,
 }
 
 impl Language {
     /// Every indexed language, in the order `langspan doctor` lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -61,6 +67,8 @@ impl Language {
         Self::CHeader,
         Self::Ruby,
         Self::Php,
+        Self::Cpp,
+        Self::CppHeader,
     ];
 
     /// Chosen by file extension only. Content is never sniffed.
@@ -78,6 +86,8 @@ impl Language {
             "h" => Self::CHeader,
             "rb" => Self::Ruby,
             "php" => Self::Php,
+            "cpp" | "cc" | "cxx" | "c++" => Self::Cpp,
+            "hpp" | "hh" | "hxx" | "h++" => Self::CppHeader,
             _ => return None,
         })
     }
@@ -95,6 +105,8 @@ impl Language {
             Self::CHeader => "c_header",
             Self::Ruby => "ruby",
             Self::Php => "php",
+            Self::Cpp => "cpp",
+            Self::CppHeader => "cpp_header",
         }
     }
 
@@ -110,6 +122,7 @@ impl Language {
             Self::C | Self::CHeader => tree_sitter_c::LANGUAGE.into(),
             Self::Ruby => tree_sitter_ruby::LANGUAGE.into(),
             Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
+            Self::Cpp | Self::CppHeader => tree_sitter_cpp::LANGUAGE.into(),
         }
     }
 }
@@ -164,7 +177,8 @@ pub struct Symbol {
     /// `export` in TypeScript, a capital in Go, no leading underscore in
     /// Python, `public` or `protected` in Java (see `java_exported`) and in
     /// C# (see `csharp::exported`); in C, not `static` in a `.c` file and
-    /// anything in a header (see `c::visit`).
+    /// anything in a header (see `c::visit`), and in C++ likewise, but for a
+    /// class's `private` and `protected` members.
     pub exported: bool,
     /// The definition's own bytes in the source it was extracted from,
     /// without leading comments or attributes.
@@ -276,8 +290,11 @@ fn is_type_body(language: Language, kind: &str) -> bool {
         // kind needs no context.
         Language::Go | Language::Java | Language::CSharp => false,
         // C has no methods; this marks a function's body, whose
-        // declarations are local.
-        Language::C | Language::CHeader => kind == "compound_statement",
+        // declarations are local. A C++ member is found by its parent (see
+        // `c::visit`).
+        Language::C | Language::CHeader | Language::Cpp | Language::CppHeader => {
+            kind == "compound_statement"
+        }
         // A `def` in a class or module is a method; `class << self` too.
         Language::Ruby => matches!(kind, "class" | "module" | "singleton_class"),
         // A method is always a member of a type, so its kind needs no context.
@@ -368,9 +385,13 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
         }
         Language::Java => java_exported(node),
         // `csharp::visit` and `c::visit` judge their exports themselves.
-        Language::CSharp | Language::C | Language::CHeader | Language::Ruby | Language::Php => {
-            false
-        }
+        Language::CSharp
+        | Language::C
+        | Language::CHeader
+        | Language::Ruby
+        | Language::Php
+        | Language::Cpp
+        | Language::CppHeader => false,
     }
 }
 
@@ -605,6 +626,10 @@ fn is_reference(language: Language, kind: &str) -> bool {
         // A `$variable`'s own name is skipped by `php::visit`, so a name seen
         // here can be a function, class or constant.
         Language::Php => kind == "name",
+        Language::Cpp | Language::CppHeader => matches!(
+            kind,
+            "identifier" | "type_identifier" | "field_identifier" | "namespace_identifier"
+        ),
     }
 }
 
@@ -618,7 +643,10 @@ fn import_target<'a>(language: Language, node: Node<'a>) -> Option<Node<'a>> {
         }
         (Language::Go, "import_spec") => node.child_by_field_name("path"),
         // `"orders.h"` loses its quotes; `<stdio.h>` keeps its brackets.
-        (Language::C | Language::CHeader, "preproc_include") => node.child_by_field_name("path"),
+        (
+            Language::C | Language::CHeader | Language::Cpp | Language::CppHeader,
+            "preproc_include",
+        ) => node.child_by_field_name("path"),
         _ => None,
     }
 }
@@ -705,8 +733,10 @@ fn visit(
             ),
             line: line(node),
         });
-    } else if matches!(language, Language::C | Language::CHeader)
-        && let Some(defined) = c::visit(language, node, in_type, source, graph)
+    } else if matches!(
+        language,
+        Language::C | Language::CHeader | Language::Cpp | Language::CppHeader
+    ) && let Some(defined) = c::visit(language, node, in_type, source, graph)
     {
         return defined;
     } else if language == Language::Ruby

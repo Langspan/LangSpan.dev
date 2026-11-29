@@ -464,6 +464,8 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
         Language::CHeader => "h",
         Language::Ruby => "rb",
         Language::Php => "php",
+        Language::Cpp => "cpp",
+        Language::CppHeader => "hpp",
     };
     for language in Language::ALL {
         assert_eq!(
@@ -1554,6 +1556,181 @@ fn a_php_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
     let graph = extract(
         Language::Php,
         b"<?php\nfunction fine($a) { return $a; }\nfunction half(( {{{\n",
+    )
+    .unwrap();
+    assert!(graph.partial);
+    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
+}
+
+const ORDERS_HPP: &str = r#"#include "cart.hpp"
+namespace shop {
+constexpr int MAX_ITEMS = 8;
+using Id = long;
+template <typename T>
+T first(const T& items, int n = 1);
+class Orders {
+  int audit();
+public:
+  Orders(int limit);
+  virtual Order place(Cart cart) const;
+  static int count() { int local = 1; return local; }
+protected:
+  void guard();
+};
+struct Point { int x; };
+enum class Color { Red };
+}
+"#;
+
+/// In a C++ header everything is exported but a class's `private` and
+/// `protected` members: a `class` starts private, a `struct` public.
+#[test]
+fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+    let graph = extract(Language::CppHeader, ORDERS_HPP.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    use SymbolKind::{Constant, Function, Method, Module, Type};
+    assert_eq!(
+        found(&graph),
+        [
+            ("shop", Module, 2, 18, "namespace shop", true),
+            ("MAX_ITEMS", Constant, 3, 3, "constexpr int MAX_ITEMS", true),
+            ("Id", Type, 4, 4, "using Id = long", true),
+            // A template starts at `template`, which its signature keeps.
+            (
+                "first",
+                Function,
+                5,
+                6,
+                "template <typename T> T first(const T& items, int n = 1)",
+                true
+            ),
+            ("Orders", Type, 7, 15, "class Orders", true),
+            ("audit", Method, 8, 8, "int audit()", false),
+            ("Orders", Method, 10, 10, "Orders(int limit)", true),
+            (
+                "place",
+                Method,
+                11,
+                11,
+                "virtual Order place(Cart cart) const",
+                true
+            ),
+            ("count", Method, 12, 12, "static int count()", true),
+            ("guard", Method, 14, 14, "void guard()", false),
+            // A data member is not a definition.
+            ("Point", Type, 16, 16, "struct Point", true),
+            ("Color", Type, 17, 17, "enum class Color", true),
+            ("Red", Constant, 17, 17, "Red", true),
+        ]
+    );
+    assert_eq!(graph.imports[0].name, "cart.hpp");
+    assert!(refers(&graph, "Cart") && refers(&graph, "Order"));
+    assert!(graph.symbols.iter().all(|symbol| symbol.name != "local"));
+    for (path, language) in [
+        ("src/orders.cpp", Language::Cpp),
+        ("src/orders.cc", Language::Cpp),
+        ("src/orders.cxx", Language::Cpp),
+        ("include/orders.hpp", Language::CppHeader),
+        ("include/orders.hh", Language::CppHeader),
+        // A `.h` file stays C, which a C++ header parses as as far as it can.
+        ("include/orders.h", Language::CHeader),
+    ] {
+        assert_eq!(Language::for_path(path), Some(language), "{path}");
+    }
+}
+
+const ORDERS_CPP: &str = r#"#include "orders.hpp"
+namespace {
+int helper(int x) { return x; }
+}
+static int local_count() { return 0; }
+const int LIMIT = 3;
+extern const int SHARED = 4;
+class Hidden { public: void run(); };
+Order shop::Orders::place(Cart cart) const {
+  return make(cart);
+}
+int total(int a, int b) { return a + b; }
+"#;
+
+/// In a C++ source file, what has external linkage: not `static`, not in an
+/// anonymous namespace, and a constant only when `extern`, since a `const`
+/// object has internal linkage. A method defined under its class's name
+/// (`Orders::place`) is exported; a member of a class in the file is not.
+#[test]
+fn cpp_source_exports_what_another_translation_unit_can_reach() {
+    let graph = extract(Language::Cpp, ORDERS_CPP.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    use SymbolKind::{Constant, Function, Method, Type};
+    assert_eq!(
+        found(&graph),
+        [
+            ("helper", Function, 3, 3, "int helper(int x)", false),
+            (
+                "local_count",
+                Function,
+                5,
+                5,
+                "static int local_count()",
+                false
+            ),
+            ("LIMIT", Constant, 6, 6, "const int LIMIT", false),
+            ("SHARED", Constant, 7, 7, "extern const int SHARED", true),
+            ("Hidden", Type, 8, 8, "class Hidden", false),
+            ("run", Method, 8, 8, "void run()", false),
+            (
+                "place",
+                Method,
+                9,
+                11,
+                "Order shop::Orders::place(Cart cart) const",
+                true
+            ),
+            ("total", Function, 12, 12, "int total(int a, int b)", true),
+        ]
+    );
+    // The class and namespace a method is qualified by are references.
+    assert!(refers(&graph, "Orders") && refers(&graph, "make"));
+    assert!(!refers(&graph, "place"));
+}
+
+#[test]
+fn a_cpp_rewrap_is_not_a_signature_change_and_a_type_change_is() {
+    let changed = |before: &str, after: &str| {
+        let before = extract(Language::CppHeader, before.as_bytes()).unwrap();
+        let after = extract(Language::CppHeader, after.as_bytes()).unwrap();
+        diff(&before, &after)
+    };
+    let one_line = "class Orders {\npublic:\n  Order place(const Cart& cart, int quantity);\n};\ntemplate <typename T> T first(T items);\n";
+    // clang-format's rewrap: arguments aligned after the parenthesis, the
+    // reference moved to the name, and the template on its own line.
+    let wrapped = "class Orders {\npublic:\n  Order place(const Cart &cart,\n              int quantity);\n};\ntemplate<typename T>\nT first(T items);\n";
+    assert_eq!(changed(one_line, wrapped), [], "a rewrap");
+    let retyped = one_line.replace("int quantity", "long quantity");
+    assert_eq!(
+        changed(one_line, &retyped),
+        [langspan_graph::SymbolChange {
+            name: "place".into(),
+            kind: SymbolKind::Method,
+            change: Change::SignatureChanged {
+                before: "Order place(const Cart& cart, int quantity)".into(),
+                after: "Order place(const Cart& cart, long quantity)".into(),
+            },
+        }]
+    );
+    // A private member is no one else's interface.
+    let private = one_line.replace("public:\n", "");
+    assert_eq!(
+        changed(&private, &private.replace("int quantity", "long quantity")),
+        []
+    );
+}
+
+#[test]
+fn a_cpp_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    let graph = extract(
+        Language::Cpp,
+        b"int fine(int a) { return a; }\nclass Half { void f( {{{\n",
     )
     .unwrap();
     assert!(graph.partial);

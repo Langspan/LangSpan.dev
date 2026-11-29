@@ -310,6 +310,13 @@ fn call_site(language: Language, node: Node, source: &[u8]) -> Option<Call> {
     if function.kind() == "generic_function" {
         function = function.child_by_field_name("function")?;
     }
+    // C++ `ns::f(x)` and `f<int>(x)` name the last part.
+    while matches!(
+        function.kind(),
+        "qualified_identifier" | "template_function"
+    ) {
+        function = function.child_by_field_name("name")?;
+    }
     let (name, member) = match function.kind() {
         "identifier" => (function, false),
         // Rust `a::f`: a path, so the receiver, if any, is written out.
@@ -348,7 +355,11 @@ fn count_arguments(arguments: Node) -> Option<u32> {
         match argument.kind() {
             kind if kind.contains("comment") => {}
             "attribute_item" => {}
-            "spread_element" | "list_splat" | "dictionary_splat" | "variadic_argument" => {
+            "spread_element"
+            | "list_splat"
+            | "dictionary_splat"
+            | "variadic_argument"
+            | "parameter_pack_expansion" => {
                 return None;
             }
             _ => count += 1,
@@ -371,6 +382,11 @@ pub fn arity(language: Language, signature: &str) -> Option<Arity> {
         }
         Language::Python => vec![format!("{signature}:\n    pass\n")],
         Language::Ruby => vec![format!("{signature}\nend\n")],
+        // A function, or a member as declared in its class.
+        Language::Cpp | Language::CppHeader => vec![
+            format!("{signature} {{}}"),
+            format!("class L {{ {signature} {{}} }};"),
+        ],
         // A function, or a method, which is only ever a member of a type.
         Language::Php => vec![
             format!("<?php {signature} {{}}"),
@@ -428,7 +444,9 @@ fn is_function(language: Language, kind: &str) -> bool {
         Language::Java | Language::CSharp => {
             matches!(kind, "method_declaration" | "constructor_declaration")
         }
-        Language::C | Language::CHeader => kind == "function_definition",
+        Language::C | Language::CHeader | Language::Cpp | Language::CppHeader => {
+            kind == "function_definition"
+        }
         Language::Ruby => matches!(kind, "method" | "singleton_method"),
         Language::Php => matches!(kind, "function_definition" | "method_declaration"),
     }
@@ -499,7 +517,10 @@ fn parameters(language: Language, function: Node, source: &[u8]) -> Option<Arity
         return Some(arity);
     }
     if matches!(language, Language::C | Language::CHeader) {
-        return crate::c::arity(function, source);
+        return crate::c::arity(false, function, source);
+    }
+    if matches!(language, Language::Cpp | Language::CppHeader) {
+        return crate::c::arity(true, function, source);
     }
     if language == Language::Ruby {
         return crate::ruby::arity(function);
