@@ -211,9 +211,9 @@ the event (`LANGSPAN_CHECK_LANE`):
   profile selects: every unit test, every test of `langspan-core` and
   `langspan-graph`, and the integration tests of the protocol, the store,
   Git output, MCP framing, the workflows and the docs. None of those
-  starts a coordinator, except the CLI's golden transcripts
+  starts a coordinator, except the CLI's transcript and option tests
   (`tests/cli_transcript.rs`, `tests/cli_golden.rs`), so that output that
-  differs on Linux shows on the pull request. nextest builds every target
+  breaks on Linux shows on the pull request. nextest builds every target
   it is given before its filter applies, so the lane passes Cargo only the
   targets the filter can select (`scripts/ci-fast-targets.sh`, which reads
   the filter's `binary_id(langspan::NAME)` names): it no longer compiles
