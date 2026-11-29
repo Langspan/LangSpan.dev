@@ -46,6 +46,74 @@ pub fn mark(_: &Path, _: &str) -> Result<(), String> {
     Err("waits are implemented for Unix".into())
 }
 
+const REFUSED_DIR: &str = "waited-refused";
+const MAX_REFUSAL_BYTES: u64 = 64 * 1024;
+
+/// A wait's refusal, kept so the same call delivered again gets it back
+/// instead of the conflict that started the wait (review follow-up #244).
+pub(crate) struct Refusal {
+    pub(crate) coverage: &'static str,
+    pub(crate) stdout: String,
+    pub(crate) detail: String,
+}
+
+fn refusal_path(state_dir: &Path, operation_id: &str) -> PathBuf {
+    let name = crate::sha256::hex(&crate::sha256::digest(operation_id.as_bytes()));
+    state_dir.join(REFUSED_DIR).join(&name[..32])
+}
+
+/// Keep the refusal a wait ended in for `operation_id`.
+#[cfg(unix)]
+pub(crate) fn mark_refused(
+    state_dir: &Path,
+    operation_id: &str,
+    refusal: &Refusal,
+) -> Result<(), String> {
+    use std::io::Write;
+    let path = refusal_path(state_dir, operation_id);
+    let dir = path.parent().ok_or("no directory")?;
+    crate::local::private_directory(dir).map_err(|e| e.to_string())?;
+    prune(dir);
+    let body = serde_json::json!({
+        "coverage": refusal.coverage,
+        "stdout": refusal.stdout,
+        "detail": refusal.detail,
+    })
+    .to_string();
+    let mut file = crate::local::private_file(&path, true).map_err(|e| e.to_string())?;
+    file.set_len(0).map_err(|e| e.to_string())?;
+    file.write_all(body.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[cfg(not(unix))]
+pub fn mark_refused(_: &Path, _: &str, _: &Refusal) -> Result<(), String> {
+    Err("waits are implemented for Unix".into())
+}
+
+/// The refusal a wait for `operation_id` ended in, if one was kept.
+#[cfg(unix)]
+pub(crate) fn refusal_of(state_dir: &Path, operation_id: &str) -> Option<Refusal> {
+    let bytes =
+        crate::local::read_private(&refusal_path(state_dir, operation_id), MAX_REFUSAL_BYTES)
+            .ok()??;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let coverage = match value["coverage"].as_str()? {
+        "denied" => "denied",
+        "denied_stale" => "denied_stale",
+        _ => return None,
+    };
+    Some(Refusal {
+        coverage,
+        stdout: value["stdout"].as_str()?.to_owned(),
+        detail: value["detail"].as_str()?.to_owned(),
+    })
+}
+
+#[cfg(not(unix))]
+pub fn refusal_of(_: &Path, _: &str) -> Option<Refusal> {
+    None
+}
+
 #[cfg(unix)]
 pub(crate) fn prune(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
