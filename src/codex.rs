@@ -118,7 +118,23 @@ fn parse_event(
             "Codex working directory must be absolute",
         ));
     }
-    let config = hook::resolve_workspace(config, Some(cwd), deadline)?;
+    // A user-level install decides the patch under the repository of its
+    // first file, as its own session there (roadmap A14).
+    let target = raw_paths.first().map(|path| {
+        let path = std::path::Path::new(path);
+        std::path::Path::new(cwd)
+            .join(path)
+            .to_string_lossy()
+            .into_owned()
+    });
+    let (config, host_session, parent) = hook::resolve_and_enter(
+        config,
+        SOURCE,
+        Some(cwd),
+        target.as_deref(),
+        (host_session, None),
+        deadline,
+    )?;
     let paths: Result<BTreeSet<_>, _> = raw_paths
         .iter()
         .map(|path| file_key(&config.root, Some(cwd), path))
@@ -144,8 +160,9 @@ fn parse_event(
             mid_turn_context: false,
             // Codex subagent tool events are refused above: its documentation
             // gives a subagent the parent's session ID and does not say that
-            // tool events carry the subagent's.
-            parent: None,
+            // tool events carry the subagent's. A parent here is only the
+            // plain session of a derived one.
+            parent,
             // Codex reads through shell commands, which no hook reports.
             snapshot_unknown: true,
             shell: None,
@@ -206,12 +223,20 @@ fn shell(
                 "Codex event has no absolute working directory",
             )
         })?;
-    let config = hook::resolve_workspace(config, Some(cwd), deadline)?;
+    let (config, host_session, parent) = hook::resolve_and_enter(
+        config,
+        SOURCE,
+        Some(cwd),
+        None,
+        (host_session, None),
+        deadline,
+    )?;
     let operation = hook::shell_operation(
         SOURCE,
         &host_session,
-        // Codex subagent events are refused above.
-        None,
+        // Codex subagent events are refused above; a session derived for
+        // another repository has the plain one as its parent.
+        parent,
         &tool_use_id,
         command,
         Some(cwd),

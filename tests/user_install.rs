@@ -2159,3 +2159,132 @@ fn a_session_reaching_a_second_repository_is_briefed_there_once_as_its_own_sessi
         );
     }
 }
+
+fn cursor_event(conversation: &str, cwd: &Path, name: &str, tool: &str, input: Value) -> Value {
+    json!({
+        "conversation_id": conversation,
+        "hook_event_name": name,
+        "cwd": cwd,
+        "workspace_roots": [cwd],
+        "tool_name": tool,
+        "tool_use_id": format!("{conversation}-{}", input),
+        "tool_input": input,
+    })
+}
+
+// Processes, a real daemon and two real Git repositories are the subject: the
+// coordinator binds a session to one workspace and the hook runs as a child.
+#[test]
+fn a_cursor_session_reaching_a_second_repository_is_its_own_session_there() {
+    const CURSOR: &str = "11111111-1111-4111-8111-111111111111";
+    let mut home = Home::new();
+    home.write(".cursor/hooks.json", CURSOR_HOOKS);
+    home.write(".cursor/mcp.json", CURSOR_MCP);
+    home.ok(&["install", "--hosts", "cursor", "--apply"]);
+    home.start();
+    let hooks: Value =
+        serde_json::from_str(&fs::read_to_string(home.home().join(".cursor/hooks.json")).unwrap())
+            .unwrap();
+    let command = |event: &str| {
+        hooks["hooks"][event]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hook| hook["command"].as_str().unwrap().to_owned())
+            .find(|command| command.contains(":user:v1"))
+            .unwrap()
+    };
+    let (pre, post) = (command("preToolUse"), command("postToolUse"));
+    let a = home.repo("service-a");
+    let b = home.repo("service-b");
+    let file = b.join("src/a.rs");
+
+    let (_, coverage) = home.run_hook(
+        &post,
+        &a,
+        &cursor_event(
+            CURSOR,
+            &a,
+            "postToolUse",
+            "Read",
+            json!({"file_path": a.join("src/a.rs")}),
+        ),
+    );
+    assert_eq!(coverage, "read_recorded");
+    // A write by absolute path into B, cwd in A, is decided under B's rules.
+    let (_, coverage) = home.run_hook(
+        &pre,
+        &a,
+        &cursor_event(
+            CURSOR,
+            &a,
+            "preToolUse",
+            "Write",
+            json!({"file_path": file, "content": "fn b() {}\n"}),
+        ),
+    );
+    assert_ne!(coverage, "unsupported");
+
+    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+    else {
+        panic!("status expected");
+    };
+    let plain = format!("cursor.{CURSOR}");
+    let second: Vec<_> = state
+        .sessions
+        .iter()
+        .filter(|(id, _)| id.as_str().starts_with(&format!("{plain}.w")))
+        .collect();
+    assert_eq!(second.len(), 1, "{:?}", state.sessions.keys());
+    assert_eq!(second[0].1.workspace_id, user_workspace_id(&b));
+    assert_eq!(second[0].1.parent.as_deref(), Some(plain.as_str()));
+}
+
+// Processes, a real daemon and two real Git repositories are the subject: the
+// coordinator binds a session to one workspace and the hook runs as a child.
+#[test]
+fn a_codex_patch_into_a_second_repository_is_its_own_session_there() {
+    const CODEX: &str = "22222222-2222-4222-8222-222222222222";
+    let mut home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    home.start();
+    let pre = home.installed_command(".codex/hooks.json", "PreToolUse");
+    let a = home.repo("service-a");
+    let b = home.repo("service-b");
+    let patch = |file: &Path| {
+        format!(
+            "*** Begin Patch\n*** Update File: {}\n@@\n-fn a() {{}}\n+fn a() {{ }}\n*** End Patch",
+            file.display()
+        )
+    };
+    let event = |cwd: &Path, file: &Path, id: &str| {
+        json!({
+            "session_id": CODEX,
+            "cwd": cwd,
+            "hook_event_name": "PreToolUse",
+            "tool_name": "apply_patch",
+            "tool_use_id": id,
+            "tool_input": {"command": patch(file)},
+        })
+    };
+    let (_, coverage) = home.run_hook(&pre, &a, &event(&a, &a.join("src/a.rs"), "p0"));
+    assert_eq!(coverage, "admitted");
+    // The second repository, with cwd still in the first: no conflict.
+    let (_, coverage) = home.run_hook(&pre, &a, &event(&a, &b.join("src/a.rs"), "p1"));
+    assert_eq!(coverage, "admitted");
+
+    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+    else {
+        panic!("status expected");
+    };
+    let plain = format!("codex.{CODEX}");
+    let second: Vec<_> = state
+        .sessions
+        .iter()
+        .filter(|(id, _)| id.as_str().starts_with(&format!("{plain}.w")))
+        .collect();
+    assert_eq!(second.len(), 1, "{:?}", state.sessions.keys());
+    assert_eq!(second[0].1.workspace_id, user_workspace_id(&b));
+    assert_eq!(second[0].1.parent.as_deref(), Some(plain.as_str()));
+}

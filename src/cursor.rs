@@ -125,6 +125,31 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     }
 }
 
+/// The workspace and session of a call: in a user-level install, under the
+/// repository of the file the call names, as its own session there (roadmap
+/// A14).
+fn own(
+    event: &HostEvent,
+    config: &Config,
+    host_session: String,
+    parent: Option<String>,
+    deadline: Instant,
+) -> Result<(Config, String, Option<String>), Reply> {
+    let target = event
+        .tool_input
+        .as_ref()
+        .and_then(|input| input.get("file_path"))
+        .and_then(Value::as_str);
+    hook::resolve_and_enter(
+        config,
+        SOURCE,
+        event.directory(),
+        target,
+        (host_session, parent),
+        deadline,
+    )
+}
+
 fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
     let Some(conversation) = event.conversation().and_then(host_id) else {
         return Reply::none(
@@ -181,8 +206,8 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
         },
     };
     let tool = event.tool_name.as_deref().unwrap_or_default();
-    let config = match hook::resolve_workspace(config, event.directory(), deadline) {
-        Ok(config) => config,
+    let (config, host_session, parent) = match own(&event, config, host_session, parent, deadline) {
+        Ok(entered) => entered,
         Err(reply) => return reply,
     };
     let Some(input) = event.tool_input.as_ref() else {
