@@ -165,6 +165,7 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
                 remote: false,
+                sender_source: None,
             },
         ),
     ];

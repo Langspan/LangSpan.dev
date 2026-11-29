@@ -659,6 +659,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
                 text,
                 paths,
                 remote: false,
+                sender_source: None,
             },
         );
         match crate::client::call_until(state_dir, &request, deadline)

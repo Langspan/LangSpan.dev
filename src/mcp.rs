@@ -1252,6 +1252,7 @@ impl McpAdapter {
                 text: args.text,
                 paths: args.paths,
                 remote: args.remote,
+                sender_source: Some("mcp".into()),
             },
         )
         .await

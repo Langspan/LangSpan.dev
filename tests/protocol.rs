@@ -2866,6 +2866,52 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
     }
 }
 
+/// Issue #64: where a message's sender came from is never shown to a client,
+/// or sent to a daemon, without `sender_source`; the sender itself is.
+#[test]
+fn a_senders_source_reaches_only_a_peer_with_sender_source() {
+    let others: Vec<String> = Capabilities::ALL
+        .names()
+        .into_iter()
+        .filter(|name| *name != "sender_source")
+        .collect();
+    let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    let mut command = Command::SendMessage {
+        workspace_id: "w".into(),
+        from: Some("claude-code.alice".into()),
+        to: None,
+        text: "x".into(),
+        paths: Vec::new(),
+        remote: false,
+        sender_source: Some("shell_hook".into()),
+    };
+    let sent = command.clone();
+    for_capabilities(Capabilities::ALL, &mut command);
+    assert_eq!(command, sent);
+    for_capabilities(without, &mut command);
+    assert!(
+        matches!(
+            command,
+            Command::SendMessage {
+                sender_source: None,
+                from: Some(_),
+                ..
+            }
+        ),
+        "{command:?}"
+    );
+
+    let response: Response = serde_json::from_str(&format!(
+        r#"{{"version":{PROTOCOL_VERSION},"request_id":"r-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{{"type":"message_sent","message":{{"message_id":"m-1","workspace_id":"w","from":"claude-code.alice","to":{{"kind":"everyone"}},"text":"x","paths":[],"sender_source":"shell_hook"}}}}}}"#
+    ))
+    .unwrap();
+    let all = String::from_utf8(encode(&response).unwrap()).unwrap();
+    assert!(all.contains("sender_source"), "{all}");
+    let earlier =
+        String::from_utf8(encode_with(without, Some(&others), &response).unwrap()).unwrap();
+    assert!(!earlier.contains("sender_source") && earlier.contains("claude-code.alice"));
+}
+
 /// The handshake: the daemon grants the names it knows and, when that is
 /// fewer than the request named, says which. A client and daemon of the
 /// same build exchange the bytes they did before capabilities.

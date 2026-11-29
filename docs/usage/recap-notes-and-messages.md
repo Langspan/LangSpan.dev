@@ -158,8 +158,19 @@ text, so it can return fewer notes than the CLI (with `truncated: true`) to
 keep the whole reply within one 64 KiB frame.
 
 `message` addresses a registered session in the same workspace. Without `--to`,
-it addresses every other session; without `--from`, its sender label is the
-owner. These labels do not authenticate the sender. Messages arrive through the
+it addresses every other session. Run from an agent's shell tool (Claude Code,
+Codex, Gemini CLI or Cursor with the hooks installed), it takes its sender from
+the session running it, so `--from` is not needed: the message records
+`sender_source: "shell_hook"`. `--from` naming that session is accepted;
+naming another is refused with `sender_differs`, and nothing is sent. If
+several sessions run the command at once it is refused until `--from` names
+one of them. From a terminal, `--from SESSION` is taken as given
+(`sender_source: "given"`, and the reader's line says "sender given by hand"),
+and without it the sender is the owner. A message sent through MCP records
+`sender_source: "mcp"`. `remember` and `handoff` take their session from the
+running call the same way. None of this authenticates the sender: any local
+process that can reach the owner-only socket can still send under any
+registered session. Messages arrive through the
 next session-start or prompt hook; Claude Code can also receive them after a
 completed tool call during a turn. An idle session is not awakened. A handoff
 waits for the next other session's start, prompt or delivered MCP briefing and

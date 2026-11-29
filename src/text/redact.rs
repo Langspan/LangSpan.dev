@@ -734,6 +734,7 @@ mod tests {
                 text: secret.into(),
                 paths: vec![],
                 remote: true,
+                sender_source: None,
             },
             Command::Handoff {
                 session_id: "s".into(),
@@ -757,6 +758,7 @@ mod tests {
             text: "see these".into(),
             paths: paths.iter().map(|path| (*path).into()).collect(),
             remote,
+            sender_source: None,
         };
         let token = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
         // Failures name the case by number: the paths hold a secret shape,

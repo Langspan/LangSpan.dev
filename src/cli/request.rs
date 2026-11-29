@@ -313,7 +313,7 @@ pub(crate) fn request(
             },
             ["remember", workspace, text, paths @ ..] => Command::Remember {
                 workspace_id: (*workspace).into(),
-                author: options.remove("--session"),
+                author: sender(&state_dir, options.remove("--session"))?,
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
                 symbol: symbols.first().cloned(),
@@ -323,21 +323,33 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 note_id: (*note).into(),
             },
-            ["message", workspace, text, paths @ ..] => Command::SendMessage {
-                workspace_id: (*workspace).into(),
-                from: options.remove("--from"),
-                to: options.remove("--to"),
-                text: (*text).into(),
-                paths: paths.iter().map(|path| (*path).into()).collect(),
-                // A value, as `--remote` takes one wherever else it appears.
-                remote: match options.remove("--remote").as_deref() {
-                    None | Some("off") => false,
-                    Some("on") => true,
-                    Some(_) => return Err("--remote must be on or off".into()),
-                },
-            },
+            ["message", workspace, text, paths @ ..] => {
+                // The sender is the session whose shell tool runs this
+                // command; `--from` may only repeat it (issue #64).
+                let (from, sender_source) = langspan::shell::sender::resolve(
+                    &state_dir,
+                    &std::env::current_dir()?,
+                    options.remove("--from"),
+                )?;
+                Command::SendMessage {
+                    workspace_id: (*workspace).into(),
+                    from,
+                    sender_source: sender_source.map(str::to_owned),
+                    to: options.remove("--to"),
+                    text: (*text).into(),
+                    paths: paths.iter().map(|path| (*path).into()).collect(),
+                    // A value, as `--remote` takes one wherever else it appears.
+                    remote: match options.remove("--remote").as_deref() {
+                        None | Some("off") => false,
+                        Some("on") => true,
+                        Some(_) => return Err("--remote must be on or off".into()),
+                    },
+                }
+            }
             ["handoff", session, text, paths @ ..] => Command::Handoff {
-                session_id: (*session).into(),
+                // Run from another session's shell tool, it is refused.
+                session_id: sender(&state_dir, Some((*session).into()))?
+                    .unwrap_or_else(|| (*session).into()),
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
             },
@@ -523,6 +535,15 @@ pub(crate) fn request(
 
 /// `intent set`: an `IntentPlan` when it names contracts (`--changes` and
 /// `--reads`, comma-separated keys), else the plain `IntentSet`.
+/// The session `langspan` runs as in this directory (issue #64): see
+/// `shell::sender::resolve`. Only the session counts here, not its source.
+fn sender(
+    state_dir: &std::path::Path,
+    given: Option<String>,
+) -> Result<Option<String>, langspan::Error> {
+    Ok(langspan::shell::sender::resolve(state_dir, &std::env::current_dir()?, given)?.0)
+}
+
 fn intent_command(
     session: &str,
     paths: &[&str],

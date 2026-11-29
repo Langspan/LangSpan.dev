@@ -104,6 +104,7 @@ fn ready() -> State {
                 text: "I am changing upload".into(),
                 paths: Vec::new(),
                 remote: false,
+                sender_source: None,
             },
             2,
         ),

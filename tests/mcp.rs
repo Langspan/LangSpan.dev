@@ -928,6 +928,7 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             text: text.clone(),
             paths: paths.clone(),
             remote: false,
+            sender_source: None,
         },
     )
     .await;
