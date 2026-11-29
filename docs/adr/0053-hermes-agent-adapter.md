@@ -3,10 +3,11 @@
 **Status:** Implementation decision, 28 November 2026 (roadmap A5,
 [issue #13](https://github.com/Langspan/LangSpan.dev/issues/13)). It changes
 row A5 of [ADR 0018](0018-other-hosts-after-launch.md) from "not now" to
-planned. **Not verified against a real Hermes agent run.** The adapter is
-built from the host's documentation and source; every statement here about
-what the Hermes agent sends, or does with a reply, is a reading of that
-documentation and code, not an observation.
+planned. The adapter is built from the host's documentation and source, and
+was then checked against a real run of v0.23.5, whose events are in
+`fixtures/hermes-0.23.5`. [What a real run showed](#what-a-real-run-showed)
+says what that run confirmed, what it left unverified, and the one gap it
+found: a session is placed by its gateway's directory, not its own.
 
 ## Context
 
@@ -109,9 +110,11 @@ transform events, which have no LangSpan counterpart.
 - The tool call is `extra.tool_call_id`, shared by a call's two events. A
   call without one is not admitted.
 - Relative paths resolve against `cwd`. The host anchors them on the task's
-  terminal directory, which is the process directory for the local backend
-  without `TERMINAL_CWD`. A container, SSH or remote terminal backend is not
-  this checkout, and is out of scope.
+  terminal directory. That is the session's directory, which under
+  `hermes chat` is not the process directory `cwd` reports: the agent runs
+  in the host's gateway process ([What a real run showed](#what-a-real-run-showed)).
+  A container, SSH or remote terminal backend is not this checkout, and is
+  out of scope.
 
 ### Installation
 
@@ -135,9 +138,10 @@ hooks. The host is installed only when named: `setup`, `hosts` and an
 The host asks its user to approve each new `(event, command)` pair on first
 use. LangSpan never writes the host's allowlist: approving a hook is the
 owner's decision. Until it is approved, a gateway, cron or ACP session skips
-the hook with a warning. `doctor` reports the install qualified "built from
-documentation, not yet verified on a real Hermes agent" until a capture
-exists.
+the hook with a warning. `doctor` reports the install, and that a Hermes
+session is coordinated only in the directory its gateway started in, until
+[issue #719](https://github.com/Langspan/LangSpan.dev/issues/719) is
+decided.
 
 ### Failure
 
@@ -146,17 +150,40 @@ exit or unreadable stdout logs a warning and the call proceeds under the
 host's own permissions. With the daemon stopped, the hook prints nothing,
 writes its one stderr log line and exits 0.
 
-## What is unverified
+## What a real run showed
 
-- That the payloads above are what a real run sends, in particular
-  `extra.tool_call_id` on both tool events and `extra.status` after a
-  failed write.
-- That a block's reason reaches the model, and that `pre_llm_call` context
-  is appended to the turn.
-- That a first-use approval of each LangSpan command is asked once.
+Runs of v0.23.5 on 28 November 2026, with a local model and the hooks
+`langspan install --hosts hermes --apply` writes, are captured in
+`fixtures/hermes-0.23.5` (its README gives the setup) and replayed by
+`tests/hermes.rs`. The constructed fixtures stay for the cases the run did
+not reach. Observed:
 
-A capture under `LANGSPAN_CAPTURE_DIR` from a real run goes into
-`fixtures/hermes-<version>/`, replacing the constructed fixtures.
+- The payloads are as above: `extra.tool_call_id` on both tool events,
+  `extra.status` on `post_tool_call`, and `extra.is_first_turn` on
+  `pre_llm_call`. Session IDs are `local-` and 64 hex digits, within the ID
+  grammar.
+- A `write_file` of a file another session held was refused, and the model
+  was given LangSpan's labelled reason as the tool's error and reported who
+  held the file. A `patch` after a change the session had not read was
+  refused once as stale, and the same patch at the next turn went through.
+- The `pre_llm_call` context was appended to the user message the model
+  received. `pre_llm_call` fires once per user turn.
+- A `post_tool_call` follows a blocked call too, with `status` `blocked`;
+  the adapter ends it as failed, which changes nothing.
+
+The gap: `hermes chat` runs the agent, and every hook, in the host's
+gateway process, so `cwd` is the gateway's directory. A session started in a
+second repository reported the first one's. Such a session is placed in the
+wrong workspace, and its relative paths are resolved there. No hook event
+carries the session's own directory; the host keeps it per task, and in
+its `state.db`. [Issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)
+decides how to find it; until then a Hermes session is coordinated
+correctly only in the directory its gateway started in.
+
+Still unverified: the first-use approval prompt (the run used
+`--accept-hooks`), `patch` in V4A mode, `search_files`, a session ID
+rotated by compression, and a peer that is a real Claude Code session
+rather than `langspan admit`.
 
 ## Consequences
 

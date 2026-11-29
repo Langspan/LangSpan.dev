@@ -4,9 +4,10 @@
 //! ([ADR 0053](../docs/adr/0053-hermes-agent-adapter.md)).
 //!
 //! Built from the documentation and source of hermes-agent v0.23.5, read
-//! 28 November 2026. It has **not** been verified against a real Hermes run:
-//! the fixtures in `fixtures/hermes-constructed` are constructed, not
-//! captured.
+//! 28 November 2026, and checked against a real run of that version, whose
+//! events are in `fixtures/hermes-0.23.5`. The host gives every hook its
+//! gateway process's directory as `cwd`, not the session's, so a session
+//! working elsewhere is placed in the wrong workspace (ADR 0053).
 //!
 //! It answers a refusal, `{"decision":"block","reason":R}`, on
 //! `pre_tool_call` and context, `{"context":C}`, on `pre_llm_call`. Every
@@ -33,7 +34,7 @@ struct HostEvent {
     tool_name: Option<String>,
     tool_input: Option<Value>,
     session_id: Option<String>,
-    /// The host process's directory.
+    /// The host process's directory: the gateway's, not the session's.
     cwd: Option<String>,
     /// Every other keyword argument of the event.
     #[serde(default)]
@@ -44,7 +45,7 @@ struct HostEvent {
 struct Extra {
     /// Shared by a tool call's two events; `""` when the host has none.
     tool_call_id: Option<String>,
-    /// `ok` or `error`, after a tool call.
+    /// After a tool call: `ok`, `error`, or `blocked` when a hook refused it.
     status: Option<String>,
     is_first_turn: Option<bool>,
     /// A string, or a multimodal turn's list of parts.

@@ -341,9 +341,14 @@ evidence and what is still unverified.
 ## The Hermes agent
 
 The Hermes agent adapter is built from the host's documentation and source
-(v0.23.5) and is **not yet verified on a real Hermes agent**. The host reads
-shell hooks from its profile's `config.yaml`, not from a project, so only the
-user-level install covers it, and only when named:
+and checked against a real run of v0.23.5. **A Hermes session is coordinated
+only in the directory its gateway started in.** `hermes chat` runs the agent
+and its hooks in the host's gateway process, and each hook reports that
+process's directory, not the session's
+([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)). Start
+the gateway (`hermes gateway run`) in the repository you work in. The host
+reads shell hooks from its profile's `config.yaml`, not from a project, so
+only the user-level install covers it, and only when named:
 
 ```sh
 langspan install --hosts hermes          # shows the change
@@ -376,8 +381,8 @@ with `*** Move File:` is not admitted. Other tools that can change files, such
 as `execute_code`, are not admitted. The host fires `on_session_end` after
 every turn, so it is not used. If `langspan` cannot start or the coordinator
 is down, the call proceeds under the host's own permissions.
-[ADR 0053](../adr/0053-hermes-agent-adapter.md) lists the sources and what is
-still unverified.
+[ADR 0053](../adr/0053-hermes-agent-adapter.md) lists the sources, what the
+real run showed and what is still unverified.
 
 ## Removing an earlier Gemini CLI install
 

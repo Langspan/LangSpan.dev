@@ -19,10 +19,14 @@ merge queue, on `main` and every night; the nightly run also builds and runs
 the release binary ([engineering practice](engineering.md#commands)).
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
-real host (below). Cursor and the
-[Hermes agent](adr/0053-hermes-agent-adapter.md) are built from documentation
-and have not run on a real host; the Hermes agent's tests use constructed
-events. Gemini CLI support was removed in PR #264 (issue #246,
+real host (below). Cursor is built from documentation and has not run on a
+real host. The [Hermes agent](adr/0053-hermes-agent-adapter.md) ran for real
+(v0.23.5, a local model; events in `fixtures/hermes-0.23.5`, replayed by
+`tests/hermes.rs`): a write to a held file and a stale patch were refused
+with LangSpan's reason, and the first turn was briefed. Its hooks report the
+gateway's directory, not the session's, so a session is coordinated only in
+the directory its gateway started in (issue #719). Gemini CLI support was
+removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
 and `uninstall --hosts gemini-cli` still removes an earlier install.
 

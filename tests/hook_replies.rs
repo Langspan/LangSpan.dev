@@ -391,6 +391,7 @@ folders! {
     codex_2026_11_26 => "codex-2026-11-26",
     codex_contract => "codex-contract",
     cursor_constructed => "cursor-constructed",
+    hermes_0_23_5 => "hermes-0.23.5",
     hermes_constructed => "hermes-constructed",
 }
 

@@ -1,0 +1,14 @@
+{
+  "hook_event_name": "on_session_finalize",
+  "tool_name": null,
+  "tool_input": null,
+  "session_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+  "cwd": "/work/repo",
+  "profile": "default",
+  "extra": {
+    "platform": "oneshot",
+    "reason": "cli_close",
+    "telemetry_schema_version": "hermes.observer.v1",
+    "kanban_task_id": ""
+  }
+}

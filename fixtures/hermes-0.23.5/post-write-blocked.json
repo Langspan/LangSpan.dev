@@ -1,0 +1,26 @@
+{
+  "hook_event_name": "post_tool_call",
+  "tool_name": "write_file",
+  "tool_input": {
+    "path": "src/parser.rs",
+    "content": "pub fn parse(input: &str) -> Vec<String> { input.trim().split_whitespace().map(|part| part.to_string()).collect() }"
+  },
+  "session_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+  "cwd": "/work/repo",
+  "profile": "default",
+  "extra": {
+    "result": "{\"error\": \"LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: [\\\"src/parser.rs\\\"] held by session alice (admission alice-hold-7): \\\"src/parser.rs\\\" is held as the whole file; Choose other work or retry this edit later.\"}",
+    "task_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "tool_call_id": "aptH8uqvFL4HXc20FQiWfqlxRGbbrIa4",
+    "turn_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200",
+    "api_request_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200:api:1",
+    "conversation_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "duration_ms": 0,
+    "status": "blocked",
+    "error_type": "plugin_block",
+    "error_message": "LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: [\"src/parser.rs\"] held by session alice (admission alice-hold-7): \"src/parser.rs\" is held as the whole file; Choose other work or retry this edit later.",
+    "middleware_trace": [],
+    "telemetry_schema_version": "hermes.observer.v1",
+    "kanban_task_id": ""
+  }
+}

@@ -2,10 +2,11 @@
 //! The Hermes agent adapter (ADR 0053) through the real hook executable, a
 //! real daemon and a real Git repository: what is verified is admission,
 //! stale-source refusal and briefing across processes and the daemon, so
-//! the test runs them. The events are the constructed fixtures in
-//! `fixtures/hermes-constructed`, built from the host's documentation and
-//! source, not captured from a Hermes run (see their README). Every hook
-//! runs in the user-level form the install writes.
+//! the test runs them. The events are those a real Hermes agent 0.23.5 sent
+//! (`fixtures/hermes-0.23.5`) and, for the cases that run did not reach, the
+//! constructed fixtures in `fixtures/hermes-constructed`, built from the
+//! host's documentation and source (see each README). Every hook runs in the
+//! user-level form the install writes.
 
 mod support;
 use support::git;
@@ -40,11 +41,22 @@ struct Run {
 
 /// A constructed fixture with its placeholder root replaced by `root`.
 fn event(name: &str, root: &Path) -> Value {
+    load("hermes-constructed", FIXTURE_ROOT, name, root)
+}
+
+/// An event a real Hermes agent 0.23.5 sent, with its placeholder root
+/// replaced by `root`.
+fn captured(name: &str, root: &Path) -> Value {
+    load("hermes-0.23.5", "/work/repo", name, root)
+}
+
+fn load(folder: &str, placeholder: &str, name: &str, root: &Path) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures/hermes-constructed")
+        .join("fixtures")
+        .join(folder)
         .join(name);
     let text = fs::read_to_string(&path).unwrap();
-    serde_json::from_str(&text.replace(FIXTURE_ROOT, root.to_str().unwrap())).unwrap()
+    serde_json::from_str(&text.replace(placeholder, root.to_str().unwrap())).unwrap()
 }
 
 impl Fixture {
@@ -272,6 +284,79 @@ fn each_turn_is_briefed_through_context_within_the_limit() {
     assert_eq!(f.hermes("session-finalize.json").coverage, "session_ended");
 }
 
+/// The events of a real Hermes agent 0.23.5 run (`fixtures/hermes-0.23.5`),
+/// replayed in the order the host sent them, against the files it saw.
+#[test]
+fn a_real_hermes_runs_events_are_briefed_admitted_and_refused() {
+    let f = Fixture::new();
+    let calc = f.root().join("calc.py");
+    fs::write(&calc, "def add(a, b):\n    return a + b\n").unwrap();
+    fs::create_dir(f.root().join("src")).unwrap();
+    let parser = f.root().join("src/parser.rs");
+    let original = "pub fn parse(input: &str) -> Vec<&str> {\n    input.split(',').collect()\n}\n";
+    fs::write(&parser, original).unwrap();
+    let held = f.run(
+        "claude-code",
+        &json!({
+            "session_id": BOB, "cwd": f.root(), "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": "bob-parser",
+            "tool_input": {"file_path": parser, "content": "bob\n"},
+        }),
+    );
+    assert_eq!(held.coverage, "admitted", "{held:?}");
+    let replay = |name: &str| f.run("hermes", &captured(name, &f.root()));
+
+    let turn = replay("first-turn.json");
+    assert_eq!(turn.coverage, "briefed", "{turn:?}");
+    let context = turn.reply.unwrap()["context"].as_str().unwrap().to_owned();
+    assert!(
+        context.contains(r#"editing now: "src/parser.rs""#),
+        "{context}"
+    );
+    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+
+    assert_eq!(replay("post-read.json").coverage, "read_recorded");
+    assert_eq!(replay("pre-patch.json").coverage, "admitted");
+    // What the host's patch left in the file.
+    fs::write(&calc, "def sub(a, b): return a - b\n    return a + b\n").unwrap();
+    assert_eq!(replay("post-patch.json").coverage, "observed");
+    for name in ["pre-terminal.json", "post-terminal.json"] {
+        let run = replay(name);
+        assert!(run.stdout.is_empty(), "{name}: {run:?}");
+        assert_ne!(run.coverage, "unsupported", "{name}: {run:?}");
+    }
+    let denied = replay("pre-write.json");
+    assert_eq!(denied.coverage, "denied", "{denied:?}");
+    let reason = block_reason(denied);
+    assert!(
+        reason.contains("LangSpan coordination conflict"),
+        "{reason}"
+    );
+    assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
+    // The completion the host sends after its own block changes nothing.
+    let after_block = replay("post-write-blocked.json");
+    assert!(after_block.stdout.is_empty(), "{after_block:?}");
+    assert_eq!(fs::read_to_string(&parser).unwrap(), original);
+    assert_eq!(replay("session-finalize.json").coverage, "session_ended");
+
+    // Session b1 reads `calc.py`; the file then changes where no hook saw it.
+    assert_eq!(replay("resume-post-read.json").coverage, "read_recorded");
+    fs::write(
+        &calc,
+        "def sub(a, b): return a - b\n    return a + b\n\ndef mul(a, b):\n    return a * b\n",
+    )
+    .unwrap();
+    let resumed = replay("resume-turn.json");
+    assert_eq!(resumed.coverage, "briefed", "{resumed:?}");
+    let stale = replay("resume-pre-patch-stale.json");
+    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
+    assert!(block_reason(stale).contains("LangSpan stale source"));
+    assert!(replay("resume-post-patch-blocked.json").stdout.is_empty());
+    // Refused once: the retry the host sent next is admitted.
+    assert_eq!(replay("retry-pre-patch.json").coverage, "admitted");
+    assert_eq!(replay("retry-post-patch.json").coverage, "observed");
+}
+
 #[test]
 fn a_completed_search_shows_where_the_session_looks_and_answers_nothing() {
     let f = Fixture::new();
@@ -390,7 +475,7 @@ fn install_adds_one_hooks_block_and_removal_leaves_the_owners_settings_byte_for_
     let doctor = String::from_utf8(langspan(&f, &["doctor"]).stdout).unwrap();
     assert!(
         doctor.contains("hermes: LangSpan's hooks are in")
-            && doctor.contains("not yet verified on a real Hermes agent"),
+            && doctor.contains("coordinated only in the directory its gateway started in"),
         "{doctor}"
     );
 
