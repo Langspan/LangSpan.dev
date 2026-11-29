@@ -21,7 +21,7 @@ use std::{
 
 use serde::Deserialize;
 
-use crate::{Error, tokens::Usage};
+use crate::Error;
 
 /// The most bytes one call reads.
 pub const READ_LIMIT: usize = 1 << 20;
@@ -40,6 +40,31 @@ pub struct Delta {
     pub offset: u64,
     /// Lines with a usage that could not be read.
     pub unread_lines: u64,
+}
+
+/// One message's counts, as Claude Code records them.
+#[derive(Debug, Default, Clone, Copy, Deserialize)]
+#[serde(default)]
+struct Usage {
+    input_tokens: u64,
+    cache_creation_input_tokens: u64,
+    cache_read_input_tokens: u64,
+    output_tokens: u64,
+}
+
+impl Usage {
+    fn max(self, other: Self) -> Self {
+        Self {
+            input_tokens: self.input_tokens.max(other.input_tokens),
+            cache_creation_input_tokens: self
+                .cache_creation_input_tokens
+                .max(other.cache_creation_input_tokens),
+            cache_read_input_tokens: self
+                .cache_read_input_tokens
+                .max(other.cache_read_input_tokens),
+            output_tokens: self.output_tokens.max(other.output_tokens),
+        }
+    }
 }
 
 #[derive(Deserialize)]
