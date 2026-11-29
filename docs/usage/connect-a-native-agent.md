@@ -338,6 +338,47 @@ resumed conversation (`--conversation`) sends no `SessionStart`, so its first
 [ADR 0035](../adr/0035-antigravity-adapter.md) lists the sources, the real-host
 evidence and what is still unverified.
 
+## The Hermes agent
+
+The Hermes agent adapter is built from the host's documentation and source
+(v0.23.5) and is **not yet verified on a real Hermes agent**. The host reads
+shell hooks from its profile's `config.yaml`, not from a project, so only the
+user-level install covers it, and only when named:
+
+```sh
+langspan install --hosts hermes          # shows the change
+langspan install --hosts hermes --apply  # writes it
+```
+
+It appends one top-level `hooks:` block between `# langspan:begin` and
+`# langspan:end` to `~/.hermes/config.yaml` (`$HERMES_HOME/config.yaml` when
+that is set). A profile that already has its own top-level `hooks:` key is
+refused with the entries to add by hand; LangSpan does not merge your YAML.
+`langspan uninstall --hosts hermes --apply` takes out only that block, so the
+rest of the file is unchanged byte for byte. `langspan hooks install hermes`
+is refused, since the host has no project hooks.
+
+The Hermes agent asks before it first runs each new hook command. Approve
+LangSpan's four in a foreground `hermes chat`; a gateway, cron or ACP session
+skips an unapproved hook. `hermes hooks list` shows which it approved, and
+`langspan doctor` reports the install. Each hook has a 5-second timeout:
+
+| Event | Matcher | What LangSpan does |
+| --- | --- | --- |
+| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labelled reason, which the model gets as the tool's error. Anything else prints nothing |
+| `post_tool_call` | the same, and `read_file` and `search_files` | Records the result, the version read, or the shell command's changes |
+| `pre_llm_call` | none | Once per turn: at the first, registers the session and adds the start briefing; at every turn, the prompt summary and news from peers, as `{"context": ...}` |
+| `on_session_finalize` | none | Ends the session when the CLI or gateway tears it down |
+
+A session is `hermes.<session_id>`. `patch` in replace mode holds the region
+it replaces; `write_file` and a V4A patch hold whole files, and a V4A patch
+with `*** Move File:` is not admitted. Other tools that can change files, such
+as `execute_code`, are not admitted. The host fires `on_session_end` after
+every turn, so it is not used. If `langspan` cannot start or the coordinator
+is down, the call proceeds under the host's own permissions.
+[ADR 0053](../adr/0053-hermes-agent-adapter.md) lists the sources and what is
+still unverified.
+
 ## Removing an earlier Gemini CLI install
 
 LangSpan no longer supports Gemini CLI: Google deprecated it in favor of the

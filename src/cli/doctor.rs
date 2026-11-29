@@ -433,7 +433,11 @@ pub fn doctor(
             note(ok, text);
         }
     }
-    for (ok, text) in user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)? {
+    let user_level = user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)?;
+    for (ok, text) in user_level
+        .into_iter()
+        .chain(hermes_finding(state_dir, home))
+    {
         note(ok, text);
     }
     let restart = running
@@ -873,6 +877,32 @@ fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<Stri
         ));
     }
     found
+}
+
+/// The Hermes agent's install, when its profile holds LangSpan's block
+/// (ADR 0053). It is not in `Vendor::ALL`, so only this reports it.
+fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool, String)> {
+    use crate::install::{self, Vendor, hermes_profile};
+    let path = home.files(Vendor::Hermes).hooks;
+    let block = install::read_text(&path)
+        .and_then(|text| hermes_profile::installed(&text.unwrap_or_default()));
+    let block = match block {
+        Ok(block) => block?,
+        Err(error) => return Some((false, format!("hermes: {}: {error}", path.display()))),
+    };
+    let current = hermes_profile::names_state_dir(&block, state_dir);
+    let text = if current {
+        "LangSpan's hooks are in {}. Built from documentation, not yet verified on a real Hermes agent (ADR 0053). The Hermes agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
+    } else {
+        "LangSpan's hooks in {} use a different state directory than this command, so they talk to a different coordinator; run `langspan install --hosts hermes --apply` with this command's state directory."
+    };
+    Some((
+        current,
+        format!(
+            "hermes: {}",
+            text.replacen("{}", &path.display().to_string(), 1)
+        ),
+    ))
 }
 
 fn user_level_findings(

@@ -240,7 +240,7 @@ stderr: {"level":"error","message":"`commit` needs --mine: langspan commit --min
 
 $ langspan install --hosts nothing
 exit 1
-stderr: {"level":"error","message":"unknown host \"nothing\"; choose from claude-code, codex, cursor and antigravity"}
+stderr: {"level":"error","message":"unknown host \"nothing\"; choose from claude-code, codex, cursor, antigravity and hermes"}
 
 $ langspan install --hosts claude-code --statusline maybe
 exit 1

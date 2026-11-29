@@ -14,7 +14,7 @@ pub const CURSOR_SOURCE: &str = langspan_core::CURSOR_HOST;
 /// The session namespace: a conversation is `antigravity.<conversationId>`.
 pub const ANTIGRAVITY_SOURCE: &str = langspan_core::ANTIGRAVITY_HOST;
 /// A Hermes agent session is `hermes.<session_id>` (ADR 0053).
-pub const HERMES_SOURCE: &str = langspan_core::HERMES_HOST;
+pub(crate) const HERMES_SOURCE: &str = langspan_core::HERMES_HOST;
 
 /// The host directory overrides a service keeps from setup's environment,
 /// the ones `UserHome::files` reads. Directory names only, never a secret.

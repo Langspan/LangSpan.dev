@@ -61,10 +61,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             args, mut options, ..
         } = parse_options(input)?;
         let vendor = match args.as_slice() {
-            // The Hermes agent is named only here until it has an installer.
-            [hook, name] if hook == "hook" && name == "hermes" => {
-                Some(langspan::install::Vendor::Hermes)
-            }
             [hook, name] if hook == "hook" => langspan::install::Vendor::from_name(name),
             _ => None,
         }

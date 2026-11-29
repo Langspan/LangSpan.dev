@@ -125,7 +125,12 @@ writer, dry run by default, into `$HERMES_HOME/config.yaml`
 A file whose own `hooks:` key already exists is refused with the entries to
 add by hand; LangSpan does not parse or merge the owner's YAML. Removal
 takes out only the marked block, so the rest of the file is unchanged byte
-for byte. No `fail_closed` is set, and the timeout is 5 seconds.
+for byte. No `fail_closed` is set, and the timeout is 5 seconds. A command
+carries no ownership marker, which the host's `shlex` split would pass as
+arguments; the block's comment lines mark what is LangSpan's.
+`langspan hooks install hermes` is refused, since the host has no project
+hooks. The host is installed only when named: `setup`, `hosts` and an
+`install` without `--hosts` neither propose nor detect it.
 
 The host asks its user to approve each new `(event, command)` pair on first
 use. LangSpan never writes the host's allowlist: approving a hook is the

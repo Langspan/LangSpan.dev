@@ -315,3 +315,133 @@ fn with_the_daemon_stopped_a_write_proceeds_and_the_hook_logs_one_line() {
     assert!(run.stdout.is_empty(), "no block: {run:?}");
     assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
 }
+
+/// `langspan ARGS --home HOME --state-dir STATE` with no host directory
+/// override, so only `HOME/.hermes` is read.
+fn langspan(f: &Fixture, args: &[&str]) -> std::process::Output {
+    Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("HERMES_HOME")
+        .args(args)
+        .arg("--home")
+        .arg(f.base.join("home"))
+        .arg("--state-dir")
+        .arg(f.base.join("state"))
+        .output()
+        .unwrap()
+}
+
+/// The install writes, reads and removes a real file under a temporary
+/// home: what is verified is the guarded writer's bytes on disk.
+#[test]
+fn install_adds_one_hooks_block_and_removal_leaves_the_owners_settings_byte_for_byte() {
+    let f = Fixture::new();
+    let profile = f.base.join("home/.hermes");
+    fs::create_dir_all(&profile).unwrap();
+    let config = profile.join("config.yaml");
+    let owner = "model:\n  default: anthropic/claude-sonnet-4.6\nmcp_servers: {}\n# kept\n";
+    fs::write(&config, owner).unwrap();
+
+    let dry = langspan(&f, &["install", "--hosts", "hermes"]);
+    assert!(dry.status.success(), "{dry:?}");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        owner,
+        "a dry run writes nothing"
+    );
+
+    let apply = langspan(&f, &["install", "--hosts", "hermes", "--apply"]);
+    assert!(apply.status.success(), "{apply:?}");
+    let installed = fs::read_to_string(&config).unwrap();
+    let block = installed
+        .strip_prefix(owner)
+        .expect("appended after the owner's text");
+    assert!(block.starts_with("# langspan:begin") && block.ends_with("# langspan:end\n"));
+    for event in [
+        "pre_tool_call",
+        "post_tool_call",
+        "pre_llm_call",
+        "on_session_finalize",
+    ] {
+        assert_eq!(
+            block.matches(&format!("\n  {event}:\n")).count(),
+            1,
+            "{block}"
+        );
+    }
+    assert_eq!(
+        block.matches(" hook hermes --state-dir ").count(),
+        4,
+        "{block}"
+    );
+    assert!(
+        !block.contains("langspan-managed"),
+        "no marker the host would split: {block}"
+    );
+
+    let again = langspan(&f, &["install", "--hosts", "hermes", "--apply"]);
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        installed,
+        "installing twice is one block"
+    );
+
+    let doctor = String::from_utf8(langspan(&f, &["doctor"]).stdout).unwrap();
+    assert!(
+        doctor.contains("hermes: LangSpan's hooks are in")
+            && doctor.contains("not yet verified on a real Hermes agent"),
+        "{doctor}"
+    );
+
+    let removed = langspan(&f, &["uninstall", "--hosts", "hermes", "--apply"]);
+    assert!(removed.status.success(), "{removed:?}");
+    assert_eq!(fs::read_to_string(&config).unwrap(), owner);
+    let doctor = String::from_utf8(langspan(&f, &["doctor"]).stdout).unwrap();
+    assert!(!doctor.contains("hermes:"), "{doctor}");
+}
+
+#[test]
+fn install_refuses_a_profile_it_cannot_join_and_a_project_install() {
+    let f = Fixture::new();
+    let missing = langspan(&f, &["install", "--hosts", "hermes", "--apply"]);
+    assert!(!missing.status.success());
+    let stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(stderr.contains("run the Hermes agent once"), "{stderr}");
+    assert!(!f.base.join("home/.hermes").exists(), "nothing created");
+    let nothing = langspan(&f, &["uninstall", "--hosts", "hermes", "--apply"]);
+    assert!(nothing.status.success(), "{nothing:?}");
+    assert!(!f.base.join("home/.hermes").exists(), "nothing created");
+
+    let profile = f.base.join("home/.hermes");
+    fs::create_dir_all(&profile).unwrap();
+    let own = "hooks:\n  pre_tool_call:\n    - command: ~/.hermes/agent-hooks/mine.sh\n";
+    fs::write(profile.join("config.yaml"), own).unwrap();
+    let refused = langspan(&f, &["install", "--hosts", "hermes", "--apply"]);
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8(refused.stderr).unwrap();
+    assert!(stderr.contains("own top-level `hooks:` key"), "{stderr}");
+    assert!(
+        stderr.contains("hook hermes --state-dir"),
+        "the entries to add: {stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(profile.join("config.yaml")).unwrap(),
+        own
+    );
+
+    // A project install is refused before anything is read or written.
+    let project = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["hooks", "install", "hermes", "--apply", "--root"])
+        .arg(f.root())
+        .arg("--state-dir")
+        .arg(f.base.join("state"))
+        .output()
+        .unwrap();
+    assert!(!project.status.success());
+    let stderr = String::from_utf8(project.stderr).unwrap();
+    assert!(
+        stderr.contains("langspan install --hosts hermes --apply"),
+        "{stderr}"
+    );
+}

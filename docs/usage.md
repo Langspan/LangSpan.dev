@@ -37,6 +37,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ### [Antigravity](usage/connect-a-native-agent.md#antigravity)
 
+### [The Hermes agent](usage/connect-a-native-agent.md#the-hermes-agent)
+
 ### [Removing an earlier Gemini CLI install](usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install)
 
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)

@@ -6,6 +6,7 @@
 //! Settings-file symlinks are refused rather than silently replaced.
 
 pub mod detect;
+pub(crate) mod hermes_profile;
 mod plan;
 mod settings;
 
@@ -78,6 +79,9 @@ pub const HOST_TIMEOUT_SECONDS: u64 = 5;
 /// Codex allows a SessionEnd hook at most 3 seconds (its hooks
 /// documentation, "Config shape"). The adapter's budget is 1.5 seconds.
 pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
+
+/// What `hooks install|remove hermes` says (ADR 0053).
+pub const HERMES_PROFILE_ONLY: &str = "the Hermes agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
 
 /// What a refused Gemini CLI install says.
 pub const GEMINI_REMOVED: &str = "Gemini CLI support was removed: Google replaced Gemini CLI with the Antigravity CLI, which LangSpan supports as `antigravity`. `langspan uninstall --hosts gemini-cli --apply` and `langspan hooks remove gemini-cli --root DIR --apply` remove an earlier install. Nothing was changed";
@@ -522,7 +526,9 @@ impl UserRegistration {
         vendor.mark(&self.command_body(vendor, event), true)
     }
 
-    fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
+    /// The command without its marker, which the Hermes agent would split
+    /// into arguments: its block's markers say what is LangSpan's instead.
+    pub(crate) fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
         let mut words = head(&self.executable, vendor, event);
         words.extend([
             "--state-dir".into(),
