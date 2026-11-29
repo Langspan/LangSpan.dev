@@ -52,9 +52,9 @@ impl World {
         for file in ["src/lib.rs", "src/api.rs"] {
             fs::write(world.work().join(file), "old\n").unwrap();
         }
-        world.git(&["init", "-q", "-b", "main"]);
-        world.git(&["add", "."]);
-        world.git(&["commit", "-q", "-m", "start"]);
+        support::git(&world.work(), &["init", "-q", "-b", "main"]);
+        support::git(&world.work(), &["add", "."]);
+        support::git(&world.work(), &["commit", "-q", "-m", "start"]);
         world
     }
     fn work(&self) -> PathBuf {
@@ -118,20 +118,6 @@ impl World {
         let (code, out, err) = self.cli_full(&all);
         assert_eq!(code, 0, "{out}{err}");
         serde_json::from_str::<Value>(&out).unwrap()["outcome"]["report"].clone()
-    }
-    fn git(&self, args: &[&str]) {
-        let output = Process::new("git")
-            .arg("-C")
-            .arg(self.work())
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
     }
     /// One hook event: its reply on stdout (if any) and its diagnostic.
     fn hook(&self, adapter: &str, mut event: Value) -> (Value, Value) {

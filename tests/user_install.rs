@@ -1506,7 +1506,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
         loop {
             if let Ok(response) = client::call(&state_dir, &status())
                 && let Outcome::Status { state, .. } = response.outcome
-                && state.uninstalled_hosts.contains_key("cursor") == want
+                && state.uninstalled_hosts().contains_key("cursor") == want
             {
                 return state;
             }
@@ -1518,7 +1518,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     // Antigravity is never proposed unless named, Gemini CLI never;
     // installed hosts are covered.
     assert_eq!(
-        state.uninstalled_hosts.keys().collect::<Vec<_>>(),
+        state.uninstalled_hosts().keys().collect::<Vec<_>>(),
         ["cursor"]
     );
     let events = |kind: &str| {
@@ -1642,7 +1642,7 @@ impl Home {
         loop {
             if let Ok(response) = client::call(&self.state_dir(), &status())
                 && let Outcome::Status { state, .. } = response.outcome
-                && state.uninstalled_hosts.contains_key(host) == want
+                && state.uninstalled_hosts().contains_key(host) == want
             {
                 return state;
             }
@@ -1706,7 +1706,7 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
         || failures() == 1 && home.count("host_cleared") == 0,
     );
     let state = home.held("cursor", true);
-    assert!(state.uninstalled_hosts.contains_key("cursor"));
+    assert!(state.uninstalled_hosts().contains_key("cursor"));
     assert_eq!(home.count("host_cleared"), 0);
     let log = fs::read_to_string(home.base.join("daemon.log")).unwrap();
     let failed: Vec<&str> = log
@@ -2040,4 +2040,122 @@ fn uninstall_stops_nothing_without_a_state_directory_or_its_lock() {
     let said = home.ok(&["uninstall", "--purge", "--apply"]);
     assert!(!said.contains("coordinator"), "{said}");
     assert!(!state.exists(), "{said}");
+}
+
+fn read_event(session: &str, cwd: &Path, file: &Path, tool_use_id: &str) -> Value {
+    json!({
+        "session_id": session,
+        "transcript_path": "/dev/null",
+        "cwd": cwd,
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Read",
+        "tool_input": {"file_path": file},
+        "tool_response": {"file": {"filePath": file}},
+        "tool_use_id": tool_use_id,
+    })
+}
+
+// Processes, a real daemon and two real Git repositories are the subject: the
+// coordinator binds a session to one workspace and the hook runs as a child.
+#[test]
+fn a_session_reaching_a_second_repository_is_briefed_there_once_as_its_own_session() {
+    const BOB: &str = "00000000-0000-4000-8000-0000000000b2";
+    let mut home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    home.start();
+    let pre = home.installed_command(".claude/settings.json", "PreToolUse");
+    let post = home.installed_command(".claude/settings.json", "PostToolUse");
+    let a = home.repo("service-a");
+    let b = home.repo("service-b");
+
+    // Alice begins in A; Bob is editing in B.
+    let (_, coverage) = home.run_hook(
+        &post,
+        &a,
+        &read_event(SESSION, &a, &a.join("src/a.rs"), "r0"),
+    );
+    assert_eq!(coverage, "read_recorded");
+    let mut bob = edit(&b, &b.join("src/a.rs"), "bob1");
+    bob["session_id"] = json!(BOB);
+    assert_eq!(home.run_hook(&pre, &b, &bob).1, "admitted");
+
+    // Her first read in B, with her cwd still in A, is briefed for B.
+    let (stdout, _) = home.run_hook(
+        &post,
+        &a,
+        &read_event(SESSION, &a, &b.join("src/a.rs"), "r1"),
+    );
+    let context =
+        serde_json::from_str::<Value>(&stdout).unwrap()["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    assert!(
+        context.contains("First work in service-b in this session."),
+        "{context}"
+    );
+    assert!(context.contains("src/a.rs"), "{context}");
+    // The second event in B does not repeat it.
+    let (stdout, _) = home.run_hook(
+        &post,
+        &a,
+        &read_event(SESSION, &a, &b.join("src/a.rs"), "r2"),
+    );
+    assert_eq!(stdout, "");
+
+    // Two sessions, the one in B with the one in A as its parent; no conflict.
+    let plain = format!("claude-code.{SESSION}");
+    let derived = {
+        let Outcome::Status { state, .. } =
+            client::call(&home.state_dir(), &status()).unwrap().outcome
+        else {
+            panic!("status expected");
+        };
+        let found: Vec<_> = state
+            .sessions
+            .keys()
+            .filter(|id| id.as_str().starts_with(&format!("{plain}.w")))
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0].as_str().to_owned()
+    };
+    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+    else {
+        panic!("status expected");
+    };
+    let plain = format!("claude-code.{SESSION}");
+    assert_eq!(
+        state.sessions[plain.as_str()].workspace_id,
+        user_workspace_id(&a)
+    );
+    let second = &state.sessions[derived.as_str()];
+    assert_eq!(second.workspace_id, user_workspace_id(&b));
+    assert_eq!(second.parent.as_deref(), Some(plain.as_str()));
+
+    // An edit by absolute path into B, cwd in A, is decided under B's rules:
+    // Bob holds that file.
+    let (_, coverage) = home.run_hook(&pre, &a, &edit(&a, &b.join("src/a.rs"), "e1"));
+    assert_ne!(coverage, "unsupported");
+    assert_ne!(coverage, "admitted", "Bob's edit in B holds the file");
+
+    // The host session ends both.
+    let end = home.installed_command(".claude/settings.json", "SessionEnd");
+    let ended = json!({"session_id": SESSION, "cwd": a, "hook_event_name": "SessionEnd",
+        "transcript_path": "/dev/null", "reason": "other"});
+    assert_eq!(home.run_hook(&end, &a, &ended).1, "session_ended");
+    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+    else {
+        panic!("status expected");
+    };
+    for id in [plain.as_str(), derived.as_str()] {
+        assert!(
+            state
+                .activity
+                .get(id)
+                .is_some_and(|activity| activity.ended),
+            "{id} still live"
+        );
+    }
 }

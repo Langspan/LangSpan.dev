@@ -3,6 +3,9 @@
 //! runs as real child processes with constructed host events, and a real
 //! process standing in for a host.
 
+#[path = "../crates/langspan-core/tests/support/records.rs"]
+mod records;
+
 use langspan::{
     client,
     protocol::{Request, Response},
@@ -11,6 +14,7 @@ use langspan_core::{
     Briefing, Command, Event, LivenessStatus, Outcome, ProcessIdentity, SESSION_SEEN_INTERVAL_MS,
     State, StatusSummary,
 };
+use records::Brief;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -88,19 +92,11 @@ impl Fixture {
         match self
             .call(
                 &id,
-                Command::Brief {
-                    session_id: format!("claude-code.{BOB}"),
+                Brief {
                     max_peers: 8,
-                    deliver: false,
-                    mid_turn: false,
-                    left: Vec::new(),
-                    recent: false,
-                    recent_window_ms: None,
-                    mcp: false,
-                    changes_only: false,
-                    confirm: false,
-                    remote_messages: false,
-                },
+                    ..Brief::default()
+                }
+                .of(format!("claude-code.{BOB}")),
             )
             .outcome
         {

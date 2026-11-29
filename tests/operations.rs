@@ -78,20 +78,6 @@ impl World {
             String::from_utf8(output.stdout).unwrap(),
         )
     }
-    fn git(&self, args: &[&str]) {
-        let output = Process::new("git")
-            .arg("-C")
-            .arg(self.work())
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
     fn hook(&self, event: Value) -> Option<String> {
         let mut child = self
             .langspan()
@@ -206,9 +192,9 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     assert!(recap.contains("The last scan failed"), "{recap}");
 
     // It becomes one. The failure clears without anyone telling LangSpan.
-    w.git(&["init", "--quiet", "--initial-branch=main"]);
-    w.git(&["add", "."]);
-    w.git(&["commit", "--quiet", "-m", "init"]);
+    support::git(&w.work(), &["init", "--quiet", "--initial-branch=main"]);
+    support::git(&w.work(), &["add", "."]);
+    support::git(&w.work(), &["commit", "--quiet", "-m", "init"]);
     let text = w.wait_doctor("recovery", |code, text| {
         code == 0 && text.contains("index holds 1 of 1")
     });

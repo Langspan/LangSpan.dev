@@ -107,6 +107,16 @@ Nothing is recorded with `--prompt-summary off` or `--code-briefing off`, or
 while the source index has no complete scan. `langspan status --json` shows
 each session's `prompt_targets` under its activity.
 
+After a Claude Code or Cursor `Grep` whose pattern is one plain name (a
+name of 3 to 64 characters, with or without `\b` word boundaries), the model
+is given, next to the host's own result, where the index defines that name:
+its definition, the number of files that mention it and any live peer editing
+there, at most 800 bytes, labelled as data. It is added once per session and
+name for a given index state, only from an index that holds every supported
+file at its current content, and only with `--code-briefing on`. A regular
+expression or a phrase adds nothing; the search result is never changed or
+withheld. When nothing is added, the hook's diagnostic on stderr says why.
+
 A session that has read and searched but not written yet is still shown: its
 peer line ends with where it is looking, for example
 `task: "Rework token refresh"; looking at "src/auth.rs", "src/session.rs";`.

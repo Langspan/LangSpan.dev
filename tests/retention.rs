@@ -841,8 +841,9 @@ fn records_from_before_the_upgrade_count_from_the_upgrade() {
     wall.set(START_MS + 31 * DAY_MS);
     let compaction = report(store.compact(30, true).unwrap());
     // The upgrade's start (`booted`, `clock_anchored`) dates this
-    // generation's events, so it stays.
-    assert_eq!(compaction.events, 1, "the old boot");
+    // generation's events, so it stays. The old boot and the upgrade's
+    // `conflict_table_loaded`, which changes no state, go.
+    assert_eq!(compaction.events, 2, "the old boot and the table's load");
     drop(store);
     assert_eq!(wall.open(&path).state().generation, 3);
 }

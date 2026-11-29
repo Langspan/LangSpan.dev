@@ -699,7 +699,7 @@ fn setup_with_an_explicit_home_starts_a_coordinator_that_checks_that_home() {
         let response = client::call(&state_dir, &Request::new("read", Command::Status));
         if let Ok(response) = response
             && let Outcome::Status { state, .. } = response.outcome
-            && state.uninstalled_hosts.contains_key("cursor")
+            && state.uninstalled_hosts().contains_key("cursor")
         {
             break;
         }

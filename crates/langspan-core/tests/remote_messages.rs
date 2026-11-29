@@ -2,10 +2,14 @@
 //! opt-in, the send checks, what the publication carries and for how long,
 //! and delivery into the receiving sessions' briefings. In process, against
 //! the pure core.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Briefing, Command, Event, Outcome, Publication, REMOTE_MESSAGE_MS, RemoteMessage, State, apply,
     decide, messages_bytes,
 };
+use records::Brief;
 
 const ME: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const THEM: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -127,19 +131,13 @@ fn brief(
         state,
         log,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
             remote_messages: remote,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         1_000,
     )) {
         Outcome::Briefing { briefing } => briefing,

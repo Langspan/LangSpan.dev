@@ -72,30 +72,30 @@ pub struct State {
     /// `MAX_MESSAGES`, with every session that received each one and
     /// whether it was withdrawn: what a withdrawal and the recap read.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub message_history: BTreeMap<String, Vec<Message>>,
+    pub(crate) message_history: BTreeMap<String, Vec<Message>>,
     /// IDs of the messages per workspace that newer ones pushed out of
     /// `messages` unread, newest first, at most `MAX_MESSAGES`: what a
     /// status query reads to tell a drop from a completion.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub dropped_messages: BTreeMap<String, Vec<String>>,
+    pub(crate) dropped_messages: BTreeMap<String, Vec<String>>,
     /// Withdrawn messages each session received and has not yet been told
     /// to disregard, per session, newest first, at most `MAX_MESSAGES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub retracted_notices: BTreeMap<String, Vec<RetractedMessage>>,
+    pub(crate) retracted_notices: BTreeMap<String, Vec<RetractedMessage>>,
     /// Workspaces whose last scan attempt failed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub scan_failures: BTreeMap<String, ScanFailure>,
+    pub(crate) scan_failures: BTreeMap<String, ScanFailure>,
     /// Workspaces whose last completed scan left something unversioned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub scan_coverage: BTreeMap<String, ScanCoverage>,
     /// Checkout changes per workspace, newest first, at most `MAX_CHECKOUTS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub checkouts: BTreeMap<String, Vec<CheckoutChange>>,
+    pub(crate) checkouts: BTreeMap<String, Vec<CheckoutChange>>,
     /// Sessions' shell runs that moved the checkout, per workspace, newest
     /// first: the newest `MAX_CHECKOUT_RUNS`, and any older run that
     /// explains a held checkout change (at most `MAX_CHECKOUTS` more).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub checkout_runs: BTreeMap<String, Vec<CheckoutRun>>,
+    pub(crate) checkout_runs: BTreeMap<String, Vec<CheckoutRun>>,
     /// Uncoordinated changes per workspace, newest first, at most
     /// `MAX_UNCOORDINATED`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -114,7 +114,7 @@ pub struct State {
     /// covers them, by host name (roadmap A7). For the owner; agents are
     /// not told.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub uninstalled_hosts: BTreeMap<String, UninstalledHost>,
+    pub(crate) uninstalled_hosts: BTreeMap<String, UninstalledHost>,
     /// Sessions whose presence setting is not the default, by session ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub presence: BTreeMap<String, PresenceSetting>,
@@ -246,6 +246,33 @@ impl State {
 
     pub fn unsettled(&self) -> &BTreeMap<String, Vec<UnsettledRefusal>> {
         &self.unsettled
+    }
+    pub fn checkouts(&self) -> &BTreeMap<String, Vec<CheckoutChange>> {
+        &self.checkouts
+    }
+
+    pub fn scan_failures(&self) -> &BTreeMap<String, ScanFailure> {
+        &self.scan_failures
+    }
+
+    pub fn uninstalled_hosts(&self) -> &BTreeMap<String, UninstalledHost> {
+        &self.uninstalled_hosts
+    }
+
+    pub fn checkout_runs(&self) -> &BTreeMap<String, Vec<CheckoutRun>> {
+        &self.checkout_runs
+    }
+
+    pub fn message_history(&self) -> &BTreeMap<String, Vec<Message>> {
+        &self.message_history
+    }
+
+    pub fn dropped_messages(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.dropped_messages
+    }
+
+    pub fn retracted_notices(&self) -> &BTreeMap<String, Vec<RetractedMessage>> {
+        &self.retracted_notices
     }
 }
 

@@ -9,11 +9,14 @@ use std::{
     collections::BTreeMap,
     fs,
     os::unix::fs::symlink,
-    path::{Path, PathBuf},
-    process::Command as ProcessCommand,
+    path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
+
+mod support;
+
+use support::git;
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -92,19 +95,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.base).unwrap();
     }
-}
-
-fn git(root: &Path, args: &[&str]) {
-    let output = ProcessCommand::new("git")
-        .arg("--no-optional-locks")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
 fn changes(store: &mut Store, after: u64) -> (Vec<RecordedEvent>, Option<ScanSummary>) {
@@ -480,7 +470,7 @@ fn stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not() {
     let checkouts = |store: &Store| {
         store
             .state()
-            .checkouts
+            .checkouts()
             .get("work")
             .cloned()
             .unwrap_or_default()
@@ -648,7 +638,7 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     store.record_scan("work", &fixture.scan(), 4).unwrap();
     let checkouts = store
         .state()
-        .checkouts
+        .checkouts()
         .get("work")
         .cloned()
         .unwrap_or_default();
@@ -657,5 +647,5 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     // HEAD moving to a version no session wrote is still a checkout change.
     git(&fixture.root, &["reset", "--quiet", "--hard", "HEAD~1"]);
     store.record_scan("work", &fixture.scan(), 5).unwrap();
-    assert_eq!(store.state().checkouts.get("work").map(Vec::len), Some(1));
+    assert_eq!(store.state().checkouts().get("work").map(Vec::len), Some(1));
 }

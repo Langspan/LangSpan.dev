@@ -2,10 +2,14 @@
 //! sessions in separate worktrees of one repository get different numbers,
 //! and each one's briefing names the other's claim. Pure decisions and
 //! replay, in process.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Briefing, Command, Event, LivenessStatus, Outcome, ProcessIdentity, Reservation, State, apply,
     decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, at: u64) -> Outcome {
     let before = state.clone();
@@ -82,19 +86,11 @@ fn reserved(outcome: &Outcome) -> (&Reservation, &[Reservation]) {
 }
 
 fn brief(state: &State, session: &str) -> Briefing {
-    let command = Command::Brief {
-        session_id: session.into(),
+    let command = Brief {
         max_peers: 8,
-        deliver: false,
-        mid_turn: false,
-        left: Vec::new(),
-        recent: false,
-        recent_window_ms: None,
-        mcp: false,
-        changes_only: false,
-        confirm: false,
-        remote_messages: false,
-    };
+        ..Brief::default()
+    }
+    .of(session);
     match decide(state, &command, "brief", 20).outcome {
         Outcome::Briefing { briefing } => briefing,
         other => panic!("{other:?}"),
@@ -251,7 +247,7 @@ fn scanned(state: &mut State, id: &str, workspace: &str, failure: Option<&str>) 
     );
 }
 
-fn git(state: &mut State, id: &str, workspace: &str, repository: &str) {
+fn observe_git(state: &mut State, id: &str, workspace: &str, repository: &str) {
     run(
         state,
         id,
@@ -283,8 +279,8 @@ fn a_workspace_not_yet_scanned_is_refused_until_its_repository_is_known() {
         }
         assert_eq!(state, before, "a refusal records nothing");
     }
-    git(&mut state, "g1", "one", "repo-app");
-    git(&mut state, "g2", "two", "repo-app");
+    observe_git(&mut state, "g1", "one", "repo-app");
+    observe_git(&mut state, "g2", "two", "repo-app");
     let first = reserve(&mut state, "r1", "alice", "adr", 0);
     let second = reserve(&mut state, "r2", "bob", "adr", 0);
     assert_eq!(
@@ -320,7 +316,7 @@ fn a_checkout_that_counted_alone_joins_its_repository_above_its_own_numbers() {
     }
     // The scan succeeds later: the repository's counter has not handed out
     // 1 to 3, but this workspace has.
-    git(&mut state, "g1", "one", "repo-app");
+    observe_git(&mut state, "g1", "one", "repo-app");
     let outcome = reserve(&mut state, "r1", "alice", "adr", 0);
     let (claim, _) = reserved(&outcome);
     assert_eq!((claim.scope.as_str(), claim.number), ("repo-app", 4));
@@ -337,12 +333,12 @@ fn another_worktree_counts_above_a_checkout_that_counted_alone() {
         reserve(&mut state, id, "alice", "adr", 0);
     }
     // The other worktree counts in the repository before the first joins it.
-    git(&mut state, "g2", "two", "repo-app");
+    observe_git(&mut state, "g2", "two", "repo-app");
     let early = reserve(&mut state, "b1", "bob", "adr", 0);
     assert_eq!(reserved(&early).0.number, 1);
     // Once the first checkout's repository is known, the other worktree is
     // the next to reserve, and takes a number above all of the first's.
-    git(&mut state, "g1", "one", "repo-app");
+    observe_git(&mut state, "g1", "one", "repo-app");
     let outcome = reserve(&mut state, "b2", "bob", "adr", 0);
     let (claim, held) = reserved(&outcome);
     assert_eq!((claim.scope.as_str(), claim.number), ("repo-app", 4));

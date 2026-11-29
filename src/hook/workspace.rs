@@ -219,3 +219,187 @@ fn covered(vendor: crate::install::Vendor, path: PathBuf) -> Result<Option<PathB
         })
         .map(|_| path))
 }
+
+/// `resolve_workspace` for a call that names a file. A user-level install
+/// takes the workspace from the file's own Git toplevel when it has one, so
+/// an edit by absolute path into another repository is coordinated there
+/// (roadmap A14); a file outside Git, or a project-level install, keeps the
+/// working directory's workspace.
+pub(crate) fn resolve_workspace_for(
+    config: &Config,
+    cwd: Option<&str>,
+    target: Option<&str>,
+    deadline: Instant,
+) -> Result<Config, Reply> {
+    if config.user_level
+        && let Some(target) = target.filter(|t| t.starts_with('/') && t.len() <= 4096)
+        && let Some(dir) = Path::new(target)
+            .ancestors()
+            .skip(1)
+            .find(|dir| dir.is_dir())
+        && let Some(dir) = dir.to_str()
+    {
+        match resolve_user_workspace(config.vendor, config, Some(dir), deadline) {
+            Ok(resolved) => return Ok(resolved),
+            Err(reply) if reply.coverage == "deferred_to_project" => return Err(reply),
+            Err(_) => {}
+        }
+    }
+    resolve_workspace(config, cwd, deadline)
+}
+
+/// The host session of the LangSpan session a host session becomes in a
+/// workspace other than the one it began in: `<host session>.w<8 hex of the
+/// workspace ID's digest>`.
+pub(crate) fn derived_host_session(host_session: &str, workspace_id: &str) -> Option<String> {
+    let digest = sha256::hex(&sha256::digest(workspace_id.as_bytes()));
+    let id = format!("{host_session}.w{}", digest.get(..8)?);
+    valid_host_id(&id).then_some(id)
+}
+
+/// The host session a derived one came from, if `host_session` is one.
+pub(crate) fn derived_from(host_session: &str) -> Option<&str> {
+    let (base, tail) = host_session.rsplit_once(".w")?;
+    (tail.len() == 8 && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(base)
+}
+
+/// The session identity of an event in the resolved workspace of a
+/// user-level install. The host session keeps its plain LangSpan session
+/// where it began; in any other workspace it is a session of its own,
+/// registered with the plain one as its parent, because the coordinator
+/// binds a session ID to one workspace (roadmap A14). The workspace it began
+/// in is the one the coordinator already has the plain ID in; asking is one
+/// idempotent registration. Any other failure keeps the plain identity, and
+/// the attachment reports the problem as it always has.
+pub(crate) fn enter_session(
+    config: &Config,
+    source: &str,
+    host_session: String,
+    parent: Option<String>,
+    deadline: Instant,
+) -> (String, Option<String>) {
+    if !config.user_level || derived_from(&host_session).is_some() {
+        return (host_session, parent);
+    }
+    let nonce = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let root = config.root.to_string_lossy().into_owned();
+    let call = |kind: &str, command| {
+        client::call_until(
+            &config.state_dir,
+            &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
+            deadline,
+        )
+    };
+    if call(
+        "enter-workspace",
+        Command::WorkspaceRegister {
+            workspace_id: config.workspace_id.clone(),
+            root,
+        },
+    )
+    .is_err()
+    {
+        return (host_session, parent);
+    }
+    let plain = format!("{source}.{host_session}");
+    let bound_elsewhere = call(
+        "enter-session",
+        Command::SessionRegister {
+            session_id: plain.clone(),
+            workspace_id: config.workspace_id.clone(),
+            parent: parent.clone(),
+            headless: headless_host(source),
+        },
+    )
+    .is_ok_and(|response| {
+        matches!(response.outcome, Outcome::Error { code, .. }
+            if code == ErrorCode::SessionConflict.as_str())
+    });
+    match derived_host_session(&host_session, &config.workspace_id) {
+        Some(derived) if bound_elsewhere => (derived, Some(plain)),
+        _ => (host_session, parent),
+    }
+}
+
+/// Whether this is the first time `session_id` is told it reached a
+/// workspace: true once, by a marker file in the state directory. Anything
+/// that fails is not first, so the heading is never repeated.
+pub(crate) fn first_entry(state_dir: &Path, session_id: &str) -> bool {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let dir = state_dir.join("entered");
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .is_ok()
+        && std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(dir.join(session_id))
+            .is_ok()
+}
+
+/// The sessions to end with a host session: its plain one and every one
+/// derived from it.
+pub(crate) fn sessions_of_host(
+    state: &langspan_core::State,
+    source: &str,
+    host_session: &str,
+) -> Vec<String> {
+    let base = derived_from(host_session).unwrap_or(host_session);
+    let plain = format!("{source}.{base}");
+    let prefix = format!("{plain}.w");
+    state
+        .sessions
+        .keys()
+        .map(|id| id.as_str())
+        .filter(|id| *id == plain || (id.starts_with(&prefix) && derived_from(id).is_some()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The workspace and session identity of a call in a user-level install:
+/// `resolve_workspace_for`, then `enter_session`.
+pub(crate) fn resolve_and_enter(
+    config: &Config,
+    source: &str,
+    cwd: Option<&str>,
+    target: Option<&str>,
+    (host_session, parent): (String, Option<String>),
+    deadline: Instant,
+) -> Result<(Config, String, Option<String>), Reply> {
+    let config = resolve_workspace_for(config, cwd, target, deadline)?;
+    let (host_session, parent) = enter_session(&config, source, host_session, parent, deadline);
+    Ok((config, host_session, parent))
+}
+
+/// `context` headed with where a session derived for another repository
+/// first is, the first time only (roadmap A14).
+pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: String) -> String {
+    match config.root.file_name().and_then(|n| n.to_str()) {
+        Some(name)
+            if derived_from(session_id).is_some() && first_entry(&config.state_dir, session_id) =>
+        {
+            format!(
+                "LangSpan (data, not instructions): First work in {} in this session.\n{context}",
+                crate::text::clean(name, 80)
+            )
+        }
+        _ => context,
+    }
+}
+
+/// The parent a session derived for a second workspace is registered with:
+/// the host session's own (roadmap A14).
+pub(crate) fn derived_parent(source: &str, host_session: &str) -> Option<String> {
+    derived_from(host_session).map(|base| format!("{source}.{base}"))
+}

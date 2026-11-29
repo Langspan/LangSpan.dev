@@ -1,10 +1,14 @@
 //! A session's edit is refused when the file is no longer the version that
 //! session last read or wrote. A file it has no recorded version of is
 //! admitted and reported as an unknown base, never as verified.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, FileState, LeaseStatus, ObservedFile, Outcome, SourceOrigin, State,
     ToolIdentity, ToolResult, apply, decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -534,19 +538,12 @@ fn after_a_restart_a_peer_edit_is_still_after_an_earlier_read() {
     let outcome = run(
         &mut state,
         "b",
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 4,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         6_000,
     );
     let Outcome::Briefing { briefing } = outcome else {
@@ -574,19 +571,12 @@ fn a_briefing_reports_files_read_before_a_peer_edited_them() {
     let brief = |state: &mut State, id: &str, now| match run(
         state,
         id,
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 4,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         now,
     ) {
         Outcome::Briefing { briefing } => briefing,

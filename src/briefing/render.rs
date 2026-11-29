@@ -1471,7 +1471,7 @@ fn code_quoted(text: &str) -> String {
 /// the files that use its name; an unranked one lists definitions and then
 /// the mentioning files, in path order. `None` when not even the first
 /// definition fits.
-fn name_line(context: &langspan_core::NameContext) -> Option<String> {
+pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> {
     let budget = CODE_LINE_LIMIT - CODE_COUNTS;
     let mut definitions = context.definitions.iter();
     let first = definitions.next()?;

@@ -1,9 +1,13 @@
 //! Messages between sessions and handoffs: who receives what, exactly once,
 //! within the bounds, and the same after replay.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, Outcome, RETRACTED_TEXT_BYTES, Recipient,
     State, apply, decide,
 };
+use records::Brief;
 
 /// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
@@ -65,19 +69,13 @@ fn send(from: Option<&str>, to: Option<&str>, text: &str, paths: &[&str]) -> Com
 }
 
 fn brief(session: &str, deliver: bool, mid_turn: bool) -> Command {
-    Command::Brief {
-        session_id: session.into(),
+    Brief {
         max_peers: 4,
         deliver,
         mid_turn,
-        left: Vec::new(),
-        recent: false,
-        recent_window_ms: None,
-        mcp: false,
-        changes_only: false,
-        confirm: false,
-        remote_messages: false,
+        ..Brief::default()
     }
+    .of(session)
 }
 
 /// The messages a delivered briefing carried, by text.
@@ -570,19 +568,11 @@ mod headless_handoffs {
     fn takes(state: &State, session: &str) -> bool {
         match decide(
             state,
-            &Command::Brief {
-                session_id: session.into(),
+            &Brief {
                 max_peers: 4,
-                deliver: false,
-                mid_turn: false,
-                left: Vec::new(),
-                recent: false,
-                recent_window_ms: None,
-                mcp: false,
-                changes_only: false,
-                confirm: false,
-                remote_messages: false,
-            },
+                ..Brief::default()
+            }
+            .of(session),
             "look",
             0,
         )
@@ -1142,15 +1132,15 @@ mod retraction {
         assert!(log.iter().any(|event| matches!(event, Event::MessageSent { message, .. } if message.message_id == "m1")),
             "the original stays in the event log");
         // `status --all` reads the history and the withdrawals still owed.
-        assert!(state.retracted_notices.contains_key("carol"));
+        assert!(state.retracted_notices().contains_key("carol"));
         let mut rebuilt = State::default();
         for (_, record) in langspan_core::status_records(&state, None).unwrap().1 {
             record.apply(&mut rebuilt).unwrap();
         }
-        assert_eq!(rebuilt.message_history, state.message_history);
-        assert_eq!(rebuilt.retracted_notices, state.retracted_notices);
+        assert_eq!(rebuilt.message_history(), state.message_history());
+        assert_eq!(rebuilt.retracted_notices(), state.retracted_notices());
         // A sent event cannot arrive already withdrawn.
-        let mut forged = state.message_history["work"][0].clone();
+        let mut forged = state.message_history()["work"][0].clone();
         forged.message_id = "forged".into();
         forged.acknowledged.clear();
         forged.retracted = true;

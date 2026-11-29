@@ -1,10 +1,14 @@
 //! Briefings of changes only (issue #222): what a session was told is left
 //! out, what repeats for safety, the bound on what is remembered, records
 //! stored before it, and the context each turn added.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, PresenceKind, State,
     ToolResult, apply, briefing_keys, decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let decision = decide(state, &command, id, now);
@@ -76,19 +80,14 @@ fn brief_as(
     match ok(run(
         state,
         &format!("b-{session}-{now}-{changes_only}-{mid_turn}"),
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
             mid_turn,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
             changes_only,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,
@@ -102,19 +101,14 @@ fn hook_brief(state: &mut State, session: &str, now: u64, changes_only: bool) ->
     match ok(run(
         state,
         &format!("hb-{session}-{now}-{changes_only}"),
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
             changes_only,
             confirm: true,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,
@@ -283,19 +277,11 @@ fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing
     let look = match ok(run(
         &mut state,
         "look",
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 8,
-            deliver: false,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         2_000,
     )) {
         Outcome::Briefing { briefing } => briefing,

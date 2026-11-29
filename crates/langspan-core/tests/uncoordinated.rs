@@ -3,10 +3,14 @@
 //! directory runs none of LangSpan's hooks (issue #129). The scan reports the
 //! changed files; the core keeps those no session explains and tells each
 //! session of that checkout once, naming the Codex session.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     BRIEF_HORIZON_MS, Briefing, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin,
     State, apply, decide,
 };
+use records::Brief;
 use serde_json::json;
 
 const CODEX: &str = "codex.0198c0de-0000-7000-8000-000000000001";
@@ -145,19 +149,12 @@ fn brief(state: &mut State, session: &str, id: &str, now: u64) -> Briefing {
     match ok(run(
         state,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,

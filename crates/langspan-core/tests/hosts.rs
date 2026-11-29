@@ -39,7 +39,7 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
         let (_, events) = run(&mut state, &format!("h{now}"), observe(&["cursor"]), now);
         assert!(events.is_empty(), "{events:?}");
     }
-    assert_eq!(state.uninstalled_hosts["cursor"].at_ms, 10);
+    assert_eq!(state.uninstalled_hosts()["cursor"].at_ms, 10);
 
     // A daemon restart replays the record: still once.
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
@@ -54,7 +54,7 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
             host: "cursor".into()
         }]
     );
-    assert!(state.uninstalled_hosts.is_empty());
+    assert!(state.uninstalled_hosts().is_empty());
     let (_, events) = run(&mut state, "h60", observe(&[]), 60);
     assert!(events.is_empty());
     let (_, events) = run(&mut state, "h70", observe(&["codex", "cursor"]), 70);
@@ -65,7 +65,7 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
     else {
         panic!("status expected");
     };
-    assert_eq!(view.uninstalled_hosts, state.uninstalled_hosts);
+    assert_eq!(view.uninstalled_hosts(), state.uninstalled_hosts());
     let (Outcome::Dashboard { dashboard }, _) = run(&mut state, "read", Command::Dashboard, 72)
     else {
         panic!("dashboard expected");
@@ -78,7 +78,7 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
     for (_, record) in records {
         record.apply(&mut rebuilt).unwrap();
     }
-    assert_eq!(rebuilt.uninstalled_hosts, state.uninstalled_hosts);
+    assert_eq!(rebuilt.uninstalled_hosts(), state.uninstalled_hosts());
 }
 
 #[test]

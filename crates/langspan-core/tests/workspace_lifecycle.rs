@@ -1,9 +1,13 @@
 //! Moving, switching and removing a workspace (roadmap G6): what is kept,
 //! what ends, and what refuses the change.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     CheckResult, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State,
     TestResults, ToolIdentity, apply, decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -573,38 +577,23 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
     let briefed = run(
         &mut state,
         "brief",
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         11,
     );
     assert_eq!(error_code(&briefed).0, "session_not_found");
     let Outcome::Briefing { briefing } = run(
         &mut state,
         "brief-carol",
-        Command::Brief {
-            session_id: "carol".into(),
+        Brief {
             max_peers: 8,
-            deliver: false,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("carol"),
         11,
     ) else {
         panic!("carol is briefed")
@@ -635,18 +624,13 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
 #[test]
 fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
     let mut state = ready();
-    let brief = |session: &str| Command::Brief {
-        session_id: session.into(),
-        max_peers: 8,
-        deliver: true,
-        mid_turn: false,
-        left: Vec::new(),
-        recent: false,
-        recent_window_ms: None,
-        mcp: false,
-        changes_only: false,
-        confirm: false,
-        remote_messages: false,
+    let brief = |session: &str| {
+        Brief {
+            max_peers: 8,
+            deliver: true,
+            ..Brief::default()
+        }
+        .of(session)
     };
     run(&mut state, "brief-bob", brief("bob"), 3);
     let Outcome::MessageRetracted { .. } = run(
@@ -661,18 +645,18 @@ fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
     ) else {
         panic!("the message is withdrawn")
     };
-    assert!(state.message_history.contains_key("work"));
-    assert!(state.retracted_notices.contains_key("bob"));
+    assert!(state.message_history().contains_key("work"));
+    assert!(state.retracted_notices().contains_key("bob"));
     run(&mut state, "rm", remove(true), 10);
-    assert!(!state.message_history.contains_key("work"));
+    assert!(!state.message_history().contains_key("work"));
     assert!(
         state
-            .retracted_notices
+            .retracted_notices()
             .values()
             .flatten()
             .all(|notice| notice.workspace_id != "work"),
         "{:?}",
-        state.retracted_notices
+        state.retracted_notices()
     );
     // The same IDs registered again start with no withdrawal to deliver.
     run(

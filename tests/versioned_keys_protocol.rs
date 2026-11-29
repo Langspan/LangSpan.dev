@@ -7,10 +7,14 @@ use langspan::protocol::{
 use langspan_core::{Command, Outcome, RecordedEvent};
 
 fn without_versioned_keys() -> (Capabilities, Vec<String>) {
+    without(&["versioned_keys"])
+}
+
+fn without(lacking: &[&str]) -> (Capabilities, Vec<String>) {
     let others: Vec<String> = Capabilities::ALL
         .names()
         .into_iter()
-        .filter(|name| name != "versioned_keys")
+        .filter(|name| !lacking.contains(&name.as_str()))
         .collect();
     (
         Capabilities::negotiate(PROTOCOL_VERSION, Some(&others)),
@@ -55,10 +59,15 @@ fn a_key_record_is_left_out_of_an_older_clients_event_page() {
             }],
         },
     };
-    let (granted, others) = without_versioned_keys();
+    // A client with `opaque_events` reads any type, so only one without it
+    // is sent the page without the record.
+    let (granted, others) = without(&["versioned_keys", "opaque_events"]);
     let text = String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap();
     assert!(!text.contains("keys_recorded"), "{text}");
     assert!(text.contains("\"withheld\":1"), "{text}");
+    let (granted, others) = without_versioned_keys();
+    let text = String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap();
+    assert!(text.contains("keys_recorded"), "{text}");
     let all = Capabilities::ALL.names();
     let text =
         String::from_utf8(encode_with(Capabilities::ALL, Some(&all), &response).unwrap()).unwrap();

@@ -9,7 +9,8 @@
 #   VERSION  the released version, such as 0.10.0; its tag vVERSION must be
 #            the commit checked out, so the list is the event types it reads.
 #
-# Writes tests/fixtures/store-VERSION/ and fixtures/event-types/VERSION.txt,
+# Writes tests/fixtures/store-VERSION/, fixtures/event-types/VERSION.txt and
+# fixtures/wire-fields/VERSION.txt (issue #412),
 # rewrites the generated docs tables, and last adds the release's row to
 # RELEASES in tests/protocol.rs (issues #590, #662): its version, protocol
 # version and frozen list, and the newest row's capability list, or a new
@@ -46,8 +47,9 @@ if not types:
 with open(sys.argv[1], "x") as out:
     out.write("".join(f"{name}\n" for name in types))
 EOF
+python3 -I -B scripts/wire-fields.py "$version"
 python3 -I -B scripts/gen-docs.py
-echo "wrote tests/fixtures/store-$version and $list"
+echo "wrote tests/fixtures/store-$version, $list and fixtures/wire-fields/$version.txt"
 
 by_hand="add the $version row to RELEASES in tests/protocol.rs by hand, with the protocol version and a NAMED_ list of the capabilities its requests name"
 cargo test --locked --test protocol write_the_release_row -- --ignored --exact || {

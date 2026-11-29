@@ -550,7 +550,7 @@ fn prepare_paths(
     let current_root = fs::canonicalize(root)?;
     if current_root != root
         && state
-            .scan_failures
+            .scan_failures()
             .get(&session.workspace_id)
             .is_some_and(|failure| failure.detail == crate::store::IDENTITY_CHANGED)
     {

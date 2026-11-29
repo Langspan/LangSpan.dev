@@ -1,10 +1,14 @@
 //! Taking over an ended session's uncommitted work (issue #161): who may
 //! adopt whom, the recorded transfer, its reason, the recap, replay, and the
 //! briefing that names an ended session's work left in the checkout.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     AdoptReason, Command, Event, LeftWork, LivenessStatus, Outcome, ProcessIdentity, State, apply,
     decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -289,19 +293,13 @@ fn left_work(state: &mut State, session: &str, left: &[&str]) -> Vec<LeftWork> {
     match run(
         state,
         &format!("b-{session}-{}", left.join("-")),
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 4,
             deliver: true,
-            mid_turn: false,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
             left: left.iter().map(|id| (*id).to_owned()).collect(),
-            recent: false,
-            recent_window_ms: None,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         30,
     ) {
         Outcome::Briefing { briefing } => {
@@ -346,19 +344,13 @@ fn a_briefing_request_naming_too_many_sessions_is_refused() {
         .collect();
     let decision = decide(
         &state,
-        &Command::Brief {
-            session_id: "bob".into(),
+        &Brief {
             max_peers: 4,
             deliver: true,
-            mid_turn: false,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
             left,
-            recent: false,
-            recent_window_ms: None,
-        },
+            ..Brief::default()
+        }
+        .of("bob"),
         "b",
         30,
     );
