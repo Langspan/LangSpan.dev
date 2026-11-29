@@ -4,14 +4,17 @@
   <img alt="LangSpan" src="docs/assets/brand/langspan-lockup-light.svg" width="288" height="80">
 </picture></h1>
 
-LangSpan coordinates coding agents that work in one checkout of a repository at the same time. Each agent learns what the others are editing, and LangSpan refuses edits that overlap. Each agent commits only its own lines with `langspan commit --mine`. Keep your tools. Connect their work.
+LangSpan coordinates coding agents that work in one checkout of a repository at the same time. Each agent learns what the others are editing, and LangSpan refuses edits that overlap. Each agent commits only its own lines with `langspan commit --mine`.
 
-**Recorded** · Codex session, 25 November 2026 · [Full text](https://github.com/Langspan/LangSpan.dev/blob/e35aed3/docs/evidence/codex-real-host/README.md#2-a-conflicting-edit)
+**Result.** In a benchmark where only the change itself shows its new form, the combined build passed before repair in 5 of 5 trials with LangSpan and 0 of 5 without, at 2 sessions and again at 5. LangSpan used 28% to 43% more tokens than worktrees alone. Claude Code, one Mac, 30 trials: [evidence](docs/evidence/k1-private-decision/README.md).
 
-```text
-editing now: "src/gate.rs"
-Command blocked by PreToolUse hook: LangSpan coordination conflict.
+```mermaid
+flowchart LR
+    W["Worktrees or awareness only"] -->|"agents merge late"| WF["Build fails before repair: 0 of 5"]
+    L["LangSpan"] -->|"hooks refuse overlaps"| LP["Build passes before repair: 5 of 5"]
 ```
+
+*Figure 1. The combined build before repair, at each of 2 and 5 sessions.*
 
 ## Quickstart
 
@@ -21,7 +24,7 @@ Close Claude Code. To install the latest release on macOS or Linux, run:
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-The script checks the download against the release's `SHA256SUMS`, and with the GitHub CLI signed in, against the release workflow's attestation too. It installs `langspan` in `~/.local/bin`, without root. It doesn't run setup. Follow the steps it prints: add `~/.local/bin` to `PATH` if needed, run `langspan setup`, then `langspan demo`. To read the script before you run it, see the [install guide](docs/install.md#use-the-install-script).
+The script checks the download against the release's `SHA256SUMS` and installs `langspan` in `~/.local/bin`, without root. It doesn't run setup. Follow the steps it prints: add `~/.local/bin` to `PATH` if needed, run `langspan setup`, then `langspan demo`. To read the script before you run it, see the [install guide](docs/install.md#use-the-install-script).
 
 ### Install by hand
 
@@ -57,66 +60,17 @@ The checksum line prints `OK`. Each `&&` runs the next step only if the one befo
 
 Setup shows one plan and asks once. It connects the agent hosts it finds, starts the coordinator as a login service, and runs `langspan doctor`. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. In Codex, review and trust the hooks with `/hooks`.
 
-To see a refusal before you open an agent, run `langspan demo`. It runs its own coordinator in a temporary directory, sends two example sessions' edits of one file through the Claude Code hook, and removes everything it made. Output on macOS:
-
-```text
-LangSpan demo: two example sessions, alice and bob, edit one workspace. No agent runs.
-A coordinator for this demo only runs in /private/tmp/langspan-demo-73461-772032000.
-
-1. alice's edit of src/session.rs: admitted. alice holds the file until the edit ends.
-2. bob's edit of src/session.rs: refused. The hook tells bob's agent:
-  LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh"; Choose other work or retry this edit later.
-3. alice's edit is written. alice's hold ends.
-4. bob reads src/session.rs with alice's change, then edits it again: admitted.
-
-Removed the demo's coordinator and files. Nothing else was changed.
-Next: open two agent sessions in one Git repository and ask both to change the same file.
-```
+To see a refusal before you open an agent, run `langspan demo`. The [quickstart](docs/quickstart.md) shows its output and the two-agent try-out, and how to remove LangSpan.
 
 <a id="supported-agents"></a>
 
-<details>
-<summary>Host support and evidence</summary>
-
-Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigravity, name it with `--hosts` ([Antigravity setup](docs/usage.md#antigravity)). The [host table](#how-it-works) gives each host's status. [Host evidence and versions](docs/reference-overview.md#current-availability) list what each run covered.
-
-</details>
+Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigravity, name it with `--hosts` ([Antigravity setup](docs/usage.md#antigravity)). [Host evidence and versions](docs/reference-overview.md#current-availability) list what each run covered.
 
 <a id="limits"></a>
 
-<details>
-<summary>Limits</summary>
+**Limits.** Coordination covers edits that go through the hooks, and interface notices match names. The benchmark has two runs, both with Claude Code on one Mac, and no run with 16 or more agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
 
-Coordination covers edits that go through the hooks. Interface notices match names and are advisory. The [coordination benchmark](benchmarks/coordination/README.md) has two runs, with Claude Code on one Mac. In the [first](docs/evidence/k1-benchmark/README.md), knowing peers' tasks was enough, and LangSpan cost more tokens. In the [second](docs/evidence/k1-private-decision/README.md), only the change itself showed its new form: LangSpan passed 10 of 10 combined builds, the other arms 0 of 20. The one-checkout default rests on an unpublished run of one benchmark family with 5 agents ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)); 16 or more agents and the other families are not measured. In one checkout, one agent's unfinished edit can break another's build.
-
-Writes outside the hooks, and edits a host approves after a hold ends, can bypass coordination; your agent host's permissions and your review still apply. A hold doesn't establish that changes in different files are compatible. LangSpan runs on macOS and Linux (glibc 2.35 or later). The macOS binary isn't signed with an Apple Developer ID, so macOS rejects it after a browser download; use the install script or `curl`, or see the [install guide](docs/install.md#a-browser-download-on-macos). No Homebrew formula is published yet.
-
-</details>
-
-### See coordination happen
-
-In one checkout of a Git repository, open two agent sessions, such as Claude Code and Codex, or two Claude Code sessions.
-
-1. Ask the first session to change a function, and leave its edit waiting at the permission prompt.
-2. Ask the second session to change the same function. LangSpan names the first session's work in the second session's context and refuses the overlapping edit, as in the recorded lines above.
-3. After the first edit completes or its reply ends, the hold is released and the second session can retry.
-4. Ask each session to commit with `langspan commit --mine`. Each commit takes only that session's lines.
-
-One checkout for many agents is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead). LangSpan then briefs each agent about the others' work but doesn't hold an edit in one worktree for another.
-
-Watch both sessions in LangSpan Live, the read-only dashboard, with `langspan dashboard --open`. To see the page before you run any agents, use `langspan dashboard --demo --open`, which shows labeled, simulated data.
-
-[Installation options](docs/install.md): verify a download, build from source, or set up a single project.
-
-### Remove LangSpan
-
-The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory. The third deletes the binary.
-
-```sh
-langspan uninstall --purge
-langspan uninstall --purge --apply
-rm "$(command -v langspan)"
-```
+To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead). One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)).
 
 [![Latest stable release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![Rust checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![Core license](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/LICENSE) [![Supported release platforms: macOS and Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/#start) [![Project website](https://img.shields.io/badge/website-langspan.dev-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/)
 
@@ -128,6 +82,13 @@ rm "$(command -v langspan)"
 <a id="one-project"></a>
 
 ## What you get
+
+**Recorded** · Codex session, 25 November 2026 · [Full text](https://github.com/Langspan/LangSpan.dev/blob/e35aed3/docs/evidence/codex-real-host/README.md#2-a-conflicting-edit)
+
+```text
+editing now: "src/gate.rs"
+Command blocked by PreToolUse hook: LangSpan coordination conflict.
+```
 
 <a href="https://langspan.dev/#edit-coordination">
   <picture>
@@ -141,19 +102,29 @@ rm "$(command -v langspan)"
 
 *Illustration, authored by us; not a run. [Try the interactive example](https://langspan.dev/#edit-coordination) or view the [static version](https://langspan.dev/assets/product/langspan-card-light-still.svg).*
 
-- **Briefings.** At session start and at each new prompt, an agent gets a short summary of related work: other sessions' tasks, the files they're editing and their recent edits, including uncommitted work and linked worktrees.
-- **Edit coordination.** In a shared checkout, the hook refuses a supported edit that overlaps another session's hold on a file or symbol, or that starts from a stale read. The agent can reread, retry or choose other work. A workspace can instead [wait briefly for an active hold](docs/usage.md#coordination-policies); this is off by default.
-- **Interface notices.** A local source index notices changed signatures, renames and removals in Rust, Python, TypeScript and JavaScript, Go, Java, C#, C and Ruby, and tells related sessions. It matches names, not resolved types.
-- **Declared changes and messages.** An intent can name a planned rename, signature change, removal or move of a symbol, and LangSpan tells the sessions whose files mention it. `langspan message --to-path` or `--to-symbol` reaches the sessions working on a file or a name. Claude Code runs record [both](docs/evidence/typed-intents/README.md) [features](docs/evidence/message-paths/README.md).
+- **Briefings.** At session start and at each new prompt, an agent gets a short summary of related work, including uncommitted edits and linked worktrees.
+- **Refused overlaps.** The hook refuses an edit that overlaps another session's hold on a file or symbol, or that starts from a stale read, and names that session.
+- **Interface notices.** A local source index notices changed signatures, renames and removals in nine languages. It matches names, not resolved types.
+- **Messages and declared changes.** `langspan message --to-path` or `--to-symbol` reaches the sessions working on a file or a name. [Declared changes](docs/evidence/typed-intents/README.md) and [messages](docs/evidence/message-paths/README.md) have Claude Code runs.
 - **Typed refactors.** `langspan refactor rename`, `add-parameter` and `move` change one definition and its calls as one admitted edit.
-- **Checks on the combined tree.** Record a check against an exact Git tree, test combined branches, and land only on a matching pass.
-- **Commits and landings in a shared checkout.** `langspan commit --mine` commits only the session's own lines. `langspan land` puts them on an integration branch when the repository's declared check passes; `langspan promote` keeps one pull request from there to the default branch.
-- **Teammates on other machines.** Opt-in sharing through your Git remote publishes work metadata, not source contents. Remote activity informs agents and never blocks a local edit.
-- **CLI and MCP.** Agents and people reach the same operations through hooks, the `langspan` CLI and an MCP server.
+- **Landing.** `langspan land` puts commits on an integration branch only when the repository's declared check passes. `langspan promote` keeps one pull request to the default branch, and a red branch stops landings.
+- **Teammates on other machines.** Opt-in sharing through your Git remote publishes work metadata, not source contents.
 
 ## How it works
 
-One Rust executable runs the local coordinator, the hooks, the CLI and a stdio MCP server, with history in a local SQLite database. You start your agents as usual, and their hooks ask the coordinator before supported edits. No account or hosted service is required. [ADR 0001](docs/adr/0001-local-coordination.md) and the [architecture overview](docs/architecture.md) explain the design.
+One Rust executable runs the local coordinator, the hooks, the CLI and a stdio MCP server, with history in a local SQLite database. No account or hosted service is required. [How LangSpan works](docs/concepts/how-langspan-works.md) draws the write flow, and [ADR 0001](docs/adr/0001-local-coordination.md) records the design.
+
+```mermaid
+flowchart LR
+    Host["Agent host"] -->|"asks before a write"| Hook["Hooks"]
+    Hook -->|"Unix socket"| Coord["Coordinator"]
+    Coord -->|"appends events"| State[("SQLite")]
+    Coord -->|"reads"| Git["Git"]
+    Coord -->|"refusal or briefing"| Hook
+    CLI["CLI and MCP"] -->|"same operations"| Coord
+```
+
+*Figure 2. Every interface calls the same coordinator, which is the only writer of the state.*
 
 | Host | Status |
 | --- | --- |
@@ -166,10 +137,10 @@ LangSpan no longer supports Gemini CLI; to remove an earlier install, see [the c
 
 ## Documentation
 
-- [Install and verify](docs/install.md)
-- [Usage guide](docs/usage.md): setup, hooks, CLI, [MCP](docs/usage.md#mcp) and configuration
-- [Detailed product reference](docs/reference-overview.md): what agents see, and evidence per feature
-- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
+- [Documentation index](docs/README.md): quickstart, how-to guides, reference and concepts
+- [Quickstart](docs/quickstart.md) and [install guide](docs/install.md)
+- [Usage guide](docs/usage.md), with [MCP](docs/usage.md#mcp) and configuration
+- [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Security model](docs/security/threat-model.md)
 - [Coordination benchmark](benchmarks/coordination/README.md)
 
