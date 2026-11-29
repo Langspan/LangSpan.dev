@@ -1,0 +1,1 @@
+the `example_recorded`, `example_shown` and `example_retired` events of worked examples (roadmap C11, issue #48)

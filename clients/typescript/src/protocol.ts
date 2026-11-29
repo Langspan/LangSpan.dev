@@ -54,6 +54,7 @@ export const CAPABILITIES = [
   "trails",
   "versioned_keys",
   "withheld_events",
+  "worked_examples",
 ] as const;
 
 /**

@@ -1,12 +1,13 @@
 //! Worked examples (issue #48): which finished task leaves one, and which
-//! prompt is offered it. Pure rules over constructed records.
+//! prompt is offered it, and what their events keep. Pure rules over
+//! constructed records and event logs.
 
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    Asking, CheckRecord, CheckResult, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Example,
-    ExampleDefinition, FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, is_test_path,
-    keep_example, offer_example, record_example,
+    Asking, CheckRecord, CheckResult, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Event, Example,
+    ExampleDefinition, FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, State, Workspace,
+    WorkspaceId, apply, is_test_path, keep_example, offer_example, record_example,
 };
 
 const WALL: u64 = 1_800_000_000_000;
@@ -389,4 +390,154 @@ fn test_files_are_known_by_their_path() {
     ] {
         assert!(!is_test_path(path), "{path}");
     }
+}
+
+/// The state a log of `events` folds to, after registering workspace "ws".
+fn fold(events: &[Event]) -> Result<State, String> {
+    let mut state = State::default();
+    let registered = Event::WorkspaceRegistered {
+        workspace: Workspace {
+            workspace_id: "ws".into(),
+            root: "/repos/ws".into(),
+            verified_overlaps: Vec::new(),
+        },
+    };
+    for event in std::iter::once(&registered).chain(events) {
+        apply(&mut state, event).map_err(|e| e.to_string())?;
+    }
+    Ok(state)
+}
+
+fn ws() -> WorkspaceId {
+    "ws".into()
+}
+
+fn offered(state: &State, session_id: &str) -> BTreeSet<String> {
+    state.examples_offered(&ws(), &session_id.into())
+}
+
+fn recorded(example: Example) -> Event {
+    Event::ExampleRecorded { example }
+}
+
+fn shown(example_id: &str, session_id: &str, wall_ms: u64) -> Event {
+    Event::ExampleShown {
+        workspace_id: "ws".into(),
+        example_id: example_id.into(),
+        session_id: session_id.into(),
+        wall_ms,
+    }
+}
+
+#[test]
+fn a_recorded_example_is_kept_and_an_offer_is_remembered_per_session() {
+    let state = fold(&[
+        recorded(invoices_example()),
+        shown("example-1", "codex.bob", WALL + 60_000),
+    ])
+    .unwrap();
+    let kept = state.examples(&ws());
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].offered_wall_ms, WALL + 60_000);
+    assert_eq!(offered(&state, "codex.bob"), set(&["example-1"]));
+    assert!(offered(&state, "codex.carol").is_empty());
+    assert!(state.examples(&"other".into()).is_empty());
+}
+
+#[test]
+fn a_retired_example_is_kept_no_more_and_its_offers_go_with_it() {
+    let retired = Event::ExampleRetired {
+        workspace_id: "ws".into(),
+        example_id: "example-1".into(),
+    };
+    let state = fold(&[
+        recorded(invoices_example()),
+        shown("example-1", "codex.bob", WALL + 60_000),
+        retired.clone(),
+        // Shown or retired again after it went: nothing to change.
+        shown("example-1", "codex.bob", WALL + 120_000),
+        retired,
+    ])
+    .unwrap();
+    assert!(state.examples(&ws()).is_empty());
+    assert!(offered(&state, "codex.bob").is_empty());
+}
+
+#[test]
+fn a_sessions_new_example_replaces_its_last_and_starts_unoffered() {
+    let state = fold(&[
+        recorded(invoices_example()),
+        shown("example-1", "codex.bob", WALL + 60_000),
+        recorded(Example {
+            example_id: "example-2".into(),
+            ..invoices_example()
+        }),
+    ])
+    .unwrap();
+    let ids: Vec<&str> = state
+        .examples(&ws())
+        .iter()
+        .map(|e| e.example_id.as_str())
+        .collect();
+    assert_eq!(ids, ["example-2"]);
+    assert!(offered(&state, "codex.bob").is_empty());
+}
+
+#[test]
+fn an_example_past_its_bounds_or_of_an_unknown_workspace_is_refused() {
+    let mut cases = vec![
+        Example {
+            added: Vec::new(),
+            ..invoices_example()
+        },
+        Example {
+            example_id: String::new(),
+            ..invoices_example()
+        },
+        Example {
+            workspace_id: "nowhere".into(),
+            ..invoices_example()
+        },
+    ];
+    let mut wide = invoices_example();
+    wide.files = (0..9).map(|n| format!("src/f{n}.rs")).collect();
+    cases.push(wide);
+    let mut many = invoices_example();
+    many.used = (0..EXAMPLE_DEFINITIONS + 1)
+        .map(|n| def(&format!("h{n}"), "src/h.rs", "fn h()"))
+        .collect();
+    cases.push(many);
+    for example in cases {
+        assert!(fold(&[recorded(example.clone())]).is_err(), "{example:?}");
+    }
+    // Another session's example may not take a kept example's ID.
+    let taken = Example {
+        session_id: "codex.bob".into(),
+        ..invoices_example()
+    };
+    let error = fold(&[recorded(invoices_example()), recorded(taken)]).unwrap_err();
+    assert!(error.contains("another session"), "{error}");
+}
+
+#[test]
+fn a_session_offered_an_example_is_remembered_once_and_the_earliest_go_past_the_bound() {
+    let mut events = vec![recorded(invoices_example())];
+    events.push(shown("example-1", "s0", WALL + 1));
+    for n in 0..64 {
+        events.push(shown("example-1", &format!("s{n}"), WALL + 2));
+    }
+    let state = fold(&events).unwrap();
+    assert!(!offered(&state, "s0").is_empty());
+    events.push(shown("example-1", "s64", WALL + 3));
+    let state = fold(&events).unwrap();
+    assert!(offered(&state, "s0").is_empty());
+    assert!(!offered(&state, "s1").is_empty());
+    assert!(!offered(&state, "s64").is_empty());
+    // An earlier offer's time never winds the example's back.
+    let mut later = events.clone();
+    later.push(shown("example-1", "s9", WALL));
+    assert_eq!(
+        fold(&later).unwrap().examples(&ws())[0].offered_wall_ms,
+        WALL + 3
+    );
 }
