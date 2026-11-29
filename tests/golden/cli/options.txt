@@ -691,6 +691,26 @@ same: --json --apply --state-dir --request-id --root --home
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan git-hook install --root ROOT
+alone: exit 1: {"level":"error","message":"git rev-parse --path-format=absolute --show-toplevel --absolute-git-dir failed (exit status: 128). Git said: fatal: not a git repository {reason}"}
+same: --json --apply --state-dir --home
+--help -h
+  exit 0: the help
+--root
+  exit 1: {"level":"error","message":"duplicate option --root"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
+## langspan git-hook run pre-commit --root ROOT
+alone: exit 0: langspan: the commit check did not run (git rev-parse --path-format=absolute --show-toplevel --absolute-git-dir failed (exit status: 128). Git said: fatal: not a git repository {reason}
+same: --json --apply --state-dir --home
+--help -h
+  exit 0: the help
+--root
+  exit 1: {"level":"error","message":"duplicate option --root"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan message w text --request-id r1
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --state-dir --to --from

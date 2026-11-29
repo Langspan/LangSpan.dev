@@ -96,6 +96,8 @@ pub(crate) const COMMANDS: &[&str] = &[
     "recall w words",
     "commit --mine -m text",
     "adopt s2",
+    "git-hook install --root ROOT",
+    "git-hook run pre-commit --root ROOT",
     "message w text --request-id r1",
     "handoff s1 text --request-id r1",
     "ack s1 m1 --request-id r1",
