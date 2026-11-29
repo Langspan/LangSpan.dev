@@ -56,6 +56,7 @@ impl Log {
                 paths: paths.iter().map(|path| (*path).into()).collect(),
                 peer_session_id: None,
                 input_digest: None,
+                renamed: Vec::new(),
                 at_ms,
                 generation,
             },

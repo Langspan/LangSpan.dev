@@ -156,7 +156,7 @@ pub use recent::{
 pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
 pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
-pub use rename_holds::{MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
+pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use report::{
     OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
     ReportKnown, ReportQuery, ReportSession, host_kind, known_sessions, open_intents, report,
@@ -1305,6 +1305,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             input_digest,
             at_ms,
             generation,
+            ..
         } => admission::apply_write_refused(
             state,
             session_id,

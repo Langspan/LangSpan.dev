@@ -69,6 +69,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
     ("refused_roots", None),
     ("remote_messages", None),
+    ("rename_held", None),
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
@@ -441,6 +442,11 @@ fn event_needs(event: &Event) -> Needs {
             kind: langspan_core::RefusalKind::LandingHeld,
             ..
         } => Needs::Capability("landing_held"),
+        // A kind, with its `renamed`, no frozen version reads (issue #810).
+        E::WriteRefused {
+            kind: langspan_core::RefusalKind::RenameHeld,
+            ..
+        } => Needs::Capability("rename_held"),
         // Made by a client's reader, never sent: no daemon holds one.
         E::Opaque { .. } => Needs::Capability("opaque_events"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),

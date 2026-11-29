@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "refusal_outcomes",
   "refused_roots",
   "remote_messages",
+  "rename_held",
   "rename_holds",
   "renames",
   "reservations",

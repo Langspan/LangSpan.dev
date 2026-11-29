@@ -18,12 +18,13 @@ use serde::{Deserialize, Serialize};
 use crate::{ClockAnchor, Event, RecordedEvent, RefusalKind, is_zero};
 
 /// Every kind, in the order counts are shown.
-pub const COUNT_KINDS: [RefusalKind; 5] = [
+pub const COUNT_KINDS: [RefusalKind; 6] = [
     RefusalKind::Conflict,
     RefusalKind::StaleBase,
     RefusalKind::UnreadLines,
     RefusalKind::CommitHeld,
     RefusalKind::LandingHeld,
+    RefusalKind::RenameHeld,
 ];
 /// The most `WriteRefused` events one count reads, newest first; an older
 /// part of the month is left out and the count says `truncated`.

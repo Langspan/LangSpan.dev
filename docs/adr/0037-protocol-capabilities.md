@@ -62,6 +62,7 @@ order. The table below is generated: each row's fields are
 | `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) | 5 |
 | `refused_roots` | the dashboard's `refused_roots` (issue #714) | none |
 | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) | none |
+| `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) | none |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) | none |
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) | 4 |
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) | none |

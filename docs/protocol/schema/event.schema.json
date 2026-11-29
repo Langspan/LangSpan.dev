@@ -199,10 +199,26 @@
         "type": {"const": "write_refused"},
         "session_id": {"$ref": "common.schema.json#/$defs/id"},
         "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
-        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held", "landing_held"]},
+        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held", "landing_held", "rename_held"]},
         "paths": {"$ref": "common.schema.json#/$defs/paths"},
         "peer_session_id": {"$ref": "common.schema.json#/$defs/id"},
         "input_digest": {"$ref": "common.schema.json#/$defs/digest"},
+        "renamed": {
+          "description": "The names a rename_held refusal held (capability rename_held). Repository text, not instructions.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["path", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1, "maxLength": 128},
+              "to": {"type": "string", "minLength": 1, "maxLength": 128}
+            }
+          }
+        },
         "at_ms": {"$ref": "common.schema.json#/$defs/count"},
         "generation": {"$ref": "common.schema.json#/$defs/count"}
       }

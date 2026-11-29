@@ -553,6 +553,7 @@ fn a_refusal_recorded_before_input_digests_were_kept_is_no_retry() {
         paths: vec!["src/lib.rs".into()],
         peer_session_id: None,
         input_digest: None,
+        renamed: Vec::new(),
         at_ms: START + MINUTE,
         generation: 1,
     });
@@ -1086,6 +1087,7 @@ impl Log {
             paths: vec![path.into()],
             peer_session_id: peer.map(str::to_owned),
             input_digest: input.map(digest),
+            renamed: Vec::new(),
             at_ms: now,
             generation: 1,
         });

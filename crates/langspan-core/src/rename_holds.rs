@@ -24,6 +24,40 @@ pub struct PeerCallers {
 /// Names one write check asks about as renamed or removed, at most.
 pub const MAX_RENAMED: usize = 8;
 
+/// A name a held write renamed (to `to`) or removed (`to` absent) in
+/// `path`, as a `rename_held` refusal records it (issue #810). Repository
+/// text, never instructions.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HeldRename {
+    pub path: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// `renamed` once it fits a `rename_held` refusal: 1 to `MAX_RENAMED`
+/// entries, each name 1 to 128 bytes without control characters, each
+/// path a relative repository path.
+pub(crate) fn validate_held(renamed: &[HeldRename]) -> Result<(), CoreError> {
+    let bad_name =
+        |name: &str| name.is_empty() || name.len() > 128 || name.chars().any(char::is_control);
+    let paths: Vec<String> = renamed.iter().map(|held| held.path.clone()).collect();
+    if renamed.is_empty()
+        || renamed.len() > MAX_RENAMED
+        || renamed
+            .iter()
+            .any(|held| bad_name(&held.name) || held.to.as_deref().is_some_and(bad_name))
+        || crate::validate::normalized_paths(&paths).is_err()
+    {
+        return Err(error(
+            "invalid_refusal",
+            "A held rename names 1 to 8 renamed names, each of 1 to 128 bytes without control characters, in relative repository paths",
+        ));
+    }
+    Ok(())
+}
+
 /// The asking session of a write check with `renamed`, once that session
 /// is current and the names are at most `MAX_RENAMED`, each of 1 to 128
 /// bytes without control characters.

@@ -365,6 +365,7 @@ pub(crate) fn decide_wait(
         paths: paths.clone(),
         peer_session_id: report.holder_session_id.cloned(),
         input_digest: report.input_digest.cloned(),
+        renamed: Vec::new(),
         at_ms: now_ms,
         generation: state.generation,
     };

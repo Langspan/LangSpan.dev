@@ -36,6 +36,7 @@ impl Log {
             peer_session_id: peer.map(Into::into),
             input_digest: None,
             at_ms: at,
+            renamed: Vec::new(),
             generation: 1,
         });
     }
@@ -197,6 +198,7 @@ fn a_refusal_of_a_generation_with_no_anchor_is_counted_not_listed() {
         paths: vec!["a.rs".into()],
         peer_session_id: None,
         input_digest: None,
+        renamed: Vec::new(),
         at_ms: 5,
         generation: 9,
     });
