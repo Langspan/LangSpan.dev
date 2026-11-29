@@ -67,8 +67,8 @@ export interface CountCommand {
 /** Read-only: the token counts recorded per session and model; capability `usage`. */
 export interface UsageCommand {
   op: "usage";
-  workspace_id?: string;
-  from_ms?: number;
+  workspace_id?: string | null;
+  from_ms?: number | null;
 }
 
 /** Read-only: the person's status line for the directory `root`. */

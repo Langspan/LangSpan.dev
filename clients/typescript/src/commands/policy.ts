@@ -60,6 +60,6 @@ export interface RecordWaitCommand {
 export interface RecordUsageCommand {
   op: "record_usage";
   session_id: string;
-  model?: string;
+  model?: string | null;
   tokens: TokenCounts;
 }
