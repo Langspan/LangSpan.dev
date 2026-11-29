@@ -28,6 +28,7 @@ been written down since this index was added.
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
+| Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/cla.rs` (issue #539); the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
@@ -1656,6 +1657,24 @@ leaves the run only as an artifact of that run. Its one writer,
 write` and no other scope, checks out nothing and runs no repository code;
 the issue text is the commit, the run's link and the artifact's link, never
 fuzz output.
+
+## The CLA check
+
+`cla.yml` asks each pull request's authors to sign [CLA.md](../../CLA.md)
+by comment (issue #539). It runs on `pull_request_target` and
+`issue_comment`, so a fork's pull request gets a token that can write:
+`contents: write`, to push signatures to the `cla-signatures` branch, and
+`statuses: write`, to set the `CLA` status. The boundary is fork-controlled
+data (commit metadata and comments) reaching a job that holds that token.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Elevation of privilege**: a fork's code runs with the writing token | The job checks out the base branch, never the pull request's head, keeps no checkout credentials, and runs only `scripts/cla.py` from that checkout. The pull request, its commits and comments arrive through `gh api` as JSON files; no field reaches a shell command or the script's text. `tests/cla.rs` holds that the workflow names no other ref. | The token can push any branch except protected ones; only code from the base branch holds it. |
+| **Spoofing**: a commit names a maintainer or a bot as its author | A commit's author is an email anyone can set, so the pull request's opener, whom GitHub authenticated, must also be signed or exempt. A signature counts only from a comment by the opener or a commit's author, and is stored by account id. Exemption for bots uses GitHub's `type: Bot`, not the login; for maintainers, the opener's `author_association` (`OWNER` or `MEMBER`), which GitHub sets, or a login in the repository variable `CLA_EXEMPT`, which only an administrator can change. A commit whose email has no account fails unless such a maintainer opened the pull request, and so answers for it. | A commit naming a login in `CLA_EXEMPT` passes as that maintainer's, so its opener must still be signed or exempt. Someone can open a pull request carrying another person's commits under their own signature; they then answer for those commits under the CLA, as the opener does under Apache-2.0 section 5. |
+| **Tampering**: a forged or altered signature record | Only the workflow pushes the branch; it writes the commenter's id and login from the API, never comment text. A ruleset can restrict the branch to the workflow's token. | Anyone with write access to the repository can edit the branch; its history shows who did. |
+| **Repudiation** | Each signature keeps the comment's URL and time and the CLA version, and is a commit on the branch. | A deleted comment leaves the record and its URL. |
+| **Denial of service**: a flood of comments or an oversized pull request | Only a comment holding the sign line starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 5 minutes. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
+| **Information disclosure** | The record holds public GitHub logins and ids, comment URLs and times, no email. | None known. |
 
 ## Mixed versions and `doctor`'s version check
 

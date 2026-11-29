@@ -1,0 +1,90 @@
+name: CLA
+# Every pull request's authors sign the contributor license agreement
+# (CLA.md) once, by commenting its sign line on the pull request. The job
+# records each signature on the `cla-signatures` branch and sets the commit
+# status `CLA` on the pull request's head. CONTRIBUTING.md explains it.
+on:
+  # pull_request_target, not pull_request: a fork's pull request gets a
+  # token that can write the signature and the status. The job runs this
+  # workflow and scripts/cla.py as they are on the base branch and never
+  # checks out, builds or runs the pull request's code; it reads the pull
+  # request, its commits and comments through the API as data.
+  pull_request_target: # zizmor: ignore[dangerous-triggers] - checks out only the base branch, runs no pull request code
+    types: [opened, reopened, synchronize]
+  # A new comment may be a signature. Only comments on a pull request that
+  # hold the sign line start the job.
+  issue_comment:
+    types: [created]
+  # A queued commit passed this check on its pull request; the queue needs
+  # the status on the merge group's commit too.
+  merge_group:
+permissions: {}
+concurrency:
+  # One run per pull request at a time, so two of its comments never race
+  # for the same signature; runs of different pull requests that push at
+  # once are retried by the script.
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number || github.sha }}
+  cancel-in-progress: false
+jobs:
+  cla:
+    name: CLA signatures
+    if: >-
+      github.repository == 'Langspan/LangSpan.dev' && (
+        github.event_name != 'issue_comment' || (
+          github.event.issue.pull_request &&
+          contains(github.event.comment.body, 'I have read and agree to the LangSpan Individual Contributor License Agreement.')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # The cla-signatures branch, the only branch the job pushes.
+      contents: write
+      statuses: write
+      pull-requests: read
+    steps:
+      - name: Mark a merge group's commit
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: >-
+          gh api --method POST "repos/$REPO/statuses/$SHA" -f state=success -f context=CLA
+          -f description="Checked on the pull request before it was queued."
+      # Checkout's default ref here is the base branch (pull_request_target)
+      # or the default branch (issue_comment), never the pull request's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'merge_group'
+        with:
+          persist-credentials: false
+      - name: Record signatures and set the CLA status
+        if: github.event_name != 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          # Maintainers' logins, beyond the one who opens the pull request:
+          # a repository variable, so no login is written in the repository.
+          CLA_EXEMPT: ${{ vars.CLA_EXEMPT }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "not a pull request number: $PR" >&2; exit 1; }
+          gh auth setup-git
+          dir="$RUNNER_TEMP/cla"
+          mkdir -p "$dir"
+          gh api "repos/$REPO/pulls/$PR" > "$dir/pull.json"
+          base=$(jq -r .base.sha "$dir/pull.json")
+          sha=$(jq -r .head.sha "$dir/pull.json")
+          for c in "$base" "$sha"; do
+            [[ "$c" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected commit: $c" >&2; exit 1; }
+          done
+          # compare, not pulls/N/commits, which stops at 250 commits.
+          gh api --paginate "repos/$REPO/compare/$base...$sha?per_page=100" \
+            --jq '.commits[]' > "$dir/commits.jsonl"
+          gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]' > "$dir/comments.jsonl"
+          python3 -I -B scripts/cla.py --pull "$dir/pull.json" \
+            --commits "$dir/commits.jsonl" --comments "$dir/comments.jsonl" \
+            --cla CLA.md --exempt "$CLA_EXEMPT" \
+            --work "$dir/signatures" --remote "$SERVER/$REPO.git" > "$dir/status.json"
+          gh api --method POST "repos/$REPO/statuses/$sha" --input "$dir/status.json" > /dev/null
+          jq -r '"\(.state): \(.description)"' "$dir/status.json" >> "$GITHUB_STEP_SUMMARY"

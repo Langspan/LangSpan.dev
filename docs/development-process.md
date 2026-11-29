@@ -118,6 +118,13 @@ merge, as the ruleset for `main` requires them
 test shards ([which tests run when](#which-tests-run-when)), so a ruleset
 lists those two names and none of `Linux build` or `Linux tests 1`.
 
+The `CLA` status, from `cla.yml`, reports whether each author of a pull
+request has signed the [contributor license agreement](../CLA.md). It is a
+commit status rather than a check run, because a `pull_request_target`
+job's check run belongs to the base branch's commit; on a queued commit it
+passes at once. It isn't required yet: adding `CLA` to the ruleset is the
+owner's decision.
+
 `macOS` isn't required: the full macOS lane runs on the queue's commit and
 again on `main`, but the queue doesn't wait for it, because waiting doubled
 the time a pull request spent in the queue before the tests ran in shards.
