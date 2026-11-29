@@ -379,6 +379,13 @@ impl Github {
         issue.closed.is_none().then_some(issue.type_)
     }
 
+    /// Each issue's area label, for the issues that have one.
+    pub(super) fn areas(&self) -> BTreeMap<u64, String> {
+        (self.issues.iter())
+            .filter_map(|(number, issue)| Some((*number, issue.area.clone()?)))
+            .collect()
+    }
+
     /// The type and area of issue `number`, when it was read, open or closed.
     pub(super) fn type_and_area(&self, number: u64) -> Option<(&'static str, Option<&str>)> {
         let issue = self.issues.get(&number)?;

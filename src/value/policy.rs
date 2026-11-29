@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::Error;
 
 /// Where the policy is declared, relative to the repository root.
-pub(super) const PATH: &str = ".langspan/work-mix.json";
+pub(super) const PATH: &str = crate::issue_areas::POLICY_PATH;
 const LIMIT: usize = 4096;
 
 /// The classes of work, in the order the policy and the page give them.

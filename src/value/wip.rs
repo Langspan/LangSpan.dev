@@ -10,19 +10,8 @@ use serde_json::{Map, Value, json};
 
 use super::{github::Github, policy};
 
-/// The first `#N` in `text`, of 1 to 9 digits and not inside a word, a
-/// longer number or a character reference such as `&#39;`.
-pub(super) fn issue_named(text: &str) -> Option<u64> {
-    let word = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
-    let bytes = text.as_bytes();
-    text.match_indices('#').find_map(|(at, _)| {
-        let before = at.checked_sub(1).and_then(|i| bytes.get(i));
-        let rest = text.get(at + 1..)?;
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        let inside = word(before) || before == Some(&b'&') || word(rest.as_bytes().get(digits));
-        (!inside && (1..=9).contains(&digits)).then(|| rest.get(..digits)?.parse().ok())?
-    })
-}
+/// The first issue number a prompt names; the hooks read the same one.
+pub(super) use crate::issue_areas::issue_named;
 
 /// The section: how many sessions work now and how many name no issue;
 /// then, with GitHub's issues, each area's sessions and issues against

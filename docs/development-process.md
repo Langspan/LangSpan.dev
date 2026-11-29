@@ -79,7 +79,9 @@ explains them for any team using LangSpan.
 - **Limit work in progress.** The [limits above](#work-in-progress) apply,
   and at most one session works in each roadmap area (`area:` label) at
   once, the `wip` limit in `.langspan/work-mix.json`, which the Value view's
-  Work mix section reports.
+  Work mix section reports. A session whose prompt names an issue in an area
+  already at that limit is told so in one line of its next briefing; the line
+  names the area, the limit and the sessions in it, and never blocks.
 - **Hold an agreed work mix.** The repository aims for the shares in
   `.langspan/work-mix.json` (70% features, 20% bugs and 10% enablers), which
   the Value view's Work mix section compares with the landings. A pull
