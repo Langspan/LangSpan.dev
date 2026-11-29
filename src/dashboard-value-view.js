@@ -41,10 +41,15 @@ function shapesSvg(className, drawn, label) {
 // waits a frame, so a redrawn chart's new height is not reported back in
 // the same pass.
 const valueSizer = 'ResizeObserver' in window ? new ResizeObserver(() => window.requestAnimationFrame(sizeValuePlots)) : null;
-function plotBox(draw, label) {
+// The narrowest a chart is drawn; four small charts in a row at 1024 px are
+// about 210 px wide, and are drawn at that width too.
+const PLOT_MIN_W = 200;
+function plotBox(draw, label, H) {
   const box = el('div', 'vv-plot-box');
+  // The box keeps the chart's height before it is drawn.
+  box.style.minHeight = (H || 190) + 'px';
   box.draw = (width) => {
-    const node = shapesSvg('vv-plot', draw(Math.max(280, width)), label);
+    const node = shapesSvg('vv-plot', draw(Math.max(PLOT_MIN_W, width)), label);
     if (box.firstChild && box.firstChild.tagName === 'svg') box.firstChild.replaceWith(node); else box.prepend(node);
   };
   return box;
@@ -67,23 +72,17 @@ function valueState(title, detail, failed, tag) {
   return failed ? add(node, valueButton('button', 'Read it again', 'valueRetry')) : node;
 }
 
-function valueTile(tile, rows) {
+// A stat card is its label, its number and its change: no icon, no sparkline.
+function valueTile(tile) {
   const node = el('li', 'kpi' + (tile.state === 'connect' ? ' vv-off' : ''));
   const figure = el('p', 'kpi-value', tile.state === 'full' ? tile.value : '–');
   if (tile.state === 'full' && tile.unit) add(figure, el('span', 'bound', tile.unit));
-  add(node, add(el('p', 'kpi-label'), icon(tile.icon), tile.label), figure);
+  add(node, el('p', 'kpi-label', tile.label), figure);
   if (tile.state === 'connect') return add(node, connectLink());
   if (tile.state !== 'full') return add(node, el('p', 'kpi-note', tile.state === 'failed' ? 'Not read: ' + tile.why : 'No value yet'));
   const shown = el('span', null, tile.delta.text);
   shown.setAttribute('aria-hidden', 'true');
-  add(node, add(el('p', 'vv-delta vv-' + tile.delta.tone), icon(VALUE_ARROWS[tile.delta.dir]), shown, el('span', 'sr-only', tile.delta.said)));
-  const spark = rows && LangSpanValue.spark(rows, tile.key);
-  if (spark) {
-    const line = shapesSvg('vv-spark', spark);
-    line.setAttribute('preserveAspectRatio', 'none');
-    add(node, line);
-  }
-  return node;
+  return add(node, add(el('p', 'vv-delta vv-' + tile.delta.tone), icon(VALUE_ARROWS[tile.delta.dir]), shown, el('span', 'sr-only', tile.delta.said)));
 }
 
 // One chart: a ghost with the Connect GitHub link while GitHub is not
@@ -91,7 +90,7 @@ function valueTile(tile, rows) {
 function valueChart(m, spec) {
   const cell = add(el('div', 'vv-chart'), el('h3', null, spec.title), spec.sub ? el('p', 'vv-chart-sub', spec.sub) : null);
   if (spec.from === 'github' && m.connect) {
-    return add(cell, add(plotBox((W) => LangSpanValue.ghost(W, spec.H)),
+    return add(cell, add(plotBox((W) => LangSpanValue.ghost(W, spec.H), null, spec.H),
       add(el('div', 'vv-ghost'), add(el('div'), el('p', null, 'Needs GitHub: ' + spec.needs + '.'), connectLink()))));
   }
   if (!m[spec.from].ok) return add(cell, valueState('Not read', m[spec.from].why, true));
@@ -100,12 +99,17 @@ function valueChart(m, spec) {
   if (!first || first.empty) return add(cell, valueState('No value yet', 'No ' + spec.what + ' in the last ' + m.days + ' days.'));
   const key = el('div', 'vv-key');
   if (spec.series.length > 1) for (const s of spec.series) add(key, add(el('span'), el('span', 'vv-swatch ' + s.color), s.label));
+  if (spec.series[0].over && spec.target) add(key, add(el('span'), el('span', 'vv-swatch ' + spec.series[0].over), 'Above target'));
   if (first.trend) add(key, add(el('span', 'vv-trend'), el('span', 'vv-swatch'), spec.trend || 'Trend'));
   if (spec.target) add(key, add(el('span', 'vv-target'), el('span', 'vv-swatch'), 'Target'));
-  return add(cell, key, plotBox(draw, spec.title));
+  return add(cell, key, plotBox(draw, spec.title, first.H));
 }
-function valueCharts(m, specs, one) {
-  return add(el('div', 'vv-charts' + (one ? ' vv-one' : '')), ...specs.map((spec) => valueChart(m, spec)));
+// `one` puts each chart on a row of its own; `small` puts every chart in one
+// row of shorter ones (two rows on a tablet, one column on a phone).
+function valueCharts(m, specs, layout) {
+  const small = layout === 'small';
+  return add(el('div', 'vv-charts' + (layout ? ' vv-' + layout : '')),
+    ...specs.map((spec) => valueChart(m, small ? Object.assign({ H: 140 }, spec) : spec)));
 }
 function valueTable(head, body, label) {
   const row = (texts, heads) => add(el('tr'), ...texts.map((text, i) => {
@@ -137,35 +141,36 @@ function valueDelivery(m) {
     { from: 'delivery', title: 'Releases', kind: 'bars', whole: true, series: one('deploys', 'Releases'), what: 'releases' },
     { from: 'delivery', title: 'Lead time for changes', sub: 'Hours, first commit to release', kind: 'line', series: one('lead_h', 'Lead time'), unit: ' h',
       target: { v: 24, label: 'Elite: 24 h' }, what: 'released changes' },
-    { from: 'github', title: 'Change failure rate', sub: 'Main CI runs failed', kind: 'bars', zero: true, series: one('cfr', 'Failed', 'sbad'), unit: '%',
+    { from: 'github', title: 'Change failure rate', sub: 'Main CI runs failed', kind: 'bars', zero: true,
+      series: [{ key: 'cfr', label: 'Failed', color: 's1', over: 'sbad' }], unit: '%',
       target: { v: 5, label: 'Elite: 5%' }, what: 'completed CI runs on main', needs: 'failed runs on main from GitHub Actions' },
     { from: 'github', title: 'Recovery time', sub: 'Minutes, red to green', kind: 'line', series: one('recover_min', 'Recovery'), unit: ' min',
-      target: { v: 60, label: 'Elite: 60 min' }, what: 'red runs on main', needs: 'when main went red and green again' }]),
+      target: { v: 60, label: 'Elite: 60 min' }, what: 'red runs on main', needs: 'when main went red and green again' }], 'small'),
   valueNumbers(m, 'delivery', 'Numbers', [['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main runs', 'main_runs', 'github'],
     ['Failed', 'main_fail', 'github'], ['Failure rate (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'], ['Landed', 'merged', 'delivery'], ['Fixes', 'fix', 'delivery']])];
 }
 function valueBacklog(m) {
   const g = m.github, day = m.day, kinds = strings(g.kinds);
-  const filed = { from: 'github', title: 'Filed and closed', H: 230, trend: 'Closing rate, last 24 h', what: 'issues', needs: 'issues filed and closed',
+  const filed = { from: 'github', title: 'Scope and done', H: 230, trend: 'Closing rate, last 24 h', what: 'issues', needs: 'issues filed and closed',
     sub: g.ok ? count(day.open) + ' open. Last 24 h: ' + count(day.filed) + ' filed, ' + count(day.closed) + ' closed. Ticks are releases.' : '',
     series: [{ label: 'Filed', color: 's1' }, { label: 'Closed', color: 's2' }], draw: (W) => LangSpanValue.burn(g, m.delivery.releases, valueClock, W) };
-  if (!g.ok) return [valueCharts(m, [filed], true)];
-  const every = { from: 'github', title: 'Filed and closed, every 6 hours', kind: 'bars', whole: true, hours: 6, H: 200, rows: LangSpanValue.six(g), what: 'issues',
+  if (!g.ok) return [valueCharts(m, [filed], 'one')];
+  const every = { from: 'github', title: 'Filed and closed, every 6 hours', kind: 'bars', whole: true, hours: 6, H: 140, rows: LangSpanValue.six(g), what: 'issues',
     series: [{ key: 'closed', label: 'Closed', color: 's2' }, { key: 'filed', label: 'Filed', color: 's1' }] };
   const of = (map, kind) => String(count(map && map[kind]));
   const table = valueTable(['Kind', 'Filed, 24 h', 'Open'], [...kinds.map((kind) => [kind, of(g.filed_by_kind_24h, kind), of(g.open_by_kind, kind)]),
     ['All', String(count(day.filed)), String(count(day.open))]], 'Issues by kind');
   table.querySelector('tbody').lastChild.className = 'vv-all';
   const note = g.truncated === true ? add(el('p', 'vv-gap'), 'More than 1,000 items of one kind: the oldest are not counted.') : null;
-  return [valueCharts(m, [filed, every], true), table, note];
+  return [valueCharts(m, [filed, every], 'one'), table, note];
 }
 function valueCost(m) {
   const t = m.tokens;
   if (!t.ok) return [valueState('Token usage could not be read', t.why, true)];
   if (!count(t.messages)) return [valueState('No value yet', 'No token usage in the last ' + m.days + ' days: ' + str(t.source) + '.')];
   return [valueCharts(m, [
-    { from: 'tokens', title: 'Tokens used', sub: 'Millions, cache reads included', kind: 'bars', series: one('tokens_m', 'Tokens'), unit: 'M', what: 'token usage' },
-    { from: 'tokens', title: 'Tokens per landed change', sub: 'Thousands, input and output; cache reads apart', kind: 'line', series: one('per_change_io_k', 'Per change'),
+    { from: 'tokens', title: 'Tokens used', sub: 'Millions, cache reads included', kind: 'bars', H: 140, series: one('tokens_m', 'Tokens'), unit: 'M', what: 'token usage' },
+    { from: 'tokens', title: 'Tokens per landed change', sub: 'Thousands, input and output; cache reads apart', kind: 'line', H: 140, series: one('per_change_io_k', 'Per change'),
       unit: 'k', what: 'landed changes to divide by' }]),
   valueNumbers(m, 'cost', 'Numbers', [['Tokens (M)', 'tokens_m', 'tokens'], ['Uncached input', 'tok_in', 'tokens'], ['Cache reads', 'tok_cache', 'tokens'],
     ['Output', 'tok_out', 'tokens'], ['Landed', 'merged', 'delivery'], ['Per change (k)', 'per_change_io_k', 'tokens'],
@@ -176,7 +181,7 @@ function valueWork(m) {
   if (!c.ok) return [valueState('The coordinator’s log could not be read', c.why, true)];
   if (!count(c.events)) return [valueState('No value yet', 'The coordinator has recorded no events.')];
   const sum = (key) => m.rows.reduce((total, row) => total + (row[key] || 0), 0);
-  return [add(el('ul', 'vv-work'), ...LangSpanValue.WORK.map((spec) => valueTile(LangSpanValue.tile(m, spec), m.rows))),
+  return [add(el('ul', 'vv-work'), ...LangSpanValue.WORK.map((spec) => valueTile(LangSpanValue.tile(m, spec)))),
     add(el('p', 'vv-gap'), icon('arrow-flat'), 'Not measured yet: how often a person steps in per landed change. ' + sum('settled') + ' of ' + sum('refused')
       + ' refused writes in the last ' + m.days + ' days were completed by the same agent.' + (c.complete === false ? ' The log is still being read; these are the figures so far.' : '')),
     valueMore('work', 'Charts by window', valueCharts(m, [
@@ -194,7 +199,7 @@ function valueFlow(m) {
       target: { v: 45, label: 'Target: 45 min' }, what: 'merged pull requests', needs: 'when each pull request opened and merged' },
     { from: 'github', title: 'Bugs filed', kind: 'bars', whole: true, series: one('bugs', 'Bugs', 's2'), what: 'issues labeled bug', needs: 'issues labeled bug' },
     { from: 'github', title: 'Review debt', sub: 'Open follow-up issues', kind: 'line', zero: true, series: one('debt', 'Review debt'),
-      target: { v: 5, label: 'Target: 5' }, what: 'review follow-up issues', needs: 'open review follow-up issues' }]),
+      target: { v: 5, label: 'Target: 5' }, what: 'review follow-up issues', needs: 'open review follow-up issues' }], 'small'),
   valueNumbers(m, 'flow', 'Every window', [['Landed', 'merged', 'delivery'], ['Features', 'feat', 'delivery'], ['Fixes', 'fix', 'delivery'], ['Cycle (min)', 'cycle_min', 'github'],
     ['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main failure (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'],
     ['Bugs', 'bugs', 'github'], ['Open issues', 'open', 'github'], ['Review debt', 'debt', 'github'], ['Agents', 'conc', 'coordination'], ['Refused', 'refused', 'coordination'],
@@ -273,7 +278,6 @@ function valueDue() {
 }
 function startValue() {
   const view = byId('value-view'), sheet = byId('value-sheet');
-  for (const node of view.querySelectorAll('[data-value-icon]')) node.prepend(icon(node.dataset.valueIcon));
   view.addEventListener('click', (event) => {
     const hit = (mark) => event.target.closest('[data-' + mark + ']');
     const copy = hit('copy');

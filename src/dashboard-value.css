@@ -1,4 +1,4 @@
-/* Hallmark · v2.0.0 · shape: app screen · theme: LangSpan dashboard tokens (project system, src/dashboard.html) · screen: Value view, a headline strip, then delivery, backlog, cost, LangSpan at work and flow panels · states: loading, empty, error, full · signature: the headline strip, each figure with its measured change from the 24 hours before */
+/* Hallmark · v2.0.0 · shape: app screen · theme: LangSpan dashboard tokens (project system, src/dashboard.html) · screen: Value view, a headline strip, then backlog, delivery, cost, coordination and flow panels · states: loading, empty, error, full · signature: the headline strip, each figure with its measured change from the 24 hours before */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, it shares the Live page's panel recipe on purpose (one product, one system); the strip of measured arrows is the one object this view is known by */
 /* Hallmark · waive 24b · the Value view's 6, 14 and 18px spacing copies the dashboard's panel recipe · Value must sit beside the Live view's panels without a visible seam */
 /* The Value view (issue #658, ADR 0045). It reuses the dashboard's parts
@@ -29,6 +29,10 @@
 .vv-charts.vv-one { grid-template-columns: minmax(0, 1fr); }
 .vv-charts.vv-one .vv-chart:nth-child(even) { border-left: 0; }
 .vv-charts.vv-one .vv-chart:nth-child(2) { border-top: 1px solid var(--rule); }
+/* Small charts: one row of four, two of two on a tablet, one column on a phone. */
+.vv-charts.vv-small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vv-charts.vv-small .vv-chart { border-top: 0; border-left: 1px solid var(--rule); }
+.vv-charts.vv-small .vv-chart:first-child { border-left: 0; }
 .vv-chart-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 .vv-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-muted); margin-top: 6px; }
 .vv-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
@@ -36,14 +40,14 @@
 .vv-trend .vv-swatch, .vv-target .vv-swatch { width: 14px; height: 0; border-radius: 0; vertical-align: 3px; background: none;
   border-top: 2px dotted var(--text-muted); }
 .vv-target .vv-swatch { border-top: 2px dashed var(--good); }
-.vv-plot-box { position: relative; margin-top: 8px; min-height: 190px; }
+.vv-plot-box { position: relative; margin-top: 8px; }
 .vv-plot { display: block; width: 100%; height: auto; overflow: visible; }
 .vv-plot text { font: 11px var(--sans); fill: var(--text-muted); font-variant-numeric: tabular-nums; }
 .vv-plot .end { fill: var(--text); font-weight: 600; stroke: var(--raised); stroke-width: 4px; paint-order: stroke; }
 .vv-plot .target-label { fill: var(--good); }
 .s1 { --c: var(--vv-s1); } .s2 { --c: var(--vv-s2); } .s3 { --c: var(--vv-s3); } .sbad { --c: var(--bad); }
 .vv-plot rect, .vv-plot .dot { fill: var(--c); }
-.vv-plot .line, .vv-spark .line { fill: none; stroke: var(--c); stroke-width: 2px; stroke-linejoin: round; }
+.vv-plot .line { fill: none; stroke: var(--c); stroke-width: 2px; stroke-linejoin: round; }
 .vv-plot .dot, .vv-plot .open { stroke: var(--raised); stroke-width: 2px; }
 .vv-plot .open { fill: var(--raised); stroke: var(--c); }
 .vv-plot .partial { opacity: .45; }
@@ -53,9 +57,6 @@
 .vv-plot .release { stroke: var(--text); stroke-width: 2px; }
 .vv-plot .area, .vv-plot .ghost { fill: var(--sunken); }
 .vv-plot .hit { fill: transparent; }
-.vv-spark { display: block; width: 100%; height: 34px; margin-top: 8px; overflow: visible; }
-.vv-spark .line { stroke-width: 1.5px; }
-.vv-spark .dot { fill: var(--c); }
 .vv-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 .vv-table th, .vv-table td { text-align: right; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .vv-table th:first-child, .vv-table td:first-child { text-align: left; }
@@ -118,9 +119,12 @@ dialog.vv-sheet::backdrop { background: var(--vv-scrim); }
   .vv-work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vv-work .kpi:nth-child(3) { border-left: 0; }
   .vv-work .kpi:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .vv-charts.vv-small { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vv-charts.vv-small .vv-chart:nth-child(odd) { border-left: 0; }
+  .vv-charts.vv-small .vv-chart:nth-child(n+3) { border-top: 1px solid var(--rule); }
 }
 @media (max-width: 767px) {
-  .vv-charts { grid-template-columns: minmax(0, 1fr); }
-  .vv-charts .vv-chart:nth-child(even) { border-left: 0; }
-  .vv-charts .vv-chart:nth-child(2) { border-top: 1px solid var(--rule); }
+  .vv-charts, .vv-charts.vv-small { grid-template-columns: minmax(0, 1fr); }
+  .vv-charts .vv-chart:nth-child(even), .vv-charts.vv-small .vv-chart { border-left: 0; }
+  .vv-charts .vv-chart:nth-child(2), .vv-charts.vv-small .vv-chart:nth-child(n+2) { border-top: 1px solid var(--rule); }
 }
