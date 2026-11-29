@@ -747,7 +747,10 @@ fn the_served_page_offers_moments_from_a_real_hold() {
         assert!(page.body.contains(part), "the served page lacks {part}");
     }
     // No request beyond the dashboard's own API, and no marker left unfilled.
-    assert!(!page.body.contains("/*langspan:"), "a marker was not filled");
+    assert!(
+        !page.body.contains("/*langspan:"),
+        "a marker was not filled"
+    );
     assert!(
         !page.body.contains("fetch('http"),
         "the page asks another origin"
