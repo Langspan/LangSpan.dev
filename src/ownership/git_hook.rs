@@ -6,7 +6,7 @@
 //! any failure to decide lets the commit through with one line saying so.
 
 use super::attribution::{Reading, file_owners, is_live, lines_of};
-use super::commit::{diff, live_in};
+use super::commit::{diff, live_at};
 use super::commit_mine::{checkout_paths, git_in};
 use crate::journal;
 use std::{
@@ -202,26 +202,10 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
     if entries.is_empty() {
         return Ok(Verdict::Pass(None));
     }
-    let request = langspan_core::Command::StatusLine {
-        root: top.to_string_lossy().into_owned(),
-        from_ms: 0,
-    };
-    let workspace = match crate::client::call_until(
-        state_dir,
-        &crate::protocol::Request::new("read", request),
-        deadline,
-    ) {
-        Ok(response) => match response.outcome {
-            langspan_core::Outcome::StatusLine { line } => line.workspace_id,
-            _ => None,
-        },
-        Err(error) => return Err(format!("coordinator: {error}").into()),
-    };
     // No registered workspace: no session is live here.
-    let Some(workspace) = workspace else {
+    let Some(live) = live_at(state_dir, top, deadline)? else {
         return Ok(Verdict::Pass(None));
     };
-    let live = live_in(state_dir, &workspace, deadline)?;
     let claims = journal::by_file(&entries);
     // Session -> path -> where.
     let mut found: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();

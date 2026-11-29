@@ -361,6 +361,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words.starts_with(&["plan"]),
+        values: &["--units"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| matches!(words, ["graph", "import", _]),
         values: &["--in"],
         apply: true,
@@ -575,6 +580,37 @@ pub(crate) fn absolute_option(
     path.into_os_string()
         .into_string()
         .map_err(|_| format!("{name} must be a UTF-8 path").into())
+}
+
+/// The planned units of `plan --units FILE`: a JSON array of units, or an
+/// object holding it as `units`. Read here, in the caller's directory, and
+/// bounded before it is read.
+pub(crate) fn plan_units(
+    options: &mut BTreeMap<String, String>,
+) -> Result<Vec<langspan_core::PlanUnit>, langspan::Error> {
+    use std::io::Read;
+    const MAX_BYTES: u64 = 1 << 20;
+    let name = options
+        .remove("--units")
+        .ok_or("--units FILE.json is required")?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&name)
+        .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("cannot read --units {name}: {e}"))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(format!("--units {name} is over 1 MiB; split the plan").into());
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Units {
+        List(Vec<langspan_core::PlanUnit>),
+        Wrapped { units: Vec<langspan_core::PlanUnit> },
+    }
+    match serde_json::from_slice(&bytes)
+        .map_err(|e| format!("--units {name} is not a list of units: {e}"))?
+    {
+        Units::List(units) | Units::Wrapped { units } => Ok(units),
+    }
 }
 
 pub(crate) fn number(

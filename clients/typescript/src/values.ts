@@ -316,7 +316,12 @@ export interface ScanCoverage {
 /** Where a recap's "since" starts (`since.rs`). */
 export type SinceFrom = { kind: "seq"; seq: number } | { kind: "away"; after_ms: number };
 
-export type RefusalKind = "conflict" | "stale_base" | "unread_lines" | "commit_held";
+export type RefusalKind =
+  | "conflict"
+  | "stale_base"
+  | "unread_lines"
+  | "commit_held"
+  | "landing_held";
 
 export type PolicyCase =
   | "advisory"
@@ -348,4 +353,11 @@ export interface TrailFacts {
 export interface ToSymbol {
   name: string;
   files?: string[];
+}
+
+/** One piece of planned work: its files and the names it will change. */
+export interface PlanUnit {
+  id: string;
+  paths?: string[];
+  symbols?: string[];
 }

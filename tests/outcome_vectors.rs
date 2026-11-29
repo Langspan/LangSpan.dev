@@ -122,6 +122,7 @@ vectors! {
     GraphInflight => "graph-inflight-outcome-v10.json",
     GraphPath => "graph-path-outcome-v10.json",
     GraphMap => "graph-map-outcome-v10.json",
+    PlanWork => "plan-work-outcome-v10.json",
     GraphExported => "graph-exported-outcome-v10.json",
     GraphImported => "graph-imported-outcome-v10.json",
     CallBreaks => "call-breaks-outcome-v10.json",

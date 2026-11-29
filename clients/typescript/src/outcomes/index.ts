@@ -115,6 +115,7 @@ import type {
   GraphInflightOutcome,
   GraphPathOutcome,
   GraphMapOutcome,
+  PlanWorkOutcome,
   GraphExportedOutcome,
   GraphImportedOutcome,
   CallBreaksOutcome,
@@ -190,6 +191,7 @@ export const OUTCOME_TYPES = [
   "message_status",
   "note_anchors_observed",
   "observed",
+  "plan_work",
   "policy",
   "presence",
   "presence_observed",
@@ -350,6 +352,7 @@ export type Outcome =
   | GraphInflightOutcome
   | GraphPathOutcome
   | GraphMapOutcome
+  | PlanWorkOutcome
   | GraphExportedOutcome
   | GraphImportedOutcome
   | CallBreaksOutcome

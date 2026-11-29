@@ -3,7 +3,7 @@
 //! `refactor rename` and `refactor add-parameter`, which ask several, are
 //! passed on to their driver.
 
-use crate::flags::{absolute_option, number};
+use crate::flags::{absolute_option, number, plan_units};
 use crate::refactor::refactor;
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
@@ -209,6 +209,10 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 depth: u32::try_from(number(&mut options, "--depth", 1)?)
                     .map_err(|_| "--depth must be between 1 and 3")?,
+            },
+            ["plan", workspace] => Command::PlanWork {
+                workspace_id: (*workspace).into(),
+                units: plan_units(&mut options)?,
             },
             ["graph", "export", workspace] => Command::GraphExport {
                 workspace_id: (*workspace).into(),
@@ -433,6 +437,7 @@ pub(crate) fn request(
                 | Command::GraphBlindSpots { .. }
                 | Command::GraphPath { .. }
                 | Command::GraphMap { .. }
+                | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
                 | Command::GraphExport { .. }
                 | Command::GraphImport { .. }

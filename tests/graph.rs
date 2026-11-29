@@ -5497,3 +5497,144 @@ mod library {
         assert!(again[0].pass > first[0].pass, "{first:?} {again:?}");
     }
 }
+
+/// `plan` through the real CLI, daemon and indexer (roadmap B18, issue #34).
+fn plan(w: &World, units: &Value) -> Value {
+    let file = w.base.join("units.json");
+    fs::write(&file, units.to_string()).unwrap();
+    let (code, text) = w.cli(&["plan", "app", "--units", file.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{text}");
+    serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
+}
+
+#[test]
+fn planned_units_on_unrelated_files_are_separate_and_a_mention_joins_them() {
+    let w = World::new();
+    w.wait_for("the first index", "symbol", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    // upload.rs exports `upload` and `gate`; main.rs mentions both;
+    // other.py mentions neither.
+    let plan_of = plan(
+        &w,
+        &json!([
+            {"id": "net", "paths": ["src/upload.rs"]},
+            {"id": "cli", "paths": ["src/main.rs"]},
+            {"id": "py", "paths": ["src/other.py"]},
+        ]),
+    );
+    assert_eq!(plan_of["type"], "plan_work", "{plan_of:#}");
+    assert_eq!(plan_of["groups"], json!([["net", "cli"], ["py"]]));
+    let edge = &plan_of["edges"][0];
+    assert_eq!(
+        (&edge["from"], &edge["to"], &edge["reason"]),
+        (&json!("net"), &json!("cli"), &json!("mentions"))
+    );
+    assert_eq!(plan_of["coverage"]["scanned"], true, "the coverage is told");
+    assert_eq!(plan_of["by_files_only"], false);
+    assert_eq!(plan_of["live"], json!([]));
+
+    // A unit naming a symbol it will change reaches the files mentioning it.
+    let by_symbol = plan(
+        &w,
+        &json!([
+            {"id": "a", "paths": ["src/other.py"], "symbols": ["gate"]},
+            {"id": "cli", "paths": ["src/main.rs"]},
+        ]),
+    );
+    assert_eq!(by_symbol["groups"], json!([["a", "cli"]]), "{by_symbol:#}");
+}
+
+#[test]
+fn a_planned_file_held_by_a_live_admission_or_intent_is_listed_under_live() {
+    let w = World::new();
+    w.wait_for("the first index", "symbol", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    for (session, request) in [("alice", "s-a"), ("bob", "s-b")] {
+        assert_eq!(
+            w.cli(&["session", "start", session, "app", "--request-id", request])
+                .0,
+            0
+        );
+    }
+    for args in [
+        &[
+            "admit",
+            "alice",
+            "src/other.py",
+            "--ttl-ms",
+            "60000",
+            "--request-id",
+            "adm-a",
+        ][..],
+        &[
+            "intent",
+            "set",
+            "bob",
+            "src/main.rs",
+            "--request-id",
+            "int-b",
+        ][..],
+    ] {
+        let (code, text) = w.cli(args);
+        assert_eq!(code, 0, "{args:?}: {text}");
+    }
+    let planned = plan(
+        &w,
+        &json!([
+            {"id": "py", "paths": ["src/other.py"]},
+            {"id": "cli", "paths": ["src/main.rs", "src/free.rs"]},
+        ]),
+    );
+    let live = planned["live"].as_array().unwrap();
+    let held: Vec<(&str, &str, &str)> = live
+        .iter()
+        .map(|held| {
+            (
+                held["unit"].as_str().unwrap(),
+                held["path"].as_str().unwrap(),
+                held["holder"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert!(
+        held.contains(&("py", "src/other.py", "alice")),
+        "{planned:#}"
+    );
+    assert!(held.contains(&("cli", "src/main.rs", "bob")), "{planned:#}");
+    assert_eq!(held.len(), 2, "src/free.rs is held by no one: {planned:#}");
+}
+
+#[test]
+fn a_plan_with_no_complete_scan_groups_by_shared_files_and_says_so() {
+    // The index opens late, so the first answer has no scan to read.
+    let w = World::with_daemon_env(vec![("LANGSPAN_TEST_INDEX_OPEN_DELAY_MS", "3000".into())]);
+    let planned = plan(
+        &w,
+        &json!([
+            {"id": "net", "paths": ["src/upload.rs"]},
+            {"id": "cli", "paths": ["src/main.rs"]},
+            {"id": "again", "paths": ["src/main.rs"]},
+        ]),
+    );
+    if planned["by_files_only"] == true {
+        assert_eq!(planned["groups"], json!([["net"], ["cli", "again"]]));
+        assert_eq!(planned["edges"][0]["reason"], "same_file");
+        assert_eq!(planned["coverage"]["scanned"], false);
+    } else {
+        // Scanned already on a fast machine: the mention joins all three.
+        assert_eq!(planned["groups"], json!([["net", "cli", "again"]]));
+    }
+}
+
+#[test]
+fn a_bad_plan_is_refused_with_what_to_fix() {
+    let w = World::new();
+    let file = w.base.join("units.json");
+    fs::write(&file, r#"[{"id":"a"},{"id":"a"}]"#).unwrap();
+    let (code, text) = w.cli(&["plan", "app", "--units", file.to_str().unwrap(), "--json"]);
+    assert_ne!(code, 0);
+    let reply: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(reply["outcome"]["code"], "invalid_request", "{text}");
+}

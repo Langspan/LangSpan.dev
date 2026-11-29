@@ -427,7 +427,7 @@ pub(crate) fn remember_refusal(
     at_ms: u64,
     generation: u64,
 ) {
-    if kind == RefusalKind::CommitHeld || generation != state.generation {
+    if kind.reported() || generation != state.generation {
         return;
     }
     let kept = state.unsettled.entry(session_id.into()).or_default();

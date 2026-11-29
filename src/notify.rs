@@ -457,6 +457,9 @@ pub fn notice_for(state: &State, event: &Event) -> Option<Notice> {
                     format!("commit held on {on} (changes of {peer})")
                 }
                 (RefusalKind::CommitHeld, None) => format!("commit held on {on}"),
+                (RefusalKind::LandingHeld, _) => {
+                    format!("landing held on {on} (the integration branch is red)")
+                }
             };
             Some(Notice {
                 kind: Kind::Refusal,

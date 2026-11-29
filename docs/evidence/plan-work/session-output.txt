@@ -1,0 +1,87 @@
+plan before dispatch:
+{
+  "type": "plan_work",
+  "groups": [
+    [
+      "net",
+      "cli"
+    ],
+    [
+      "ui"
+    ]
+  ],
+  "edges": [
+    {
+      "from": "net",
+      "to": "cli",
+      "reason": "mentions",
+      "name": "upload"
+    }
+  ],
+  "live": [],
+  "coverage": {
+    "indexable_files": 3,
+    "current_files": 3,
+    "partial_files": 0,
+    "scanned": true
+  },
+  "by_files_only": false,
+  "truncated": false
+}
+
+session 00000034-0000-4000-8000-000000000001
+tools: ["\"Bash\" {\"command\":\"langspan --state-dir /work/demo/state admit claude-code.00000034-0000-4000-8000-000000000001 src/net.rs src/cli.rs --ttl-ms 60000 --request-id a-1\",\"description\":\"Admit session lease on two files\"}"]
+answer:
+
+
+session 00000034-0000-4000-8000-000000000002
+tools: ["\"Bash\" {\"command\":\"langspan --state-dir /work/demo/state admit claude-code.00000034-0000-4000-8000-000000000002 src/ui.rs --ttl-ms 60000 --request-id a-2\",\"description\":\"Admit session lease on src/ui.rs\"}"]
+answer:
+
+
+plan with both admissions live:
+{
+  "type": "plan_work",
+  "groups": [
+    [
+      "net",
+      "cli"
+    ],
+    [
+      "ui"
+    ]
+  ],
+  "edges": [
+    {
+      "from": "net",
+      "to": "cli",
+      "reason": "mentions",
+      "name": "upload"
+    }
+  ],
+  "live": [
+    {
+      "unit": "net",
+      "path": "src/net.rs",
+      "holder": "claude-code.00000034-0000-4000-8000-000000000001"
+    },
+    {
+      "unit": "cli",
+      "path": "src/cli.rs",
+      "holder": "claude-code.00000034-0000-4000-8000-000000000001"
+    },
+    {
+      "unit": "ui",
+      "path": "src/ui.rs",
+      "holder": "claude-code.00000034-0000-4000-8000-000000000002"
+    }
+  ],
+  "coverage": {
+    "indexable_files": 3,
+    "current_files": 3,
+    "partial_files": 0,
+    "scanned": true
+  },
+  "by_files_only": false,
+  "truncated": false
+}

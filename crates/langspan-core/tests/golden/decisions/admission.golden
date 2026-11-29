@@ -417,7 +417,7 @@
   "outcome": {
     "type": "error",
     "code": "invalid_refusal",
-    "message": "Only a held commit is reported; the coordinator records the other refusals itself"
+    "message": "Only a held commit or landing is reported; the coordinator records the other refusals itself"
   }
 }
 ## refusal-unknown-session

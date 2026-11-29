@@ -433,7 +433,7 @@ cases! {
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown, BetweenSteps,
         AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
         GraphPath, GraphMap, GraphContext, GraphInflight, GraphExport, GraphImport, CheckWrite,
-        CheckCalls,
+        CheckCalls, PlanWork,
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold, Trails],
     "hosts" => [ObserveHosts],

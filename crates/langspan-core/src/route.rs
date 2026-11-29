@@ -42,6 +42,7 @@ impl Command {
             | Command::GraphBlindSpots { .. }
             | Command::GraphPath { .. }
             | Command::GraphMap { .. }
+            | Command::PlanWork { .. }
             | Command::GraphContext { .. }
             | Command::GraphInflight { .. }
             | Command::GraphExport { .. }

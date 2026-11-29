@@ -172,7 +172,7 @@ pub struct MonthCount {
 
 impl MonthCount {
     /// `March 2027: 17 refusals (9 conflict, 5 stale_base, 2 unread_lines,
-    /// 1 commit_held)`.
+    /// 1 commit_held, 0 landing_held)`.
     pub fn headline(&self, label: &str) -> String {
         let kinds: Vec<String> = COUNT_KINDS
             .iter()
@@ -493,7 +493,7 @@ mod tests {
         let text = count.text("March 2027");
         assert!(
             text.starts_with(
-                "March 2027: 17 refusals (9 conflict, 5 stale_base, 2 unread_lines, 1 commit_held)\nBy workspace: app 12, web 5\n"
+                "March 2027: 17 refusals (9 conflict, 5 stale_base, 2 unread_lines, 1 commit_held, 0 landing_held)\nBy workspace: app 12, web 5\n"
             ),
             "{text}"
         );
@@ -506,7 +506,7 @@ mod tests {
         let summary = count.summary("March 2027");
         assert!(
             summary.ends_with(
-                "1 commit_held) (truncated: counted from the newest 20000 refusal records only)"
+                "0 landing_held) (truncated: counted from the newest 20000 refusal records only)"
             ),
             "{summary}"
         );

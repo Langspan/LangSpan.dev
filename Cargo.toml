@@ -7,6 +7,11 @@ license = "Apache-2.0"
 repository = "https://github.com/Langspan/LangSpan.dev"
 homepage = "https://langspan.dev"
 
+# The path lives here so release-please skips the target-specific entry below:
+# it fails on a target dependency that has a path and no version.
+[workspace.dependencies]
+langspan-windows = { path = "crates/langspan-windows" }
+
 [package]
 name = "langspan"
 version = "0.15.1"
@@ -30,7 +35,7 @@ rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "tim
 
 # Safe wrappers for the Win32 calls LangSpan needs on Windows (ADR 0055).
 [target.'cfg(windows)'.dependencies]
-langspan-windows = { path = "crates/langspan-windows" }
+langspan-windows = { workspace = true }
 
 [dev-dependencies]
 rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
@@ -82,6 +87,11 @@ path = "tests/live/claude_land_skill.rs"
 name = "claude_skill_general"
 path = "tests/live/claude_skill_general.rs"
 
+# Issue #737: a commit removing a peer's just-committed line is held, naming it; ignored.
+[[test]]
+name = "claude_revert_hold"
+path = "tests/live/claude_revert_hold.rs"
+
 # Issue #88: the agent calls langspan_doctor on a real host; ignored.
 [[test]]
 name = "claude_doctor"
@@ -116,6 +126,11 @@ path = "tests/live/claude_typed_intents.rs"
 [[test]]
 name = "claude_message_paths"
 path = "tests/live/claude_message_paths.rs"
+
+# Issue #34: two real sessions work the groups `plan` gives; ignored.
+[[test]]
+name = "claude_plan_work"
+path = "tests/live/claude_plan_work.rs"
 
 [profile.release]
 lto = "thin"

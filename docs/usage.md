@@ -99,6 +99,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
 
+## [Deliver value first](usage/value-first-delivery.md)
+
 ## [Checks and landing](usage/checks-and-landing.md)
 
 ### [Automatic checks after a session's writes](usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes)

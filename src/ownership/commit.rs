@@ -273,6 +273,30 @@ pub(super) fn live_in(
     }
 }
 
+/// The live sessions of the workspace registered at checkout `top`; `None`
+/// when no workspace is registered there.
+pub(super) fn live_at(
+    state_dir: &Path,
+    top: &Path,
+    deadline: Instant,
+) -> Result<Option<BTreeSet<String>>, crate::Error> {
+    let request = Command::StatusLine {
+        root: top.to_string_lossy().into_owned(),
+        from_ms: 0,
+    };
+    let request = crate::protocol::Request::new("read", request);
+    let response = crate::client::call_until(state_dir, &request, deadline)
+        .map_err(|error| format!("coordinator: {error}"))?;
+    let workspace = match response.outcome {
+        Outcome::StatusLine { line } => line.workspace_id,
+        _ => None,
+    };
+    match workspace {
+        Some(workspace) => Ok(Some(live_in(state_dir, &workspace, deadline)?)),
+        None => Ok(None),
+    }
+}
+
 /// The commit guard, from the Bash pre-tool hook.
 pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant) -> Guarded {
     let steps = match crate::shell::git_steps(&call.command) {

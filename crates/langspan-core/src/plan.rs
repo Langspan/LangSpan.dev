@@ -22,6 +22,7 @@ pub const MAX_PLAN_SYMBOLS: usize = 64;
 /// One piece of planned work: the files it will change and the names it
 /// will change in them.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct PlanUnit {
     pub id: String,
     #[serde(default)]

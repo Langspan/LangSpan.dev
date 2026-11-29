@@ -111,6 +111,7 @@ vectors! {
         GraphBlindSpots => "graph-blind-spots-command-v10.json",
         GraphPath => "graph-path-command-v10.json",
         GraphMap => "graph-map-command-v10.json",
+        PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         GraphInflight => "graph-inflight-command-v10.json",
         GraphExport => "graph-export-command-v10.json",
@@ -247,6 +248,7 @@ fn recorded_route(op: &str) -> Route {
         | "trails" | "policy" | "holders" | "recall" => Route::Read,
         // A dry run without `apply`, as its vector sends it.
         "workspace_remove" => Route::Read,
+        "plan_work" => Route::Index,
         _ => Route::Decide,
     }
 }
