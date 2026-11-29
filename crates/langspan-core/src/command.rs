@@ -174,7 +174,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         base: Vec<ObservedFile>,
     },
-    AdmitTool {        session_id: String,
+    AdmitTool {
+        session_id: String,
         paths: Vec<String>,
         ttl_ms: u64,
         operation: ToolIdentity,
