@@ -187,13 +187,15 @@ fn the_page_meets_the_floor_for_labels_heads_and_states() {
 fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
     let start = SHELL.find("<section id=\"value-view\"").unwrap();
     let markup = &SHELL[start..SHELL.find("<!-- The Files panels").unwrap()];
+    // The owner's order (issue #730): the backlog leads.
     let order = [
+        "<h2 id=\"value-heading\">Delivery, cost and coordination</h2>",
         "data-region=\"strip\"",
-        "id=\"value-delivery\"",
         "id=\"value-backlog\"",
+        "id=\"value-delivery\"",
         "id=\"value-cost\"",
-        "id=\"value-test\"",
-        "id=\"value-work\"",
+        "<h2 id=\"value-work\">Coordination</h2>",
+        "What LangSpan did between agents, last 24 hours",
         "id=\"value-flow\"",
         "How these are measured",
         "id=\"value-sheet\"",
@@ -217,6 +219,10 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
     }
     // The policy allows no style attribute, and the claims table is gone.
     assert!(!markup.contains(" style=") && !markup.contains("vv-claims"));
+    // No controlled-test panel, and no icon in a section title or source tag
+    // (stat cards are drawn without one, and the browser check reads them).
+    assert!(!markup.contains("value-test") && !markup.contains("Controlled test"));
+    assert!(!markup.contains("data-value-icon") && !VALUE_VIEW.contains("valueIcon"));
     for markup_sink in [
         "innerHTML",
         "outerHTML",

@@ -88,27 +88,27 @@ var LangSpanValue = (function () {
   }
 
   const HEADLINE = [
-    { key: "merged", label: "Changes landed", icon: "land", better: "up", format: "count", from: "delivery" },
-    { key: "closed", label: "Issues closed", icon: "check", better: "up", format: "count", from: "github" },
-    { key: "lead_h", label: "Lead time", icon: "health", better: "down", format: "hours", from: "delivery" },
-    { key: "cfr", label: "Change failure rate", icon: "fail", better: "down", format: "percent", change: "points", from: "github" },
-    { key: "recover_min", label: "Recovery time", icon: "check", better: "down", format: "minutes", from: "github" },
-    { key: "per_change_io", label: "Tokens per change without cache reads", icon: "layers", better: "down", format: "tokens", from: "tokens" },
-    { key: "open", label: "Open issues", icon: "note", better: "down", format: "count", from: "github" },
-    { key: "deploys", label: "Releases", icon: "land", better: "up", format: "count", from: "delivery" },
+    { key: "merged", label: "Changes landed", better: "up", format: "count", from: "delivery" },
+    { key: "closed", label: "Issues closed", better: "up", format: "count", from: "github" },
+    { key: "lead_h", label: "Lead time", better: "down", format: "hours", from: "delivery" },
+    { key: "cfr", label: "Change failure rate", better: "down", format: "percent", change: "points", from: "github" },
+    { key: "recover_min", label: "Recovery time", better: "down", format: "minutes", from: "github" },
+    { key: "per_change_io", label: "Tokens per change without cache reads", better: "down", format: "tokens", from: "tokens" },
+    { key: "open", label: "Open issues", better: "down", format: "count", from: "github" },
+    { key: "deploys", label: "Releases", better: "up", format: "count", from: "delivery" },
   ];
   const WORK = [
-    { key: "settled_pct", label: "Overlaps settled by agents", icon: "ban", better: "up", format: "percent", change: "points", from: "coordination" },
-    { key: "iface", label: "Interface notices delivered", icon: "notice", better: "up", format: "count", from: "coordination" },
-    { key: "conc", label: "Agents working at once", icon: "users", better: null, format: "one", from: "coordination" },
-    { key: "per_agent", label: "Landed per agent", icon: "land", better: "up", format: "one", from: "coordination" },
+    { key: "settled_pct", label: "Overlaps settled by agents", better: "up", format: "percent", change: "points", from: "coordination" },
+    { key: "iface", label: "Interface notices delivered", better: "up", format: "count", from: "coordination" },
+    { key: "conc", label: "Agents working at once", better: null, format: "one", from: "coordination" },
+    { key: "per_agent", label: "Landed per agent", better: "up", format: "one", from: "coordination" },
   ];
 
   // One tile in one of four states: `connect` (GitHub is not connected, so
   // the tile keeps its place with a dash), `failed` (its source could not be
   // read, with why), `none` (no value in the last 24 hours) or `full`.
   function tile(m, spec) {
-    const base = { key: spec.key, label: spec.label, icon: spec.icon };
+    const base = { key: spec.key, label: spec.label };
     if (spec.from === "github" && m.connect) return Object.assign(base, { state: "connect" });
     if (m.error || !m[spec.from].ok) return Object.assign(base, { state: "failed", why: m.error || m[spec.from].why });
     const now = m.day[spec.key];
@@ -158,6 +158,7 @@ var LangSpanValue = (function () {
 
   // One chart of `rows`: gridlines, a label at each local day's first
   // window, bars side by side (`bars`), stacked (`stack`) or lines (`line`),
+  // a bar above the target in its series' `over` colour where it has one,
   // the target, the dotted trend of the first series (of the total, for a
   // stack), and one hover title per window. `empty` when no window has a
   // value above zero, or with `zero` (a rate, where zero is a reading) when
@@ -194,7 +195,8 @@ var LangSpanValue = (function () {
           const v = value(row, s);
           if (!v) return;
           const y = Y(base + v), gap = kind === "stack" && j < series.length - 1 ? 2 : 0;
-          shapes.push(["rect", { class: s.color + (row.partial ? " partial" : ""), x: px(FRAME.l + i * band + 2 + j * side),
+          const color = s.over && target && v > target.v ? s.over : s.color;
+          shapes.push(["rect", { class: color + (row.partial ? " partial" : ""), x: px(FRAME.l + i * band + 2 + j * side),
             y: px(y), width: px(Math.max(1, side ? side - 1 : band - 4)), height: px(Math.max(1, Y(base) - y - gap)), rx: 2 }]);
           if (kind === "stack") base += v;
         });
@@ -253,17 +255,6 @@ var LangSpanValue = (function () {
     return { W, H, shapes };
   }
 
-  // A tile's trend over the windows: one line and its newest point.
-  function spark(rows, key) {
-    const points = rows.map((row, i) => [i, num(row[key])]).filter(([, v]) => v !== null);
-    if (points.length < 2) return null;
-    const W = 200, H = 34, top = Math.max(1e-9, ...points.map((p) => p[1]));
-    const X = (i) => px((i / (rows.length - 1)) * W), Y = (v) => px(H - 3 - (v / top) * (H - 6));
-    const [i, v] = points[points.length - 1];
-    return { W, H, shapes: [["path", { class: "line s1", "vector-effect": "non-scaling-stroke", d: points.map(([x, y], j) => (j ? "L" : "M") + X(x) + " " + Y(y)).join(" ") }],
-      ["circle", { class: "dot s1", cx: X(i), cy: Y(v), r: 2.5 }]] };
-  }
-
   // Every charted value as text: one row per window, one column per figure.
   function table(rows, columns, clock, hours) {
     return { head: ["Window", ...columns.map((c) => c[0])],
@@ -282,5 +273,5 @@ var LangSpanValue = (function () {
     ];
   }
 
-  return { model, figures, tile, delta, trend, ceiling, plot, burn, six, ghost, spark, table, steps, FORMAT, HEADLINE, WORK };
+  return { model, figures, tile, delta, trend, ceiling, plot, burn, six, ghost, table, steps, FORMAT, HEADLINE, WORK };
 })();

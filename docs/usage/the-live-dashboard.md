@@ -74,14 +74,18 @@ theme; the theme button switches it.
 **Value** draws `GET /api/value` (below), read once a minute while the view
 shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom: the
 last 24 hours' merged changes, lead time, change failure rate, recovery time,
-tokens per change, open issues and releases; then Delivery, Backlog, Cost
-beside the controlled test, LangSpan at work, Flow, and how these are
-measured, collapsed. Each figure shows its change from the 24 hours before:
+tokens per change, open issues and releases; then Backlog, Delivery, Cost,
+Coordination, Flow, and how these are measured, collapsed. Backlog's "Scope
+and done" is the one large chart; Delivery and Flow are each one row of small
+charts (two rows on a tablet, one column on a phone). A figure is a number
+only, with no icon or sparkline. Each figure shows its change from the 24 hours before:
 an arrow for the direction, green when better, red when worse and gray for
 agents working at once, which has no better direction. Each chart is drawn
 per 4-hour window with a dotted least-squares trend over the closed windows
 (at least 3) and, where one is set, its target, and each has a table of its
-numbers. A region shows a skeleton while loading, "No value yet" while
+numbers. A change failure rate bar is red only above its target. Each chart
+is drawn at the width it is shown at, so its labels are 11 px on every
+screen, and drawn again when that width changes. A region shows a skeleton while loading, "No value yet" while
 empty, and the reason with **Read it again** when its source can't be read.
 While GitHub data is off, its figures keep their place with a dash or a gray
 chart and a **Connect GitHub** link; the button opens three steps to copy:
