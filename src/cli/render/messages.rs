@@ -2,7 +2,7 @@
 
 use langspan_core::{Message, ShownMessage};
 
-pub(super) fn print_message_sent(message: &Message) {
+pub(super) fn print_message_sent(message: &Message, now_concerned: Option<&[String]>) {
     println!(
         "{} {}. {}",
         match message.to {
@@ -35,6 +35,13 @@ pub(super) fn print_message_sent(message: &Message) {
             ),
         }
     );
+    if let Some(sessions) = now_concerned {
+        if sessions.is_empty() {
+            println!("No session is concerned now; one that becomes concerned is told.");
+        } else {
+            println!("Concerned now: {}.", sessions.join(", "));
+        }
+    }
 }
 
 pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::Error> {

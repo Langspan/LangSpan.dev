@@ -281,7 +281,7 @@ impl History {
             5 => {
                 let to = SESSIONS[self.random.below(3) as usize];
                 if to != session
-                    && let Outcome::MessageSent { message } = run(
+                    && let Outcome::MessageSent { message, .. } = run(
                         store,
                         &id,
                         Command::SendMessage {

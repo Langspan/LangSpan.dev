@@ -247,7 +247,7 @@ fn a_shared_message_is_published_for_thirty_minutes_and_delivered_locally_too() 
         ),
         1_000,
     ));
-    assert!(matches!(sent, Outcome::MessageSent { message } if message.remote));
+    assert!(matches!(sent, Outcome::MessageSent { message, .. } if message.remote));
     let publication = outbox(&mut state, &mut log, 1_000);
     assert_eq!(
         publication.messages,

@@ -576,13 +576,31 @@ fn sent(
     if remote {
         remote::remote_send(state, &message, now_ms)?;
     }
+    let now_concerned = matches!(message.to, Recipient::Paths { .. }).then(|| {
+        let mut sessions: Vec<String> = state
+            .sessions
+            .values()
+            .filter(|session| {
+                session.workspace_id == workspace_id
+                    && session.generation == generation
+                    && message.from.as_deref() != Some(session.session_id.as_str())
+                    && reaches(state, session, &message, now_ms)
+            })
+            .map(|session| session.session_id.clone())
+            .collect();
+        sessions.sort();
+        sessions
+    });
     Ok(Decision {
         events: vec![Event::MessageSent {
             message: message.clone(),
             at_ms: Some(now_ms),
             generation: Some(generation),
         }],
-        outcome: Outcome::MessageSent { message },
+        outcome: Outcome::MessageSent {
+            message,
+            now_concerned,
+        },
     })
 }
 
