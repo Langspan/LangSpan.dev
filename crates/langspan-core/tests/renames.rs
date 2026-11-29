@@ -312,7 +312,7 @@ fn a_moved_file_without_exports_takes_its_notes_and_is_not_held() {
         apply(&mut state, &event).unwrap();
     }
     assert_eq!(notes(&state)[0].paths, ["src/b.rs"]);
-    assert!(state.interface_notices.is_empty(), "{state:?}");
+    assert!(state.interface_notices().is_empty(), "{state:?}");
     let invalid = Some("invalid_notice".to_owned());
     assert_eq!(refused_at("src/b.rs", private), None);
     assert_eq!(

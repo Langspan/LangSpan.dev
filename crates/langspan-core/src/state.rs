@@ -61,10 +61,10 @@ pub struct State {
     /// Landings waiting for each push turn, keyed `workspace:onto`, first in
     /// line first, at most `MAX_TURN_QUEUE` each.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub turn_queues: BTreeMap<String, Vec<TurnWaiter>>,
+    pub(crate) turn_queues: BTreeMap<String, Vec<TurnWaiter>>,
     /// Interface changes per workspace, newest first, at most `MAX_NOTICES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub interface_notices: BTreeMap<String, Vec<InterfaceNotice>>,
+    pub(crate) interface_notices: BTreeMap<String, Vec<InterfaceNotice>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<String, Vec<Note>>,
@@ -260,6 +260,14 @@ impl State {
     pub fn unsettled(&self) -> &BTreeMap<String, Vec<UnsettledRefusal>> {
         &self.unsettled
     }
+    pub fn turn_queues(&self) -> &BTreeMap<String, Vec<TurnWaiter>> {
+        &self.turn_queues
+    }
+
+    pub fn interface_notices(&self) -> &BTreeMap<String, Vec<InterfaceNotice>> {
+        &self.interface_notices
+    }
+
     pub fn checkouts(&self) -> &BTreeMap<String, Vec<CheckoutChange>> {
         &self.checkouts
     }
