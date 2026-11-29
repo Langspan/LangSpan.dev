@@ -220,16 +220,15 @@ impl Failure {
 
 /// Run the notifier once, killing its process group at `DEADLINE`.
 pub fn show(program: &Path, args: &[String]) -> Result<(), (Failure, String)> {
-    use std::os::unix::process::CommandExt;
     let started = Instant::now();
-    let mut child = loop {
-        let spawned = Command::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn();
+    let (mut child, group) = loop {
+        let spawned = crate::process::group::spawn(
+            Command::new(program)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
         match spawned {
             Ok(child) => break child,
             // A file just written can be busy for a moment (another
@@ -243,13 +242,12 @@ pub fn show(program: &Path, args: &[String]) -> Result<(), (Failure, String)> {
             Err(error) => return Err((Failure::Failed, format!("cannot start: {error}"))),
         }
     };
-    let group = rustix::process::Pid::from_child(&child);
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => return Err((Failure::Failed, format!("exited with {status}"))),
             Ok(None) if started.elapsed() >= DEADLINE => {
-                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+                let _ = group.kill();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err((
@@ -259,7 +257,7 @@ pub fn show(program: &Path, args: &[String]) -> Result<(), (Failure, String)> {
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(error) => {
-                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+                let _ = group.kill();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err((Failure::Failed, error.to_string()));

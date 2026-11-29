@@ -1135,7 +1135,6 @@ pub fn run_command_reading(
 ) -> Result<(Ran, u64, Option<Vec<u8>>), String> {
     use std::io::{Read, Write};
     let (program, args) = argv.split_first().ok_or("give a command after --")?;
-    use std::os::unix::process::CommandExt;
     let (mut reader, writer) =
         std::io::pipe().map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
     let error_writer = writer
@@ -1143,16 +1142,15 @@ pub fn run_command_reading(
         .map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
     let started = Instant::now();
     // Its own process group, so everything it starts can be stopped with it.
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(writer)
-        .stderr(error_writer)
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("cannot start {program:?}: {e}"))?;
-    let group = rustix::process::Pid::from_child(&child);
+    let (mut child, group) = crate::process::group::spawn(
+        Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(writer)
+            .stderr(error_writer),
+    )
+    .map_err(|e| format!("cannot start {program:?}: {e}"))?;
     let (done, read) = std::sync::mpsc::channel::<Option<Vec<u8>>>();
     // Passed on to standard error as it comes, as before; kept while it fits.
     let reading = std::thread::Builder::new()
@@ -1178,11 +1176,11 @@ pub fn run_command_reading(
     if let Err(error) = reading {
         let _ = child.kill();
         let _ = child.wait();
-        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        let _ = group.kill();
         return Err(format!("cannot read the check's output: {error}"));
     }
     let (ran, duration_ms) =
-        wait_bounded(&mut child, group, started, limit).map_err(|e| e.to_string())?;
+        wait_bounded(&mut child, &group, started, limit).map_err(|e| e.to_string())?;
     // A process that left the group can hold the pipe open: its output is
     // not waited for beyond a second.
     let output = read.recv_timeout(Duration::from_secs(1)).ok().flatten();
@@ -1197,24 +1195,22 @@ pub(crate) fn run_command_logged(
     limit: Duration,
     log: &fs::File,
 ) -> Result<(Ran, u64), crate::Error> {
-    use std::os::unix::process::CommandExt;
     let (program, args) = argv.split_first().ok_or("give a command after --")?;
     let sink = || {
         log.try_clone()
             .map_err(|e| format!("cannot write the check's output to its log: {e}"))
     };
     let started = Instant::now();
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(sink()?)
-        .stderr(sink()?)
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("cannot start {program:?}: {e}"))?;
-    let group = rustix::process::Pid::from_child(&child);
-    Ok(wait_bounded(&mut child, group, started, limit)?)
+    let (mut child, group) = crate::process::group::spawn(
+        Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(sink()?)
+            .stderr(sink()?),
+    )
+    .map_err(|e| format!("cannot start {program:?}: {e}"))?;
+    Ok(wait_bounded(&mut child, &group, started, limit)?)
 }
 
 /// Wait for `child` until `limit` has passed since `started`, then stop
@@ -1222,7 +1218,7 @@ pub(crate) fn run_command_logged(
 /// a normal exit, would go on changing the tree after its result was taken.
 fn wait_bounded(
     child: &mut std::process::Child,
-    group: rustix::process::Pid,
+    group: &crate::process::group::ProcessGroup,
     started: Instant,
     limit: Duration,
 ) -> std::io::Result<(Ran, u64)> {
@@ -1237,7 +1233,7 @@ fn wait_bounded(
             None => std::thread::sleep(Duration::from_millis(20)),
         }
     };
-    let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    let _ = group.kill();
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok((ran, duration_ms))
 }

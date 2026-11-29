@@ -1,0 +1,161 @@
+//! Children that end together: a process group on Unix, a job object on
+//! Windows (ADR 0055). A check, notifier or helper LangSpan starts is
+//! started here, so stopping it stops whatever it started too, and the
+//! coordinator it serves is started detached from the host's terminal.
+
+use std::{
+    io,
+    process::{Child, Command},
+};
+
+/// The processes of one started child: the child and everything it starts.
+/// Clones name the same group. On Windows the job also ends them all when
+/// the last clone is dropped, as `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` does.
+#[derive(Clone, Debug)]
+pub(crate) struct ProcessGroup {
+    #[cfg(unix)]
+    leader: rustix::process::Pid,
+    #[cfg(windows)]
+    job: std::sync::Arc<langspan_windows::Job>,
+}
+
+/// Win32 process creation flags, from `WinBase.h`.
+#[cfg(windows)]
+mod flags {
+    /// A console program gets no console window.
+    pub(super) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    /// No console at all, so no window and no Ctrl-C from the host's.
+    pub(super) const DETACHED_PROCESS: u32 = 0x0000_0008;
+    /// Its own console process group, as `setpgid` gives on Unix.
+    pub(super) const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    /// Outside the job the starting process is in, where that job allows it.
+    pub(super) const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+}
+
+/// Starts `command` in a group of its own: a new process group on Unix; on
+/// Windows a new job, with no console window. On Windows a child that
+/// cannot be put in its job is killed and the error returned, so nothing
+/// runs outside a group that can stop it.
+pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let child = command.process_group(0).spawn()?;
+        let leader = rustix::process::Pid::from_child(&child);
+        Ok((child, ProcessGroup { leader }))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let job = langspan_windows::Job::new()?;
+        let mut child = command.creation_flags(flags::CREATE_NO_WINDOW).spawn()?;
+        if let Err(error) = job.assign(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        let job = std::sync::Arc::new(job);
+        Ok((child, ProcessGroup { job }))
+    }
+}
+
+impl ProcessGroup {
+    /// Kills every process still in the group.
+    pub(crate) fn kill(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            rustix::process::kill_process_group(self.leader, rustix::process::Signal::KILL)?;
+            Ok(())
+        }
+        #[cfg(windows)]
+        {
+            self.job.terminate()
+        }
+    }
+}
+
+/// Starts `command` to outlive this process: on Unix in its own process
+/// group, so a signal to the host's (Ctrl-C in its terminal) does not stop
+/// it. On Windows with no console, in its own console process group, and
+/// outside the host's job when that job allows it, so the job's end does
+/// not end it; a job that refuses is joined instead. The coordinator puts
+/// each check it starts in a job of its own through [`spawn`].
+pub(crate) fn spawn_detached(command: &mut Command) -> io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0).spawn()
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let detached = flags::DETACHED_PROCESS | flags::CREATE_NEW_PROCESS_GROUP;
+        match command
+            .creation_flags(detached | flags::CREATE_BREAKAWAY_FROM_JOB)
+            .spawn()
+        {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                command.creation_flags(detached).spawn()
+            }
+            spawned => spawned,
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader},
+        os::unix::process::ExitStatusExt,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+
+    /// Whether process `pid` still exists.
+    fn exists(pid: i32) -> bool {
+        rustix::process::Pid::from_raw(pid)
+            .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
+    }
+
+    /// A process test: killing a real group must reach a grandchild the
+    /// child started, which only the operating system can show.
+    #[test]
+    fn killing_the_group_ends_the_child_and_what_it_started() {
+        let (mut child, group) = spawn(
+            Command::new("sh")
+                .args(["-c", "sleep 30 & echo $!; wait"])
+                .stdout(Stdio::piped()),
+        )
+        .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let grandchild: i32 = line.trim().parse().unwrap();
+        assert!(exists(grandchild));
+        group.clone().kill().unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(9), "{status:?}");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while exists(grandchild) {
+            assert!(
+                Instant::now() < deadline,
+                "the grandchild outlived its group"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A process test: a detached child leads a process group of its own.
+    #[test]
+    fn a_detached_child_leads_its_own_process_group() {
+        let mut child = spawn_detached(Command::new("sleep").arg("30")).unwrap();
+        let pid = rustix::process::Pid::from_child(&child);
+        let group = rustix::process::getpgid(Some(pid));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(group.unwrap(), pid);
+        assert_ne!(pid, rustix::process::getpgrp());
+    }
+}

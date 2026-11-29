@@ -124,29 +124,27 @@ pub(crate) fn run(
     deadline: Instant,
     answer: bool,
 ) -> Result<(Option<i32>, Vec<u8>), Error> {
-    use std::os::unix::process::CommandExt;
-    let mut child = (Command::new(gh).args(args))
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("GH_NO_UPDATE_NOTIFIER", "1")
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stdout(if answer {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("cannot start gh at {}: {e}", gh.display()))?;
-    let group = rustix::process::Pid::from_child(&child);
-    let stop = move || rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    let (mut child, group) = crate::process::group::spawn(
+        (Command::new(gh).args(args))
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GH_NO_UPDATE_NOTIFIER", "1")
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::null())
+            .stdout(if answer {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stderr(Stdio::null()),
+    )
+    .map_err(|e| format!("cannot start gh at {}: {e}", gh.display()))?;
     let stdout = child.stdout.take();
+    let reading = group.clone();
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
         let read = stdout.map(|o| o.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut out));
         if out.len() > OUTPUT_LIMIT {
-            let _ = stop();
+            let _ = reading.kill();
         }
         (read.transpose(), out)
     });
@@ -164,7 +162,7 @@ pub(crate) fn run(
         }
     };
     if waited.is_err() {
-        let _ = (stop(), child.kill(), child.wait());
+        let _ = (group.kill(), child.kill(), child.wait());
     }
     let (read, out) = reader.join().map_err(|_| "gh's output reader stopped")?;
     let status = waited?;
