@@ -94,7 +94,7 @@ shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom
    two marks, from `.langspan/work-mix.json` or the default of 70, 20 and
    10; then the numbers, and the landings by Conventional Commits type.
 4. **Backlog**: open issues by type, and the ten open ones the repository
-   ranks highest by WSJF, each a link to its issue (with GitHub data on).
+   ranks highest by WSJF, by issue number (with GitHub data on).
 5. **Coordination**: what LangSpan did between agents.
 
 Then how these are measured, collapsed. Each of the last 24 hours' release
