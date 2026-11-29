@@ -1126,6 +1126,7 @@ fn v3_held_commit_report_and_refusal_event_match_the_committed_golden_vectors() 
             kind: langspan_core::RefusalKind::CommitHeld,
             paths: vec!["src/api.rs".into()],
             peer_session_id: Some("codex.bob".into()),
+            renamed: Vec::new(),
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);
@@ -1159,6 +1160,29 @@ fn v3_held_commit_report_and_refusal_event_match_the_committed_golden_vectors() 
             ..
         } if digest.len() == 64
     ));
+    assert_eq!(
+        format!("{}\n", serde_json::to_string(&event).unwrap()),
+        wire
+    );
+    // A held rename keeps its names, a removal without `to` (issue #810).
+    let wire = include_str!("../fixtures/write-refused-rename-held-v10.json");
+    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
+    let langspan_core::Event::WriteRefused {
+        kind: langspan_core::RefusalKind::RenameHeld,
+        renamed,
+        ..
+    } = &event
+    else {
+        panic!("{event:?}");
+    };
+    let names: Vec<_> = renamed
+        .iter()
+        .map(|held| (held.name.as_str(), held.to.as_deref()))
+        .collect();
+    assert_eq!(
+        names,
+        [("parse_config", Some("load_config")), ("old_helper", None)]
+    );
     assert_eq!(
         format!("{}\n", serde_json::to_string(&event).unwrap()),
         wire
@@ -3371,7 +3395,7 @@ const NAMED_0_18: &[&str] = &[
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 25] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 26] = [
     (
         "0.1.0",
         3,
@@ -3521,6 +3545,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 25] = [
         10,
         Some(NAMED_0_18),
         include_str!("../fixtures/event-types/0.18.2.txt"),
+    ),
+    (
+        "0.19.0",
+        10,
+        Some(NAMED_0_18),
+        include_str!("../fixtures/event-types/0.19.0.txt"),
     ),
 ];
 

@@ -89,6 +89,7 @@ events remain: upgrade the client to read them all.
 | 0.18.0 | 90 | none |
 | 0.18.1 | 90 | none |
 | 0.18.2 | 90 | none |
+| 0.19.0 | 90 | none |
 
 <!-- end generated -->
 

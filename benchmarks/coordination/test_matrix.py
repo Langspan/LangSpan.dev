@@ -6,6 +6,7 @@ the langspan binary in LANGSPAN_BENCH_LANGSPAN for the LangSpan arm.
 No model runs.
 """
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -176,6 +177,36 @@ class MatrixTests(unittest.TestCase):
         group = next(g for g in driver.summarize([first, second]))
         self.assertEqual(group["counts"]["semantic_conflicts"], {"total": 2, "trials": 1})
         self.assertEqual((group["tasks_accepted_by_run"], group["elapsed_s"]), (3, [10.0, 30.0]))
+
+    def test_the_report_gives_tokens_per_accepted_task_and_time_to_a_correct_result(self):
+        passed = dict(record("shared", 1), elapsed_s=40.0)
+        repaired = dict(record("shared", 2, integrated="failed", repair="ran", repair_succeeded=True), elapsed_s=30.0)
+        repaired["repair"]["elapsed_s"] = 15.5
+        unrepaired = dict(record("shared", 3, integrated="failed", repair="ran", repair_succeeded=False), elapsed_s=20.0)
+        unrepaired["repair"]["elapsed_s"] = 9.0
+        untimed = dict(record("worktrees", 1), elapsed_s=None)
+        text = matrix.report([("passed", passed), ("repaired", repaired), ("unrepaired", unrepaired),
+                              ("untimed", untimed)], [])
+        lines = text.splitlines()
+
+        def table_of(header_start, key):
+            start = next(index for index, line in enumerate(lines) if line.startswith(header_start))
+            columns = lines[start].strip("| ").split(" | ")
+            body = itertools.takewhile(lambda line: line.startswith("|"), lines[start + 2:])
+            found = [dict(zip(columns, line.strip("| ").split(" | "))) for line in body]
+            return {row[key]: [row[column] for column in matrix.RESULT_COLUMNS] for row in found}
+
+        # Run 10 + 20 + 30 + 40 tokens over 2 accepted tasks; a repair adds 4.
+        # The time is the sessions' phase, plus the repair's when it made the result correct.
+        trials = table_of("| Trial |", "Trial")
+        self.assertEqual(trials["passed"], ["50", "40"])
+        self.assertEqual(trials["repaired"], ["52", "45.5"])
+        self.assertEqual(trials["unrepaired"][1], "none")
+        self.assertEqual(trials["untimed"][1], "unknown")
+        conditions = table_of("| Agent |", "Arm")
+        self.assertEqual(conditions["shared"], [str(round(308 / 6)), "40, 45.5, none"])
+        self.assertEqual(conditions["worktrees"], ["50", "unknown"])
+        self.assertNotIn("$", text)
 
     def test_a_live_report_does_not_say_dry_run(self):
         text = matrix.report([("t", record("langspan", 1, dry_run=False))], [])

@@ -213,6 +213,27 @@ def tokens(figures):
     return "unknown" if found is None else " / ".join(str(found[name]) for name in TOKEN_ORDER)
 
 
+def tokens_per_task(figures, accepted):
+    """Every kind of token in FIGURES (a cost part) over ACCEPTED tasks, or
+    None when either is unknown or no task was accepted."""
+    found = (figures or {}).get("tokens")
+    if found is None or not accepted:
+        return None
+    return round(sum(found[name] for name in TOKEN_ORDER) / accepted)
+
+
+def correct_after(record):
+    """Seconds of agent work to a correct combined result: the sessions'
+    phase, plus the repair session's when its repair made the result
+    correct. `none` when the trial ended without one, None when a phase
+    was not timed."""
+    if record["cost"]["correct_result"] is not True:
+        return "none"
+    spent = [record.get("elapsed_s")] + ([record["repair"].get("elapsed_s")] if record["repair"]["status"] == "ran"
+                                         else [])
+    return None if None in spent else round(sum(spent), 1)
+
+
 def proportion(k, n):
     interval = wilson(k, n)
     return "%d of %d" % (k, n) + ("" if interval is None else " (%.3f to %.3f)" % interval)
@@ -267,6 +288,7 @@ def group_push_cells(group):
             None if after is None else ", ".join("not all landed" if value is None else cell(value) for value in after)]
 
 
+RESULT_COLUMNS = ("Tokens per accepted task", "Time to a correct result (s)")
 COUNT_COLUMNS = ("Semantic conflicts", "Merge conflicts", "Duplicate work", "Stops", "Questions")
 
 
@@ -311,10 +333,13 @@ def report(named, missing):
                      "%d of %d" % (record["tasks_accepted"], record["tasks_total"]),
                      writes, fixed, tokens(record["cost"]["run"]), record["turns"], record["elapsed_s"],
                      repair["status"] + (": " + repair["integrated_tests"] if repair["status"] == "ran" else ""),
+                     tokens_per_task(record["cost"]["total"], record["cost"]["tasks_accepted"]),
+                     correct_after(record),
                      *(driver.counted(record, name) for name in driver.COUNTED),
                      *held_cells(record), *push_cells(record)])
     lines += table(["Trial", "Status", "Excluded", "Combined build", "Tasks accepted", "Stale-name writes admitted",
-                    "Last stale caller fixed (s)", "Tokens", "Turns", "Elapsed (s)", "Repair", *COUNT_COLUMNS,
+                    "Last stale caller fixed (s)", "Tokens", "Turns", "Elapsed (s)", "Repair", *RESULT_COLUMNS,
+                    *COUNT_COLUMNS,
                     *HELD_COLUMNS, *PUSH_COLUMNS], rows)
     if missing:
         lines += ["", "No record (the trial stopped before writing one; its directory, if it made one, is kept): "
@@ -323,8 +348,13 @@ def report(named, missing):
               "Excluded trials are counted and add nothing else. Combined build passed is before any repair; a "
               "correct result may follow a repair. Tasks accepted is before any repair too. A count is its sum "
               "over the compared trials, then the trials with at least one. Intervals are Wilson 95% intervals.", ""]
-    rows = []
+    rows, compared = [], {}
+    for record in records:
+        if driver.excluded_as(record) is None:
+            compared.setdefault(tuple(record[name] for name in driver.SUMMARY_KEY), []).append(record)
     for group in driver.summarize(records):
+        group_key = tuple(group[name] for name in driver.SUMMARY_KEY)
+        times = [correct_after(record) for record in compared.get(group_key, [])]
         excluded = ", ".join("%d %s" % (group[kind], kind) for kind in
                              ("refused", "tool_check_failed", "repair_tool_check_failed", "change_not_made")
                              if group[kind]) or "none"
@@ -335,10 +365,12 @@ def report(named, missing):
                      group["trials"], excluded, proportion(group["passed_without_repair"], group["compared"]),
                      proportion(group["correct_results"], group["compared"]), group["stale_writes_admitted"],
                      fixed or "none", tokens(group["run"]), tokens(group["repair"]), tokens(group["total"]),
+                     tokens_per_task(group["total"], group["tasks_accepted"]),
+                     ", ".join(cell(value) for value in times) or "none",
                      *group_count_cells(group), *group_held_cells(group), *group_push_cells(group)])
     lines += table(["Agent", "Family", "N", "Stagger (s)", "Arm", "Trials", "Excluded", "Combined build passed",
                     "Correct results", "Stale-name writes admitted", "Last stale caller fixed (s)", "Tokens, run",
-                    "Tokens, repair", "Tokens, total", "Tasks accepted", "Elapsed (s)", *COUNT_COLUMNS,
+                    "Tokens, repair", "Tokens, total", *RESULT_COLUMNS, "Tasks accepted", "Elapsed (s)", *COUNT_COLUMNS,
                     *HELD_COLUMNS, *PUSH_COLUMNS], rows)
     lines += ["", "No result here is a LangSpan advantage unless the counts above show it.",
               "", "## Versions and seeds", ""]

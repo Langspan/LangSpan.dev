@@ -841,6 +841,7 @@ pub(crate) fn decide_admit(
         input_digest: operation
             .as_ref()
             .map(|operation| operation.input_digest.clone()),
+        renamed: Vec::new(),
         at_ms: now_ms,
         generation: state.generation,
     };
@@ -1153,12 +1154,22 @@ pub(crate) fn decide_record_refusal(
     kind: &RefusalKind,
     paths: &Vec<String>,
     peer_session_id: &Option<String>,
+    renamed: &[crate::HeldRename],
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     if !kind.reported() {
         return Err(error(
             "invalid_refusal",
-            "Only a held commit or landing is reported; the coordinator records the other refusals itself",
+            "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
+        ));
+    }
+    // The names are what a held rename is about, and only it has them.
+    if *kind == RefusalKind::RenameHeld {
+        crate::rename_holds::validate_held(renamed)?;
+    } else if !renamed.is_empty() {
+        return Err(error(
+            "invalid_refusal",
+            "Only a rename_held refusal names renamed names; send it without them",
         ));
     }
     let session = known_session(state, session_id)?;
@@ -1174,6 +1185,7 @@ pub(crate) fn decide_record_refusal(
             paths: paths.into_iter().take(REFUSAL_PATHS).collect(),
             peer_session_id: peer_session_id.clone(),
             input_digest: None,
+            renamed: renamed.to_vec(),
             at_ms: now_ms,
             generation: state.generation,
         }],

@@ -186,6 +186,7 @@ pub(super) fn report(state_dir: &Path, root: &Path, session: &str, commits: &[St
         kind: RefusalKind::LandingHeld,
         paths: paths.into_iter().take(MAX_PATHS).collect(),
         peer_session_id: None,
+        renamed: Vec::new(),
     };
     if let Err(error) = ask(
         state_dir,

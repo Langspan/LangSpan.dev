@@ -334,6 +334,7 @@ fn lifecycle(
         }
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
+    session.count_turn(&ids);
     // At a start after the workspace was away (roadmap C10): what happened
     // since its last interactive session, first, within the same room. A
     // reply joining several workspaces may leave this one too little room
@@ -499,13 +500,7 @@ fn lifecycle(
             placed.as_ref().filter(|_| deliver),
         );
     }
-    // Every turn is counted, one that adds nothing too (issue #222).
-    session.record_context(
-        wire_id("context", &[source, &ids.operation_id]),
-        &ids.session_id,
-        context.as_ref().map_or(0, String::len),
-        true,
-    );
+    session.count_placed(&ids, context.as_deref());
     let Some(context) = context.clone().filter(|_| briefed) else {
         return nothing_new(context, event_name, &targets_note);
     };
@@ -1116,6 +1111,31 @@ impl Session<'_> {
                 bytes: u64::try_from(bytes).unwrap_or(u64::MAX),
                 turn,
             },
+        );
+    }
+
+    /// Count a start or prompt as a turn (issue #222), one that adds nothing
+    /// too. Done before the hook's slow steps, so a hook that runs out of its
+    /// budget once its briefing is asked for has still counted the turn
+    /// (issue #753). The briefing call after it has the same deadline, so a
+    /// hook out of time before it counted the turn gets no briefing either.
+    pub(super) fn count_turn(&self, ids: &Identities) {
+        self.record_context(
+            wire_id("context", &[self.source, &ids.operation_id]),
+            &ids.session_id,
+            0,
+            true,
+        );
+    }
+
+    /// Add the CONTEXT a start or prompt placed in the session to the turn
+    /// `count_turn` counted.
+    pub(super) fn count_placed(&self, ids: &Identities, context: Option<&str>) {
+        self.record_context(
+            wire_id("context-placed", &[self.source, &ids.operation_id]),
+            &ids.session_id,
+            context.map_or(0, str::len),
+            false,
         );
     }
 

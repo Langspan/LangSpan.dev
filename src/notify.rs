@@ -456,6 +456,9 @@ pub fn notice_for(state: &State, event: &Event) -> Option<Notice> {
                 (RefusalKind::LandingHeld, _) => {
                     format!("landing held on {on} (the integration branch is red)")
                 }
+                (RefusalKind::RenameHeld, _) => {
+                    format!("rename held once on {on} (other worktrees still use the name)")
+                }
             };
             Some(Notice {
                 kind: Kind::Refusal,

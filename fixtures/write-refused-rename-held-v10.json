@@ -1,0 +1,1 @@
+{"type":"write_refused","session_id":"claude-code.alice","workspace_id":"app","kind":"rename_held","paths":["src/config.rs"],"peer_session_id":"claude-code.bob","renamed":[{"path":"src/config.rs","name":"parse_config","to":"load_config"},{"path":"src/config.rs","name":"old_helper"}],"at_ms":5000,"generation":2}

@@ -418,6 +418,7 @@ fn record_held(
                 .take(langspan_core::REFUSAL_PATHS)
                 .collect(),
             peer_session_id: found.keys().next().cloned(),
+            renamed: Vec::new(),
         },
     );
     let response = crate::client::call_until(&config.state_dir, &request, deadline)

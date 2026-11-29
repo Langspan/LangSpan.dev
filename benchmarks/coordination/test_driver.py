@@ -2393,19 +2393,34 @@ class DryRun(Temporary):
             self.assertEqual([t["refusals"] for t in record["tasks"]], [0] * n)
             # Issue #222: the context LangSpan's hooks added, from the coordinator, per task and in all.
             added = [t["context_added"] for t in record["tasks"]]
-            self.assertTrue(all(a is not None and a["turns"] >= 1 for a in added),
-                            "%s\n%s" % (added, self.turn_report(output, record)))
+            # Issue #753: every start or prompt hook that finished counted its
+            # turn, and none was counted without a hook. On a loaded machine a
+            # hook can run out of its budget before it reaches the coordinator,
+            # and that turn is not counted.
+            turns = [self.turn_hooks(output / t["hook_log"]) for t in record["tasks"]]
+            self.assertTrue(all(a is not None and finished <= a["turns"] <= ran
+                                for a, (ran, finished) in zip(added, turns)),
+                            "%s\n(hooks run, finished) %s\n%s" % (added, turns, self.turn_report(output, record)))
             if not any(a["bytes"] > 0 for a in added):
                 self.fail("no context added: %s\n%s" % (added, self.silence_report(output, record)))
             trial = record["context_added"]
             self.assertEqual((trial["status"], trial["turns"], trial["bytes"]),
                              ("reported", sum(a["turns"] for a in added), sum(a["bytes"] for a in added)))
             self.assertEqual(trial["estimated_tokens_per_turn"], -(-trial["bytes_per_turn"] // 4))
-            # Issue #640: the bytes LangSpan adds per turn stay within the budget the hooks own.
-            self.assertLessEqual(trial["bytes_per_turn"], DRY_RUN_BUDGET_BYTES_PER_TURN,
-                                 "LangSpan added more per turn than the budget allows: %s" % trial)
-            self.assertLessEqual(trial["largest_turn_bytes"], DRY_RUN_BUDGET_LARGEST_TURN_BYTES,
-                                 "LangSpan added more in one turn than the budget allows: %s" % trial)
+            # Issue #640: the bytes LangSpan adds per turn stay within the budget
+            # the hooks own, over every turn the sessions took. A turn whose hook
+            # ran out of time uncounted leaves its notes in the turn before
+            # (issue #753), so the coordinator's own figures are held to the
+            # budget once every turn was counted.
+            taken = sum(ran for ran, _ in turns)
+            self.assertLessEqual(trial["bytes"] // taken, DRY_RUN_BUDGET_BYTES_PER_TURN,
+                                 "LangSpan added more per turn than the budget allows: %s over %d turns"
+                                 % (trial, taken))
+            if trial["turns"] == taken:
+                self.assertLessEqual(trial["bytes_per_turn"], DRY_RUN_BUDGET_BYTES_PER_TURN,
+                                     "LangSpan added more per turn than the budget allows: %s" % trial)
+                self.assertLessEqual(trial["largest_turn_bytes"], DRY_RUN_BUDGET_LARGEST_TURN_BYTES,
+                                     "LangSpan added more in one turn than the budget allows: %s" % trial)
         else:
             self.assertEqual([t["context_added"] for t in record["tasks"]], [None] * n)
             self.assertEqual(record["context_added"]["status"], "not_applicable")
@@ -2496,6 +2511,27 @@ class DryRun(Temporary):
                 index, task["role"], len(entries), max((e.get("elapsed_ms", 0) for e in entries), default=None),
                 sum(bool(e.get("timed_out")) for e in entries), json.dumps(coverage, sort_keys=True)))
         return "\n".join(lines)
+
+    # The replies of a start or prompt hook that got past counting its turn.
+    TURN_COUNTED = ("briefed", "code_briefed", "no_briefing")
+
+    def turn_hooks(self, log):
+        """How many start and prompt hooks LOG shows, and how many of them
+        finished with a reply that comes only after the turn is counted."""
+        ran = finished = 0
+        for entry in map(json.loads, log.read_text().splitlines()):
+            if entry.get("event") not in ("SessionStart", "UserPromptSubmit"):
+                continue
+            ran += 1
+            for line in entry.get("stderr", "").splitlines():
+                try:
+                    said = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(said, dict) and said.get("event") == "langspan_hook" \
+                        and said.get("coverage") in self.TURN_COUNTED:
+                    finished += 1
+        return ran, finished
 
     def turn_report(self, output, record):
         """What a session with no turn counted saw: each of its start and

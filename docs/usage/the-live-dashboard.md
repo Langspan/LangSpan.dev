@@ -244,6 +244,31 @@ The answer lists its confounders. The same log, history, transcripts, GitHub
 answers and time give the same answer; `fixtures/value-v1.json` pins its
 shape. No figure is judged by a model.
 
+To read it without the page, send the token from the printed URL (the value
+after `?t=`) in the `X-LangSpan-Token` header:
+
+```sh
+curl -s -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7398/api/value
+```
+
+The following response comes from langspan 0.16.2 serving
+`langspan dashboard --root REPO --listen 127.0.0.1:7398` for a temporary
+repository: two commits on `origin/main`, the tag `v0.1.0` and one refused
+write. It is shortened: the per-window arrays, `previous_24h`, `mix`,
+`dora`, `promotions`, `policy`, `confounders` and some `source` and `detail`
+fields are left out, and the temporary paths are shown as `REPO` and `HOME`.
+With no Claude Code transcripts in that home, `tokens` says why it failed,
+and the other sections still answer:
+
+```json
+{"version": 1, "asof": "2026-11-29T19:30Z", "window_hours": 4,
+ "coordination": {"source": "the coordinator's event log", "state": "ok", "last_24h": {"refused": 1, "settled": 1, "iface": 0, "iface_all": 0, "briefings": 1, "messages": 0, "agents": 2, "conc": 0.0}, "events": 43, "complete": true, "undated": 0, "refusal_kinds": {"stale_base": 1}},
+ "delivery": {"state": "ok", "releases": [{"feature": 1, "bug": 0, "enabler": 1, "unclassified": 0, "total": 2, "tag": "v0.1.0", "t": "2026-11-29T19:30Z"}], "waiting": {"feature": 0, "bug": 0, "enabler": 0, "unclassified": 0, "total": 0, "promoted": 0, "oldest": null}, "landed_on": null},
+ "tokens": {"source": "Claude Code transcripts", "state": "failed", "error": "no Claude Code transcripts at HOME/.claude/projects: set CLAUDE_CONFIG_DIR to the folder Claude Code signs in with"},
+ "github": {"source": "GitHub, read through gh", "state": "off", "detail": "GitHub data is off. To read change failure rate, recovery time, the backlog and flow through your own gh sign-in, run git -C REPO config langspan.dashboardGithub true", "command": "git -C REPO config langspan.dashboardGithub true"},
+ "wip": {"per_area": null, "working": 2, "no_issue": 2, "state": "no_github"}}
+```
+
 ### Replay
 
 `langspan dashboard --replay DIR` adds a Replay view: two recorded benchmark
