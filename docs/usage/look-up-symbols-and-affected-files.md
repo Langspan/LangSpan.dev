@@ -1,7 +1,7 @@
 # Look up symbols and affected files
 
 The source index finds definitions and name mentions in Rust, Python,
-TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++ and Kotlin; `langspan doctor`
+TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++, Kotlin and Swift; `langspan doctor`
 lists them. A Java definition is exported when another package can reach it:
 `public` or `protected`, or a member of an interface that is not `private`.
 A C# definition is exported when another assembly can reach it: `public`,
@@ -25,6 +25,13 @@ object around it, is `private` or `internal`. A `fun` in a class, object or inte
 a function is not indexed; a `const val`, a `val` at the top of a file and an
 enum entry are constants. `import shop.cart.Cart` resolves to
 `shop/cart/Cart.kt` under a directory above the importing file.
+A Swift definition (`.swift`) is exported unless it, or a type, extension or
+protocol around it, is `private` or `fileprivate`: Swift's default,
+`internal`, is reachable from the module's other files. A `func`, `init` or
+`subscript` in a type, extension or protocol is a method, and an extension is
+not a type of its own; a `let` at the top of a file and each enum `case` are
+constants. Argument labels are part of a signature. `import Module` names a
+module, not a file, so it is recorded but never resolved.
 A Ruby method is exported unless a bare `private` or `protected` precedes it
 in its class, it follows `private def`, or `private :name` names it; a
 constant is exported unless `private_constant` names it. Only that text is
@@ -153,9 +160,9 @@ definition was found:
   `#include "..."` from the including file's directory, and a Ruby
   `require_relative`, a PHP `require` or `include` of a literal path, and a
   Kotlin `import` of a type in a file named after it, are resolved. A Ruby `require` goes through the load path, which is not read.
-- `name`: every function, method or type of the name. Go, Java and C# imports
-  name packages and namespaces, not files, so their steps are always found
-  by name.
+- `name`: every function, method or type of the name. Go, Java, C# and Swift
+  imports name packages, namespaces and modules, not files, so their steps
+  are always found by name.
 
 A step is `ambiguous` when more than one definition matched, and every chain
 through it is told; the program may take none of them. Nothing is
