@@ -420,7 +420,7 @@ jobs:
           git apply --index "$PATCH"
           git diff --cached --name-only | while read -r path; do
             case $path in
-              "tests/fixtures/store-$version/"* | "fixtures/event-types/$version.txt" | tests/protocol.rs | docs/*.md) ;;
+              "tests/fixtures/store-$version/"* | "fixtures/event-types/$version.txt" | "fixtures/wire-fields/$version.txt" | tests/protocol.rs | docs/*.md) ;;
               *) echo "the patch touches $path, which release-fixtures.sh does not write" >&2; exit 1 ;;
             esac
           done
