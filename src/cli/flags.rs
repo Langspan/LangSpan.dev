@@ -220,6 +220,17 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| matches!(before, ["git-hook", "install" | "remove"]),
+        values: &["--root"],
+        apply: true,
+        ..Flags::NONE
+    },
+    Flags {
+        form: |_, before| before == ["git-hook", "run", "pre-commit"],
+        values: &["--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"adopt"),
         values: &["--root", "--session"],
         ..Flags::NONE

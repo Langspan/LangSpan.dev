@@ -44,6 +44,67 @@ pub(crate) fn commit_mine(
     Ok(report.exit_code())
 }
 
+/// `git-hook install|remove [--apply]` and `git-hook run pre-commit`: the Git
+/// `pre-commit` hook that holds a commit made outside an agent shell once
+/// (roadmap B8).
+pub(crate) fn git_hook(
+    state_dir: &std::path::Path,
+    words: &[&str],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
+    let root = match options.remove("--root") {
+        Some(root) => PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    no_unused_options(options)?;
+    let change = match words {
+        ["git-hook", "install"] => {
+            let binary = std::env::current_exe()?;
+            let state_dir = std::path::absolute(state_dir)?;
+            (install(&root, &binary, &state_dir, apply)?, true)
+        }
+        ["git-hook", "remove"] => (remove(&root, apply)?, false),
+        ["git-hook", "run", "pre-commit"] => {
+            // Never an error: a check that cannot run lets the commit through.
+            return Ok(match pre_commit(state_dir, &root) {
+                Verdict::Pass(note) => {
+                    if let Some(note) = note {
+                        eprintln!("{note}");
+                    }
+                    0
+                }
+                Verdict::Hold(message) => {
+                    eprintln!("{message}");
+                    HOLD_EXIT
+                }
+            });
+        }
+        _ => {
+            return Err(
+                "usage: langspan git-hook install|remove [--root DIR] [--apply], or git-hook run pre-commit"
+                    .into(),
+            );
+        }
+    };
+    let (change, install) = change;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "path": change.path,
+                "applied": change.applied,
+                "content": change.content,
+            })
+        );
+    } else {
+        println!("{}", change.text(install));
+    }
+    Ok(0)
+}
+
 /// `statusline`: sessions here and refusals today, for the person (H2).
 /// Exits 0 with the unavailable line when the coordinator cannot answer.
 pub(crate) fn status_line(

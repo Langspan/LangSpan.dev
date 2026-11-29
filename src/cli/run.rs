@@ -5,7 +5,7 @@ use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
-    adopt, commit_mine, demo, events_verify, notify, refusal_count, replay, status_line,
+    adopt, commit_mine, demo, events_verify, git_hook, notify, refusal_count, replay, status_line,
     status_mine, tokens, websocket,
 };
 use crate::request::request;
@@ -125,6 +125,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["websocket", action @ ("token" | "revoke"), name] if command.is_empty() => {
             return websocket(&state_dir, action, name, &options, json);
         }
+        ["git-hook", ..] => return git_hook(&state_dir, &words, apply, &mut options, json),
         ["commit", paths @ ..] => return commit_mine(&state_dir, paths, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         // `adopt SESSION` or `adopt -- SESSION`, for an ID that begins with

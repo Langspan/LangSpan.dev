@@ -449,6 +449,21 @@ line content, and is labelled as data in the MCP tool's description.
 | Elevation of privilege | The only new decision is `deny`, once per command and foreign change set; the same command again proceeds, so the capability stays with the agent. A parse it cannot be sure of, an unreachable coordinator or a failed listing gives no decision. `commit --mine` runs as the owner with the owner's Git configuration and hooks (none is skipped), and never pushes. |
 | Isolation claim | The guard is cooperative and reads only commands in the `Bash` tool's text: Git run by scripts, aliases or other programs is not seen. Line ownership is by content; see the ADR's "Never covered". |
 
+**The Git `pre-commit` hook** (roadmap B8, issue #27): `langspan git-hook
+install --apply` writes a shell script into the checkout's hooks directory
+(`core.hooksPath` followed), which the owner asks for and which carries no
+default. It reads the staged diff (`git diff --cached`, bounded, with
+`--no-optional-locks`) and the journal entries of the staged paths, asks the
+local coordinator which sessions are live, and exits with code 10 once per
+staged foreign change set; the same commit again passes. It never changes the
+index, working tree or branch. Install refuses to overwrite a `pre-commit` it
+did not write, and `remove` deletes only a file carrying its marker. Every
+failure (no coordinator, unreadable journal, over 2 seconds, missing binary)
+lets the commit through with one stderr line: this is a notice, not a security
+control, so it fails open as the shell guard does. The message names session
+IDs, paths and line numbers, never line content. A same-user process can still
+commit with `--no-verify` or a hook-less Git; the claim is cooperative.
+
 **Adopting an ended session's work** (issue #161,
 [ADR 0028](../adr/0028-line-ownership.md)): `langspan adopt SESSION` and
 `langspan_adopt` change which session the journal credits with lines. They
