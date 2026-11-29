@@ -546,3 +546,14 @@ pub(super) struct MyChangesArgs {
     /// own.
     pub(super) session_id: String,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ActivityArgs {
+    /// Identifier of the workspace whose activity to read.
+    pub(super) workspace_id: String,
+    /// List events with a sequence greater than this; 0 reads from the start.
+    pub(super) after_seq: u64,
+    /// Maximum number of events, 1 to 50.
+    pub(super) limit: u32,
+}

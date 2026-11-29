@@ -1,0 +1,1 @@
+Read one workspace's live activity (sessions, holds, recent events, scan freshness) in one answer, the same JSON as the resource `langspan://activity/{workspace_id}`; a peek that delivers and acknowledges nothing

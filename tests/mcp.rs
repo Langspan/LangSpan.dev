@@ -194,6 +194,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
             "langspan_status"
                 | "langspan_events"
                 | "langspan_changes"
+                | "langspan_activity"
                 | "langspan_symbol"
                 | "langspan_references"
                 | "langspan_impact"
@@ -1098,6 +1099,161 @@ async fn stdio_message_status_reports_pending_then_delivered_through_the_brief_t
     )
     .await;
     assert_eq!(none.is_error, Some(true));
+    disconnect(client).await;
+}
+
+/// `langspan://activity/{workspace_id}` and `langspan_activity` through a real
+/// MCP client and daemon (issue #59): both give the same JSON, a read
+/// delivers no message, and the answer names holds and events. A real daemon
+/// and stdio adapter, because what is verified is the wire.
+#[tokio::test]
+async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+    let registered = call_ipc(
+        &state_dir,
+        "workspace",
+        Operation::WorkspaceRegister {
+            workspace_id: "workspace".into(),
+            root: workspace.to_string_lossy().into_owned(),
+        },
+    )
+    .await;
+    assert!(matches!(registered.outcome, Outcome::Workspace { .. }));
+    for session in ["codex.bob", "claude-code.alice"] {
+        let registered = call_ipc(
+            &state_dir,
+            session,
+            Operation::SessionRegister {
+                session_id: session.into(),
+                workspace_id: "workspace".into(),
+                parent: None,
+                headless: false,
+            },
+        )
+        .await;
+        assert!(matches!(registered.outcome, Outcome::Session { .. }));
+    }
+    let client = connect(&state_dir).await;
+    let admitted = response(
+        call_tool(
+            &client,
+            "langspan_admit",
+            json!({"request_id":"admit-bob", "session_id":"codex.bob",
+                   "paths":["src/shared.rs"], "ttl_ms":60000}),
+        )
+        .await,
+    );
+    assert!(matches!(admitted.outcome, Outcome::Admitted { .. }));
+    let sent = response(
+        call_tool(
+            &client,
+            "langspan_send_message",
+            json!({"request_id":"m-1", "workspace_id":"workspace", "session_id":"codex.bob",
+                   "to":"claude-code.alice", "text":"hold on src/shared.rs", "paths":[]}),
+        )
+        .await,
+    );
+    assert!(matches!(sent.outcome, Outcome::MessageSent { .. }));
+
+    let templates = timeout(DEADLINE, client.list_resource_templates(None))
+        .await
+        .expect("template list timed out")
+        .expect("template list failed");
+    assert_eq!(
+        templates
+            .resource_templates
+            .iter()
+            .map(|t| t.uri_template.as_str())
+            .collect::<Vec<_>>(),
+        ["langspan://activity/{workspace_id}"]
+    );
+    let listed = timeout(DEADLINE, client.list_resources(None))
+        .await
+        .expect("resource list timed out")
+        .expect("resource list failed");
+    assert!(listed.resources.is_empty());
+
+    let read = timeout(
+        DEADLINE,
+        client.read_resource(rmcp::model::ReadResourceRequestParams::new(
+            "langspan://activity/workspace",
+        )),
+    )
+    .await
+    .expect("resource read timed out")
+    .expect("resource read failed");
+    let rmcp::model::ResourceContents::TextResourceContents { text, .. } = &read.contents[0] else {
+        panic!("not text");
+    };
+    assert!(text.len() <= 32 * 1024);
+    let resource: Value = serde_json::from_str(text).expect("resource is JSON");
+    let tool = call_tool(
+        &client,
+        "langspan_activity",
+        json!({"workspace_id":"workspace", "after_seq":0, "limit":50}),
+    )
+    .await;
+    assert_eq!(tool.is_error, Some(false));
+    let tool_view = tool.structured_content.expect("structured activity");
+    // `age_ms` moves with the clock; everything else must be equal.
+    let strip = |mut view: Value| {
+        view["scan"] = Value::Null;
+        for session in view["sessions"].as_array_mut().unwrap() {
+            session["recent"] = Value::Null;
+        }
+        view
+    };
+    assert_eq!(strip(resource.clone()), strip(tool_view));
+
+    let sessions = resource["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2, "{resource}");
+    let bob = sessions
+        .iter()
+        .find(|s| s["session_id"] == "codex.bob")
+        .expect("bob listed");
+    assert_eq!(bob["host"], "codex");
+    assert_eq!(bob["editing"], json!(["src/shared.rs"]));
+    assert_eq!(
+        resource["holds"],
+        json!([{"session_id":"codex.bob","paths":["src/shared.rs"]}])
+    );
+    let events = resource["recent_events"].as_array().unwrap();
+    assert!(!events.is_empty());
+    let seqs: Vec<u64> = events.iter().map(|e| e["seq"].as_u64().unwrap()).collect();
+    assert!(
+        seqs.windows(2).all(|w| w[0] > w[1]),
+        "newest first: {seqs:?}"
+    );
+    assert_eq!(resource["next_seq"], seqs[0]);
+    assert_eq!(resource["truncated"], false);
+
+    // The reads above acknowledged nothing: alice's briefing still delivers it.
+    let briefed = response(
+        call_tool(
+            &client,
+            "langspan_brief",
+            json!({"request_id":"b-1", "session_id":"claude-code.alice", "max_peers":4}),
+        )
+        .await,
+    );
+    assert!(
+        format!("{briefed:?}").contains("hold on src/shared.rs"),
+        "{briefed:?}"
+    );
+
+    // A URI that is not an activity resource is refused, naming the template.
+    let refused = client
+        .read_resource(rmcp::model::ReadResourceRequestParams::new(
+            "file:///etc/passwd",
+        ))
+        .await;
+    assert!(
+        format!("{refused:?}").contains("langspan://activity/"),
+        "{refused:?}"
+    );
     disconnect(client).await;
 }
 

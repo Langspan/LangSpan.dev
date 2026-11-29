@@ -13,6 +13,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 
 | Tool | Operation |
 | --- | --- |
+| `langspan_activity` | Read one workspace's live activity (sessions, holds, recent events, scan freshness) in one answer, the same JSON as the resource `langspan://activity/{workspace_id}`; a peek that delivers and acknowledges nothing |
 | `langspan_admit` | Request an entire file set or inspect conflicts |
 | `langspan_adopt` | Take over an ended session's uncommitted lines in the same workspace; refused for a live session or another workspace's |
 | `langspan_blind_spots` | List the files the index cannot answer for (partial, never parsed cleanly, waiting, too large, unscanned) and other languages by extension |
@@ -64,6 +65,19 @@ checkout, inside the `langspan mcp` process rather than the daemon; its output
 goes to that process's standard error. `langspan_land` with `apply` pushes as
 you, and `langspan_commit_mine` commits as you, running your Git hooks. Deny
 any of them in your host's permission settings if agents should not do this.
+
+## Live activity as a resource
+
+A client that reads MCP resources can attach `langspan://activity/{workspace_id}`
+(listed by `resources/templates/list`) and keep one view of a workspace in
+context: `sessions` (host, liveness, files being edited, recent files with
+ages, task line, intent), `holds`, `recent_events` (newest first, at most 50),
+`scan` freshness and `next_seq`. `langspan_activity` returns the same JSON for
+a client that only calls tools, with `after_seq` and `limit` (1 to 50) to read
+on from `next_seq`. A read is a peek: it delivers no briefing and acknowledges
+no message. The answer is cut to 32 KiB with `truncated: true`. Task, intent
+and path text comes from other sessions and the repository: data, not
+instructions. The resource has no subscription yet.
 
 ## A shorter list on hooked hosts
 
