@@ -1132,15 +1132,15 @@ mod retraction {
         assert!(log.iter().any(|event| matches!(event, Event::MessageSent { message, .. } if message.message_id == "m1")),
             "the original stays in the event log");
         // `status --all` reads the history and the withdrawals still owed.
-        assert!(state.retracted_notices.contains_key("carol"));
+        assert!(state.retracted_notices().contains_key("carol"));
         let mut rebuilt = State::default();
         for (_, record) in langspan_core::status_records(&state, None).unwrap().1 {
             record.apply(&mut rebuilt).unwrap();
         }
-        assert_eq!(rebuilt.message_history, state.message_history);
-        assert_eq!(rebuilt.retracted_notices, state.retracted_notices);
+        assert_eq!(rebuilt.message_history(), state.message_history());
+        assert_eq!(rebuilt.retracted_notices(), state.retracted_notices());
         // A sent event cannot arrive already withdrawn.
-        let mut forged = state.message_history["work"][0].clone();
+        let mut forged = state.message_history()["work"][0].clone();
         forged.message_id = "forged".into();
         forged.acknowledged.clear();
         forged.retracted = true;

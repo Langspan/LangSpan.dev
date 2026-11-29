@@ -450,7 +450,7 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
     let (switched, _) = git(&w.work(), &["checkout", "--quiet", "other"]);
     assert!(switched);
     let change = w.wait("the checkout change", || {
-        w.state().checkouts.get("work")?.first().cloned()
+        w.state().checkouts().get("work")?.first().cloned()
     });
     assert_eq!(change.from_branch.as_deref(), Some("refs/heads/main"));
     assert_eq!(change.to_branch.as_deref(), Some("refs/heads/other"));
@@ -507,7 +507,7 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     let post = w.shell(ALICE, "alice-merge", "git merge origin/main", || {
         ok(&w.work(), &["merge", "--quiet", "origin/main"]);
         seen = Some(w.wait("the merge's checkout change", || {
-            w.state().checkouts.get("work")?.first().cloned()
+            w.state().checkouts().get("work")?.first().cloned()
         }));
     });
     let merged = seen.unwrap();
@@ -535,7 +535,7 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     w.wait_for_scan_of_head();
     ok(&w.work(), &["checkout", "--quiet", "other"]);
     w.wait("the owner's checkout change", || {
-        let change = w.state().checkouts.get("work")?.first().cloned()?;
+        let change = w.state().checkouts().get("work")?.first().cloned()?;
         (change.change_id != merged.change_id).then_some(())
     });
     for session in [ALICE, BOB] {
@@ -567,12 +567,12 @@ fn paged_status_records_carry_the_checkout_runs() {
     w.shell(ALICE, "alice-merge", "git merge origin/main", || {
         ok(&w.work(), &["merge", "--quiet", "origin/main"]);
     });
-    let runs = w.state().checkout_runs;
+    let runs = w.state().checkout_runs().clone();
     assert_eq!(runs.get("work").map(Vec::len), Some(1), "{runs:?}");
     let paged =
         client::read_all(|command| Ok(client::call(&w.state_dir(), &request(command))?.outcome))
             .unwrap();
-    assert_eq!(paged.checkout_runs, runs);
+    assert_eq!(paged.checkout_runs(), &runs);
 }
 
 /// Issue #139: Alice commits through her shell tool, which moves HEAD and
@@ -598,13 +598,13 @@ fn a_restore_after_a_sessions_own_commit_is_still_news_to_it() {
     });
     w.wait_for_scan_of_head();
     assert!(
-        w.state().checkouts.get("work").is_none_or(Vec::is_empty),
+        w.state().checkouts().get("work").is_none_or(Vec::is_empty),
         "a commit is not a checkout change"
     );
 
     ok(&w.work(), &["checkout", "--", "b.txt", "c.txt"]);
     let restore = w.wait("the owner's restore", || {
-        w.state().checkouts.get("work")?.first().cloned()
+        w.state().checkouts().get("work")?.first().cloned()
     });
     assert_eq!(restore.from_head, restore.to_head);
     let context = w.prompt(ALICE).context.unwrap_or_default();
@@ -658,7 +658,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
     ok(&w.work(), &["merge", "--quiet", "origin/main"]);
     let merged = w.wait("the merge's checkout change", || {
-        w.state().checkouts.get("work")?.first().cloned()
+        w.state().checkouts().get("work")?.first().cloned()
     });
     assert_eq!(merged.files, 2);
 
@@ -691,7 +691,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         !own.contains("The checkout changed"),
         "Alice's own merge is not news to her after a redelivery: {own}"
     );
-    let run = w.state().checkout_runs["work"][0].clone();
+    let run = w.state().checkout_runs()["work"][0].clone();
     assert!(
         run.started_ms <= merged.at_ms && merged.at_ms <= run.finished_ms,
         "the run's window holds the scan's observation: {run:?} {merged:?}"

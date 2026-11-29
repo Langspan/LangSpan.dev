@@ -288,7 +288,7 @@ fn later_commits_keep_the_run_that_explains_a_held_change() {
     let bob = notices(&mut state, "bob", 20_000);
     assert_eq!(bob.len(), 1, "{bob:?}");
     assert_eq!(bob[0].by_session.as_deref(), Some("alice"));
-    let runs = &state.checkout_runs["work"];
+    let runs = &state.checkout_runs()["work"];
     assert!(
         runs.len() <= langspan_core::MAX_CHECKOUT_RUNS + langspan_core::MAX_CHECKOUTS,
         "{runs:?}"
@@ -385,7 +385,7 @@ fn a_run_is_refused_for_an_unknown_session_or_an_invalid_state() {
         1_000,
     );
     assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    assert!(state.checkout_runs.is_empty());
+    assert!(state.checkout_runs().is_empty());
     // A duration past a shell call's lifetime is taken as that lifetime.
     let outcome = merged(&mut state, "alice", 'b', u64::MAX, 10_000_000_000);
     assert!(
@@ -451,7 +451,7 @@ fn a_run_from_before_a_move_does_not_explain_a_change_in_the_new_checkout() {
         matches!(outcome, Outcome::WorkspaceMoved { .. }),
         "{outcome:?}"
     );
-    assert_eq!(state.checkout_runs.get("work"), None);
+    assert_eq!(state.checkout_runs().get("work"), None);
     restored(&mut state, "c1", 'b', 3_000);
     let alice = notices(&mut state, "alice", 3_100);
     assert_eq!(alice.len(), 1, "{alice:?}");
@@ -467,7 +467,7 @@ fn a_run_from_before_a_move_does_not_explain_a_change_in_the_new_checkout() {
 fn a_removed_workspace_leaves_no_checkout_runs() {
     let mut state = ready();
     merged(&mut state, "alice", 'b', 300, 1_000);
-    assert!(state.checkout_runs.contains_key("work"));
+    assert!(state.checkout_runs().contains_key("work"));
     let outcome = run(
         &mut state,
         "remove",
@@ -481,5 +481,5 @@ fn a_removed_workspace_leaves_no_checkout_runs() {
         matches!(outcome, Outcome::WorkspaceRemoval { applied: true, .. }),
         "{outcome:?}"
     );
-    assert_eq!(state.checkout_runs.get("work"), None);
+    assert_eq!(state.checkout_runs().get("work"), None);
 }

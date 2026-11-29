@@ -645,18 +645,18 @@ fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
     ) else {
         panic!("the message is withdrawn")
     };
-    assert!(state.message_history.contains_key("work"));
-    assert!(state.retracted_notices.contains_key("bob"));
+    assert!(state.message_history().contains_key("work"));
+    assert!(state.retracted_notices().contains_key("bob"));
     run(&mut state, "rm", remove(true), 10);
-    assert!(!state.message_history.contains_key("work"));
+    assert!(!state.message_history().contains_key("work"));
     assert!(
         state
-            .retracted_notices
+            .retracted_notices()
             .values()
             .flatten()
             .all(|notice| notice.workspace_id != "work"),
         "{:?}",
-        state.retracted_notices
+        state.retracted_notices()
     );
     // The same IDs registered again start with no withdrawal to deliver.
     run(

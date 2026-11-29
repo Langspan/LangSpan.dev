@@ -470,7 +470,7 @@ fn stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not() {
     let checkouts = |store: &Store| {
         store
             .state()
-            .checkouts
+            .checkouts()
             .get("work")
             .cloned()
             .unwrap_or_default()
@@ -638,7 +638,7 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     store.record_scan("work", &fixture.scan(), 4).unwrap();
     let checkouts = store
         .state()
-        .checkouts
+        .checkouts()
         .get("work")
         .cloned()
         .unwrap_or_default();
@@ -647,5 +647,5 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     // HEAD moving to a version no session wrote is still a checkout change.
     git(&fixture.root, &["reset", "--quiet", "--hard", "HEAD~1"]);
     store.record_scan("work", &fixture.scan(), 5).unwrap();
-    assert_eq!(store.state().checkouts.get("work").map(Vec::len), Some(1));
+    assert_eq!(store.state().checkouts().get("work").map(Vec::len), Some(1));
 }
