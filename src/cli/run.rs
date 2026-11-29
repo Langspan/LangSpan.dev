@@ -5,8 +5,8 @@ use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
-    adopt, demo, events_verify, git, notify, refusal_count, replay, status_line,
-    status_mine, tokens, websocket,
+    adopt, demo, events_verify, git, notify, refusal_count, replay, status_line, status_mine,
+    tokens, websocket,
 };
 use crate::request::request;
 use crate::serve::{daemon, dashboard, mcp};
