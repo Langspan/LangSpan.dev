@@ -91,8 +91,8 @@ pub use error_code::ErrorCode;
 pub use event::Event;
 pub use examples::{
     Asking, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, EXAMPLE_LINE_BYTES, Example, ExampleDefinition,
-    FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, is_test_path, keep_example,
-    offer_example, record_example,
+    ExampleFound, ExampleSession, FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample,
+    example_sessions, is_test_path, keep_example, offer_example, record_example,
 };
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
@@ -348,6 +348,9 @@ fn decide_checked(
             workspace_id,
             index,
         } => messages::decide_note_anchors_prepared(state, workspace_id, index),
+        Command::RecordCheckPrepared { .. } => examples::decide_prepared(state, command, |check| {
+            decide_checked(state, check, request_id, now_ms)
+        }),
         Command::RememberPrepared {
             workspace_id,
             author,

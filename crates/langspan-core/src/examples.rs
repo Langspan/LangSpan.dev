@@ -5,15 +5,18 @@
 //!
 //! These are the rules alone: what qualifies, what one example keeps, how a
 //! workspace's examples are bounded, and when one is offered. Every input is
-//! given by the caller; nothing here reads a clock, the index or a file.
+//! given by the caller; nothing here reads a clock, the index or a file. At
+//! a passing check the daemon looks up `example_sessions` in its index and
+//! sends the check as `RecordCheckPrepared`, whose decision records the
+//! examples beside the check.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CheckRecord, CheckResult, CoreError, Event, SessionId, State, WorkspaceId, error,
-    validate_known_workspace,
+    CheckRecord, CheckResult, Command, CoreError, Decision, Event, Outcome, SessionId, State,
+    WorkspaceId, error, validate_known_workspace,
 };
 
 /// Examples kept per workspace; the one offered least recently goes first.
@@ -78,10 +81,145 @@ pub struct FinishedTask<'a> {
 }
 
 /// What the index found for a finished task's files.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FoundDefinitions {
     pub added: Vec<ExampleDefinition>,
     pub used: Vec<ExampleDefinition>,
+}
+
+/// Sessions looked up at one passing check, at most: the latest writers.
+pub(crate) const EXAMPLE_SESSIONS: usize = 8;
+
+/// A session a passing check may leave an example of, with what the daemon
+/// looks up in its index for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExampleSession {
+    pub session_id: String,
+    /// The files it wrote.
+    pub files: Vec<String>,
+    /// For each file whose writes were placed in definitions, their names.
+    /// No entry means any of that file's definitions may be its writes.
+    pub wrote: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// What the index found for one session at a check, under the example ID
+/// the daemon gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExampleFound {
+    pub session_id: String,
+    pub example_id: String,
+    pub found: FoundDefinitions,
+}
+
+/// The sessions of `workspace_id` that a passing check may leave an example
+/// of: in this generation, with a task line and a write outside test files,
+/// the latest writers first, at most `EXAMPLE_SESSIONS`.
+pub fn example_sessions(state: &State, workspace_id: &str) -> Vec<ExampleSession> {
+    let mut found: Vec<(u64, ExampleSession)> = state
+        .activity
+        .values()
+        .filter(|activity| {
+            activity.generation == state.generation
+                && activity
+                    .summary
+                    .as_deref()
+                    .is_some_and(|line| !line.trim().is_empty())
+                && activity.touched.iter().any(|t| !is_test_path(&t.path))
+                && state
+                    .sessions
+                    .get(activity.session_id.as_str())
+                    .is_some_and(|session| session.workspace_id == workspace_id)
+        })
+        .map(|activity| {
+            let last = activity.touched.iter().map(|t| t.at_ms).max();
+            let session = ExampleSession {
+                session_id: activity.session_id.clone(),
+                files: activity.touched.iter().map(|t| t.path.clone()).collect(),
+                wrote: activity.wrote_symbols.clone(),
+            };
+            (last.unwrap_or(0), session)
+        })
+        .collect();
+    found.sort_by(|(one, _), (other, _)| other.cmp(one));
+    found
+        .into_iter()
+        .take(EXAMPLE_SESSIONS)
+        .map(|(_, session)| session)
+        .collect()
+}
+
+/// `RecordCheckPrepared`: its check as `decide` decides it, and the examples
+/// that check leaves beside it.
+pub(crate) fn decide_prepared(
+    state: &State,
+    command: &Command,
+    decide: impl FnOnce(&Command) -> Result<Decision, CoreError>,
+) -> Result<Decision, CoreError> {
+    let Command::RecordCheckPrepared {
+        check,
+        examples,
+        wall_ms,
+    } = command
+    else {
+        return Err(error("invalid_command", "Not a prepared check"));
+    };
+    if !matches!(check.as_ref(), Command::RecordCheck { .. }) {
+        return Err(error(
+            "invalid_command",
+            "A prepared check holds a check record",
+        ));
+    }
+    let mut decision = decide(check)?;
+    if let Outcome::CheckRecorded { check } = &decision.outcome {
+        let found = examples_at_check(state, check, examples, *wall_ms);
+        decision.events.extend(found);
+    }
+    Ok(decision)
+}
+
+/// The examples the recorded `check` leaves: one for each session in
+/// `found` whose finished task qualifies (`record_example`) and for which
+/// this is the first passing check of the working tree after its last
+/// write. `state` is the state before the check is applied.
+fn examples_at_check(
+    state: &State,
+    check: &CheckRecord,
+    found: &[ExampleFound],
+    wall_ms: u64,
+) -> Vec<Event> {
+    let earlier = state
+        .checks
+        .get(&check.workspace_id)
+        .map_or(&[][..], Vec::as_slice);
+    found
+        .iter()
+        .filter_map(|entry| {
+            let activity = state.activity.get(&entry.session_id)?;
+            let session = state.sessions.get(entry.session_id.as_str())?;
+            let last_write_ms = activity.touched.iter().map(|t| t.at_ms).max()?;
+            let passed_after = |older: &&CheckRecord| {
+                older.generation == activity.generation
+                    && matches!(older.result, CheckResult::Passed {})
+                    && older.inputs.is_empty()
+                    && older.recorded_ms.saturating_sub(older.duration_ms) >= last_write_ms
+            };
+            if earlier.iter().any(|older| passed_after(&older)) {
+                return None;
+            }
+            let files: Vec<String> = activity.touched.iter().map(|t| t.path.clone()).collect();
+            let task = FinishedTask {
+                session_id: &entry.session_id,
+                workspace_id: &session.workspace_id,
+                generation: activity.generation,
+                task: activity.summary.as_deref(),
+                last_write_ms,
+                files: &files,
+            };
+            let id = entry.example_id.clone();
+            record_example(&task, check, entry.found.clone(), id, wall_ms).ok()
+        })
+        .map(|example| Event::ExampleRecorded { example })
+        .collect()
 }
 
 /// Why a finished task left no example.

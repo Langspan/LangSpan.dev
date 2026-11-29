@@ -8,6 +8,8 @@ pub use crate::registration::Registration;
 #[cfg(unix)]
 mod connection;
 #[cfg(unix)]
+mod example_lookup;
+#[cfg(unix)]
 mod index_queries;
 #[cfg(unix)]
 mod index_worker;
@@ -1513,6 +1515,8 @@ mod unix {
             }
         } else if let Command::Brief { .. } = &command {
             prepare_brief(store.state(), graph, &command)
+        } else if let Command::RecordCheck { .. } = &command {
+            super::example_lookup::prepare_record_check(store.state(), graph, &request_id, &command)
         } else if matches!(
             command,
             Command::Remember { .. } | Command::ObserveNoteAnchors { .. }

@@ -149,7 +149,8 @@ impl Command {
             | Command::Adopt { .. }
             | Command::BriefPrepared { .. }
             | Command::RememberPrepared { .. }
-            | Command::NoteAnchorsPrepared { .. } => Route::Decide,
+            | Command::NoteAnchorsPrepared { .. }
+            | Command::RecordCheckPrepared { .. } => Route::Decide,
         }
     }
 }
