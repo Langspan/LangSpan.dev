@@ -5,9 +5,9 @@ protocol](https://github.com/Langspan/LangSpan.dev/blob/main/docs/protocol/READM
 It sends typed commands to a running LangSpan coordinator and returns typed
 outcomes. It has no runtime dependencies.
 
-The package isn't published to npm yet. To build it, run `npm ci` and then
-`npm pack` in `clients/typescript` of the repository, and install the tarball
-that writes.
+Install it from npm with `npm install @langspan/client`. To build it from the
+repository instead, run `npm ci` and then `npm pack` in `clients/typescript`,
+and install the tarball that writes.
 
 ```ts
 import { connect } from "@langspan/client";
