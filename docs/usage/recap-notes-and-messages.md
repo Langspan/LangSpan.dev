@@ -373,3 +373,21 @@ Trails stay on this machine. The end hook does not spool its report, so a
 session that ends while the daemon is down leaves no trail.
 
 With token accounting on (`--usage on` in the hook command), each session's entry in `recap` and `recap --json` also carries `usage`: the tokens its recorded turns used, the model that answered most of them and the turn count. It is absent otherwise. See [ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md).
+
+In the following run of langspan 0.16.2, the `Stop` hook of session `erin`
+read a transcript recorded from a real Claude Code run (the fixture
+`tests/fixtures/usage/claude-code-transcript.jsonl`); the hook events
+themselves were written by hand. The workspace path is shown as `REPO`:
+
+```text
+$ langspan recap demo
+Workspace demo at "REPO" on refs/heads/main.
+Session hookless:
+Session claude-code.frank: task "Add a monthly report to src/report.rs that calls list_invoices"
+Session claude-code.erin (ended): edited ["src/invoices.rs"]; task "Add the invoices endpoint"
+  Used 4 input, 914 output, 84768 cache-read and 29890 cache-write tokens over 1 turn(s), mostly with claude-fable-5-2.
+Check tests on tree 8f66cbbe3b9b1bc990070f334a70687d63d07176: Passed; the working tree has changed since.
+```
+
+`today` prints no token counts. For each session's tokens by model, run
+[`langspan usage`](tokens-per-session.md).
