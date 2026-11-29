@@ -20,6 +20,7 @@ mod prompt;
 mod push_route;
 mod reads;
 mod rename_hold;
+mod search_context;
 mod shell_hooks;
 mod tool_call;
 mod workspace;

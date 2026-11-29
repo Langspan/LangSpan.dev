@@ -119,9 +119,9 @@ fn prompt_parts(prompt: Option<&str>, config: &Config) -> (Option<PromptLines>, 
 /// What a prompt asks the source index about: its candidate names and the
 /// paths and qualifiers that rank their definitions.
 #[derive(Default)]
-struct CodeAsk {
-    names: Vec<String>,
-    qualifiers: Vec<String>,
+pub(super) struct CodeAsk {
+    pub(super) names: Vec<String>,
+    pub(super) qualifiers: Vec<String>,
 }
 
 /// Record a prompt's summary and line digests. A prompt without a task line
@@ -1041,7 +1041,7 @@ impl Session<'_> {
     /// Definitions of names from the owner's prompt, from the source index.
     /// A read-only query that the daemon never records. Any failure is
     /// nothing to say.
-    fn code_context(
+    pub(super) fn code_context(
         &self,
         ids: &Identities,
         ask: CodeAsk,

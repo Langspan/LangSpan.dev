@@ -103,17 +103,12 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
             Ok(identity) => identity,
             Err(reply) => return reply,
         };
-        let scope = event
-            .tool_input
-            .as_ref()
-            .and_then(|input| input.get("path"))
-            .and_then(serde_json::Value::as_str);
         let reply = crate::hook::search(
             SOURCE,
             &host_session,
             parent.as_deref(),
             tool_use_id,
-            scope,
+            crate::hook::search_inputs(event.tool_input.as_ref()),
             event.cwd.as_deref(),
             config,
             deadline,
