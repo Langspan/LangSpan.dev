@@ -36,7 +36,7 @@ test("the pinned answer becomes seven days of joined windows and both days", () 
   // No agent counted as working, so no merged-per-agent figure: never a division by zero.
   assert.equal(m.day.per_agent, undefined);
   assert.equal(Value.figures([{ merged: 6, feat: 1, fix: 2 }, { conc: 2.5 }]).per_agent, 2.4);
-  assert.equal(m.confounders.length, 13);
+  assert.equal(m.confounders.length, 14);
 });
 
 test("the headline strip is the server's last 24 hours with a measured arrow", () => {

@@ -28,6 +28,9 @@ pub(crate) struct Log {
     pub(super) events: u64,
     pub(super) undated: u64,
     anchor: Option<ClockAnchor>,
+    /// The wall time of the newest timed event folded in, or of the newest
+    /// anchor: where an event recorded without a time is placed.
+    latest: Option<u64>,
     refusals: Vec<Refusal>,
     pub(super) kinds: BTreeMap<&'static str, u64>,
     /// Refusals not yet followed by a lease, by session and path.
@@ -44,6 +47,7 @@ impl Log {
     fn wall(&mut self, at_ms: u64) -> Option<u64> {
         let wall = self.anchor.map(|anchor| anchor.wall(at_ms));
         self.undated += u64::from(wall.is_none());
+        self.latest = wall.or(self.latest);
         wall
     }
 
@@ -57,7 +61,10 @@ impl Log {
         self.next = self.next.max(recorded.seq);
         self.events += 1;
         match &recorded.event {
-            Event::ClockAnchored { anchor } => self.anchor = Some(*anchor),
+            Event::ClockAnchored { anchor } => {
+                self.anchor = Some(*anchor);
+                self.latest = Some(anchor.wall_ms);
+            }
             Event::WriteRefused {
                 session_id,
                 kind,
@@ -109,6 +116,17 @@ impl Log {
                     self.briefings.push(at);
                 }
             }
+            // Recorded by a coordinator from before briefing memory (issue
+            // #222), with no time and no told items. A later one without a
+            // time but with items confirms or forgets what was told.
+            Event::BriefingDelivered {
+                told_at_ms: None,
+                told,
+                ..
+            } if told.is_empty() => match self.latest {
+                Some(at) => self.briefings.push(at),
+                None => self.undated += 1,
+            },
             Event::MessageSent {
                 at_ms: Some(at_ms), ..
             } => {
@@ -284,15 +302,47 @@ mod tests {
             found,
             json!({"type": "briefing_delivered", "session_id": "s", "signature": "x",
                 "told_at_ms": 4}),
-            json!({"type": "briefing_delivered", "session_id": "s", "signature": "y"}),
+            // A hook confirming what it placed records the delivery again.
+            json!({"type": "briefing_delivered", "session_id": "s", "signature": "x",
+                "told": [1, 2]}),
         ]);
         let figures = log.figures(SPAN);
         assert_eq!(figures["iface"], 2);
         assert_eq!(figures["iface_all"], 3);
         assert_eq!(
             figures["briefings"], 1,
-            "a delivery that told nothing is not counted"
+            "a confirmation is not a second briefing"
         );
+    }
+
+    /// A coordinator from before briefing memory (issue #222) recorded each
+    /// delivery with only its signature, no time: it is placed at the newest
+    /// timed event before it, which the single writer appended first. One
+    /// after a restart's anchor and before any other time is at the anchor.
+    #[test]
+    fn a_delivery_without_a_time_is_placed_by_the_event_before_it() {
+        let old = |session: &str| json!({"type": "briefing_delivered", "session_id": session, "signature": "x"});
+        let read = |at_ms: u64| {
+            json!({"type": "source_observed", "session_id": "s", "files": [],
+                "origin": "read", "at_ms": at_ms, "generation": 1})
+        };
+        let log = log(&[
+            old("before-any-anchor"),
+            anchor(1, 0, SPAN.from),
+            old("at-the-anchor"),
+            read(20),
+            old("after-the-read"),
+            old("and-another"),
+            anchor(2, 0, SPAN.to),
+            old("after-a-restart"),
+        ]);
+        assert_eq!(log.figures(SPAN)["briefings"], 3);
+        let after = Span {
+            from: SPAN.to,
+            to: SPAN.to + 1,
+        };
+        assert_eq!(log.figures(after)["briefings"], 1);
+        assert_eq!(log.undated, 1, "only the one before any anchor");
     }
 
     /// Two sessions working the whole first hour of four, with overlapping

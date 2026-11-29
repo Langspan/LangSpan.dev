@@ -27,10 +27,11 @@ use windows::Span;
 const VERSION: u64 = 1;
 
 /// What the coordinator figures leave out or mix in.
-const CONFOUNDERS: [&str; 5] = [
+const CONFOUNDERS: [&str; 6] = [
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
     "Events recorded before the coordinator's first clock anchor have no wall time. They are counted as undated and left out of the windows.",
+    "A coordinator from before briefing memory recorded a briefing without its time. Such a briefing is placed at the newest timed event before it in the log, which the coordinator wrote first.",
     "A session counts as working for 10 minutes after each timed tool step (a read, an operation or a refused write), as the Live view counts it. A lease alone has no time and is not counted.",
     "A release is a tag on the branch's first-parent line. A tag elsewhere is not counted, and a change with no release yet has no lead time.",
 ];
