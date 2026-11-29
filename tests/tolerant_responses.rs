@@ -116,6 +116,9 @@ const STRICT: &[&str] = &[
     "unread-lines-outcome-v10.json /outcome/lines/N/lines/N",
     "unread-lines-response-v3.json /outcome/lines/N",
     "unread-lines-response-v3.json /outcome/lines/N/lines/N",
+    // A turn's token counts, which a `usage_recorded` event carries.
+    "usage-outcome-v10.json /outcome/usage/rows/N/tokens",
+    "usage-outcome-v10.json /outcome/usage/tokens",
     "workspace-git-outcome-v10.json /outcome/git",
     "workspace-moved-outcome-v10.json /outcome/workspace",
     "workspace-outcome-v10.json /outcome/workspace",
