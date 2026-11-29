@@ -11,6 +11,7 @@ mod workspaces;
 
 use crate::protocol::Response;
 use crate::today::utc;
+use crate::usage;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
     print_paths, print_write_check,
@@ -608,7 +609,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             utc(count.from_ms),
             utc(count.to_ms)
         ),
-        Outcome::Usage { usage } => print!("{}", crate::usage::shown(usage, state_dir)?),
+        o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
         Outcome::StatusLine { line } => println!("{}", line.text()),
         // Refusals, the conflict policy and waits
         Outcome::RefusalRecorded { session_id } => {
@@ -636,7 +637,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WaitRecorded { session_id } => {
             println!("Wait recorded for session {session_id}.")
         }
-        Outcome::UsageRecorded { session_id } => println!("Usage recorded for {session_id}."),
         // The dashboard and the daemon's version
         // The view is for the dashboard page; a terminal gets it as data.
         Outcome::Dashboard { dashboard } => println!("{}", serde_json::to_string(dashboard)?),

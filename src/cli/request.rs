@@ -276,13 +276,13 @@ pub(crate) fn request(
                     langspan::store::wall_now_ms(),
                 )?,
             },
-            ["usage", workspace @ ..] if workspace.len() <= 1 => usage(workspace, &mut options)?,
+            ["usage", workspace @ ..] if workspace.len() <= 1 => Command::Usage {
+                workspace_id: workspace.first().map(|id| (*id).into()),
+                from_ms: since(&mut options)?,
+            },
             ["report", workspace] => Command::Report {
                 workspace_id: (*workspace).into(),
-                from_ms: match options.remove("--since") {
-                    Some(since) => langspan::today::parse_rfc3339(&since)?,
-                    None => 0,
-                },
+                from_ms: since(&mut options)?.unwrap_or(0),
             },
             ["policy", workspace] => Command::Policy {
                 workspace_id: (*workspace).into(),
@@ -556,17 +556,12 @@ fn sender(
     Ok(langspan::shell::sender::resolve(state_dir, &std::env::current_dir()?, given)?.0)
 }
 
-/// `usage [WORKSPACE] [--since RFC3339]` (issue #92).
-fn usage(
-    workspace: &[&str],
-    options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
-    let since = options.remove("--since");
-    let from_ms = since.map(|time| langspan::today::parse_rfc3339(&time));
-    Ok(Command::Usage {
-        workspace_id: workspace.first().map(|id| (*id).into()),
-        from_ms: from_ms.transpose()?,
-    })
+/// `--since RFC3339`, as wall-clock Unix milliseconds, when given.
+fn since(options: &mut BTreeMap<String, String>) -> Result<Option<u64>, langspan::Error> {
+    let parsed = options
+        .remove("--since")
+        .map(|time| langspan::today::parse_rfc3339(&time));
+    Ok(parsed.transpose()?)
 }
 
 fn intent_command(

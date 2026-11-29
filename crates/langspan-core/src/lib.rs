@@ -36,6 +36,7 @@ mod policy;
 mod rank;
 mod recall;
 mod recent;
+mod records;
 mod refusal_outcome;
 mod refused;
 mod remote;
@@ -868,41 +869,9 @@ fn decide_checked(
             base,
             regions,
         } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
-        Command::RecordWait {
-            session_id,
-            paths,
-            holder_session_id,
-            waited_ms,
-            result,
-            changed,
-            input_digest,
-        } => policy::decide_wait(
-            state,
-            policy::WaitReport {
-                session_id,
-                paths,
-                holder_session_id: holder_session_id.as_ref(),
-                waited_ms: *waited_ms,
-                result: *result,
-                changed,
-                input_digest: input_digest.as_ref(),
-            },
-            now_ms,
-        ),
-        Command::RecordUsage { .. } => usage::decide_record_usage(state, command, now_ms),
-        Command::RecordRefusal {
-            session_id,
-            kind,
-            paths,
-            peer_session_id,
-        } => admission::decide_record_refusal(
-            state,
-            session_id,
-            kind,
-            paths,
-            peer_session_id,
-            now_ms,
-        ),
+        Command::RecordWait { .. }
+        | Command::RecordRefusal { .. }
+        | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
         Command::Brief {
             session_id,
             max_peers,
@@ -1321,22 +1290,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         )?,
-        Event::WriteWaited {
-            session_id,
-            workspace_id,
-            paths,
-            holder_session_id,
-            waited_ms,
-            ..
-        } => policy::validate_waited(
-            state,
-            &SessionId::from(session_id.as_str()),
-            &WorkspaceId::from(workspace_id.as_str()),
-            paths,
-            holder_session_id.as_ref(),
-            *waited_ms,
-        )?,
-        Event::UsageRecorded { model, .. } => usage::apply_usage_recorded(model.as_deref())?,
+        Event::WriteWaited { .. } | Event::UsageRecorded { .. } => records::apply(state, event)?,
         Event::RefusalSettled {
             session_id,
             kind,

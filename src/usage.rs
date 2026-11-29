@@ -27,7 +27,7 @@ use std::{
 use serde::Deserialize;
 
 use crate::Error;
-pub use report::shown;
+pub use report::print;
 pub(crate) use turn::read_turn;
 
 /// The most bytes one call reads.
