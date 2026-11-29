@@ -22,7 +22,9 @@ The implementation is Rust: a pure `langspan-core` crate, a single SQLite
 event/receipt store, a Unix-socket daemon, the `langspan` CLI and an
 official-SDK stdio MCP adapter. [ADR 0001](adr/0001-local-coordination.md)
 records the local foundation. The derived source index lives in
-`crates/langspan-graph`.
+`crates/langspan-graph`. The Win32 calls a native Windows build needs live in
+`crates/langspan-windows`, the one crate allowed `unsafe`, which is empty on
+other platforms ([ADR 0055](adr/0055-windows.md)).
 
 Wire protocol is version 10 (version 9, 8, 7, 6, 5, 4 and 3 clients are still
 answered, in their shapes; ADR 0004, ADR 0007, ADR 0008, ADR 0019, ADR 0020,

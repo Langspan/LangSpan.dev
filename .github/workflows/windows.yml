@@ -1,0 +1,44 @@
+name: Windows
+# The langspan-windows crate's lint and tests on GitHub's hosted Windows
+# runner (ADR 0055, issue #85). The crate is empty on every other platform,
+# so only this job runs its tests; they call the real Win32 functions.
+# Slice (d) of ADR 0055 adds langspan-core, langspan-graph and then the whole
+# workspace here. Not a required check, and no merge_group trigger, so the
+# queue never waits on it.
+on:
+  pull_request:
+    paths:
+      - "crates/langspan-windows/**"
+      - "src/clock.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/windows.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+env:
+  CARGO_INCREMENTAL: 0
+concurrency:
+  group: windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  crate:
+    name: langspan-windows on Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Lint the crate
+        run: cargo clippy --locked -p langspan-windows --all-targets -- -D warnings
+      - name: Test the crate
+        run: cargo test --locked -p langspan-windows
