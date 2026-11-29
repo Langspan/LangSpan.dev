@@ -1,6 +1,6 @@
 {
   "name": "langspan",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "description": "Coordinates Claude Code sessions that share a checkout: admission before edits, peer briefings and the langspan MCP tools. Needs the langspan binary on PATH; the plugin does not include it.",
   "author": {
     "name": "LangSpan"
