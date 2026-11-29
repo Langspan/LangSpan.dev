@@ -5,8 +5,8 @@
 mod records;
 
 use langspan_core::{
-    Briefing, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State, ToolResult,
-    apply, decide,
+    Briefing, Command, Event, FileState, Lease, LeaseStatus, NoteAnchor, ObservedFile, Outcome,
+    PathRegions, Region, SourceOrigin, State, ToolResult, apply, decide,
 };
 use records::Brief;
 
