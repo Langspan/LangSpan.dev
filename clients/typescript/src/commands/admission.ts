@@ -42,6 +42,16 @@ export interface AdmitCommand {
   ttl_ms: number;
 }
 
+/** An admission that also checks the versions the agent read; the daemon fills `base`. */
+export interface AdmitExpectedCommand {
+  op: "admit_expected";
+  session_id: string;
+  paths: string[];
+  ttl_ms: number;
+  expected: ObservedFile[];
+  base?: ObservedFile[];
+}
+
 /** A hook's admission of one tool call, with its base, regions and overwrites. */
 export interface AdmitToolCommand {
   op: "admit_tool";

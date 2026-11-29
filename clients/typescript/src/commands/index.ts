@@ -15,10 +15,12 @@ import type {
   ConfirmToldCommand,
 } from "./sessions.ts";
 import type {
+  IntentPlanCommand,
   IntentSetCommand,
   IntentEndCommand,
   ReserveCommand,
   AdmitCommand,
+  AdmitExpectedCommand,
   AdmitToolCommand,
   ObserveSourceCommand,
   ReportKeysCommand,
@@ -143,6 +145,7 @@ export const OPS = [
   "ack_message",
   "acknowledge_interface",
   "admit",
+  "admit_expected",
   "admit_tool",
   "adopt",
   "auto_check_disable",
@@ -261,9 +264,11 @@ export type Command =
   | ForgetToldCommand
   | ConfirmToldCommand
   | IntentSetCommand
+  | IntentPlanCommand
   | IntentEndCommand
   | ReserveCommand
   | AdmitCommand
+  | AdmitExpectedCommand
   | AdmitToolCommand
   | ObserveSourceCommand
   | ReportKeysCommand
