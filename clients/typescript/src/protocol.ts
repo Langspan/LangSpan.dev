@@ -36,6 +36,7 @@ export const CAPABILITIES = [
   "intent_overlaps",
   "interface_notices",
   "landing_rewrites",
+  "message_paths",
   "notice_recipients",
   "opaque_events",
   "outline_reads",

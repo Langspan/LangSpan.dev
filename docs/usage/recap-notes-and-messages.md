@@ -176,6 +176,19 @@ completed tool call during a turn. An idle session is not awakened. A handoff
 waits for the next other session's start, prompt or delivered MCP briefing and
 does not change leases, intents or recorded activity.
 
+To tell the sessions working on a file without naming them, add `--to-path`:
+`langspan message demo "api.rs changed shape." src/api.rs --to-path --from alice`.
+The paths after the text then also choose the recipients (at most 8). Who is
+told is decided at each briefing, not at send time: a session receives it when
+one of those files is held, declared in an intent, recently edited or read by
+it, for 30 minutes after the send (the briefing horizon), including a session
+that starts on the file later. The sender never receives it, and each session
+receives it once. It cannot be combined with `--to` or `--remote`. The briefing
+line reads `From session alice to sessions working on "src/api.rs": ...`. A
+client that does not know the recipient (capability `message_paths`) sees it as a
+message to every session. Addressing by symbol and the send result's
+`now_concerned` list are not built yet (issue #63).
+
 Delivery acknowledges a message; it does not establish that the model acted on
 it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To acknowledge
 one explicitly, use `langspan ack bob MESSAGE_ID --request-id ack-1`.

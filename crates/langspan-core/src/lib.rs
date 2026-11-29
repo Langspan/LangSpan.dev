@@ -283,6 +283,7 @@ fn decide_checked(
             to,
             text,
             paths,
+            to_paths,
             remote,
             sender_source,
         } => messages::decide_send_message(
@@ -291,7 +292,7 @@ fn decide_checked(
             (from, sender_source),
             to,
             text,
-            paths,
+            (paths, to_paths),
             *remote,
             request_id,
             now_ms,

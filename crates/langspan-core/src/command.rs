@@ -464,6 +464,10 @@ pub enum Command {
         to: Option<String>,
         text: String,
         paths: Vec<String>,
+        /// Address it to the sessions concerned with any of these files at
+        /// each briefing (roadmap E4). Exclusive with `to` and `remote`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to_paths: Vec<String>,
         /// Publish it to the sessions on other machines too (ADR 0041,
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]

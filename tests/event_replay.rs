@@ -164,6 +164,7 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 to: Some("codex.bob".into()),
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
+                to_paths: Vec::new(),
                 remote: false,
                 sender_source: None,
             },

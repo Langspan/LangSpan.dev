@@ -741,10 +741,17 @@ fn message_line(message: &langspan_core::Message) -> String {
         Some(session) => format!("- From session {}", clean(session, 128)),
         None => "- From the owner".into(),
     };
-    match message.to {
+    match &message.to {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),
         langspan_core::Recipient::NextSession {} => line.push_str(" (handoff)"),
         langspan_core::Recipient::Session { .. } => {}
+        langspan_core::Recipient::Paths { paths, .. } => {
+            let paths: Vec<String> = paths.iter().map(|p| quoted(p)).collect();
+            line.push_str(&format!(
+                " to sessions working on {}",
+                clean(&paths.join(", "), 200)
+            ));
+        }
     }
     line.push_str(&format!(
         ": {:?}",

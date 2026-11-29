@@ -264,6 +264,7 @@ fn a_held_admission_an_intent_and_an_unacknowledged_message_are_open() {
             to: Some("codex.bob".into()),
             text: "I changed parse()".into(),
             paths: vec![],
+            to_paths: Vec::new(),
             remote: false,
             sender_source: None,
         },

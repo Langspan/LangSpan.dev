@@ -49,6 +49,15 @@ pub enum Recipient {
     /// A handoff: the first other session of the workspace that starts or
     /// is prompted after it was sent.
     NextSession {},
+    /// Every other session concerned with one of `paths` (held, declared,
+    /// edited or read), decided at each briefing for `BRIEF_HORIZON_MS`
+    /// after it was sent (roadmap E4). `at_ms` and `generation` are the
+    /// daemon's clock when it was sent.
+    Paths {
+        paths: Vec<String>,
+        at_ms: u64,
+        generation: u64,
+    },
 }
 
 /// A short line from one session, or from the owner, to other sessions of
@@ -352,7 +361,7 @@ pub fn message_status(
                     MessageState::Done
                 }
             }
-            Recipient::Everyone {} => {
+            Recipient::Everyone {} | Recipient::Paths { .. } => {
                 // The drop list keeps the latest `MAX_MESSAGES` drops; once
                 // full, an older drop cannot be told from a completion.
                 if dropped.len() >= MAX_MESSAGES {
@@ -397,7 +406,7 @@ pub fn message_status(
                 }
             }
         }
-        Recipient::Everyone {} | Recipient::NextSession {} => {}
+        Recipient::Everyone {} | Recipient::NextSession {} | Recipient::Paths { .. } => {}
     }
     waiting.sort_by(|left, right| left.session_id.cmp(&right.session_id));
     let mut recipients = delivered;
@@ -651,7 +660,7 @@ pub(crate) fn retract(
             })
             .map(|session| session.session_id.clone())
             .collect(),
-        Some((_, Recipient::NextSession {})) | None => Vec::new(),
+        Some((_, Recipient::NextSession {} | Recipient::Paths { .. })) | None => Vec::new(),
     };
     Ok(Decision {
         events: vec![Event::MessageRetracted {
@@ -968,7 +977,7 @@ pub(crate) fn decide_send_message(
     (from, sender_source): (&Option<String>, &Option<String>),
     to: &Option<String>,
     text: &str,
-    paths: &[String],
+    (paths, to_paths): (&[String], &[String]),
     remote: bool,
     request_id: &str,
     now_ms: u64,
@@ -982,6 +991,12 @@ pub(crate) fn decide_send_message(
             "The sender source is shell_hook, given or mcp",
         ));
     }
+    if !to_paths.is_empty() && (to.is_some() || remote) {
+        return Err(error(
+            "invalid_message",
+            "A message to the sessions concerned with files cannot also name one session or go to other machines; send one or the other",
+        ));
+    }
     if let Some(from) = from
         && known_session(state, from)?.workspace_id != *workspace_id
     {
@@ -991,6 +1006,11 @@ pub(crate) fn decide_send_message(
         ));
     }
     let to = match to {
+        None if !to_paths.is_empty() => Recipient::Paths {
+            paths: normalized_paths(to_paths)?,
+            at_ms: now_ms,
+            generation: state.generation,
+        },
         Some(to) => {
             validate_id(to, "session ID")?;
             if state
@@ -1015,6 +1035,14 @@ pub(crate) fn decide_send_message(
         }
         None => Recipient::Everyone {},
     };
+    if let Recipient::Paths { paths, .. } = &to
+        && paths.len() > BRIEF_PATHS
+    {
+        return Err(error(
+            "invalid_message",
+            "A message addresses sessions by at most 8 files",
+        ));
+    }
     sent(
         state,
         request_id,
@@ -1405,6 +1433,14 @@ pub(crate) fn apply_message_acknowledged(
                     current
                         .iter()
                         .all(|session| !owed_to(message, session, false))
+                }
+                // A session that becomes concerned later is still owed it:
+                // it stays held until the cap drops it.
+                Recipient::Paths { .. } => {
+                    if !message.acknowledged.contains(session_id) {
+                        message.acknowledged.push(session_id.clone());
+                    }
+                    false
                 }
                 Recipient::Session { .. } | Recipient::NextSession {} => true,
             };

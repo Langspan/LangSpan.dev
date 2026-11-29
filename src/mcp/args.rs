@@ -411,6 +411,7 @@ impl SendMessageArgs {
             to: self.to,
             text: self.text,
             paths: self.paths,
+            to_paths: Vec::new(),
             remote: self.remote,
             sender_source: Some("mcp".into()),
         }

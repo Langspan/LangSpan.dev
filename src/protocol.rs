@@ -56,6 +56,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
+    ("message_paths", None),
     ("notice_recipients", None),
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
@@ -349,6 +350,9 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("sender_source") {
         strip(value, is_message, &["sender_source"]);
     }
+    if !granted.has("message_paths") {
+        recipients_to_everyone(value);
+    }
     if !granted.has("remote_messages") {
         strip(value, is_remote_link, &["share_messages"]);
         strip(value, is_message, &["remote"]);
@@ -511,6 +515,26 @@ fn strip(value: &mut Value, is: fn(&Map<String, Value>) -> bool, keys: &[&str]) 
                 }
             }
             fields.values_mut().for_each(|field| strip(field, is, keys));
+        }
+        _ => {}
+    }
+}
+
+/// A message to the sessions concerned with files (roadmap E4) reads, to a
+/// client that does not know the recipient, as one to every session: the
+/// daemon already chose who is shown it.
+fn recipients_to_everyone(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(recipients_to_everyone),
+        Value::Object(fields) => {
+            if fields.get("kind").and_then(Value::as_str) == Some("paths")
+                && has_all(fields, &["paths", "at_ms", "generation"])
+            {
+                fields.clear();
+                fields.insert("kind".into(), Value::String("everyone".into()));
+            } else {
+                fields.values_mut().for_each(recipients_to_everyone);
+            }
         }
         _ => {}
     }
