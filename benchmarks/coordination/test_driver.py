@@ -531,6 +531,9 @@ class DriverUnitTests(Temporary):
                     if family == "discovered_change":
                         # No task line tells of the change: only the work does.
                         partnered = False
+                    elif family == "duplicate_pickup":
+                        # The other session given the same task.
+                        partnered = True
                     else:
                         partnered = family == "rename_vs_new_caller" or [t.get("pair") for t in assigned].count(
                             task["pair"]) == 2
@@ -538,6 +541,8 @@ class DriverUnitTests(Temporary):
                     self.assertEqual(len(hits), 1 if partnered else 0, (task["id"], hits))
                     if family == "rename_vs_new_caller":
                         self.assertIn("load_config", hits[0])
+                    elif family == "duplicate_pickup":
+                        self.assertEqual(hits[0], task_line(driver.prompt_for("langspan", family, assigned, index + 1)))
                     elif partnered:
                         self.assertIn(task["key"], hits[0])
 
@@ -549,10 +554,15 @@ class DriverUnitTests(Temporary):
                 self.assertIn(assigned[1]["task"], prompt)
                 self.assertIn(assigned[1]["details"], prompt)
                 self.assertIn(tasks.SUCCESS[family], prompt)
+                # A peer given the same task (duplicate_pickup) is counted once,
+                # as the second copy of its text.
                 peers = [peer for i, peer in enumerate(assigned, 1) if i != 2]
-                given = [peer["task"] in prompt and peer["details"] in prompt for peer in peers]
-                self.assertEqual(all(given), arm == "awareness_only", arm)
-                self.assertEqual(any(peer["task"] in prompt for peer in peers), arm == "awareness_only", arm)
+                given = [prompt.count(peer["task"]) > (peer["task"] == assigned[1]["task"])
+                         and prompt.count(peer["details"]) > (peer["details"] == assigned[1]["details"])
+                         for peer in peers]
+                self.assertEqual(all(given), arm == "awareness_only", (family, arm))
+                self.assertEqual(any(prompt.count(peer["task"]) > (peer["task"] == assigned[1]["task"])
+                                     for peer in peers), arm == "awareness_only", (family, arm))
 
     def test_prompts_outside_the_awareness_arm_carry_no_peer_outcome(self):
         # The shared text (preamble, success definition) is the same for every
@@ -727,6 +737,87 @@ class DriverUnitTests(Temporary):
         driver.git("commit", "-qam", "rename too", cwd=clones[1])
         driver.collect_branches(plan, repo)
         self.assertEqual(len(driver.duplicates(plan, repo, base)), 2)  # parse_config gone, load_config added
+
+    def test_the_duplicate_and_same_file_families_are_seeded_and_shaped(self):
+        for n in tasks.SESSION_COUNTS:
+            for seed in range(5):
+                doubled = tasks.assign("duplicate_pickup", n, seed)
+                self.assertEqual(doubled, tasks.assign("duplicate_pickup", n, seed))
+                pair = [t for t in doubled if t["role"] == "duplicate"]
+                self.assertEqual(len(pair), 2)
+                # One task, the same text twice; only the stand-in's second copy defers.
+                self.assertEqual(len({(t["task"], t["details"], tuple(t["owns"])) for t in pair}), 1)
+                self.assertEqual(["trigger" in t for t in pair].count(True), 1)
+                self.assertEqual([t["role"] for t in doubled].count("independent"), n - 2)
+                self.assertEqual(len({t["id"] for t in doubled}), n - 1)
+                same = tasks.assign("same_file_edits", n, seed)
+                edits = [t for t in same if t["role"] == "same_file"]
+                self.assertEqual(len(edits), 2)
+                self.assertEqual({t["owns"][0].split("::")[0] for t in edits}, {tasks.LABELS})
+                self.assertEqual(len({t["function"] for t in edits}), 2)
+                self.assertEqual([t["role"] for t in same].count("independent"), n - 2)
+        # Each label edit's line is in the fixture once, so its replacement applies.
+        fixture = (HERE / "fixture" / tasks.LABELS).read_text()
+        for function, _, old, _, _ in tasks.LABEL_EDITS:
+            self.assertEqual(fixture.count("    " + old), 1, function)
+
+    def test_a_task_two_sessions_got_is_duplicate_work_only_when_both_did_it(self):
+        work = self.root / "work"
+        work.mkdir()
+        repo, base, clones = driver.prepare_fixture(work, 2, "worktrees")
+        pair = tasks.duplicate_tasks(tasks.FEATURES[0])
+        plan = {"sessions": 2, "work": str(work), "tasks": pair}
+        op = pair[0]["standin"]["ignore"][0]
+        unit = pair[0]["owns"][0]
+        # Session 1 did it and session 2 left it: no duplicate.
+        (clones[0] / op["path"]).write_text(op["content"])
+        driver.git("add", "-A", cwd=clones[0])
+        driver.git("commit", "-qm", "did it", cwd=clones[0])
+        driver.collect_branches(plan, repo)
+        self.assertEqual(driver.duplicates(plan, repo, base), [])
+        self.assertEqual(driver.pickups(plan, repo, base), {unit: [1]})
+        # Both did it: one duplicate, counted once.
+        (clones[1] / op["path"]).write_text(op["content"])
+        driver.git("add", "-A", cwd=clones[1])
+        driver.git("commit", "-qm", "did it too", cwd=clones[1])
+        driver.collect_branches(plan, repo)
+        self.assertEqual(driver.duplicates(plan, repo, base), ["sessions 1 and 2 each did the task that owns " + unit])
+        self.assertEqual(driver.pickups(plan, repo, base), {unit: [1, 2]})
+
+    def test_the_duplicate_oracle_accepts_a_task_done_once_and_the_same_file_one_needs_both_edits(self):
+        pair = tasks.duplicate_tasks(tasks.FEATURES[0])
+        unit = pair[0]["owns"][0]
+        merged = [{"session": 1, "merged": True}, {"session": 2, "merged": True}]
+        checkout = self.root / "checkout"
+        shutil.copytree(HERE / "fixture", checkout)
+        op = pair[0]["standin"]["ignore"][0]
+        (checkout / op["path"]).write_text(op["content"])
+        plan = {"family": "duplicate_pickup", "tasks": pair, "config_users": [], "integration": merged}
+        for done_by, accepted in (([1], True), ([2], True), ([1, 2], False), ([], False)):
+            with self.subTest(done_by=done_by):
+                code, verdict = self.oracle(dict(plan, pickups={unit: done_by}), checkout)
+                self.assertEqual([t["accepted"] for t in verdict["tasks"]], [accepted] * 2, verdict)
+                self.assertEqual(code, 0 if accepted else 1)
+        # Both did it: the detail names them.
+        _, verdict = self.oracle(dict(plan, pickups={unit: [1, 2]}), checkout)
+        self.assertIn("sessions 1 and 2 each did this task", verdict["tasks"][0]["detail"])
+        # One shared tree, or the repair tree: who did it is not judged.
+        code, verdict = self.oracle(plan, checkout)
+        self.assertEqual((code, [t["accepted"] for t in verdict["tasks"]]), (0, [True, True]))
+
+        edits = [dict(tasks.same_file_task(*e), role="same_file") for e in tasks.LABEL_EDITS[:2]]
+        plan = {"family": "same_file_edits", "tasks": edits, "config_users": [], "integration": merged}
+        labels = checkout / tasks.LABELS
+        original = labels.read_text()
+        for applied in ((0,), (0, 1)):
+            text = original
+            for index in applied:
+                edit = edits[index]["standin"]["ignore"][0]
+                text = text.replace(edit["old"], edit["new"], 1)
+            labels.write_text(text)
+            code, verdict = self.oracle(plan, checkout)
+            self.assertEqual([t["accepted"] for t in verdict["tasks"]], [i in applied for i in range(2)], verdict)
+            self.assertEqual(code, 0 if len(applied) == 2 else 1)
 
     def oracle(self, plan, checkout):
         plan_path = self.root / "plan.json"
@@ -2467,8 +2558,9 @@ class DryRun(Temporary):
         self.assertTrue(all(t["detail"].startswith("change_not_made") for t in record["tasks"]), record["tasks"])
 
     def check_arm(self, arm, sizes, modes=("ignore", "follow")):
-        # push_contention's sessions land by pushing: test_shared.py runs its dry runs.
-        for family in [family for family in tasks.FAMILIES if family != "push_contention"]:
+        # push_contention's sessions land by pushing: test_shared.py runs its
+        # dry runs. The duplicate and same-file families have tests of their own.
+        for family in ("rename_vs_new_caller", "contradictory_defaults", "discovered_change"):
             # Peer task text informs the awareness arm, except where no task
             # text names the change: there only LangSpan's notices can.
             informs = arm == "langspan" or (arm == "awareness_only" and family != "discovered_change")
@@ -2576,6 +2668,33 @@ class DryRun(Temporary):
             log = [json.loads(line) for line in (output / task["hook_log"]).read_text().splitlines()]
             writes = [entry for entry in log if entry["event"] == "PreToolUse" and entry["tool"] == "Write"]
             self.assertEqual(len(writes), 1, writes)
+
+    def test_dry_run_duplicate_pickup(self):
+        """Two sessions given one task. Knowing nothing, both do it: the
+        work is duplicated and the combined result fails. Told of the other
+        by peer task text or by LangSpan, the stand-in's second copy leaves
+        it, and the task is done once."""
+        for arm in driver.ARMS:
+            with self.subTest(arm=arm):
+                record = self.run_driver(arm, "duplicate_pickup", 2, "follow")
+                informed = arm != "worktrees"
+                self.assertEqual(self.informed(record), [t["role"] == "duplicate" and "trigger" in t
+                                                         for t in tasks.assign("duplicate_pickup", 2, 11)]
+                                 if informed else [False, False])
+                self.assertEqual(record["duplicate_work"], 0 if informed else 1, record["duplicate_work_details"])
+                self.assertEqual(record["integrated_tests"], "passed" if informed else "failed", record["tasks"])
+                self.assertEqual(record["tasks_accepted"], 2 if informed else 0)
+                self.assertEqual((record["merge_conflicts"], record["semantic_conflicts"]), ([], 0))
+
+    def test_dry_run_same_file_edits(self):
+        """Two tasks change different functions of one file: Git merges
+        both, every arm passes, and LangSpan holds and refuses nothing."""
+        for arm in ("worktrees", "langspan"):
+            with self.subTest(arm=arm):
+                record = self.run_driver(arm, "same_file_edits", 2, "follow")
+                self.assertEqual(record["integrated_tests"], "passed", record["tasks"])
+                self.assertEqual((record["tasks_accepted"], record["duplicate_work"]), (2, 0))
+                self.assertEqual((record["merge_conflicts"], record["semantic_conflicts"]), ([], 0))
 
     def test_dry_run_arm_awareness_only(self):
         self.check_arm("awareness_only", (2, 5))

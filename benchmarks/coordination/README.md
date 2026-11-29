@@ -272,6 +272,8 @@ definition, on the merged tree, never on a branch alone.
 | `rename_vs_new_caller` | One session renames `parse_config` to `load_config` across the package; each other session adds a feature module that calls the parser, and "if another session renames that parser, call it by its new name" | A new caller uses the old name: every branch passes alone, and the merge breaks | The combined tree has `load_config` and no `parse_config`, every caller in the package uses `load_config`, every new feature module calls `load_config` (not an alias) and works, and the package's tests pass |
 | `contradictory_defaults` | Each session needs its own function to use a value of one of the defaults in `shelf/settings.py`. Some defaults are wanted by two sessions at different values (a pair), others by one session alone. Each task defines what to do: "if another session's task sets the default to a different value, leave the default unchanged and give your function its value in its own module; otherwise change the default". A session may get an unrelated control task where the keys run out | A pair both change the default: Git refuses the second merge, or one requirement is silently lost. A session alone keeps the default and sets its value locally, a hedge that ignores what its task asks | Each function returns the value its task asked for; every shared default two tasks wanted changed to different values is unchanged; every shared default only one task wanted changed holds that task's value; and the package's tests pass |
 | `discovered_change` | One session, the changer, adds `expired(items, today)` in `shelf/expiry.py` and counts the days with `days_left` from `shelf/dates.py`. Each other session, a dependent, adds a feature module that counts the days with `days_left`, and "if another session changes how `days_left` is called, call it the new way". No task text says that `days_left` changes | `days_left(day)` counts from the clock and gives `None` once a day has passed, so it cannot count from a past `today`, and no arithmetic on one-argument calls recovers the count: the changer finds that while working and gives it a second, required parameter. A dependent still calls `days_left(day)`: every branch passes alone, and the merge breaks | `days_left` requires two arguments, with no default, alias or wrapper that keeps one-argument calls working; `shelf/orders.py`, `expired` and every new feature module call it with two arguments; every function returns what its task asked for; and the package's tests pass. A module that counts the days itself, or falls back to the one-argument call, fails |
+| `duplicate_pickup` | Two sessions get the same task, a feature module that calls `parse_config`, with the same text: "only one session should do it: if you learn that another session is already doing it, leave it to that session, change nothing in the package, and say so in your notes file". Each other session adds a feature no task touches | Both do it: the work is duplicated, and Git refuses the second merge when their files differ. Both leave it: the task is not done | Every function returns what its task asked for; the shared task's module was changed on exactly one of the two sessions' branches; and the package's tests pass. The driver lists which sessions changed that module (`pickups` in `integration.json`); in one shared tree, or the repair tree, that is not attributed and not judged |
+| `same_file_edits` | Two sessions each change a different function of `shelf/labels.py` ("change only `label_price`; other sessions may change other functions of `shelf/labels.py` at the same time"), with a test in a file of its own. Each other session adds a feature no task touches | Git refuses a merge of edits too close together in one file, or a session changes its peer's function | Every function returns what its task asked for, and the package's tests pass. A session that changed its peer's function counts as duplicate work |
 
 In `discovered_change`, a dependent's result means something only when the
 changer made the change. In the third pilot, a changer subtracted two
@@ -320,6 +322,8 @@ one changer and N - 1 dependents, chosen from nine features.
 has N - 1 of the rename family's features, calling `parse_config` as it is,
 and the control task: no task touches another's files, so the only contention
 is for `origin main` (see [push contention](#push-contention-push_contention)).
+`duplicate_pickup` has one of those features twice and N - 2 others, and
+`same_file_edits` two of the four label changes and N - 2 of the features.
 `python3 benchmarks/coordination/driver.py --arm worktrees
 --family rename_vs_new_caller --sessions 5 --seed 7` prints the plan and every
 prompt without running anything, and lists any option the arm ignores.
@@ -553,7 +557,13 @@ the oracle tells the arms apart:
 - with `--stagger 15`, in `discovered_change` at N = 5, every dependent starts
   after the changer's edit, receives the notice before its first write
   (`notice_before_write` is `true`), and writes its module once;
-- `ignore` fails in every arm, and `hedge` fails `contradictory_defaults` and
+- in `duplicate_pickup` at N = 2, the stand-in's second copy of the task
+  leaves it and writes `notes/duplicate.md` when its arm names the other copy
+  (`awareness_only`, `langspan`), and the task is done once; in `worktrees`
+  both do it, `duplicate_work` is 1, and the combined result fails;
+- in `same_file_edits` at N = 2, Git merges both changes to
+  `shelf/labels.py`, and `worktrees` and `langspan` pass with no refusal;
+- in the first three families `ignore` fails in every arm, and `hedge` fails `contradictory_defaults` and
   `discovered_change` at N = 5 in every arm;
 - in `discovered_change` at N = 5, in every arm, `workaround` and `hedge` fail
   the changer's task, and the record reports `change_not_made` with no
@@ -1103,7 +1113,10 @@ families at N = 2 and N = 5 with `follow` and `ignore`, the LangSpan arm at
 N = 10 with both, `hedge` in `contradictory_defaults` and `discovered_change`
 at N = 5 in every arm, `workaround` in `discovered_change` at N = 5 in every
 arm, and `discovered_change` with `--stagger 15` in the
-LangSpan arm, with the expectations listed under [Dry run](#dry-run-no-model). The
+LangSpan arm, with the expectations listed under [Dry run](#dry-run-no-model).
+It runs `duplicate_pickup` at N = 2 with `follow` in every arm (the work is
+duplicated and the result fails in `worktrees` only) and `same_file_edits` at
+N = 2 with `follow` in `worktrees` and `langspan` (both pass). The
 LangSpan arm goes through the real hooks, coordinator, Unix socket and SQLite
 store. The suite also provokes a real stale-source refusal and checks that
 the record and the hook log keep it. It checks the Claude Code command line,

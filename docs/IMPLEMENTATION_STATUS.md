@@ -365,7 +365,9 @@ marketplace has run.
   two families at N = 2 and 5) shows worktrees alone failing every combined
   build, and awareness only and LangSpan passing every one. LangSpan used
   more tokens and showed no gain over plain awareness on those families, and
-  the cross-machine arm delivered no interface notice.
+  the cross-machine arm delivered no interface notice. The duplicate-pickup
+  and same-file-edit families have seeded tasks and oracles, tested in dry
+  runs only; no live trial has run them.
 - Windows transport is not available.
 
 For the current implementation and limits, start with the

@@ -406,8 +406,9 @@ def main(argv):
         sharing = bool(settings) and shutil.which("langspan") is not None
         # The whole prompt but the session's own task counts, as it would
         # for a real agent, so peer information leaking into the shared
-        # text shows in a dry run.
-        shared = prompt.replace(task["task"], "").replace(task["details"], "")
+        # text shows in a dry run. Its own task comes first; a peer given the
+        # same task (duplicate_pickup) keeps its copy in the peer list.
+        shared = prompt.replace(task["task"], "", 1).replace(task["details"], "", 1)
 
         def told():
             information = "\n".join(
