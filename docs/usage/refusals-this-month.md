@@ -1,12 +1,12 @@
 # Refusals this month
 
-`count` says how often LangSpan refused a write or a commit in one local
-month. It says what LangSpan did, never what it is assumed to have saved, and
+`count` says how often LangSpan refused a write, a commit or a landing in one
+local month. It says what LangSpan did, never what it is assumed to have saved, and
 every answer carries the line "A refusal is not proof of avoided rework."
 
 ```text
 $ ./target/release/langspan count --month 2027-03
-March 2027: 17 refusals (9 conflict, 5 stale_base, 2 unread_lines, 1 commit_held)
+March 2027: 17 refusals (9 conflict, 5 stale_base, 2 unread_lines, 1 commit_held, 0 landing_held)
 By workspace: app 12, web 5
 Retried and let through: 3 (the same session was admitted on the same files afterwards).
 6 repeat(s) of a refusal by the same session, kind and files on the same day are not counted again.
@@ -23,11 +23,12 @@ workspace, kind and path set per local day, so a session refused again and
 again for the same edit is one refusal; the others are reported as `repeats`.
 `retried_through` counts refusals whose session was later admitted on the
 same files, among its next 16 admissions after its last repeat; a held commit
-has no admission and is never counted there.
+or landing has no admission and is never counted there. `landing_held` is a
+landing `land` held while the integration branch was red.
 
 `--json` prints `month`, `from_ms` and `to_ms` (the window, Unix
 milliseconds), `refusals`, `by_kind` (`conflict`, `stale_base`,
-`unread_lines`, `commit_held`, which add up to `refusals`), `by_workspace`
+`unread_lines`, `commit_held`, `landing_held`, which add up to `refusals`), `by_workspace`
 (at most 64, the rest in `omitted_workspaces`), `retried_through`, `repeats`,
 `truncated` and, when there are any, `undated` (refusals recorded by a run
 without a clock anchor, in no month). One count reads at most the newest

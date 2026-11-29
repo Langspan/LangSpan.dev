@@ -86,3 +86,29 @@ fn a_client_without_it_is_still_sent_only_what_it_reads() {
     assert!(page["outcome"]["events"].as_array().unwrap().is_empty());
     assert_eq!(page["withheld"], 2, "{page}");
 }
+
+/// Issue #739: a held landing is a `write_refused` event of a kind no
+/// frozen version reads, so only a client naming `landing_held` gets it;
+/// the other kinds go to every client as before.
+#[test]
+fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
+    let refused = |seq: u64, kind: &str| {
+        serde_json::json!({"seq": seq, "event": {"type": "write_refused", "session_id": "s1",
+            "workspace_id": "app", "kind": kind, "paths": ["a.rs"], "at_ms": 5, "generation": 1}})
+    };
+    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
+        "generation": 1, "lease_valid": null, "outcome": {"type": "events",
+        "events": [refused(1, "commit_held"), refused(2, "landing_held")]}});
+    let response: Response = serde_json::from_value(wire).unwrap();
+    let kinds = |named: &[&str]| -> Vec<Value> {
+        let named: Vec<String> = named.iter().map(|name| name.to_string()).collect();
+        let granted = Capabilities::negotiate(10, Some(&named));
+        let page: Value =
+            serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap())
+                .unwrap();
+        let events = page["outcome"]["events"].as_array().unwrap();
+        events.iter().map(|e| e["event"]["kind"].clone()).collect()
+    };
+    assert_eq!(kinds(&[]), ["commit_held"]);
+    assert_eq!(kinds(&["landing_held"]), ["commit_held", "landing_held"]);
+}

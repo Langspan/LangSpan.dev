@@ -439,7 +439,7 @@ impl Settler {
             return;
         };
         let (kind, peer, digest) = (*kind, peer.as_deref(), digest.as_deref());
-        if kind == RefusalKind::CommitHeld || paths.is_empty() {
+        if kind.reported() || paths.is_empty() {
             return;
         }
         let group = GroupKey {

@@ -199,7 +199,7 @@
         "type": {"const": "write_refused"},
         "session_id": {"$ref": "common.schema.json#/$defs/id"},
         "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
-        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held"]},
+        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held", "landing_held"]},
         "paths": {"$ref": "common.schema.json#/$defs/paths"},
         "peer_session_id": {"$ref": "common.schema.json#/$defs/id"},
         "input_digest": {"$ref": "common.schema.json#/$defs/digest"},

@@ -207,6 +207,23 @@ such as reviews or a merge queue, still apply. `promote` never pushes.
 `--dry-run` prints the title and body and changes nothing. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion).
 
+### Stop the line while the integration branch is red
+
+When `promote` finds a check failed on the integration branch's head, it
+tells the coordinator, and `langspan land` then holds every commit that
+doesn't say it fixes that failure. A held landing pushes nothing, exits 7,
+and says which commit is red and what it waits for. To land a fix now, add
+this line to its message, with the red commit's ID (at least 7 digits):
+
+```text
+Fixes-promotion: 3f9c2a1
+```
+
+The hold lifts once `promote` finds every check passed on a later head.
+A held landing shows in its session's lane in the Live dashboard, and the
+dashboard's records show each promotion's verdict. See
+[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line).
+
 ### An agent's push to the default branch
 
 In a hooked session, an agent's `git push` that would update the remote's

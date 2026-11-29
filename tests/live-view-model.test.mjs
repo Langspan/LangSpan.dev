@@ -189,7 +189,7 @@ test("a wire starts at the peer's newest card on the held path, or at its lane",
 
 test("the held card says why in words, from the refusal kind", () => {
   seq = 0;
-  const kinds = ["stale_base", "unread_lines", "conflict", "commit_held"];
+  const kinds = ["stale_base", "unread_lines", "conflict", "commit_held", "landing_held"];
   const events = [anchor(), ...kinds.map((k, i) => held(B, A, 2000 + i * 40_000, k))];
   const m = model(STATE, events);
   assert.deepEqual(m.cards.map((c) => c.sub), [
@@ -197,7 +197,10 @@ test("the held card says why in words, from the refusal kind", () => {
     "lines another agent wrote, not read yet",
     "another agent is editing it",
     "the commit would take another agent’s changes",
+    "the integration branch is red; only its fix lands",
   ]);
+  // A landing held while the line is stopped is not a write.
+  assert.deepEqual(m.cards.map((c) => c.title), [...Array(4).fill("Write held"), "Landing held"]);
   assert.deepEqual(m.cards[0].rows, [["File", F], ["Time", "08:00:01"], ["Why", "changed since this agent read it"]]);
 });
 

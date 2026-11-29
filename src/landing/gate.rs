@@ -290,6 +290,29 @@ pub struct GatedLanding {
     pub not_closed: Vec<u64>,
 }
 
+/// The top of the checkout at `root` and the ID of the workspace `state`
+/// registers there.
+pub(super) fn registered(
+    state: &langspan_core::State,
+    root: &Path,
+    deadline: Instant,
+) -> Result<(PathBuf, String), crate::Error> {
+    let top = crate::git::output(root, &["rev-parse", "--show-toplevel"], deadline, 4096)?;
+    let root = std::fs::canonicalize(String::from_utf8_lossy(&top).trim())?;
+    let workspace_id = state
+        .workspaces
+        .values()
+        .find(|workspace| std::fs::canonicalize(&workspace.root).ok().as_ref() == Some(&root))
+        .map(|workspace| workspace.workspace_id.clone())
+        .ok_or_else(|| {
+            format!(
+                "{} is not a registered workspace; run from the checkout's top, or add it with `langspan workspace add`",
+                root.display()
+            )
+        })?;
+    Ok((root, workspace_id))
+}
+
 /// Land `commits`, oldest first, from the checkout at `root`.
 pub fn land_commits(
     state_dir: &Path,
@@ -311,23 +334,13 @@ pub fn land_commits(
         (true, session) => session,
         (false, _) => None,
     };
-    // Fail closed: without the coordinator there is no push turn.
-    let (state, _) = crate::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
-        format!("no landing without the coordinator, which holds the push turn: {e}")
-    })?;
-    let top = crate::git::output(root, &["rev-parse", "--show-toplevel"], deadline, 4096)?;
-    let root = std::fs::canonicalize(String::from_utf8_lossy(&top).trim())?;
-    let workspace_id = state
-        .workspaces
-        .values()
-        .find(|workspace| std::fs::canonicalize(&workspace.root).ok().as_ref() == Some(&root))
-        .map(|workspace| workspace.workspace_id.clone())
-        .ok_or_else(|| {
-            format!(
-                "{} is not a registered workspace; run from the checkout's top, or add it with `langspan workspace add`",
-                root.display()
-            )
+    // Fail closed: without the coordinator there is no push turn, and no
+    // word of whether the line is stopped.
+    let (state, _) =
+        crate::client::status_from(state_dir, &["workspaces", "checks"]).map_err(|e| {
+            format!("no landing without the coordinator, which holds the push turn: {e}")
         })?;
+    let (root, workspace_id) = registered(&state, root, deadline)?;
     // Named commits are checked before anything is fetched.
     let named = match unlanded_of {
         None => pick::picks(&root, commits, deadline)?,
@@ -359,6 +372,13 @@ pub fn land_commits(
         closed: Vec::new(),
         not_closed: Vec::new(),
     };
+    // Before the turn, so a held landing keeps no one else waiting.
+    if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
+        if let (Some(session), Landed::LineStopped { undeclared, .. }) = (session_id, &held) {
+            super::line::report(state_dir, &root, session, undeclared);
+        }
+        return Ok(done(0, held));
+    }
     let (chain, count) = match pick::pick_onto(&root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => {
             return Ok(done(

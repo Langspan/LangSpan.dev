@@ -766,10 +766,13 @@ function records(d, refusals) {
   for (const c of list(d.checks)) {
     const result = c.result && typeof c.result === 'object' ? c.result : {};
     const type = str(result.type);
+    // What `langspan promote` read on the integration branch (issue #739).
+    const line = c.name === 'promotion' && { passed: 'Promotion passed: landings are open',
+      failed: 'Promotion failed: landings are held but its fix' }[type];
     push({ kind: 'check', object: c, icon: type === 'passed' ? 'check' : type === 'failed' ? 'fail' : 'warn',
       tone: type === 'passed' ? 't-good' : type === 'failed' ? 't-bad' : 't-warn', age: num(c.age_ms), paths: [],
       key: recordKey('check', [c.workspace_id, c.name, c.tree_oid, c.combined]),
-      title: 'Check ' + str(c.name) + ' ' + (type === 'passed' ? 'passed' : type === 'failed' ? 'failed (exit ' + str(result.exit_code) + ')' : 'inconclusive'),
+      title: line || 'Check ' + str(c.name) + ' ' + (type === 'passed' ? 'passed' : type === 'failed' ? 'failed (exit ' + str(result.exit_code) + ')' : 'inconclusive'),
       detail: 'tree ' + short(c.tree_oid) + (c.combined ? ' · combined branches' : '') + (c.applies === 'stale' ? ' · files changed since' : ' · no change seen since') });
   }
   for (const l of list(d.landings)) {

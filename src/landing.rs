@@ -10,6 +10,7 @@
 
 pub mod gate;
 mod hold;
+mod line;
 pub mod promote;
 
 use crate::{
@@ -305,6 +306,16 @@ pub enum Landed {
         target_oid: String,
         attempts: Vec<LandingAttempt>,
     },
+    /// The line is stopped (issue #739): the newest promotion of the
+    /// integration branch failed at `red`, and `undeclared` don't declare
+    /// they fix it. Nothing was pushed and the turn was not taken. They land
+    /// once a promotion passes, or once each has the line `fix_line`.
+    LineStopped {
+        target_oid: String,
+        red: String,
+        undeclared: Vec<String>,
+        fix_line: String,
+    },
     /// No passing check for exactly the combined tree. `moved` is true when
     /// the target moved during this landing.
     NotReady {
@@ -426,7 +437,8 @@ impl Landed {
     /// finish and pushed nothing; 5 the check was
     /// inconclusive; 6 no current evidence; 7 this landing did not get the
     /// push turn (another holds it and it did not wait, the line was full,
-    /// its wait ran out, or it was cancelled while waiting);
+    /// its wait ran out, or it was cancelled while waiting), or it is held
+    /// while the line is stopped;
     /// 8 pushed but not recorded; 9 whether the push happened is not known.
     pub fn exit_code(&self) -> u8 {
         match self {
@@ -441,7 +453,7 @@ impl Landed {
             | Self::GaveUp { .. }
             | Self::NotPushed { .. } => 2,
             Self::NotReady { .. } => 6,
-            Self::Busy { .. } => 7,
+            Self::Busy { .. } | Self::LineStopped { .. } => 7,
         }
     }
 }

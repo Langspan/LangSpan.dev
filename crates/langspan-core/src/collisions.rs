@@ -36,12 +36,15 @@ pub enum CollisionKind {
 }
 
 impl CollisionKind {
-    fn of(kind: RefusalKind) -> Self {
+    /// None for a landing held while the line is stopped: it waits on the
+    /// integration branch, not on another session.
+    fn of(kind: RefusalKind) -> Option<Self> {
         match kind {
-            RefusalKind::Conflict => Self::Conflict,
-            RefusalKind::StaleBase => Self::Stale,
-            RefusalKind::UnreadLines => Self::UnreadLines,
-            RefusalKind::CommitHeld => Self::Commit,
+            RefusalKind::Conflict => Some(Self::Conflict),
+            RefusalKind::StaleBase => Some(Self::Stale),
+            RefusalKind::UnreadLines => Some(Self::UnreadLines),
+            RefusalKind::CommitHeld => Some(Self::Commit),
+            RefusalKind::LandingHeld => None,
         }
     }
 }
@@ -116,11 +119,13 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                 generation,
                 ..
             } => {
+                let Some(kind) = CollisionKind::of(*kind) else {
+                    continue;
+                };
                 let Some(anchor) = anchors.get(generation) else {
                     undated = undated.saturating_add(1);
                     continue;
                 };
-                let kind = CollisionKind::of(*kind);
                 let wall = anchor.wall(*at_ms);
                 let key = (
                     workspace_id.clone(),
@@ -153,10 +158,13 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                 outcome: SettledOutcome::RetriedAdmitted,
                 ..
             } => {
+                let Some(kind) = CollisionKind::of(*kind) else {
+                    continue;
+                };
                 let key = (
                     workspace_id.clone(),
                     session_id.clone(),
-                    CollisionKind::of(*kind),
+                    kind,
                     paths.clone(),
                 );
                 if let Some(entry) = open.remove(&key).and_then(|index| tracked.get_mut(index)) {

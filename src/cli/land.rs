@@ -165,6 +165,30 @@ pub(crate) fn integrate(
     Ok(report.exit_code())
 }
 
+/// A landing held while the integration branch is red (issue #739): why,
+/// what it waits for, and the line that lets a fix through.
+fn print_line_stopped(report: &langspan::landing::Landed, remote: &str, onto: &str) {
+    let langspan::landing::Landed::LineStopped {
+        red,
+        undeclared,
+        fix_line,
+        ..
+    } = report
+    else {
+        return;
+    };
+    println!(
+        "Held: {remote}/{onto} is red. The newest promotion's checks failed at {red}, so only a commit that fixes it lands; nothing was pushed."
+    );
+    println!(
+        "Not declared as a fix: {}. They land once a promotion of {onto} passes (`langspan promote` records it); land again then.",
+        undeclared.join(", ")
+    );
+    println!(
+        "If a commit fixes the failure, add the line `{fix_line}` to its message and land it now."
+    );
+}
+
 /// A landing's result for a person, for both forms of `land`.
 fn print_landed(
     report: &langspan::landing::Landed,
@@ -269,6 +293,7 @@ fn print_landed(
                 "Nothing to land: {remote}/{onto} already contains these branches, or their changes."
             )
         }
+        Landed::LineStopped { .. } => print_line_stopped(report, remote, onto),
         Landed::NotReady {
             target_oid,
             combined,
@@ -565,10 +590,11 @@ pub(crate) fn land_commits(
 /// `promote [--merge] [--dry-run]`: the operation in
 /// `langspan::landing::promote`, its result printed for a person.
 pub(crate) fn promote(
+    state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::promote::{self, Promoted};
+    use langspan::landing::promote::{self, Line, Promoted};
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -579,7 +605,7 @@ pub(crate) fn promote(
     if merge && dry_run {
         return Err("give --merge or --dry-run, not both".into());
     }
-    let promotion = promote::promote(&root, merge, dry_run)?;
+    let promotion = promote::promote(state_dir, &root, merge, dry_run)?;
     let code = promotion.exit_code();
     if json {
         println!("{}", serde_json::to_string(&promotion)?);
@@ -629,6 +655,17 @@ pub(crate) fn promote(
             "Not merged: {url} is at {pull_request_head}, not {onto}'s {}; GitHub has not caught up. Run promote --merge again.",
             promotion.head
         ),
+    }
+    let head = &promotion.head;
+    match &promotion.line {
+        Some(Line::Red { fix_line }) => println!(
+            "Line stopped: {onto} is red at {head}. `langspan land` now holds every commit without the line `{fix_line}`, until a promotion passes."
+        ),
+        Some(Line::Green) => println!("{onto} is green at {head}: landings are open."),
+        Some(Line::NotRecorded { error }) => println!(
+            "Not recorded for `langspan land`, which doesn't know whether {onto} is red: {error}"
+        ),
+        None => {}
     }
     Ok(code)
 }

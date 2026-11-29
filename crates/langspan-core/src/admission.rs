@@ -1155,10 +1155,10 @@ pub(crate) fn decide_record_refusal(
     peer_session_id: &Option<String>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    if *kind != RefusalKind::CommitHeld {
+    if !kind.reported() {
         return Err(error(
             "invalid_refusal",
-            "Only a held commit is reported; the coordinator records the other refusals itself",
+            "Only a held commit or landing is reported; the coordinator records the other refusals itself",
         ));
     }
     let session = known_session(state, session_id)?;

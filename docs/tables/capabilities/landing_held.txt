@@ -1,0 +1,1 @@
+the `landing_held` kind of a `write_refused` event and of `record_refusal`: a landing held while the integration branch is red (issue #739)

@@ -28,6 +28,7 @@ var LangSpanLive = (function () {
     unread_lines: "lines another agent wrote, not read yet",
     conflict: "another agent is editing it",
     commit_held: "the commit would take another agent’s changes",
+    landing_held: "the integration branch is red; only its fix lands",
   };
 
   const localTime = (ms) => new Date(ms).toTimeString().slice(0, 8);
@@ -124,7 +125,8 @@ var LangSpanLive = (function () {
       if (t0 !== null) rows.push(["Time", t0]);
     } else if (c.kind === "held") {
       const why = WHY[first.refusal] || "held by LangSpan";
-      Object.assign(out, { verb: "Write held", code: path, sub: why, who: "LangSpan" });
+      const verb = first.refusal === "landing_held" ? "Landing held" : "Write held";
+      Object.assign(out, { verb, code: path, sub: why, who: "LangSpan" });
       rows.push(["File", all]);
       if (t0 !== null) rows.push(["Time", t0]);
       rows.push(["Why", why]);
@@ -134,7 +136,7 @@ var LangSpanLive = (function () {
       if (t0 !== null) rows.push(["Time", t0]);
       if (c.reread) rows.push(["Started from", "the current file"]);
     }
-    out.title = c.kind === "read" && c.again ? "Read again" : c.kind === "held" ? "Write held" : out.verb;
+    out.title = c.kind === "read" && c.again ? "Read again" : out.verb;
     out.rows = rows;
     out.next = null;
     return out;
