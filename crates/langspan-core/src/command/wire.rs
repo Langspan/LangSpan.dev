@@ -9,6 +9,8 @@ use crate::{
     WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
 };
 
+use crate::{GitTroubleKind, GitVerb};
+
 // Serde's internally tagged unit variants ignore extra fields. The empty struct
 // variant here preserves Command::Status while enforcing the wire contract.
 #[derive(serde::Deserialize)]
@@ -839,8 +841,8 @@ pub(super) enum CommandWire {
     },
     RecordGitTrouble {
         session_id: String,
-        kind: crate::GitTroubleKind,
-        verb: crate::GitVerb,
+        kind: GitTroubleKind,
+        verb: GitVerb,
     },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns

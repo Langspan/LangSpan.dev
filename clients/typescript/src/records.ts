@@ -175,3 +175,9 @@ export type WorkspaceGit = Fields;
 export type WorkspaceKept = Fields;
 export type WorkspaceSummary = Fields;
 export type WriteCheck = Fields;
+
+/** What went wrong, or was undone, in one Git command; capability `git_trouble`. */
+export type GitTroubleKind = "conflict" | "rejected_push" | "revert";
+
+/** The Git command that met the trouble. */
+export type GitVerb = "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
