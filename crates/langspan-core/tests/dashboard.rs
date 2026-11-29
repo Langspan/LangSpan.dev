@@ -399,7 +399,7 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
     }
     for n in 0..30 {
         let participant = format!("{n:032x}");
-        state.remote_peers.insert(
+        state.insert_remote_peer(
             format!("work:{participant}"),
             RemotePeer {
                 workspace_id: "work".into(),

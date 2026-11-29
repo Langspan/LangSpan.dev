@@ -150,7 +150,7 @@ pub(super) fn print_status(
             link.sequence
         );
     }
-    for peer in state.remote_peers.values() {
+    for peer in state.remote_peers().values() {
         println!(
             "Teammate {:?} ({}): publication {}, {} session(s), received in generation {} at {} ms.",
             peer.publication.name,
