@@ -138,7 +138,7 @@ pub fn moves_checkout(command: &str) -> bool {
 }
 
 /// The subcommand of one `git …` command, after the word `git`.
-fn subcommand(words: &[Word]) -> Option<&str> {
+pub(super) fn subcommand(words: &[Word]) -> Option<&str> {
     let mut at = 0;
     while let Some(word) = words.get(at) {
         match word.text.as_str() {

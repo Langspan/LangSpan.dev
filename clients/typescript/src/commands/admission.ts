@@ -141,3 +141,11 @@ export interface ObserveWorkspaceGitCommand {
   repository_id: string;
   branch_ref: string | null;
 }
+
+/** A hook found Git trouble in a finished shell command; capability `git_trouble`. */
+export interface RecordGitTroubleCommand {
+  op: "record_git_trouble";
+  session_id: string;
+  kind: "conflict" | "rejected_push" | "revert";
+  verb: "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
+}

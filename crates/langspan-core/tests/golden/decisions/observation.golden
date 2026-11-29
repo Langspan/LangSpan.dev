@@ -378,3 +378,39 @@
     "message": "A checkout run names a registered session; register it first"
   }
 }
+## git-trouble-alice
+{
+  "events": [
+    {
+      "type": "git_trouble_observed",
+      "session_id": "claude-code.alice",
+      "workspace_id": "app",
+      "kind": "conflict",
+      "verb": "merge",
+      "at_ms": 6400,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "git_trouble_recorded",
+    "session_id": "claude-code.alice"
+  }
+}
+## git-trouble-impossible-pair
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_git_trouble",
+    "message": "A rejected push is a push's, a revert is a revert's, and a push does not conflict; send the kind the command's result showed"
+  }
+}
+## git-trouble-unknown-session
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "session_not_found",
+    "message": "Session is not registered; attach it to a workspace first"
+  }
+}

@@ -1,0 +1,1 @@
+{"version":10,"request_id":"record-git-trouble-1","command":{"op":"record_git_trouble","session_id":"claude-code.alice","kind":"conflict","verb":"cherry_pick"}}
