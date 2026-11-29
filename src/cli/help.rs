@@ -228,6 +228,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  as one admitted change; a use that is not a call, or
                                  a list ending in a spread, keyword or default item,
                                  changes nothing
+  refactor move WORKSPACE --symbol NAME --to FILE [--session ID] [--apply]
+                                 Dry run: a diff moving NAME's one indexed definition
+                                 to FILE, an existing Rust or Go file beside it, and
+                                 rewriting each Rust path through the module it
+                                 leaves. As rename, --apply writes it as one admitted
+                                 change; a use a path rewrite cannot reach, or a name
+                                 the definition needs from the file it leaves,
+                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.

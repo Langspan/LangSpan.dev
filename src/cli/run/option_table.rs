@@ -87,6 +87,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "graph history w name",
     "refactor rename w --symbol a --to b",
     "refactor add-parameter w --symbol a --parameter p --default d",
+    "refactor move w --symbol a --to f.rs",
     "check-write s1 a.rs",
     "recap w",
     "trail w",

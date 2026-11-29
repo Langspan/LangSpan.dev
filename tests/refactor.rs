@@ -93,12 +93,15 @@ impl World {
         )
     }
     fn wait_for_index(&self) {
+        self.wait_for_files(2);
+    }
+    fn wait_for_files(&self, files: u64) {
         let deadline = Instant::now() + WAIT;
         loop {
             let (_, text) = self.cli(&["graph", "symbol", "app", "upload", "--json"]);
             let coverage =
                 serde_json::from_str::<Value>(&text).unwrap()["outcome"]["coverage"].clone();
-            if coverage["current_files"] == 2 && coverage["indexable_files"] == 2 {
+            if coverage["current_files"] == files && coverage["indexable_files"] == files {
                 return;
             }
             assert!(Instant::now() < deadline, "never indexed: {coverage:#}");
@@ -344,6 +347,87 @@ fn add_parameter_passes_the_default_in_every_call_and_a_peer_is_told_the_new_sig
             .ok_or_else(|| "not yet".into())
     });
     assert!(context.contains("retries: u32"), "{context}");
+    assert!(context.contains("claude-code.alice"), "{context}");
+}
+
+/// `refactor move` plans with the same search and writes through the same
+/// admitted write, now over a file that does not mention the name: a peer
+/// holding the destination refuses all of it, and the apply cuts, appends
+/// and rewrites the caller's path as one journaled change a peer is told of.
+#[test]
+fn a_move_rewrites_the_caller_s_path_and_a_peer_holding_the_destination_refuses_it() {
+    let w = World::new();
+    let transfer = "pub fn download() {}\n";
+    let cli = CLI.replace("mod net;\n", "mod net;\nmod transfer;\n");
+    fs::write(w.work().join("src/transfer.rs"), transfer).unwrap();
+    fs::write(w.work().join("src/cli.rs"), &cli).unwrap();
+    git(&w.work(), &["add", "."]);
+    git(&w.work(), &["commit", "--quiet", "-m", "transfer"]);
+    w.wait_for_files(3);
+    let relocate = |extra: &[&str]| {
+        let mut args = vec![
+            "refactor",
+            "move",
+            "app",
+            "--symbol",
+            "upload",
+            "--to",
+            "src/transfer.rs",
+        ];
+        args.extend_from_slice(extra);
+        w.cli(&args)
+    };
+    let (code, out) = relocate(&[]);
+    assert_eq!(code, 0, "{out}");
+    for line in [
+        "Move upload to src/transfer.rs (defined at src/net.rs:1): 7 line(s) in 3 file(s).\n",
+        "--- a/src/cli.rs\n+++ b/src/cli.rs\n@@ -6,1 +6,1 @@\n",
+        "-    net::upload(\"upload\");\n+    transfer::upload(\"upload\");\n",
+        "--- a/src/net.rs\n+++ b/src/net.rs\n@@ -1,3 +0,0 @@\n-pub fn upload(path: &str) -> usize {\n",
+        "--- a/src/transfer.rs\n+++ b/src/transfer.rs\n@@ -1,0 +2,4 @@\n+\n+pub fn upload(path: &str) -> usize {\n",
+        "  docs/usage.md:1: in a file the index does not parse\n",
+        "Dry run: nothing was changed. Add --apply",
+    ] {
+        assert!(out.contains(line), "{line:?} missing from {out}");
+    }
+    assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
+
+    // Bob's write of the destination is admitted and has not finished.
+    let held = w.write_event("b1", "src/transfer.rs", transfer, "PreToolUse");
+    assert_eq!(w.claude("bob", held).0, "admitted");
+    let (code, out) = relocate(&["--apply", "--session", "claude-code.alice"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("held by session claude-code.bob"), "{out}");
+    assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
+    let done = w.write_event("b1", "src/transfer.rs", transfer, "PostToolUse");
+    w.claude("bob", done);
+    w.reads("bob", "b2", "src/cli.rs");
+
+    let (code, out) = relocate(&["--apply", "--session", "claude-code.alice"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Applied: 3 file(s) written"), "{out}");
+    assert_eq!(w.file("src/net.rs"), "");
+    assert_eq!(w.file("src/transfer.rs"), format!("{transfer}\n{NET}"));
+    assert_eq!(
+        w.file("src/cli.rs"),
+        cli.replace("net::upload", "transfer::upload")
+    );
+    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+        .into_iter()
+        .filter(|entry| entry.session_id == "claude-code.alice")
+        .map(|entry| entry.path)
+        .collect();
+    for path in ["src/net.rs", "src/transfer.rs", "src/cli.rs"] {
+        assert!(journaled.contains(&path.to_owned()), "{journaled:?}");
+    }
+    let context = support::wait_for("bob to be told", WAIT, || {
+        let prompt = json!({"hook_event_name": "UserPromptSubmit", "prompt": "carry on"});
+        w.claude("bob", prompt)
+            .1
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "not yet".into())
+    });
+    assert!(context.contains("upload"), "{context}");
     assert!(context.contains("claude-code.alice"), "{context}");
 }
 

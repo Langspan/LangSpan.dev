@@ -699,6 +699,12 @@ and also writes the caller's `--parameter` and `--default` text into each
 definition and call: one line each, at most 256 bytes, no control characters,
 written as given and never run. It is the caller's own code, which it could
 write with its own tools; the admission and the journal are the same.
+`refactor move --apply` writes the same way, and also writes a file that need
+not mention the name: `--to`, which must be a relative path without `.` or
+`..` parts, naming an existing regular file (not a symbolic link) in the
+definition's own directory, so it cannot reach outside the workspace. Only the
+definition's own lines move, and only Rust path segments naming the module it
+leaves are rewritten.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
