@@ -985,6 +985,82 @@
         "t": "2026-11-25T17:30Z"
       }
     ],
+    "mix": {
+      "last_24h": {
+        "total": 1,
+        "types": {
+          "feat": {
+            "count": 0,
+            "share": 0
+          },
+          "fix": {
+            "count": 1,
+            "share": 100
+          },
+          "test": {
+            "count": 0,
+            "share": 0
+          },
+          "docs": {
+            "count": 0,
+            "share": 0
+          },
+          "refactor": {
+            "count": 0,
+            "share": 0
+          },
+          "chore": {
+            "count": 0,
+            "share": 0
+          },
+          "ci": {
+            "count": 0,
+            "share": 0
+          },
+          "other": {
+            "count": 0,
+            "share": 0
+          }
+        }
+      },
+      "last_7d": {
+        "total": 3,
+        "types": {
+          "feat": {
+            "count": 1,
+            "share": 33
+          },
+          "fix": {
+            "count": 1,
+            "share": 33
+          },
+          "test": {
+            "count": 0,
+            "share": 0
+          },
+          "docs": {
+            "count": 0,
+            "share": 0
+          },
+          "refactor": {
+            "count": 0,
+            "share": 0
+          },
+          "chore": {
+            "count": 0,
+            "share": 0
+          },
+          "ci": {
+            "count": 0,
+            "share": 0
+          },
+          "other": {
+            "count": 1,
+            "share": 33
+          }
+        }
+      }
+    },
     "landed_on": null
   },
   "tokens": {
