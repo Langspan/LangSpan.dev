@@ -54,7 +54,9 @@ record's new number and isn't listed.
 - [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources
 - [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode
 - [ADR 0047](0047-coordinating-planned-work.md): Coordinating planned work, not only edits in progress
+- [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session
 - [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken
 - [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host
 - [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository
 - [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate
+- [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
