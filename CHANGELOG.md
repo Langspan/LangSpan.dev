@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.19.0](https://github.com/Langspan/LangSpan.dev/compare/v0.18.2...v0.19.0) (2026-11-29)
+
+
+### Features
+
+* land 6 change(s) from trunk ([#800](https://github.com/Langspan/LangSpan.dev/issues/800)) ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* serve a landing in the dashboard event feed and replay it as a Landed scene ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+
+
+### Bug fixes
+
+* golden stores and frozen event-type list of v0.17.0 ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* golden stores and frozen event-type list of v0.18.0 ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* golden stores and frozen event-type list of v0.18.1 on trunk ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* golden stores and frozen event-type list of v0.18.2 on trunk ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* golden stores and frozen event-type lists of v0.16.2, v0.17.0 and v0.18.0 ([#818](https://github.com/Langspan/LangSpan.dev/issues/818)) ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* **release:** publish the real version to npm on every release ([#812](https://github.com/Langspan/LangSpan.dev/issues/812)) ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* **release:** the release pull request carries its own fixtures ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+* the threat model names the npm release job ([ac6bd02](https://github.com/Langspan/LangSpan.dev/commit/ac6bd023e57effa91696aa4291f30a9956d15628))
+
 ## [0.18.2](https://github.com/Langspan/LangSpan.dev/compare/v0.18.1...v0.18.2) (2026-11-29)
 
 
