@@ -27,7 +27,11 @@ fn python(args: &[&str]) -> (bool, String) {
 
 /// The most test files outside `tests/support/` that may define their own
 /// `fn git(` or `fn hook(` (issue #374). Lower it when the count falls.
-const OWN_GIT_OR_HOOK_FILES: usize = 39;
+const OWN_GIT_OR_HOOK_FILES: usize = 37;
+
+/// The most test files outside `tests/support/` that may define their own
+/// `fn git(` (issue #375). Lower it when the count falls.
+const OWN_GIT_FILES: usize = 9;
 
 /// The `.rs` files under `dir`, recursively, except `tests/support/`.
 fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
@@ -72,6 +76,23 @@ fn no_ratchet_grows_past_its_baseline() {
          allowed; use tests/support's `git` or `hook_call` instead: {own:#?}",
         own.len()
     );
+    let own_git: Vec<&String> = own
+        .iter()
+        .filter(|path| fs::read_to_string(root.join(path)).is_ok_and(|t| t.contains("fn git(")))
+        .collect();
+    assert!(
+        own_git.len() <= OWN_GIT_FILES,
+        "{} test files define their own `fn git(`, more than the {OWN_GIT_FILES} allowed; use \
+         tests/support's `git` instead: {own_git:#?}",
+        own_git.len()
+    );
+    if own_git.len() < OWN_GIT_FILES {
+        eprintln!(
+            "only {} test files define their own `fn git(`: lower OWN_GIT_FILES in \
+             tests/ratchets.rs to that",
+            own_git.len()
+        );
+    }
     if own.len() < OWN_GIT_OR_HOOK_FILES {
         eprintln!(
             "only {} test files define their own `fn git(` or `fn hook(`: lower \

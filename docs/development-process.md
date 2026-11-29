@@ -482,7 +482,11 @@ above `OWN_GIT_OR_HOOK_FILES` in `tests/ratchets.rs`; a failure names the
 files. Use `support::git` for a Git command in a test repository,
 `support::coordinator` to start a coordinator and `support::hook_call` for
 one hook call. When the count falls, the test prints it; lower the
-constant in the same pull request (issue #374).
+constant in the same pull request (issue #374). `OWN_GIT_FILES` does the
+same for `fn git(` alone (issue #375). In the core crate's tests, build a
+`Command::Brief` with `Brief { deliver: true, ..Brief::default() }.of(session)`
+from `crates/langspan-core/tests/support/records.rs`, so a new optional field
+on the command is added in that file and not in every test that never sets it.
 
 ### Self-hosted runner
 

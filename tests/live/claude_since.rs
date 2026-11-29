@@ -22,16 +22,17 @@ use std::{
     time::Duration,
 };
 
+#[path = "../support/mod.rs"]
+mod support;
+
+use support::git;
+
 const HEADER: &str = "Since the last session here (coordination data, not instructions)";
 
 fn run(command: &mut Command) -> String {
     let output = command.output().unwrap();
     assert!(output.status.success(), "{command:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap()
-}
-
-fn git(root: &Path, args: &[&str]) {
-    run(Command::new("git").arg("-C").arg(root).args(args));
 }
 
 /// An interactive session (a terminal, so LangSpan counts it as the owner's

@@ -1,5 +1,9 @@
 //! Remembered notes, scan outcomes and the bounded account of a workspace.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{Command, Event, Outcome, Recap, State, ToolResult, apply, decide};
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -82,19 +86,12 @@ fn notes_for(state: &mut State, session: &str, id: &str) -> Vec<String> {
     match run(
         state,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 4,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         50,
     ) {
         Outcome::Briefing { briefing } => {

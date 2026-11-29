@@ -1,9 +1,13 @@
 //! Publishing a workspace's work and receiving teammates' publications:
 //! what leaves, what is accepted, how it is ordered and when it goes stale.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, Outcome, Publication, REMOTE_HORIZON_MS, RemoteWork, State, ToolResult, apply,
     decide,
 };
+use records::Brief;
 
 const ME: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const THEM: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -169,19 +173,12 @@ fn briefed(state: &mut State, id: &str, now: u64) -> langspan_core::Briefing {
     match ok(run(
         state,
         id,
-        Command::Brief {
-            session_id: "claude-code.alice-session".into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("claude-code.alice-session"),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,

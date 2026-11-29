@@ -9,11 +9,14 @@ use std::{
     collections::BTreeMap,
     fs,
     os::unix::fs::symlink,
-    path::{Path, PathBuf},
-    process::Command as ProcessCommand,
+    path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
+
+mod support;
+
+use support::git;
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -92,19 +95,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.base).unwrap();
     }
-}
-
-fn git(root: &Path, args: &[&str]) {
-    let output = ProcessCommand::new("git")
-        .arg("--no-optional-locks")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
 fn changes(store: &mut Store, after: u64) -> (Vec<RecordedEvent>, Option<ScanSummary>) {

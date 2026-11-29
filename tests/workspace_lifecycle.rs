@@ -6,6 +6,8 @@
 
 mod support;
 
+use support::git;
+
 use langspan::hook::user_workspace_id;
 use serde_json::{Value, json};
 use std::{
@@ -260,17 +262,6 @@ impl Drop for Home {
         }
         let _ = fs::remove_dir_all(&self.base);
     }
-}
-
-fn git(cwd: &Path, args: &[&str]) {
-    let status = Process::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?}");
 }
 
 fn text(path: &Path) -> &str {

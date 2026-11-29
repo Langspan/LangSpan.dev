@@ -54,9 +54,9 @@ impl World {
         for file in ["src/lib.rs", "src/other.rs"] {
             fs::write(world.work().join(file), "pub fn lib() {}\n").unwrap();
         }
-        world.git(&["init", "-q", "-b", "main"]);
-        world.git(&["add", "."]);
-        world.git(&["commit", "-q", "-m", "start"]);
+        support::git(&world.work(), &["init", "-q", "-b", "main"]);
+        support::git(&world.work(), &["add", "."]);
+        support::git(&world.work(), &["commit", "-q", "-m", "start"]);
         world
     }
     fn work(&self) -> PathBuf {
@@ -113,16 +113,6 @@ impl World {
         let (code, out, err) = self.cli(&args, tz);
         assert_eq!(code, 0, "{out}{err}");
         serde_json::from_str(&out).unwrap()
-    }
-    fn git(&self, args: &[&str]) {
-        let output = Process::new("git")
-            .arg("-C")
-            .arg(self.work())
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success());
     }
     fn hook(&self, event: Value) -> Value {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))

@@ -12,7 +12,7 @@
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
@@ -21,23 +21,9 @@ use std::{
 #[allow(dead_code)] // Only the credential server and the waits are used here.
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
+use support::git;
 
-fn git(root: &Path, args: &[&str]) -> String {
-    let output = Process::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
+static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct World {
     base: PathBuf,
@@ -218,7 +204,9 @@ fn refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not()
     let hub = w.base.join("hub.git");
     let blob_file = w.base.join("state.json");
     fs::write(&blob_file, state_json).unwrap();
-    let blob = git(&hub, &["hash-object", "-w", blob_file.to_str().unwrap()]);
+    let blob = git(&hub, &["hash-object", "-w", blob_file.to_str().unwrap()])
+        .trim()
+        .to_owned();
     let tree = {
         let mut child = Process::new("git")
             .arg("-C")
@@ -240,7 +228,9 @@ fn refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not()
             .trim()
             .to_owned()
     };
-    let commit = git(&hub, &["commit-tree", &tree, "-m", "langspan"]);
+    let commit = git(&hub, &["commit-tree", &tree, "-m", "langspan"])
+        .trim()
+        .to_owned();
     git(
         &hub,
         &[

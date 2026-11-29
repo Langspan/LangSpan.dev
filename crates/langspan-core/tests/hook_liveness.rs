@@ -1,10 +1,14 @@
 //! Liveness from recent hook runs (roadmap J12): a session that only reads or
 //! runs commands stays current while its hooks keep reaching the daemon, and
 //! leaves peers' briefings once they stop. Times are injected.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     BRIEF_HORIZON_MS, Briefing, Command, Event, Outcome, PRESENCE_WINDOW_MS, PresenceKind,
     SESSION_SEEN_INTERVAL_MS, State, acting_session, apply, decide, status_view,
 };
+use records::Brief;
 
 const MINUTE: u64 = 60 * 1000;
 
@@ -78,19 +82,11 @@ fn brief(state: &mut State, now: u64) -> Briefing {
     match run(
         state,
         &format!("brief-bob-{now}"),
-        Command::Brief {
-            session_id: "bob".into(),
+        Brief {
             max_peers: 8,
-            deliver: false,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("bob"),
         now,
     )
     .0

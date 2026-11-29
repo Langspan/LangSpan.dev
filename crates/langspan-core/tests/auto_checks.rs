@@ -1,10 +1,14 @@
 //! The automatic check after a session's writes (ADR 0030): the owner's
 //! configuration, the boundary that says a session wrote since it was last
 //! checked, and the result delivered once to the sessions it ran after.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     CheckReport, CheckResult, Command, Event, Outcome, State, ToolIdentity, ToolResult, apply,
     decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -152,19 +156,13 @@ fn delivered(state: &mut State, session: &str, id: &str) -> Vec<String> {
     match run(
         state,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 6,
             deliver: true,
             mid_turn: true,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         20,
     ) {
         Outcome::Briefing { briefing } => {
@@ -305,19 +303,11 @@ fn a_reported_result_is_a_check_record_and_is_delivered_once_to_each_session() {
     let look = run(
         &mut state,
         "look",
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 6,
-            deliver: false,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         15,
     );
     let Outcome::Briefing { briefing } = look else {

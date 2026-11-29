@@ -1,9 +1,13 @@
 //! A checkout change a session's own shell command explains (issue #139):
 //! not told to that session, and named to the others.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     CHECKOUT_RUN_GRACE_MS, CheckoutNotice, Command, Event, Outcome, State, ToolResult, apply,
     decide,
 };
+use records::Brief;
 
 const MAIN: &str = "refs/heads/main";
 const OTHER: &str = "refs/heads/other";
@@ -154,19 +158,11 @@ fn notices(state: &mut State, session: &str, now: u64) -> Vec<CheckoutNotice> {
     match run(
         state,
         &format!("b-{session}-{now}"),
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 4,
-            deliver: false,
-            mid_turn: false,
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-            left: Vec::new(),
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     ) {
         Outcome::Briefing { briefing } => briefing.checkout_changes,

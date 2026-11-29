@@ -1,9 +1,13 @@
 //! Which peers a briefing names, and when it is delivered again.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     BRIEF_HORIZON_MS, Briefing, Command, Event, InterfaceChange, LivenessStatus, Outcome,
     PresenceKind, ProcessIdentity, RECENT_WINDOW_MS, RecentChanges, SessionActivity, State,
     ToolIdentity, ToolResult, apply, decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     let before = state.clone();
@@ -91,19 +95,12 @@ fn brief(state: &mut State, session: &str, id: &str, now: u64) -> Briefing {
     match ok(run(
         state,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,
@@ -373,32 +370,17 @@ fn a_briefing_is_bounded_and_counts_what_it_omits() {
 fn invalid_briefing_inputs_are_rejected_without_events() {
     let mut state = ready();
     for command in [
-        Command::Brief {
-            session_id: "alice".into(),
-            max_peers: 0,
+        Brief {
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
-        Command::Brief {
-            session_id: "nobody".into(),
+            ..Brief::default()
+        }
+        .of("alice"),
+        Brief {
             max_peers: 4,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("nobody"),
         Command::SessionPrompt {
             session_id: "alice".into(),
             summary: "two\nlines".into(),
@@ -472,19 +454,12 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
     let outcome = ok(run(
         &mut state,
         "big",
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 16,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         300,
     ));
     let bytes = serde_json::to_vec(&outcome).unwrap().len();
@@ -641,19 +616,12 @@ fn an_owed_trail_of_escaped_paths_beside_full_peers_still_fits_one_frame() {
     let outcome = ok(run(
         &mut state,
         "big",
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 16,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         300,
     ));
     let bytes = encoded_len(&outcome);
@@ -749,19 +717,11 @@ fn an_unbounded_stored_trail_is_bounded_when_shown() {
 fn a_look_from_outside_is_not_a_delivery_and_not_activity() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 100);
-    let look = Command::Brief {
-        session_id: "alice".into(),
+    let look = Brief {
         max_peers: 8,
-        deliver: false,
-        mid_turn: false,
-        left: Vec::new(),
-        recent: false,
-        recent_window_ms: None,
-        mcp: false,
-        changes_only: false,
-        confirm: false,
-        remote_messages: false,
-    };
+        ..Brief::default()
+    }
+    .of("alice");
     let decision = decide(&state, &look, "look", 200);
     assert!(decision.events.is_empty());
     assert!(matches!(decision.outcome, Outcome::Briefing { ref briefing } if briefing.changed));
@@ -1071,19 +1031,13 @@ fn brief_mid_turn(state: &mut State, session: &str, id: &str, now: u64) -> Brief
     match ok(run(
         state,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
             mid_turn: true,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,
@@ -1489,19 +1443,11 @@ fn presence_never_takes_the_place_of_a_peer_with_work() {
     edited(&mut state, "carol", "src/old.rs", 1_000);
     let Outcome::Briefing { briefing } = decide(
         &state,
-        &Command::Brief {
-            session_id: "bob".into(),
+        &Brief {
             max_peers: 1,
-            deliver: false,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("bob"),
         "b",
         6_000,
     )
@@ -1654,19 +1600,13 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     let mid_turn = |state: &mut State, id: &str, now| match ok(run(
         state,
         id,
-        Command::Brief {
-            session_id: "bob".into(),
+        Brief {
             max_peers: 8,
             deliver: true,
             mid_turn: true,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("bob"),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,
@@ -2277,19 +2217,14 @@ fn start_brief(state: &mut State, session: &str, window: Option<u64>, now: u64) 
     match ok(run(
         state,
         &format!("start-{session}-{now}-{}", window.unwrap_or(0)),
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
             recent: true,
             recent_window_ms: window,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,
@@ -2506,19 +2441,13 @@ fn nothing_older_than_the_window_or_from_before_the_current_boot_appears() {
         let outcome = run(
             &mut state,
             &format!("bad-{window}"),
-            Command::Brief {
-                session_id: "erin".into(),
+            Brief {
                 max_peers: 8,
-                deliver: false,
-                mid_turn: false,
-                left: Vec::new(),
                 recent: true,
                 recent_window_ms: Some(window),
-                mcp: false,
-                changes_only: false,
-                confirm: false,
-                remote_messages: false,
-            },
+                ..Brief::default()
+            }
+            .of("erin"),
             now,
         );
         assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
@@ -2575,19 +2504,14 @@ fn only_a_starting_briefing_carries_the_section_and_it_is_never_news_by_itself()
     let outcome = run(
         &mut state,
         "mid",
-        Command::Brief {
-            session_id: "erin".into(),
+        Brief {
             max_peers: 8,
             deliver: true,
             mid_turn: true,
-            left: Vec::new(),
             recent: true,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("erin"),
         2 * HOUR + 20,
     );
     assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
@@ -2667,19 +2591,13 @@ fn brief_changes(state: &mut State, session: &str, id: &str, now: u64) -> Briefi
     match ok(run(
         state,
         id,
-        Command::Brief {
-            session_id: session.into(),
+        Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
             changes_only: true,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of(session),
         now,
     )) {
         Outcome::Briefing { briefing } => briefing,

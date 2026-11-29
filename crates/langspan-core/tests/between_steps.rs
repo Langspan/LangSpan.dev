@@ -1,9 +1,13 @@
 //! Interface notices told to a running session between its steps (issue
 //! #214): once, only while its turn is open, never again in a briefing.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Briefing, Command, Event, InterfaceChange, NoticeVia, Outcome, State, ToolResult,
     acting_session, apply, decide,
 };
+use records::Brief;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
     let before = state.clone();
@@ -147,19 +151,13 @@ fn brief(state: &mut State, id: &str, now: u64) -> Briefing {
     let (outcome, events) = run(
         state,
         id,
-        Command::Brief {
-            session_id: "alice".into(),
+        Brief {
             max_peers: 8,
             deliver: true,
             mid_turn: true,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         now,
     );
     assert!(
@@ -356,19 +354,13 @@ fn a_briefing_asked_for_through_mcp_records_the_notices_it_told() {
     notice(&mut state, "n1", &["src/api.rs"], 2_000);
     let decision = decide(
         &state,
-        &Command::Brief {
-            session_id: "alice".into(),
+        &Brief {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            left: Vec::new(),
-            recent: false,
-            recent_window_ms: None,
             mcp: true,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-        },
+            ..Brief::default()
+        }
+        .of("alice"),
         "b1",
         3_000,
     );
