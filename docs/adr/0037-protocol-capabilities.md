@@ -50,6 +50,7 @@ order. The table below is generated: each row's fields are
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) | none |
 | `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) | none |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
+| `landing_held` | the `landing_held` kind of a `write_refused` event and of `record_refusal`: a landing held while the integration branch is red (issue #739) | none |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) | none |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |

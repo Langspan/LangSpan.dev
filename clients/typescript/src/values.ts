@@ -316,7 +316,12 @@ export interface ScanCoverage {
 /** Where a recap's "since" starts (`since.rs`). */
 export type SinceFrom = { kind: "seq"; seq: number } | { kind: "away"; after_ms: number };
 
-export type RefusalKind = "conflict" | "stale_base" | "unread_lines" | "commit_held";
+export type RefusalKind =
+  | "conflict"
+  | "stale_base"
+  | "unread_lines"
+  | "commit_held"
+  | "landing_held";
 
 export type PolicyCase =
   | "advisory"

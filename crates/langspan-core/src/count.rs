@@ -18,11 +18,12 @@ use serde::{Deserialize, Serialize};
 use crate::{ClockAnchor, Event, RecordedEvent, RefusalKind, is_zero};
 
 /// Every kind, in the order counts are shown.
-pub const COUNT_KINDS: [RefusalKind; 4] = [
+pub const COUNT_KINDS: [RefusalKind; 5] = [
     RefusalKind::Conflict,
     RefusalKind::StaleBase,
     RefusalKind::UnreadLines,
     RefusalKind::CommitHeld,
+    RefusalKind::LandingHeld,
 ];
 /// The most `WriteRefused` events one count reads, newest first; an older
 /// part of the month is left out and the count says `truncated`.
@@ -184,7 +185,7 @@ pub fn count_refusals<E>(
         *count = count.saturating_add(1);
         let count = by_workspace.entry(key.workspace_id.into()).or_default();
         *count = count.saturating_add(1);
-        if key.kind != RefusalKind::CommitHeld
+        if !key.kind.reported()
             && retried(
                 key.session_id,
                 key.workspace_id,

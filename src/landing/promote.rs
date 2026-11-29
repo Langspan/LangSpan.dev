@@ -51,6 +51,23 @@ pub struct Promotion {
     pub fixes: Vec<u64>,
     #[serde(flatten)]
     pub result: Promoted,
+    /// The verdict recorded for `land` when the pull request is at `head`
+    /// and a check on it failed or every one passed (issue #739); absent
+    /// otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<Line>,
+}
+
+/// What every check on the integration branch's head says, as recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "verdict", rename_all = "snake_case")]
+pub enum Line {
+    /// A check failed: `land` holds all but the commits with `fix_line`.
+    Red { fix_line: String },
+    /// Every check passed: a stopped line starts again.
+    Green,
+    /// The coordinator could not record it, so `land` doesn't know it.
+    NotRecorded { error: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -284,8 +301,15 @@ fn landed(
 }
 
 /// Open, update and with `merge` merge the promotion pull request of the
-/// checkout at `root`; with `dry_run`, only say what it would contain.
-pub fn promote(root: &Path, merge: bool, dry_run: bool) -> Result<Promotion, crate::Error> {
+/// checkout at `root`; with `dry_run`, only say what it would contain. When
+/// a check on its head failed, or every one passed, that verdict is recorded
+/// with the coordinator at `state_dir` for `land`.
+pub fn promote(
+    state_dir: &Path,
+    root: &Path,
+    merge: bool,
+    dry_run: bool,
+) -> Result<Promotion, crate::Error> {
     let deadline = Instant::now() + BUDGET;
     let config = gate::read(root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
@@ -328,6 +352,7 @@ pub fn promote(root: &Path, merge: bool, dry_run: bool) -> Result<Promotion, cra
         changes: total,
         fixes: fixes.clone(),
         result,
+        line: None,
     };
     if total == 0 {
         return Ok(done(Promoted::NothingToPromote));
@@ -378,6 +403,25 @@ pub fn promote(root: &Path, merge: bool, dry_run: bool) -> Result<Promotion, cra
         ];
         call(&gh, &args, deadline)?;
     }
+    let verdict = not_passed(&open.status_check_rollup);
+    let failed = verdict.1;
+    let decided = open.head_ref_oid == head && (failed || verdict.0.is_empty());
+    let line =
+        decided.then(
+            || match super::line::record(state_dir, root, &head, !failed, deadline) {
+                Ok(()) if failed => Line::Red {
+                    fix_line: super::line::fix_line(&head),
+                },
+                Ok(()) => Line::Green,
+                Err(e) => Line::NotRecorded {
+                    error: e.to_string(),
+                },
+            },
+        );
+    let done = |result| Promotion {
+        line: line.clone(),
+        ..done(result)
+    };
     if !merge {
         return Ok(done(Promoted::Updated { url, changed }));
     }
@@ -389,7 +433,7 @@ pub fn promote(root: &Path, merge: bool, dry_run: bool) -> Result<Promotion, cra
         }));
     }
     let checks = open.status_check_rollup.len();
-    match not_passed(&open.status_check_rollup) {
+    match verdict {
         (names, true) => Ok(done(Promoted::ChecksFailed { url, checks: names })),
         (names, false) if !names.is_empty() => {
             Ok(done(Promoted::ChecksPending { url, checks: names }))

@@ -57,6 +57,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("intent_frames", None),
     ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
+    ("landing_held", None),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
     ("message_paths", None),
     ("notice_recipients", None),
@@ -427,6 +428,11 @@ fn event_needs(event: &Event) -> Needs {
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
         E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
+        // A kind no frozen version reads (issue #739).
+        E::WriteRefused {
+            kind: langspan_core::RefusalKind::LandingHeld,
+            ..
+        } => Needs::Capability("landing_held"),
         // Made by a client's reader, never sent: no daemon holds one.
         E::Opaque { .. } => Needs::Capability("opaque_events"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),

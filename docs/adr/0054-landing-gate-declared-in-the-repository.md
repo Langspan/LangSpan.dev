@@ -152,3 +152,44 @@ every check on its head has passed. It never pushes.**
 
 A person or a loop runs `promote`. Nothing runs it on a timer, and it
 doesn't merge the default branch back into the integration branch.
+
+## Stop the line
+
+Decided 29 November 2026 ([issue #739](https://github.com/Langspan/LangSpan.dev/issues/739),
+part of #738).
+
+**While the integration branch is red, `langspan land` holds every commit
+that doesn't declare it fixes the failure. The hold lifts when a promotion
+passes.**
+
+- **Red and green.** When `promote` reads the pull request at the
+  integration branch's fetched head and a check on it failed, or every one
+  passed, it records that verdict with the coordinator as the check
+  `promotion` on that commit. A running check records nothing, so the line
+  stays as it was. The coordinator keeps the newest `promotion` record of a
+  workspace even past its 64-record bound, so other checks cannot reopen a
+  stopped line. Without the coordinator, `promote` says it recorded nothing.
+- **What a landing reads.** The newest `promotion` record, across this
+  coordinator's workspaces, whose commit is in the history of the
+  integration branch as fetched. A record about another branch or
+  repository is not in that history. Git failing to answer stops the
+  landing rather than letting it through.
+- **The fix.** A commit lands while the line is red only if its message has
+  a line `Fixes-promotion: COMMIT`, COMMIT being at least 7 hexadecimal
+  digits of the red commit's ID. Only those digits are read from the
+  message, which is repository text. Every commit of the landing must have
+  it. The fix's own run is the next promotion: green lifts the hold, red at
+  the new head needs a fix naming that commit.
+- **Held, and told.** A held landing takes no push turn and pushes nothing.
+  It exits 7, as when it doesn't get the turn, and names the red commit,
+  the commits not declared and both ways forward: a passing promotion, or
+  the line. With a session, it is recorded as a `landing_held` refusal of
+  the files the held commits change, so it shows in that session's lane in
+  the Live view, in `today` and in `count`, and the dashboard's records show
+  the promotion's verdict. A frozen protocol version reads no such refusal
+  (capability `landing_held`).
+
+The hold is read before the turn is taken, so a verdict recorded while a
+landing waits in line applies to the next landing. It holds landings
+through this coordinator only: on another machine, `land` doesn't know the
+verdict until that machine's own `promote` records one.

@@ -1,0 +1,304 @@
+#![cfg(unix)]
+//! Stop the line (issue #739): while the integration branch's promotion is
+//! red, `langspan land` holds every commit but the one that declares it
+//! fixes the failure, until a promotion passes. What is verified spans
+//! processes: `promote` records the verdict with a real coordinator, and a
+//! separate `land` reads it, then fetches and pushes to a real remote. So
+//! these run the real CLI. GitHub is the one thing not run: a `gh` first on
+//! `PATH` answers `pr list` from files, as in `tests/promote.rs`.
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::{Child, Command, Output, Stdio},
+    time::Duration,
+};
+
+mod support;
+use support::{Owned, git};
+
+const URL: &str = "https://github.com/acme/shop.git";
+/// Answers `pr list --state S` with `S.json` (default `[]`); every other
+/// call succeeds with no output.
+const GH: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+case "$1 $2" in
+  "pr list")
+    while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
+    cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
+esac
+"#;
+
+struct World {
+    base: PathBuf,
+    daemon: Owned,
+    dashboard: Option<(Child, u16, String)>,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        if let Some((mut child, ..)) = self.dashboard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.daemon.stop();
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+impl World {
+    /// `main` and `trunk`, one commit ahead, on a bare remote that `work`
+    /// reaches by a GitHub URL; a coordinator with `work` registered as
+    /// workspace `app` and a session `s1` in it.
+    fn new() -> Self {
+        let base = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ls-stop-line-{}-{}", std::process::id(), next()));
+        fs::create_dir_all(base.join("bin")).unwrap();
+        let gh = base.join("bin/gh");
+        fs::write(&gh, GH).unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        let hub = base.join("hub.git");
+        let hub = hub.to_str().unwrap();
+        git(
+            &base,
+            &["init", "-q", "--bare", "--initial-branch=main", hub],
+        );
+        git(&base, &["init", "-q", "--initial-branch=main", "work"]);
+        let work = base.join("work");
+        git(&work, &["config", "user.name", "Dev"]);
+        git(&work, &["config", "user.email", "dev@example.invalid"]);
+        git(&work, &["remote", "add", "origin", URL]);
+        git(&work, &["config", &format!("url.{hub}.insteadOf"), URL]);
+        fs::create_dir(work.join(".langspan")).unwrap();
+        let config = json!({"version": 1, "onto": "trunk", "gate": ["true"]});
+        fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+        let state = base.join("state");
+        fs::create_dir(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        let daemon = support::coordinator(&state);
+        let world = Self {
+            base,
+            daemon,
+            dashboard: None,
+        };
+        world.commit("a.txt", "chore: start");
+        git(&work, &["push", "-q", "origin", "main"]);
+        git(&work, &["checkout", "-q", "-b", "trunk"]);
+        world.commit("b.txt", "feat: b");
+        git(&work, &["push", "-q", "origin", "trunk"]);
+        let add = ["workspace", "add", "app", work.to_str().unwrap()];
+        let added = world.run(&[&add[..], &["--request-id", "ws"]].concat());
+        assert!(added.status.success(), "{}", text(&added));
+        world.request(
+            "s1",
+            json!({"op": "session_register", "session_id": "s1", "workspace_id": "app"}),
+        );
+        world
+    }
+    fn work(&self) -> PathBuf {
+        self.base.join("work")
+    }
+    fn commit(&self, file: &str, message: &str) -> String {
+        fs::write(self.work().join(file), message).unwrap();
+        git(&self.work(), &["add", "."]);
+        git(&self.work(), &["commit", "-q", "-m", message]);
+        git(&self.work(), &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+    fn hub_trunk(&self) -> String {
+        git(&self.base.join("hub.git"), &["rev-parse", "trunk"])
+            .trim()
+            .to_owned()
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.base.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("--state-dir")
+            .arg(self.base.join("state"))
+            .args(args)
+            .current_dir(self.work())
+            .env("PATH", path)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap()
+    }
+    fn json(&self, args: &[&str]) -> (i32, Value) {
+        let output = self.run(&[args, &["--json"]].concat());
+        let value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| json!({"said": text(&output)}));
+        (output.status.code().unwrap(), value)
+    }
+    fn request(&self, request_id: &str, command: Value) -> Value {
+        let body = json!({"version": langspan::protocol::PROTOCOL_VERSION,
+            "request_id": request_id, "command": command});
+        self.json(&["request", &body.to_string()]).1
+    }
+    /// GitHub's promotion pull request at `head`, its one check `conclusion`.
+    fn promotion(&self, head: &str, conclusion: &str) -> (i32, Value) {
+        let check = json!({"name": "Linux", "status": "COMPLETED", "conclusion": conclusion});
+        let open = json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+            "title": "t", "body": "b", "headRefOid": head, "statusCheckRollup": [check]}]);
+        fs::write(self.base.join("bin/open.json"), open.to_string()).unwrap();
+        self.json(&["promote"])
+    }
+    fn land(&self, commit: &str) -> (i32, Value) {
+        self.json(&["land", commit, "--session", "s1"])
+    }
+    /// `target` from the Live dashboard, started on a loopback port the
+    /// first time.
+    fn live(&mut self, target: &str) -> Value {
+        if self.dashboard.is_none() {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
+                .arg(self.base.join("state"))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut url = String::new();
+            BufReader::new(child.stdout.take().unwrap())
+                .read_line(&mut url)
+                .unwrap();
+            let rest = url.trim().strip_prefix("http://127.0.0.1:").unwrap();
+            let (port, query) = rest.split_once('/').unwrap();
+            let token = query.strip_prefix("?t=").unwrap().to_owned();
+            self.dashboard = Some((child, port.parse().unwrap(), token));
+        }
+        let (_, port, token) = self.dashboard.as_ref().unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", *port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let request = format!(
+            "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-LangSpan-Token: {token}\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        let (_, body) = reply.split_once("\r\n\r\n").unwrap();
+        serde_json::from_str(body).unwrap()
+    }
+}
+
+fn next() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
+    let mut w = World::new();
+    let red = w.hub_trunk();
+    let fix_line = format!("Fixes-promotion: {red}");
+    let (code, said) = w.promotion(&red, "FAILURE");
+    assert_eq!(
+        (code, &said["line"]),
+        (0, &json!({"verdict": "red", "fix_line": fix_line})),
+        "{said}"
+    );
+
+    // An ordinary landing is held, and says why and what it waits for.
+    let ordinary = w.commit("c.txt", "feat: c");
+    let (code, said) = w.land(&ordinary);
+    assert_eq!(code, 7, "{said}");
+    let held = &said["landing"];
+    assert_eq!(
+        (&held["result"], &held["red"], &held["undeclared"]),
+        (&json!("line_stopped"), &json!(red), &json!([ordinary])),
+        "{said}"
+    );
+    assert_eq!(held["fix_line"], json!(fix_line), "{said}");
+    assert_eq!(w.hub_trunk(), red, "nothing was pushed");
+    let words = text(&w.run(&["land", &ordinary, "--session", "s1"]));
+    assert!(
+        words.contains(&format!("failed at {red}"))
+            && words.contains("once a promotion of trunk passes")
+            && words.contains(&format!("Fixes-promotion: {red}")),
+        "{words}"
+    );
+
+    // A commit that names the red commit as the failure it fixes lands.
+    let message = format!("fix: d\n\nFixes-promotion: {}", &red[..12]);
+    let fix = w.commit("d.txt", &message);
+    let (code, said) = w.land(&fix);
+    assert_eq!(
+        (code, &said["landing"]["result"]),
+        (0, &json!("landed")),
+        "{said}"
+    );
+    let fixed = w.hub_trunk();
+    assert_ne!(fixed, red);
+
+    // Still red while the fix's own checks run: nothing is recorded, and
+    // the ordinary commit stays held.
+    let check = json!({"name": "Linux", "status": "IN_PROGRESS", "conclusion": null});
+    let open = json!([{"number": 7, "url": "u", "title": "t", "body": "b",
+        "headRefOid": fixed, "statusCheckRollup": [check]}]);
+    fs::write(w.base.join("bin/open.json"), open.to_string()).unwrap();
+    let (_, said) = w.json(&["promote"]);
+    assert!(said.get("line").is_none(), "{said}");
+    assert_eq!(w.land(&ordinary).0, 7);
+
+    // The next promotion passes: the line starts again.
+    let (code, said) = w.promotion(&fixed, "SUCCESS");
+    assert_eq!(
+        (code, &said["line"]),
+        (0, &json!({"verdict": "green"})),
+        "{said}"
+    );
+    let (code, said) = w.land(&ordinary);
+    assert_eq!(
+        (code, &said["landing"]["result"]),
+        (0, &json!("landed")),
+        "{said}"
+    );
+    assert_ne!(w.hub_trunk(), fixed);
+
+    // The Live dashboard shows the same flow: each of the three holds in
+    // the session's lane with the held file, both verdicts, both landings.
+    let events = w.live("/api/events?limit=1000");
+    let holds: Vec<_> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["type"] == "write_refused")
+        .map(|row| (&row["session_id"], &row["refusal"], &row["paths"]))
+        .collect();
+    let hold = (&json!("s1"), &json!("landing_held"), &json!(["c.txt"]));
+    assert_eq!(holds, [hold; 3], "{events}");
+    let state = w.live("/api/state");
+    let dashboard = &state["dashboard"];
+    let mut verdicts: Vec<_> = dashboard["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|check| check["name"] == "promotion")
+        .map(|check| check["result"]["type"].as_str().unwrap())
+        .collect();
+    verdicts.sort();
+    assert_eq!(verdicts, ["failed", "passed"], "{state}");
+    assert_eq!(
+        dashboard["landings"].as_array().unwrap().len(),
+        2,
+        "{state}"
+    );
+}
