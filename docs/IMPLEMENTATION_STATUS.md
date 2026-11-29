@@ -254,6 +254,8 @@ Fixed on `main` since the validation:
   `PostToolBatch` ([turn events](evidence/turn-events/README.md), on a debug
   build of the PR #37 branch). Whether the model received a batch briefing was
   not checked.
+- Claude Code 2.1.332 told a tripwire note after another session's first write
+  of its file, and the agent quoted it ([tripwire note](evidence/tripwire-note/README.md)).
 - Claude Code 2.1.330 and Codex 0.171.0 taking sequential turns in one
   checkout on macOS 27.2 arm64 ([mixed hosts](evidence/mixed-hosts/README.md)):
   Codex completed an edit, Claude preserved it, and Codex later declined to

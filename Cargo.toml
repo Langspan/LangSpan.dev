@@ -47,6 +47,11 @@ path = "tests/live/claude_since.rs"
 name = "claude_activity"
 path = "tests/live/claude_activity.rs"
 
+# Issue #31: a tripwire note in a write's tool result on a real host; ignored.
+[[test]]
+name = "claude_tripwire"
+path = "tests/live/claude_tripwire.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
