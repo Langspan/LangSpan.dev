@@ -419,7 +419,9 @@ fn a_gate_longer_than_the_turns_deadline_keeps_the_turn_and_lands() {
     let first = w.commit("Alice", "one.txt", "1\n");
     let second = w.commit("Bob", "two.txt", "2\n");
     let hold = w.base.join("hold");
-    let ttl = Path::new("1000");
+    // Renewed every second: a renewal may be 2 s late on a loaded runner
+    // before the turn ends.
+    let ttl = Path::new("3000");
     let one = Owned::spawn(&mut w.command(
         &["land", &first, "--session", "s1"],
         &[("LAND_HOLD", hold.as_path()), (TURN_TTL, ttl)],
@@ -430,15 +432,14 @@ fn a_gate_longer_than_the_turns_deadline_keeps_the_turn_and_lands() {
         || !w.queue()["holder"].is_null(),
     );
     let holder = w.queue()["holder"]["turn_id"].clone();
-    let two =
-        Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[(TURN_TTL, ttl)]));
+    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[]));
     support::wait_until(
-        "the turn to outlive three of its deadlines with its first holder",
+        "the turn to outlive two of its deadlines with its first holder",
         Duration::from_secs(20),
         || {
             let queue = w.queue();
             assert_eq!(queue["holder"]["turn_id"], holder, "{queue}");
-            queue["held_ms"].as_u64().is_some_and(|held| held >= 3000)
+            queue["held_ms"].as_u64().is_some_and(|held| held >= 7000)
         },
     );
     fs::write(&hold, "").unwrap();
@@ -481,10 +482,7 @@ fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
     // Lets the killed landing's gate, in a process group of its own, end.
     fs::write(&hold, "").unwrap();
     let two = w
-        .command(
-            &["land", &second, "--session", "s2", "--wait-s", "60"],
-            &[(TURN_TTL, ttl)],
-        )
+        .command(&["land", &second, "--session", "s2", "--wait-s", "60"], &[])
         .output()
         .unwrap();
     assert_eq!(two.status.code(), Some(0), "{}", text(&two));
