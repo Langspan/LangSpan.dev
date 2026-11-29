@@ -44,6 +44,20 @@ pub(crate) fn commit_mine(
     Ok(report.exit_code())
 }
 
+/// `commit --mine` and `git-hook`: the commands about commits in a shared checkout.
+pub(crate) fn git(
+    state_dir: &std::path::Path,
+    words: &[&str],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    match words {
+        ["commit", paths @ ..] => commit_mine(state_dir, paths, options, json),
+        _ => git_hook(state_dir, words, apply, options, json),
+    }
+}
+
 /// `git-hook install|remove [--apply]` and `git-hook run pre-commit`: the Git
 /// `pre-commit` hook that holds a commit made outside an agent shell once
 /// (roadmap B8).
