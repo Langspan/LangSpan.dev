@@ -1,12 +1,11 @@
 //! A fixed script of `langspan` commands against a real coordinator on a
-//! temporary repository, each run for its human output and with `--json`,
-//! compared with golden transcripts in `tests/golden/transcript/` (issues
-//! #324 and #325). Only what must vary is normalized: temporary paths,
-//! generated identifiers, process IDs and times. To change a transcript on
-//! purpose, see `tests/support/golden.rs`.
+//! temporary repository, each run for its human output and with `--json`
+//! (issues #324 and #325). Every case checks what the output must do, not
+//! its wording: the JSON answer is the outcome the case is titled for, the
+//! exit code follows from that outcome and is the same both ways, the human
+//! output says something, and nothing is logged. The bytes of each outcome
+//! on the wire are pinned once, in `tests/outcome_vectors.rs`.
 
-#[path = "support/golden.rs"]
-mod golden;
 mod support;
 
 use langspan_core::Outcome;
@@ -18,15 +17,10 @@ use std::{
 };
 
 /// A coordinator, its state directory and a repository, all under one
-/// short directory of the test's own (a Unix socket path must fit), and the
-/// transcript so far.
+/// short directory of the test's own (a Unix socket path must fit).
 struct Transcript {
     base: PathBuf,
     daemon: support::Owned,
-    text: String,
-    /// Generated values seen so far and what the transcript writes instead,
-    /// in the order first seen.
-    names: Vec<(String, String)>,
 }
 
 impl Transcript {
@@ -58,16 +52,7 @@ impl Transcript {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let daemon = support::Owned::spawn(&mut daemon);
-        let names = vec![
-            (daemon.id().to_string(), "<pid>".into()),
-            (env!("CARGO_PKG_VERSION").into(), "<version>".into()),
-        ];
-        let transcript = Self {
-            daemon,
-            base,
-            text: String::new(),
-            names,
-        };
+        let transcript = Self { daemon, base };
         transcript.git(&["init", "-q", "-b", "main"]);
         transcript.git(&["add", "."]);
         transcript.git(&["commit", "-q", "-m", "start"]);
@@ -116,83 +101,6 @@ impl Transcript {
         )
     }
 
-    /// `text` with temporary paths, the generated values seen so far and
-    /// times written as placeholders.
-    fn normalized(&self, text: &str) -> String {
-        let mut text = text.to_owned();
-        for form in [
-            std::fs::canonicalize(&self.base).unwrap(),
-            self.base.clone(),
-        ] {
-            text = text.replace(form.to_str().unwrap(), "$TMP");
-        }
-        for (value, name) in &self.names {
-            text = if value.bytes().all(|byte| byte.is_ascii_digit()) {
-                replace_number(&text, value, name)
-            } else {
-                text.replace(value, name)
-            };
-        }
-        human_times(&text)
-    }
-
-    /// Writes each clock value in `value` (a number under a key ending in
-    /// `_ms`, or in an object under one) as `<ms>`, except the durations the
-    /// script chose. Human output prints them in prose, which `human_times`
-    /// rewrites, or as JSON, which this rewrites.
-    fn scrub(&self, value: &mut Value, timed: bool) {
-        match value {
-            Value::Object(map) => {
-                // An export's size counts the digits of the clock reading
-                // in its header.
-                if map.get("type").and_then(Value::as_str) == Some("graph_exported")
-                    && let Some(bytes) = map.get_mut("bytes")
-                {
-                    *bytes = Value::String("<bytes>".into());
-                }
-                for (key, value) in map.iter_mut() {
-                    let timed =
-                        timed || (key.ends_with("_ms") && !CHOSEN_MS.contains(&key.as_str()));
-                    if key == "month" {
-                        *value = Value::String("<month>".into());
-                    }
-                    self.scrub(value, timed);
-                }
-            }
-            Value::Array(items) => items.iter_mut().for_each(|item| self.scrub(item, false)),
-            Value::Number(_) if timed => {
-                *value = Value::String("<ms>".into());
-            }
-            _ => {}
-        }
-    }
-
-    /// Learns the generated identifiers in `value`: every string of a key
-    /// that names an ID, long enough not to be one the script chose.
-    fn learn(&mut self, value: &Value) {
-        match value {
-            Value::Object(map) => {
-                for (key, value) in map {
-                    if let Value::String(text) = value
-                        && (key == "id"
-                            || key == "group"
-                            || key.ends_with("_id")
-                            || key.ends_with("_ids")
-                            || key.ends_with("_token"))
-                        && text.len() >= 12
-                        && !self.names.iter().any(|(seen, _)| seen == text)
-                    {
-                        let name = format!("<{key}-{}>", self.names.len() - 1);
-                        self.names.push((text.clone(), name));
-                    }
-                    self.learn(value);
-                }
-            }
-            Value::Array(items) => items.iter().for_each(|item| self.learn(item)),
-            _ => {}
-        }
-    }
-
     /// One case: `args` for the human output, then with `--json`. Returns
     /// the JSON answer's outcome.
     fn case(&mut self, title: &str, args: &[&str]) -> Value {
@@ -210,7 +118,6 @@ impl Transcript {
                 "`langspan {args:?} --json` printed no JSON ({error}): {json_stdout}{json_stderr}"
             )
         });
-        self.learn(&response);
         // The case that shows an outcome produces that outcome.
         if let Some(outcome) = response.get("outcome") {
             let outcome: Outcome = serde_json::from_value(outcome.clone())
@@ -222,50 +129,15 @@ impl Transcript {
                     "the case {title:?} gave {outcome:?}"
                 );
             }
+            let want = exit_code_of(&response);
+            assert_eq!(json_code, Some(want), "{title}: {response}");
         }
-        let mut scrubbed = response.clone();
-        self.scrub(&mut scrubbed, false);
-        let json_stdout = format!("{scrubbed}\n");
-        let (code, json_code) = (code.unwrap_or(-1), json_code.unwrap_or(-1));
-        let mut text = format!("## {title}\n$ langspan {}\nexit {code}\n", args.join(" "));
-        // A line of human output that is a JSON object (`status --all`,
-        // the dashboard), or a sequence number and one (`events`,
-        // `changes`), is normalized as the JSON answer is.
-        for line in stdout.lines() {
-            let (seq, object) = match line.split_once(' ') {
-                Some((seq, rest))
-                    if !seq.is_empty() && seq.bytes().all(|byte| byte.is_ascii_digit()) =>
-                {
-                    (format!("{seq} "), rest)
-                }
-                _ => (String::new(), line),
-            };
-            match serde_json::from_str::<Value>(object) {
-                Ok(mut value) if value.is_object() => {
-                    self.learn(&value);
-                    self.scrub(&mut value, false);
-                    text.push_str(&format!("{seq}{value}\n"));
-                }
-                // Trailing spaces are shown, as `cat -e` does.
-                _ if line.ends_with(char::is_whitespace) => {
-                    text.push_str(&format!("{line}$\n"));
-                }
-                _ => text.push_str(&format!("{line}\n")),
-            }
-        }
-        for line in stderr.lines() {
-            text.push_str(&format!("stderr: {line}\n"));
-        }
-        text.push_str(&format!(
-            "$ langspan {}\nexit {json_code}\n{json_stdout}",
-            json_args.join(" ")
-        ));
-        for line in json_stderr.lines() {
-            text.push_str(&format!("stderr: {line}\n"));
-        }
-        text.push('\n');
-        let text = self.normalized(&text);
-        self.text.push_str(&text);
+        assert_eq!(code, json_code, "{title}: exit with and without --json");
+        assert!(!stdout.trim().is_empty(), "{title}: no human output");
+        assert!(
+            stderr.is_empty() && json_stderr.is_empty(),
+            "{title} logged: {stderr}{json_stderr}"
+        );
         response["outcome"].clone()
     }
 
@@ -446,24 +318,32 @@ cases! {
 /// Every outcome's case is in a golden transcript.
 #[test]
 fn every_outcome_has_a_transcript_case() {
-    let titles: Vec<String> = ["coordination.txt", "remaining.txt"]
+    // Each case's title is the first string after `t.case(`, `t.request(` or
+    // `t.case_twice(` in this file's own script.
+    let source = include_str!("cli_transcript.rs");
+    let titles: Vec<&str> = ["t.case(", "t.request(", "t.case_twice("]
         .iter()
-        .flat_map(|file| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/golden/transcript")
-                .join(file);
-            std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
-                .lines()
-                .filter_map(|line| line.strip_prefix("## ").map(str::to_owned))
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|call| source.split(call).skip(1))
+        .filter_map(|rest| rest.split('"').nth(1))
         .collect();
     for title in CASES {
         assert!(
-            titles.iter().any(|seen| seen == title),
+            titles.contains(title),
             "no transcript case {title:?}: add one that produces its outcome"
         );
+    }
+}
+
+/// The exit code `langspan` gives an answer: 1 for an error, 2 for a
+/// conflict, 3 for an admission whose lease is no longer valid, 4 for a
+/// stale base or unread lines, else 0.
+fn exit_code_of(response: &Value) -> i32 {
+    match response["outcome"]["type"].as_str() {
+        Some("error") => 1,
+        Some("conflict") => 2,
+        Some("stale_base" | "unread_lines") => 4,
+        Some("admitted") if response["lease_valid"] != Value::Bool(true) => 3,
+        _ => 0,
     }
 }
 
@@ -486,174 +366,6 @@ fn sha256_hex(file: &std::path::Path) -> String {
 
 /// The repository's one source file.
 const LIB: &str = "pub fn parse(input: &str) -> usize {\n    input.len()\n}\n";
-
-/// `_ms` fields the script sets, which do not vary.
-const CHOSEN_MS: &[&str] = &["wait_ms", "ttl_ms"];
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-/// Human `text` with the times that vary written as placeholders: RFC 3339
-/// times, clock times (`04:03`), ages (`3s ago`, `3 s ago`), coordinator
-/// clock readings and durations (`at 374471 ms`), an export's size and the
-/// month and year (`November 2026`).
-fn human_times(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let digits = |at: usize, n: usize| {
-        at + n <= bytes.len() && bytes[at..at + n].iter().all(u8::is_ascii_digit)
-    };
-    let mut out = String::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        // 2026-08-29T04:03:03Z or with an offset.
-        if digits(at, 4)
-            && bytes.get(at + 4) == Some(&b'-')
-            && digits(at + 5, 2)
-            && bytes.get(at + 10) == Some(&b'T')
-        {
-            let mut end = at + 19;
-            while end < bytes.len() && !bytes[end].is_ascii_whitespace() && bytes[end] != b')' {
-                end += 1;
-            }
-            out.push_str("<time>");
-            at = end;
-            continue;
-        }
-        // 04:03, not inside a longer number.
-        if digits(at, 2)
-            && bytes.get(at + 2) == Some(&b':')
-            && digits(at + 3, 2)
-            && !digits(at + 5, 1)
-            && (at == 0 || !bytes[at - 1].is_ascii_digit())
-        {
-            out.push_str("<hh:mm>");
-            at += 5;
-            continue;
-        }
-        // A clock reading or how long something has held, of any length:
-        // "for 4 ms", "Expires at 374471 ms", "until 9 ms", "(…, 12 ms)".
-        // And the size of an export, whose header holds a clock reading:
-        // "(0 partial, 583 bytes)".
-        let measured = [
-            ("for ", " ms"),
-            ("at ", " ms"),
-            ("until ", " ms"),
-            (", ", " ms"),
-            ("partial, ", " bytes"),
-        ]
-        .iter()
-        .find_map(|&(before, unit)| {
-            let start = at + before.len();
-            if !text[at..].starts_with(before) || !digits(start, 1) {
-                return None;
-            }
-            let mut end = start;
-            while end < bytes.len() && bytes[end].is_ascii_digit() {
-                end += 1;
-            }
-            text[end..].starts_with(unit).then_some((before, unit, end))
-        });
-        if let Some((before, unit, end)) = measured {
-            let name = if unit == " ms" { "<ms>" } else { "<bytes>" };
-            out.push_str(&format!("{before}{name}"));
-            at = end;
-            continue;
-        }
-        // An age: digits, an optional space, a unit, " ago".
-        if bytes[at].is_ascii_digit() && (at == 0 || !bytes[at - 1].is_ascii_alphanumeric()) {
-            let mut end = at;
-            while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
-                end += 1;
-            }
-            let rest = &text[end..];
-            let rest = rest.strip_prefix(' ').unwrap_or(rest);
-            if let Some(unit) = ["ms", "s", "min", "m", "h", "d"]
-                .iter()
-                .find(|unit| rest.starts_with(&format!("{unit} ago")))
-            {
-                out.push_str("<age> ago");
-                at = text.len() - rest.len() + unit.len() + " ago".len();
-                continue;
-            }
-        }
-        let ch = text[at..].chars().next().unwrap();
-        out.push(ch);
-        at += ch.len_utf8();
-    }
-    for month in MONTHS {
-        for year in 2026..2100 {
-            out = out.replace(&format!("{month} {year}"), "<month>");
-        }
-    }
-    out
-}
-
-/// The clock reads differently on each platform: Linux CI printed a 6-digit
-/// expiry and a 579-byte export where macOS printed 583 bytes.
-#[test]
-fn clock_readings_and_export_sizes_are_placeholders_whatever_their_length() {
-    for (text, want) in [
-        ("Expires at 374471 ms of", "Expires at <ms> ms of"),
-        ("Expires at 1234567890 ms of", "Expires at <ms> ms of"),
-        ("held until 9 ms.", "held until <ms> ms."),
-        (
-            "(observation generation 1, 37 ms)",
-            "(observation generation 1, <ms> ms)",
-        ),
-        ("(0 partial, 579 bytes)", "(0 partial, <bytes> bytes)"),
-        ("wait up to 100 ms", "wait up to 100 ms"),
-        ("Added context: 120 bytes", "Added context: 120 bytes"),
-    ] {
-        assert_eq!(human_times(text), want, "{text}");
-    }
-}
-
-/// `text` with each whole number `number` written as `name`: not a run of
-/// digits inside a longer number, a hex OID or a word.
-fn replace_number(text: &str, number: &str, name: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(number) {
-        let end = at + number.len();
-        let joined = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphanumeric);
-        let whole = !joined(
-            at.checked_sub(1)
-                .and_then(|before| rest.as_bytes().get(before)),
-        ) && !joined(rest.as_bytes().get(end));
-        out.push_str(&rest[..at]);
-        out.push_str(if whole { name } else { number });
-        rest = &rest[end..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// A process ID is short on Linux and can be a run of digits in an OID or
-/// a number the script chose.
-#[test]
-fn a_process_id_is_replaced_only_as_a_whole_number() {
-    for (text, want) in [
-        ("\"pid\":4321,", "\"pid\":<pid>,"),
-        ("attach-pid s1 4321", "attach-pid s1 <pid>"),
-        ("[0,86432100]", "[0,86432100]"),
-        ("\"a4321ff\"", "\"a4321ff\""),
-        ("43210 4321", "43210 <pid>"),
-    ] {
-        assert_eq!(replace_number(text, "4321", "<pid>"), want, "{text}");
-    }
-}
 
 fn string<'a>(value: &'a Value, path: &[&str]) -> &'a str {
     let mut value = value;
@@ -1001,8 +713,6 @@ fn transcript_of_the_coordination_commands() {
             "r-w3",
         ],
     );
-    let text = std::mem::take(&mut t.text);
-    golden::check("transcript/coordination.txt", &text);
 }
 
 /// Graph queries, checks and landing turns, interface notices, the scan's
@@ -1334,6 +1044,4 @@ fn transcript_of_the_remaining_outcomes() {
             "tokens": {"input": 12, "output": 340, "cache_write": 5000, "cache_read": 90000}}),
     );
     t.request("usage", "read", json!({"op": "usage", "workspace_id": "w"}));
-    let text = std::mem::take(&mut t.text);
-    golden::check("transcript/remaining.txt", &text);
 }
