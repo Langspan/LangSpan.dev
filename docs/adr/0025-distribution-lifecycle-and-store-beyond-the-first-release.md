@@ -289,9 +289,14 @@ for a marker split across every read boundary, two markers, malformed
 markers, a FIFO with and without a writer, a device, a directory, symlinks
 and version order; and the `version` golden vectors
 (`tests/protocol.rs`). Breaking the overlap between reads made the boundary
-test fail. Still to retain: a real `brew upgrade` on macOS once the tap
-exists, and the issue's test that runs every command with networking
-blocked.
+test fail. `tests/no_network.rs` (macOS) runs the local commands and a real
+coordinator under `sandbox-exec` with every IP connection, bind and
+listener denied, after a control shows the sandbox refuses a loopback
+connection a plain process makes. `dashboard`, `websocket` and `remote`
+(which serve on loopback or reach a remote) and `land`, `ship` and
+`catch-up` (which push or fetch) are not in it. Still to retain: a real
+`brew upgrade` on macOS once the tap exists, and a check that hooks
+installed before an upgrade keep working.
 
 ## J7: retention, as built
 
