@@ -60,6 +60,31 @@ Limit open work so that each pull request merges quickly:
 - Aim to merge each pull request within an hour of opening it. If a pull
   request is older than that, attend to it before you start new work.
 
+## Value-first delivery
+
+Work is chosen, batched and finished for the value it delivers. Each rule
+names what puts it into practice here; [Deliver value first](usage/value-first-delivery.md)
+explains them for any team using LangSpan.
+
+- **Rank by the cost of waiting over size.** Take the open issue with the
+  highest weighted shortest job first score in `.langspan/wsjf.json`, shown
+  in the [Value view's Backlog](usage/the-live-dashboard.md). Priority
+  labels break ties ([Backlog](#backlog)).
+- **Keep batches small.** Land each change alone with
+  [`langspan land`](usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate),
+  and promote often. The Value view reports the batch size.
+- **Limit work in progress.** The [limits above](#work-in-progress) apply.
+- **Hold an agreed work mix.** The repository aims for the shares in
+  `.langspan/work-mix.json` (70% features, 20% bugs and 10% enablers), which
+  the Value view's Work mix section compares with the landings. A pull
+  request that moves the shares says why.
+- **Stop the line on red.** While the integration branch is red, only its fix
+  lands ([stop the line](usage/checks-and-landing.md#stop-the-line-while-the-integration-branch-is-red)).
+- **Done means released.** A change is delivered when a release contains it.
+  [`langspan promote`](usage/checks-and-landing.md#promote-the-integration-branch-with-one-pull-request)
+  carries landed commits to the default branch, and the Value view counts
+  what still waits for a release.
+
 ## Definition of Done
 
 A pull request is done when all of the following are true:
