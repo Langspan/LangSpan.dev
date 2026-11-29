@@ -692,8 +692,11 @@ pub(crate) fn catch_up(
     let told = catch_up::tell(state_dir, &root, &caught);
     if json {
         let mut value = serde_json::to_value(&caught)?;
-        value["told"] = serde_json::json!(told.as_ref().ok());
-        value["not_told"] = serde_json::json!(told.as_ref().err().map(ToString::to_string));
+        if let Some(object) = value.as_object_mut() {
+            object.insert("told".into(), serde_json::json!(told.as_ref().ok()));
+            let not_told = told.as_ref().err().map(ToString::to_string);
+            object.insert("not_told".into(), serde_json::json!(not_told));
+        }
         println!("{value}");
         return Ok(caught.exit_code());
     }
