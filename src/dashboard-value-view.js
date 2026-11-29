@@ -129,52 +129,124 @@ function valueMore(keep, summary, ...children) {
   node.dataset.keep = keep;
   return node;
 }
-// Every charted value as text, for the sources that answered.
-function valueNumbers(m, keep, summary, columns) {
-  const table = LangSpanValue.table(m.rows, columns.filter((column) => m[column[2]].ok), valueClock, m.hours);
-  return valueMore(keep, summary, valueTable(table.head, table.body, summary + ', one row per window'));
-}
 
 const one = (key, label, color) => [{ key, label, color: color || 's1' }];
-function valueDelivery(m) {
-  return [valueCharts(m, [
-    { from: 'delivery', title: 'Releases', kind: 'bars', whole: true, series: one('deploys', 'Releases'), what: 'releases' },
-    { from: 'delivery', title: 'Lead time for changes', sub: 'Hours, first commit to release', kind: 'line', series: one('lead_h', 'Lead time'), unit: ' h',
-      target: { v: 24, label: 'Elite: 24 h' }, what: 'released changes' },
-    { from: 'github', title: 'Change failure rate', sub: 'Main CI runs failed', kind: 'bars', zero: true,
-      series: [{ key: 'cfr', label: 'Failed', color: 's1', over: 'sbad' }], unit: '%',
-      target: { v: 5, label: 'Elite: 5%' }, what: 'completed CI runs on main', needs: 'failed runs on main from GitHub Actions' },
-    { from: 'github', title: 'Recovery time', sub: 'Minutes, red to green', kind: 'line', series: one('recover_min', 'Recovery'), unit: ' min',
-      target: { v: 60, label: 'Elite: 60 min' }, what: 'red runs on main', needs: 'when main went red and green again' }], 'small'),
-  valueNumbers(m, 'delivery', 'Numbers', [['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main runs', 'main_runs', 'github'],
-    ['Failed', 'main_fail', 'github'], ['Failure rate (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'], ['Landed', 'merged', 'delivery'], ['Fixes', 'fix', 'delivery']])];
+const valueHours = (h) => (h < 1 ? [String(Math.round(h * 60)), 'min'] : h < 48 ? [h.toFixed(1), 'h'] : [(h / 24).toFixed(1), 'days']);
+const valueWhen = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// A stat card with notes under its number, for a figure with no arrow.
+function valueCard(label, value, unit, ...notes) {
+  const figure = add(el('p', 'kpi-value', value), unit ? el('span', 'bound', unit) : null);
+  return add(el('li', 'kpi'), el('p', 'kpi-label', label), figure, ...notes.map((note) => (typeof note === 'string' ? el('p', 'kpi-note', note) : note)));
 }
+function valueKey(...items) {
+  return add(el('div', 'vv-key'), ...items.map(([label, swatch]) => add(el('span'), el('span', 'vv-swatch ' + swatch), label)));
+}
+
+// 1. Value delivered (issue #743): the features and fixes the last 24 hours'
+// releases delivered, the work waiting for a release, and each release of
+// the 7 days beside the waiting work.
+function valueDelivered(m) {
+  if (!m.delivery.ok) return [valueState('The Git history could not be read', m.delivery.why, true)];
+  const v = LangSpanValue.delivered(m), w = v.waiting;
+  if (!v.releases.length && !w.total) return [valueState('No value yet', 'No release and no landed change in the last ' + m.days + ' days.')];
+  const released = (label, key, better) => valueTile({ state: 'full', label, value: String(v.day[key]), unit: '',
+    delta: LangSpanValue.delta(v.day[key], v.before[key], better, LangSpanValue.FORMAT.count) });
+  const off = m.delivery.landed_on ? '; ' + (w.total - w.promoted) + ' not yet on the release branch' : '';
+  const [age, unit] = w.hours === null ? ['none', ''] : valueHours(w.hours);
+  const cards = add(el('ul', 'vv-work'), released('Features released, 24 h', 'feature', 'up'), released('Fixes released, 24 h', 'bug', null),
+    valueCard('Waiting for a release', String(w.feature + w.bug), '', w.feature + ' features and ' + w.bug + ' fixes landed' + off),
+    valueCard('Oldest waiting change', age, unit, w.oldest === null ? 'Nothing waits' : 'Landed ' + valueWhen(w.oldest)));
+  const most = Math.max(1, w.feature + w.bug, ...v.releases.map((r) => r.feature + r.bug));
+  const row = (name, sub, f, b, waiting) => {
+    const bar = el('span', 'vv-rbar');
+    bar.setAttribute('aria-hidden', 'true');
+    for (const [n, color] of [[f, 's1'], [b, 's2']]) if (n) bar.appendChild(el('i', color)).style.width = (100 * n) / most + '%';
+    const counted = add(el('span', 'vv-rn'), String(f), el('span', 'vv-sep', '·'), String(b));
+    counted.setAttribute('aria-label', f + ' features, ' + b + ' fixes');
+    return add(el('li', 'vv-rel' + (waiting ? ' vv-waiting' : '')), add(el('span', 'vv-rname'), el('b', null, name), el('span', null, sub)), bar, counted);
+  };
+  const since = w.oldest === null ? '' : 'since ' + new Date(w.oldest).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' });
+  const ledger = add(el('div', 'vv-chart'), el('h3', null, 'Per release, last ' + m.days + ' days'), el('p', 'vv-chart-sub', 'Newest first. Enablers are counted in the table, not drawn'),
+    valueKey(['Features', 's1'], ['Fixes', 's2'], ['Not released yet', 'vv-wait-i']),
+    add(el('ol', 'vv-rels'), row('Waiting', since, w.feature, w.bug, true), ...v.releases.map((r) => row(r.tag, valueWhen(r.at), r.feature, r.bug))));
+  const every = valueMore('val', 'Every release', valueTable(['Release', 'Published', 'Features', 'Fixes', 'Enablers', 'No type'],
+    v.releases.map((r) => [r.tag, valueWhen(r.at), String(r.feature), String(r.bug), String(r.enabler), String(r.unclassified)]), 'Every release and what it delivered'));
+  return [cards, ledger, every];
+}
+
+// 2. Delivery performance: DORA's four keys over the 7 days, each with its
+// band and a line of its days, then a small chart of each, the batch size
+// and every day's numbers.
+function valueDoraCard(m, spec, days, note) {
+  const t = LangSpanValue.dora(m, spec), node = el('li', 'kpi' + (t.state === 'connect' ? ' vv-off' : ''));
+  add(node, el('p', 'kpi-label', t.label), add(el('p', 'kpi-value', t.state === 'full' ? t.value : '–'), t.state === 'full' && t.unit ? el('span', 'bound', t.unit) : null));
+  if (t.state === 'connect') return add(node, connectLink());
+  if (t.state !== 'full') return add(node, el('p', 'kpi-note', t.state === 'failed' ? 'Not read: ' + t.why : 'No value in the last ' + m.days + ' days'));
+  const mark = { Elite: 'check', High: 'check', Medium: 'warn', Low: 'fail' }[t.band] || 'arrow-flat';
+  add(node, add(el('p', 'vv-band vv-' + t.tone), icon(mark), t.band || 'No band'), el('p', 'kpi-note', note));
+  const drawn = LangSpanValue.spark(days, spec.key);
+  if (!drawn) return add(node, el('p', 'kpi-note', 'Too few days for a trend'));
+  const line = shapesSvg('vv-spark', drawn, null);
+  line.setAttribute('preserveAspectRatio', 'none');
+  return add(node, line);
+}
+function valueDora(m) {
+  const days = LangSpanValue.daily(m), week = (from) => (m[from].ok ? (m[from].dora || {}).last_7d || {} : {});
+  const git = week('delivery'), gh = week('github');
+  const notes = { deploys: count(git.deploys) + ' releases in ' + m.days + ' days', lead_h: 'Median, landed to released',
+    cfr: count(gh.main_fail) + ' of ' + count(gh.main_runs) + ' main CI runs failed', recover_min: 'Median, red to green on main' };
+  const cards = add(el('ul', 'vv-work vv-dora4'), ...LangSpanValue.DORA.map((spec) => valueDoraCard(m, spec, days, notes[spec.key])));
+  const at24 = { hours: 24, rows: days };
+  const charts = valueCharts(m, [
+    Object.assign({ from: 'delivery', title: 'Releases', kind: 'bars', whole: true, series: one('deploys', 'Releases'), what: 'releases' }, at24),
+    Object.assign({ from: 'delivery', title: 'Lead time', sub: 'Hours, landed to released', kind: 'line', series: one('lead_h', 'Median'), unit: ' h',
+      target: { v: 24, label: 'Elite: 1 day' }, what: 'released changes' }, at24),
+    Object.assign({ from: 'github', title: 'Change failure rate', sub: 'Main CI runs failed', kind: 'bars', zero: true,
+      series: [{ key: 'cfr', label: 'Failed', color: 's1', over: 'sbad' }], unit: '%', target: { v: 5, label: 'Elite: 5%' },
+      what: 'completed CI runs on main', needs: 'failed runs on main from GitHub Actions' }, at24),
+    Object.assign({ from: 'github', title: 'Time to restore', sub: 'Minutes, red to green', kind: 'line', series: one('recover_min', 'Restore'), unit: ' min',
+      target: { v: 60, label: 'Elite: 60 min' }, what: 'red runs on main', needs: 'when main went red and green again' }, at24)], 'small');
+  const d = m.delivery.ok ? m.delivery.dora || {} : {}, promotions = m.delivery.ok ? m.delivery.promotions : null;
+  const batch = !m.delivery.ok ? null : Array.isArray(promotions)
+    ? 'Batch size: a median of ' + (typeof d.batch === 'number' ? d.batch : 'no') + ' landings per promotion over ' + promotions.length + ' promotions to the release branch in the last ' + m.days + ' days.'
+    : 'Batch size: not measured. Changes land on the release branch itself; name the branch they land on first with git config langspan.dashboardLanded BRANCH.';
+  const columns = [['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main runs', 'main_runs', 'github'],
+    ['Failed', 'main_fail', 'github'], ['Failure rate (%)', 'cfr', 'github'], ['Restore (min)', 'recover_min', 'github']].filter((c) => m[c[2]].ok);
+  const table = LangSpanValue.table(days, columns, valueClock, 24);
+  return [cards, charts, batch ? add(el('p', 'vv-gap'), batch) : null,
+    add(el('p', 'vv-gap'), icon('arrow-flat'), 'Not measured yet: released changes that later needed a fix. That needs a fix to name the change it repairs.'),
+    valueMore('dora', 'Every day', valueTable(table.head, table.body, 'DORA keys, one row per day'))];
+}
+
+// 4. Backlog: open issues by type, and the open ones the repository ranks
+// highest by WSJF, each a link to its issue.
 function valueBacklog(m) {
-  const g = m.github, day = m.day, kinds = strings(g.kinds);
-  const filed = { from: 'github', title: 'Scope and done', H: 230, trend: 'Closing rate, last 24 h', what: 'issues', needs: 'issues filed and closed',
-    sub: g.ok ? count(day.open) + ' open. Last 24 h: ' + count(day.filed) + ' filed, ' + count(day.closed) + ' closed. Ticks are releases.' : '',
-    series: [{ label: 'Filed', color: 's1' }, { label: 'Closed', color: 's2' }], draw: (W) => LangSpanValue.burn(g, m.delivery.releases, valueClock, W) };
-  if (!g.ok) return [valueCharts(m, [filed], 'one')];
-  const every = { from: 'github', title: 'Filed and closed, every 6 hours', kind: 'bars', whole: true, hours: 6, H: 140, rows: LangSpanValue.six(g), what: 'issues',
-    series: [{ key: 'closed', label: 'Closed', color: 's2' }, { key: 'filed', label: 'Filed', color: 's1' }] };
-  const of = (map, kind) => String(count(map && map[kind]));
-  const table = valueTable(['Kind', 'Filed, 24 h', 'Open'], [...kinds.map((kind) => [kind, of(g.filed_by_kind_24h, kind), of(g.open_by_kind, kind)]),
-    ['All', String(count(day.filed)), String(count(day.open))]], 'Issues by kind');
-  table.querySelector('tbody').lastChild.className = 'vv-all';
-  const note = g.truncated === true ? add(el('p', 'vv-gap'), 'More than 1,000 items of one kind: the oldest are not counted.') : null;
-  return [valueCharts(m, [filed, every], 'one'), table, note];
-}
-function valueCost(m) {
-  const t = m.tokens;
-  if (!t.ok) return [valueState('Token usage could not be read', t.why, true)];
-  if (!count(t.messages)) return [valueState('No value yet', 'No token usage in the last ' + m.days + ' days: ' + str(t.source) + '.')];
-  return [valueCharts(m, [
-    { from: 'tokens', title: 'Tokens used', sub: 'Millions, cache reads included', kind: 'bars', H: 140, series: one('tokens_m', 'Tokens'), unit: 'M', what: 'token usage' },
-    { from: 'tokens', title: 'Tokens per landed change', sub: 'Thousands, input and output; cache reads apart', kind: 'line', H: 140, series: one('per_change_io_k', 'Per change'),
-      unit: 'k', what: 'landed changes to divide by' }]),
-  valueNumbers(m, 'cost', 'Numbers', [['Tokens (M)', 'tokens_m', 'tokens'], ['Uncached input', 'tok_in', 'tokens'], ['Cache reads', 'tok_cache', 'tokens'],
-    ['Output', 'tok_out', 'tokens'], ['Landed', 'merged', 'delivery'], ['Per change (k)', 'per_change_io_k', 'tokens'],
-    ['Cache reads per change (k)', 'per_change_cache_k', 'tokens']])];
+  const g = m.github;
+  if (m.connect) return [add(valueState('Needs GitHub', 'Open issues and their types come from GitHub issues.'), connectLink())];
+  if (!g.ok) return [valueState('GitHub could not be read', g.why, true)];
+  const types = g.open_by_type || {}, open = ['story', 'bug', 'enabler', 'epic', 'untyped'].reduce((n, t) => n + count(types[t]), 0);
+  const names = { story: 'Open stories', bug: 'Open bugs', enabler: 'Open enablers', epic: 'Open epics', untyped: 'Open, no type' };
+  const cards = add(el('ul', 'vv-work'), ...Object.keys(names).filter((t) => ['story', 'bug'].includes(t) || count(types[t]))
+    .map((t) => valueCard(names[t], String(count(types[t])), '')));
+  const r = g.ranking || {};
+  if (r.state !== 'ok') return [cards, add(el('p', 'vv-gap'), icon('arrow-flat'), str(r.detail || r.error || 'The answer has no ranking.'))];
+  const top = Array.isArray(r.top) ? r.top.filter((t) => t && typeof t.issue === 'number') : [];
+  const repo = str(g.repository);
+  const body = top.map((t) => {
+    const link = el('a', 'vv-claim', '#' + t.issue);
+    link.href = 'https://github.com/' + repo + '/issues/' + t.issue;
+    link.rel = 'noreferrer';
+    const how = el('span', 'vv-how', 'value ' + count(t.value) + ', time ' + count(t.time) + ', risk ' + count(t.risk) + ', size ' + count(t.size));
+    return add(el('tr'), add(el('th'), link, how), el('td', null, str(t.type)), el('td', 'vv-n', typeof t.wsjf === 'number' ? t.wsjf.toFixed(1) : ''));
+  });
+  const head = add(el('tr'), ...['Issue', 'Type', 'WSJF'].map((h) => el('th', h === 'WSJF' ? 'vv-n' : null, h)));
+  for (const cell of head.children) cell.scope = 'col';
+  const table = add(el('div', 'vv-tw'), add(el('table', 'vv-table vv-claims'), add(el('thead'), head), add(el('tbody'), ...body)));
+  table.setAttribute('role', 'region');
+  table.setAttribute('aria-label', 'The open issues with the highest WSJF');
+  table.tabIndex = 0;
+  return [cards, top.length ? table : null, add(el('p', 'vv-gap'), open + ' open issues. ' + count(r.ranked_open) + ' of the ' + count(r.ranked)
+    + ' issues scored in ' + str(r.source) + ' are open' + (top.length ? '; the ' + top.length + ' with the highest WSJF are listed.' : '.'))];
 }
 function valueWork(m) {
   const c = m.coordination;
@@ -193,59 +265,60 @@ function valueWork(m) {
       { from: 'coordination', title: 'Agents working at once', kind: 'line', series: one('conc', 'Agents'), what: 'working agents' },
       { from: 'coordination', title: 'Landed per agent', kind: 'line', series: one('per_agent', 'Landed per agent'), what: 'landed changes while agents worked' }]))];
 }
-// The share of landed changes by Conventional Commits type, last 24 h and 7 days.
+// 3. Work mix (issues #736, #741): landed changes by class against the
+// repository's target, or the default, in one bar per period with the
+// target's two marks, then each class's and each type's numbers.
+const MIX_NAMES = { feature: 'Features', bug: 'Bugs', enabler: 'Enablers', unclassified: 'No type' };
+const MIX_COLORS = { feature: 's1', bug: 's2', enabler: 's3', unclassified: 's0' };
+function valueMixBar(label, w) {
+  const track = el('div', 'vv-mix-bar');
+  track.setAttribute('role', 'img');
+  track.setAttribute('aria-label', label + ': ' + w.parts.map((p) => MIX_NAMES[p.key].toLowerCase() + ' ' + (p.share || 0) + '%').join(', '));
+  for (const p of w.parts) if (p.count) track.appendChild(el('i', MIX_COLORS[p.key], (p.share || 0) + '%')).style.width = (100 * p.count) / w.total + '%';
+  for (const at of w.ticks) track.appendChild(el('span', 'vv-tick')).style.left = at + '%';
+  return add(el('div', 'vv-mix'), add(el('div', 'vv-mix-l'), el('b', null, label), el('span', null, w.total + ' changes')), track);
+}
 function valueMix(m) {
-  const mix = m.delivery.ok ? m.delivery.mix : null;
-  if (!mix || typeof mix !== 'object') return [];
-  const names = [['feat', 'Features'], ['fix', 'Fixes'], ['test', 'Tests'], ['docs', 'Docs'], ['refactor', 'Refactors'], ['chore', 'Chores'], ['ci', 'CI'], ['other', 'Other']];
-  const cell = (window, key) => {
-    const entry = window && window.types && window.types[key];
-    return entry && typeof entry.count === 'number' ? entry.count + (typeof entry.share === 'number' ? ' (' + entry.share + '%)' : '') : '0';
+  if (!m.delivery.ok) return [valueState('The Git history could not be read', m.delivery.why, true)];
+  const mix = m.delivery.mix || {}, policy = m.delivery.policy || {};
+  const day = LangSpanValue.mix(mix.last_24h, policy), week = LangSpanValue.mix(mix.last_7d, policy);
+  if (!week.total) return [valueState('No value yet', 'No change landed in the last ' + m.days + ' days.')];
+  const target = week.target;
+  const said = (w) => {
+    const share = w.parts[0].share;
+    if (!target || typeof share !== 'number') return 'No features to compare';
+    const under = target.feature - share;
+    return 'Features at ' + share + '%, ' + (under > 0 ? under + ' points under' : 'on or above') + ' the ' + target.feature + '% target';
   };
-  const day = mix.last_24h, week = mix.last_7d;
-  const body = names.map(([key, label]) => [label, cell(day, key), cell(week, key)]);
-  body.push(['All landed', String(count(day && day.total)), String(count(week && week.total))]);
-  const table = valueTable(['Type', 'Last 24 h', 'Last 7 days'], body, 'Landed work by type');
-  table.querySelector('tbody').lastChild.className = 'vv-all';
-  return [table, ...valuePolicy(m.delivery.policy, day, week)];
-}
-// The landed classes against the repository's work-mix policy (issue #741).
-function valuePolicy(policy, day, week) {
-  if (!policy || typeof policy !== 'object') return [];
-  if (policy.state !== 'ok') return [add(el('p', 'vv-gap'), icon('arrow-flat'), str(policy.detail || policy.error))];
-  const share = (window, key) => {
-    const entry = window && window.classes && window.classes[key];
-    return entry && typeof entry.share === 'number' ? entry.share + '%' : '–';
-  };
-  const mix = policy.mix && typeof policy.mix === 'object' ? policy.mix : {};
-  const target = (key) => (typeof mix[key] === 'number' ? mix[key] + '%' : '–');
-  const names = [['feature', 'Features'], ['bug', 'Bug fixes'], ['enabler', 'Enablers'], ['unclassified', 'No type']];
-  const body = names.map(([key, label]) => [label, key === 'unclassified' ? '–' : target(key), share(day, key), share(week, key)]);
-  return [valueTable(['Class', 'Policy', 'Last 24 h', 'Last 7 days'], body, 'Landed work against the work-mix policy in ' + str(policy.source))];
-}
-function valueFlow(m) {
-  return [...valueMix(m), valueCharts(m, [
-    { from: 'delivery', title: 'Throughput', sub: 'Changes landed' + (m.delivery.landed_on ? ' on ' + str(m.delivery.landed_on) : ''), kind: 'stack', whole: true, what: 'landed changes',
-      series: [{ key: 'feat', label: 'Features', color: 's1' }, { key: 'fix', label: 'Fixes', color: 's2' }, { key: 'other', label: 'Docs, tests and CI', color: 's3' }] },
-    { from: 'github', title: 'Cycle time', sub: 'Minutes, opened to merged', kind: 'line', series: one('cycle_min', 'Cycle time'), unit: ' min',
-      target: { v: 45, label: 'Target: 45 min' }, what: 'merged pull requests', needs: 'when each pull request opened and merged' },
-    { from: 'github', title: 'Bugs filed', kind: 'bars', whole: true, series: one('bugs', 'Bugs', 's2'), what: 'issues labeled bug', needs: 'issues labeled bug' },
-    { from: 'github', title: 'Review debt', sub: 'Open follow-up issues', kind: 'line', zero: true, series: one('debt', 'Review debt'),
-      target: { v: 5, label: 'Target: 5' }, what: 'review follow-up issues', needs: 'open review follow-up issues' }], 'small'),
-  valueNumbers(m, 'flow', 'Every window', [['Landed', 'merged', 'delivery'], ['Features', 'feat', 'delivery'], ['Fixes', 'fix', 'delivery'], ['Cycle (min)', 'cycle_min', 'github'],
-    ['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main failure (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'],
-    ['Bugs', 'bugs', 'github'], ['Open issues', 'open', 'github'], ['Review debt', 'debt', 'github'], ['Agents', 'conc', 'coordination'], ['Refused', 'refused', 'coordination'],
-    ['Completed', 'settled', 'coordination'], ['Interface notices', 'iface', 'coordination'], ['Tokens (M)', 'tokens_m', 'tokens']])];
+  const key = [...Object.keys(MIX_NAMES).map((k) => [MIX_NAMES[k], MIX_COLORS[k]]),
+    ...(target ? [[(policy.state === 'ok' ? 'Target ' : 'Default target ') + target.feature + ' / ' + target.bug + ' / ' + target.enabler, 'vv-tick-k']] : [])];
+  const chart = add(el('div', 'vv-chart'), valueKey(...key), valueMixBar('Last 24 hours', day), valueMixBar('Last 7 days', week),
+    el('p', 'vv-chart-sub vv-mix-note', said(day) + ' in the last 24 hours. ' + said(week) + ' over 7 days.'));
+  const cell = (w, k) => { const p = w.parts.find((x) => x.key === k); return p.count + ' (' + (p.share || 0) + '%)'; };
+  const classes = valueMore('mix', 'Numbers', valueTable(['Kind', 'Target', 'Last 24 h', 'Last 7 days'],
+    Object.keys(MIX_NAMES).map((k) => [MIX_NAMES[k], target && typeof target[k] === 'number' ? target[k] + '%' : '–', cell(day, k), cell(week, k)]), 'Landed work by kind against the target'));
+  const types = [['feat', 'Features'], ['fix', 'Fixes'], ['test', 'Tests'], ['docs', 'Docs'], ['refactor', 'Refactors'], ['chore', 'Chores'], ['ci', 'CI'], ['other', 'Other']];
+  const typed = (w, k) => { const e = ((w || {}).types || {})[k] || {}; return typeof e.count === 'number' ? e.count + (typeof e.share === 'number' ? ' (' + e.share + '%)' : '') : '0'; };
+  const byType = valueTable(['Type', 'Last 24 h', 'Last 7 days'], [...types.map(([k, label]) => [label, typed(mix.last_24h, k), typed(mix.last_7d, k)]),
+    ['All landed', String(day.total), String(week.total)]], 'Landed work by Conventional Commits type');
+  byType.querySelector('tbody').lastChild.className = 'vv-all';
+  const why = policy.state === 'ok' ? null : add(el('p', 'vv-gap'), icon('arrow-flat'), str(policy.detail || policy.error));
+  return [chart, why, classes, valueMore('mix-types', 'By commit type', byType)];
 }
 function valueMethod(m) {
   const source = (s) => (s.ok ? str(s.source) : 'Not read: ' + s.why);
-  return [facts([['Arrows', 'Change from the 24 hours before. Green is better, red is worse, gray has no better direction.'],
-    ['Trend', 'Least-squares line over the closed windows, drawn when at least 3 have a value.'],
-    ['Elite', 'DORA 2024 levels: lead time 24 h, change failure rate 5%, recovery 60 min.'],
-    ['Target', 'Cycle time 45 min and 5 open review follow-ups, set by the owner.'],
-    ['Windows', m.hours + ' hours, aligned to UTC. The newest is still open and drawn lighter.'],
-    ['Landed per agent', 'Landed changes over the mean number of agents working at once.'],
-    ['Coordinator', source(m.coordination)], ['Git', source(m.delivery)], ['Tokens', source(m.tokens)], ['GitHub', m.connect ? 'Not connected' : source(m.github)]]),
+  return [facts([['Released', 'A change is released by the first tag on the release branch that contains it. Lead time runs from its landing to then.'],
+    ['Landed', 'The commit time on the branch changes land on: the landing branch where one is set, otherwise the release branch.'],
+    ['Kinds', 'From the Conventional Commits type: feat is a feature, fix a bug, test, docs, refactor, chore and ci enablers, anything else no type.'],
+    ['Promotion', 'The first release-branch commit that carries a landing’s tree. Its batch is the landings it was the first to carry.'],
+    ['Change failure rate', 'Failed main CI runs over completed ones; main’s CI stands in for production.'],
+    ['Time to restore', 'From the first failed main run of a red streak finishing to the next green run finishing.'],
+    ['Days', 'Seven 24-hour spans ending now, lined up with the ' + m.hours + '-hour windows.'],
+    ['Bands', 'Deployment frequency elite at a release a day, high at one a week. Lead time elite under a day, high under a week, medium under 30 days. Change failure rate elite to 5%, high to 10%, medium to 15%. Time to restore elite under an hour, high under a day, medium under a week.'],
+    ['WSJF', 'Weighted shortest job first: value, time criticality and risk reduction added up, over the job size, as the repository scores them.'],
+    ['Arrows', 'Change from the 24 hours before. Green is better, red is worse, gray has no better direction.'],
+    ['Trend', 'Least-squares line over the closed days or windows, drawn when at least 3 have a value.'],
+    ['Coordinator', source(m.coordination)], ['Git', source(m.delivery)], ['GitHub', m.connect ? 'Not connected' : source(m.github)]]),
   add(el('ul', 'vv-list'), ...m.confounders.map((text) => el('li', null, text)))];
 }
 function valueSteps(m) {
@@ -267,14 +340,14 @@ function renderValue() {
   const open = new Set([...view.querySelectorAll('details[data-keep]')].filter((d) => d.open).map((d) => d.dataset.keep));
   const focused = stops().indexOf(document.activeElement);
   const measured = m && m.asof !== null ? new Date(m.asof).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'at a time not given';
-  const regions = { strip: [], delivery: [], backlog: [], cost: [], work: [], flow: [] };
+  const regions = { val: [], dora: [], mix: [], backlog: [], work: [] };
   if (m) {
     byId('value-scope').textContent = (valueView.failure ? 'Not refreshed: ' + valueView.failure + ' Showing the last ' : 'Last ') + m.days + ' days, measured ' + measured + '.';
-    Object.assign(regions, { strip: LangSpanValue.HEADLINE.map((spec) => valueTile(LangSpanValue.tile(m, spec))), delivery: valueDelivery(m),
-      backlog: valueBacklog(m), cost: valueCost(m), work: valueWork(m), flow: valueFlow(m), method: valueMethod(m), steps: valueSteps(m) });
+    Object.assign(regions, { val: valueDelivered(m), dora: valueDora(m), mix: valueMix(m), backlog: valueBacklog(m), work: valueWork(m),
+      method: valueMethod(m), steps: valueSteps(m) });
   } else {
     byId('value-scope').textContent = 'No value data.';
-    for (const name of Object.keys(regions)) regions[name] = [valueState('The value data could not be read', valueView.failure, true, name === 'strip' ? 'li' : 'div')];
+    for (const name of Object.keys(regions)) regions[name] = [valueState('The value data could not be read', valueView.failure, true)];
   }
   byId('value-connect').hidden = !(m && m.connect);
   if (valueSizer) valueSizer.disconnect();

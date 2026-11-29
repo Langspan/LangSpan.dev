@@ -387,41 +387,40 @@ details.counts { margin-top: 18px; }
   </figure>
   <!-- The Value view (issue #658): each data-region draws loading, empty, error or full. -->
   <section id="value-view" aria-labelledby="value-heading" hidden>
-    <div class="vv-head"><h2 id="value-heading">Delivery, cost and coordination</h2><p id="value-scope">Reading the value data</p></div>
+    <div class="vv-head"><h2 id="value-heading">Value delivery</h2><p id="value-scope">Reading the value data</p></div>
     <div class="vv-connect" id="value-connect" hidden>
-      <p><strong>See delivery stability, the backlog and pull-request flow</strong>Connect GitHub to add CI runs, issues and pull requests. LangSpan reads them through the GitHub CLI you already use.</p>
+      <p><strong>See delivery stability and the backlog</strong>Connect GitHub to add CI runs and issues. LangSpan reads them through the GitHub CLI you already use.</p>
       <button class="button vv-primary" type="button" data-connect>Connect GitHub</button>
     </div>
-    <ul class="kpis" aria-label="Last 24 hours" data-region="strip"><li class="vv-skeleton"><span></span><span></span><span></span></li></ul>
+    <section class="panel" aria-labelledby="value-val">
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-val">Value delivered</h2></div>
+        <p class="panel-sub">Features and fixes that reached a release, and the work waiting for one</p></div>
+        <span class="vv-source">Git tags and landings</span></div>
+      <div data-region="val"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <section class="panel" aria-labelledby="value-dora">
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-dora">Delivery performance</h2></div>
+        <p class="panel-sub">DORA’s four keys over the last 7 days, with each day’s value</p></div>
+        <span class="vv-source">Git tags and GitHub checks</span></div>
+      <div data-region="dora"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
+    <section class="panel" aria-labelledby="value-mix">
+      <div class="panel-head"><div><div class="panel-title"><h2 id="value-mix">Work mix</h2></div>
+        <p class="panel-sub">Changes landed, by kind, against the repository’s target</p></div>
+        <span class="vv-source">Commit types in Git</span></div>
+      <div data-region="mix"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
+    </section>
     <section class="panel" aria-labelledby="value-backlog">
       <div class="panel-head"><div><div class="panel-title"><h2 id="value-backlog">Backlog</h2></div>
-        <p class="panel-sub">Filed against closed; the gap is the open backlog</p></div>
-        <span class="vv-source">GitHub issues</span></div>
+        <p class="panel-sub">Open issues by type, and the next work by weighted shortest job first (WSJF)</p></div>
+        <span class="vv-source">GitHub issues and the repository’s ranking</span></div>
       <div data-region="backlog"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
-    </section>
-    <section class="panel" aria-labelledby="value-delivery">
-      <div class="panel-head"><div><div class="panel-title"><h2 id="value-delivery">Delivery</h2></div>
-        <p class="panel-sub">DORA’s four keys, per 4-hour window</p></div>
-        <span class="vv-source">Git tags and GitHub checks</span></div>
-      <div data-region="delivery"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
-    </section>
-    <section class="panel" aria-labelledby="value-cost">
-      <div class="panel-head"><div><div class="panel-title"><h2 id="value-cost">Cost</h2></div>
-        <p class="panel-sub">Tokens, counted as <span class="mono">langspan tokens</span> counts them</p></div>
-        <span class="vv-source">Agent transcripts</span></div>
-      <div data-region="cost"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
     </section>
     <section class="panel" aria-labelledby="value-work">
       <div class="panel-head"><div><div class="panel-title"><h2 id="value-work">Coordination</h2></div>
         <p class="panel-sub">What LangSpan did between agents, last 24 hours</p></div>
         <span class="vv-source">Coordinator log</span></div>
       <div data-region="work"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
-    </section>
-    <section class="panel" aria-labelledby="value-flow">
-      <div class="panel-head"><div><div class="panel-title"><h2 id="value-flow">Flow</h2></div>
-        <p class="panel-sub">Per 4-hour window</p></div>
-        <span class="vv-source">Git and GitHub pull requests and issues</span></div>
-      <div data-region="flow"><div class="vv-skeleton"><span></span><span></span><span></span></div></div>
     </section>
     <details class="panel explain vv-method" data-keep="method">
       <summary>How these are measured</summary>
