@@ -178,7 +178,8 @@ the project your agent is editing:
 
 These commands are dry runs. Once reviewed, add `--apply` to write the entries.
 The Claude installer uses `.claude/settings.local.json`; Codex uses
-`.codex/hooks.json`. Both include session-start and prompt briefing hooks as well
+`.codex/hooks.json`. To use a settings file other than the default, pass
+`--settings FILE` to `hooks install` or `hooks remove`. Both include session-start and prompt briefing hooks as well
 as the supported edit hooks, and session-end handling. Claude Code and Codex get end-of-reply handling
 (`Stop`), and Claude Code also gets `StopFailure`, `SubagentStop` and
 `PostToolBatch` ([ADR 0027](../adr/0027-turn-and-batch-events.md)). Existing unrelated settings and hooks are preserved. The
