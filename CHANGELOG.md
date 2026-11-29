@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/Langspan/LangSpan.dev/compare/v0.17.0...v0.18.0) (2026-11-29)
+
+
+### Features
+
+* index Kotlin source and scripts (.kt, .kts) ([0217e14](https://github.com/Langspan/LangSpan.dev/commit/0217e14f69907ddb2eb83b893db651ba8799f626))
+
+
+### Bug fixes
+
+* **hook:** refuse a wait whose file can no longer be read ([0217e14](https://github.com/Langspan/LangSpan.dev/commit/0217e14f69907ddb2eb83b893db651ba8799f626))
+
 ## [0.17.0](https://github.com/Langspan/LangSpan.dev/compare/v0.16.2...v0.17.0) (2026-11-29)
 
 
