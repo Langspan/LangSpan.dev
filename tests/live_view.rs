@@ -53,6 +53,8 @@ fn the_live_view_model_passes_its_node_tests() {
         .arg(root.join("tests/live-view-render.test.mjs"))
         // The Value view's model, src/dashboard-value.js (issue #658).
         .arg(root.join("tests/value-view.test.mjs"))
+        // The side-by-side replay's model, src/dashboard-replay.js (issue #495).
+        .arg(root.join("tests/replay.test.mjs"))
         .current_dir(root)
         .output()
         .unwrap();
