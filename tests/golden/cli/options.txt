@@ -523,6 +523,22 @@ same: --json --state-dir --request-id --limit --path --before
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan refactor rename w --symbol a --to b
+alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
+same: --json --state-dir --request-id --session
+--apply
+  exit 1: {"level":"error","message":"--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)"}
+--help -h
+  exit 0: the help
+--symbol
+  exit 1: {"level":"error","message":"a rename names one definition: give --symbol once"}
+--to
+  exit 1: {"level":"error","message":"duplicate option --to"}
+--home
+  exit 1: {"level":"error","message":"--home is valid only for `install`, `uninstall`, `doctor` and `hosts`"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan check-write s1 a.rs
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --symbol --state-dir --request-id

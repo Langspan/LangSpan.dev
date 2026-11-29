@@ -201,7 +201,7 @@ fn mentions(text: &str, name: &str) -> bool {
     word_matches(text, name).next().is_some()
 }
 
-fn word_matches<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn word_matches<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = usize> + 'a {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(name).filter_map(move |(at, _)| {
         let end = at + name.len();

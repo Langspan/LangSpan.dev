@@ -685,6 +685,21 @@ commits), both from repository text.
 | Denial of service | Rename detection compares at most 64 changed source files of at most 1 MiB each, reads a branch diff of at most 8 MiB, parses at most 16 further files to look for another definition, and lists at most 16 renames of 32 uses; past a bound it says the list is incomplete instead of reading more. A rebase replays at most 64 commits, each of at most 1 MiB. All of it runs within the landing's 120 s Git deadline. |
 | Elevation of privilege | Nothing runs that a landing did not already run: the check command is still the only program executed, and the push still uses the owner's credentials and pre-push hooks. An agent that calls `langspan_land` with `apply` and `adapt_renames` can publish a mechanical rewrite of its branch without asking; the host's permission prompt for the tool remains the gate, as for any landing. |
 
+### Typed renames in the working tree (roadmap B20)
+
+`refactor rename --apply` is the first LangSpan command that writes a
+session's files in the working tree: code LangSpan derived from repository
+text, written as the `--session` session's edit.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | `--session` names any session; the CLI runs as the owner, with the owner's access to the state directory, so it can journal a write as any of the owner's sessions, as `langspan hook` can. Nothing proves the session asked for it. |
+| Tampering | What is rewritten is decided by repository text: the index's definitions and the identifiers a parser finds, matched by name and not resolved, so an author of the code can shape which sites change. The write changes only identifier bytes of files `git grep` lists under the workspace root; a symbolic link, a file over 1 MiB or one that is not UTF-8 is never written. The files are admitted together first, so a holder, a peer's unread lines or a stale read refuses all of it; each file is compared with the version planned just before the write, and a failed write puts back the files written before it. Writes outside the hooks can still race it, as for any edit (admission is cooperative). |
+| Repudiation | The write is an ordinary admitted and observed edit with tool `refactor`, in the event log and the line journal under the named session. |
+| Information disclosure | The plan prints paths, line numbers and the changed lines of the workspace's own files to the owner's terminal, as data. Nothing leaves the machine. |
+| Denial of service | At most 256 files are read, each bounded to 1 MiB; the search and the admission each have a 10 s deadline. |
+| Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. |
+
 ### Shipping commits to a pull-request branch
 
 `langspan ship BRANCH COMMIT...` and `ship BRANCH --sync` (issue #683) push

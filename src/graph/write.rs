@@ -394,7 +394,14 @@ impl Index {
         if changes.is_empty() {
             return Ok(None);
         }
-        let names: Vec<&str> = changes.iter().map(|change| change.name.as_str()).collect();
+        // A renamed definition's users are the files that mention either
+        // name: a rename that rewrote its callers in the same change (roadmap
+        // B20) leaves none that mention the old one.
+        let names: Vec<&str> = changes
+            .iter()
+            .flat_map(|change| [Some(change.name.as_str()), change.after_name.as_deref()])
+            .flatten()
+            .collect();
         Ok(Some(Notice {
             path: path.into(),
             pass: 0,

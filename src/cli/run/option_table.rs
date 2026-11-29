@@ -82,6 +82,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "graph export w --out ROOT/index.jsonl",
     "graph import w --in ROOT/index.jsonl",
     "graph history w name",
+    "refactor rename w --symbol a --to b",
     "check-write s1 a.rs",
     "recap w",
     "trail w",

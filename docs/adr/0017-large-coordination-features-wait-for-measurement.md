@@ -26,7 +26,7 @@ often.
 | B17 | Typed intents (rename, add a parameter) with conflict prediction | `intent set` on paths with a summary | Path-level intents are shown to miss conflicts that typed ones would predict |
 | B18 | `plan_work`: work units split into independent groups, checked live | None | Measurement shows planning collisions that briefings do not prevent |
 | B19 | A queue of collided work to reconcile | None | Collisions are frequent enough to need a queue |
-| B20 | Typed refactor operations over definitions and call sites, and recipes | None | Graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) exists to resolve call sites |
+| B20 | Typed refactor operations over definitions and call sites, and recipes | `refactor rename`: one definition and every identifier naming it, matched by name, as one admitted write of a session; see [B20](#b20-the-rename-built-first) | Met: graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) was built ahead of its own condition. `refactor rename` built 28 November 2026 at the owner's request ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)); `add_parameter`, `move`, recipes and the MCP tool are not built yet. Not yet run on a host |
 | C5 | Briefings that learn from hits and misses per repository | Fixed bounds and relevance rules ([ADR 0004](0004-automatic-peer-briefing.md)) | Hit and miss rates are measured |
 | C11 | Worked examples from finished, tested tasks | The rules of what qualifies and what is offered, in the core (`examples.rs`); not yet recorded or offered | Taken up on 28 November 2026 at the owner's request, before a run showed it; issue #48 builds it in slices, and its retained run is the measurement |
 
@@ -36,6 +36,29 @@ often.
 - The core and its event schema stay smaller until there is evidence. Adding
   any of them later is an additive event type, within the version tolerance
   of [ADR 0015](0015-version-tolerance.md).
+
+### B20: the rename built first
+
+Each choice is the smallest that meets the issue's criteria for `rename`.
+
+- No new protocol command or event. The CLI asks the index for the old and
+  new names' definitions (`graph_symbol` with `blind_in_scope`) and searches
+  the working tree itself with `git grep`; the write goes through the hook
+  contract as one host edit of the `--session` session (tool `refactor`),
+  with each file's whole new content. The admission, the line journal, the
+  observation and the peers' notice are therefore the ones every edit has.
+- A site is an identifier the extractor counts as a name, written as the old
+  name, found again in each file with its exact bytes
+  (`langspan_graph::name_sites`). A mention in a comment, a string or a file of
+  another language is listed and left. A member access of a definition that is
+  not a method, and any mention in a file that did not parse cleanly, are
+  unresolved sites, which refuse `--apply`: which definition they reach is not
+  known. Two definitions of the old name, any definition of the new name, an
+  incomplete scan or more than 256 files mentioning either name refuse it too.
+- A rename notice's dependents are the files that mention either name, so the
+  peers working on callers the rename rewrote are still told.
+- The dry run is the default, so the issue's `--apply` stays the only form
+  that writes.
 
 ## Roadmap
 

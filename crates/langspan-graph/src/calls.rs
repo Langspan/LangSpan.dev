@@ -65,7 +65,7 @@ pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
     Ok(found)
 }
 
-fn parse(language: Language, source: &[u8]) -> Result<tree_sitter::Tree, String> {
+pub(crate) fn parse(language: Language, source: &[u8]) -> Result<tree_sitter::Tree, String> {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar())

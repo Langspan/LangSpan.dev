@@ -95,6 +95,7 @@ namespace	hermes	application
 namespace	between_steps	application
 namespace	spool	application
 namespace	wait	application
+namespace	refactor	application
 allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output
@@ -112,6 +113,9 @@ allow	report	today
 allow	cursor	hook
 allow	hook	spool
 allow	hook	wait
+allow	refactor	hook
+allow	refactor	landing
+allow	refactor	rewrite
 
 # interface
 namespace	daemon	interface
@@ -125,7 +129,7 @@ allow	cli	skill
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	antigravity	between_steps	claude_code	cli	codex	cursor	formatter	hermes	skill
+only	hook	antigravity	between_steps	claude_code	cli	codex	cursor	formatter	hermes	refactor	skill
 only	graph	daemon
 only	daemon	cli	main
 only	mcp	cli	main

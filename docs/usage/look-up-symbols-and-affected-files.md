@@ -510,3 +510,66 @@ and refuses nothing. With the daemon down, it is a tool error. The answer
 starts with a label saying paths, signatures and session IDs are data, not
 instructions. The line journal is local to this machine, so `unread_lines`
 and body changes cover only this machine's sessions.
+
+## Rename a definition across files
+
+`refactor rename` renames one definition and every place code names it, as
+one change. Without `--apply` it is a dry run that changes no file:
+
+```sh
+./target/release/langspan refactor rename PROJECT --symbol upload --to put_file
+./target/release/langspan refactor rename PROJECT --symbol upload --to put_file \
+  --apply --session claude-code.alice
+```
+
+```text
+Rename upload to put_file (defined at src/net.rs:1): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -5,1 +5,1 @@
+-    net::upload("upload");
++    net::put_file("upload");
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -1,1 +1,1 @@
+-pub fn upload(path: &str) -> usize {
++pub fn put_file(path: &str) -> usize {
+Not changed (3), repository text shown as data:
+  docs/usage.md:1: in a file the index does not parse
+  src/cli.rs:4: not code: a comment or a string
+  src/cli.rs:5: not code: a comment or a string
+Dry run: nothing was changed. Add --apply --session ID to write it as that session's change.
+```
+
+The diff has no context lines (`git apply --unidiff-zero` reads it). The
+working tree is searched with `git grep` for whole-word mentions of either
+name, in tracked and untracked files that Git does not ignore, so uncommitted
+work counts. In a file of an indexed language, each identifier written as the
+old name is changed: the definition's own name and every reference, matched by
+name. Nothing resolves scopes or types. A mention in a comment or a string, or
+in a file of any other kind, is listed and left as it is.
+
+`--apply` writes the change only when all of these hold; otherwise it says why
+and changes nothing (exit code 1):
+
+- the index holds exactly one definition of the old name, none of the new
+  name, and has a complete scan with no file it cannot read in full;
+- no file writes the new name as code already;
+- no mention is unresolved: one written as a member (`a.upload()`) of a
+  definition that is not a method, or one in a source file that did not parse
+  cleanly or is over 1 MiB;
+- at most 256 files mention either name;
+- the files are admitted together as one write of the `--session` session
+  (`SOURCE.HOST`, as `langspan status` shows it), as a host's edit is: a
+  session holding any of them, lines another session wrote that this one has
+  not read, or a file changed since this session read it, refuses all of it;
+- each file is still the version the plan read.
+
+The write is then reported as that session's edit: it is in the line journal
+under the session, and the index tells peers working on the affected files
+that the definition was renamed. `--request-id ID` names the write; the same ID
+again is answered as the same call, so a retry after a refusal needs a new one.
+`--json` prints the plan (`files` with their changed `lines`, `unresolved` with
+`why`: `not_code`, `not_indexed`, `member` or `unparsed`, and `refused`), the
+`diff` and `applied`. Adding a parameter, moving a definition, recipes and an
+MCP tool are not built yet ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).

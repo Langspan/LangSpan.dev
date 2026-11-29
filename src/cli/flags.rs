@@ -346,6 +346,13 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| matches!(words, ["refactor", "rename", _]),
+        values: &["--to", "--session"],
+        apply: true,
+        symbol: Repeat::Once("a rename names one definition: give --symbol once"),
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE

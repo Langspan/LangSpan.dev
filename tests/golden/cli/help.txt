@@ -186,6 +186,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
+  refactor rename WORKSPACE --symbol OLD --to NEW [--session ID] [--apply]
+                                 Dry run: a diff of OLD's one indexed definition and
+                                 every identifier written OLD, matched by name, and
+                                 the mentions left as they are (comments, strings,
+                                 other files). --apply --session ID writes it as one
+                                 admitted change of that session; a holder, unread
+                                 lines, an incomplete scan or an unresolved site
+                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.
