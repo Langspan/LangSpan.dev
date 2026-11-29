@@ -1,0 +1,395 @@
+{
+  "version": 10,
+  "request_id": "read",
+  "replayed": false,
+  "generation": 1,
+  "lease_valid": null,
+  "outcome": {
+    "type": "events",
+    "events": [
+      {
+        "seq": 1,
+        "event": {
+          "type": "booted",
+          "generation": 1
+        }
+      },
+      {
+        "seq": 2,
+        "event": {
+          "type": "conflict_table_loaded",
+          "sha256": "86a8c19bdbddde102aaa360802ea6618c40e6240ed18ce7693bb75f74d240eb3"
+        }
+      },
+      {
+        "seq": 3,
+        "event": {
+          "type": "clock_anchored",
+          "anchor": {
+            "generation": 1,
+            "clock_ms": 2306343018,
+            "wall_ms": 1795957006479
+          }
+        }
+      },
+      {
+        "seq": 4,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "codex",
+            "at_ms": 2306343033,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 5,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "cursor",
+            "at_ms": 2306343033,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 6,
+        "event": {
+          "type": "workspace_registered",
+          "workspace": {
+            "workspace_id": "live",
+            "root": "/work/demo"
+          }
+        }
+      },
+      {
+        "seq": 7,
+        "event": {
+          "type": "workspace_git_observed",
+          "git": {
+            "workspace_id": "live",
+            "repository_id": "local-1b606a795b8d333f961c36877248b462",
+            "branch_ref": "refs/heads/main"
+          }
+        }
+      },
+      {
+        "seq": 8,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.bob-0063",
+            "workspace_id": "live",
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 9,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.bob-0063",
+          "at_ms": 2306343097,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 10,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.bob-0063",
+          "bytes": 49,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 11,
+        "event": {
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-10-0",
+            "workspace_id": "live",
+            "branch_ref": "HEAD",
+            "head_oid": "3be5f763a6313aa23b77fe33524d3cfd9ab0e81d",
+            "tree_oid": "04a0d4aea3457117ca704e57fcb725dce04d7c74",
+            "observed_at_ms": 2306343253,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 12,
+        "event": {
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-10-1",
+            "workspace_id": "live",
+            "branch_ref": "refs/heads/main",
+            "head_oid": "3be5f763a6313aa23b77fe33524d3cfd9ab0e81d",
+            "tree_oid": "04a0d4aea3457117ca704e57fcb725dce04d7c74",
+            "observed_at_ms": 2306343253,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 13,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+            "workspace_id": "live",
+            "generation": 1,
+            "headless": true
+          }
+        }
+      },
+      {
+        "seq": 14,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "at_ms": 2306343358,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 15,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "bytes": 77,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 16,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "summary": "Use the Read tool on src/api.rs and reply 'OK'.",
+          "line_digests": [
+            "a3b0a1fc3c2aa10a2af2c1a346fdbea0"
+          ],
+          "at_ms": 2306343469,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 17,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "bytes": 0,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 18,
+        "event": {
+          "type": "source_observed",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "files": [
+            {
+              "path": "src/api.rs",
+              "state": {
+                "type": "present",
+                "digest": "9e1f56b00ca5e31a2e4935d3241f0368834e400c360eb324bfe48a3c112189a0"
+              }
+            }
+          ],
+          "origin": "read",
+          "at_ms": 2306347241,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 19,
+        "event": {
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "operation_ids": [
+            "lsh1-op-b5871e6f1bd2abb5251386ff36912bb9"
+          ],
+          "calls": 1,
+          "at_ms": 2306347291,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 20,
+        "event": {
+          "type": "session_stopped",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "released": [],
+          "failure": null,
+          "at_ms": 2306350316,
+          "generation": 1,
+          "prompt_id": "4385dedc-d49d-45e1-a83a-158f534be063"
+        }
+      },
+      {
+        "seq": 21,
+        "event": {
+          "type": "session_ended",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68"
+        }
+      },
+      {
+        "seq": 22,
+        "event": {
+          "type": "trail_recorded",
+          "trail": {
+            "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+            "workspace_id": "live",
+            "summary": "Use the Read tool on src/api.rs and reply 'OK'.",
+            "read": [
+              "src/api.rs"
+            ],
+            "headless": true,
+            "at_ms": 2306350404,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 23,
+        "event": {
+          "type": "message_sent",
+          "message": {
+            "message_id": "m-api",
+            "workspace_id": "live",
+            "from": "claude-code.bob-0063",
+            "to": {
+              "kind": "paths",
+              "paths": [
+                "src/api.rs"
+              ],
+              "at_ms": 2306350777,
+              "generation": 1
+            },
+            "text": "UploadResponse.id is now upload_id.",
+            "paths": [
+              "src/api.rs"
+            ],
+            "sender_source": "given"
+          },
+          "at_ms": 2306350777,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 24,
+        "event": {
+          "type": "message_sent",
+          "message": {
+            "message_id": "m-db",
+            "workspace_id": "live",
+            "from": "claude-code.bob-0063",
+            "to": {
+              "kind": "paths",
+              "paths": [
+                "src/db.rs"
+              ],
+              "at_ms": 2306350784,
+              "generation": 1
+            },
+            "text": "db.rs open() now takes a path.",
+            "paths": [
+              "src/db.rs"
+            ],
+            "sender_source": "given"
+          },
+          "at_ms": 2306350784,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 25,
+        "event": {
+          "type": "message_acknowledged",
+          "workspace_id": "live",
+          "message_id": "m-api",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "via": "briefing",
+          "at_ms": 2306351018,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 26,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "bytes": 858,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 27,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "summary": "List every system reminder line that begins 'LangSpan:' or sits under 'Messages from other sessions', quoted verbatim, one per line. Reply NONE if there is none.",
+          "line_digests": [
+            "ffb62081e92f23102b11416ae5716082"
+          ],
+          "at_ms": 2306351082,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 28,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "bytes": 0,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 29,
+        "event": {
+          "type": "session_stopped",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+          "released": [],
+          "failure": null,
+          "at_ms": 2306355922,
+          "generation": 1,
+          "prompt_id": "b61bab67-a6bb-46e1-876a-33096aebb515"
+        }
+      },
+      {
+        "seq": 30,
+        "event": {
+          "type": "session_ended",
+          "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68"
+        }
+      },
+      {
+        "seq": 31,
+        "event": {
+          "type": "trail_recorded",
+          "trail": {
+            "session_id": "claude-code.b8d92a73-93e6-4686-b74d-bf944defad68",
+            "workspace_id": "live",
+            "summary": "List every system reminder line that begins 'LangSpan:' or sits under 'Messages from other sessions', quoted verbatim, one per line. Reply NONE if there is none.",
+            "read": [
+              "src/api.rs"
+            ],
+            "headless": true,
+            "at_ms": 2306356030,
+            "generation": 1
+          }
+        }
+      }
+    ]
+  }
+}
