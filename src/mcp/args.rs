@@ -563,3 +563,60 @@ pub(super) struct ActivityArgs {
     /// Maximum number of events, 1 to 50.
     pub(super) limit: u32,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RefactorArgs {
+    /// Caller-owned identity of this call, returned with the result. With
+    /// apply it names the write: the same ID again is answered as the same
+    /// call, so a retry after a refusal takes a new one.
+    pub(super) request_id: String,
+    pub(super) workspace_id: String,
+    pub(super) operation: RefactorOperation,
+    /// The name of the definition to rename: one identifier.
+    pub(super) symbol: String,
+    /// Its new name: one identifier.
+    pub(super) to: String,
+    /// The session the change is journaled as, `SOURCE.HOST` (for example
+    /// `claude-code.alice`); needed only with apply.
+    #[serde(default)]
+    pub(super) session_id: Option<String>,
+    /// Write the change. Without it nothing is written.
+    #[serde(default)]
+    pub(super) apply: bool,
+}
+
+/// The refactor to run.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RefactorOperation {
+    /// Rename one definition and every identifier written as its name.
+    Rename,
+}
+
+impl RefactorArgs {
+    /// Run the operation the arguments ask for: its report, and exit code 1
+    /// when apply wrote nothing. `Err` says why it could not be asked.
+    pub(super) fn run(
+        &self,
+        state_dir: &std::path::Path,
+    ) -> Result<(crate::refactor::Report, u8), crate::Error> {
+        let RefactorOperation::Rename = self.operation;
+        if self.apply && self.session_id.is_none() {
+            return Err("apply needs session_id: the session the change is journaled as (SOURCE.HOST, for example claude-code.alice)".into());
+        }
+        let rename = crate::refactor::Rename {
+            workspace: &self.workspace_id,
+            names: crate::refactor::Names {
+                from: &self.symbol,
+                to: &self.to,
+            },
+            session: self.session_id.as_deref(),
+            request_id: Some(&self.request_id),
+            apply: self.apply,
+        };
+        let report = crate::refactor::rename(state_dir, &rename)?;
+        let code = u8::from(self.apply && !report.applied);
+        Ok((report, code))
+    }
+}

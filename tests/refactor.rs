@@ -283,3 +283,122 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("no definition of upload"), "{out}");
 }
+
+/// The MCP tool runs the same operation as the CLI, through a real
+/// `langspan mcp` child process: what is verified is the tool's arguments
+/// and its result as a host sees them, and the write on disk and in the
+/// journal that only the running system shows.
+#[tokio::test]
+async fn the_mcp_tool_plans_a_rename_and_applies_it_as_the_session_s_change() {
+    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+    let w = World::new();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command
+        .arg("mcp")
+        .arg("--state-dir")
+        .arg(w.state())
+        .env("LANGSPAN_AUTOSTART", "off");
+    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+    let call = |request_id: &str, extra: Value| {
+        let mut arguments = json!({
+            "request_id": request_id, "workspace_id": "app", "operation": "rename",
+            "symbol": "upload", "to": "put_file",
+        });
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let request = CallToolRequestParams::new("langspan_refactor")
+            .with_arguments(arguments.as_object().unwrap().clone());
+        let client = &client;
+        async move {
+            tokio::time::timeout(WAIT, client.call_tool(request))
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    };
+
+    let dry = call("r-dry", json!({})).await;
+    assert_eq!(dry.is_error, Some(false), "{dry:?}");
+    let value = dry.structured_content.unwrap();
+    assert_eq!(
+        (&value["applied"], &value["exit_code"]),
+        (&json!(false), &json!(0)),
+        "{value}"
+    );
+    assert_eq!(
+        value["plan"]["files"],
+        json!([{"path": "src/cli.rs", "lines": [5]}, {"path": "src/net.rs", "lines": [1]}])
+    );
+    assert_eq!(
+        value["plan"]["unresolved"][0],
+        json!({"path": "docs/usage.md", "line": 1, "why": "not_indexed"})
+    );
+    assert!(
+        value["diff"]
+            .as_str()
+            .unwrap()
+            .contains("+pub fn put_file(path: &str) -> usize {\n")
+    );
+    for (path, text) in FILES {
+        assert_eq!(w.file(path), *text, "{path}");
+    }
+
+    let unnamed = call("r-unnamed", json!({"apply": true})).await;
+    assert_eq!(unnamed.is_error, Some(true), "{unnamed:?}");
+    let value = unnamed.structured_content.unwrap();
+    assert_eq!(value["code"], "refactor_failed", "{value}");
+    assert!(
+        value["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("apply needs session_id"),
+        "{value}"
+    );
+
+    let applied = call(
+        "r-apply",
+        json!({"apply": true, "session_id": "claude-code.alice"}),
+    )
+    .await;
+    let value = applied.structured_content.unwrap();
+    assert_eq!(
+        (&value["applied"], &value["exit_code"]),
+        (&json!(true), &json!(0)),
+        "{value}"
+    );
+    assert_eq!(value["request_id"], "r-apply");
+    assert_eq!(w.file("src/net.rs"), NET.replace("upload", "put_file"));
+    assert_eq!(
+        w.file("src/cli.rs"),
+        CLI.replace("net::upload", "net::put_file")
+    );
+    assert_eq!(w.file("docs/usage.md"), USAGE);
+    assert!(
+        langspan::journal::entries(&w.state(), &w.work())
+            .iter()
+            .any(|entry| entry.session_id == "claude-code.alice" && entry.path == "src/net.rs")
+    );
+
+    // Nothing is left to rename: the apply is refused, with exit code 1.
+    // Which reason depends on whether the index has seen the write yet.
+    let again = call(
+        "r-again",
+        json!({"apply": true, "session_id": "claude-code.alice"}),
+    )
+    .await;
+    let value = again.structured_content.unwrap();
+    assert_eq!(
+        (&value["applied"], &value["exit_code"]),
+        (&json!(false), &json!(1)),
+        "{value}"
+    );
+    assert!(
+        value["plan"]["refused"]
+            .as_str()
+            .is_some_and(|why| !why.is_empty()),
+        "{value}"
+    );
+    client.cancel().await.unwrap();
+}

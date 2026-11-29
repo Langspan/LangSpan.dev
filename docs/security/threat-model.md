@@ -689,16 +689,18 @@ commits), both from repository text.
 
 `refactor rename --apply` is the first LangSpan command that writes a
 session's files in the working tree: code LangSpan derived from repository
-text, written as the `--session` session's edit.
+text, written as the `--session` session's edit. The MCP tool
+`langspan_refactor` runs the same operation in the adapter process, so an
+agent can ask for it too.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | `--session` names any session; the CLI runs as the owner, with the owner's access to the state directory, so it can journal a write as any of the owner's sessions, as `langspan hook` can. Nothing proves the session asked for it. |
+| Spoofing | `--session` (the tool's `session_id`) names any session; the CLI and the MCP adapter run as the owner, with the owner's access to the state directory, so either can journal a write as any of the owner's sessions, as `langspan hook` can. Nothing proves the session asked for it. |
 | Tampering | What is rewritten is decided by repository text: the index's definitions and the identifiers a parser finds, matched by name and not resolved, so an author of the code can shape which sites change. The write changes only identifier bytes of files `git grep` lists under the workspace root; a symbolic link, a file over 1 MiB or one that is not UTF-8 is never written. The files are admitted together first, so a holder, a peer's unread lines or a stale read refuses all of it; each file is compared with the version planned just before the write, and a failed write puts back the files written before it. Writes outside the hooks can still race it, as for any edit (admission is cooperative). |
 | Repudiation | The write is an ordinary admitted and observed edit with tool `refactor`, in the event log and the line journal under the named session. |
 | Information disclosure | The plan prints paths, line numbers and the changed lines of the workspace's own files to the owner's terminal, as data. Nothing leaves the machine. |
 | Denial of service | At most 256 files are read, each bounded to 1 MiB; the search and the admission each have a 10 s deadline. |
-| Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. |
+| Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. An agent that calls `langspan_refactor` with `apply` writes files it could already edit with its own tools, but through LangSpan rather than its host's edit tool; the host's permission prompt for the MCP tool is the gate, and the write is still admitted against the other sessions first. |
 
 ### Shipping commits to a pull-request branch
 
