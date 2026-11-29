@@ -49,8 +49,7 @@ pub use clock::interrupt_time_ms;
 pub use job::Job;
 #[cfg(windows)]
 pub use owner_only::{
-    create_private_directory, create_private_file, is_owner_only, open_no_follow,
-    open_private_file,
+    create_private_directory, create_private_file, is_owner_only, open_no_follow, open_private_file,
 };
 #[cfg(windows)]
 pub use pipe::{PipeListener, pipe_name};
