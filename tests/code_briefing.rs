@@ -116,13 +116,17 @@ impl World {
     }
     /// The index covers every source file at its current content.
     fn wait_for_index(&self) {
+        self.wait_for_coverage(|c| {
+            c["current_files"] == self.files && c["indexable_files"] == self.files
+        });
+    }
+    /// Waits until the index's coverage satisfies `done`.
+    fn wait_for_coverage(&self, done: impl Fn(&Value) -> bool) {
         let deadline = Instant::now() + WAIT;
         loop {
             let (_, text) = self.cli(&["graph", "symbol", "app", "upload", "--json"]);
             let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            let coverage = &outcome["coverage"];
-            if coverage["current_files"] == self.files && coverage["indexable_files"] == self.files
-            {
+            if done(&outcome["coverage"]) {
                 return;
             }
             assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
@@ -1097,22 +1101,8 @@ fn a_grep_names_a_peer_editing_the_defining_file() {
 #[test]
 fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
     let w = World::with(&[("src/broken.rs", "fn broken( {{{ \n")]);
-    // Whatever the index holds, a file it reads only in part leaves it
-    // incomplete; wait until it has scanned.
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, text) = w.cli(&["graph", "symbol", "app", "upload", "--json"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["coverage"]["scanned"] == true {
-            assert!(
-                outcome["coverage"]["partial_files"].as_u64().unwrap_or(0) > 0,
-                "{outcome:#}"
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "never scanned: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    // A file the index reads only in part leaves it incomplete.
+    w.wait_for_coverage(|c| c["scanned"] == true && c["partial_files"].as_u64().unwrap_or(0) > 0);
     let run = w.grep("alice", "upload");
     assert!(run.context.is_none(), "{}", run.stdout);
     assert!(run.detail.contains("incomplete"), "{}", run.detail);
