@@ -1463,6 +1463,128 @@ fn a_cpp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sessi
     );
 }
 
+/// Roadmap D6, Kotlin (#783): Kotlin files are indexed, looked up and
+/// counted, an `internal` method is no one's interface, and the issue's
+/// example notice, in Kotlin, reaches the session whose file calls the
+/// changed method. A real coordinator and Git repository: the scan, the
+/// index pass and the notice at a prompt are what is verified.
+#[test]
+fn a_kotlin_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    let orders = "package shop.orders\n\nimport shop.cart.Cart\n\nclass Orders {\n    fun place(cart: Cart): Order {\n        return audit(cart)\n    }\n\n    internal fun audit(cart: Cart): Order = Order(cart)\n}\n";
+    let checkout = "package shop.checkout\n\nimport shop.orders.Orders\n\nfun submit(orders: Orders, cart: Cart): Order {\n    return orders.place(cart)\n}\n";
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            ("src/main/kotlin/shop/orders/Orders.kt", orders),
+            ("src/main/kotlin/shop/checkout/Checkout.kt", checkout),
+            ("src/main/kotlin/shop/report.kts", "fun total(): Int = 0\n"),
+            ("settings.gradle", "rootProject.name = 'shop'\n"),
+        ],
+    );
+    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
+    let place = &found["symbols"][0];
+    assert_eq!(place["path"], "src/main/kotlin/shop/orders/Orders.kt");
+    assert_eq!(
+        (place["line"].as_u64(), place["kind"].as_str()),
+        (Some(6), Some("method"))
+    );
+    assert_eq!(place["signature"], "fun place(cart: Cart): Order");
+    assert_eq!(place["exported"], true);
+    let audit = w.graph("symbol", "audit");
+    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
+    assert_eq!(
+        paths(&w.graph("references", "place")["references"]),
+        ["src/main/kotlin/shop/checkout/Checkout.kt:6"]
+    );
+    let impact = w.graph("impact", "src/main/kotlin/shop/orders/Orders.kt");
+    assert!(
+        paths(&impact["references"])
+            .iter()
+            .any(|path| path.starts_with("src/main/kotlin/shop/checkout/Checkout.kt")),
+        "{impact:#}"
+    );
+    // Kotlin is indexed, so it is not reported as another language.
+    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
+    let spots: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        spots["outcome"]["blind_spots"]["unsupported_languages"],
+        json!([]),
+        "{spots:#}"
+    );
+
+    // Bob works on Checkout.kt; Alice changes `audit`, then `place`.
+    let checkout_path = "src/main/kotlin/shop/checkout/Checkout.kt";
+    let orders_path = "src/main/kotlin/shop/orders/Orders.kt";
+    w.edits(
+        "bob",
+        "b1",
+        checkout_path,
+        &format!("{checkout}// touched\n"),
+    );
+    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits(
+        "alice",
+        "a1",
+        orders_path,
+        &orders.replace(
+            "internal fun audit(cart: Cart)",
+            "internal fun audit(cart: Cart, level: Int)",
+        ),
+    );
+    w.wait_for(
+        "the internal change indexed",
+        "symbol",
+        "audit",
+        |outcome| {
+            outcome["symbols"][0]["signature"]
+                == "internal fun audit(cart: Cart, level: Int): Order"
+        },
+    );
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "an internal method is no one's interface"
+    );
+    w.edits(
+        "alice",
+        "a2",
+        orders_path,
+        &orders.replace(
+            "fun place(cart: Cart)",
+            "fun place(cart: Cart, coupon: Coupon)",
+        ),
+    );
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    assert!(
+        context.contains(&format!(r#"Interface change in "{orders_path}""#)),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.alice"), "{context}");
+    assert!(
+        context.contains(
+            r#"method "place" changed from "fun place(cart: Cart): Order" to "fun place(cart: Cart, coupon: Coupon): Order""#
+        ),
+        "{context}"
+    );
+    assert!(
+        context.contains(&format!(r#""{checkout_path}""#)),
+        "{context}"
+    );
+    assert!(
+        !context.contains("report.kts"),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
 /// A workspace removed, changed while unregistered, and registered again
 /// under the same ID and root is a new start: its next scan is a baseline,
 /// not a comparison with what was indexed before the removal.
@@ -2135,10 +2257,10 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
         format!("// {}\n", "x".repeat(5 * 1024 * 1024)),
     )
     .unwrap();
-    fs::create_dir_all(w.work().join("kotlin")).unwrap();
+    fs::create_dir_all(w.work().join("scala")).unwrap();
     for n in 0..10 {
         fs::write(
-            w.work().join(format!("kotlin/C{n}.kt")),
+            w.work().join(format!("scala/C{n}.scala")),
             "class C { fun lonely() {} }\n",
         )
         .unwrap();
@@ -2167,7 +2289,7 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
     assert_eq!(lists["waiting"], json!([]), "too large is not waiting");
     assert_eq!(
         lists["unsupported_languages"],
-        json!([{"extension": ".kt", "files": 10}])
+        json!([{"extension": ".scala", "files": 10}])
     );
     assert_eq!(spots["coverage"]["blind_in_scope"], 3);
     assert_eq!(spots["truncated"], false);
@@ -2193,7 +2315,7 @@ fn blind_spots_name_the_files_the_index_cannot_answer_for() {
         "{human}"
     );
     assert!(
-        human.contains("not indexed, other languages: .kt 10"),
+        human.contains("not indexed, other languages: .scala 10"),
         "{human}"
     );
     for args in [

@@ -38,6 +38,8 @@ const SCRIPT: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]
 ///   crate root's file. A glob (`crate::store::*`) is its module's path.
 /// - C: a quoted `#include` (`"orders.h"`, `"../include/cart.h"`), joined to
 ///   the importer's directory.
+/// - Kotlin: `import a.b.C` as `a/b/C.kt` under each directory above the
+///   importer, nearest first.
 pub fn resolve_import(
     importer: &str,
     target: &str,
@@ -74,8 +76,33 @@ pub fn resolve_import(
             joined(directory(importer), target).into_iter().collect()
         }
         Language::Ruby | Language::Php => Vec::new(),
+        Language::Kotlin => kotlin(importer, target),
     };
     candidates.into_iter().find(|candidate| exists(candidate))
+}
+
+/// `import shop.cart.Cart`: `shop/cart/Cart.kt` under each directory above
+/// the importer, nearest first, so under the root its own `package` names.
+/// A star import names a package, not a file, and an import of a nested type
+/// or of a top-level function is in a file the path does not name; neither
+/// resolves.
+fn kotlin(importer: &str, target: &str) -> Vec<String> {
+    let segments: Vec<&str> = target.split('.').collect();
+    if segments.iter().any(|segment| {
+        segment.is_empty() || !segment.chars().all(|c| c.is_alphanumeric() || c == '_')
+    }) {
+        return Vec::new();
+    }
+    let file = format!("{}.kt", segments.join("/"));
+    let mut root = directory(importer);
+    let mut candidates = Vec::new();
+    loop {
+        candidates.extend(joined(root.clone(), &file));
+        if root.pop().is_none() {
+            break;
+        }
+    }
+    candidates
 }
 
 /// The directory parts of `path`.

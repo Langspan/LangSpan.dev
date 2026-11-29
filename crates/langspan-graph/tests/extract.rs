@@ -466,6 +466,7 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
         Language::Php => "php",
         Language::Cpp => "cpp",
         Language::CppHeader => "hpp",
+        Language::Kotlin => "kt",
     };
     for language in Language::ALL {
         assert_eq!(
@@ -1733,6 +1734,127 @@ fn a_cpp_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
         b"int fine(int a) { return a; }\nclass Half { void f( {{{\n",
     )
     .unwrap();
+    assert!(graph.partial);
+    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
+}
+
+const KOTLIN: &str = r#"package shop.orders
+
+import shop.cart.Cart
+import shop.util.*
+
+const val LIMIT = 10
+val TOP: Int = 1
+var counter = 0
+
+private fun helper(x: Int = 1, vararg rest: String): Int = x
+
+@Deprecated("old")
+internal class Orders(val cart: Cart) : Base(), Store {
+    fun place(cart: Cart, coupon: String? = null): Order {
+        val local = 3
+        fun inner() {}
+        return total(cart)
+    }
+    private val count = 0
+    companion object {
+        const val MAX = 3
+        fun make() = Orders(Cart())
+    }
+}
+
+data class Order(val id: Int)
+
+enum class Color {
+    RED,
+    GREEN,
+}
+
+object Registry {
+    fun add(order: Order) {}
+}
+
+interface Store {
+    fun save(order: Order)
+}
+
+typealias Id = Long
+"#;
+
+#[test]
+fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+    let graph = extract(Language::Kotlin, KOTLIN.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    assert_eq!(
+        names(&graph),
+        [
+            ("LIMIT", SymbolKind::Constant, true),
+            ("TOP", SymbolKind::Constant, true),
+            ("helper", SymbolKind::Function, false),
+            ("Orders", SymbolKind::Type, false),
+            // Members of an internal class are as hidden as the class.
+            ("place", SymbolKind::Method, false),
+            ("MAX", SymbolKind::Constant, false),
+            ("make", SymbolKind::Method, false),
+            ("Order", SymbolKind::Type, true),
+            ("Color", SymbolKind::Type, true),
+            ("RED", SymbolKind::Constant, true),
+            ("GREEN", SymbolKind::Constant, true),
+            ("Registry", SymbolKind::Type, true),
+            ("add", SymbolKind::Method, true),
+            ("Store", SymbolKind::Interface, true),
+            ("save", SymbolKind::Method, true),
+            ("Id", SymbolKind::Type, true),
+        ]
+    );
+    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
+    assert_eq!(
+        find("helper").signature,
+        "private fun helper(x: Int = 1, vararg rest: String): Int"
+    );
+    assert_eq!(
+        find("place").signature,
+        "fun place(cart: Cart, coupon: String? = null): Order"
+    );
+    assert_eq!((find("place").line, find("place").end_line), (14, 18));
+    assert!(find("place").block.is_some());
+    // The annotation is not part of the class's signature or its lines.
+    assert_eq!(
+        find("Orders").signature,
+        "internal class Orders(val cart: Cart) : Base(), Store"
+    );
+    assert_eq!((find("Orders").line, find("Orders").end_line), (13, 24));
+    assert_eq!(find("TOP").signature, "val TOP: Int");
+    assert_eq!(find("Store").signature, "interface Store");
+    assert_eq!(find("Id").signature, "typealias Id = Long");
+    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(imports, ["shop.cart.Cart", "shop.util.*"]);
+    assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
+    // A definition's own name, the package and a local function are not
+    // references.
+    assert!(!refers(&graph, "helper") && !refers(&graph, "orders") && !refers(&graph, "inner"));
+}
+
+#[test]
+fn a_kotlin_rewrap_is_not_a_signature_change_and_a_type_change_is() {
+    let changed = |before: &str, after: &str| {
+        let before = extract(Language::Kotlin, before.as_bytes()).unwrap();
+        let after = extract(Language::Kotlin, after.as_bytes()).unwrap();
+        diff(&before, &after)
+    };
+    let one_line = "class O {\n    fun place(cart: Cart, n: Int): Order { return a }\n}\n";
+    let wrapped = "class O {\n    fun place(\n        cart: Cart,\n        n: Int\n    ): Order { return b }\n}\n";
+    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
+    let typed = "class O {\n    fun place(cart: Cart, n: Long): Order { return a }\n}\n";
+    let changes = changed(one_line, typed);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].name, "place");
+    assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
+}
+
+#[test]
+fn a_kotlin_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    let graph = extract(Language::Kotlin, b"fun fine(a: Int) = a\nfun half(( {{{\n").unwrap();
     assert!(graph.partial);
     assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }

@@ -653,7 +653,7 @@ mod review_regressions {
         }
         fs::create_dir_all(root.join("z")).unwrap();
         for n in 0..10 {
-            fs::write(root.join(format!("z/C{n}.kt")), "class C {}\n").unwrap();
+            fs::write(root.join(format!("z/C{n}.scala")), "class C {}\n").unwrap();
         }
         fs::write(root.join("z/README.md"), "notes\n").unwrap();
         let limits = crate::observer::Limits {
@@ -684,7 +684,7 @@ mod review_regressions {
         assert_eq!(
             spots.unsupported_languages,
             [langspan_core::LanguageCount {
-                extension: ".kt".into(),
+                extension: ".scala".into(),
                 files: 10
             }]
         );
@@ -714,6 +714,11 @@ mod review_regressions {
         assert_eq!(Language::for_path("lib/orders.rb"), Some(Language::Ruby));
         assert_eq!(Language::for_path("src/Orders.php"), Some(Language::Php));
         assert_eq!(Language::for_path("src/orders.cpp"), Some(Language::Cpp));
+        assert_eq!(Language::for_path("src/Orders.kt"), Some(Language::Kotlin));
+        assert_eq!(
+            Language::for_path("build.gradle.kts"),
+            Some(Language::Kotlin)
+        );
         assert_eq!(
             Language::for_path("include/orders.hpp"),
             Some(Language::CppHeader)
@@ -918,6 +923,7 @@ mod review_regressions {
             langspan_graph::Language::Php => "src/a.php",
             langspan_graph::Language::Cpp => "src/a.cpp",
             langspan_graph::Language::CppHeader => "include/a.hpp",
+            langspan_graph::Language::Kotlin => "src/A.kt",
         }
     }
 
@@ -1120,6 +1126,11 @@ mod review_regressions {
                 "Order place(Cart c)",
                 "Order place(Cart c, Coupon k)",
             ),
+            (
+                Kotlin,
+                "fun place(cart: Cart): Order",
+                "fun place(cart: Cart): Order?",
+            ),
         ];
         for (language, before, after) in changed {
             let path = language_path(*language);
@@ -1178,6 +1189,11 @@ mod review_regressions {
                 CppHeader,
                 "Order  place( const Cart &cart ,\n              int n )",
                 "Order place(const Cart& cart, int n)",
+            ),
+            (
+                Kotlin,
+                "fun  place( cart : Cart ,\n    n : Int ) : Order",
+                "fun place(cart: Cart, n: Int): Order",
             ),
         ];
         for (language, before, after) in respaced {
