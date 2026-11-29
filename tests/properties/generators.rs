@@ -30,6 +30,25 @@ pub(crate) fn session() -> impl Strategy<Value = &'static str> {
     prop::sample::select(&SESSIONS[..])
 }
 
+/// A secret in one of the shapes the redactor documents, as written in
+/// text, and its value: what must not survive redaction. Values are
+/// uppercase letters and digits, so they never occur in lowercase filler.
+/// Keys are assembled at run time, so no literal here looks like one.
+pub(crate) fn secret() -> impl Strategy<Value = (String, String)> {
+    prop_oneof![
+        "[A-Z0-9]{1,14}".prop_map(|value| (format!("--token {value}"), value)),
+        "[A-Z0-9]{1,14}".prop_map(|value| (format!("password={value}"), value)),
+        "[A-Z0-9]{20,30}".prop_map(|value| {
+            let key = format!("{}{value}", "sk-");
+            (key.clone(), key)
+        }),
+        "[A-Z0-9]{36}".prop_map(|value| {
+            let key = format!("{}{value}", "ghp_");
+            (key.clone(), key)
+        }),
+    ]
+}
+
 /// A word no other call with a different `index` gives, so lines built of
 /// such words never share content (the journal matches lines by content).
 pub(crate) fn word(index: usize) -> String {
