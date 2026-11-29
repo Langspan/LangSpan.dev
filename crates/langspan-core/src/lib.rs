@@ -237,13 +237,21 @@ impl<'de> Deserialize<'de> for RecordedEvent {
             Known(Box<Event>),
             Opaque(Named),
         }
+        /// The fields of the event's link in the log's chain, sent to a
+        /// client that names `chained_events`, are read and not kept.
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Recorded {
             seq: u64,
             event: Wire,
+            #[serde(default, rename = "digest")]
+            _digest: Option<String>,
+            #[serde(default, rename = "prev_digest")]
+            _prev_digest: Option<String>,
+            #[serde(default, rename = "stored")]
+            _stored: Option<String>,
         }
-        let Recorded { seq, event } = Recorded::deserialize(deserializer)?;
+        let Recorded { seq, event, .. } = Recorded::deserialize(deserializer)?;
         let event = match event {
             Wire::Known(event) => *event,
             Wire::Opaque(Named { name }) => Event::Opaque { name },

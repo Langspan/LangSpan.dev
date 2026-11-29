@@ -6,6 +6,7 @@ use langspan_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read};
 
 mod subscribe;
@@ -48,6 +49,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
     ("briefing_outcomes", None),
     ("build_errors", None),
+    ("chained_events", None),
     ("collisions", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
@@ -183,9 +185,33 @@ pub fn encode_with(
     named: Option<&[String]>,
     response: &Response,
 ) -> Result<Vec<u8>, crate::Error> {
+    encode_chained(granted, named, response, &BTreeMap::new())
+}
+
+/// An event's place in the log's chain, for a client granted
+/// `chained_events` (ADR 0043, "The audit log"): `digest` is
+/// `store::chain::link` of `prev_digest` and `stored`, the row's JSON exactly
+/// as hashed. Both digests are `None` while the row waits to be chained;
+/// `stored` is `None` for an event shown redacted, whose stored JSON is not
+/// sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Link {
+    pub(crate) digest: Option<String>,
+    pub(crate) prev_digest: Option<String>,
+    pub(crate) stored: Option<String>,
+}
+
+/// `encode_with`, with each event of a page given its `links` entry, to a
+/// client granted `chained_events`.
+pub(crate) fn encode_chained(
+    granted: Capabilities,
+    named: Option<&[String]>,
+    response: &Response,
+    links: &BTreeMap<u64, Link>,
+) -> Result<Vec<u8>, crate::Error> {
     let names = granted.names();
     let answer = named.is_some_and(|named| named.iter().any(|name| !names.contains(name)));
-    if granted == Capabilities::ALL && !answer {
+    if granted == Capabilities::ALL && !answer && links.is_empty() {
         return encode(response);
     }
     let mut earlier = response.clone();
@@ -254,7 +280,38 @@ pub fn encode_with(
             fields.insert("withheld".into(), withheld.into());
         }
     }
+    if granted.has("chained_events") {
+        with_links(&mut value, links);
+    }
     encode(&value)
+}
+
+/// Each event of the page `value` holds, with the fields of its link.
+fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
+    let Some(Value::Array(events)) = value.pointer_mut("/outcome/events") else {
+        return;
+    };
+    for entry in events {
+        let Some(link) = entry
+            .get("seq")
+            .and_then(Value::as_u64)
+            .and_then(|seq| links.get(&seq))
+        else {
+            continue;
+        };
+        let Value::Object(fields) = entry else {
+            continue;
+        };
+        for (key, field) in [
+            ("digest", &link.digest),
+            ("prev_digest", &link.prev_digest),
+            ("stored", &link.stored),
+        ] {
+            if let Some(text) = field {
+                fields.insert(key.into(), text.clone().into());
+            }
+        }
+    }
 }
 
 /// `outcome`'s event page without the events `granted` cannot read: how

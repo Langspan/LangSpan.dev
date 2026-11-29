@@ -436,3 +436,66 @@ fn a_subscriber_without_the_capability_gets_no_intent_frame() {
         );
     }
 }
+
+/// `frame`'s digest recomputed from its `prev_digest` and `stored` JSON,
+/// which is the event it carries.
+fn checks_its_link(frame: &Value) -> &str {
+    let digest = frame["digest"].as_str().unwrap();
+    let (prev, stored) = (
+        frame["prev_digest"].as_str().unwrap(),
+        frame["stored"].as_str().unwrap(),
+    );
+    assert_eq!(
+        langspan::store::chain::link(prev, stored),
+        digest,
+        "{frame}"
+    );
+    let event: Value = serde_json::from_str(stored).unwrap();
+    assert_eq!(event, frame["event"], "{frame}");
+    digest
+}
+
+/// ADR 0043, "The audit log": a stream that names `chained_events` is sent
+/// each event's `prev_digest` and `stored` JSON beside its `digest`, so a
+/// client checks each event's place in the chain. Between two frames of its
+/// filtered stream, a page naming `opaque_events` too leaves nothing out, and
+/// its links run from the first frame's digest to the second's.
+#[test]
+fn an_event_frame_carries_its_link_and_a_page_spans_the_gap_between_two() {
+    for transport in BOTH {
+        let (coordinator, mut plain, _) = subscribed(transport, None);
+        let mut client = Client::open(&coordinator, transport);
+        let mut asked = subscribe("s-2", "app", "bob", whole("src/a.rs"), None);
+        asked["capabilities"] = json!(["subscriptions", "versioned_keys", "chained_events"]);
+        client.send(&asked);
+        assert_eq!(client.frame()["type"], "subscribed");
+        coordinator.edit("e-1", "alice", "src/a.rs");
+        coordinator.edit("e-2", "alice", "src/b.rs");
+        coordinator.edit("e-3", "alice", "src/a.rs");
+        let (first, second) = (client.frame(), client.frame());
+        meets_schema(&first);
+        let mut head = checks_its_link(&first).to_owned();
+        let end = checks_its_link(&second);
+        let mut page = request(
+            "page",
+            json!({"op":"events","after":first["seq"],"limit":1000}),
+        );
+        page["capabilities"] = json!(["chained_events", "opaque_events"]);
+        let page = coordinator.call(&page);
+        let mut reached = false;
+        for entry in page["outcome"]["events"].as_array().unwrap() {
+            assert_eq!(entry["prev_digest"], head.as_str(), "{entry}");
+            head = checks_its_link(entry).to_owned();
+            if entry["seq"] == second["seq"] {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "{transport:?}: {page}");
+        assert_eq!(head, end, "{transport:?}");
+        let without = plain.frame();
+        assert_eq!(without["digest"], first["digest"], "{transport:?}");
+        assert!(without.get("stored").is_none(), "{without}");
+        assert!(without.get("prev_digest").is_none(), "{without}");
+    }
+}

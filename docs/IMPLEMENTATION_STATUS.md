@@ -105,8 +105,11 @@ subscribes yet, and no browser run is retained);
 (issue #639: wire version 10 plus four named capabilities; a scenario vector
 replays a version 3 client beside a protocol 1 client against the reference
 core, and the TypeScript client's test names a capability a real coordinator
-lacks and is told what it was granted; the coordinator grants three of the
-four, `chained_events` not yet). The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
+lacks and is told what it was granted; the coordinator grants all four).
+`chained_events` (issue #631) gives each event on a page and in a subscription
+frame its `digest`, `prev_digest` and stored JSON; tests against a real
+coordinator over its socket and the WebSocket recompute each link, and follow
+the chain across a page from one subscription frame to the next. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
 
 **Roadmap and the launch bar.** A source-level capability review on

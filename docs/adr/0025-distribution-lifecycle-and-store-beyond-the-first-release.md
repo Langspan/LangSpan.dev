@@ -427,9 +427,9 @@ and the head in `doctor` are built
   across a restart, and compares the records it answers `status --all` with
   after each command against the replay at that sequence; a property test
   replays at random sequences against truncated copies of the log.
-- **Not built yet.** ADR 0043's `chained_events` capability, which carries
-  each event's digest in event pages and subscription frames, with unfiltered
-  pages, belongs to the same slice of that ADR and is not part of this.
+- **On the wire.** ADR 0043's `chained_events` capability carries each
+  event's digest, the digest it chains from and its stored JSON in event
+  pages and subscription frames (issue #631).
 
 ## Roadmap
 

@@ -275,6 +275,13 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
         return Ok(false);
     };
     let events = reader.after(from, PASS_EVENTS)?;
+    let chained = streams
+        .values()
+        .any(|stream| stream.granted.has("chained_events"));
+    let links = match (chained, events.first(), events.last()) {
+        (true, Some(first), Some(last)) => reader.links(first.seq, last.seq)?,
+        _ => BTreeMap::new(),
+    };
     let mut ended = Vec::new();
     for Committed { seq, digest, event } in &events {
         for (connection, stream) in streams.iter_mut() {
@@ -294,10 +301,15 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
                 .map(|(id, _)| id.clone())
                 .collect();
             if !subscriptions.is_empty() {
+                let link = links
+                    .get(seq)
+                    .filter(|_| stream.granted.has("chained_events"));
                 let frame = Frame::Event {
                     subscriptions,
                     seq: *seq,
                     digest: digest.clone(),
+                    prev_digest: link.and_then(|link| link.prev_digest.clone()),
+                    stored: link.and_then(|link| link.stored.clone()),
                     event: Box::new(event.clone()),
                 };
                 if let Err(why) = deliver(stream, *seq, &frame) {

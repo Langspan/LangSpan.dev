@@ -448,15 +448,24 @@ A client can then check two different things:
   the one before it. A subscription filters by key, and ADR 0037 filters
   pages by the event types a client supports, so gaps are normal there. For
   a gap from N to M, the client reads the range through an **unfiltered
-  page**: `events --after N` with `unfiltered: true` returns every event up
-  to M, types it does not support included, as stored JSON it need not
-  parse. The page is bounded by the frame size like any other, and the
-  client checks the links across it.
+  page**: `events` after N, naming `opaque_events` as well as
+  `chained_events`, returns every event up to M, types it does not support
+  included, with the stored JSON it need not parse. The page is bounded by
+  the frame size like any other, and the client checks the links across it.
 
 A filtered stream therefore shows each event's integrity, not its
-continuity. Where compaction removed rows, the page carries the recorded
-digest of the last deleted row in their place, and the check resumes from
-it.
+continuity. Where compaction removed rows, the first event after them chains
+from the recorded digest of the last deleted row, its `prev_digest`, and the
+check resumes from it.
+
+*Amended 29 November 2026 (issue #631).* The unfiltered page was first an
+`unfiltered: true` field on `events`. ADR 0037's `opaque_events` already
+gives a client every event type on a page, so a page naming both
+capabilities is the unfiltered page, and `events` keeps its two fields. An
+event shown redacted (a check's output with a secret removed) is sent
+without its stored JSON, so the redaction holds on the wire; its own link
+cannot be checked there, the links on either side still can, and `events
+verify` checks it locally.
 
 ADR 0025 decided "not now" for row J9, because the store has one writer and
 is owner-only, and a chain shows tampering without preventing it. That row
@@ -478,7 +487,7 @@ an addition a capability:
 | `subscriptions` | `subscribe`, its event, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `versioned_keys` | structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
 | `composition_table` | `rebased_over`, `rekeyed`, the conflicting change in `stale_base` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
-| `chained_events` | `digest`, `prev_digest` and stored JSON on events in pages and frames; unfiltered pages | [#91](https://github.com/Langspan/LangSpan.dev/issues/91) |
+| `chained_events` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 None of the four has a "since" version, so only a client that names it gets
 it. Versions 3 to 10 keep their frozen shapes and vectors. The spec defines
@@ -651,6 +660,9 @@ vectors and tests. The slices:
    The chain, `events verify`, `replay --at`, and `chained_events` in pages and
    frames, with unfiltered pages. A test verifies a filtered subscription
    across a gap by reading it unfiltered. It is independent of 1 to 3.
+   Built: `src/store/chain.rs` and, on the wire,
+   `tests/event_log_coordinator.rs` and `tests/subscriptions.rs`
+   (issue #631).
 5. **Spec and conformance, [#631](https://github.com/Langspan/LangSpan.dev/issues/631).**
    The normative spec, a JSON Schema per frame, scenario vectors from
    `langspan-core`, and a suite that runs against LangSpan and any other

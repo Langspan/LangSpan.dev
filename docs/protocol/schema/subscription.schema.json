@@ -63,6 +63,8 @@
         "subscriptions": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/id"}, "minItems": 1, "maxItems": 64},
         "seq": {"type": "integer", "minimum": 1},
         "digest": {"$ref": "common.schema.json#/$defs/digest"},
+        "prev_digest": {"$ref": "common.schema.json#/$defs/digest"},
+        "stored": {"type": "string"},
         "event": {"$ref": "event.schema.json#/$defs/event"}
       }
     },

@@ -9,7 +9,7 @@
 use langspan::cli::replay::Told;
 use langspan::client;
 use langspan::protocol::Request;
-use langspan::store::chain::verify;
+use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
 use langspan_core::{Command, Outcome, State, status_records};
 use rusqlite::{Connection, OpenFlags};
@@ -382,4 +382,91 @@ fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
     assert_eq!(lines[chaining]["chained"], 0, "{lines:?}");
     let total = lines[chained]["chained"].as_u64().unwrap();
     assert!(total >= u64::try_from(waiting).unwrap(), "{lines:?}");
+}
+
+/// One raw request line over the coordinator's socket, and its answer.
+fn ask_raw(world: &World, line: &Value) -> Value {
+    use std::io::{BufRead, BufReader, Write};
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(world.state_dir().join("daemon.sock")).unwrap();
+    stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+    let mut answer = String::new();
+    BufReader::new(stream).read_line(&mut answer).unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+/// ADR 0043, "The audit log", over the real socket, since what is verified
+/// is the frame a client of another implementation reads: a page asked
+/// with `chained_events` and `opaque_events` holds every event with its
+/// `digest`, the `prev_digest` it chains from and the `stored` JSON hashed,
+/// so the client checks each link and the run between them without
+/// parsing an event. A client without `chained_events` is sent none of it.
+#[test]
+fn an_event_page_carries_each_events_link_in_the_chain() {
+    let world = World::new();
+    let mut coordinator = support::coordinator(&world.state_dir());
+    world.call(
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: world.0.join("work").to_str().unwrap().into(),
+        },
+    );
+    world.call("a", session("claude-code.alice"));
+    let page = |id: &str, after: u64, names: &[&str]| {
+        ask_raw(
+            &world,
+            &serde_json::json!({"version": 10, "request_id": id, "capabilities": names,
+                "command": {"op": "events", "after": after, "limit": 1000}}),
+        )["outcome"]["events"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let events = page("chained", 0, &["chained_events", "opaque_events"]);
+    let stored =
+        Connection::open_with_flags(world.store(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut previous: Option<&Value> = None;
+    for entry in &events {
+        let (digest, prev) = (
+            entry["digest"].as_str().unwrap(),
+            entry["prev_digest"].as_str().unwrap(),
+        );
+        let json = entry["stored"].as_str().unwrap();
+        assert_eq!(link(prev, json), digest, "{entry}");
+        let row: String = stored
+            .query_row(
+                "SELECT digest FROM events WHERE seq = ?1",
+                [entry["seq"].as_i64().unwrap()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(row, digest, "{entry}");
+        assert_eq!(
+            serde_json::from_str::<Value>(json).unwrap(),
+            entry["event"],
+            "{entry}"
+        );
+        match previous {
+            None => assert_eq!(prev, GENESIS, "the first event chains from the start"),
+            Some(before) => {
+                assert_eq!(entry["seq"], before["seq"].as_u64().unwrap() + 1);
+                assert_eq!(prev, before["digest"].as_str().unwrap(), "{entry}");
+            }
+        }
+        previous = Some(entry);
+    }
+    assert!(
+        events.len() >= 4,
+        "booted, clock_anchored and two registrations"
+    );
+    // A page that starts after the first event chains from the row before it.
+    let later = page("later", 1, &["chained_events", "opaque_events"]);
+    assert_eq!(later[0]["prev_digest"], events[0]["digest"]);
+    // Without the capability, as every earlier client reads the page.
+    for entry in page("plain", 0, &["opaque_events"]) {
+        let fields: Vec<&String> = entry.as_object().unwrap().keys().collect();
+        assert_eq!(fields, ["seq", "event"], "{entry}");
+    }
+    coordinator.stop();
 }

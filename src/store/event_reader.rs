@@ -3,8 +3,10 @@
 //! holds the state owner, and a frame never carries an uncommitted event.
 
 use super::{StoreResult, shown_event};
+use crate::protocol::Link;
 use langspan_core::{Event, Intent};
 use rusqlite::{Connection, OpenFlags, params};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -65,6 +67,11 @@ impl EventReader {
             Event::IntentSet { intent } => Some(intent),
             _ => None,
         })
+    }
+
+    /// The chain's link of each event from `first` to `last`.
+    pub(crate) fn links(&self, first: u64, last: u64) -> StoreResult<BTreeMap<u64, Link>> {
+        super::chain::links(&self.connection, first, last)
     }
 
     /// At most `limit` events after `after`, oldest first.

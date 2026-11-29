@@ -124,6 +124,15 @@ export type Event = { readonly type: string; readonly [field: string]: unknown }
 export interface RecordedEvent {
   seq: number;
   event: Event;
+  /**
+   * The event's link in the log's chain (`chained_events`, docs/protocol
+   * "The chain"): `digest` is SHA-256 of `prev_digest` and `stored`, the
+   * JSON exactly as hashed. Absent on an event not chained yet, and
+   * `stored` on one the coordinator shows redacted.
+   */
+  digest?: string;
+  prev_digest?: string;
+  stored?: string;
 }
 
 export type Adoption = Fields;

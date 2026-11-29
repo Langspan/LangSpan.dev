@@ -188,7 +188,7 @@ impl Store {
     }
 
     pub(super) fn events(&self, after: u64, limit: u32) -> StoreResult<Outcome> {
-        self.event_page(after, limit, |_| true)
+        self.event_page(after, limit, |_| true, false)
     }
 
     /// A page of events after `after` for a client that reads the events
@@ -198,12 +198,14 @@ impl Store {
     /// pages past it (issue #259). A page scans at most `limit` plus
     /// `MAX_UNREAD_PER_PAGE` rows, so a longer run of unread events ends
     /// it there, and a client that cannot say `withheld_events` sees an
-    /// empty page.
+    /// empty page. A `chained` page (`chained_events`) budgets each event
+    /// for its stored JSON and digests too, which the wire adds.
     pub(crate) fn event_page(
         &self,
         after: u64,
         limit: u32,
         reads: impl Fn(&Event) -> bool,
+        chained: bool,
     ) -> StoreResult<Outcome> {
         if !(1..=1000).contains(&limit) {
             return Ok(Outcome::Error {
@@ -232,13 +234,18 @@ impl Store {
                 });
                 continue;
             }
-            if page_bytes + json.len() + 64 > 48 * 1024 {
+            let cost = if chained {
+                2 * json.len() + 256
+            } else {
+                json.len() + 64
+            };
+            if page_bytes + cost > 48 * 1024 {
                 if read == 0 {
                     return Err("one event exceeds the transport page budget".into());
                 }
                 break;
             }
-            page_bytes += json.len() + 64;
+            page_bytes += cost;
             events.push(RecordedEvent {
                 seq: u64::try_from(sequence)?,
                 event,

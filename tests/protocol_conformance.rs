@@ -319,7 +319,7 @@ const PROTOCOL_1_EVENTS: [&str; 13] = [
 
 /// The capabilities the spec marks as not built. When a slice adds one,
 /// this fails until the spec describes it as built, with its vectors.
-const NOT_BUILT: [&str; 1] = ["chained_events"];
+const NOT_BUILT: [&str; 0] = [];
 
 #[test]
 fn the_spec_marks_as_not_built_only_what_the_coordinator_lacks() {
