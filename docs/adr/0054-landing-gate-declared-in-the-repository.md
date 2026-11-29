@@ -77,6 +77,8 @@ under the gate the repository declares in `.langspan/land.json`.**
 - A fresh checkout per gate run rebuilds what the gate builds. A repository
   shares build output through its own settings, such as `CARGO_TARGET_DIR`
   in the caller's environment, which the gate inherits.
-- Not yet built (issue #725): closing the issues a landed commit fixes,
-  landing the session's unlanded commits when none are named, and a test
-  that this repository's gate covers every check CI runs on a pull request.
+- This repository's gate, `scripts/land-gate.sh`, runs every check its CI
+  runs on a pull request as the workflow writes it, or lists why not, and
+  `tests/land_gate_ci.rs` fails when a workflow gains one it lacks.
+- Not yet built (issue #725): closing the issues a landed commit fixes, and
+  landing the session's unlanded commits when none are named.

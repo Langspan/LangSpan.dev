@@ -216,12 +216,13 @@ Fixed on `main` since the validation:
   them through the push turn, under the gate that file declares on that
   branch, run on exactly the result; a failing gate prints the end of its
   output first and pushes nothing, and nothing lands without the coordinator.
-  This repository's gate is `scripts/land-gate.sh`. Tested with real Git, a
+  This repository's gate is `scripts/land-gate.sh`, which runs every check
+  CI runs on a pull request; `tests/land_gate_ci.rs` reads the workflows and
+  fails when one gains a check the gate lacks. Tested with real Git, a
   bare remote, a real coordinator and a real gate script, including two
   landings queued for the turn (`tests/land_gate.rs`). Pending: closing the
-  issues a landing fixes, the default of the session's unlanded commits, a
-  test that the gate covers CI's pull-request checks, retiring the dogfood
-  script, and a run from a real host.
+  issues a landing fixes, the default of the session's unlanded commits,
+  retiring the dogfood script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the
