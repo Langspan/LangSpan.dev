@@ -332,7 +332,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             input_digest,
         } => Ok(Command::RecordWait {
             session_id: session_id.clone(),
-            paths: prepare_paths(state, session_id, paths)?,
+            paths: prepare_recorded_paths(state, session_id, paths)?,
             holder_session_id: holder_session_id.clone(),
             waited_ms: *waited_ms,
             result: *result,
@@ -553,6 +553,26 @@ fn prepare_paths(
     session_id: &str,
     paths: &[String],
 ) -> Result<Vec<String>, crate::Error> {
+    resolve_paths(state, session_id, paths, false)
+}
+
+/// As `prepare_paths`, for a record that admits nothing: a path may also
+/// name a directory, as when a wait found its file replaced by one (issue
+/// #244). It is still normalized and resolved inside the workspace.
+fn prepare_recorded_paths(
+    state: &State,
+    session_id: &str,
+    paths: &[String],
+) -> Result<Vec<String>, crate::Error> {
+    resolve_paths(state, session_id, paths, true)
+}
+
+fn resolve_paths(
+    state: &State,
+    session_id: &str,
+    paths: &[String],
+    any_leaf: bool,
+) -> Result<Vec<String>, crate::Error> {
     let paths: std::collections::BTreeSet<_> = paths.iter().collect();
     if paths.is_empty() || paths.len() > 64 {
         return Err("supply 1..64 relative file paths".into());
@@ -598,7 +618,7 @@ fn prepare_paths(
             .iter()
             .map(|path| -> Result<String, crate::Error> {
                 // Resolved paths are compared with the resolved root.
-                let key = file_key(&current_root, path)?;
+                let key = file_key(&current_root, path, any_leaf)?;
                 let full = current_root.join(&key);
                 if others.iter().any(|descendant| {
                     *descendant != current_root
@@ -614,7 +634,7 @@ fn prepare_paths(
     keys.dedup();
     Ok(keys)
 }
-fn file_key(root: &Path, key: &str) -> Result<String, crate::Error> {
+fn file_key(root: &Path, key: &str, any_leaf: bool) -> Result<String, crate::Error> {
     if key.is_empty()
         || key.len() > 512
         || key.contains(['\\', '\0'])
@@ -652,7 +672,7 @@ fn file_key(root: &Path, key: &str) -> Result<String, crate::Error> {
     }
     let target = fs::metadata(&resolved)?;
     if suffix.is_empty() {
-        if !target.is_file() || target.nlink() > 1 {
+        if !any_leaf && (!target.is_file() || target.nlink() > 1) {
             return Err("admission supports regular files with a single hard link".into());
         }
     } else if !target.is_dir() || (!metadata.is_dir() && !metadata.file_type().is_symlink()) {

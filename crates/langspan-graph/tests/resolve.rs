@@ -319,3 +319,27 @@ fn a_php_include_of_a_path_is_the_file_beside_the_importer_and_a_use_is_not_read
     );
     assert_eq!(resolved("src/Shop/orders.php", "Shop\\Cart", &files), None);
 }
+
+#[test]
+fn a_kotlin_import_is_the_file_its_path_names_under_the_package_root() {
+    let files = [
+        "app/src/main/kotlin/shop/cart/Cart.kt",
+        "app/src/main/kotlin/shop/orders/Orders.kt",
+    ];
+    assert_eq!(
+        targets(
+            Language::Kotlin,
+            "package shop.orders\n\nimport shop.cart.Cart\nimport shop.util.*\nimport kotlin.math.max as biggest\n"
+        ),
+        ["shop.cart.Cart", "shop.util.*", "kotlin.math.max"]
+    );
+    let importer = "app/src/main/kotlin/shop/orders/Orders.kt";
+    assert_eq!(
+        resolved(importer, "shop.cart.Cart", &files).as_deref(),
+        Some("app/src/main/kotlin/shop/cart/Cart.kt")
+    );
+    // A package, and a library the workspace does not hold.
+    assert_eq!(resolved(importer, "shop.util.*", &files), None);
+    assert_eq!(resolved(importer, "kotlin.math.max", &files), None);
+    assert_eq!(resolved(importer, "shop..cart", &files), None);
+}

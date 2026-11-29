@@ -164,7 +164,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     // coordinator.
     assert!(
         text.contains(
-            "ok Source index languages: rust, python, typescript, tsx, go, java, csharp, c, c_header, ruby, php, cpp, cpp_header."
+            "ok Source index languages: rust, python, typescript, tsx, go, java, csharp, c, c_header, ruby, php, cpp, cpp_header, kotlin."
         ),
         "{text}"
     );

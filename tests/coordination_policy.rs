@@ -399,33 +399,73 @@ fn a_pre_tool_event_delivered_again_after_a_wait_keeps_its_admission() {
     assert_eq!(f.events(&["write_waited"]).len(), 1);
 }
 
-/// Review follow-up #244: while Bob waits, `a.txt` becomes a symlink, which
-/// has no version to compare. The edit was planned against a version that
-/// can no longer be read, so the wait decides nothing (`unknown`) instead of
-/// admitting it as unchanged. A real daemon and hook: what is verified is
-/// the file read after a concurrent holder lets go.
+/// Review follow-up #244: while Bob waits, `a.txt` stops being the version
+/// his edit was planned against: it becomes a directory or a symlink, grows
+/// past the 4 MiB version bound, or is removed. Each is refused as a stale
+/// base naming the file, never admitted as unchanged; the same call
+/// delivered again gets the same refusal, and a retry is not refused for it
+/// again. A real daemon, hook and files: what is verified is the file read
+/// after a concurrent holder lets go.
 #[test]
-fn a_wait_whose_file_can_no_longer_be_read_decides_nothing() {
-    let f = Fixture::new();
-    f.wait_policy(&["--wait-ms", "2000"]);
-    f.alice_holds("alice-1");
-    let bob = std::thread::scope(|scope| {
-        let bob = scope.spawn(|| f.codex(BOB, "bob-1", "PreToolUse", Some(4000)));
-        f.waits(&format!("codex.{BOB}"), &bob);
-        let file = f.work().join("a.txt");
-        fs::write(f.work().join("elsewhere.txt"), "other\n").unwrap();
-        fs::remove_file(&file).unwrap();
-        std::os::unix::fs::symlink("elsewhere.txt", &file).unwrap();
-        // Alice's write fails; her report sees the symlink too, so it is not
-        // `observed`, but it ends her admission all the same.
-        let input = f.write_input("a.txt", "alice\n");
-        let event = f.claude_event(ALICE, "alice-1", "PostToolUseFailure", "Write", input);
-        f.hook("claude-code", None, &event);
-        bob.join().unwrap()
-    });
-    assert_eq!(bob.coverage, "unknown", "{bob:?}");
-    assert!(bob.detail.contains("a.txt"), "{}", bob.detail);
-    assert!(f.events(&["write_waited"]).is_empty());
+fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
+    for (reason, result) in [
+        ("directory", "refused_unreadable"),
+        ("symlink", "refused_unreadable"),
+        ("over the size bound", "refused_unreadable"),
+        ("removed", "refused_stale"),
+    ] {
+        let f = Fixture::new();
+        f.wait_policy(&["--wait-ms", "2000"]);
+        f.alice_holds("alice-1");
+        let bob = std::thread::scope(|scope| {
+            let bob = scope.spawn(|| f.codex(BOB, "bob-1", "PreToolUse", Some(4000)));
+            f.waits(&format!("codex.{BOB}"), &bob);
+            let file = f.work().join("a.txt");
+            match reason {
+                "directory" => {
+                    fs::remove_file(&file).unwrap();
+                    fs::create_dir(&file).unwrap();
+                }
+                "symlink" => {
+                    fs::write(f.work().join("elsewhere.txt"), "other\n").unwrap();
+                    fs::remove_file(&file).unwrap();
+                    std::os::unix::fs::symlink("elsewhere.txt", &file).unwrap();
+                }
+                "over the size bound" => fs::write(&file, vec![b'x'; 4 * 1024 * 1024 + 1]).unwrap(),
+                _ => fs::remove_file(&file).unwrap(),
+            }
+            // Alice's write fails; her report may not be `observed`, but it
+            // ends her admission all the same.
+            let input = f.write_input("a.txt", "alice\n");
+            let event = f.claude_event(ALICE, "alice-1", "PostToolUseFailure", "Write", input);
+            f.hook("claude-code", None, &event);
+            bob.join().unwrap()
+        });
+        assert_eq!(bob.coverage, "denied_stale", "{reason}: {bob:?}");
+        let told = bob.reason.clone().unwrap();
+        assert!(told.contains("\"a.txt\""), "{reason}: {told}");
+        assert!(told.contains("Read each file again"), "{reason}: {told}");
+        if result == "refused_unreadable" {
+            assert!(told.contains("can no longer be read"), "{reason}: {told}");
+            assert!(bob.detail.contains("a.txt"), "{reason}: {}", bob.detail);
+        }
+        let waited = f.events(&["write_waited"]);
+        assert_eq!(waited.len(), 1, "{reason}: {waited:?}");
+        assert_eq!(waited[0]["result"], result, "{reason}");
+        let refused = f.events(&["write_refused"]);
+        assert_eq!(refused.len(), 1, "{reason}: {refused:?}");
+        assert_eq!(refused[0]["kind"], "stale_base", "{reason}");
+
+        // The host delivers the same call again: the kept refusal, not a
+        // historical conflict.
+        let again = f.codex(BOB, "bob-1", "PreToolUse", None);
+        assert_eq!(again.coverage, "denied_stale", "{reason}: {again:?}");
+        assert_eq!(again.reason, bob.reason, "{reason}");
+        assert_eq!(f.events(&["write_waited"]).len(), 1, "{reason}");
+        // A retry is a new call, and is not refused for this change again.
+        let retry = f.codex(BOB, "bob-2", "PreToolUse", None);
+        assert_ne!(retry.coverage, "denied_stale", "{reason}: {retry:?}");
+    }
 }
 
 /// A holder that never lets go: the wait ends with today's conflict

@@ -1,7 +1,7 @@
 # Look up symbols and affected files
 
 The source index finds definitions and name mentions in Rust, Python,
-TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP and C++; `langspan doctor`
+TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++ and Kotlin; `langspan doctor`
 lists them. A Java definition is exported when another package can reach it:
 `public` or `protected`, or a member of an interface that is not `private`.
 A C# definition is exported when another assembly can reach it: `public`,
@@ -20,6 +20,11 @@ a `const` or `constexpr` object unless it is `extern`. A function declared in
 a class, or defined under a qualified name such as `Orders::place`, is a
 method; a named namespace is a module; a template's signature keeps its
 `template <...>`.
+A Kotlin definition (`.kt`, `.kts`) is exported unless it, or a class or
+object around it, is `private` or `internal`. A `fun` in a class, object or interface is a method and one inside
+a function is not indexed; a `const val`, a `val` at the top of a file and an
+enum entry are constants. `import shop.cart.Cart` resolves to
+`shop/cart/Cart.kt` under a directory above the importing file.
 A Ruby method is exported unless a bare `private` or `protected` precedes it
 in its class, it follows `private def`, or `private :name` names it; a
 constant is exported unless `private_constant` names it. Only that text is
@@ -146,8 +151,8 @@ definition was found:
   `src/store/index.ts` or the `.ts` file a `./store.js` is built from), Python
   modules, Rust `crate::`, `super::` and `self::` paths, and a C or C++
   `#include "..."` from the including file's directory, and a Ruby
-  `require_relative`, and a PHP `require` or `include` of a literal path, are
-  resolved. A Ruby `require` goes through the load path, which is not read.
+  `require_relative`, a PHP `require` or `include` of a literal path, and a
+  Kotlin `import` of a type in a file named after it, are resolved. A Ruby `require` goes through the load path, which is not read.
 - `name`: every function, method or type of the name. Go, Java and C# imports
   name packages and namespaces, not files, so their steps are always found
   by name.

@@ -556,3 +556,60 @@ fn cpp_parameter_counts() {
     assert_eq!(a("class Orders"), None);
     assert_eq!(a("namespace shop"), None);
 }
+
+#[test]
+fn kotlin_call_sites_count_arguments_and_say_when_they_cannot() {
+    let source = "fun run() {\n    orders.place(cart, 2)\n    a?.audit()\n    total(cart = c, coupon = null)\n    listOf(*items)\n    retry(3) { send() }\n    each { it }\n    Orders(Cart())\n}\n";
+    assert_eq!(
+        found(Language::Kotlin, source),
+        [
+            call("place", 2, Some(2), true),
+            call("audit", 3, Some(0), true),
+            call("total", 4, Some(2), false),
+            call("listOf", 5, None, false),
+            // The trailing lambda is one more argument.
+            call("retry", 6, Some(2), false),
+            call("send", 6, Some(0), false),
+            call("each", 7, Some(1), false),
+            call("Orders", 8, Some(1), false),
+            call("Cart", 8, Some(0), false),
+        ]
+    );
+    let multiline = "fun run() {\n    retry(3) {\n        send()\n    }\n}\n";
+    let retry = calls(Language::Kotlin, multiline.as_bytes()).unwrap();
+    // A write to the lambda's lines may change the call.
+    assert_eq!(retry[0].lines, (2, 4), "{retry:?}");
+}
+
+#[test]
+fn kotlin_parameter_counts() {
+    let a = |signature: &str| arity(Language::Kotlin, signature);
+    let counts = |min, max| {
+        Some(Arity {
+            min,
+            max,
+            receiver: false,
+        })
+    };
+    assert_eq!(
+        a("fun place(cart: Cart, coupon: String? = null): Order"),
+        counts(1, Some(2))
+    );
+    assert_eq!(a("fun audit()"), counts(0, Some(0)));
+    assert_eq!(
+        a("private fun helper(x: Int = 1, vararg rest: String): Int"),
+        counts(0, None)
+    );
+    assert_eq!(
+        a("fun log(vararg lines: String, level: Int)"),
+        counts(1, None)
+    );
+    // As stored for a method: modifiers a top-level function cannot take.
+    assert_eq!(
+        a("override suspend fun save(order: Order)"),
+        counts(1, Some(1))
+    );
+    // Not a function.
+    assert_eq!(a("class Orders(val cart: Cart)"), None);
+    assert_eq!(a("const val LIMIT"), None);
+}
