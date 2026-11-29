@@ -734,6 +734,10 @@ fn cut_message_line(line: String, message: &langspan_core::Message) -> String {
 /// and files, within `MESSAGE_LINE_LIMIT`.
 fn message_line(message: &langspan_core::Message) -> String {
     let mut line = match &message.from {
+        Some(session) if message.sender_source.as_deref() == Some("given") => format!(
+            "- From session {} (sender given by hand)",
+            clean(session, 128)
+        ),
         Some(session) => format!("- From session {}", clean(session, 128)),
         None => "- From the owner".into(),
     };

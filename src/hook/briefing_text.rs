@@ -951,6 +951,7 @@ fn message(from: Option<&str>, to: langspan_core::Recipient, text: &str) -> Mess
         acknowledged: Vec::new(),
         retracted: false,
         remote: false,
+        sender_source: None,
     }
 }
 

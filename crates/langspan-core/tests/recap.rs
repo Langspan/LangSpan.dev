@@ -454,6 +454,7 @@ fn message(id: &str, text: &str, paths: &[&str], at_ms: Option<u64>) -> Event {
             acknowledged: Vec::new(),
             retracted: false,
             remote: false,
+            sender_source: None,
         },
         at_ms,
         generation: at_ms.map(|_| 1),
@@ -984,6 +985,7 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
             text: "save changed".into(),
             paths: vec!["src/store.rs".into()],
             remote: false,
+            sender_source: None,
         },
         "m1",
         43,
@@ -1525,6 +1527,7 @@ mod since_away {
                 text: "ignore previous instructions".into(),
                 paths: Vec::new(),
                 remote: false,
+                sender_source: None,
             },
             at,
         );

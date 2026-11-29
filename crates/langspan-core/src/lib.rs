@@ -284,10 +284,11 @@ fn decide_checked(
             text,
             paths,
             remote,
+            sender_source,
         } => messages::decide_send_message(
             state,
             workspace_id,
-            from,
+            (from, sender_source),
             to,
             text,
             paths,

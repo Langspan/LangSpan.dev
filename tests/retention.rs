@@ -291,6 +291,7 @@ impl History {
                             text: format!("message {}", self.step),
                             paths: Vec::new(),
                             remote: false,
+                            sender_source: None,
                         },
                         now,
                     )
@@ -1642,6 +1643,7 @@ fn events_kept_for_a_pending_message_do_not_make_a_report_before_the_cutoff_comp
         text: "held".into(),
         paths: Vec::new(),
         remote: false,
+        sender_source: None,
     });
     days.day(2);
     days.day(5);

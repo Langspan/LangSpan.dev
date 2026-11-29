@@ -14,6 +14,7 @@ mod formatters;
 mod git_commands;
 mod git_push;
 mod parse;
+pub mod sender;
 mod snapshot;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
@@ -90,6 +91,10 @@ pub struct Record {
     /// record (ADR 0026).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub commit_mine: bool,
+    /// The command runs `langspan message`, `handoff` or `remember`: while
+    /// it runs, that command takes its sender from this record (issue #64).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub names_sender: bool,
     /// Once finished: of `changed`, the paths another session's hooked edit
     /// tool made what they are now while this run was going. They are that
     /// session's (its own hooks recorded them), not this run's.
@@ -176,19 +181,42 @@ pub fn runs_commit_mine(command: &str) -> bool {
             || command.contains("adopt"))
 }
 
+/// Whether a shell command runs `langspan message`, `handoff` or
+/// `remember`, which take their sender from the running call (issue #64).
+pub fn runs_sender_command(command: &str) -> bool {
+    command.contains("langspan")
+        && ["message", "handoff", "remember"]
+            .iter()
+            .any(|word| command.contains(word))
+}
+
 /// The sessions with a `langspan commit --mine` (or `status --mine`)
 /// command running now in the physical workspace `workspace`, from their
 /// run records. A session's open
 /// records are closed when its reply or the session ends (`close_session`),
 /// so an ended session is not among them.
 pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
+    running_sessions(state_dir, workspace, |record| record.commit_mine)
+}
+
+/// The sessions with a `langspan message`, `handoff` or `remember` command
+/// running now in `workspace`, by the same records.
+pub fn sending_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
+    running_sessions(state_dir, workspace, |record| record.names_sender)
+}
+
+fn running_sessions(
+    state_dir: &Path,
+    workspace: &Path,
+    wanted: impl Fn(&Record) -> bool,
+) -> BTreeSet<String> {
     let now = now_ms();
     listing(state_dir)
         .into_iter()
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_record(&path))
         .filter(|record| {
-            record.commit_mine
+            wanted(record)
                 && record.finished_ms.is_none()
                 && record.workspace.as_deref() == Some(workspace)
         })
@@ -1646,6 +1674,7 @@ mod diff {
             named: Vec::new(),
             background: false,
             commit_mine: false,
+            names_sender: false,
             edited_elsewhere: Vec::new(),
             reformatted: Vec::new(),
             command: None,

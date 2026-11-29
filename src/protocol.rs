@@ -68,6 +68,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
     ("same_task", None),
+    ("sender_source", None),
     ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
@@ -344,6 +345,9 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     // Stored objects an earlier client reads with unknown fields refused
     // (ADR 0041): a link's choice, a sent message's flag and what a
     // teammate's publication carries.
+    if !granted.has("sender_source") {
+        strip(value, is_message, &["sender_source"]);
+    }
     if !granted.has("remote_messages") {
         strip(value, is_remote_link, &["share_messages"]);
         strip(value, is_message, &["remote"]);
@@ -675,6 +679,10 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
             symbol_findings, ..
         } if !granted.has("symbol_findings") => *symbol_findings = None,
         Command::CheckCalls { renamed, .. } if !granted.has("rename_holds") => renamed.clear(),
+        // The sender is still recorded; only where it came from is lost.
+        Command::SendMessage { sender_source, .. } if !granted.has("sender_source") => {
+            *sender_source = None;
+        }
         // Decided per file, as ADR 0043 keeps a request without keys.
         Command::AdmitTool { keys, .. } if !granted.has("versioned_keys") => keys.clear(),
         _ => {}

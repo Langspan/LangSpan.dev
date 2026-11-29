@@ -77,6 +77,12 @@ pub struct Message {
     /// machines for `REMOTE_MESSAGE_MS` (ADR 0041). Absent means local.
     #[serde(default, skip_serializing_if = "is_false")]
     pub remote: bool,
+    /// Where `from` came from: `shell_hook` (the session whose shell tool
+    /// ran the command), `given` (typed by hand) or `mcp` (the caller's
+    /// own claim). Absent for the owner and in a record from before issue
+    /// #64. Not authentication (ADR 0009).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_source: Option<String>,
 }
 
 /// A message a session received and that was then withdrawn: the session
@@ -526,6 +532,7 @@ fn sent(
     text: &str,
     paths: &[String],
     remote: bool,
+    sender_source: Option<String>,
 ) -> Result<Decision, CoreError> {
     let generation = state.generation;
     let message = Message {
@@ -542,6 +549,7 @@ fn sent(
         acknowledged: Vec::new(),
         retracted: false,
         remote,
+        sender_source,
     };
     validate_message(&message)?;
     if remote {
@@ -957,7 +965,7 @@ impl Recap {
 pub(crate) fn decide_send_message(
     state: &State,
     workspace_id: &String,
-    from: &Option<String>,
+    (from, sender_source): (&Option<String>, &Option<String>),
     to: &Option<String>,
     text: &str,
     paths: &[String],
@@ -966,6 +974,14 @@ pub(crate) fn decide_send_message(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
+    if let Some(source) = sender_source
+        && !["shell_hook", "given", "mcp"].contains(&source.as_str())
+    {
+        return Err(error(
+            "invalid_message",
+            "The sender source is shell_hook, given or mcp",
+        ));
+    }
     if let Some(from) = from
         && known_session(state, from)?.workspace_id != *workspace_id
     {
@@ -1008,6 +1024,8 @@ pub(crate) fn decide_send_message(
         text,
         paths,
         remote,
+        // Only a session has a source to name; the owner's has none.
+        from.as_ref().and(sender_source.clone()),
     )
 }
 
@@ -1031,6 +1049,7 @@ pub(crate) fn decide_handoff(
         text,
         paths,
         false,
+        None,
     )
 }
 

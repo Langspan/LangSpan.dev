@@ -203,6 +203,7 @@ impl Session<'_> {
             },
             background,
             commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
+            names_sender: call.is_some_and(|call| crate::shell::runs_sender_command(&call.command)),
             edited_elsewhere: Vec::new(),
             reformatted: Vec::new(),
             command: call.map(|call| crate::shell::kept_command(&call.command)),

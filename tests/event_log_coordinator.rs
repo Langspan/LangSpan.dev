@@ -168,6 +168,7 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
                 remote: false,
+                sender_source: None,
             },
         ),
     ];

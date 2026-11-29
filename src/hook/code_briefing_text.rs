@@ -273,6 +273,7 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
             acknowledged: Vec::new(),
             retracted: false,
             remote: false,
+            sender_source: None,
         })
         .collect();
     let matches = vec![NameContext {

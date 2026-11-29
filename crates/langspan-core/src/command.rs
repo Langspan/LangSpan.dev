@@ -468,6 +468,10 @@ pub enum Command {
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]
         remote: bool,
+        /// Where `from` came from: `shell_hook`, `given` or `mcp`. Absent
+        /// in a request from before issue #64 and for the owner.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender_source: Option<String>,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
