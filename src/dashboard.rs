@@ -1150,8 +1150,9 @@ mod tests {
     /// composed style because no browser runs in the suite: the view tabs
     /// change their background at once (eased, a label was drawn in its own
     /// background's color mid-change at 1440 px), and at 390 px the view,
-    /// the title bar's names and the camera toolbar shrink or wrap instead
-    /// of scrolling the page sideways.
+    /// the title bar and the camera toolbar shrink or wrap instead of
+    /// scrolling the page sideways. The title bar names no branch since the
+    /// owner's design pass (issue #730), so it only has to wrap.
     #[test]
     fn the_page_keeps_tab_labels_visible_and_fits_a_phone_width() {
         let composed = page(false).unwrap();
@@ -1160,7 +1161,7 @@ mod tests {
         for rule in [
             ".views .button { transition: none; }",
             ".live{width:min(1440px,100%);min-width:0;",
-            ".live-bar code{min-width:0;overflow-wrap:anywhere}",
+            ".live-bar{min-height:42px;display:flex;flex-wrap:wrap;",
             ".live-tools{position:static;flex-wrap:wrap;",
         ] {
             assert!(style.contains(rule), "missing: {rule}");
