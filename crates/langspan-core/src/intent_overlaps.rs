@@ -46,7 +46,7 @@ pub struct IntentOverlaps {
     pub omitted: u32,
     /// True when LangSpan has not scanned the caller's checkout yet: only
     /// this checkout's work is listed, not that of its other worktrees.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "crate::is_false")]
     pub worktrees_unavailable: bool,
 }
 
