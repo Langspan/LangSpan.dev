@@ -53,3 +53,4 @@ record's new number and isn't listed.
 - [ADR 0044](0044-reserved-numbers.md): Reserved numbers
 - [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources
 - [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode
+- [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host

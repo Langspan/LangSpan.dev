@@ -18,7 +18,7 @@ an edit, and nothing tells LangSpan whether the agent followed it.
 
 | Row | Capability | Decision | Reason |
 | --- | --- | --- | --- |
-| A5 | Hermes plugin | Not now | Not a launch host; no user has asked for it |
+| A5 | Hermes agent adapter | Superseded: planned ([ADR 0053](0053-hermes-agent-adapter.md)) | The owner picked it up. The host turned out to run command hooks, so it needs an adapter like the other hooked hosts, not a plugin |
 | A6 | Rules files for Windsurf, Cline, Copilot and `.cursor/rules` | Not now; after launch | Without hooks there is no admission and no briefing, only advice |
 | A7 | Detecting agent tools installed after setup | Superseded: built (see below) | Install is still an explicit owner step ([ADR 0010](0010-user-level-install.md)); LangSpan now tells the owner when a host it would install is present and uncovered |
 | I7 | An AGENTS.md block and rules-file text | Superseded: built (see below) | Built ahead of the rules-file hosts: an agent without trusted hooks had no way to learn that LangSpan coordinates the repository. It changes the owner's repository only when asked, one marked block at a time |
