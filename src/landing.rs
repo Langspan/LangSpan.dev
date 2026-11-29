@@ -10,6 +10,7 @@
 
 pub mod gate;
 mod hold;
+pub mod promote;
 
 use crate::{
     client,

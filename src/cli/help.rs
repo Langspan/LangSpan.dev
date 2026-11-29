@@ -162,6 +162,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one gets the change merged into its working copy. Any
                                  conflict with an edit changes nothing (exit 1). The
                                  sessions editing those files are told
+  promote [--merge | --dry-run] [--root DIR]
+                                 Open or update the one pull request from the
+                                 integration branch .langspan/land.json names to the
+                                 remote's default branch, through gh: what landed
+                                 since the last promotion merged, and the issues it
+                                 fixes. --merge asks GitHub to merge it at that head
+                                 only once every check on it passed (exit 7 while one
+                                 runs, 1 if one failed). Never pushes
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

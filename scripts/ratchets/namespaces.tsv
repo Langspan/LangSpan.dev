@@ -108,6 +108,7 @@ allow	landing	definitions
 allow	landing	integrate
 allow	landing	ownership
 allow	landing	rewrite
+allow	landing	value
 allow	count	today
 allow	tokens	today
 allow	dashboard	count

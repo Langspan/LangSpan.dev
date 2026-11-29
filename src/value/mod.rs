@@ -10,7 +10,7 @@
 // layer: application
 
 mod dora;
-mod gh;
+pub(crate) mod gh;
 mod github;
 mod history;
 mod log;

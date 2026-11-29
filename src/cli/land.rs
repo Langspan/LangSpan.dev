@@ -562,6 +562,77 @@ pub(crate) fn land_commits(
     Ok(code)
 }
 
+/// `promote [--merge] [--dry-run]`: the operation in
+/// `langspan::landing::promote`, its result printed for a person.
+pub(crate) fn promote(
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::landing::promote::{self, Promoted};
+    let root = match options.remove("--root") {
+        Some(root) => std::path::PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    let merge = options.remove("--merge").is_some();
+    let dry_run = options.remove("--dry-run").is_some();
+    no_unused_options(options)?;
+    if merge && dry_run {
+        return Err("give --merge or --dry-run, not both".into());
+    }
+    let promotion = promote::promote(&root, merge, dry_run)?;
+    let code = promotion.exit_code();
+    if json {
+        println!("{}", serde_json::to_string(&promotion)?);
+        return Ok(code);
+    }
+    let (onto, into) = (&promotion.onto, &promotion.into);
+    let fixes: Vec<String> = promotion.fixes.iter().map(|n| format!("#{n}")).collect();
+    let what = format!(
+        "{} change(s) from {onto} into {into}{}",
+        promotion.changes,
+        if fixes.is_empty() {
+            String::new()
+        } else {
+            format!(", fixing {}", fixes.join(", "))
+        }
+    );
+    match &promotion.result {
+        Promoted::NothingToPromote => {
+            println!("{into} already has every change on {onto}; no pull request is needed.")
+        }
+        Promoted::DryRun { title, body } => println!("Would open or update: {title}\n\n{body}"),
+        Promoted::Opened { url } => println!("Opened {url}: {what}."),
+        Promoted::Updated { url, changed } => println!(
+            "{} {url}: {what}.",
+            if *changed {
+                "Updated"
+            } else {
+                "Already current:"
+            }
+        ),
+        Promoted::MergeRequested { url, checks } => println!(
+            "Asked GitHub to merge {url} at {}: all {checks} check(s) passed on it. {what}; {into}'s own rules decide when it merges.",
+            promotion.head
+        ),
+        Promoted::ChecksPending { url, checks } => println!(
+            "Not merged: {url} has check(s) not finished: {}. Run promote --merge again once they pass.",
+            checks.join(", ")
+        ),
+        Promoted::ChecksFailed { url, checks } => println!(
+            "Not merged: check(s) on {url} did not pass: {}. Fix {onto}, land the fix, and promote again.",
+            checks.join(", ")
+        ),
+        Promoted::HeadNotCurrent {
+            url,
+            pull_request_head,
+        } => println!(
+            "Not merged: {url} is at {pull_request_head}, not {onto}'s {}; GitHub has not caught up. Run promote --merge again.",
+            promotion.head
+        ),
+    }
+    Ok(code)
+}
+
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
 /// `langspan::integrate::ship`, with their results printed for a person.
 pub(crate) fn ship(
