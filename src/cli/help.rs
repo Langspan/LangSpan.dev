@@ -24,7 +24,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  out of the list while that host's hooks report here;
                                  each still answers when called
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
-            [--root DIR] [--onto BRANCH]
+            [--root DIR] [--onto BRANCH] [--replay DIR]
                                  Serve a live, read-only page of every agent on this
                                  machine and every teammate heard from, on loopback.
                                  Prints the URL with this run's access token; --open
@@ -35,6 +35,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  simulated data and reads nothing from the coordinator.
                                  The Value figures read the history of --onto (default:
                                  origin/HEAD) in the repository at --root (default: here)
+                                 --replay DIR adds a Replay view of two benchmark run
+                                 records, one per arm, read from DIR (a benchmark
+                                 output directory, or a directory of such runs)
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,

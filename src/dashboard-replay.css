@@ -1,0 +1,16 @@
+/* The Replay view (issue #495): two arms side by side, one column each,
+   stacked under 760 px. It reuses the dashboard's panel recipe and tokens. */
+#replay-view { display: grid; gap: 18px; margin-bottom: 24px; }
+#replay-view > * { min-width: 0; }
+#replay-view .rp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 759px) { #replay-view .rp-grid { grid-template-columns: minmax(0, 1fr); } }
+#replay-view .rp-arm { border: 1px solid var(--rule); border-radius: 12px; background: var(--raised); padding: 16px; min-width: 0; }
+#replay-view h2 { font-size: 18px; }
+#replay-view h3 { font-size: 16px; }
+#replay-view h4 { font-size: 13px; margin: 14px 0 6px; color: var(--text-muted); }
+#replay-view .rp-label, #replay-view .rp-none { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+#replay-view .rp-figures { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; margin-top: 12px; }
+#replay-view .rp-figures dt { color: var(--text-muted); font-size: 13px; }
+#replay-view .rp-figures dd { font-weight: 650; overflow-wrap: anywhere; }
+#replay-view .rp-figures dd.rp-none { font-weight: 400; }
+#replay-view ul, #replay-view ol { padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
