@@ -162,19 +162,29 @@ answer:
 - `delivery`: from Git in the repository at `--root` (default: the current
   directory), the first-parent commits of `--onto` (default: the branch
   `origin/HEAD` names) as merged changes, its tags as releases, and lead
-  time from a change's first commit to the first tag that contains it.
+  time from a change's landing to the first tag that contains it (issue
+  #743). `delivery.releases` counts, for each release, the changes it was
+  the first to contain by class; `delivery.waiting` counts the changes no
+  release contains yet, how many of them are on `--onto`, and when the
+  oldest landed. `delivery.dora` has each of the last seven days' figures,
+  the week's (`last_7d`) and its DORA band (`bands`: releases elite at
+  seven a week and high at one; lead time elite under 24 hours, high under
+  a week and medium under 30 days), and `batch`, the median landings per
+  promotion.
   When changes land on another branch first and reach `--onto` as squashes,
   name it with `git config langspan.dashboardLanded origin/trunk` (read at
   each request). Its first-parent commits are then the changes (a merge of
   `--onto` back into it is none), `landed_on` names it, and a landing is
   released by the first tag of an `--onto` commit whose tree is the
-  landing's or a newer landing's, as a squash's is.
+  landing's or a newer landing's, as a squash's is. That first `--onto`
+  commit promotes it: `delivery.promotions` lists each promotion of the
+  last seven days with its batch, the landings it was the first to carry.
   `delivery.policy` is the work mix the repository aims for, read from
   `.langspan/work-mix.json` as committed on that branch (issue #741), such as
   `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`; the
   shares are percent and add up to 100, and any other key or version is
-  refused with what is wrong. Its `state` is `none`, with how to declare
-  one, when the branch has no such file. Each window of `delivery.mix` counts
+  refused with what is wrong. Its `state` is `none`, with the default of 70,
+  20 and 10 and how to declare one, when the branch has no such file. Each window of `delivery.mix` counts
   the landings by class in `classes`: `feat` is a feature, `fix` a bug fix,
   `test`, `docs`, `refactor`, `chore` and `ci` are enablers, and a change of
   any other type, or none, is `unclassified`.
@@ -183,7 +193,18 @@ answer:
   with the uncached input, cache reads and output per change apart.
 - `github`: change failure rate, recovery time, the backlog and pull request
   flow, from GitHub through your own `gh` sign-in. It is off until you turn
-  it on (below).
+  it on (below). `github.dora` has the seven days of change failure rate and
+  recovery time with the week's bands (failure rate elite to 5%, high to 10%
+  and medium to 15%; recovery elite under an hour, high under a day and
+  medium under a week). `github.open_by_type` counts open issues by their
+  `type: story`, `type: bug`, `type: enabler` or `type: epic` label (a `bug`
+  label counts as a bug), and the rest as `untyped`. `github.ranking` lists
+  the ten open issues with the highest weighted shortest job first (WSJF)
+  from `.langspan/wsjf.json` on the landing branch, such as
+  `{"version": 1, "ranked": [{"issue": 12, "value": 8, "time": 5, "risk": 3, "size": 2}]}`:
+  WSJF is the value, time criticality and risk reduction added up and divided
+  by the size, to one decimal. Its `state` is `none`, with how to declare
+  one, when the branch has no such file.
 
 The answer lists its confounders. The same log, history, transcripts, GitHub
 answers and time give the same answer; `fixtures/value-v1.json` pins its
