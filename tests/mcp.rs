@@ -1162,6 +1162,29 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
         .await,
     );
     assert!(matches!(sent.outcome, Outcome::MessageSent { .. }));
+    // `to_paths` addresses the sessions concerned with files (roadmap E4);
+    // naming one session as well is refused.
+    let by_path = response(
+        call_tool(
+            &client,
+            "langspan_send_message",
+            json!({"request_id":"m-2", "workspace_id":"workspace", "session_id":"codex.bob",
+                   "text":"shared.rs changed", "paths":[], "to_paths":["src/shared.rs"]}),
+        )
+        .await,
+    );
+    assert!(
+        matches!(&by_path.outcome, Outcome::MessageSent { message }
+            if matches!(message.to, langspan_core::Recipient::Paths { .. }))
+    );
+    let both = call_tool(
+        &client,
+        "langspan_send_message",
+        json!({"request_id":"m-3", "workspace_id":"workspace", "session_id":"codex.bob",
+               "to":"claude-code.alice", "text":"x", "paths":[], "to_paths":["src/shared.rs"]}),
+    )
+    .await;
+    assert_eq!(both.is_error, Some(true), "{both:?}");
 
     let templates = timeout(DEADLINE, client.list_resource_templates(None))
         .await
