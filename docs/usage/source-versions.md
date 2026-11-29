@@ -58,6 +58,36 @@ form and records those versions as the session's own, so a later `expected`
 with that digest passes. The check is advisory: the host writes the file, not
 LangSpan. Without the daemon the call is a tool error.
 
+The following calls and replies come from langspan 0.16.2 serving
+`langspan mcp` in a temporary repository. Session `hookless` read
+`src/notes.txt` when it held `one`, and the file then changed to `two`.
+The admission names the version the session read:
+
+```json
+{"request_id": "a1", "session_id": "hookless", "paths": ["src/notes.txt"], "ttl_ms": 60000, "expected": [{"path": "src/notes.txt", "sha256": "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806"}]}
+```
+
+The reply is `stale_base`, with the version on disk now. `changed_by` is
+`null` because no session's recorded write produced that version:
+
+```json
+{"version":10,"request_id":"a1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"stale_base","stale":[{"path":"src/notes.txt","read":{"type":"present","digest":"2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806"},"current":{"type":"present","digest":"27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"},"changed_by":null}]}}
+```
+
+The same call with a new `request_id` (`a2`) is admitted, because the session
+has been told once. After the session writes `three`, it completes with the
+version it wrote:
+
+```json
+{"request_id": "c2", "session_id": "hookless", "lease_id": "a2", "written": [{"path": "src/notes.txt", "sha256": "f6936912184481f5edd4c304ce27c5a1a827804fc7f329f43d273b8621870776"}]}
+```
+
+```json
+{"version":10,"request_id":"c2","replayed":false,"generation":1,"lease_valid":false,"outcome":{"type":"completed","lease_id":"a2"}}
+```
+
+A later `langspan_admit` whose `expected` names that digest is `admitted`.
+
 ## Lines another session wrote
 
 A session with no recorded version of a file (a Codex session's first edit of

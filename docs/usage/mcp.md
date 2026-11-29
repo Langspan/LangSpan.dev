@@ -71,6 +71,31 @@ goes to that process's standard error. `langspan_land` with `apply` pushes as
 you, and `langspan_commit_mine` commits as you, running your Git hooks. Deny
 any of them in your host's permission settings if agents should not do this.
 
+## Example calls
+
+These are `tools/call` arguments and the text each result carried, from
+langspan 0.16.0 serving `langspan mcp` in a temporary repository. A dry-run
+rename with `langspan_refactor`:
+
+```json
+{"request_id": "m1", "workspace_id": "demo", "operation": "rename", "symbol": "put_file", "to": "send_file"}
+```
+
+```json
+{"plan":{"from":"put_file","to":"send_file","definition":{"path":"src/net.rs","line":2},"files":[{"path":"src/cli.rs","lines":[4]},{"path":"src/net.rs","lines":[2]}],"unresolved":[]},"diff":"--- a/src/cli.rs\n+++ b/src/cli.rs\n@@ -4,1 +4,1 @@\n-    net::put_file(\"a.txt\", 3)\n+    net::send_file(\"a.txt\", 3)\n--- a/src/net.rs\n+++ b/src/net.rs\n@@ -2,1 +2,1 @@\n-pub fn put_file(path: &str, retries: u32) -> bool {\n+pub fn send_file(path: &str, retries: u32) -> bool {\n","applied":false,"exit_code":0,"request_id":"m1"}
+```
+
+A message to the sessions concerned with a file, with `langspan_send_message`.
+`paths` is required and may be empty; `to_paths` chooses the recipients:
+
+```json
+{"request_id": "m5", "workspace_id": "demo", "session_id": "claude-code.carol", "text": "net.rs changes shape.", "paths": [], "to_paths": ["src/net.rs"]}
+```
+
+```json
+{"version":10,"request_id":"m5","replayed":false,"generation":3,"lease_valid":null,"outcome":{"type":"message_sent","message":{"message_id":"m5","workspace_id":"demo","from":"claude-code.carol","to":{"kind":"paths","paths":["src/net.rs"],"at_ms":2318081789,"generation":3},"text":"net.rs changes shape.","paths":[],"sender_source":"mcp"},"now_concerned":[]}}
+```
+
 ## Setup stays a person's command
 
 No tool installs, removes or enables anything, or changes host
@@ -80,6 +105,18 @@ configuration or remote sharing ([ADR 0025](../adr/0025-distribution-lifecycle-a
 server runs in. An agent that finds a missing hook shows the person the dry
 run of the command that fixes it, such as `langspan install --hosts
 claude-code`, and the person runs it with `--apply`.
+
+`langspan_doctor` takes no arguments (`{}`). From langspan 0.16.2, in a
+temporary repository with no host installed, the result's text was the
+following. It is shortened here to three of its eight findings:
+
+```json
+{"problems":0,"findings":[{"ok":true,"detail":"Coordinator reachable, generation 1, protocol 10."},{"ok":true,"detail":"Workspace demo: scanned; repository and branch known; every file versioned."},{"ok":true,"detail":"Workspace demo: index holds 3 of 3 supported source files at their current content."}],"exit_code":0,"request_id":"read"}
+```
+
+A finding with `"ok": false` carries the fix in its `detail`, as the same
+line of `langspan doctor` does. [Troubleshooting](../troubleshooting.md)
+lists them.
 
 ## Live activity as a resource
 

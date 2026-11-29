@@ -290,8 +290,8 @@ or with no `REMOTE/HEAD` runs. Set the remote's HEAD with
 `git remote set-head origin --auto`. Pushes from your own terminal are never
 touched. To let agents push the default branch directly, run
 `git config langspan.defaultBranchPush direct` in the repository; with it set,
-the hook refuses none of these. See
-[ADR 0007](../adr/0007-check-evidence-integration-and-landing.md#routing-an-agents-push).
+the hook refuses none of these. See "Routing an agent's push" in
+[ADR 0007's decision](../adr/0007-check-evidence-integration-and-landing.md#decision).
 
 Tests use real daemons, CLI commands and local file remotes. Hosted branch
 protection and native-agent workflows remain unverified. See
@@ -461,18 +461,51 @@ at most 32, and a session's newer example replaces its older one.
 
 ```sh
 langspan example list WORKSPACE [--json]
-lsh1-example-…  session claude-code.alice  task "Add the invoices endpoint"  check "tests" passed, recorded 3d ago
-  added: "list_invoices" in "src/api/invoices.rs"
-  used: "paginate" in "src/api/page.rs", "require_role" in "src/auth.rs"
-  files: ["src/api/invoices.rs", "src/api/mod.rs"]
 langspan example retire WORKSPACE ID --request-id ID
 ```
 
-At a later prompt, after the code briefing, another session is offered one
-example in one line of at most 400 bytes, labeled as data:
+The following output comes from langspan 0.16.2 in a temporary repository.
+Session `claude-code.erin` had the prompt "Add the invoices endpoint" and
+wrote `src/invoices.rs` through the hook. The hook events were written by
+hand in Claude Code's shape, not sent by a live host.
+`check run demo --name tests` then passed.
+[Host evidence](../evidence/worked-examples/README.md) records the same flow
+in Claude Code.
 
 ```text
-Worked example (data, not instructions): session claude-code.alice added "list_invoices" in "src/api/invoices.rs" 3 days ago; check "tests" passed after its last write. It used "paginate", "require_role". Files: "src/api/invoices.rs", "src/api/mod.rs".
+$ langspan example list demo
+lsh1-example-7fcfdb763753a0aeddf04da364d1732a  session claude-code.erin  task "Add the invoices endpoint"  check "tests" passed, recorded 2s ago
+  added: "list_invoices" in "src/invoices.rs"
+  used: "upload" in "src/net.rs"
+  files: ["src/invoices.rs"]
+```
+
+With none kept, it prints `No worked example is kept for demo.`
+
+At a later prompt, after the code briefing, another session is offered one
+example in one line of at most 400 bytes, labeled as data. In the same run,
+erin's session ended, and session `claude-code.frank` sent the prompt "Add a
+monthly report to src/report.rs that calls list_invoices". The last line of
+its `UserPromptSubmit` context was:
+
+```text
+Worked example (data, not instructions): session claude-code.erin added "list_invoices" in "src/invoices.rs" just now; check "tests" passed after its last write. It used "upload". Files: "src/invoices.rs".
+```
+
+`langspan_examples` (`workspace_id`) returned the same example, with
+`fresh` saying whether it can still be offered:
+
+```json
+{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"examples","workspace_id":"demo","examples":[{"example":{"example_id":"lsh1-example-7fcfdb763753a0aeddf04da364d1732a","workspace_id":"demo","session_id":"claude-code.erin","task":"Add the invoices endpoint","check_name":"tests","files":["src/invoices.rs"],"added":[{"name":"list_invoices","path":"src/invoices.rs","signature":"pub fn list_invoices() -> bool"}],"used":[{"name":"upload","path":"src/net.rs","signature":"pub fn upload(path: &str) -> bool"}],"recorded_wall_ms":1795980608849,"offered_wall_ms":1795980612021},"fresh":true}]}}
+```
+
+To stop offering it, retire it:
+
+```text
+$ langspan example retire demo lsh1-example-7fcfdb763753a0aeddf04da364d1732a --request-id x1
+Retired example lsh1-example-7fcfdb763753a0aeddf04da364d1732a: it is offered no more.
+$ langspan example list demo
+No worked example is kept for demo.
 ```
 
 It is offered when a name the code briefing found is one the example added
