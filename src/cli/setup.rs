@@ -434,7 +434,8 @@ fn no_host(home: &UserHome) -> crate::Error {
 }
 
 /// Claude Code's task skills, beside the general skill: one line each (path
-/// and size) in a dry run. Returns how many files change.
+/// and size) in a dry run, and each one's text in `setup --verbose`. Returns
+/// how many files change.
 fn report_task_skills(
     plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
     install: bool,
@@ -459,7 +460,7 @@ fn report_task_skills(
                 would_be(&plan.path, plan.original.is_some(), plan.planned.is_none())
             );
         } else if !apply {
-            println!("{}", plan.shown());
+            println!("{}", plan.shown(mode == Mode::Plan));
         } else if plan.apply(skill)? {
             match plan.planned {
                 Some(_) => println!("Wrote {}.", plan.path.display()),
