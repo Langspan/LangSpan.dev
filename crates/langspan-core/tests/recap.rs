@@ -888,7 +888,7 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
     let mut state = ready();
     let held = |state: &State| -> Vec<String> {
         state
-            .interface_notices
+            .interface_notices()
             .get("work")
             .into_iter()
             .flatten()
@@ -933,7 +933,7 @@ fn an_added_export_is_recorded_for_history_but_never_held_for_briefings() {
     );
     apply(&mut state, &mixed).unwrap();
     assert_eq!(held(&state), ["n3"]);
-    let kept = &state.interface_notices["work"][0].changes;
+    let kept = &state.interface_notices()["work"][0].changes;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].change, "removed");
     // An addition has its signature and no before.

@@ -99,7 +99,7 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
             format!("the push turn {} onto {}", turn.turn_id, turn.onto),
         );
     }
-    for waiter in state.turn_queues.values().flatten() {
+    for waiter in state.turn_queues().values().flatten() {
         open.insert(
             ("waiter", waiter.ticket.clone()),
             format!("the landing {} waiting for {}", waiter.ticket, waiter.onto),

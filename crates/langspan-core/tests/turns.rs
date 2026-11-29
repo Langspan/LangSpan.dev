@@ -592,7 +592,7 @@ fn a_waiting_landing_can_be_cancelled_and_a_restart_empties_the_line() {
     ));
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     assert!(
-        state.turn_queues.is_empty(),
+        state.turn_queues().is_empty(),
         "nobody waits across a restart"
     );
     assert!(matches!(

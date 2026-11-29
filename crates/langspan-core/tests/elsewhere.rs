@@ -96,7 +96,7 @@ fn renamed() -> State {
 }
 
 fn notice(state: &State) -> &InterfaceNotice {
-    &state.interface_notices["tree"][0]
+    &state.interface_notices()["tree"][0]
 }
 
 fn call() -> CallSite {
