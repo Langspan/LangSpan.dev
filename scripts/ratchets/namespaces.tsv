@@ -77,6 +77,7 @@ namespace	test_output	application
 namespace	definitions	application
 namespace	briefing	application
 namespace	today	application
+namespace	briefing_stats	application
 namespace	count	application
 namespace	tokens	application
 namespace	value	application
