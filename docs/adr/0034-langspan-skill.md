@@ -118,10 +118,11 @@ the project files a given session's chain includes.
 ## Consequences
 
 - An agent with the skill installed can follow LangSpan's messages without
-  instructions in every prompt. Whether it does is not yet observed: the
-  acceptance run, in which an agent given only the skill re-reads and retries
-  after a stale-source refusal and uses `commit --mine` in a shared checkout,
-  is left to the maintainers.
+  instructions in every prompt. On Claude Code it did in two runs: given only
+  the skill, the agent re-read and retried after a stale-source refusal and
+  used `commit --mine` in a shared checkout
+  ([evidence](../evidence/skill-general/README.md)); that run does not show the
+  skill was the cause.
 - The skill describes only what the code does today, and a renamed command,
   option, tool or message fails a test. A change of behavior that keeps the
   same words is not caught: the text must still be read when behavior
