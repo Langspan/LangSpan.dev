@@ -297,7 +297,7 @@ every other option
 
 ## langspan check run w --name n -- true
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
-same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
+same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
 --help -h
   exit 0: the help
 --name
@@ -307,7 +307,7 @@ every other option
 
 ## langspan check status w
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
-same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --name --share-task --share-messages --onto --timeout-s --wait-s --session --to --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
+same: --json --apply --tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --off --state-dir --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --name --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --home --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
 --help -h
   exit 0: the help
 every other option
@@ -318,7 +318,7 @@ alone: exit 1: {"level":"error","message":"coordination unavailable: No such fil
 same: --json --apply --off --state-dir --home
 --help -h
   exit 0: the help
---tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --to-path --from --adopt --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
+--tripwire --since-away --since-seq --open --allow-network --demo --check-again --sync --rebase --adapt-renames --symbols --publish-as-branch --mine --same-task --detail --rank --renamed --recent --all --skill --purge --create --yes --verbose --switch --request-id --summary --changes --reads --ttl-ms --after --limit --workspace --root --budget-ms --event --settings --prompt-summary --code-briefing --presence --presence-minutes --max-peers --remote --share-task --share-messages --onto --timeout-s --wait-s --session --to --parameter --default --to-path --from --adopt --hosts --listen -m --message --statusline --deadline-ms --forget --since --sound --depth --path --out --in --before --at --keep-days --month --weeks --days --format --file --tools --host --mcp-tools --wait-ms --max-hops --mode --outline-reads
   exit 1: {"level":"error","message":"--name NAME is required: it is how this check's evidence is found again"}
 --name
   exit 1: {"level":"error","message":"give the check command after --, for example: -- cargo test"}
@@ -546,6 +546,24 @@ same: --json --state-dir --request-id --session
   exit 1: {"level":"error","message":"a rename names one definition: give --symbol once"}
 --to
   exit 1: {"level":"error","message":"duplicate option --to"}
+--home
+  exit 1: {"level":"error","message":"--home is valid only for `install`, `uninstall`, `doctor` and `hosts`"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
+## langspan refactor add-parameter w --symbol a --parameter p --default d
+alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
+same: --json --state-dir --request-id --session
+--apply
+  exit 1: {"level":"error","message":"--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)"}
+--help -h
+  exit 0: the help
+--symbol
+  exit 1: {"level":"error","message":"a parameter is added to one definition: give --symbol once"}
+--parameter
+  exit 1: {"level":"error","message":"duplicate option --parameter"}
+--default
+  exit 1: {"level":"error","message":"duplicate option --default"}
 --home
   exit 1: {"level":"error","message":"--home is valid only for `install`, `uninstall`, `doctor` and `hosts`"}
 every other option

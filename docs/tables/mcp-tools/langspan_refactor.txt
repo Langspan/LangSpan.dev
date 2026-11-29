@@ -1,1 +1,1 @@
-Plan a rename of one definition and the identifiers written as its name; with apply, write it as one admitted change of a session
+Plan a rename of one definition and the identifiers written as its name, or a new last parameter with a default argument in every call; with apply, write it as one admitted change of a session

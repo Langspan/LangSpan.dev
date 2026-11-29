@@ -625,10 +625,19 @@ pub(super) struct RefactorArgs {
     pub(super) request_id: String,
     pub(super) workspace_id: String,
     pub(super) operation: RefactorOperation,
-    /// The name of the definition to rename: one identifier.
+    /// The name of the definition to change: one identifier.
     pub(super) symbol: String,
-    /// Its new name: one identifier.
-    pub(super) to: String,
+    /// For rename: its new name, one identifier.
+    #[serde(default)]
+    pub(super) to: Option<String>,
+    /// For add_parameter: the parameter as the definition writes it, for
+    /// example `retries: u32`.
+    #[serde(default)]
+    pub(super) parameter: Option<String>,
+    /// For add_parameter: the argument every call passes for it, for
+    /// example `3`.
+    #[serde(default)]
+    pub(super) default: Option<String>,
     /// The session the change is journaled as, `SOURCE.HOST` (for example
     /// `claude-code.alice`); needed only with apply.
     #[serde(default)]
@@ -644,6 +653,9 @@ pub(super) struct RefactorArgs {
 pub(super) enum RefactorOperation {
     /// Rename one definition and every identifier written as its name.
     Rename,
+    /// Add a last parameter to one definition and a default argument to
+    /// every call.
+    AddParameter,
 }
 
 impl RefactorArgs {
@@ -653,21 +665,44 @@ impl RefactorArgs {
         &self,
         state_dir: &std::path::Path,
     ) -> Result<(crate::refactor::Report, u8), crate::Error> {
-        let RefactorOperation::Rename = self.operation;
         if self.apply && self.session_id.is_none() {
             return Err("apply needs session_id: the session the change is journaled as (SOURCE.HOST, for example claude-code.alice)".into());
         }
-        let rename = crate::refactor::Rename {
-            workspace: &self.workspace_id,
-            names: crate::refactor::Names {
-                from: &self.symbol,
-                to: &self.to,
-            },
-            session: self.session_id.as_deref(),
-            request_id: Some(&self.request_id),
-            apply: self.apply,
+        fn needs<'a>(field: &'a Option<String>, name: &str) -> Result<&'a str, crate::Error> {
+            field
+                .as_deref()
+                .ok_or_else(|| format!("this operation needs {name}").into())
+        }
+        let (session, request_id) = (self.session_id.as_deref(), Some(self.request_id.as_str()));
+        let report = match self.operation {
+            RefactorOperation::Rename => {
+                let rename = crate::refactor::Rename {
+                    workspace: &self.workspace_id,
+                    names: crate::refactor::Names {
+                        from: &self.symbol,
+                        to: needs(&self.to, "to: the new name")?,
+                    },
+                    session,
+                    request_id,
+                    apply: self.apply,
+                };
+                crate::refactor::rename(state_dir, &rename)?
+            }
+            RefactorOperation::AddParameter => {
+                let add = crate::refactor::AddParameter {
+                    workspace: &self.workspace_id,
+                    addition: crate::refactor::Addition {
+                        symbol: &self.symbol,
+                        parameter: needs(&self.parameter, "parameter: the parameter's text")?,
+                        default: needs(&self.default, "default: the argument each call passes")?,
+                    },
+                    session,
+                    request_id,
+                    apply: self.apply,
+                };
+                crate::refactor::add_parameter(state_dir, &add)?
+            }
         };
-        let report = crate::refactor::rename(state_dir, &rename)?;
         let code = u8::from(self.apply && !report.applied);
         Ok((report, code))
     }

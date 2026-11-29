@@ -26,7 +26,7 @@ often.
 | B17 | Typed intents (rename, add a parameter) with conflict prediction | `intent set` on paths with a summary | Path-level intents are shown to miss conflicts that typed ones would predict |
 | B18 | `plan_work`: work units split into independent groups, checked live | None | Measurement shows planning collisions that briefings do not prevent |
 | B19 | A queue of collided work to reconcile | None | Collisions are frequent enough to need a queue |
-| B20 | Typed refactor operations over definitions and call sites, and recipes | `refactor rename`: one definition and every identifier naming it, matched by name, as one admitted write of a session; see [B20](#b20-the-rename-built-first) | Met: graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) was built ahead of its own condition. `refactor rename` built 28 November 2026 at the owner's request ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)); the MCP tool `langspan_refactor` runs the same rename; `add_parameter`, `move` and recipes are not built yet. Not yet run on a host |
+| B20 | Typed refactor operations over definitions and call sites, and recipes | `refactor rename`: one definition and every identifier naming it, matched by name, as one admitted write of a session; see [B20](#b20-the-rename-built-first) | Met: graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) was built ahead of its own condition. `refactor rename` built 28 November 2026 at the owner's request ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)); the MCP tool `langspan_refactor` runs the same rename; `refactor add-parameter` built 29 November 2026, in the CLI and the MCP tool; `move` and recipes are not built yet. Not yet run on a host |
 | C5 | Briefings that learn from hits and misses per repository | Fixed bounds and relevance rules ([ADR 0004](0004-automatic-peer-briefing.md)) | Hit and miss rates are measured |
 | C11 | Worked examples from finished, tested tasks | The rules of what qualifies and what is offered, and the events that keep examples (`example_recorded`, `example_shown`, `example_retired`; capability `worked_examples`), in the core (`examples.rs`); not yet recorded or offered | Taken up on 28 November 2026 at the owner's request, before a run showed it; issue #48 builds it in slices, and its retained run is the measurement |
 
@@ -59,6 +59,15 @@ Each choice is the smallest that meets the issue's criteria for `rename`.
   peers working on callers the rename rewrote are still told.
 - The dry run is the default, so the issue's `--apply` stays the only form
   that writes.
+- `add_parameter` reuses all of it: the search, the index's one definition,
+  and the write. Each site's role is read from its parents in the syntax tree
+  (`langspan_graph::Role`): the definition takes the new parameter last, each
+  call takes the default argument last, an import is left. "With a default
+  argument" means the caller-side default every call passes, since most indexed
+  languages have no default parameters; a language that has them can be given
+  one in `--parameter`. A use that is not a call, or a list ending in an item a
+  new last item cannot follow (a spread, keyword or default item, a variadic,
+  C's `(void)`), refuses `--apply`, so no call is left without the argument.
 
 ## Roadmap
 

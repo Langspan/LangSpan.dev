@@ -576,5 +576,43 @@ again is answered as the same call, so a retry after a refusal needs a new one.
 An agent can ask for the same rename with the MCP tool `langspan_refactor`:
 `operation` `rename`, `symbol`, `to`, `request_id`, and with `apply` true the
 `session_id` to journal it as. Its result is the `--json` report with
-`exit_code` and `request_id` added. Adding a parameter, moving a definition and
-recipes are not built yet ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).
+`exit_code` and `request_id` added.
+
+## Add a parameter across files
+
+`refactor add-parameter` adds a last parameter to one function's definition
+and passes a default argument last in every call, as one change:
+
+```sh
+./target/release/langspan refactor add-parameter PROJECT --symbol upload \
+  --parameter 'retries: u32' --default 3
+```
+
+```text
+Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:1): 2 line(s) in 2 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -5,1 +5,1 @@
+-    net::upload("upload");
++    net::upload("upload", 3);
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -1,1 +1,1 @@
+-pub fn upload(path: &str) -> usize {
++pub fn upload(path: &str, retries: u32) -> usize {
+```
+
+The files are searched, and the plan written, as for a rename. Each site's
+place in the syntax tree decides what changes: a definition with a parameter
+list takes `--parameter` as its last item, a call takes `--default` as its last
+argument, and an import is left. Both texts are written as given, at most 256
+bytes each on one line. Besides the rename's conditions, `--apply` changes
+nothing when a site is used as a value rather than called (`run(upload)`), or
+when a list ends in an item a new one cannot follow: a spread or splat, a
+keyword or named argument, a parameter with a default, an optional or variadic
+parameter, or C's `(void)`. `--json` lists these with `why` `not_called` or
+`no_room`, and the plan has `parameter` with its `text` and `default`. Peers
+working on the affected files are told of the definition's new signature.
+`langspan_refactor` runs it as `operation` `add_parameter`, with `symbol`,
+`parameter` and `default`. Moving a definition and recipes are not built yet
+([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).

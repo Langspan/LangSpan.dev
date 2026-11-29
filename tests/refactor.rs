@@ -284,6 +284,69 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
     assert!(out.contains("no definition of upload"), "{out}");
 }
 
+/// `refactor add-parameter` plans with the same search and writes through
+/// the same admitted write: its dry run, its write on disk and in the
+/// journal, and the index telling a peer on a caller of the new signature.
+#[test]
+fn add_parameter_passes_the_default_in_every_call_and_a_peer_is_told_the_new_signature() {
+    let w = World::new();
+    let add = |extra: &[&str]| {
+        let mut args = vec![
+            "refactor",
+            "add-parameter",
+            "app",
+            "--symbol",
+            "upload",
+            "--parameter",
+            "retries: u32",
+            "--default",
+            "3",
+        ];
+        args.extend_from_slice(extra);
+        w.cli(&args)
+    };
+    let new_net = NET.replace("(path: &str)", "(path: &str, retries: u32)");
+    let new_cli = CLI.replace("net::upload(\"upload\")", "net::upload(\"upload\", 3)");
+    let (code, out) = add(&[]);
+    assert_eq!(code, 0, "{out}");
+    for line in [
+        "Add parameter retries: u32 to upload, passing 3 in each call (defined at src/net.rs:1): 2 line(s) in 2 file(s).\n",
+        "-    net::upload(\"upload\");\n+    net::upload(\"upload\", 3);\n",
+        "+pub fn upload(path: &str, retries: u32) -> usize {\n",
+        "  docs/usage.md:1: in a file the index does not parse\n",
+        "Dry run: nothing was changed. Add --apply",
+    ] {
+        assert!(out.contains(line), "{line:?} missing from {out}");
+    }
+    assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
+    // Bob reads the caller, as a peer working on it.
+    w.reads("bob", "b0", "src/cli.rs");
+
+    let (code, out) = add(&["--apply", "--session", "claude-code.alice"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Applied: 2 file(s) written"), "{out}");
+    assert_eq!(w.file("src/net.rs"), new_net);
+    assert_eq!(w.file("src/cli.rs"), new_cli);
+    assert_eq!(w.file("docs/usage.md"), USAGE);
+    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+        .into_iter()
+        .filter(|entry| entry.session_id == "claude-code.alice")
+        .map(|entry| entry.path)
+        .collect();
+    for path in ["src/net.rs", "src/cli.rs"] {
+        assert!(journaled.contains(&path.to_owned()), "{journaled:?}");
+    }
+    let context = support::wait_for("bob to be told", WAIT, || {
+        let prompt = json!({"hook_event_name": "UserPromptSubmit", "prompt": "carry on"});
+        w.claude("bob", prompt)
+            .1
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "not yet".into())
+    });
+    assert!(context.contains("retries: u32"), "{context}");
+    assert!(context.contains("claude-code.alice"), "{context}");
+}
+
 /// The MCP tool runs the same operation as the CLI, through a real
 /// `langspan mcp` child process: what is verified is the tool's arguments
 /// and its result as a host sees them, and the write on disk and in the
@@ -344,6 +407,29 @@ async fn the_mcp_tool_plans_a_rename_and_applies_it_as_the_session_s_change() {
     for (path, text) in FILES {
         assert_eq!(w.file(path), *text, "{path}");
     }
+
+    let add = json!({"operation": "add_parameter", "to": null, "parameter": "retries: u32", "default": "3"});
+    let planned = call("r-add", add).await;
+    let value = planned.structured_content.unwrap();
+    assert_eq!(value["exit_code"], 0, "{value}");
+    assert_eq!(
+        value["plan"]["parameter"],
+        json!({"text": "retries: u32", "default": "3"})
+    );
+    assert!(
+        value["diff"]
+            .as_str()
+            .unwrap()
+            .contains("+    net::upload(\"upload\", 3);\n"),
+        "{value}"
+    );
+    let missing = call("r-add-missing", json!({"operation": "add_parameter"})).await;
+    assert_eq!(missing.is_error, Some(true), "{missing:?}");
+    let value = missing.structured_content.unwrap();
+    assert_eq!(
+        value["message"],
+        "this operation needs parameter: the parameter's text. Nothing was written."
+    );
 
     let unnamed = call("r-unnamed", json!({"apply": true})).await;
     assert_eq!(unnamed.is_error, Some(true), "{unnamed:?}");

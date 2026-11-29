@@ -43,7 +43,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_policy` | Read the coordination policy table in effect for a workspace: each case, advisory, wait or refuse, whether it can be set, and a wait's bound |
 | `langspan_recall` | Search a workspace's remembered notes: every query word in a note's text or paths, without case; best first, at most 50 |
 | `langspan_recap` | Summarize one workspace's recorded activity, checks, notes and pending messages |
-| `langspan_refactor` | Plan a rename of one definition and the identifiers written as its name; with apply, write it as one admitted change of a session |
+| `langspan_refactor` | Plan a rename of one definition and the identifiers written as its name, or a new last parameter with a default argument in every call; with apply, write it as one admitted change of a session |
 | `langspan_references` | Find name mentions, with coverage and truncation |
 | `langspan_remember` | Keep a local note about the workspace, named files or one definition (`symbol`), with up to 4 `tags` |
 | `langspan_report` | The coordination report: per session and per host kind, edits admitted and not compared, shell writes seen after, reads, intents, refusals, unchanged retries and briefings, within 2,400 bytes |
