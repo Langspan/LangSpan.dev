@@ -28,7 +28,7 @@ often.
 | B19 | A queue of collided work to reconcile | None | Collisions are frequent enough to need a queue |
 | B20 | Typed refactor operations over definitions and call sites, and recipes | None | Graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) exists to resolve call sites |
 | C5 | Briefings that learn from hits and misses per repository | Fixed bounds and relevance rules ([ADR 0004](0004-automatic-peer-briefing.md)) | Hit and miss rates are measured |
-| C11 | Worked examples from finished, tested tasks | None | A run shows agents repeating solved tasks |
+| C11 | Worked examples from finished, tested tasks | The rules of what qualifies and what is offered, in the core (`examples.rs`); not yet recorded or offered | Taken up on 28 November 2026 at the owner's request, before a run showed it; issue #48 builds it in slices, and its retained run is the measurement |
 
 ## Consequences
 
