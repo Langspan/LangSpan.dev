@@ -702,6 +702,22 @@ agent can ask for it too.
 | Denial of service | At most 256 files are read, each bounded to 1 MiB; the search and the admission each have a 10 s deadline. |
 | Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. An agent that calls `langspan_refactor` with `apply` writes files it could already edit with its own tools, but through LangSpan rather than its host's edit tool; the host's permission prompt for the MCP tool is the gate, and the write is still admitted against the other sessions first. |
 
+### Bringing a shared checkout up to date
+
+`langspan catch-up` (issue #728) is the one integration command that writes
+the owner's working tree, index and branch, because the owner runs it for
+that purpose. It merges the fetched integration branch into the checkout's
+branch file by file, so that sessions' uncommitted edits stay in place.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The messages it sends come from the owner. The sessions it tells are the writers the line journal names for a file, which are cooperative identifiers, as for `commit --mine`. |
+| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Remaining: a session that writes one of those files in the milliseconds between that last read and the rename loses that write, as with any editor saving over another's; the commit guard and admission do not cover catch-up's own writes. |
+| Repudiation | The branch move is in the reflog (`langspan catch-up`); each message is an event in the coordinator's log. |
+| Information disclosure | Paths are repository text, printed with control characters replaced. Messages name at most 10 paths and stay on this machine. |
+| Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
+| Elevation of privilege | It writes only inside the checkout, as the owner, with the owner's Git configuration (its clean filters run when files are hashed, as for `git status`). It fetches with the owner's credentials and no prompt, as for `land`, and never pushes. |
+
 ### Shipping commits to a pull-request branch
 
 `langspan ship BRANCH COMMIT...` and `ship BRANCH --sync` (issue #683) push

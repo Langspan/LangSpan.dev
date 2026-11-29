@@ -3,9 +3,13 @@
 //! an object, a ref under `refs/langspan/`, or a temporary detached worktree
 //! in the system temporary directory. The owner's working tree, index, HEAD
 //! and branches are never changed. See ADR 0007.
+//!
+//! The one exception is `catch_up`, which the owner runs to bring the
+//! checkout's own branch, index and files up to date (issue #728).
 
 pub(crate) mod pick;
 pub mod ship;
+pub mod catch_up;
 
 use crate::git;
 use std::{
