@@ -6,8 +6,9 @@ name: Release
 # the binaries from that tag, run the two-developer demonstration on each,
 # write checksums, an SBOM per target and attestations, attach them to the
 # draft and publish it. verify-published then downloads each archive, checks
-# it and runs the demonstration again; withdraw handles a failure, and
-# homebrew-tap updates the Homebrew formula after a pass.
+# it and runs the demonstration again; withdraw handles a failure, and after
+# a pass homebrew-tap updates the Homebrew formula and npm calls
+# npm-publish.yml to publish the npm packages.
 # release-fixtures and release-fixtures-pr open the pull request that adds
 # the release's golden stores and frozen event-type list, and when it merges
 # release-pr-refresh updates the open release pull request with main.
@@ -568,6 +569,23 @@ jobs:
           fi
           gh api --method PUT "$path" -f branch=main -f sha="$current" \
             -f message="feat: langspan ${TAG#v}" -f content="$(base64 -w0 langspan.rb)" --jq .commit.html_url
+
+  # The npm packages, once every published archive passed verify-published.
+  # Called here because the release event of a release this workflow
+  # publishes starts no workflow; NPM_TOKEN reaches only its npm steps.
+  npm:
+    name: Publish to npm
+    needs: [release-please, verify-published]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read # check out the tag, download the release assets
+      id-token: write # npm provenance
+      attestations: read # gh attestation verify
+    uses: ./.github/workflows/npm-publish.yml # zizmor: ignore[self-repository] - GitHub's documented form for this repository's workflow at this commit; actionlint rejects '$/'
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # A published release that fails verification stops being the one users
   # get: it is marked a prerelease, the previous release becomes latest
