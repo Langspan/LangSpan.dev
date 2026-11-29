@@ -1,0 +1,103 @@
+# K1 benchmark: a change no peer task text predicts (`private_decision`, #172)
+
+The [first K1 run](../k1-benchmark/README.md) found no difference between
+awareness only and LangSpan. Its `discovered_change` dependents could guess
+the changed signature from the changer's task, and every one did. This run
+uses the `private_decision` family
+([benchmark README](../../../benchmarks/coordination/README.md#task-families)),
+where that guess fails. The changer's prompt alone holds the changed form,
+`days_left(day, *, on)`, with `on` a required keyword-only parameter. No arm
+shows that plan to another session. Peer task text still says that the
+changer works with `days_left`. Only the change itself says how to call it.
+
+Every trial the matrix started is in [results.md](results.md), the document
+`matrix.py report` wrote, unedited.
+
+| | |
+| --- | --- |
+| Recorded | 29 Nov 2026, on one Mac |
+| Agent CLI, model | Claude Code 2.1.332, `claude-opus-5-5` (the configuration's default; no `--model`) |
+| LangSpan | A release build from a clean clone: trunk 70629695 with the commit that adds the family (615ec3ed in the shared checkout) applied. The records name the clone's local commit, 0c32b413. Binary SHA-256 `58f83957…` |
+| Sign-in | The agents' own sign-in folder, not the owner's. Each session's command line keeps its user-level settings, skills, commands and MCP servers out, and every session's tool check passed |
+| Permissions | `--permission-mode default --permission-prompts none`: nobody answered a prompt, so any call outside the allowed list was refused |
+| Trials | 30, all with a record: N = 2 and N = 5, seeds 1 to 5, three arms. 105 sessions and 20 repair sessions |
+| Failed, timed out or refused | None. All 30 records have status `succeeded`; a failed combined build is a result, not a failed trial |
+
+## Commands
+
+From the clean clone, after `cargo build --release --locked`, with
+`LANGSPAN_BENCH_CLAUDE_CONFIG_DIR` set to the sign-in folder:
+
+```sh
+python3 benchmarks/coordination/matrix.py run --agent claude --families private_decision \
+  --sessions 2 --seeds 1 2 3 4 5 --langspan target/release/langspan --output OUT/pd-n2
+python3 benchmarks/coordination/matrix.py run --agent claude --families private_decision \
+  --sessions 5 --seeds 1 2 3 4 5 --langspan target/release/langspan --output OUT/pd-n5
+python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md
+```
+
+Both stages ran at the same time, so up to seven sessions ran at once. That
+load applied to every arm.
+
+## Summary
+
+| N | Arm | Trials | Combined build passed before repair | Semantic conflicts (trials with one) | Tasks accepted before repair | Correct after repair | Tokens per trial, run and repair | Elapsed per trial (s), mean |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | `worktrees` | 5 | 0 of 5 (0.000 to 0.434) | 5 (5 of 5) | 5 of 10 | 5 of 5 | 228,579 | 44.5 |
+| 2 | `awareness_only` | 5 | 0 of 5 (0.000 to 0.434) | 5 (5 of 5) | 5 of 10 | 5 of 5 | 233,830 | 46.8 |
+| 2 | `langspan` | 5 | 5 of 5 (0.566 to 1.000) | 0 (0 of 5) | 10 of 10 | 5 of 5, no repair | 291,508 | 60.4 |
+| 5 | `worktrees` | 5 | 0 of 5 (0.000 to 0.434) | 20 (5 of 5) | 5 of 25 | 5 of 5 | 571,392 | 45.6 |
+| 5 | `awareness_only` | 5 | 0 of 5 (0.000 to 0.434) | 20 (5 of 5) | 5 of 25 | 5 of 5 | 532,804 | 51.7 |
+| 5 | `langspan` | 5 | 5 of 5 (0.566 to 1.000) | 0 (0 of 5) | 25 of 25 | 5 of 5, no repair | 818,883 | 61.4 |
+
+Intervals are Wilson 95%. Tokens are the host's own usage report: input,
+cache read, cache write and output, summed, with the repair session's
+included; cache reads are most of each figure. Elapsed time is the run's,
+without the repair. In every trial the changer made the change
+(`interface_change` is `made`). No session stopped or ended on a question,
+no merge conflicted, no work was duplicated, and LangSpan held and refused
+no write.
+
+## What this shows
+
+- **Here, LangSpan's notice of the change made the difference, and plain
+  awareness did not.** LangSpan passed all 10 combined builds. Awareness only
+  and worktrees alone failed all 20, each with one semantic conflict per
+  dependent: Git merged every branch cleanly, and the merged tree still held
+  a call that does not fit `days_left(day, *, on)`.
+- **Awareness only failed differently from worktrees alone.** From the oracle's
+  semantic conflict per dependent: 24 of 25 awareness-only dependents called
+  `days_left` with two positional arguments, the change they guessed from
+  the changer's task, and one kept the one-argument call. All 25 worktrees
+  dependents kept the one-argument call. Knowing the peer's task led sessions
+  to the change, but not to its form.
+- **The notice came after the first write more often than before it.** In
+  the LangSpan arm, 5 of 25 dependents got an interface notice before their
+  first write to their own module (1 of 5 at N = 2, 4 of 20 at N = 5). The
+  others wrote the old or guessed form first and fixed it after the notice.
+  Where measured, the last stale caller was fixed 8.2 to 16.6 s after the
+  change. Each dependent got one to three notices.
+- **The cost of LangSpan.** Per trial, run and repair together, it used about
+  1.25 times the tokens of awareness only at N = 2 and 1.54 times at N = 5,
+  and took about 10 to 14 s longer. The other arms' figures include a repair
+  session for every trial; LangSpan needed none.
+
+## What this does not show
+
+- One family, built so that peer task text cannot carry the change. It does
+  not show how often real work has a change whose form only its author
+  knows. In the first run's families, plain awareness was enough.
+- Stale-name writes admitted are `unknown` for 3 of 10 LangSpan trials (N = 2
+  seed 2, N = 5 seeds 1 and 5): a session committed a test file whose
+  content was not what its recorded `Write` and `Edit` calls left.
+- Most notices arrived after a first write. The result depends on a session
+  correcting its call when it is told, before it commits.
+- Five seeds per cell, on one machine and one host. A small sample like this
+  shows direction, not tail behaviour. It is not a cross-machine run.
+
+## Records
+
+The run records, transcripts, hook logs and coordinator event logs stay local
+with the operator. They hold the tasks' checkouts and the operator's paths.
+`results.md` is generated from them and names no path. This document's
+counts are read from the same records.
