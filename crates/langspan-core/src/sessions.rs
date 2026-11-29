@@ -23,7 +23,7 @@ use crate::{
     validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
-use crate::{SessionId, WorkspaceId};
+use crate::{IntentPart, SessionId, WorkspaceId};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -95,6 +95,10 @@ pub struct Intent {
     pub changes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<String>,
+    /// Typed parts of the work: a rename, signature change, removal or move
+    /// of a named symbol (issue #33); older stored intents have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<IntentPart>,
 }
 
 /// Immutable identity of one native tool call. The adapter hashes canonical

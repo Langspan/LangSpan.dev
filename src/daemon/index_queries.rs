@@ -1009,6 +1009,7 @@ pub(super) fn prepare_brief(
         inflight,
         inflight_partial,
         mentioned,
+        typed: super::typed_mentions::typed_mentions(state, graph, session_id, now_ms()),
     }
 }
 

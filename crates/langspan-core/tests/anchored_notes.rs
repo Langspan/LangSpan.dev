@@ -384,6 +384,7 @@ fn brief(
             inflight: Vec::new(),
             inflight_partial: false,
             mentioned: mentioned.iter().map(|name| (*name).into()).collect(),
+            typed: Default::default(),
         },
         now,
     );

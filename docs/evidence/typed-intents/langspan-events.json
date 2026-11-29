@@ -1,0 +1,587 @@
+{
+  "version": 10,
+  "request_id": "read",
+  "replayed": false,
+  "generation": 1,
+  "lease_valid": null,
+  "outcome": {
+    "type": "events",
+    "events": [
+      {
+        "seq": 1,
+        "event": {
+          "type": "booted",
+          "generation": 1
+        }
+      },
+      {
+        "seq": 2,
+        "event": {
+          "type": "conflict_table_loaded",
+          "sha256": "86a8c19bdbddde102aaa360802ea6618c40e6240ed18ce7693bb75f74d240eb3"
+        }
+      },
+      {
+        "seq": 3,
+        "event": {
+          "type": "clock_anchored",
+          "anchor": {
+            "generation": 1,
+            "clock_ms": 2297957552,
+            "wall_ms": 1795948621013
+          }
+        }
+      },
+      {
+        "seq": 4,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "codex",
+            "at_ms": 2297957581,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 5,
+        "event": {
+          "type": "host_not_installed",
+          "host": {
+            "host": "cursor",
+            "at_ms": 2297957581,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 6,
+        "event": {
+          "type": "workspace_registered",
+          "workspace": {
+            "workspace_id": "live",
+            "root": "/work/demo"
+          }
+        }
+      },
+      {
+        "seq": 7,
+        "event": {
+          "type": "workspace_git_observed",
+          "git": {
+            "workspace_id": "live",
+            "repository_id": "local-4a16f626f511b0e40e616d3eed97f9cf",
+            "branch_ref": "refs/heads/main"
+          }
+        }
+      },
+      {
+        "seq": 8,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.alice-0033",
+            "workspace_id": "live",
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 9,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.alice-0033",
+          "at_ms": 2297957641,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 10,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.alice-0033",
+          "bytes": 51,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 11,
+        "event": {
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-10-0",
+            "workspace_id": "live",
+            "branch_ref": "HEAD",
+            "head_oid": "c10f0613a29c57771a0c9707d3afb62256cbb0bf",
+            "tree_oid": "e7b34af082ce65aa1612b71ed5a80ff7617a039d",
+            "observed_at_ms": 2297957788,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 12,
+        "event": {
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-10-1",
+            "workspace_id": "live",
+            "branch_ref": "refs/heads/main",
+            "head_oid": "c10f0613a29c57771a0c9707d3afb62256cbb0bf",
+            "tree_oid": "e7b34af082ce65aa1612b71ed5a80ff7617a039d",
+            "observed_at_ms": 2297957788,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 13,
+        "event": {
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+            "workspace_id": "live",
+            "generation": 1,
+            "headless": true
+          }
+        }
+      },
+      {
+        "seq": 14,
+        "event": {
+          "type": "session_seen",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "at_ms": 2297958249,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 15,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "bytes": 77,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 16,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+          "line_digests": [
+            "58ad0b7e428dc6bef8e2a8387bafcce8"
+          ],
+          "at_ms": 2297958406,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 17,
+        "event": {
+          "type": "prompt_targets_set",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "paths": [
+            "src/net.rs"
+          ],
+          "at_ms": 2297958449,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 18,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "bytes": 478,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 19,
+        "event": {
+          "type": "source_observed",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "files": [
+            {
+              "path": "src/cli.rs",
+              "state": {
+                "type": "present",
+                "digest": "b5f4f0898e2321e619a433c27f119b582a6127a2e89104ca2b681239cb9a4963"
+              }
+            }
+          ],
+          "origin": "read",
+          "at_ms": 2297961204,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 20,
+        "event": {
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "operation_ids": [
+            "lsh1-op-32c20d9f1faafc07a45d474888ee49cc"
+          ],
+          "calls": 1,
+          "at_ms": 2297961235,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 21,
+        "event": {
+          "type": "session_stopped",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "released": [],
+          "failure": null,
+          "at_ms": 2297963755,
+          "generation": 1,
+          "prompt_id": "f743f691-d329-4375-adf3-3ceb3a1bcb07"
+        }
+      },
+      {
+        "seq": 22,
+        "event": {
+          "type": "session_ended",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9"
+        }
+      },
+      {
+        "seq": 23,
+        "event": {
+          "type": "trail_recorded",
+          "trail": {
+            "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+            "workspace_id": "live",
+            "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+            "read": [
+              "src/cli.rs"
+            ],
+            "headless": true,
+            "at_ms": 2297963845,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 24,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.alice-0033",
+          "summary": "Rename upload to put_file",
+          "line_digests": [
+            "a81e215695173da4ae4f5abf94c714c8"
+          ],
+          "at_ms": 2297964371,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 25,
+        "event": {
+          "type": "prompt_targets_set",
+          "session_id": "claude-code.alice-0033",
+          "paths": [
+            "src/net.rs"
+          ],
+          "at_ms": 2297964395,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 26,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.alice-0033",
+          "signature": "cbf29ce484222325",
+          "told_at_ms": 2297964396
+        }
+      },
+      {
+        "seq": 27,
+        "event": {
+          "type": "trail_taken",
+          "workspace_id": "live",
+          "from": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.alice-0033"
+        }
+      },
+      {
+        "seq": 28,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.alice-0033",
+          "bytes": 1227,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 29,
+        "event": {
+          "type": "lease_granted",
+          "lease": {
+            "lease_id": "lsh1-admit-201a921676daef7bddb81919a7824153",
+            "session_id": "claude-code.alice-0033",
+            "workspace_id": "live",
+            "paths": [
+              "src/net.rs"
+            ],
+            "generation": 1,
+            "expires_at_ms": 2297994412,
+            "status": "active",
+            "operation": {
+              "operation_id": "lsh1-op-abd04ed496ef17c984d54170f6c27c31",
+              "source": "claude-code",
+              "tool": "Write",
+              "input_digest": "242fc3d3714610e73d7f52694e2d2b8bb848c6c126172d007b85e54ee5086905"
+            },
+            "base_unknown": [
+              "src/net.rs"
+            ]
+          }
+        }
+      },
+      {
+        "seq": 30,
+        "event": {
+          "type": "operation_observed",
+          "observation": {
+            "observation_id": "lsh1-observe-post_tool_use-32a295484113c36f0e3165057c26adc8",
+            "session_id": "claude-code.alice-0033",
+            "workspace_id": "live",
+            "operation_id": "lsh1-op-abd04ed496ef17c984d54170f6c27c31",
+            "source": "claude-code",
+            "tool": "Write",
+            "paths": [
+              "src/net.rs"
+            ],
+            "result": "succeeded",
+            "lease_id": "lsh1-admit-201a921676daef7bddb81919a7824153",
+            "lease_relation": "current",
+            "concurrent_holders": [],
+            "observed_at_ms": 2297964431,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 31,
+        "event": {
+          "type": "source_observed",
+          "session_id": "claude-code.alice-0033",
+          "files": [
+            {
+              "path": "src/net.rs",
+              "state": {
+                "type": "present",
+                "digest": "e6d9fa9aa22b7d0ab45df915ef1f36618a25c9fc1d8963e3e7a48485da30f006"
+              }
+            }
+          ],
+          "origin": "write",
+          "at_ms": 2297964438,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 32,
+        "event": {
+          "type": "lease_completed",
+          "lease_id": "lsh1-admit-201a921676daef7bddb81919a7824153"
+        }
+      },
+      {
+        "seq": 33,
+        "event": {
+          "type": "intent_set",
+          "intent": {
+            "session_id": "claude-code.alice-0033",
+            "workspace_id": "live",
+            "paths": [
+              "src/net.rs"
+            ],
+            "summary": "Rename the upload function",
+            "generation": 1,
+            "parts": [
+              {
+                "kind": "rename",
+                "symbol": "upload",
+                "to": "put_file"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "seq": 34,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "signature": "14607f63879838d7",
+          "told_at_ms": 2297964676,
+          "paths": [
+            "src/net.rs"
+          ]
+        }
+      },
+      {
+        "seq": 35,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "bytes": 908,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 36,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "signature": "14607f63879838d7",
+          "told": [
+            14715899351435729361,
+            3939695482499058977,
+            89074044735980469,
+            2505461682646216462
+          ]
+        }
+      },
+      {
+        "seq": 37,
+        "event": {
+          "type": "session_prompted",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+          "line_digests": [
+            "58ad0b7e428dc6bef8e2a8387bafcce8"
+          ],
+          "at_ms": 2297964731,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 38,
+        "event": {
+          "type": "prompt_targets_set",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "paths": [
+            "src/net.rs"
+          ],
+          "at_ms": 2297964757,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 39,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "signature": "84bd865c46b03e28",
+          "told": [
+            14715899351435729361,
+            3939695482499058977,
+            89074044735980469,
+            2505461682646216462
+          ],
+          "told_at_ms": 2297964758,
+          "paths": [
+            "src/net.rs"
+          ]
+        }
+      },
+      {
+        "seq": 40,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "bytes": 899,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 41,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "signature": "84bd865c46b03e28",
+          "told": [
+            14715899351435729361,
+            3939695482499058977,
+            89074044735980469,
+            2505461682646216462,
+            3967594566581325449,
+            3975562439197530034
+          ]
+        }
+      },
+      {
+        "seq": 42,
+        "event": {
+          "type": "disk_observed",
+          "observation": {
+            "observation_id": "scan-1-41-0",
+            "workspace_id": "live",
+            "path": "src/net.rs",
+            "before": {
+              "type": "present",
+              "digest": "c59f5b2347c841d5535985463fd2fa0728b8ef125d01f441149204a8c3e72202"
+            },
+            "after": {
+              "type": "present",
+              "digest": "e6d9fa9aa22b7d0ab45df915ef1f36618a25c9fc1d8963e3e7a48485da30f006"
+            },
+            "related_operation_ids": [],
+            "observed_at_ms": 2297966012,
+            "generation": 1
+          }
+        }
+      },
+      {
+        "seq": 43,
+        "event": {
+          "type": "session_stopped",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "released": [],
+          "failure": null,
+          "at_ms": 2297968330,
+          "generation": 1,
+          "prompt_id": "c756a364-2c18-4e7a-8b04-0da29dc4c40a"
+        }
+      },
+      {
+        "seq": 44,
+        "event": {
+          "type": "session_ended",
+          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9"
+        }
+      },
+      {
+        "seq": 45,
+        "event": {
+          "type": "trail_recorded",
+          "trail": {
+            "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+            "workspace_id": "live",
+            "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+            "read": [
+              "src/cli.rs"
+            ],
+            "headless": true,
+            "at_ms": 2297968417,
+            "generation": 1
+          }
+        }
+      }
+    ]
+  }
+}

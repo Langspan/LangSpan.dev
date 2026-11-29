@@ -2,6 +2,7 @@
 pub(crate) mod blame;
 pub(crate) mod closing;
 mod contracts;
+mod typed;
 mod limited;
 pub(crate) mod preview;
 pub mod recent;
