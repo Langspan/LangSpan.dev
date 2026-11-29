@@ -13,7 +13,7 @@
 //! - `Job`: a job object that ends a check's processes together, the
 //!   counterpart of a process group.
 //! - `sample_process`: the process probe, which knows a process by its ID and
-//!   creation time.
+//!   creation time; `terminate_process` ends one of the user's processes.
 //! - `pipe_name`, `PipeListener`, `connect_pipe` and `PipeStream`: the
 //!   coordinator's owner-only named pipe, the counterpart of `daemon.sock`.
 //!
@@ -56,4 +56,4 @@ pub use pipe::{PipeListener, pipe_name};
 #[cfg(windows)]
 pub use pipe_client::{PipeStream, connect_pipe};
 #[cfg(windows)]
-pub use probe::{ProcessSample, sample_process};
+pub use probe::{ProcessSample, sample_process, terminate_process};

@@ -497,3 +497,62 @@ fn php_parameter_counts() {
     assert_eq!(a("class Orders extends Base"), None);
     assert_eq!(a("MAX"), None);
 }
+
+#[test]
+fn cpp_call_sites_count_arguments_and_say_when_they_cannot() {
+    let source = "int run(Orders &orders, Orders *p) {\n    orders.place(cart, 2);\n    p->audit();\n    shop::total(1, 2, 3);\n    first<int>(items);\n    forward(args...);\n    return count();\n}\n";
+    for language in [Language::Cpp, Language::CppHeader] {
+        assert_eq!(
+            found(language, source),
+            [
+                call("place", 2, Some(2), true),
+                call("audit", 3, Some(0), true),
+                // A qualified or templated callee is named by its last part.
+                call("total", 4, Some(3), false),
+                call("first", 5, Some(1), false),
+                // A pack expansion passes any number.
+                call("forward", 6, None, false),
+                call("count", 7, Some(0), false),
+            ]
+        );
+    }
+}
+
+#[test]
+fn cpp_parameter_counts() {
+    let a = |signature: &str| arity(Language::Cpp, signature);
+    let counts = |min, max| {
+        Some(Arity {
+            min,
+            max,
+            receiver: false,
+        })
+    };
+    assert_eq!(a("int total(int a, int b)"), counts(2, Some(2)));
+    // A default can be left out.
+    assert_eq!(
+        a("template <typename T> T first(const T& items, int n = 1)"),
+        counts(1, Some(2))
+    );
+    // C++'s `()` takes none, unlike C's.
+    assert_eq!(a("int count()"), counts(0, Some(0)));
+    assert_eq!(arity(Language::C, "int count()"), None);
+    assert_eq!(a("int log(const char *format, ...)"), counts(1, None));
+    assert_eq!(
+        a("template <typename... Args> void forward(int n, Args... rest)"),
+        counts(1, None)
+    );
+    // As stored for a member and for a method defined outside its class.
+    assert_eq!(
+        a("virtual Order place(Cart cart) const"),
+        counts(1, Some(1))
+    );
+    assert_eq!(a("Orders(int limit)"), counts(1, Some(1)));
+    assert_eq!(
+        a("Order shop::Orders::place(Cart cart, int n) const"),
+        counts(2, Some(2))
+    );
+    // Not a function.
+    assert_eq!(a("class Orders"), None);
+    assert_eq!(a("namespace shop"), None);
+}

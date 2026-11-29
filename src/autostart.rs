@@ -230,7 +230,6 @@ fn held(lock: &fs::File) -> Result<bool, crate::Error> {
 /// came free before any signal; an error when one holds the lock but does
 /// not answer in time.
 pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
-    use rustix::process::{Pid, Signal, kill_process};
     let Some(lock) = open_lock(state_dir)? else {
         return Ok(false);
     };
@@ -255,19 +254,36 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
         langspan_core::Outcome::Version { pid, .. } => pid,
         other => return Err(format!("the coordinator answered {other:?} when asked for its process id; stop it yourself and run this again").into()),
     };
-    let process = i32::try_from(pid)
-        .ok()
-        .and_then(Pid::from_raw)
-        .ok_or_else(|| format!("the coordinator gave process id {pid}, which is not one"))?;
+    if pid == 0 || i32::try_from(pid).is_err() {
+        return Err(format!("the coordinator gave process id {pid}, which is not one").into());
+    }
     // Checked again after the answer: a free lock means the coordinator
     // ended meanwhile, and the id may now name another process: send nothing.
     if !held(&lock)? {
         return Ok(false);
     }
-    kill_process(process, Signal::TERM)
+    terminate(pid)
         .map_err(|error| format!("cannot stop the coordinator, process {pid}: {error}"))?;
     wait_for_exit(&lock, pid, deadline)?;
     Ok(true)
+}
+
+/// Stops process `pid`: SIGTERM on Unix. Windows has no such signal, so
+/// the process ends at once, as with SIGKILL; its lock and pipe end with it.
+fn terminate(pid: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let process = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .ok_or(std::io::ErrorKind::InvalidInput)?;
+        rustix::process::kill_process(process, rustix::process::Signal::TERM)?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        langspan_windows::terminate_process(pid)
+    }
 }
 
 /// Waits until `deadline` for the coordinator, process `pid`, to free
@@ -358,9 +374,7 @@ fn start(
         // closes it.
         .stdout(Stdio::null())
         .stderr(log);
-    detach(&mut command);
-    let child = command
-        .spawn()
+    let child = crate::process::group::spawn_detached(&mut command)
         .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
     let pid = child.id();
     // Not waited for: it outlives this process, which leaves it to init.
@@ -380,14 +394,6 @@ fn start(
         std::thread::sleep(Duration::from_millis(10));
     };
     Ok(Outcome::Started { pid, ready })
-}
-
-/// Its own process group, so a signal to the host's group (Ctrl-C in the
-/// host's terminal) does not stop it.
-#[cfg(unix)]
-fn detach(command: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    command.process_group(0);
 }
 
 /// `daemon.log` in `directory`, owner-only, opened to append. One that has

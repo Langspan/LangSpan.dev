@@ -721,8 +721,8 @@ fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) 
         match Manager::current() {
             Some(Manager::Launchd) => {
                 return format!(
-                    "`launchctl kickstart -k gui/{}/{}` ({then})",
-                    rustix::process::getuid().as_raw(),
+                    "`launchctl kickstart -k {}/{}` ({then})",
+                    service::launchd_domain(),
                     service::LABEL
                 );
             }

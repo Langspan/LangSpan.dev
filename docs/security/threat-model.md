@@ -29,7 +29,7 @@ been written down since this index was added.
 | Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
-| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85); not published. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
+| GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [npm publishing](#npm-publishing), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85). 2026-11-29: the publish workflow is written; no package has been published from it yet. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
 | Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/cla.rs` (issue #539); the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
@@ -1052,7 +1052,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, and PHP (`tree-sitter-php`, roadmap D6) every `.php` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
+| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, PHP (`tree-sitter-php`, roadmap D6) every `.php` file, and C++ (`tree-sitter-cpp`, roadmap D6) every `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx` and `.h++` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
 | Tampering (prompt injection) | Symbol names and signatures are repository text. In a briefing they pass through the same cleaning, quoting and caps as peer text; a signature is at most 240 bytes. In query results they are returned as data fields, and the tool descriptions say they are not instructions. |
 | Information disclosure | The index holds names, signatures, line numbers and content digests, not file bodies. It is an owner-only file beside the event store. Nothing in it is published to teammates. |
 | Denial of service | 200 files and 2 s per indexing pass, one pass at a time, on its own thread. Queries are bounded to 200 rows. A repository over the observer's 4,096-file bound is indexed for the files its partial scan versioned; the rest keep what was last indexed. A file between 1 and 4 MiB is marked too large for its digest and not retried, so such files cannot fill every pass. The index keeps at most 4,096 paths the last scan did not read, rewritten only when they change. |
@@ -1371,14 +1371,14 @@ host keeps.
 
 **The package.** `npm pack` in `clients/typescript` builds a tarball: the
 JavaScript and type declarations `tsc` compiles from `src`, the README and
-the license. The tarball has no dependencies and no install script. Nothing
-publishes it: the package is marked `private`, which npm refuses to publish,
-and no workflow holds a registry credential.
+the license. The tarball has no dependencies and no install script. The
+`npm publish` workflow publishes it for a release
+([npm publishing](#npm-publishing)).
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering | The JavaScript in the tarball is the compiler's output, so a changed `typescript` package could change it. `npm ci` installs the compiler from the committed lockfile, checks each package against its integrity hash, and runs no install script. The `TypeScript client` workflow packs the client, installs the tarball into a project of its own and runs it against this commit's coordinator. Publishing to a registry adds a boundary of its own (the registry account, its credential and the provenance of a release); it gets its own review before `private` is removed. |
-| Information disclosure | `files` limits the tarball to `dist`; npm adds `package.json`, the README and the license. The package test fails if the installed package holds `src`, `test` or `node_modules`. |
+| Tampering | The JavaScript in the tarball is the compiler's output, so a changed `typescript` package could change it. `npm ci` installs the compiler from the committed lockfile, checks each package against its integrity hash, and runs no install script. The `TypeScript client` workflow packs the client, installs the tarball into a project of its own and runs it against this commit's coordinator. Publishing to the registry is reviewed under [npm publishing](#npm-publishing). |
+| Information disclosure | `files` limits the tarball to `dist` and `NOTICE`; npm adds `package.json`, the README and the license. The package test fails if the installed package holds `src`, `test` or `node_modules`. |
 
 ## Subscriptions and the loopback WebSocket
 
@@ -1605,9 +1605,8 @@ archive digests into the staged copy; the checkout's copy is `private`, so
 npm refuses to publish it unstaged. When npm installs the package, its
 `postinstall` step (`install.js`) downloads one archive from that version's
 release and puts the binary in the package's own `vendor` folder; the
-launcher (`bin/langspan.js`) runs it. The package is not published yet;
-publishing adds the registry account and its credential as a boundary of its
-own, as for the TypeScript client.
+launcher (`bin/langspan.js`) runs it. The `npm publish` workflow stages and
+publishes it for a release ([npm publishing](#npm-publishing)).
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
@@ -1617,6 +1616,26 @@ own, as for the TypeScript client.
 | **Information disclosure** | The install step sends one GET request for the archive and nothing else: no telemetry, no other call. A test records every request the local server receives. It runs no `langspan` command and writes nothing outside the package's folder, so it changes no host configuration. | GitHub sees the download, and the registry sees the package install. |
 | **Denial of service** | The download is capped at 256 MiB and 10 minutes, and `tar` at 60 seconds, the bounds of the install script. A failed download, an oversize one or a refused connection fails the install with a message that says what to do. | None known. |
 | **Elevation of privilege** | The install step runs as whoever runs npm, with no root of its own, and doesn't run `langspan setup`. A platform outside the four targets downloads nothing. | npm runs install scripts with the installing user's rights; `--ignore-scripts` skips it, and then the launcher says how to run it. |
+
+## npm publishing
+
+`.github/workflows/npm-publish.yml` publishes `langspan` and
+`@langspan/client` for one published release, when a person publishes it or
+dispatches the workflow with its tag. It checks out the tag, checks each
+archive against `SHA256SUMS` and its attestation from the release workflow,
+runs both packages' tests against the release's Linux binary, stages the CLI
+package and publishes both with npm provenance. The registry credential is
+the repository secret `NPM_TOKEN`, a granular token for the `langspan` org
+that expires after 30 days.
+
+| Threat | Control | Residual risk |
+| --- | --- | --- |
+| **Spoofing**: a package published from elsewhere | Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until trusted publishing replaces the token, whoever holds the token can publish without provenance; a consumer who doesn't check provenance can't tell. |
+| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published. The token reaches only the two publish steps, after the checkout, dependency install and tests. | `npm ci` and the client's build run code from `typescript` in the job that later holds the token, checked only against the lockfile's integrity hashes. |
+| **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
+| **Information disclosure**: the token leaks | It is referenced only as `secrets.NPM_TOKEN` in two steps' environment; GitHub masks it in logs, and the checkout keeps no Git credential. | A compromised step in that job could read it; it is scoped to one org's packages and expires. |
+| **Denial of service** | A rerun skips a version npm already has, so a partial publish can be finished. The job stops after 30 minutes. | An expired token fails the publish until the owner replaces it. |
+| **Elevation of privilege** | `contents: read`, `attestations: read` and `id-token: write`, the last only to sign provenance. | The next step is npm trusted publishing (OIDC from this workflow), which removes the long-lived token. |
 
 ## The Claude Code plugin
 

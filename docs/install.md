@@ -58,7 +58,7 @@ The `langspan` npm package isn't published yet. Once it is, `npx langspan demo` 
 
 The package holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to run it later.
 
-A maintainer stages the package from a release's `SHA256SUMS` after checking each archive with `gh attestation verify`: `node packaging/npm/stage.js SHA256SUMS OUT`, then `npm publish OUT`. The checkout's copy is marked `private`, so npm refuses to publish it unstaged. The source is [`packaging/npm`](../packaging/npm).
+The `npm publish` workflow (`.github/workflows/npm-publish.yml`) publishes it for a release, with npm provenance: it checks each archive against `SHA256SUMS` and with `gh attestation verify`, stages the package with `node packaging/npm/stage.js SHA256SUMS OUT` and publishes `OUT`. The checkout's copy is marked `private`, so npm refuses to publish it unstaged. The source is [`packaging/npm`](../packaging/npm).
 
 ## Use the Claude Code plugin
 

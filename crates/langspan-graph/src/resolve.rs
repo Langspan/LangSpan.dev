@@ -49,10 +49,12 @@ pub fn resolve_import(
         Language::Rust => return rust(importer, target, &mut exists),
         Language::Go | Language::Java | Language::CSharp => Vec::new(),
         // `<stdio.h>` and a file found only through `-I` stay unresolved.
-        Language::C | Language::CHeader if !target.starts_with('<') => {
+        Language::C | Language::CHeader | Language::Cpp | Language::CppHeader
+            if !target.starts_with('<') =>
+        {
             joined(directory(importer), target).into_iter().collect()
         }
-        Language::C | Language::CHeader => Vec::new(),
+        Language::C | Language::CHeader | Language::Cpp | Language::CppHeader => Vec::new(),
         // Only `require_relative` ("./cart", written by the extractor) names
         // a file; a `require` goes through the load path, which is not read.
         Language::Ruby if target.starts_with('.') => {

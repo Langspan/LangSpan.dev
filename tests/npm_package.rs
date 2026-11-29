@@ -7,6 +7,64 @@
 use std::path::Path;
 use std::process::Command;
 
+use serde_json::{Value, json};
+
+fn read_json(relative: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+    let text = std::fs::read_to_string(&path).unwrap();
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{relative} doesn't parse: {e}"))
+}
+
+/// Both npm packages carry the crate's version, and release-please bumps
+/// each copy of it with the crate. The client publishes from the checkout;
+/// the CLI only once staged, which drops `private`.
+#[test]
+fn the_npm_packages_carry_the_crate_version_and_publish_publicly_with_provenance() {
+    let config = read_json("release-please-config.json");
+    let extra = config["packages"]["."]["extra-files"]
+        .as_array()
+        .expect("release-please-config.json lists extra-files");
+    for (path, jsonpath, version) in [
+        ("packaging/npm/package.json", "$.version", "/version"),
+        ("clients/typescript/package.json", "$.version", "/version"),
+        (
+            "clients/typescript/package-lock.json",
+            "$.version",
+            "/version",
+        ),
+        (
+            "clients/typescript/package-lock.json",
+            "$.packages[''].version",
+            "/packages//version",
+        ),
+    ] {
+        let manifest = read_json(path);
+        assert_eq!(
+            manifest.pointer(version),
+            Some(&json!(env!("CARGO_PKG_VERSION"))),
+            "{path} {jsonpath}"
+        );
+        let entry = json!({"type": "json", "path": path, "jsonpath": jsonpath});
+        assert!(
+            extra.contains(&entry),
+            "release-please-config.json doesn't bump {path}: add {entry} to extra-files"
+        );
+    }
+    for (path, private) in [
+        ("packaging/npm/package.json", Some(&json!(true))),
+        ("clients/typescript/package.json", None),
+    ] {
+        let manifest = read_json(path);
+        assert_eq!(manifest.get("private"), private, "{path}");
+        assert_eq!(
+            manifest["publishConfig"],
+            json!({"access": "public", "provenance": true}),
+            "{path}"
+        );
+        assert!(manifest["files"].is_array(), "{path} lists no files");
+    }
+}
+
 #[test]
 fn the_npm_package_passes_its_node_tests() {
     let required = std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_some_and(|v| v == "1");

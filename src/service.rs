@@ -344,16 +344,16 @@ pub(crate) struct Ran {
 /// Runs `program` with `args`, bounded by `COMMAND_TIMEOUT`, with no
 /// standard input. A program that cannot be started is an error.
 pub(crate) fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
-    use std::os::unix::process::CommandExt;
     let deadline = Instant::now() + COMMAND_TIMEOUT;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    // Held until it returns: on Windows the job's end ends what is left.
+    let (mut child, _group) = crate::process::group::spawn(
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(|error| format!("cannot run {program}: {error}"))?;
     loop {
         if let Some(status) = child.try_wait()? {
             let mut said = String::new();
@@ -386,11 +386,21 @@ pub(crate) fn run(program: &str, args: &[&str]) -> Result<Ran, crate::Error> {
     }
 }
 
+/// launchd's domain for this user's login session, `gui/UID`. Only macOS
+/// has launchd: no other platform chooses [`Manager::Launchd`].
+pub(crate) fn launchd_domain() -> String {
+    #[cfg(unix)]
+    let uid = rustix::process::getuid().as_raw().to_string();
+    #[cfg(not(unix))]
+    let uid = String::from("unknown");
+    format!("gui/{uid}")
+}
+
 /// The steps that start an installed service file, as `(program, args)`.
 pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<String>)> {
     match manager {
         Manager::Launchd => {
-            let domain = format!("gui/{}", rustix::process::getuid().as_raw());
+            let domain = launchd_domain();
             vec![
                 // Loaded already (an earlier version of the file): unload it
                 // first, or bootstrap fails. Its failure when nothing is
@@ -428,10 +438,7 @@ pub(crate) fn stop_commands(manager: Manager) -> Vec<(String, Vec<String>)> {
     match manager {
         Manager::Launchd => vec![(
             "launchctl".into(),
-            vec![
-                "bootout".into(),
-                format!("gui/{}/{LABEL}", rustix::process::getuid().as_raw()),
-            ],
+            vec!["bootout".into(), format!("{}/{LABEL}", launchd_domain())],
         )],
         Manager::Systemd => vec![(
             "systemctl".into(),
@@ -466,10 +473,7 @@ pub(crate) fn running(manager: Manager) -> bool {
     match manager {
         Manager::Launchd => run(
             "launchctl",
-            &[
-                "print",
-                &format!("gui/{}/{LABEL}", rustix::process::getuid().as_raw()),
-            ],
+            &["print", &format!("{}/{LABEL}", launchd_domain())],
         )
         .is_ok_and(|ran| ran.success && ran.said.contains("state = running")),
         Manager::Systemd => {
