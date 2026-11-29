@@ -445,6 +445,10 @@ pub struct RecapSession {
     /// most `RECAP_ITEMS`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adopted: Vec<String>,
+    /// The last reply ended on a usage or rate limit and the session has not
+    /// prompted since (issue #93). Capability `session_limits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<Limited>,
     /// Token counts the session's hook recorded (issue #62); absent while
     /// usage is off or nothing was recorded. Counts and a model name only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -836,6 +840,7 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
                         .take(RECAP_ITEMS)
                         .map(|adoption| adoption.from.clone())
                         .collect(),
+                    limited: in_generation.and_then(|activity| activity.limited.clone()),
                     usage: None,
                 },
             )

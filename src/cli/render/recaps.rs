@@ -73,6 +73,12 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
                 ))
                 .unwrap_or_default()
         );
+        if session.limited.is_some() {
+            println!(
+                "  Limited{}; its intent stays set.",
+                crate::briefing::render::limited_text(session.limited.as_ref())
+            );
+        }
         print_usage(session.usage.as_ref());
         if let Some(adopter) = &session.adopted_by {
             println!("  Its uncommitted work was adopted by session {adopter}.");

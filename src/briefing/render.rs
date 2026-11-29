@@ -5,6 +5,8 @@ pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
 use serde_json::Value;
 
+pub(crate) use super::limited::text as limited_text;
+
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.
 pub(crate) fn checkout_text(

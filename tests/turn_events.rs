@@ -730,3 +730,63 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
         }
     )));
 }
+
+// A process and daemon test (issue #93): the hook executable reads the
+// recorded Claude Code StopFailure event and a peer's prompt hook prints the
+// briefing line; only a limit error type records `session_limited`.
+#[test]
+fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
+    let f = Fixture::new();
+    f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");
+    let intent = Request::new(
+        "intent",
+        Command::IntentSet {
+            session_id: claude(ALICE),
+            paths: vec!["a.txt".into()],
+            summary: "Rename upload fields".into(),
+        },
+    );
+    client::call(&f.state_dir(), &intent).unwrap();
+    let limited = |f: &Fixture| {
+        f.events()
+            .iter()
+            .filter(|event| matches!(event, Event::SessionLimited { .. }))
+            .count()
+    };
+    let mut other = f.captured("stop-failure", ALICE);
+    other["error"] = json!("server_error");
+    f.run("claude-code", other);
+    assert_eq!(limited(&f), 0, "another error type records none");
+
+    let mut stop = f.captured("stop-failure", ALICE);
+    stop["error"] = json!("rate_limit");
+    assert_eq!(f.run("claude-code", stop).coverage, "stopped");
+    assert_eq!(limited(&f), 1);
+    // Bob now works on the file Alice was on, so her news is relevant to him.
+    let at_edit = f.claude_tool(BOB, None, "PreToolUse", "call-b", "a.txt");
+
+    let prompt = |f: &Fixture, session: &str| {
+        let run = f.run(
+            "claude-code",
+            json!({"session_id": session, "cwd": f.root(),
+                   "hook_event_name": "UserPromptSubmit", "prompt": "continue"}),
+        );
+        format!("[{}: {}] {}", run.coverage, run.detail, run.stdout)
+    };
+    // Told at the edit or at the next prompt, whichever comes first, and
+    // then not again.
+    let told = format!("{} {}", at_edit.stdout, prompt(&f, BOB));
+    assert_eq!(told.matches("stopped on a rate limit").count(), 1, "{told}");
+    assert!(
+        !prompt(&f, BOB).contains("stopped on a rate limit"),
+        "told once"
+    );
+    // Alice's next prompt clears the mark.
+    prompt(&f, ALICE);
+    let state = f.state();
+    assert!(state.activity.values().all(|a| a.limited.is_none()));
+    assert!(
+        state.intents.contains_key(&claude(ALICE)),
+        "the intent stays set"
+    );
+}

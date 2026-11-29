@@ -441,3 +441,79 @@ fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
     let after = brief(&mut state, "b3", 90);
     assert!(after.peers.iter().all(|p| p.limited.is_none()));
 }
+
+// Pure core logic (issue #93): `recap` and `today` show the limited session
+// until it prompts again, with its intent still set.
+#[test]
+fn recap_and_today_list_the_limited_session_until_it_prompts_again() {
+    use langspan_core::{TodayQuery, TodayWindow, today};
+    let mut state = ready();
+    set_intent(&mut state, "alice");
+    stop(&mut state, "stop-1", "alice", Some("rate_limit"), 50);
+    let read = |state: &mut State, id: &str| match run(
+        state,
+        id,
+        Command::Recap {
+            workspace_id: "work".into(),
+            tag: None,
+            since: None,
+        },
+        100,
+    )
+    .0
+    {
+        Outcome::Recap { recap } => recap,
+        other => panic!("{other:?}"),
+    };
+    let open = |state: &State| {
+        today(
+            state,
+            &TodayQuery {
+                workspace_id: Some("work"),
+                window: TodayWindow {
+                    from_ms: 0,
+                    to_ms: 1,
+                },
+                events: &[],
+                anchor: None,
+                earlier: false,
+                retained_from_ms: None,
+                now_ms: 100,
+            },
+        )
+        .open
+    };
+    let recap = read(&mut state, "r1");
+    let alice = recap.sessions.iter().find(|s| s.session_id == "alice");
+    let alice = alice.expect("alice");
+    assert_eq!(alice.limited.as_ref().map(|l| l.at_ms), Some(50));
+    assert!(alice.intent.is_some(), "the intent stays set");
+    assert!(
+        recap
+            .sessions
+            .iter()
+            .filter(|s| s.session_id != "alice")
+            .all(|s| s.limited.is_none())
+    );
+    let open_now = open(&state);
+    assert_eq!(open_now.limited.len(), 1);
+    assert_eq!(open_now.limited[0].session_id, "alice");
+
+    run(
+        &mut state,
+        "prompt-1",
+        Command::SessionPrompt {
+            session_id: "alice".into(),
+            summary: "carry on".into(),
+            line_digests: Vec::new(),
+        },
+        120,
+    );
+    assert!(
+        read(&mut state, "r2")
+            .sessions
+            .iter()
+            .all(|s| s.limited.is_none())
+    );
+    assert!(open(&state).limited.is_empty());
+}
