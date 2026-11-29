@@ -60,7 +60,7 @@ the next of these moments. Pushing a message into an open session is
 
 ## A message, start to finish
 
-In a run of a trunk build of 0.16.1, session A changed the signature of
+In a run of a trunk build of 0.16.2, session A changed the signature of
 `refresh` and told the sessions working on `src/session.rs`. The hook events
 were written by hand in Claude Code's event shape; no Claude Code process ran.
 

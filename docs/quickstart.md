@@ -2,10 +2,11 @@
 
 **For:** a developer who has Claude Code, Codex or Cursor and wants to see
 LangSpan coordinate two agents.
-**Covers:** installing LangSpan, connecting your agents, seeing a refusal
-without an agent, and removing everything. It takes about five minutes.
-
-You need macOS or Linux, Git, and one agent host installed.
+**Covers:** installing LangSpan, connecting your agents, seeing a refused edit
+without an agent, then two agents in one checkout. It takes about five
+minutes.
+**Before you start:** you need macOS or Linux, Git, and one agent host that
+you have started at least once.
 
 ## 1. Install
 
@@ -16,7 +17,8 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 ```
 
 The script checks the download against the release's `SHA256SUMS`. It
-installs `langspan` in `~/.local/bin` without root and doesn't run setup. To
+installs `langspan` in `~/.local/bin` without root and doesn't run setup. If
+the script prints a line that adds `~/.local/bin` to your `PATH`, run it. To
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
@@ -29,8 +31,27 @@ langspan setup
 ```
 
 Setup shows one plan and asks once. It connects the agent hosts it finds,
-starts the coordinator as a login service and runs `langspan doctor`. In Codex,
-review and trust the hooks with `/hooks`.
+starts the coordinator as a login service, and runs `langspan doctor`. In
+Codex, review and trust the hooks with `/hooks`.
+
+To check the result at any time, run:
+
+```shell
+langspan doctor
+```
+
+Every line should start with `ok`. With Claude Code and Codex connected,
+`doctor` prints lines like these (from a run of a trunk build of 0.16.2, home
+directory shown as `~`, some lines left out):
+
+```text
+ok No workspace yet. Start an agent session in a Git repository; its first hook registers one.
+ok claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/langspan.
+ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan. Codex runs them only after you review and trust them with /hooks.
+Nothing needs attention.
+```
+
+A line that starts with `FIX` names the command that fixes it.
 
 ## 3. See a refusal without an agent
 
@@ -66,24 +87,40 @@ draws the exchange.
 
 In one checkout of a Git repository, open two agent sessions.
 
-1. Ask the first session to change a function, and leave its edit waiting at the
-   permission prompt.
-2. Ask the second session to change the same function. LangSpan names the first
-   session's work in the second session's context and refuses the overlapping
-   edit.
-3. After the first edit completes, the hold ends and the second session can
-   retry.
+1. Ask the first session to change a function, and leave its edit waiting at
+   the permission prompt.
+2. Ask the second session to change the same function. LangSpan names the
+   first session's work in the second session's context and refuses the
+   overlapping edit.
+3. Approve the first edit. Its hold ends, and the second session can retry.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-To watch both sessions, run `langspan dashboard --open`. To see the page before
-you run any agents, run `langspan dashboard --demo --open`, which shows labeled,
-simulated data.
+## Check that it worked
 
-## 5. Remove LangSpan
+1. Run `langspan status`. It lists the workspace and both sessions.
+2. Run `git log --stat -2`. Each of the two commits holds only its own
+   session's lines.
+3. Run `langspan dashboard --open`. The Live view shows both sessions, the
+   files each one edited, and the refused write.
+
+To see the dashboard before you run any agents, run
+`langspan dashboard --demo --open`, which shows labeled, simulated data.
+
+## Next steps
+
+- Connect your host in detail: [Claude Code](hosts/claude-code.md),
+  [Codex](hosts/codex.md), [Cursor](hosts/cursor.md),
+  [Antigravity](hosts/antigravity.md) or [Hermes](hosts/hermes.md).
+- [Common tasks](common-tasks.md): commit, land, message and look up names.
+- [How LangSpan works](concepts/how-langspan-works.md): the parts and one hook
+  call.
+- [Documentation index](README.md): every page.
+
+## Remove LangSpan
 
 The first command shows what would change. The second removes the hooks, MCP
-entries, skill and login service, stops the coordinator and deletes its state
+entries, skill and login service, stops the coordinator, and deletes its state
 directory. The third deletes the binary.
 
 ```sh
@@ -91,8 +128,3 @@ langspan uninstall --purge
 langspan uninstall --purge --apply
 rm "$(command -v langspan)"
 ```
-
-## Next
-
-- [How LangSpan works](concepts/how-langspan-works.md)
-- [Documentation index](README.md): how-to guides, reference and concepts

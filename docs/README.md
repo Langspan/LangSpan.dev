@@ -16,8 +16,8 @@ now.
 ```mermaid
 flowchart LR
     New["New to LangSpan"] -->|"five minutes"| QS["Quickstart"]
-    QS -->|"connect your host"| Hosts["Connect a native agent"]
-    Hosts -->|"do one task"| HowTo["How-to guides"]
+    QS -->|"connect your host"| Hosts["Host pages"]
+    Hosts -->|"do one task"| HowTo["Common tasks"]
     HowTo -->|"look up an option"| Ref["Reference"]
     New -->|"understand first"| Concepts["Concepts"]
     Concepts -->|"try it"| QS
@@ -51,12 +51,17 @@ Each guide does one task and starts from its goal.
 | --- | --- |
 | Install with the script, npm, the Claude Code plugin or by hand, and verify the download | [Install and verify](install.md) |
 | Install and connect every host in one command | [Set up in one command](usage/set-up-in-one-command.md) |
-| Connect Claude Code, Codex, Cursor, Antigravity or the Hermes agent | [Connect a native agent](usage/connect-a-native-agent.md) |
+| Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Cursor](hosts/cursor.md), [Antigravity](hosts/antigravity.md), [Hermes](hosts/hermes.md) |
+| Every install option, project installs and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
 | Run the coordinator yourself | [Start the coordinator](usage/start-the-coordinator.md) |
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |
 | Move a checkout, or remove a workspace | [Move, switch and remove a workspace](usage/move-switch-and-remove-a-workspace.md) |
 
 ### Work with several agents
+
+[Common tasks](common-tasks.md) gives the short steps for the everyday ones:
+commit, land, message, look up and rename a name, and take over an ended
+session's work.
 
 | Goal | Guide |
 | --- | --- |
