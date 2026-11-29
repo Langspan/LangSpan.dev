@@ -16,19 +16,11 @@ use std::{
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-fn git(root: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+mod support;
+
+/// `support::git`'s stdout without its trailing newline.
+fn git_out(root: &Path, args: &[&str]) -> String {
+    support::git(root, args).trim().to_owned()
 }
 
 /// A bare remote with `main`, and a shared checkout on `trunk` holding
@@ -54,7 +46,7 @@ impl World {
             ));
         fs::create_dir(&base).unwrap();
         let hub = base.join("hub.git");
-        git(
+        git_out(
             &base,
             &[
                 "init",
@@ -65,7 +57,7 @@ impl World {
             ],
         );
         let work = base.join("work");
-        git(
+        git_out(
             &base,
             &[
                 "clone",
@@ -74,17 +66,17 @@ impl World {
                 work.to_str().unwrap(),
             ],
         );
-        git(&work, &["config", "user.name", "Dev"]);
-        git(&work, &["config", "user.email", "dev@example.invalid"]);
-        git(&work, &["checkout", "--quiet", "-b", "main"]);
+        git_out(&work, &["config", "user.name", "Dev"]);
+        git_out(&work, &["config", "user.email", "dev@example.invalid"]);
+        git_out(&work, &["checkout", "--quiet", "-b", "main"]);
         for file in ["a.txt", "b.txt", "c.txt"] {
             fs::write(work.join(file), "base\n").unwrap();
         }
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "--quiet", "-m", "base"]);
-        git(&work, &["push", "--quiet", "origin", "main"]);
-        git(&work, &["remote", "set-head", "origin", "--auto"]);
-        git(&work, &["checkout", "--quiet", "-b", "trunk"]);
+        git_out(&work, &["add", "."]);
+        git_out(&work, &["commit", "--quiet", "-m", "base"]);
+        git_out(&work, &["push", "--quiet", "origin", "main"]);
+        git_out(&work, &["remote", "set-head", "origin", "--auto"]);
+        git_out(&work, &["checkout", "--quiet", "-b", "trunk"]);
         Self { base }
     }
 
@@ -100,8 +92,8 @@ impl World {
     fn commit(&self, file: &str, text: &str, author: &str) -> String {
         let work = self.work();
         fs::write(work.join(file), text).unwrap();
-        git(&work, &["add", file]);
-        git(
+        git_out(&work, &["add", file]);
+        git_out(
             &work,
             &[
                 "commit",
@@ -112,7 +104,7 @@ impl World {
                 &format!("change {file}"),
             ],
         );
-        git(&work, &["rev-parse", "HEAD"])
+        git_out(&work, &["rev-parse", "HEAD"])
     }
 
     fn ship(&self, args: &[&str]) -> (i32, String, String) {
@@ -132,15 +124,15 @@ impl World {
 
     /// `file` as `branch` of the remote has it.
     fn remote_file(&self, branch: &str, file: &str) -> String {
-        git(&self.hub(), &["show", &format!("{branch}:{file}")])
+        git_out(&self.hub(), &["show", &format!("{branch}:{file}")])
     }
 
     /// HEAD, the index and the working tree of the shared checkout.
     fn checkout_state(&self) -> (String, String, String) {
         let work = self.work();
         (
-            git(&work, &["rev-parse", "HEAD"]),
-            git(&work, &["status", "--porcelain=v1", "--branch"]),
+            git_out(&work, &["rev-parse", "HEAD"]),
+            git_out(&work, &["status", "--porcelain=v1", "--branch"]),
             fs::read_to_string(work.join("b.txt")).unwrap(),
         )
     }
@@ -154,7 +146,7 @@ fn ships_only_the_named_commits_onto_a_new_branch_from_the_default_branch() {
     let mine_c = world.commit("c.txt", "mine\n", "me");
     // Another session's uncommitted edit, staged and not.
     fs::write(world.work().join("b.txt"), "theirs, uncommitted\n").unwrap();
-    git(&world.work(), &["add", "b.txt"]);
+    git_out(&world.work(), &["add", "b.txt"]);
     fs::write(world.work().join("b.txt"), "theirs, unstaged\n").unwrap();
     let before = world.checkout_state();
 
@@ -167,17 +159,17 @@ fn ships_only_the_named_commits_onto_a_new_branch_from_the_default_branch() {
     assert_eq!(world.remote_file("feat", "c.txt"), "mine");
     assert_eq!(world.remote_file("feat", "b.txt"), "base");
     let hub = world.hub();
-    assert_eq!(git(&hub, &["rev-list", "--count", "main..feat"]), "2");
+    assert_eq!(git_out(&hub, &["rev-list", "--count", "main..feat"]), "2");
     assert_eq!(
-        git(&hub, &["log", "-1", "--format=%an %s", "feat"]),
+        git_out(&hub, &["log", "-1", "--format=%an %s", "feat"]),
         "me change c.txt"
     );
     assert_eq!(
-        git(&hub, &["rev-parse", "feat~2"]),
-        git(&hub, &["rev-parse", "main"])
+        git_out(&hub, &["rev-parse", "feat~2"]),
+        git_out(&hub, &["rev-parse", "main"])
     );
     // The default branch and the shared checkout are as they were.
-    assert_eq!(git(&hub, &["rev-list", "--count", "main"]), "1");
+    assert_eq!(git_out(&hub, &["rev-list", "--count", "main"]), "1");
     assert_eq!(world.checkout_state(), before);
 }
 
@@ -186,14 +178,14 @@ fn a_second_ship_fast_forwards_the_branch_and_a_repeat_ships_nothing() {
     let world = World::new();
     let first = world.commit("a.txt", "one\n", "me");
     assert_eq!(world.ship(&["feat", &first]).0, 0);
-    let tip = git(&world.hub(), &["rev-parse", "feat"]);
+    let tip = git_out(&world.hub(), &["rev-parse", "feat"]);
     let second = world.commit("c.txt", "two\n", "me");
 
     let (code, out, err) = world.ship(&["feat", &first, &second]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("Shipped 1 commit(s) to origin/feat"), "{out}");
     assert!(out.contains("a fast-forward"), "{out}");
-    assert_eq!(git(&world.hub(), &["rev-parse", "feat~1"]), tip);
+    assert_eq!(git_out(&world.hub(), &["rev-parse", "feat~1"]), tip);
 
     let (code, out, _) = world.ship(&["feat", &second]);
     assert_eq!(code, 0);
@@ -210,12 +202,12 @@ fn a_conflict_pushes_nothing_and_names_the_paths() {
     let world = World::new();
     let first = world.commit("a.txt", "one\n", "me");
     assert_eq!(world.ship(&["feat", &first]).0, 0);
-    let tip = git(&world.hub(), &["rev-parse", "feat"]);
+    let tip = git_out(&world.hub(), &["rev-parse", "feat"]);
     // A commit made on another base that changes a.txt's same line.
     let work = world.work();
-    git(&work, &["checkout", "--quiet", "-b", "elsewhere", "main"]);
+    git_out(&work, &["checkout", "--quiet", "-b", "elsewhere", "main"]);
     let clash = world.commit("a.txt", "clash\n", "me");
-    git(&work, &["checkout", "--quiet", "trunk"]);
+    git_out(&work, &["checkout", "--quiet", "trunk"]);
 
     let (code, out, err) = world.ship(&["feat", &clash]);
     assert_eq!(code, 1, "{out}{err}");
@@ -225,7 +217,7 @@ fn a_conflict_pushes_nothing_and_names_the_paths() {
     );
     assert!(out.contains("  a.txt"), "{out}");
     assert!(out.contains("Nothing was pushed"), "{out}");
-    assert_eq!(git(&world.hub(), &["rev-parse", "feat"]), tip);
+    assert_eq!(git_out(&world.hub(), &["rev-parse", "feat"]), tip);
 }
 
 #[test]
@@ -257,15 +249,15 @@ fn refuses_the_default_branch_merges_and_an_empty_list() {
     assert!(err.contains("name the commits to ship"), "{err}");
 
     let work = world.work();
-    git(&work, &["checkout", "--quiet", "-b", "side", "main"]);
+    git_out(&work, &["checkout", "--quiet", "-b", "side", "main"]);
     world.commit("c.txt", "side\n", "me");
-    git(&work, &["checkout", "--quiet", "trunk"]);
-    git(&work, &["merge", "--quiet", "--no-edit", "side"]);
-    let merge = git(&work, &["rev-parse", "HEAD"]);
+    git_out(&work, &["checkout", "--quiet", "trunk"]);
+    git_out(&work, &["merge", "--quiet", "--no-edit", "side"]);
+    let merge = git_out(&work, &["rev-parse", "HEAD"]);
     let (code, out, err) = world.ship(&["feat", &merge]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("is a merge commit"), "{err}");
-    assert!(git(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
 }
 
 #[test]
@@ -279,17 +271,17 @@ fn sync_merges_the_default_branch_into_the_pull_request_branch() {
 
     // main moves on, in a file the branch did not change.
     let work = world.work();
-    git(&work, &["checkout", "--quiet", "main"]);
+    git_out(&work, &["checkout", "--quiet", "main"]);
     world.commit("c.txt", "main moved\n", "other");
-    git(&work, &["push", "--quiet", "origin", "main"]);
-    git(&work, &["checkout", "--quiet", "trunk"]);
+    git_out(&work, &["push", "--quiet", "origin", "main"]);
+    git_out(&work, &["checkout", "--quiet", "trunk"]);
     let before = world.checkout_state();
 
     let (code, out, err) = world.ship(&["feat", "--sync"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("Merged origin/main into origin/feat"), "{out}");
     let hub = world.hub();
-    git(&hub, &["merge-base", "--is-ancestor", "main", "feat"]);
+    git_out(&hub, &["merge-base", "--is-ancestor", "main", "feat"]);
     assert_eq!(world.remote_file("feat", "a.txt"), "mine");
     assert_eq!(world.remote_file("feat", "c.txt"), "main moved");
     assert_eq!(world.checkout_state(), before);
@@ -300,12 +292,12 @@ fn sync_with_a_conflict_pushes_nothing_and_names_the_paths() {
     let world = World::new();
     let mine = world.commit("a.txt", "mine\n", "me");
     assert_eq!(world.ship(&["feat", &mine]).0, 0);
-    let tip = git(&world.hub(), &["rev-parse", "feat"]);
+    let tip = git_out(&world.hub(), &["rev-parse", "feat"]);
     let work = world.work();
-    git(&work, &["checkout", "--quiet", "main"]);
+    git_out(&work, &["checkout", "--quiet", "main"]);
     world.commit("a.txt", "main's\n", "other");
-    git(&work, &["push", "--quiet", "origin", "main"]);
-    git(&work, &["checkout", "--quiet", "trunk"]);
+    git_out(&work, &["push", "--quiet", "origin", "main"]);
+    git_out(&work, &["checkout", "--quiet", "trunk"]);
 
     let (code, out, err) = world.ship(&["feat", "--sync"]);
     assert_eq!(code, 1, "{out}{err}");
@@ -314,7 +306,7 @@ fn sync_with_a_conflict_pushes_nothing_and_names_the_paths() {
         "{out}"
     );
     assert!(out.contains("  a.txt"), "{out}");
-    assert_eq!(git(&world.hub(), &["rev-parse", "feat"]), tip);
+    assert_eq!(git_out(&world.hub(), &["rev-parse", "feat"]), tip);
 
     let (code, _, err) = world.ship(&["missing", "--sync"]);
     assert_eq!(code, 1);
