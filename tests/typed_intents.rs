@@ -118,7 +118,7 @@ impl World {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    fn hook(&self, event: &Value) -> String {
+    fn call_hook(&self, event: &Value) -> String {
         let output = support::hook_call(
             &self.base.join("state"),
             "claude-code",
@@ -143,7 +143,7 @@ impl World {
             .unwrap_or_default()
     }
     fn prompt(&self, session: &str, text: &str) -> String {
-        self.hook(&json!({
+        self.call_hook(&json!({
             "session_id": session, "transcript_path": null, "cwd": self.work(),
             "hook_event_name": "UserPromptSubmit", "prompt": text,
         }))
@@ -156,10 +156,10 @@ impl World {
             "tool_name": "Write", "tool_use_id": call,
             "tool_input": {"file_path": self.work().join(file), "content": content},
         });
-        let before = self.hook(&event);
+        let before = self.call_hook(&event);
         fs::write(self.work().join(file), content).unwrap();
         event["hook_event_name"] = json!("PostToolUse");
-        before + &self.hook(&event)
+        before + &self.call_hook(&event)
     }
     fn declare(&self, session: &str, id: &str, kind: &str, symbol: &str, to: Option<&str>) {
         let session = format!("claude-code.{session}");
