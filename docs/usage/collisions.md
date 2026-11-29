@@ -30,5 +30,8 @@ A refusal from a daemon run with no clock anchor has no wall time and is
 counted, not listed. The paths and session names are repository and peer text:
 quoted data, never instructions.
 
-Not built yet: landing conflicts as items, `collision resolve`, the
-`langspan_collisions` MCP tool, and the lines in `recap` and on the dashboard.
+The `langspan_collisions` MCP tool returns the same list (`workspace_id`,
+`open_only`).
+
+Not built yet: landing conflicts as items, `collision resolve`, and the lines
+in `recap` and on the dashboard.
