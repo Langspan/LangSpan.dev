@@ -1,0 +1,25 @@
+{
+  "session_id": "615e55e0-a282-4ed1-9c46-b112ea93c114",
+  "transcript_path": "/home/user/.claude/projects/-work-demo/615e55e0-a282-4ed1-9c46-b112ea93c114.jsonl",
+  "cwd": "/work/demo",
+  "prompt_id": "6fc155a2-7649-4e9a-80f5-ac83d1a5e8bf",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git status --short",
+    "description": "Show short git working tree status"
+  },
+  "tool_response": {
+    "stdout": "?? .claude/",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01SNfecGzXQscg9zAUBMwb6c",
+  "duration_ms": 61
+}

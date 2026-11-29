@@ -33,6 +33,7 @@ import type {
   ObservedOutcome,
   DiskObservedOutcome,
   BranchObservedOutcome,
+  GitTroubleRecordedOutcome,
   BriefingOutcome,
   StaleBaseOutcome,
   UnreadLinesOutcome,
@@ -151,6 +152,7 @@ export const OUTCOME_TYPES = [
   "flaky_test_forgotten",
   "flaky_tests",
   "forgotten",
+  "git_trouble_recorded",
   "graph",
   "graph_blind_spots",
   "graph_context",
@@ -260,6 +262,7 @@ export type Outcome =
   | ObservedOutcome
   | DiskObservedOutcome
   | BranchObservedOutcome
+  | GitTroubleRecordedOutcome
   | BriefingOutcome
   | StaleBaseOutcome
   | UnreadLinesOutcome

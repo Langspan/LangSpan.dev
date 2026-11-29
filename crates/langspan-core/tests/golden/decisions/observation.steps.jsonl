@@ -19,3 +19,6 @@
 {"name":"checkout-unknown-workspace","now_ms":6100,"command":{"op":"observe_checkout","workspace_id":"nowhere","from_branch":"refs/heads/main","to_branch":"refs/heads/feature","from_head":"1111111111111111111111111111111111111111","to_head":"3333333333333333333333333333333333333333","files":4}}
 {"name":"checkout-run-alice","now_ms":6200,"command":{"op":"observe_checkout_run","session_id":"claude-code.alice","to_branch":"refs/heads/feature","to_head":"3333333333333333333333333333333333333333","ran_ms":6150}}
 {"name":"checkout-run-unknown-session","now_ms":6300,"command":{"op":"observe_checkout_run","session_id":"codex.nobody","to_branch":"refs/heads/feature","to_head":"3333333333333333333333333333333333333333","ran_ms":6150}}
+{"name":"git-trouble-alice","now_ms":6400,"command":{"op":"record_git_trouble","session_id":"claude-code.alice","kind":"conflict","verb":"merge"}}
+{"name":"git-trouble-impossible-pair","now_ms":6500,"command":{"op":"record_git_trouble","session_id":"claude-code.alice","kind":"rejected_push","verb":"merge"}}
+{"name":"git-trouble-unknown-session","now_ms":6600,"command":{"op":"record_git_trouble","session_id":"codex.nobody","kind":"revert","verb":"revert"}}

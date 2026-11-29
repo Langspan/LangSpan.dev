@@ -30,6 +30,7 @@ import type {
   ObserveDiskCommand,
   ObserveBranchCommand,
   ObserveWorkspaceGitCommand,
+  RecordGitTroubleCommand,
 } from "./admission.ts";
 import type {
   RemoteEnableCommand,
@@ -211,6 +212,7 @@ export const OPS = [
   "recap",
   "record_check",
   "record_context",
+  "record_git_trouble",
   "record_landing",
   "record_refusal",
   "record_wait",
@@ -279,6 +281,7 @@ export type Command =
   | ObserveDiskCommand
   | ObserveBranchCommand
   | ObserveWorkspaceGitCommand
+  | RecordGitTroubleCommand
   | RemoteEnableCommand
   | RemoteDisableCommand
   | RemoteOutboxCommand
