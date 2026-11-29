@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
+    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
+    InterfaceChange,
     KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
     Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten,
     ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity,
@@ -160,6 +161,9 @@ pub enum Command {
         changes: Vec<String>,
         #[serde(default)]
         reads: Vec<String>,
+        /// Typed parts (capability `intent_contracts`, issue #33).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<IntentPart>,
     },
     IntentEnd {
         session_id: String,
@@ -1133,6 +1137,9 @@ pub enum Command {
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,
+        /// The files that mention each typed intent symbol (issue #33).
+        #[serde(default)]
+        typed: crate::TypedMentions,
     },
     /// Prepared adapter input only: the receipt stores the original
     /// `Remember`. `index` is what the daemon's source index holds of

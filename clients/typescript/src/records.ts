@@ -36,6 +36,17 @@ export interface Intent {
   /** Contracts the work changes and reads; capability `intent_contracts`. */
   changes?: string[];
   reads?: string[];
+  /** Typed parts of the work (issue #33); capability `intent_contracts`. */
+  parts?: IntentPart[];
+}
+
+/** A rename, signature change, removal or move of `symbol`; `to` names a rename's new name. */
+export type PartKind = "rename" | "change_signature" | "remove" | "move";
+
+export interface IntentPart {
+  kind: PartKind;
+  symbol: string;
+  to?: string;
 }
 
 export type LeaseStatus = "active" | "completed" | "expired" | "invalidated";
