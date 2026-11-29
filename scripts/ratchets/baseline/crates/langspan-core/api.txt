@@ -31,6 +31,9 @@ BriefingStats
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
+COLLISIONS_CLOSED
+COLLISIONS_OPEN
+COLLISION_EXPIRY_MS
 CONFLICT_TABLE
 CONTEXT_DEFINITIONS
 CONTEXT_FILES
@@ -58,6 +61,11 @@ CheckoutChange
 CheckoutNotice
 CheckoutRun
 ClockAnchor
+Collision
+CollisionKind
+CollisionList
+CollisionQuery
+CollisionState
 Command
 CompactionReport
 Composition
@@ -516,6 +524,7 @@ briefing_keys
 briefing_stats
 call_breaks
 call_candidates
+collisions
 count_refusals
 dashboard_denials
 decide
