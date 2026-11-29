@@ -3769,3 +3769,53 @@ fn fuzz_lock_pins_the_current_workspace_version() {
         );
     }
 }
+
+/// A release this workflow publishes starts no `release` event workflow, so
+/// the release workflow calls npm-publish.yml itself once the published
+/// archives pass, with the tag and the npm token named (not inherited). In
+/// npm-publish.yml every step that holds the token comes after the check
+/// that each package's version is the tag's.
+#[test]
+fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
+    let npm = job(&workflow("release.yml"), "npm");
+    for wired in [
+        "needs: [release-please, verify-published]",
+        "needs.release-please.outputs.release_created == 'true'",
+        "uses: ./.github/workflows/npm-publish.yml",
+        "tag: ${{ needs.release-please.outputs.tag }}",
+        "NPM_TOKEN: ${{ secrets.NPM_TOKEN }}",
+        "id-token: write",
+    ] {
+        assert!(npm.contains(wired), "release.yml's npm job lacks {wired}");
+    }
+    assert!(!npm.contains("secrets: inherit"));
+
+    let publish = workflow("npm-publish.yml");
+    assert!(publish.contains("  workflow_call:"));
+    let steps = steps(&job(&publish, "publish"));
+    let check = steps
+        .iter()
+        .position(|step| step.contains("name: Check each package's version is the tag's"))
+        .expect("npm-publish.yml checks no package version");
+    for manifest in [
+        "$RUNNER_TEMP/langspan-npm/package.json",
+        "clients/typescript/package.json",
+    ] {
+        assert!(
+            steps[check].contains(manifest),
+            "the version check skips {manifest}"
+        );
+    }
+    let token: Vec<usize> = (0..steps.len())
+        .filter(|&i| steps[i].contains("secrets.NPM_TOKEN"))
+        .collect();
+    assert_eq!(
+        token.len(),
+        3,
+        "the npm token reaches other steps: {token:?}"
+    );
+    assert!(
+        token.iter().all(|&i| i > check),
+        "a step holds the npm token before the version check"
+    );
+}
