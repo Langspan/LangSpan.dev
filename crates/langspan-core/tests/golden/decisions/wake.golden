@@ -1,0 +1,523 @@
+## register-app
+{
+  "events": [
+    {
+      "type": "workspace_registered",
+      "workspace": {
+        "workspace_id": "app",
+        "root": "/work/app"
+      }
+    }
+  ],
+  "outcome": {
+    "type": "workspace",
+    "workspace": {
+      "workspace_id": "app",
+      "root": "/work/app"
+    }
+  }
+}
+## session-alice
+{
+  "events": [
+    {
+      "type": "session_registered",
+      "session": {
+        "session_id": "claude-code.alice",
+        "workspace_id": "app",
+        "generation": 1
+      }
+    }
+  ],
+  "outcome": {
+    "type": "session",
+    "session": {
+      "session_id": "claude-code.alice",
+      "workspace_id": "app",
+      "generation": 1
+    }
+  }
+}
+## enable-wake
+{
+  "events": [
+    {
+      "type": "wake_enabled",
+      "workspace_id": "app",
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      }
+    }
+  ],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      }
+    }
+  }
+}
+## enable-wake-again
+{
+  "events": [],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      }
+    }
+  }
+}
+## enable-wake-too-soon
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_wake",
+    "message": "--after-s is 60 to 86400, --max-per-day 1 to 24 and --run-limit-s 60 to 14400"
+  }
+}
+## enable-wake-relative-path
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_wake",
+    "message": "The host path is an absolute path of at most 4,096 bytes without control characters"
+  }
+}
+## owner-message
+{
+  "events": [
+    {
+      "type": "message_sent",
+      "message": {
+        "message_id": "owner-message",
+        "workspace_id": "app",
+        "from": null,
+        "to": {
+          "kind": "everyone"
+        },
+        "text": "Finish the retry test in tests/retry.rs",
+        "paths": [
+          "tests/retry.rs"
+        ]
+      },
+      "at_ms": 2000,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "message_sent",
+    "message": {
+      "message_id": "owner-message",
+      "workspace_id": "app",
+      "from": null,
+      "to": {
+        "kind": "everyone"
+      },
+      "text": "Finish the retry test in tests/retry.rs",
+      "paths": [
+        "tests/retry.rs"
+      ]
+    }
+  }
+}
+## agent-message
+{
+  "events": [
+    {
+      "type": "message_sent",
+      "message": {
+        "message_id": "agent-message",
+        "workspace_id": "app",
+        "from": "claude-code.alice",
+        "to": {
+          "kind": "everyone"
+        },
+        "text": "I stopped halfway",
+        "paths": []
+      },
+      "at_ms": 2100,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "message_sent",
+    "message": {
+      "message_id": "agent-message",
+      "workspace_id": "app",
+      "from": "claude-code.alice",
+      "to": {
+        "kind": "everyone"
+      },
+      "text": "I stopped halfway",
+      "paths": []
+    }
+  }
+}
+## start-while-alice-is-live
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "wake_not_due",
+    "message": "No wake is due for that message now; nothing was recorded"
+  }
+}
+## end-alice
+{
+  "events": [
+    {
+      "type": "session_ended",
+      "session_id": "claude-code.alice"
+    }
+  ],
+  "outcome": {
+    "type": "session_ended",
+    "session_id": "claude-code.alice"
+  }
+}
+## start-for-agent-message
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "wake_not_due",
+    "message": "No wake is due for that message now; nothing was recorded"
+  }
+}
+## start-for-owner-message
+{
+  "events": [
+    {
+      "type": "wake_started",
+      "workspace_id": "app",
+      "run": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "pid": 41822,
+        "started": {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      }
+    }
+  ],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      },
+      "running": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "pid": 41822,
+        "started": {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      },
+      "waiting": {
+        "owner-message": {
+          "at_ms": 2000,
+          "generation": 1
+        }
+      },
+      "woken": [
+        "owner-message"
+      ],
+      "starts": [
+        {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      ]
+    }
+  }
+}
+## start-twice
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "wake_not_due",
+    "message": "That wake has already started; nothing was recorded"
+  }
+}
+## session-woken
+{
+  "events": [
+    {
+      "type": "session_registered",
+      "session": {
+        "session_id": "claude-code.woken",
+        "workspace_id": "app",
+        "generation": 1,
+        "headless": true
+      }
+    }
+  ],
+  "outcome": {
+    "type": "session",
+    "session": {
+      "session_id": "claude-code.woken",
+      "workspace_id": "app",
+      "generation": 1,
+      "headless": true
+    }
+  }
+}
+## attach-woken
+{
+  "events": [
+    {
+      "type": "wake_bound",
+      "workspace_id": "app",
+      "wake_id": "wake-1",
+      "session_id": "claude-code.woken"
+    }
+  ],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      },
+      "running": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "pid": 41822,
+        "started": {
+          "at_ms": 70300,
+          "generation": 1
+        },
+        "session_id": "claude-code.woken"
+      },
+      "waiting": {
+        "owner-message": {
+          "at_ms": 2000,
+          "generation": 1
+        }
+      },
+      "woken": [
+        "owner-message"
+      ],
+      "starts": [
+        {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      ]
+    }
+  }
+}
+## finish-at-limit
+{
+  "events": [
+    {
+      "type": "wake_finished",
+      "workspace_id": "app",
+      "ended": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "step": {
+          "step": "finished",
+          "result": "stopped_at_limit",
+          "signal": 15
+        },
+        "duration_ms": 1800000,
+        "at": {
+          "at_ms": 1870300,
+          "generation": 1
+        }
+      }
+    }
+  ],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "setting": {
+        "host": "claude-code",
+        "path": "/usr/local/bin/claude",
+        "after_s": 60,
+        "max_per_day": 4,
+        "run_limit_s": 1800
+      },
+      "last": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "step": {
+          "step": "finished",
+          "result": "stopped_at_limit",
+          "signal": 15
+        },
+        "duration_ms": 1800000,
+        "at": {
+          "at_ms": 1870300,
+          "generation": 1
+        }
+      },
+      "waiting": {
+        "owner-message": {
+          "at_ms": 2000,
+          "generation": 1
+        }
+      },
+      "woken": [
+        "owner-message"
+      ],
+      "starts": [
+        {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      ]
+    }
+  }
+}
+## finish-unknown
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "unknown_wake",
+    "message": "That wake is not running in this workspace; nothing was recorded"
+  }
+}
+## start-again-for-the-same-message
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "wake_not_due",
+    "message": "No wake is due for that message now; nothing was recorded"
+  }
+}
+## disable-wake
+{
+  "events": [
+    {
+      "type": "wake_disabled",
+      "workspace_id": "app"
+    }
+  ],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "last": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "step": {
+          "step": "finished",
+          "result": "stopped_at_limit",
+          "signal": 15
+        },
+        "duration_ms": 1800000,
+        "at": {
+          "at_ms": 1870300,
+          "generation": 1
+        }
+      },
+      "waiting": {
+        "owner-message": {
+          "at_ms": 2000,
+          "generation": 1
+        }
+      },
+      "woken": [
+        "owner-message"
+      ],
+      "starts": [
+        {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      ]
+    }
+  }
+}
+## disable-wake-again
+{
+  "events": [],
+  "outcome": {
+    "type": "wake",
+    "workspace_id": "app",
+    "wake": {
+      "last": {
+        "wake_id": "wake-1",
+        "message_id": "owner-message",
+        "host": "claude-code",
+        "step": {
+          "step": "finished",
+          "result": "stopped_at_limit",
+          "signal": 15
+        },
+        "duration_ms": 1800000,
+        "at": {
+          "at_ms": 1870300,
+          "generation": 1
+        }
+      },
+      "waiting": {
+        "owner-message": {
+          "at_ms": 2000,
+          "generation": 1
+        }
+      },
+      "woken": [
+        "owner-message"
+      ],
+      "starts": [
+        {
+          "at_ms": 70300,
+          "generation": 1
+        }
+      ]
+    }
+  }
+}
+## attach-to-no-running-wake
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "unknown_wake",
+    "message": "No running wake has that ID, or another session took it; nothing was recorded"
+  }
+}

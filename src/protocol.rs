@@ -86,6 +86,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("unreadable_waits", None),
     ("usage", None),
     ("versioned_keys", None),
+    ("wake", None),
     ("withheld_events", None),
     ("worked_examples", None),
 ];
@@ -285,6 +286,13 @@ pub(crate) fn encode_chained(
         briefing.reserved.clear();
     }
     let mut value = serde_json::to_value(&earlier)?;
+    if !granted.has("wake")
+        && let Some(state) = value
+            .pointer_mut("/outcome/state")
+            .and_then(Value::as_object_mut)
+    {
+        state.remove("wakes");
+    }
     earlier_shape(granted, &mut value);
     if let Value::Object(fields) = &mut value {
         if answer {
@@ -526,6 +534,12 @@ fn event_needs(event: &Event) -> Needs {
         E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
+        E::WakeEnabled { .. }
+        | E::WakeDisabled { .. }
+        | E::WakeStarted { .. }
+        | E::WakeBound { .. }
+        | E::WakeFinished { .. }
+        | E::WakeFailed { .. } => Needs::Capability("wake"),
         E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
             Needs::Capability("worked_examples")
         }
@@ -776,6 +790,10 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
         Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
         Command::Collisions { .. } => granted.has("collisions"),
+        Command::WakeEnable { .. }
+        | Command::WakeDisable { .. }
+        | Command::ObserveWake { .. }
+        | Command::WakeAttach { .. } => granted.has("wake"),
         _ => true,
     }
 }

@@ -1,0 +1,1 @@
+the `wake_enable`, `wake_disable`, `observe_wake` and `wake_attach` commands, the `wake` outcome, the `wake_enabled`, `wake_disabled`, `wake_started`, `wake_bound`, `wake_finished` and `wake_failed` events, and the status's `wakes` ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), issue #22)

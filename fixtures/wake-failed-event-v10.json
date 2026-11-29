@@ -1,0 +1,1 @@
+{"type":"wake_failed","workspace_id":"app","ended":{"wake_id":"wake-2","message_id":"m-2","host":"claude-code","step":{"step":"failed","message_id":"m-2","reason":"spawn_failed","os_error":13},"at":{"at_ms":1900000,"generation":4}}}

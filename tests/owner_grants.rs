@@ -118,8 +118,10 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
             "compact",
             "graph_export",
             "graph_import",
+            "observe_wake",
             "remote_enable",
             "set_policy",
+            "wake_enable",
             "workspace_remove",
         ],
         "ADR 0039's table and docs/usage name every owner grant"

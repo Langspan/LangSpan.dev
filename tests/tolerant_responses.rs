@@ -119,6 +119,13 @@ const STRICT: &[&str] = &[
     // A turn's token counts, which a `usage_recorded` event carries.
     "usage-outcome-v10.json /outcome/usage/rows/N/tokens",
     "usage-outcome-v10.json /outcome/usage/tokens",
+    // Wake's records, which its events and the snapshot carry (ADR 0049).
+    "wake-outcome-v10.json /outcome/wake",
+    "wake-outcome-v10.json /outcome/wake/last",
+    "wake-outcome-v10.json /outcome/wake/last/at",
+    "wake-outcome-v10.json /outcome/wake/last/step",
+    "wake-outcome-v10.json /outcome/wake/setting",
+    "wake-outcome-v10.json /outcome/wake/starts/N",
     "workspace-git-outcome-v10.json /outcome/git",
     "workspace-moved-outcome-v10.json /outcome/workspace",
     "workspace-outcome-v10.json /outcome/workspace",

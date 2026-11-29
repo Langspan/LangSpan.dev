@@ -79,6 +79,7 @@ invalid_told
 invalid_ttl
 invalid_turn
 invalid_wait
+invalid_wake
 invalid_window
 invalid_workspace_verification
 lease_expired
@@ -142,8 +143,10 @@ turn_lost
 unknown_message
 unknown_notice
 unknown_session
+unknown_wake
 unknown_workspace
 unsupported_version
+wake_not_due
 workspace_busy
 workspace_changed
 workspace_conflict

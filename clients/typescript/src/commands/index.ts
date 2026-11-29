@@ -51,6 +51,10 @@ import type {
   ShowExampleCommand,
   AutoCheckEnableCommand,
   AutoCheckDisableCommand,
+  WakeEnableCommand,
+  WakeDisableCommand,
+  ObserveWakeCommand,
+  WakeAttachCommand,
   CheckStatusCommand,
   LandingReadinessCommand,
   RecordLandingCommand,
@@ -220,6 +224,7 @@ export const OPS = [
   "observe_tool",
   "observe_tool_batch",
   "observe_uncoordinated",
+  "observe_wake",
   "observe_workspace_git",
   "outline_read",
   "plan_work",
@@ -266,6 +271,9 @@ export const OPS = [
   "turn_queue",
   "usage",
   "version",
+  "wake_attach",
+  "wake_disable",
+  "wake_enable",
   "workspace_list",
   "workspace_move",
   "workspace_register",
@@ -318,6 +326,10 @@ export type Command =
   | ShowExampleCommand
   | AutoCheckEnableCommand
   | AutoCheckDisableCommand
+  | WakeEnableCommand
+  | WakeDisableCommand
+  | ObserveWakeCommand
+  | WakeAttachCommand
   | CheckStatusCommand
   | LandingReadinessCommand
   | RecordLandingCommand
