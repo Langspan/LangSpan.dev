@@ -478,6 +478,7 @@ TodayOpen
 TodayQuery
 TodaySession
 TodayWindow
+TokenCounts
 ToldNotice
 ToolIdentity
 ToolResult
@@ -491,6 +492,8 @@ Turn
 TurnQueueing
 TurnWaiter
 UNCOORDINATED_LINE_LIMIT
+USAGE_EVENTS
+USAGE_ROWS
 UnbriefedWrite
 UncoordinatedChange
 UncoordinatedNotice
@@ -498,6 +501,9 @@ UninstalledHost
 UnitKey
 UnreadLines
 UnsettledRefusal
+UsageQuery
+UsageRow
+UsageTotals
 WRITE_CHECK_DEFINITIONS
 WRITE_CHECK_LABEL
 WRITE_CHECK_PATHS
@@ -572,9 +578,11 @@ status_message_id
 status_records
 status_view
 today
+usage_totals
 validate_calls
 validate_count_days
 validate_graph_context
+validate_model
 validate_observed_file
 validate_rank
 validate_renamed

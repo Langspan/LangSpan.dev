@@ -403,7 +403,7 @@ cases! {
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
         SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, Adopt,
+        SetPresence, SessionStop, SessionEnd, Adopt, RecordUsage,
     ],
     "admission" => [
         IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
@@ -437,7 +437,7 @@ cases! {
     "hosts" => [ObserveHosts],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
-        Report, Count, History,
+        Report, Count, Usage, History,
     ],
 }
 

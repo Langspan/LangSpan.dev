@@ -56,6 +56,7 @@ export const CAPABILITIES = [
   "symbol_findings",
   "tolerant_responses",
   "trails",
+  "usage",
   "versioned_keys",
   "withheld_events",
   "worked_examples",

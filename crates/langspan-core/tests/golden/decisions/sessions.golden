@@ -228,6 +228,38 @@
     "message": "Workspace is not registered; register it before attaching a session"
   }
 }
+## usage-alice
+{
+  "events": [
+    {
+      "type": "usage_recorded",
+      "session_id": "claude-code.alice",
+      "workspace_id": "app",
+      "model": "claude-opus-5-5",
+      "tokens": {
+        "input": 2,
+        "output": 40,
+        "cache_write": 900,
+        "cache_read": 12000
+      },
+      "at_ms": 2250,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "usage_recorded",
+    "session_id": "claude-code.alice"
+  }
+}
+## usage-unusable-model
+{
+  "events": [],
+  "outcome": {
+    "type": "error",
+    "code": "invalid_model",
+    "message": "A model name is 1 to 100 ASCII letters, digits or .-_:/@[]; send none when the transcript names no usable one"
+  }
+}
 ## session-bad-id
 {
   "events": [],

@@ -76,6 +76,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
+    ("usage", None),
     ("versioned_keys", None),
     ("withheld_events", None),
     ("worked_examples", None),
@@ -420,6 +421,7 @@ fn event_needs(event: &Event) -> Needs {
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
+        E::UsageRecorded { .. } => Needs::Capability("usage"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
         E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {

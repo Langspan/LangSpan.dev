@@ -83,6 +83,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Tokens per merged change](usage/tokens-per-merged-change.md)
 
+## [Tokens per session](usage/tokens-per-session.md)
+
 ## [The coordination report](usage/the-coordination-report.md)
 
 ### [What a session did after a refusal](usage/the-coordination-report.md#what-a-session-did-after-a-refusal)

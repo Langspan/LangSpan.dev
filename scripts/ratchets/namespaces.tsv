@@ -117,6 +117,7 @@ allow	report	today
 allow	cursor	hook
 allow	hook	spool
 allow	hook	wait
+allow	hook	usage
 allow	refactor	hook
 allow	refactor	landing
 allow	refactor	rewrite

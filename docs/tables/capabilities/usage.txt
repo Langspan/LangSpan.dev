@@ -1,0 +1,1 @@
+the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92)

@@ -155,6 +155,7 @@ mod tests {
                 minutes: None,
             },
             outline_reads: false,
+            usage: false,
         }
     }
 

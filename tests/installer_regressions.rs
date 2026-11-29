@@ -11,6 +11,7 @@ fn registration(executable: &str, root: &str) -> Registration {
         code_briefing: true,
         presence: install::Presence::default(),
         outline_reads: false,
+        usage: false,
     }
 }
 

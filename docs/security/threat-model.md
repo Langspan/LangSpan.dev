@@ -1655,18 +1655,36 @@ transport, sleep/resume and signing behavior, and Windows transport, need their
 own validation. Remote publication requires a separate concrete owner-approved
 data flow and threat-model update.
 
-## Usage from a host transcript (issue #62, first slice)
+## Usage from a host transcript (issues #62 and #92)
 
-`usage::read_new` reads the new lines of one Claude Code transcript, a file
-that holds the owner's prompts, the model's output and tool results. Nothing
-calls it yet: no hook, command or event uses it, so no transcript is opened
-by a running LangSpan. The later slices (the owner's `usage on`, the hook's
-read at `Stop`, the `usage_observed` event) each update this section.
+With `--usage on` in its installed command (off by default; `install`,
+`hooks install claude-code` and `setup` write it), the Claude Code hook reads
+the session's transcript at each `Stop` and `StopFailure`, and a subagent's
+own transcript at `SubagentStop`. The transcript holds the owner's prompts,
+the model's output and tool results. The path is the `transcript_path` or
+`agent_transcript_path` of the host's own hook event. Off, no transcript is
+opened (a test puts a pipe in its place and watches for an open). Other hosts'
+hooks never open one. The counts travel to the coordinator as `record_usage`
+and are stored as the `usage_recorded` event; nothing reaches an agent, a
+briefing, a peer or the network.
 
 | Threat | Treatment |
 | --- | --- |
-| Spoofing | A same-user process can write a transcript and change the counts; they are the owner's own figures, not evidence for anyone else. |
-| Tampering (prompt injection) | Message text is never kept, so it cannot reach a briefing. The model name is kept only if it is at most 100 bytes and does not begin with `<` (the host's own placeholder). |
-| Information disclosure | Lines are parsed past and dropped; the result holds a model name and five counts. A test scans the result for the text of a scrubbed prompt and reply. The file path comes from the host's hook event and is never printed in a success. An unreadable file's error names the path, as other file errors do. |
-| Denial of service | At most 1 MiB per call, ending at the last complete line, so a long transcript is read over later calls. A line over the bound is skipped and counted unread, so the reader always moves forward. A file shorter than the saved offset is read from its start. |
-| Elevation of privilege | Read-only: the file is opened for reading, symbolic links are followed only as the host's own path does, and nothing is written or run. |
+| Spoofing | A same-user process can write a transcript, or a hook event naming another file, and change the counts; they are the owner's own figures, not evidence for anyone else. The session is the hook event's own, as for every other hook request. |
+| Tampering (prompt injection) | Message text is never kept, so it cannot reach a briefing. The model name is kept only if it is 1 to 100 ASCII letters, digits or `.-_:/@[]`; the coordinator refuses any other. Counts are numbers. |
+| Information disclosure | Lines are parsed past and dropped, one line at a time; the event holds the session, workspace, a model name, four counts and when it was recorded. A test plants marker text in the transcript and searches the event log, every file in the state directory and the hook's log line for it. The offset file `usage/SESSION` (`0700` directory, `0600` file) holds the transcript's device, inode and byte offset, never its path. An unreadable file's log line names the path, as other file errors do. |
+| Denial of service | At most 4 MiB per stop, ending at the last complete line, so a long transcript is read over later stops; a line still being written waits for the next. A line over the bound is skipped and counted unread, so the reader always moves forward. The open does not wait, and anything but a regular file is refused, so a pipe in the transcript's place cannot stall the hook. A path that is not an absolute `.jsonl` file is refused unread. Two hooks of one session do not read at once: the second finds the offset file locked and records nothing. |
+| Repudiation | A recorded turn is one event in the hash-chained log, keyed by the session and the byte range read, so a retried request is answered from its receipt and not counted twice. A failure records nothing and says why in the hook's log line; the stop's answer is the same either way. |
+| Elevation of privilege | Read-only: the transcript is opened for reading, symbolic links are followed only as the host's own path does, and nothing is run. The hook writes only its offset file in the state directory. |
+
+A transcript replaced by another file (another inode) is read from its start.
+A resumed session whose host copies earlier messages into a new file counts
+them again, since message IDs are not kept across stops.
+
+`langspan usage` reads the recorded counts from the coordinator and, when it
+exists, `prices.json` in the state directory: opened without following a
+link, owner-only, at most 64 KiB, a currency of three capital letters and
+at most 200 models with finite, non-negative prices; anything else is an
+error naming the file and saying to fix or remove it. No price is shipped or
+fetched, and a cost is printed only with that file, labelled as computed from
+it.

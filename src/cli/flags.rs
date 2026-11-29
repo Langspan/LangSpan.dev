@@ -65,6 +65,7 @@ const INSTALL_VALUES: &[&str] = &[
     "--presence",
     "--presence-minutes",
     "--outline-reads",
+    "--usage",
     "--statusline",
     "--mcp-tools",
 ];
@@ -87,6 +88,7 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
+            "--usage",
         ],
         ..Flags::NONE
     },
@@ -119,6 +121,7 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
+            "--usage",
         ],
         apply: true,
         ..Flags::NONE
@@ -401,7 +404,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words.first(), Some(&"today" | &"report")),
+        form: |words, _| matches!(words.first(), Some(&"today" | &"report" | &"usage")),
         values: &["--since"],
         ..Flags::NONE
     },

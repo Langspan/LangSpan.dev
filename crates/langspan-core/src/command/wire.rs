@@ -5,8 +5,8 @@ use crate::{
     CallSite, CheckReport, CheckResult, Command, FileState, InterfaceChange, KeyReport, KeyedWrite,
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
     PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom,
-    SourceOrigin, SymbolFindings, TestResults, ToolIdentity, ToolResult, TrailFacts, TurnQueueing,
-    WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
+    SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity, ToolResult, TrailFacts,
+    TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
 };
 
 use crate::{GitTroubleKind, GitVerb};
@@ -577,6 +577,12 @@ pub(super) enum CommandWire {
     Count {
         days: Vec<u64>,
     },
+    Usage {
+        #[serde(default)]
+        workspace_id: Option<String>,
+        #[serde(default)]
+        from_ms: Option<u64>,
+    },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
     StatusLine {
@@ -633,6 +639,12 @@ pub(super) enum CommandWire {
         changed: Vec<ObservedFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
+    },
+    RecordUsage {
+        session_id: String,
+        #[serde(default)]
+        model: Option<String>,
+        tokens: TokenCounts,
     },
     // -----------------------------------------------------------------------
     // The source graph

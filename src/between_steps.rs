@@ -310,6 +310,7 @@ mod tests {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
+            usage: false,
             vendor: crate::install::Vendor::ClaudeCode,
             user_level: false,
         };

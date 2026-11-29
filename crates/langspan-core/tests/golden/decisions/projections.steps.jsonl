@@ -13,4 +13,5 @@
 {"name":"today","now_ms":3050,"command":{"op":"today","from_ms":0}}
 {"name":"report","now_ms":3060,"command":{"op":"report","workspace_id":"app","from_ms":0}}
 {"name":"count","now_ms":3070,"command":{"op":"count","days":[1,7]}}
+{"name":"usage","now_ms":3075,"command":{"op":"usage","workspace_id":"app"}}
 {"name":"history","now_ms":3080,"command":{"op":"history","workspace_id":"app","name":"refresh","limit":5}}

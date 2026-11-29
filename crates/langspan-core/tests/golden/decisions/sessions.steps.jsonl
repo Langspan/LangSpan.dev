@@ -10,6 +10,8 @@
 {"name":"session-bob","now_ms":2100,"command":{"op":"session_register","session_id":"codex.bob","workspace_id":"app"}}
 {"name":"session-helper","now_ms":2150,"command":{"op":"session_register","session_id":"claude-code.helper","workspace_id":"app","parent":"claude-code.alice","headless":true}}
 {"name":"session-unknown-workspace","now_ms":2200,"command":{"op":"session_register","session_id":"claude-code.carol","workspace_id":"nowhere"}}
+{"name":"usage-alice","now_ms":2250,"command":{"op":"record_usage","session_id":"claude-code.alice","model":"claude-opus-5-5","tokens":{"input":2,"output":40,"cache_write":900,"cache_read":12000}}}
+{"name":"usage-unusable-model","now_ms":2260,"command":{"op":"record_usage","session_id":"claude-code.alice","model":"<synthetic>","tokens":{"input":0,"output":0,"cache_write":0,"cache_read":0}}}
 {"name":"session-bad-id","now_ms":2300,"command":{"op":"session_register","session_id":"Not An Id","workspace_id":"app"}}
 {"name":"liveness-alice","now_ms":3000,"command":{"op":"observe_session_liveness","session_id":"claude-code.alice","process":{"pid":41,"start_token":"boot-41"},"status":"alive"}}
 {"name":"liveness-unknown-session","now_ms":3100,"command":{"op":"observe_session_liveness","session_id":"codex.nobody","process":{"pid":42,"start_token":"boot-42"},"status":"alive"}}

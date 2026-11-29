@@ -53,6 +53,7 @@ mod status_line;
 mod subscription;
 mod today;
 mod trail;
+mod usage;
 mod validate;
 mod workspaces;
 mod write_check;
@@ -172,6 +173,7 @@ pub use trail::{
     MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
     TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
 };
+pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -887,6 +889,7 @@ fn decide_checked(
             },
             now_ms,
         ),
+        Command::RecordUsage { .. } => usage::decide_record_usage(state, command, now_ms),
         Command::RecordRefusal {
             session_id,
             kind,
@@ -977,6 +980,7 @@ fn decide_checked(
         | Command::GitTrouble { .. }
         | Command::Report { .. }
         | Command::Count { .. }
+        | Command::Usage { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
@@ -1332,6 +1336,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             holder_session_id.as_ref(),
             *waited_ms,
         )?,
+        Event::UsageRecorded { model, .. } => usage::apply_usage_recorded(model.as_deref())?,
         Event::RefusalSettled {
             session_id,
             kind,

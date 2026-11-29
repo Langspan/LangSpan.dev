@@ -26,8 +26,8 @@ such numbers to be measured.
 | C10 | A "since you left" briefing | Built 27 November 2026 ([issue #47](https://github.com/Langspan/LangSpan.dev/issues/47)): `recap --since-away\|--since-seq SEQ`, MCP `langspan_recap`'s `since_away` and `since_seq`, and a section at session start; see "Since the last session (C10)" below. Not yet run on a host after an overnight gap | First not now: can be derived from events, and briefings already carry current peer work. Built when wanted, derived from the event log on request |
 | H5 | Monthly refusal count | Built 25 November 2026 ([issue #79](https://github.com/Langspan/LangSpan.dev/issues/79)): `langspan count`, a line in `langspan today` and on the local page; see "Monthly refusal count (H5)" below. Not yet run on a host | First not now: a count of refusals is not evidence of rework avoided. Built as a count of what LangSpan did, which claims no outcome |
 | H6 | Daily "tokens saved" line | Not now | No such number is shown until it is measured |
-| E3 | Recap with tokens, model and cost | Not now; first slice built 28 November 2026 ([issue #62](https://github.com/Langspan/LangSpan.dev/issues/62)) | `usage::read_new` reads a transcript's new lines (at most 1 MiB per call) and keeps only the model and counts; nothing calls it yet. The `usage on\|off` setting, the hook's read, the `usage_observed` event and the recap field are not built. The threat model has its section |
-| J10 | Token and cost accounting from host transcripts | Not now | New trust boundary over private transcripts; would need a STRIDE review. Subscription sessions would store no dollars |
+| E3 | Recap with tokens, model and cost | Not now; first slice built 28 November 2026 ([issue #62](https://github.com/Langspan/LangSpan.dev/issues/62)) | `usage::read_new` reads a transcript's new lines and keeps only the model and counts. The setting, the hook's read and the event are J10's (below); the recap field is not built |
+| J10 | Token and cost accounting from host transcripts | Accepted 29 November 2026 with its STRIDE review ([issue #92](https://github.com/Langspan/LangSpan.dev/issues/92)); being built: see "Token accounting (J10)" below | Reading transcripts is a new trust boundary over private text; its review is the threat model's "Usage from a host transcript". Subscription sessions store no dollars |
 | J11 | Detecting that an agent ran out of quota | Not now | Depends on J10. Claude Code's StopFailure event is hooked (below), but nothing reads it for quota or usage |
 | H8 | `compliance_report`: how often each person's and agent's writes were checked first, intents completed or abandoned, collisions, blocks and overrides (added by the second review) | Built 26 November 2026 ([issue #81](https://github.com/Langspan/LangSpan.dev/issues/81)): `langspan report` and MCP `langspan_report`, per session and host kind, from LangSpan's own events; see "Coordination report (H8)" below. Not yet run with both hosts on a shared task | First not now: on a hooked host every write is checked by construction, so the rate says little. Built when the rest was wanted counted from LangSpan's events; it gives counts, not a checked-first rate |
 | H9 | Block outcomes: each refusal settled as adapted, overrode, waited or abandoned (added by the second review) | Built 26 November 2026 ([issue #82](https://github.com/Langspan/LangSpan.dev/issues/82)): `refusal_outcomes` in `langspan report`, derived from the event log; see "Refusal outcomes (H9)" below. No retained real-host run holds a `write_refused` event to compare with yet | First not now: a product figure would need the benchmark's definition first, as for H5. Built as counts of recorded events per outcome, which claim no saving and give no rate |
@@ -41,6 +41,44 @@ PostToolBatch in launch track L3
 end of a turn, which releases that reply's open admissions as Stop does, and
 only its `error` type is kept. Detecting quota or usage from it is J11 and
 stays Not now.
+
+**Token accounting (J10), 29 November 2026.** The condition for revisiting
+J10, an accepted STRIDE review of reading transcripts, is met: the threat
+model's "Usage from a host transcript" section is that review. Decided:
+
+- *Off by default.* `--usage on` in the installed hook command (`install`,
+  `hooks install claude-code`, `setup`) turns it on. Off, the hook opens no
+  transcript.
+- *Claude Code only.* Its hook events name the transcript (`transcript_path`,
+  and a subagent's `agent_transcript_path`), and its format is the one the
+  reader knows. Codex, Cursor and Antigravity events also carry a
+  `transcript_path`, but no recorded event of theirs has been read for usage
+  yet; each waits for its own recorded transcript.
+- *What is kept.* At each `Stop`, `StopFailure` and `SubagentStop`, the hook
+  reads the bytes added since that session's last kept offset (at most
+  4 MiB), sums the usage of the assistant messages they hold (input, output,
+  cache write and cache read tokens, each message ID once), and sends them
+  with the last model named as `record_usage`. The issue's proposed
+  `turn_ms` is left out: the transcript's times would make the reader depend
+  on the time parser of `today`, a new module cycle, for a figure nothing
+  shows yet. The
+  coordinator stores `usage_recorded` with the session and its workspace
+  (capability `usage`, [ADR 0037](0037-protocol-capabilities.md)). The
+  offset is kept per session in the state directory only after the
+  coordinator records the counts, so a failed call is read again at the next
+  stop.
+- *Nothing else changes.* The stop's answer is the same with usage on or
+  off; a failure records nothing and says why in the hook's log line.
+  Nothing reaches an agent, and nothing is held or refused.
+- *Reading it.* `langspan usage [WORKSPACE] [--since RFC3339] [--json]`
+  sums the recorded turns per session, host and model, from the newest
+  100,000 `usage_recorded` events, read from the log through a partial index.
+  It shows tokens only. A cost column appears only when the owner keeps
+  `prices.json` in the state directory (a currency and prices per million
+  tokens of each kind, per model), and its heading names that file; no price
+  is built in or fetched. `--json` is the protocol answer, tokens only.
+- *Not built.* A recap line with tokens stays E3's; quota detection stays
+  J11's.
 
 **Desktop notices (H3), built 25 November 2026.** The daemon shows a
 desktop notice for facts it already records, so no host integration is
