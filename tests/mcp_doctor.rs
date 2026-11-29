@@ -24,8 +24,10 @@ struct Home(PathBuf);
 
 impl Home {
     fn new() -> Self {
+        // A short name: under macOS's long temporary folder the state
+        // directory's `daemon.sock` must still fit in a socket address.
         let path = std::env::temp_dir().join(format!(
-            "langspan-mcp-doctor-{}-{}",
+            "ls-mcpd-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
