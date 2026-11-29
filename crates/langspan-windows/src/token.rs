@@ -1,8 +1,8 @@
-//! The current process's user SID, read from its access token.
+//! A process's user SID, read from its access token.
 
 use std::{
     io,
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     ptr,
 };
 
@@ -14,15 +14,25 @@ use windows_sys::Win32::{
 
 use crate::acl::{invalid_data, sid_prefix};
 
-/// The current process's user SID in binary form.
+/// A process's user SID in binary form.
+#[derive(PartialEq, Eq)]
 pub(crate) struct UserSid(Vec<u8>);
 
 impl UserSid {
     pub(crate) fn current() -> io::Result<Self> {
+        // SAFETY: GetCurrentProcess returns a pseudo-handle that is always
+        // valid for the current process and needs no closing.
+        Self::of_process(unsafe { BorrowedHandle::borrow_raw(GetCurrentProcess()) })
+    }
+
+    /// The user of `process`, a handle opened with at least
+    /// `PROCESS_QUERY_LIMITED_INFORMATION`. Another user's token is
+    /// usually refused with [`io::ErrorKind::PermissionDenied`].
+    pub(crate) fn of_process(process: BorrowedHandle<'_>) -> io::Result<Self> {
         let mut token: HANDLE = ptr::null_mut();
-        // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no
-        // closing, and the out pointer is valid.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        // SAFETY: `process` is an open process handle for the borrow's
+        // lifetime, and the out pointer is valid.
+        if unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) } == 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: OpenProcessToken succeeded, so `token` is an open handle

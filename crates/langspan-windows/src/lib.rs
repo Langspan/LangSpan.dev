@@ -10,6 +10,10 @@
 //! - `create_private_directory`, `open_private_file`, `open_no_follow` and
 //!   `is_owner_only`: owner-only files and directories, the Windows
 //!   counterpart of modes 0700 and 0600.
+//! - `Job`: a job object that ends a check's processes together, the
+//!   counterpart of a process group.
+//! - `sample_process`: the process probe, which knows a process by its ID and
+//!   creation time.
 //!
 //! (Plain names, not links: on other platforms the crate is empty, so a link
 //! would have no target there.)
@@ -25,11 +29,19 @@ mod acl;
 #[cfg(windows)]
 mod clock;
 #[cfg(windows)]
+mod job;
+#[cfg(windows)]
 mod owner_only;
+#[cfg(windows)]
+mod probe;
 #[cfg(windows)]
 mod token;
 
 #[cfg(windows)]
 pub use clock::interrupt_time_ms;
 #[cfg(windows)]
+pub use job::Job;
+#[cfg(windows)]
 pub use owner_only::{create_private_directory, is_owner_only, open_no_follow, open_private_file};
+#[cfg(windows)]
+pub use probe::{ProcessSample, sample_process};
