@@ -79,7 +79,28 @@ LangSpan is licensed under the [Apache License 2.0](LICENSE). Under its
 section 5, a contribution you submit for inclusion is licensed under the same
 terms, unless you say otherwise.
 
-There is no contributor license agreement.
+Before a pull request merges, each of its authors signs the
+[LangSpan Individual Contributor License Agreement](CLA.md) once. It is
+adapted from the Apache Software Foundation's individual agreement: you keep
+the copyright in your contribution and grant the project a license to use,
+sublicense and distribute it, so the project can also offer it under other
+terms later. LangSpan stays under the Apache License 2.0, and no contribution
+already published is relicensed without its author's agreement.
+
+To sign, comment this line, on its own, on your pull request:
+
+    I have read and agree to the LangSpan Individual Contributor License Agreement.
+
+The `CLA` check reads the pull request's author and the author of each
+commit, records your GitHub account and the comment on the repository's
+`cla-signatures` branch, and passes once each of them has signed. A commit
+whose author email belongs to no GitHub account fails the check, unless a
+maintainer opened the pull request; amend it with an email linked to your
+account. GitHub bot accounts are exempt, and so are maintainers: whoever
+opens a pull request as the repository's owner or a member of the Langspan
+organization, and the logins in the repository variable `CLA_EXEMPT`. If
+your employer may own what you write, you need its permission first
+(section 4 of the agreement).
 
 Contributions written with a coding agent are welcome. Say so in the commit
 (a `Co-Authored-By:` line naming the agent) and in the pull request. They pass
