@@ -518,6 +518,14 @@ pub(super) struct BriefingStatsArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct DoctorArgs {
+    /// A workspace root to check for leftovers; omit to check the
+    /// registered ones.
+    pub(super) root: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FlakyTestsArgs {
     pub(super) workspace_id: String,
     /// Only this check's tests; every check's when left out.
