@@ -32,6 +32,7 @@ mod messages;
 mod notices;
 mod observation;
 mod outcome;
+mod plan;
 mod policy;
 mod rank;
 mod recall;
@@ -121,6 +122,10 @@ pub use messages::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
+pub use plan::{
+    LiveClaim, MAX_PLAN_PATHS, MAX_PLAN_SYMBOLS, MAX_PLAN_UNITS, PlanEdge, PlanLink, PlanLive,
+    PlanReason, PlanUnit, WorkPlan, plan_work,
+};
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,

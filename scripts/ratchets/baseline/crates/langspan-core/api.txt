@@ -175,6 +175,7 @@ LimitKind
 Limited
 LineRange
 ListedExample
+LiveClaim
 LiveTrouble
 LivenessStatus
 LookedPath
@@ -232,6 +233,9 @@ MAX_PATHS
 MAX_PATH_EDGES
 MAX_PATH_HOPS
 MAX_PATH_REFUSALS
+MAX_PLAN_PATHS
+MAX_PLAN_SYMBOLS
+MAX_PLAN_UNITS
 MAX_PROMPT_LINES
 MAX_PROMPT_LINE_DIGEST
 MAX_PROMPT_SUMMARY_BYTES
@@ -330,6 +334,11 @@ PathStep
 PeerCallers
 PeerRelation
 PeerWork
+PlanEdge
+PlanLink
+PlanLive
+PlanReason
+PlanUnit
 Policy
 PolicyCase
 PolicyRow
@@ -512,6 +521,7 @@ WRITE_CHECK_SYMBOLS
 WRITE_CHECK_WRITERS
 WaitResult
 WiderCheck
+WorkPlan
 Workspace
 WorkspaceEnding
 WorkspaceGit
@@ -560,6 +570,7 @@ offer_example
 open_intents
 owed_messages
 owner_grant_effect
+plan_work
 rank_definitions
 rank_dependents
 rank_inputs
