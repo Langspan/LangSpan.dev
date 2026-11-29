@@ -81,6 +81,11 @@ path = "tests/live/claude_land_skill.rs"
 name = "claude_doctor"
 path = "tests/live/claude_doctor.rs"
 
+# Issue #36: the agent renames through langspan_refactor and a peer is told; ignored.
+[[test]]
+name = "claude_refactor"
+path = "tests/live/claude_refactor.rs"
+
 # Issue #282: a between-step notice reaches an idle interactive session; ignored.
 [[test]]
 name = "claude_between_steps"
