@@ -31,8 +31,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        // A short name: under macOS's long temporary folder the state
+        // directory's `daemon.sock` must still fit in a socket address.
         let name = format!(
-            "ls-git-trouble-cli-{}-{}",
+            "ls-gt-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
