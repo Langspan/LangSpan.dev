@@ -148,12 +148,13 @@ pub fn example_sessions(state: &State, workspace_id: &str) -> Vec<ExampleSession
         .collect()
 }
 
-/// `RecordCheckPrepared`: its check as `decide` decides it, and the examples
+/// `RecordCheckPrepared`: its check as the core decides it, and the examples
 /// that check leaves beside it.
-pub(crate) fn decide_prepared(
+pub(crate) fn decide(
     state: &State,
     command: &Command,
-    decide: impl FnOnce(&Command) -> Result<Decision, CoreError>,
+    request_id: &str,
+    now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let Command::RecordCheckPrepared {
         check,
@@ -169,7 +170,7 @@ pub(crate) fn decide_prepared(
             "A prepared check holds a check record",
         ));
     }
-    let mut decision = decide(check)?;
+    let mut decision = crate::decide_checked(state, check, request_id, now_ms)?;
     if let Outcome::CheckRecorded { check } = &decision.outcome {
         let found = examples_at_check(state, check, examples, *wall_ms);
         decision.events.extend(found);
