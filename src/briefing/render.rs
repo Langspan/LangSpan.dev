@@ -1200,6 +1200,7 @@ pub(crate) fn render_peers_placed(
         // Named contracts (issue #716), right after the task match: the
         // meeting is what the reader has to settle before either writes.
         line.push_str(&super::contracts::clauses(peer));
+        line.push_str(&super::typed::clauses(peer));
         // Shared files first: they are what the reader most needs if the
         // line has to be shortened. Each path's end is kept, to tell which
         // a cut left out.

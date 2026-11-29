@@ -332,6 +332,8 @@ fn long_peer_briefing() -> Briefing {
                 same_task: false,
                 contract_changes: Vec::new(),
                 contract_reads: Vec::new(),
+                predicted: Vec::new(),
+                prediction_unavailable: false,
                 relation: None,
                 looking: Vec::new(),
                 place_told: false,

@@ -1,1 +1,1 @@
-{"version":10,"request_id":"intent-plan-1","command":{"op":"intent_plan","session_id":"claude-code.alice","paths":["src/events.rs"],"summary":"Add an event type","changes":["event-types"],"reads":["wire-protocol"]}}
+{"version":10,"request_id":"intent-plan-1","command":{"op":"intent_plan","session_id":"claude-code.alice","paths":["src/events.rs"],"summary":"Add an event type","changes":["event-types"],"reads":["wire-protocol"],"parts":[{"kind":"rename","symbol":"upload","to":"put_file"}]}}

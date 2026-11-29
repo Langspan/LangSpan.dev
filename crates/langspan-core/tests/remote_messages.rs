@@ -844,6 +844,7 @@ fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
         }],
         inflight_partial: false,
         mentioned: Default::default(),
+        typed: Default::default(),
     };
     let briefed = |outcome| match ok(outcome) {
         Outcome::Briefing { briefing } => briefing,

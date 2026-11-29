@@ -10,6 +10,9 @@
 
 mod contracts;
 mod same_task;
+mod typed;
+
+pub use typed::{PredictedConflict, TypedMentions};
 
 use std::collections::BTreeSet;
 
@@ -89,6 +92,14 @@ pub struct PeerWork {
     /// intent changes (issue #716). Each is told once. Advisory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contract_reads: Vec<String>,
+    /// Where a typed part of either intent meets the other session's plan or
+    /// files (issue #33). Each is told once. Advisory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub predicted: Vec<PredictedConflict>,
+    /// True when a typed part could not be checked against the peer's files
+    /// or yours because the index has not finished a scan (issue #33).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prediction_unavailable: bool,
     /// How this peer is related to the asking session through a host
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,7 +273,7 @@ fn brief(
     max_peers: u32,
     handoffs: bool,
     now_ms: u64,
-    (inflight, mentioned): (&[InflightSymbol], &BTreeSet<String>),
+    (inflight, mentioned, typed): (&[InflightSymbol], &BTreeSet<String>, &TypedMentions),
 ) -> Result<(Briefing, String, Vec<String>), CoreError> {
     let me = current_session(state, session_id)?;
     let repository = state
@@ -404,6 +415,12 @@ fn brief(
         let task_known = relation == Some(PeerRelation::Subagent);
         let (contract_changes, contract_reads) =
             contracts::meetings(state, me, intent.filter(|_| !task_known));
+        let (predicted, prediction_unavailable) = if task_known {
+            (Vec::new(), false)
+        } else {
+            let mine = state.intents.get(&me.session_id);
+            typed::predict(state, me, (mine, intent), peer, typed, now_ms)
+        };
         if task_known && editing.is_empty() && recent.is_empty() {
             continue;
         }
@@ -457,6 +474,8 @@ fn brief(
                     && !activity.is_some_and(|activity| activity.ended),
                 contract_changes,
                 contract_reads,
+                predicted,
+                prediction_unavailable,
                 relation,
                 looking,
                 place_told: false,
@@ -855,6 +874,7 @@ fn brief(
         }
         // Likewise only when present (issue #716).
         signature.push_str(&contracts::signature(peer));
+        signature.push_str(&typed::signature(peer));
         if let Some(limited) = &peer.limited {
             signature.push_str(&format!("|limited:{:?}:{}", limited.kind, limited.at_ms));
         }
@@ -1095,6 +1115,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
             keys.push(same_task_key(peer));
         }
         keys.extend(contracts::keys(peer));
+        keys.extend(typed::keys(peer));
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -1187,6 +1208,7 @@ fn keep_changes(
         work_news |= peer.same_task;
         // Each contract is told once per peer (issue #716).
         let contract_news = contracts::keep_news(peer, |key| keep(key, false));
+        let contract_news = typed::keep_news(peer, |key| keep(key, false)) || contract_news;
         work_news |= contract_news;
         let mut any = peer.same_task || contract_news;
         let id = peer.session_id.clone();
@@ -1334,6 +1356,7 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.target_overlap.is_empty()
         && !peer.same_task
         && contracts::is_empty(peer)
+        && typed::is_empty(peer)
         && peer.summary.is_none()
         && peer.intent.is_none()
 }
@@ -1367,11 +1390,13 @@ pub(crate) fn decide_brief(
     }
     let window = recent::window(*recent_window_ms)?;
     let none = BTreeSet::new();
-    let (inflight, inflight_partial, mentioned) = match command {
+    let no_typed = TypedMentions::default();
+    let (inflight, inflight_partial, mentioned, typed) = match command {
         Command::BriefPrepared {
             inflight,
             inflight_partial,
             mentioned,
+            typed,
             ..
         } => {
             if inflight.len() > INFLIGHT_CANDIDATES {
@@ -1380,9 +1405,9 @@ pub(crate) fn decide_brief(
                     "A briefing is offered at most 32 in-flight symbols",
                 ));
             }
-            (inflight.as_slice(), *inflight_partial, mentioned)
+            (inflight.as_slice(), *inflight_partial, mentioned, typed)
         }
-        _ => (&[][..], false, &none),
+        _ => (&[][..], false, &none, &no_typed),
     };
     let (mut briefing, signature, mut inflight_keys) = brief(
         state,
@@ -1390,7 +1415,7 @@ pub(crate) fn decide_brief(
         *max_peers,
         !*mid_turn,
         now_ms,
-        (inflight, mentioned),
+        (inflight, mentioned, typed),
     )?;
     briefing.left_work = left_work(state, session_id, left)?;
     // Not part of the signature (see `Briefing::inflight_partial`).

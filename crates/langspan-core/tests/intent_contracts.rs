@@ -62,6 +62,7 @@ fn plan(state: &mut State, id: &str, session: &str, changes: &[&str], reads: &[&
             summary: "plan".into(),
             changes: keys(changes),
             reads: keys(reads),
+            parts: Vec::new(),
         },
         1,
     )
