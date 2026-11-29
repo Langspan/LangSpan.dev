@@ -49,8 +49,8 @@ pub(crate) const CONFOUNDERS: [&str; 4] = [
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub(crate) struct Usage {
-    input_tokens: u64,
-    cache_creation_input_tokens: u64,
+    pub(crate) input_tokens: u64,
+    pub(crate) cache_creation_input_tokens: u64,
     pub(crate) cache_read_input_tokens: u64,
     pub(crate) output_tokens: u64,
 }
@@ -81,7 +81,7 @@ impl Usage {
         }
     }
 
-    fn max(self, other: Self) -> Self {
+    pub(crate) fn max(self, other: Self) -> Self {
         Self {
             input_tokens: self.input_tokens.max(other.input_tokens),
             cache_creation_input_tokens: self
