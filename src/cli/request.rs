@@ -5,7 +5,10 @@ use crate::flags::{absolute_option, number};
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
-use langspan::{client, protocol::Request};
+use langspan::{
+    client,
+    protocol::{Request, with_tripwire},
+};
 use langspan_core::{Command, Outcome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -311,13 +314,7 @@ pub(crate) fn request(
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
                 symbol: symbols.first().cloned(),
-                tags: {
-                    let mut tags = tags.clone();
-                    if options.remove("--tripwire").is_some() {
-                        tags.push(langspan_core::TRIPWIRE_TAG.into());
-                    }
-                    tags
-                },
+                tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
             },
             ["forget", workspace, note] => Command::Forget {
                 workspace_id: (*workspace).into(),

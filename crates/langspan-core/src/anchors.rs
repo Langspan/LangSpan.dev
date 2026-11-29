@@ -6,7 +6,7 @@
 //! bytes unchanged. Anything else it cannot vouch for reads `changed`,
 //! `gone` or `unknown`, never `current`.
 
-use crate::{CoreError, Note, SymbolRef, error};
+use crate::{CoreError, Note, Session, State, SymbolRef, error, own_paths};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -316,8 +316,19 @@ pub(crate) fn resolve(
 pub(crate) fn note_reaches(
     note: &Note,
     concerned: &BTreeSet<String>,
+    written: &BTreeSet<String>,
     mentioned: &BTreeSet<String>,
 ) -> bool {
+    // A tripwire (roadmap B12) is told once its session has written a file
+    // the note names, or its definition's file: not for a read. The CLI and
+    // MCP adapter (`cli::options::with_tripwire`) set the tag.
+    if note.tags.iter().any(|tag| tag == "tripwire") {
+        return note
+            .paths
+            .iter()
+            .chain(note.anchor.iter().flat_map(|anchor| &anchor.path))
+            .any(|path| written.contains(path));
+    }
     match &note.anchor {
         None => note.paths.is_empty() || note.paths.iter().any(|path| concerned.contains(path)),
         Some(anchor) => {
@@ -330,19 +341,29 @@ pub(crate) fn note_reaches(
     }
 }
 
-/// The tag that makes a note a tripwire (roadmap B12): it is told to a
-/// session in the result of its first write of a file the note names, not
-/// at a prompt or after a read.
-pub const TRIPWIRE_TAG: &str = "tripwire";
-
-/// Whether a tripwire note fires for a session that has written `written`:
-/// the file the note names, or its definition's file. Any other note is
-/// told by `note_reaches`.
-pub(crate) fn tripwire_reaches(note: &Note, written: &BTreeSet<String>) -> bool {
-    note.paths
+/// The up to four notes a briefing tells `me`: not its own, each reaching
+/// what it works on (`note_reaches`), what still holds first.
+pub(crate) fn notes_for(
+    state: &State,
+    me: &Session,
+    concerned: &BTreeSet<String>,
+    mentioned: &BTreeSet<String>,
+    now_ms: u64,
+) -> Vec<Note> {
+    let own = own_paths(state, me, now_ms);
+    let mut notes: Vec<&Note> = state
+        .notes
+        .get(&me.workspace_id)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
         .iter()
-        .chain(note.anchor.iter().flat_map(|anchor| &anchor.path))
-        .any(|path| written.contains(path))
+        .filter(|note| {
+            note.author.as_deref() != Some(me.session_id.as_str())
+                && note_reaches(note, concerned, &own, mentioned)
+        })
+        .collect();
+    notes.sort_by_key(|note| AnchorState::rank(note.anchor_state));
+    notes.into_iter().take(4).cloned().collect()
 }
 
 /// The anchors of a workspace's held notes, for the daemon to look up: a

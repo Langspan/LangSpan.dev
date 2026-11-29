@@ -130,6 +130,16 @@ impl Capabilities {
     }
 }
 
+/// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
+/// when asked. The coordinator reads the tag by name.
+pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
+    let mut tags = tags.to_vec();
+    if tripwire {
+        tags.push("tripwire".into());
+    }
+    tags
+}
+
 /// Whether the daemon answers requests of `version`: every version from
 /// the oldest to this build's.
 pub fn answers(version: u16) -> bool {

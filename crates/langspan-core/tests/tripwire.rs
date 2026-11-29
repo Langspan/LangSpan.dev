@@ -5,8 +5,8 @@
 mod records;
 
 use langspan_core::{
-    Briefing, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State, TRIPWIRE_TAG,
-    ToolResult, apply, decide,
+    Briefing, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State, ToolResult,
+    apply, decide,
 };
 use records::Brief;
 
@@ -125,7 +125,7 @@ fn mid_turn(state: &mut State, session: &str, now: u64) -> Briefing {
 #[test]
 fn a_tripwire_fires_on_the_first_write_of_each_other_session_only() {
     let mut state = ready();
-    remember(&mut state, &[TRIPWIRE_TAG]);
+    remember(&mut state, &["tripwire"]);
     // Not told before a write, not even to a session that reads the file.
     read(&mut state, "bob", "src/auth.rs", 20);
     assert!(mid_turn(&mut state, "bob", 21).notes.is_empty());
@@ -147,7 +147,7 @@ fn a_tripwire_fires_on_the_first_write_of_each_other_session_only() {
 #[test]
 fn a_tripwire_for_another_file_does_not_fire_and_a_plain_note_is_unchanged() {
     let mut state = ready();
-    remember(&mut state, &[TRIPWIRE_TAG]);
+    remember(&mut state, &["tripwire"]);
     edit(&mut state, "bob", "src/other.rs", 30);
     assert!(mid_turn(&mut state, "bob", 31).notes.is_empty());
     // A note without the tag is told to a session that only read the file.

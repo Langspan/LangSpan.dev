@@ -1002,13 +1002,7 @@ impl McpAdapter {
                 text: args.text,
                 paths: args.paths,
                 symbol: args.symbol,
-                tags: {
-                    let mut tags = args.tags;
-                    if args.tripwire {
-                        tags.push(langspan_core::TRIPWIRE_TAG.into());
-                    }
-                    tags
-                },
+                tags: crate::protocol::with_tripwire(&args.tags, args.tripwire),
             },
         )
         .await

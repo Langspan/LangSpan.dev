@@ -572,7 +572,6 @@ fn brief(
     });
     remote.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
-    let written = own_paths(state, me, now_ms);
     // A notice already told between steps is not told again (issue #214).
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, now_ms)
@@ -586,23 +585,7 @@ fn brief(
     // on; an anchored note, about its definition's file or a file that
     // mentions its name (roadmap E1). What still holds is chosen first,
     // each kind newest first.
-    let mut notes: Vec<&Note> = state
-        .notes
-        .get(&me.workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .filter(|note| {
-            note.author.as_deref() != Some(session_id)
-                && if note.tags.iter().any(|tag| tag == anchors::TRIPWIRE_TAG) {
-                    anchors::tripwire_reaches(note, &written)
-                } else {
-                    anchors::note_reaches(note, &concerned, mentioned)
-                }
-        })
-        .collect();
-    notes.sort_by_key(|note| AnchorState::rank(note.anchor_state));
-    let notes: Vec<Note> = notes.into_iter().take(4).cloned().collect();
+    let notes = anchors::notes_for(state, me, &concerned, mentioned, now_ms);
     // Withdrawals first, then messages owed to this session, each newest
     // first, as many as the text of one briefing is sure to hold beside an
     // owed uncoordinated change, whose line is reserved; the rest wait for
