@@ -84,6 +84,7 @@ events remain: upgrade the client to read them all.
 | 0.15.1 | 82 | none |
 | 0.16.0 | 88 | adds `example_recorded`, `example_retired`, `example_shown`, `git_trouble_observed`, `session_limited`, `usage_recorded` |
 | 0.16.1 | 88 | none |
+| 0.17.0 | 90 | adds `decided`, `decision_forgotten` |
 
 <!-- end generated -->
 
