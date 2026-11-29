@@ -67,6 +67,10 @@ admitted, and the Active sessions count says so. The card names both roots
 and gives the `langspan workspace move` command that rebinds the ID; for a
 checkout that is not a replacement, reinstall its hooks with an ID of its
 own. The daemon keeps the last 4 such checkouts in memory, not in its log.
+The Value view's Coordination section names the same checkouts, since its
+figures leave their sessions out (issue #726). A checkout that replaced a
+deleted linked worktree of the same repository is not turned away: its first
+hook moves the workspace to it.
 If the coordinator stops answering, the page keeps the last view,
 dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.

@@ -4,16 +4,11 @@ use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::client;
 use crate::{install::detect::UserHome, protocol::PROTOCOL_VERSION};
+use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
-/// What `doctor` learned from the coordinator about where LangSpan is in use.
-struct InUse {
-    /// Registered workspace roots.
-    roots: Vec<PathBuf>,
-    /// The hosts named by registered sessions' IDs.
-    hosts: std::collections::BTreeSet<String>,
-}
+mod in_use;
 
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
@@ -76,18 +71,7 @@ pub(crate) fn findings(
             ),
         ),
         Ok((state, _)) => {
-            in_use = Some(InUse {
-                roots: state
-                    .workspaces
-                    .values()
-                    .map(|workspace| PathBuf::from(&workspace.root))
-                    .collect(),
-                hosts: state
-                    .sessions
-                    .keys()
-                    .filter_map(|id| id.as_str().split_once('.').map(|(host, _)| host.to_owned()))
-                    .collect(),
-            });
+            in_use = Some(InUse::new(&state));
             note(
                 true,
                 format!(
@@ -377,6 +361,17 @@ pub(crate) fn findings(
                     }
                 ),
             );
+            // Only this coordinator's bindings judge hooks that talk to it.
+            let here = managed
+                .iter()
+                .filter(|hook| install::same_directory(&hook.state_dir, state_dir))
+                .map(|hook| (hook.workspace_id.as_str(), hook.root.as_path()));
+            for text in in_use
+                .iter()
+                .flat_map(|in_use| in_use.misbound(vendor.name(), here.clone()))
+            {
+                note(false, text);
+            }
             if let Some(mcp) = vendor.project_mcp_file() {
                 let name = vendor.name();
                 let mcp = root.join(mcp);

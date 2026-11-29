@@ -61,7 +61,11 @@ of the owner's design pass of 29 November (issue #730):
 5. Coordination, what LangSpan did between agents: overlaps settled by
    agents, interface notices that reached dependents, agents working at
    once, and merged changes per agent, as numbers, with their charts under a
-   disclosure.
+   disclosure. Above them, while the coordinator has turned hooks away in
+   the last 30 minutes, a line names each such checkout, its workspace and
+   the registered root, since those sessions are in none of the figures
+   (issue #726). It comes from the Live view's last answer
+   (`refused_roots`), which the coordinator keeps in memory only.
 6. Flow: throughput by kind of change, cycle time, bugs filed and review
    debt (**Target**: 45 minutes and 5 open follow-ups, the owner's), one row
    of small charts.

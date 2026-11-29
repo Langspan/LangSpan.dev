@@ -200,3 +200,18 @@ test("a ghost chart is a fixed shape", () => {
   assert.equal(tagged(ghost, "rect", "ghost").length, 18);
   assert.deepEqual(Value.ghost(), ghost);
 });
+
+// Issue #726: hooks turned away register no session, so the coordination
+// figures leave them out, and the section says so and from where.
+test("the coordination section names hooks the coordinator turned away", () => {
+  for (const none of [undefined, null, [], "x", [null, 3]]) assert.equal(Value.refused(none), "", JSON.stringify(none));
+  const row = (id, root, registered) => ({ workspace_id: id, root, registered_root: registered, refusals: 12, age_ms: 1000 });
+  const one = Value.refused([row("lsd-shared", "/v/lsd/shared", "/v/lsd/wt/shared")]);
+  assert.ok(one.startsWith("Not counted: the coordinator turned away the hooks of 1 checkout in the last 30 minutes"), one);
+  assert.ok(one.includes("/v/lsd/shared (workspace lsd-shared, registered at /v/lsd/wt/shared)"), one);
+  assert.ok(one.includes("before the coordinator last started, are not known"), one);
+  const two = Value.refused([row("a", "/r/a", "/old/a"), row("b", "/r/b", "/old/b")]);
+  assert.ok(two.includes("of 2 checkouts") && two.includes("/old/a); /r/b ("), two);
+  // A peer-named root is text, never markup: the page places it with textContent.
+  assert.ok(Value.refused([row("<b>", "<img src=x onerror=1>", "")]).includes("<img src=x onerror=1>"));
+});

@@ -181,7 +181,9 @@ function valueWork(m) {
   if (!c.ok) return [valueState('The coordinator’s log could not be read', c.why, true)];
   if (!count(c.events)) return [valueState('No value yet', 'The coordinator has recorded no events.')];
   const sum = (key) => m.rows.reduce((total, row) => total + (row[key] || 0), 0);
-  return [add(el('ul', 'vv-work'), ...LangSpanValue.WORK.map((spec) => valueTile(LangSpanValue.tile(m, spec)))),
+  // The Live view's last answer names the hooks turned away (issue #726).
+  const turned = LangSpanValue.refused(view && view.refused_roots);
+  return [turned ? add(el('p', 'vv-gap'), icon('warn'), turned) : null, add(el('ul', 'vv-work'), ...LangSpanValue.WORK.map((spec) => valueTile(LangSpanValue.tile(m, spec)))),
     add(el('p', 'vv-gap'), icon('arrow-flat'), 'Not measured yet: how often a person steps in per landed change. ' + sum('settled') + ' of ' + sum('refused')
       + ' refused writes in the last ' + m.days + ' days were completed by the same agent.' + (c.complete === false ? ' The log is still being read; these are the figures so far.' : '')),
     valueMore('work', 'Charts by window', valueCharts(m, [

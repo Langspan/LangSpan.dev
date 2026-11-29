@@ -44,6 +44,16 @@ which check failed: `not_checkout_top`, `old_root_exists`,
 `workspace_conflict` (NEW_ROOT
 is registered already or overlaps another workspace).
 
+A linked worktree that replaces a deleted one needs no move. When a hook
+registers an ID whose root no longer exists, from the top of a checkout that
+shares the repository's Git directory, the coordinator records the move
+itself (`workspace_moved`), as long as no admission or landing is current
+there. A new clone, or a main checkout moved with its `.git` directory, is
+still refused as `workspace_conflict` until you run `workspace move`. The
+dashboard's **Hooks turned away** card, the Value page's coordination
+section and `langspan doctor`, run in that checkout, say which checkout was
+refused and give the command.
+
 A checkout reached through a symbolic link is the same checkout. LangSpan
 compares a registered root with the root Git reports by resolving links and
 checking that both name the same directory (same device and inode). If you

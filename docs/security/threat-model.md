@@ -947,6 +947,19 @@ A trail (roadmap C9, [ADR 0023](../adr/0023-messages-presence-and-session-contin
 | Denial of service | A move or removal is refused while a session holds a current admission there or a landing holds or waits for its push turn, so it cannot end work in progress. A removal ends the workspace's sessions, notes, messages and automatic check in the derived state; removal is an owner grant, so a same-user process can do this to an idle workspace only while the owner's `config.json` allows owner grants ([caller authority](#caller-authority)). |
 | Elevation of privilege | A move or removal grants nothing. Remote sharing must be off first, and both wait until the published ref is gone, so neither leaves a published ref the daemon no longer withdraws, or withdraws through another checkout's remote. |
 
+### Taking over a gone root at registration
+
+A workspace registration, which every hook sends, is recorded as a move without `--switch` when the ID's bound root no longer exists and the registering root is the top of a checkout whose Git common directory digests to the repository the workspace's scan recorded (issue #726). Reviewed with STRIDE; the socket boundary is unchanged.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A hook, or any client of the owner-only socket, can trigger it without the owner typing `workspace move`; the socket's mode is still the boundary, and a same-user process could already run the move. What is new is that a project hook naming a stale ID now rebinds it instead of being refused. |
+| Tampering (wrong checkout) | Stricter than a move without `--switch`, which checks only that the old root is gone: the new root must share the recorded Git common directory, so it is a linked worktree of the same repository or the same main checkout at its old path. A clone, a fork, a main checkout moved with its `.git`, or a path whose `lstat` fails for any reason other than not found is refused as before (`workspace_conflict`). A same-user process able to delete the bound root and add a worktree could take the ID; it could already edit that repository's files. One bounded `git rev-parse`, with the 250 ms registration budget, runs only when the bound root is gone. |
+| Repudiation | It appends the same `workspace_moved` event, with the old and new root, as the CLI move. |
+| Information disclosure | Nothing new is shown; the moved workspace keeps its notes, messages and checks, which were the same repository's. |
+| Denial of service | The move's own refusal while an admission or landing is current applies, so a takeover cannot end work in progress; the hook is then refused with `workspace_busy` and its next event tries again. Two hooks racing register once: the second finds the ID at its root. |
+| Elevation of privilege | It grants nothing a move does not. Remote sharing must be off, as for a move. |
+
 ## Source index
 
 [ADR 0008](../adr/0008-derived-source-index.md): repository source is parsed
