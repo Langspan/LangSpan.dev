@@ -67,10 +67,13 @@ workspace and target branch, a lock held in the core as state like a lease:
 `turn_released` and `turn_expired` events, a deadline in the daemon's
 injected clock, and every turn ended when the daemon restarts. If another
 landing holds it, this landing waits in line for it (below).
-The turn lasts one attempt's budget: three Git steps of 120 s, two snapshots,
-the check's time limit when one may run, and 60 s. It is renewed by its holder
-before every attempt and before every push, so a slow check never outlives
-it and a crashed landing blocks its target only until that deadline. A
+The turn lasts 60 s from each renewal. Its holder renews it before every
+attempt and every push, and every 20 s while it works, so a slow check never
+outlives it and a crashed landing blocks its target for at most 60 s
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md)). Renewing stops
+once every attempt's budget has passed (three Git steps of 120 s, two
+snapshots, the check's time limit when one may run, and 60 s, each), so no
+turn is held without a limit. A
 landing whose turn has ended (it expired, or the daemon restarted) is refused
 at the next renewal and pushes nothing more. If the daemon cannot be reached,
 there is no turn and nothing is pushed. The turn is released on every return;

@@ -59,11 +59,14 @@ under the gate the repository declares in `.langspan/land.json`.**
   `STATE_DIR/land-gate-WORKSPACE.log`, owner-only and replaced on each run,
   not to the caller. When the gate fails, its last 40 lines are printed
   before the outcome line, then where the whole output is.
-- **A stale turn.** The turn records the session that holds it and ends at
-  its deadline: one attempt's Git budgets plus the gate's `timeout_s`. A
-  landing whose process ended leaves the turn to that deadline; the next
-  landing then takes it. Shortening that wait (a turn renewed while the gate
-  runs) is a later slice.
+- **A stale turn.** The turn records the session that holds it and lasts
+  60 s from each renewal. The landing renews it every 20 s while it works,
+  the gate included, so a landing whose process ended leaves the turn for at
+  most 60 s, not the gate's whole `timeout_s`; the next landing in line then
+  takes it. Renewing is the holder asking for its own turn, never liveness:
+  a turn that has ended is not brought back, and the landing that lost it
+  pushes nothing. Renewing stops once every attempt's budget, the gate's
+  `timeout_s` included, has passed, so no turn is held without a limit.
 
 ## Consequences
 
