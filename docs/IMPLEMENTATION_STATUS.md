@@ -409,10 +409,11 @@ marketplace has run.
   and same-file-edit families have seeded tasks and oracles, tested in dry
   runs only; no live trial has run them.
 - Windows transport is not available. Of [ADR 0055](adr/0055-windows.md)'s
-  slices, (a) and (b) are built in `langspan-windows`: the clock, the
+  slices, (a) to (c) are built in `langspan-windows`: the clock, the
   owner-only file helpers, job objects that end a check's processes
-  together, and a process probe that knows a process by its ID and creation
-  time. The ACL parsing is tested on every platform; the Win32 tests run only
+  together, a process probe that knows a process by its ID and creation
+  time, and the owner-only named pipe, whose server and client each refuse
+  the other end's process unless it belongs to the same user. The ACL parsing is tested on every platform; the Win32 tests run only
   in `windows.yml`. Slice (a)'s passed there on 29 November 2026 (run
   46262417770, `windows-2025`, 10 tests). The `langspan` crate doesn't use
   these helpers yet, and doesn't build on Windows.

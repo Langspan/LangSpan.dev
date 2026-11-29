@@ -15,6 +15,7 @@ been written down since this index was added.
 | Boundary | Section | Last verified |
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
+| A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | Not recorded: the pipe's tests run only in `windows.yml`. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
@@ -110,6 +111,29 @@ and the owner's own unconfined processes, which are the owner as far as
 LangSpan can tell. Which host sandboxes can reach the socket, and which can
 write the state directory, has not been tested with a real sandboxed host run
 and is open evidence.
+
+## The Windows named pipe
+
+[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator will
+listen on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock`. The pipe
+and both of its ends are built in `langspan-windows` (`pipe.rs`,
+`pipe_client.rs`). The `langspan` crate doesn't use them yet, because it
+doesn't build on Windows.
+
+| Threat | Treatment |
+| --- | --- |
+| Spoofing (a squatted name) | Pipe names are visible to every local user, so another user can create the name first. The coordinator creates the first instance with `FILE_FLAG_FIRST_PIPE_INSTANCE` and refuses to start when the name is taken. The client reads the server's process ID and refuses a server whose token user it can't confirm as its own, which also covers a protected process it can't read. A test refuses `\\.\pipe\lsass`, served by SYSTEM. |
+| Spoofing (another user's client) | Every instance has a protected DACL that grants only the current user and SYSTEM. The coordinator also reads each client's process ID and refuses one whose token user isn't its own, as `peer_is_owner` does on Unix. No run with a second user account is retained; that is slice (e). |
+| Tampering | Remote clients are refused (`PIPE_REJECT_REMOTE_CLIENTS`). The frames, their 64 KiB bound and the protocol version are the socket's. |
+| Information disclosure | The name shows other local users the owner's SID and 16 hex digits of a digest of the state-directory path; neither is a credential. The client opens the pipe at the identification impersonation level, so the coordinator can learn who it is but can't act as it. A taken name's holder isn't contacted to name it, since that would send a request to an untrusted process. |
+| Denial of service | Another user who takes the name first stops the coordinator from starting; it reports the name as taken. The client's connect, reads and writes all stop at the request's deadline: the connect retries a busy pipe only until then, and an overlapped read or write still running then is cancelled. |
+| Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; no handle or raw pointer leaves the crate. The process ID check opens the peer with `PROCESS_QUERY_LIMITED_INFORMATION` only. |
+
+A same-user process can stand in for the coordinator, as on Unix. A process
+ID read at connect time could be reused if the peer exits and another process
+of a different user receives the same ID before the check. The peer's handle
+keeps the pipe connected, but not its process alive: a handle passed to
+another process before exit leaves the ID free. That race is not closed.
 
 ## STRIDE assessment
 

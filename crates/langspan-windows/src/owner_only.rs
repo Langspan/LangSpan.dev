@@ -203,7 +203,7 @@ pub fn is_owner_only(file: &File) -> io::Result<bool> {
 /// A security descriptor that grants full control to the current user and
 /// SYSTEM only, owned by the current user and protected from inheritance. A
 /// directory's entries are also inherited by what is created inside it.
-fn owner_only_descriptor(directory: bool) -> io::Result<LocalBox> {
+pub(crate) fn owner_only_descriptor(directory: bool) -> io::Result<LocalBox> {
     let user = sid_string(UserSid::current()?.bytes())
         .ok_or_else(|| invalid_data("the user's SID is too short"))?;
     let inherit = if directory { "OICI" } else { "" };
@@ -227,7 +227,7 @@ fn owner_only_descriptor(directory: bool) -> io::Result<LocalBox> {
     Ok(LocalBox(descriptor))
 }
 
-fn security_attributes(descriptor: &LocalBox) -> SECURITY_ATTRIBUTES {
+pub(crate) fn security_attributes(descriptor: &LocalBox) -> SECURITY_ATTRIBUTES {
     SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
@@ -235,7 +235,7 @@ fn security_attributes(descriptor: &LocalBox) -> SECURITY_ATTRIBUTES {
     }
 }
 
-fn wide(text: &OsStr) -> Vec<u16> {
+pub(crate) fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }
 

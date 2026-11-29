@@ -2,14 +2,16 @@
 
 use std::{
     io,
-    os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
+    os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     ptr,
 };
 
 use windows_sys::Win32::{
     Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE},
     Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
-    System::Threading::{GetCurrentProcess, OpenProcessToken},
+    System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    },
 };
 
 use crate::acl::{invalid_data, sid_prefix};
@@ -23,6 +25,20 @@ impl UserSid {
         // SAFETY: GetCurrentProcess returns a pseudo-handle that is always
         // valid for the current process and needs no closing.
         Self::of_process(unsafe { BorrowedHandle::borrow_raw(GetCurrentProcess()) })
+    }
+
+    /// The user of process `pid`. Another user's process is usually refused
+    /// with [`io::ErrorKind::PermissionDenied`].
+    pub(crate) fn of_pid(pid: u32) -> io::Result<Self> {
+        // SAFETY: OpenProcess takes no pointers; it returns a new handle that
+        // nothing else owns, or null.
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: OpenProcess succeeded, so `raw` is an open handle we own.
+        let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+        Self::of_process(process.as_handle())
     }
 
     /// The user of `process`, a handle opened with at least
