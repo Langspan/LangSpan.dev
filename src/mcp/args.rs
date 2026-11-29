@@ -685,54 +685,25 @@ impl RefactorArgs {
         if self.apply && self.session_id.is_none() {
             return Err("apply needs session_id: the session the change is journaled as (SOURCE.HOST, for example claude-code.alice)".into());
         }
-        fn needs<'a>(field: &'a Option<String>, name: &str) -> Result<&'a str, crate::Error> {
-            field
-                .as_deref()
-                .ok_or_else(|| format!("this operation needs {name}").into())
-        }
-        let (session, request_id) = (self.session_id.as_deref(), Some(self.request_id.as_str()));
-        let report = match self.operation {
-            RefactorOperation::Rename => {
-                let rename = crate::refactor::Rename {
-                    workspace: &self.workspace_id,
-                    names: crate::refactor::Names {
-                        from: &self.symbol,
-                        to: needs(&self.to, "to: the new name")?,
-                    },
-                    session,
-                    request_id,
-                    apply: self.apply,
-                };
-                crate::refactor::rename(state_dir, &rename)?
-            }
-            RefactorOperation::AddParameter => {
-                let add = crate::refactor::AddParameter {
-                    workspace: &self.workspace_id,
-                    addition: crate::refactor::Addition {
-                        symbol: &self.symbol,
-                        parameter: needs(&self.parameter, "parameter: the parameter's text")?,
-                        default: needs(&self.default, "default: the argument each call passes")?,
-                    },
-                    session,
-                    request_id,
-                    apply: self.apply,
-                };
-                crate::refactor::add_parameter(state_dir, &add)?
-            }
-            RefactorOperation::Move => {
-                let request = crate::refactor::Move {
-                    workspace: &self.workspace_id,
-                    relocation: crate::refactor::Relocation {
-                        symbol: &self.symbol,
-                        destination: needs(&self.to, "to: the file it moves to")?,
-                    },
-                    session,
-                    request_id,
-                    apply: self.apply,
-                };
-                crate::refactor::move_definition(state_dir, &request)?
-            }
+        use crate::refactor::StepKind;
+        let step = crate::refactor::Step {
+            operation: match self.operation {
+                RefactorOperation::Rename => StepKind::Rename,
+                RefactorOperation::AddParameter => StepKind::AddParameter,
+                RefactorOperation::Move => StepKind::Move,
+            },
+            symbol: self.symbol.clone(),
+            to: self.to.clone(),
+            parameter: self.parameter.clone(),
+            default: self.default.clone(),
         };
+        let on = crate::refactor::On {
+            workspace: &self.workspace_id,
+            session: self.session_id.as_deref(),
+            request_id: Some(&self.request_id),
+            apply: self.apply,
+        };
+        let report = step.run(state_dir, &on)?;
         let code = u8::from(self.apply && !report.applied);
         Ok((report, code))
     }

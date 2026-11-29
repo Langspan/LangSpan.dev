@@ -660,5 +660,33 @@ definition uses a name its file defines (in Rust) or imports that the
 destination does not import the same way. The diff of a file that loses or
 gains lines is one hunk between the lines both versions share.
 `langspan_refactor` runs it as `operation` `move`, with `symbol` and `to` the
-destination. Recipes are not built yet
-([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).
+destination.
+
+## Run a recipe of refactors
+
+A recipe is a named list of these operations that you keep in the state
+directory, in `recipes/NAME.json`; LangSpan never reads one from a repository.
+Each step has the fields of `langspan_refactor`:
+
+```json
+[
+  {"operation": "rename", "symbol": "upload", "to": "put_file"},
+  {"operation": "add_parameter", "symbol": "put_file", "parameter": "retries: u32", "default": "3"}
+]
+```
+
+```sh
+./target/release/langspan refactor recipe PROJECT --name tidy
+./target/release/langspan refactor recipe PROJECT --name tidy --apply --session claude-code.alice
+```
+
+A recipe holds 1 to 16 steps in a regular file of at most 64 KiB; a symbolic
+link is refused. The dry run plans only the first step, since each later
+step's plan depends on what the steps before it write. With `--apply`, the
+steps run in order, each its own admitted change of the session, with the same
+refusals as when run alone; a step after the first waits up to 20 seconds for
+the index to see the step before it. The run stops at the first step that
+changes nothing and says how many were applied (`Applied 1 of 2 step(s).`, exit
+code 1); the steps before it stay written. `--json` gives `recipe`,
+`operations`, `steps` (each step's report, as for one operation) and
+`applied`.

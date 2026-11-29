@@ -381,6 +381,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| matches!(words, ["refactor", "recipe", _]),
+        values: &["--name", "--session"],
+        apply: true,
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE

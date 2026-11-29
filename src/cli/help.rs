@@ -236,6 +236,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  change; a use a path rewrite cannot reach, or a name
                                  the definition needs from the file it leaves,
                                  changes nothing
+  refactor recipe WORKSPACE --name NAME [--session ID] [--apply]
+                                 Run recipes/NAME.json in the state directory, a
+                                 JSON array of rename, add_parameter and move steps;
+                                 never a file in the repository. Dry run: the first
+                                 step's plan. --apply --session ID writes each step
+                                 in order as its own admitted change, waiting for
+                                 the index between them, and stops at the first that
+                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.
