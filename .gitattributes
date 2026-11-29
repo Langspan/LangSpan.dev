@@ -1,5 +1,10 @@
 .github/workflows/*.lock.yml linguist-generated=true
 
+# Every text file is LF in every checkout, including Windows with
+# core.autocrlf=true: tests read docs, fixtures and sources and split them on
+# "\n" (#85; no file is stored with CRLF). Git still detects binary files.
+* text=auto eol=lf
+
 # Tests compare these byte for byte with output written with LF, so keep them
 # LF in every checkout, including Windows with core.autocrlf=true (#568).
 crates/langspan-core/tests/golden/** text eol=lf
