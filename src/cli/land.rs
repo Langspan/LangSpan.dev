@@ -242,7 +242,7 @@ fn print_landed(
         } => {
             attempts(tried);
             print_replay_conflict(commit.as_deref());
-            print_conflict(branch, paths, conflicts, &onto, &remote)
+            print_conflict(branch, paths, conflicts, onto, remote)
         }
         Landed::NotAdapted {
             branch,
@@ -278,7 +278,7 @@ fn print_landed(
             ..
         } => {
             attempts(tried);
-            print_combined(&target, target_oid, combined);
+            print_combined(target, target_oid, combined);
             if *moved {
                 println!(
                     "Not landed: {onto:?} moved during the landing, and the new combined tree has no passing check."
@@ -309,7 +309,7 @@ fn print_landed(
                 combined.tree
             );
             if check.result == (CheckResult::Inconclusive {}) {
-                print_inconclusive(&name, inconclusive);
+                print_inconclusive(name, inconclusive);
             }
         }
         Landed::Ready {
@@ -318,7 +318,7 @@ fn print_landed(
             check,
             ..
         } => {
-            print_combined(&target, target_oid, combined);
+            print_combined(target, target_oid, combined);
             println!(
                 "Ready: check {:?} ({}) passed on exactly this tree.",
                 check.name, check.check_id
