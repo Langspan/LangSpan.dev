@@ -88,6 +88,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "today",
     "report w",
     "count",
+    "briefing stats w",
     "tokens --onto main",
     "policy w",
     "policy set w conflict refuse --request-id r1",

@@ -1981,3 +1981,67 @@ fn a_codex_session_is_told_both_names_of_a_rename_a_claude_session_made() {
     );
     assert!(!context.contains("removed or renamed"), "{context}");
 }
+
+/// `langspan briefing stats` from the CLI, as JSON (issue #43). A real
+/// daemon, real hooks and a real log are what is verified: a delivered
+/// briefing names the paths a peer edited, and the session's later reads and
+/// writes settle them when it ends.
+#[test]
+fn briefing_stats_settles_each_briefed_path_when_the_session_ends() {
+    let mut f = Fixture::new();
+    f.start();
+    f.codex_edit(BOB, "call-1", &f.root(), "a.txt", true);
+    f.codex_edit(BOB, "call-2", &f.root(), "b.txt", true);
+    f.wait_for_repositories(1);
+    let root = f.root();
+    let stats = |f: &Fixture| -> Value {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["briefing", "stats", "work", "--json", "--state-dir"])
+            .arg(f.state_dir())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+
+    let start = f.lifecycle("claude-code", "SessionStart", ALICE, &root);
+    assert_eq!(start.coverage, "briefed");
+    // Alice reads a.txt, then writes it and src/c.rs, which no briefing named.
+    let read = claude_post(
+        &f,
+        &[],
+        "Read",
+        ALICE,
+        "r1",
+        json!({"file_path": root.join("a.txt")}),
+    );
+    assert_eq!(read.coverage, "read_recorded");
+    claude_writes(&f, ALICE, "w1", "a.txt", "hi\n");
+    claude_writes(&f, ALICE, "w2", "src/c.rs", "fn c() {}\n");
+
+    // Nothing settles while the session runs.
+    assert_eq!(stats(&f)["briefed"], 0);
+
+    f.lifecycle("claude-code", "SessionEnd", ALICE, &root);
+    let answer = stats(&f);
+    assert_eq!(answer["workspace_id"], "work");
+    assert_eq!(answer["sessions"], 1);
+    let row = |path: &str| {
+        answer["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["path"] == path)
+            .unwrap_or_else(|| panic!("{path} in {answer}"))
+            .clone()
+    };
+    assert_eq!(row("a.txt")["written_after_read"], 1, "{answer}");
+    assert_eq!(row("b.txt")["unopened"], 1, "{answer}");
+    assert_eq!(
+        answer["unbriefed_writes"][0]["path"], "src/c.rs",
+        "{answer}"
+    );
+    let text = answer.to_string();
+    assert!(!text.contains("hi\\n"), "no file content: {text}");
+}

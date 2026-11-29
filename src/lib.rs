@@ -87,6 +87,7 @@ pub mod test_output;
 mod briefing;
 
 // person
+pub mod briefing_stats;
 pub mod count;
 pub mod dashboard;
 pub mod notify;

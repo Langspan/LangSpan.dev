@@ -591,6 +591,14 @@ same: --json --apply --state-dir --home --month
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan briefing stats w
+alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
+same: --json --apply --state-dir --home
+--help -h
+  exit 0: the help
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan tokens --onto main
 alone: exit 1: {"level":"error","message":"no Claude Code transcripts at $TMP/owner/.claude/projects: set CLAUDE_CONFIG_DIR to the folder Claude Code signs in with"}
 same: --json --apply --state-dir --root --home --days

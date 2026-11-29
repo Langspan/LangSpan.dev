@@ -176,6 +176,24 @@ pub(crate) fn refusal_count(
     Ok(0)
 }
 
+/// `briefing stats WORKSPACE`: which briefed files ended sessions used, read
+/// from the event log (issue #43). The coordinator being down is an error.
+pub(crate) fn briefing_stats(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    options: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    let stats = langspan::briefing_stats::ask(state_dir, workspace)?;
+    if json {
+        println!("{}", serde_json::to_string(&stats)?);
+    } else {
+        println!("{}", langspan::briefing_stats::text(&stats));
+    }
+    Ok(0)
+}
+
 /// `events verify`: recompute the event log's hash chain, read-only, without
 /// the coordinator (J9). Exits 1 when the chain is broken.
 pub(crate) fn events_verify(

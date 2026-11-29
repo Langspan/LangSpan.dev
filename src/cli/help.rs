@@ -213,6 +213,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  kind and workspace, once per session, kind and files
                                  a day, and how many were retried and let through.
                                  Says what LangSpan did, not what it saved. Reads only
+  briefing stats WORKSPACE       Which briefed files ended sessions used: per path, written
+                                 after a read, written unread, read only or unopened,
+                                 and the files written that no briefing named. Counts
+                                 of what sessions did after a briefing, not of what it
+                                 caused. Reads only
   tokens --onto BRANCH [--days N] [--root DIR]
                                  Claude Code tokens per merged change by local day
                                  (default 14 days): usage counts from the transcripts
