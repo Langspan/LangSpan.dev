@@ -15,6 +15,7 @@ been written down since this index was added.
 | Boundary | Section | Last verified |
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
+| Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
@@ -135,6 +136,34 @@ ID read at connect time could be reused if the peer exits and another process
 of a different user receives the same ID before the check. The peer's handle
 keeps the pipe connected, but not its process alive: a handle passed to
 another process before exit leaves the ID free. That race is not closed.
+
+## Windows state files and directories
+
+On Windows the state directory and its files have no mode, so the rule for
+`0700` and `0600` is an ACL (issue #757). `src/fs/local.rs` creates each state
+directory and file with `langspan-windows`: owned by the current user, with a
+protected DACL that grants full control to that user and SYSTEM only. A path
+is owner-only only while it still looks like that. Each time a state path is
+opened, it is refused when another account owns it, its DACL is missing or not
+protected, it has an inherited entry, or it grants any account other than this
+user and SYSTEM. Paths are opened without following a final symbolic link or
+junction, and a directory or file of the wrong type is refused. These checks
+make the same decisions as the Unix ownership and mode checks.
+
+| Threat | Treatment |
+| --- | --- |
+| Spoofing | A state directory or file another account created or owns is refused, as a wrong `uid` is on Unix. |
+| Tampering | Another local user gets no access through the DACL. A file created by an ordinary `std::fs` call inside a state directory inherits its entries marked inherited, so it is refused, not trusted. A link or junction at a state path is opened itself and fails the type check. |
+| Information disclosure | SYSTEM keeps full control, as root does on Unix; administrators can take ownership. Neither is a boundary LangSpan can enforce. |
+| Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; the `langspan` crate stays `unsafe`-free. |
+
+`daemon.log` has no owner-only append mode on Windows, so it is opened
+owner-only and positioned at its end; the coordinator is its only writer. The
+coordinator's endpoint is the named pipe above, so a state directory has no
+path-length limit there. The `langspan` crate still doesn't build on Windows,
+because process control and IPC are not yet written for it. Until that is
+done, no Windows run has exercised these checks in `src/fs/local.rs`. The
+helpers they call are tested on `windows-2025`.
 
 ## STRIDE assessment
 

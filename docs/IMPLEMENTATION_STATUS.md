@@ -436,8 +436,10 @@ marketplace has run.
   46264923719, `windows-2025`, 23 tests, the pipe's 6 among them). Slice
   (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
   that workflow, and `cargo deny` now checks the Windows target. The
-  `langspan` crate doesn't use these helpers yet, and doesn't build on
-  Windows.
+  `langspan` crate's owner-only state files and directories use the
+  helpers (issue #757). A cross-target `cargo check` shows no error from file
+  modes, but the crate still doesn't build on Windows: process control, IPC
+  and the transcript's file identity remain.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.

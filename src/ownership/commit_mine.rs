@@ -640,10 +640,7 @@ impl Hooks {
             }
             Self::Directory(dir) => {
                 let path = dir.join(name);
-                let executable = fs::metadata(&path).is_ok_and(|m| {
-                    use std::os::unix::fs::PermissionsExt;
-                    m.is_file() && m.permissions().mode() & 0o111 != 0
-                });
+                let executable = fs::metadata(&path).is_ok_and(|m| crate::local::is_executable(&m));
                 if !executable {
                     return Ok(true);
                 }
