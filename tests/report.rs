@@ -322,7 +322,7 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     );
 
     // A shell command whose write set cannot be known before it runs.
-    let command = r#"for f in src/gen.rs; do printf 'x\n' > "$f"; done"#;
+    let command = r#"for f in src/gen.r*; do printf 'x\n' > "$f"; done"#;
     let bash = |phase: &str| {
         json!({
             "session_id": CLAUDE, "hook_event_name": phase,

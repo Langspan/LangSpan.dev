@@ -1310,6 +1310,38 @@ mod parser {
         unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
     }
 
+    /// Issue #24: `for NAME in WORDS; do BODY; done` over literal words is
+    /// each pass's literal form; any doubt is unknown.
+    #[test]
+    fn a_for_loop_over_literal_words_names_each_passs_targets() {
+        assert_eq!(
+            targets("for f in a.txt b.txt; do sed -i s/a/b/ \"$f\"; done"),
+            ["a.txt", "b.txt"]
+        );
+        assert_eq!(
+            targets("for f in a.txt; do echo x > $f; touch c.txt; done"),
+            ["a.txt", "c.txt"]
+        );
+        for command in [
+            "for f in *.txt; do touch $f; done",
+            "for f in a.txt $X; do touch $f; done",
+            "for f in $(ls); do touch $f; done",
+            "for f in 'a b'; do touch $f; done",
+            "for f in ; do touch $f; done",
+            "for f in a.txt; do touch $f",
+            "for f in a.txt; do touch $f; done; rm x",
+            "for f in a.txt; do for g in b.txt; do touch $g; done; done",
+            "for IFS in a.txt; do touch $IFS; done",
+            "for f in a.txt; do python3 fix.py; done",
+            "for f in a.txt; do touch $g; done",
+            "for f in a.txt\ndo touch $f\ndone",
+        ] {
+            unknown(command);
+        }
+        let many = (0..65).map(|n| format!("f{n}")).collect::<Vec<_>>().join(" ");
+        unknown(&format!("for f in {many}; do touch $f; done"));
+    }
+
     #[test]
     fn a_quoted_heredoc_names_its_target_and_its_body() {
         let body = Some(("app/x.py".to_owned(), "a = 1\nb = '$HOME'\n".to_owned()));

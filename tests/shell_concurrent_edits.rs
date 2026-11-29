@@ -821,7 +821,7 @@ fn a_command_adding_to_another_sessions_file_without_rewriting_its_lines_is_cred
     let post = f.run_shell(
         ALICE,
         "alice-1",
-        "for f in b.txt; do printf 'mine\\n' >> $f; done",
+        "for f in b.tx*; do printf 'mine\\n' >> $f; done",
     );
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
     assert_eq!(f.credited(ALICE, "Bash"), ["b.txt"]);
@@ -1384,7 +1384,7 @@ fn a_token_change_during_another_sessions_command_is_credited_to_no_session() {
         ALICE,
         "alice-2",
         &format!(
-            "for f in a.txt; do sed 's/total/sum/' $f > '{0}' && printf 'sum;\\n' >> '{0}' && cat '{0}' > $f; done",
+            "for f in a.tx*; do sed 's/total/sum/' $f > '{0}' && printf 'sum;\\n' >> '{0}' && cat '{0}' > $f; done",
             scratch.display()
         ),
     );

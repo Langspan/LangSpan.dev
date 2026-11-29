@@ -400,7 +400,7 @@ fn a_shell_commands_changes_found_while_the_coordinator_was_down_are_recorded_on
             json!({
                 "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
                 "tool_name": "Bash", "tool_use_id": "alice-sh",
-                "tool_input": {"command": "for f in e.txt; do printf 1 > $f; done"},
+                "tool_input": {"command": "for f in e.tx*; do printf 1 > $f; done"},
                 "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
             }),
             4_000,

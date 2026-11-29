@@ -375,6 +375,11 @@ marketplace has run.
   failed it, was not re-run, and no real host has run one yet. Other
   heredocs, scripts, loops and variables still get no decision
   ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
+- **A `for` loop over literal words** (`for f in a.txt b.txt; do …; done`)
+  is admitted as each pass's literal form before it runs (issue #24),
+  tested with the real hook, daemon and `/bin/sh`; a glob or any unknown
+  part still gets no decision, and no real host has run one yet
+  ([ADR 0011](adr/0011-shell-writes.md#a-for-loop-over-literal-words)).
 - **A session that ends with neither `Stop` nor `SessionEnd`** (a killed
   host, for example) keeps an unfinished shell run counting for two hours, a
   shell call's supported lifetime (ten minutes before PR #6, which a
