@@ -58,6 +58,10 @@ impl World {
                 work.to_str().unwrap(),
             ],
         );
+        // `integrate check` and `land` make merge commits with the
+        // repository's own identity; a CI runner has no global one.
+        git(&work, &["config", "user.name", "Dev"]);
+        git(&work, &["config", "user.email", "dev@example.invalid"]);
         git(&work, &["checkout", "--quiet", "-b", "main"]);
         for file in ["a.txt", "b.txt"] {
             fs::write(work.join(file), "base\n").unwrap();
