@@ -614,5 +614,51 @@ parameter, or C's `(void)`. `--json` lists these with `why` `not_called` or
 `no_room`, and the plan has `parameter` with its `text` and `default`. Peers
 working on the affected files are told of the definition's new signature.
 `langspan_refactor` runs it as `operation` `add_parameter`, with `symbol`,
-`parameter` and `default`. Moving a definition and recipes are not built yet
+`parameter` and `default`.
+
+## Move a definition to another file
+
+`refactor move` moves one definition, with the comments and attributes right
+above it, to the end of another file of the same language in the same
+directory, and rewrites the paths that reach it through the module it leaves:
+
+```sh
+./target/release/langspan refactor move PROJECT --symbol upload --to src/transfer.rs
+```
+
+```text
+Move upload to src/transfer.rs (defined at src/net.rs:1): 7 line(s) in 3 file(s).
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -6,1 +6,1 @@
+-    net::upload("upload");
++    transfer::upload("upload");
+--- a/src/net.rs
++++ b/src/net.rs
+@@ -1,3 +0,0 @@
+-pub fn upload(path: &str) -> usize {
+-    path.len()
+-}
+--- a/src/transfer.rs
++++ b/src/transfer.rs
+@@ -1,0 +2,4 @@
++
++pub fn upload(path: &str) -> usize {
++    path.len()
++}
+```
+
+Rust and Go are moved; other languages refuse `--apply`. The destination must
+already exist (in Rust, with its `mod` declared). A Go package is its
+directory, so no caller changes. In Rust, a path written through the module
+left (`net::upload`, `use crate::net::upload;`) is rewritten to the module
+joined, and a bare `upload` is left where its file imports it that way. Besides
+the rename's conditions, `--apply` changes nothing when the file it leaves
+still uses the name (`why` `left_behind`), a grouped or glob import reaches it
+(`unqualified`), the destination already uses it (`in_destination`), or the
+definition uses a name its file defines (in Rust) or imports that the
+destination does not import the same way. The diff of a file that loses or
+gains lines is one hunk between the lines both versions share.
+`langspan_refactor` runs it as `operation` `move`, with `symbol` and `to` the
+destination. Recipes are not built yet
 ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)).

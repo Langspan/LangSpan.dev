@@ -1,8 +1,12 @@
-//! `langspan refactor rename` and `refactor add-parameter`: the operations
-//! in `langspan::refactor`, with their plan printed for a person.
+//! `langspan refactor rename`, `refactor add-parameter` and `refactor
+//! move`: the operations in `langspan::refactor`, with their plan printed
+//! for a person.
 
 use langspan::cli::options::no_unused_options;
-use langspan::refactor::{AddParameter, Addition, Names, Rename, Report, add_parameter, rename};
+use langspan::refactor::{
+    AddParameter, Addition, Move, Names, Relocation, Rename, Report, add_parameter,
+    move_definition, rename,
+};
 use std::collections::BTreeMap;
 
 /// `refactor OPERATION WORKSPACE` (`words`), run and printed; its exit code.
@@ -17,10 +21,9 @@ pub(crate) fn refactor(
     let run = match words {
         [_, "rename", _] => refactor_rename,
         [_, "add-parameter", _] => refactor_add_parameter,
+        [_, "move", _] => refactor_move,
         _ => {
-            return Err(
-                "use `refactor rename WORKSPACE` or `refactor add-parameter WORKSPACE`".into(),
-            );
+            return Err("use `refactor rename WORKSPACE`, `refactor add-parameter WORKSPACE` or `refactor move WORKSPACE`".into());
         }
     };
     let workspace = words.get(2).copied().unwrap_or_default();
@@ -93,6 +96,40 @@ fn refactor_add_parameter(
         },
     )?;
     let title = format!("Add parameter {parameter} to {symbol}, passing {default} in each call");
+    show(&report, &title, apply, session.as_deref(), json)
+}
+
+fn refactor_move(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    symbols: &[String],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let symbol = symbols
+        .first()
+        .ok_or("--symbol NAME is required: the definition to move")?;
+    let destination = options.remove("--to").ok_or(
+        "--to FILE is required: the file it moves to, beside its own, for example src/transfer.rs",
+    )?;
+    let session = options.remove("--session");
+    let request_id = options.remove("--request-id");
+    no_unused_options(options)?;
+    let report = move_definition(
+        state_dir,
+        &Move {
+            workspace,
+            relocation: Relocation {
+                symbol,
+                destination: &destination,
+            },
+            session: session.as_deref(),
+            request_id: request_id.as_deref(),
+            apply,
+        },
+    )?;
+    let title = format!("Move {symbol} to {destination}");
     show(&report, &title, apply, session.as_deref(), json)
 }
 

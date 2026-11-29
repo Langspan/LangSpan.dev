@@ -19,15 +19,22 @@
 //! each call the default argument (`parameter`), placed by the syntax
 //! tree's lists (`langspan_graph::Role`). A use that is not a call, or a
 //! list that cannot take a last item, refuses `apply`.
+//!
+//! `move_definition` (`refactor move`) is planned and written the same
+//! way: the one definition, with the comments and attributes right above
+//! it, is cut from its file and appended to an existing sibling file of
+//! the same language, Rust or Go (`relocate`).
 
 mod parameter;
 mod plan;
+mod relocate;
 
 use crate::hook::{self, Config, Operation, Phase};
 use crate::install::Vendor;
 use langspan_core::{Command, GraphCoverage, Outcome, SymbolRef, ToolResult};
 pub use parameter::Addition;
 pub use plan::{FileChange, MAX_FILES, Mention, Names, Parameter, Place, Plan, Why, unified_diff};
+pub use relocate::Relocation;
 use std::{
     fs,
     path::Path,
@@ -147,6 +154,60 @@ pub fn add_parameter(state_dir: &Path, add: &AddParameter) -> Result<Report, cra
     let (files, truncated) = gather(&root, &[symbol])?;
     let plan = parameter::plan(&add.addition, &definitions, &coverage, &files, truncated);
     let fingerprint = serde_json::json!({"add_parameter": [symbol, parameter, default]});
+    Ok(finish(state_dir, &target, &root, plan, fingerprint))
+}
+
+/// A move asked for; the other fields are as `Rename`'s.
+pub struct Move<'a> {
+    pub workspace: &'a str,
+    pub relocation: Relocation<'a>,
+    pub session: Option<&'a str>,
+    pub request_id: Option<&'a str>,
+    pub apply: bool,
+}
+
+/// Plan `move`, and with `apply` write it; as `rename`.
+pub fn move_definition(state_dir: &Path, request: &Move) -> Result<Report, crate::Error> {
+    let Relocation {
+        symbol,
+        destination,
+    } = request.relocation;
+    if !identifier(symbol) {
+        return Err(format!(
+            "{symbol:?} is not an identifier: --symbol takes one name of letters, digits and _, not starting with a digit"
+        )
+        .into());
+    }
+    let relative = !destination.is_empty()
+        && !destination.starts_with('/')
+        && destination
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && !destination.contains(['\\', '\0']);
+    if !relative {
+        return Err(format!(
+            "--to {destination:?} must be a path inside the workspace, relative to its root, such as src/transfer.rs"
+        )
+        .into());
+    }
+    let target = Target {
+        workspace: request.workspace,
+        session: request.session,
+        request_id: request.request_id,
+        apply: request.apply,
+    };
+    let root = start(state_dir, &target)?;
+    let (definitions, coverage) = definitions(state_dir, request.workspace, symbol)?;
+    let (files, truncated) = gather(&root, &[symbol])?;
+    let joined = read(&root.join(destination));
+    let plan = relocate::plan(
+        &request.relocation,
+        (&definitions, &coverage),
+        &files,
+        joined.as_deref(),
+        truncated,
+    );
+    let fingerprint = serde_json::json!({"move": [symbol, destination]});
     Ok(finish(state_dir, &target, &root, plan, fingerprint))
 }
 

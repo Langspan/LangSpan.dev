@@ -641,7 +641,8 @@ pub(super) struct RefactorArgs {
     pub(super) operation: RefactorOperation,
     /// The name of the definition to change: one identifier.
     pub(super) symbol: String,
-    /// For rename: its new name, one identifier.
+    /// For rename: its new name, one identifier. For move: the file it
+    /// moves to, relative to the workspace's root.
     #[serde(default)]
     pub(super) to: Option<String>,
     /// For add_parameter: the parameter as the definition writes it, for
@@ -670,6 +671,8 @@ pub(super) enum RefactorOperation {
     /// Add a last parameter to one definition and a default argument to
     /// every call.
     AddParameter,
+    /// Move one definition to a sibling file of the same language.
+    Move,
 }
 
 impl RefactorArgs {
@@ -715,6 +718,19 @@ impl RefactorArgs {
                     apply: self.apply,
                 };
                 crate::refactor::add_parameter(state_dir, &add)?
+            }
+            RefactorOperation::Move => {
+                let request = crate::refactor::Move {
+                    workspace: &self.workspace_id,
+                    relocation: crate::refactor::Relocation {
+                        symbol: &self.symbol,
+                        destination: needs(&self.to, "to: the file it moves to")?,
+                    },
+                    session,
+                    request_id,
+                    apply: self.apply,
+                };
+                crate::refactor::move_definition(state_dir, &request)?
             }
         };
         let code = u8::from(self.apply && !report.applied);
