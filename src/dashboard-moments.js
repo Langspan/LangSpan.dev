@@ -88,6 +88,29 @@ var LangSpanMoments = (function () {
     ];
   }
 
-  return { SCENES, LABELS, IDLE_MS, RETRY_MS, classify, tour, scoreboard };
+  // What a person reads for one scene of the tour: its name, who took part,
+  // the paths, the source seq numbers, and the idle time the tour cut.
+  // Every value from the log is placed as text by the page, never as markup.
+  const seconds = (ms) => (ms >= 60000 ? Math.round(ms / 60000) + " min" : Math.round(ms / 1000) + " s");
+  function describe(scene) {
+    const sessions = [scene.session, scene.peer].filter((s) => s);
+    const seqs = scene.seqs.length === 1 ? "event " + scene.seqs[0] : "events " + scene.seqs.join(", ");
+    return {
+      title: scene.label,
+      sessions,
+      paths: scene.paths.slice(),
+      seqs,
+      skipped: scene.skipped_ms > 0 ? seconds(scene.skipped_ms) + " of quiet time skipped" : "",
+    };
+  }
+
+  // One scoreboard line as shown. A count the log cannot give reads
+  // "Not measured", never 0.
+  function describeCount(count) {
+    const measured = typeof count.value === "number";
+    return { label: count.label, shown: measured ? String(count.value) : "Not measured", source: count.source === "none" ? "no source yet" : count.source, note: count.note || "" };
+  }
+
+  return { SCENES, LABELS, IDLE_MS, RETRY_MS, classify, tour, scoreboard, describe, describeCount };
 })();
 if (typeof module !== "undefined") module.exports = LangSpanMoments;

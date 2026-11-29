@@ -409,5 +409,7 @@ var LangSpanLive = (function () {
     return anchor ? anchor.clock_ms + (wall_ms - anchor.wall_ms) : undefined;
   }
 
-  return { model, pace, readFeed, readTail, trim, withAnchor, daemonNow, PACING };
+  const isEditTool = (tool) => EDIT_TOOLS.has(tool);
+
+  return { model, pace, readFeed, readTail, trim, withAnchor, daemonNow, isEditTool, PACING };
 })();
