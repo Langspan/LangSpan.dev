@@ -103,7 +103,39 @@ impl Fixture {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+        fixture.wait_for_index();
         fixture
+    }
+    /// Waits until the source index covers every supported file at its
+    /// current content. The daemon indexes in the background, and a search
+    /// event's reply says whether the index was complete, so a reply must
+    /// not depend on that timing either.
+    fn wait_for_index(&self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+            let output = support::in_home(&mut command, &self.base.join("home"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .arg("--state-dir")
+                .arg(self.state())
+                .args(["graph", "symbol", "work", "greet", "--json"])
+                .output()
+                .unwrap();
+            let answer: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+            let coverage = &answer["outcome"]["coverage"];
+            if coverage["scanned"] == true
+                && coverage["partial_files"] == 0
+                && coverage["indexable_files"].as_u64().is_some_and(|n| n > 0)
+                && coverage["current_files"] == coverage["indexable_files"]
+            {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the daemon did not index the repository: {output:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     /// The one other session of the fixed state: a Claude Code session
     /// that said its task and edited `a.txt`, through the hook as a host
@@ -363,10 +395,11 @@ folders! {
 }
 
 /// The folders of `fixtures/` that hold no host's hook events.
-const OTHER_FOLDERS: [&str; 2] = [
+const OTHER_FOLDERS: [&str; 3] = [
     // Protocol capability vectors, pinned in `tests/protocol.rs`.
     "capabilities",
     "event-types", // Event types each release reads, pinned in `tests/protocol.rs`.
+    "wire-fields", // Field names each release declares, pinned in `tests/protocol.rs`.
 ];
 
 /// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
