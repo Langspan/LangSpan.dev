@@ -4,6 +4,7 @@
 //! in the system temporary directory. The owner's working tree, index, HEAD
 //! and branches are never changed. See ADR 0007.
 
+pub(crate) mod pick;
 pub mod ship;
 
 use crate::git;
@@ -1177,8 +1178,53 @@ pub fn run_command_reading(
         let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
         return Err(format!("cannot read the check's output: {error}"));
     }
+    let (ran, duration_ms) =
+        wait_bounded(&mut child, group, started, limit).map_err(|e| e.to_string())?;
+    // A process that left the group can hold the pipe open: its output is
+    // not waited for beyond a second.
+    let output = read.recv_timeout(Duration::from_secs(1)).ok().flatten();
+    Ok((ran, duration_ms, output))
+}
+
+/// As [`run_command`], with its combined output written to `log` instead
+/// of standard error, for `land COMMIT...` (issue #725).
+pub(crate) fn run_command_logged(
+    dir: &Path,
+    argv: &[String],
+    limit: Duration,
+    log: &fs::File,
+) -> Result<(Ran, u64), crate::Error> {
+    use std::os::unix::process::CommandExt;
+    let (program, args) = argv.split_first().ok_or("give a command after --")?;
+    let sink = || {
+        log.try_clone()
+            .map_err(|e| format!("cannot write the check's output to its log: {e}"))
+    };
+    let started = Instant::now();
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(sink()?)
+        .stderr(sink()?)
+        .process_group(0)
+        .spawn()
+        .map_err(|e| format!("cannot start {program:?}: {e}"))?;
+    let group = rustix::process::Pid::from_child(&child);
+    Ok(wait_bounded(&mut child, group, started, limit)?)
+}
+
+/// Wait for `child` until `limit` has passed since `started`, then stop
+/// its whole process group: whatever it left running, on time-out or after
+/// a normal exit, would go on changing the tree after its result was taken.
+fn wait_bounded(
+    child: &mut std::process::Child,
+    group: rustix::process::Pid,
+    started: Instant,
+    limit: Duration,
+) -> std::io::Result<(Ran, u64)> {
     let ran = loop {
-        match child.try_wait().map_err(|e| e.to_string())? {
+        match child.try_wait()? {
             Some(status) => break status.code().map(Ran::Exited).unwrap_or(Ran::Unfinished),
             None if started.elapsed() >= limit => {
                 let _ = child.kill();
@@ -1188,14 +1234,9 @@ pub fn run_command_reading(
             None => std::thread::sleep(Duration::from_millis(20)),
         }
     };
-    // Whatever it left running, on time-out or after a normal exit, would
-    // go on changing the tree after its result was taken. Stop all of it.
     let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    // A process that left the group can hold the pipe open: its output is
-    // not waited for beyond a second.
-    let output = read.recv_timeout(Duration::from_secs(1)).ok().flatten();
-    Ok((ran, duration_ms, output))
+    Ok((ran, duration_ms))
 }
 
 /// Check out `commit` into a temporary detached worktree, run `body` there,

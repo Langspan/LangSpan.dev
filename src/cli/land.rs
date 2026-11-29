@@ -11,7 +11,8 @@ use langspan::cli::render::{
 use std::collections::BTreeMap;
 
 /// `integrate check` and `land`: the shared operations in
-/// `langspan::landing`, with their results printed for a person.
+/// `langspan::landing`, with their results printed for a person. Without
+/// `--onto`, `land` takes commits and the repository's gate instead.
 pub(crate) fn integrate(
     state_dir: &std::path::Path,
     workspace: &str,
@@ -21,8 +22,11 @@ pub(crate) fn integrate(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::{self, Check, Integrated, Landed, Target};
+    use langspan::landing::{self, Check, Integrated, Target};
     use langspan_core::CheckResult;
+    if landing.is_some() && !options.contains_key("--onto") && command.is_empty() {
+        return land_commits(state_dir, &[&[workspace], branches].concat(), options, json);
+    }
     let name = check_name(options)?;
     let onto = options
         .remove("--onto")
@@ -64,6 +68,7 @@ pub(crate) fn integrate(
         argv: command.to_vec(),
         timeout_s,
         symbols,
+        log: None,
     };
     let Some(apply) = landing else {
         if check_again {
@@ -156,6 +161,25 @@ pub(crate) fn integrate(
         println!("{}", serde_json::to_string(&report)?);
         return Ok(report.exit_code());
     }
+    print_landed(&report, &target, wait_s);
+    Ok(report.exit_code())
+}
+
+/// A landing's result for a person, for both forms of `land`.
+fn print_landed(
+    report: &langspan::landing::Landed,
+    target: &langspan::landing::Target,
+    wait_s: u64,
+) {
+    use langspan::landing::Landed;
+    use langspan_core::CheckResult;
+    let (workspace, onto, remote, name, branches) = (
+        &target.workspace_id,
+        &target.onto,
+        &target.remote,
+        &target.name,
+        &target.branches,
+    );
     let attempts = |attempts: &[langspan_core::LandingAttempt]| {
         if attempts.len() > 1 {
             println!(
@@ -400,7 +424,80 @@ pub(crate) fn integrate(
             );
         }
     }
-    Ok(report.exit_code())
+}
+
+/// The tail of a failing gate's output printed before the outcome.
+const GATE_TAIL_LINES: usize = 40;
+
+/// `land [COMMIT...]` without `--onto`: the operation in
+/// `langspan::landing::gate`, the gate's real error first when it fails.
+pub(crate) fn land_commits(
+    state_dir: &std::path::Path,
+    commits: &[&str],
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::landing::{self, Landed, gate};
+    let root = match options.remove("--root") {
+        Some(root) => std::path::PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    let session = options.remove("--session");
+    let wait_s = number(options, "--wait-s", landing::DEFAULT_WAIT_S)?;
+    let request_id = options
+        .remove("--request-id")
+        .unwrap_or_else(|| unique("land", commits));
+    no_unused_options(options)?;
+    let session = session.or_else(|| langspan::commit::running_session(state_dir, &root).ok());
+    let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    let result = gate::land_commits(
+        state_dir,
+        &root,
+        &request_id,
+        &commits,
+        session.as_deref(),
+        wait_s,
+    )?;
+    let code = result.landing.exit_code();
+    if json {
+        println!("{}", serde_json::to_string(&result)?);
+        return Ok(code);
+    }
+    let config = &result.config;
+    let target = landing::Target {
+        workspace_id: String::new(),
+        remote: config.remote.clone(),
+        onto: config.onto.clone(),
+        name: "land-gate".into(),
+        branches: commits,
+        shape: langspan::integrate::Shape::default(),
+    };
+    let (remote, onto) = (&config.remote, &config.onto);
+    if let Landed::CheckFailed { .. } = &result.landing {
+        let log = std::fs::read(&result.log).unwrap_or_default();
+        let log = String::from_utf8_lossy(&log);
+        let skip = log.lines().count().saturating_sub(GATE_TAIL_LINES);
+        for line in log.lines().skip(skip) {
+            println!("{line}");
+        }
+    }
+    print_landed(&result.landing, &target, wait_s);
+    match &result.landing {
+        Landed::Landed { landing, .. } => println!(
+            "LANDED {} on {remote}/{onto}: {} commit(s), the gate passed on exactly its tree.",
+            landing.commit_oid, result.commits
+        ),
+        Landed::CheckFailed { .. } => println!(
+            "Nothing was pushed. The gate `{}` did not pass on top of {remote}/{onto}; its whole output is in {}. Fix it here, commit with --mine and land again.",
+            landing::command_line(&config.gate),
+            result.log.display()
+        ),
+        Landed::NotCombinable { .. } | Landed::NotRebased { .. } => println!(
+            "Nothing was pushed. Edit those files here so your change fits {remote}/{onto}, commit with --mine and land again."
+        ),
+        _ => {}
+    }
+    Ok(code)
 }
 
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in

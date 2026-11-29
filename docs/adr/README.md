@@ -56,3 +56,4 @@ record's new number and isn't listed.
 - [ADR 0047](0047-coordinating-planned-work.md): Coordinating planned work, not only edits in progress
 - [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken
 - [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host
+- [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository

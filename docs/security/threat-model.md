@@ -718,6 +718,25 @@ same Git steps as a rebase landing.
 | Denial of service | All Git steps of one run share a 300 s deadline. Concurrent runs in one clone fetch into the same LangSpan ref; one that cannot lock it fails with an error and pushes nothing. |
 | Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, with no prompt (SSH in batch mode, no askpass), as for `land`. An agent with a shell tool can already push; ship adds a way that cannot force and cannot reach the default branch. |
 
+### Landing commits under the repository's gate
+
+`langspan land COMMIT...` without `--onto` (issue #725,
+[ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md)) pushes a
+session's commits to the integration branch that `.langspan/land.json`
+names, after running the gate command that file declares. **The new
+boundary is a command read from the repository and run as the owner.** The
+landing itself is the `land --rebase --check-again` path above, with its
+turn, deadlines and push rules.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A landed commit keeps its author, date and message; the committer is the owner's Git identity. Any commit in the repository can be named, not only the caller's session's. The turn's holder is the `--session` the caller gives, or the one session running `commit --mine` there, a cooperative label as for every landing. |
+| Tampering | The gate is read from the integration branch as fetched, at most 64 KiB, through `git cat-file`, never from the commits being landed or the working tree, so a landing cannot weaken its own gate's command. It is parsed into typed fields; an unknown key, another version, an empty gate, more than 64 words, a word over 4096 bytes or a NUL is refused, and the branch and remote names get the same option and revision-expression refusal as every `land` name. The command runs without a shell. The scripts it names come from the result being landed, so a commit can change what they do: the gate guards against mistakes, not a hostile session, and review of the integration branch remains the control. The shared checkout's working tree, index, `HEAD` and branches are not changed: commits are replayed in the object database and the gate runs in a temporary checkout of its own. |
+| Repudiation | The check on the result and the landing are events, as for every `land`; the check's name is `land-gate`. |
+| Information disclosure | The gate's output, which can hold whatever the project's tests print, goes to `STATE_DIR/land-gate-WORKSPACE.log`, owner-only (`0600`, opened without following a link) and replaced on each run. A failing gate's last 40 lines are printed to the caller, which may be an agent: they are the project's own output, relayed as a test run's would be. Conflict hunks are bounded and labelled as for `land`. |
+| Denial of service | The gate is killed with its process group at `timeout_s` (default 1800 s, at most 3600 s). Reading the file, fetching and replaying before the turn share a 120 s deadline. Without the coordinator there is no landing (fail closed). A landing whose process ended holds the turn until the turn's deadline, one attempt's budget including `timeout_s`. |
+| Elevation of privilege | The gate runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced and only after the gate passed on exactly the pushed tree. |
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the

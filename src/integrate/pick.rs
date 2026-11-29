@@ -1,0 +1,89 @@
+//! Named commits replayed onto a tip in the object database, for `ship` and
+//! `land COMMIT...` (issues #683 and #725). Each commit is cherry-picked
+//! with `git merge-tree` from its own parent, its author and message kept;
+//! a commit whose change the tip already has is left out. Nothing is
+//! checked out, and no ref or working tree is read into or changed.
+
+use super::{ConflictFile, Merge, merge_tree, new_commit, text, tree_of};
+use std::{path::Path, time::Instant};
+
+/// A named commit and its one parent.
+pub(crate) struct Pick {
+    commit: String,
+    parent: String,
+}
+
+/// How replaying the commits ended.
+pub(crate) enum Picked {
+    /// `tip` holds every change; it is the base when none was new.
+    Tip { tip: String, count: usize },
+    /// `commit` conflicts with the tip in `paths`; nothing was made.
+    Conflict {
+        commit: String,
+        paths: Vec<String>,
+        files: Vec<ConflictFile>,
+    },
+}
+
+/// Each named commit with its parent, checked before anything is fetched
+/// or made: a merge commit or a root commit is refused.
+pub(crate) fn picks(
+    root: &Path,
+    commits: &[String],
+    deadline: Instant,
+) -> Result<Vec<Pick>, crate::Error> {
+    let mut picks = Vec::new();
+    for name in commits {
+        let commit = super::commit(root, name, deadline)?;
+        let parents = text(
+            root,
+            &["rev-list", "--parents", "-n", "1", &commit],
+            deadline,
+        )?;
+        match parents.split(' ').skip(1).collect::<Vec<_>>().as_slice() {
+            [parent] => picks.push(Pick {
+                parent: (*parent).to_owned(),
+                commit,
+            }),
+            [] => return Err(format!("{name} has no parent; nothing was pushed").into()),
+            _ => {
+                return Err(format!(
+                    "{name} is a merge commit, and only single commits are replayed; name the commits it merged instead. Nothing was pushed"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(picks)
+}
+
+/// Replay `picks`, oldest first, onto `base`.
+pub(crate) fn pick_onto(
+    root: &Path,
+    base: &str,
+    picks: &[Pick],
+    deadline: Instant,
+) -> Result<Picked, crate::Error> {
+    let scratch = crate::rewrite::Scratch::new()?;
+    let (mut tip, mut count) = (base.to_owned(), 0);
+    for pick in picks {
+        let tree = match merge_tree(root, &tip, &pick.commit, Some(&pick.parent), deadline)? {
+            Merge::Clean(tree) => tree,
+            Merge::Conflict { paths, files } => {
+                return Ok(Picked::Conflict {
+                    commit: pick.commit.clone(),
+                    paths,
+                    files,
+                });
+            }
+        };
+        if tree == tree_of(root, &tip, deadline)? {
+            continue;
+        }
+        let original = crate::rewrite::original(root, &pick.commit, deadline)?;
+        let message = scratch.file("message", &original.message)?;
+        tip = new_commit(root, &tree, &tip, &message, &original.author, deadline)?;
+        count += 1;
+    }
+    Ok(Picked::Tip { tip, count })
+}
