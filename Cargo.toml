@@ -91,6 +91,11 @@ path = "tests/live/claude_between_steps.rs"
 name = "release_install"
 path = "tests/live/release_install.rs"
 
+# Issue #48: a repeated task is offered the worked example the first left; ignored.
+[[test]]
+name = "claude_examples"
+path = "tests/live/claude_examples.rs"
+
 [profile.release]
 lto = "thin"
 strip = true

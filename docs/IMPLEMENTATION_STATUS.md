@@ -48,6 +48,19 @@ was counted once ([evidence](evidence/git-trouble/README.md)); rejected
 pushes, reverts and Codex's events are covered by integration tests with
 real Git output, not by a real-host run. Not in `report` or the local page.
 
+**Worked examples (C11, issue #48).** A check of the working tree that passes
+after a session's last write keeps that session's task as a worked example:
+its task line, files, the definitions it wrote and the helpers they call,
+from the source index, never code. At a later prompt whose code briefing
+names one of them, another session is offered one line about it, once;
+never while it is stale, expired or a live peer's files. `langspan example
+list|retire` and the MCP tool `langspan_examples` read and retire them. On a
+real Claude Code host the offer reached the second of two sessions on the
+same task. With it, the session made one call in each of three runs,
+against 1, 2 and 2 without it; once, its search went straight to the named
+helpers ([evidence](evidence/worked-examples/README.md)). Fewer steps to a
+first correct edit are not shown.
+
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters; the
 [Cursor](adr/0032-cursor-adapter.md) adapter built from documentation;
