@@ -1257,6 +1257,128 @@ async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing(
     disconnect(client).await;
 }
 
+/// Counts the `resources/updated` notifications a client is sent, with when.
+#[derive(Clone, Default)]
+struct UpdateLog(std::sync::Arc<std::sync::Mutex<Vec<(String, std::time::Instant)>>>);
+
+impl rmcp::ClientHandler for UpdateLog {
+    async fn on_resource_updated(
+        &self,
+        params: rmcp::model::ResourceUpdatedNotificationParam,
+        _context: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        self.0
+            .lock()
+            .expect("update log")
+            .push((params.uri, std::time::Instant::now()));
+    }
+}
+
+/// A subscribed client is told a workspace's activity changed, at most once
+/// every 5 seconds while events arrive, and not after it unsubscribes
+/// (issue #59). It needs a real daemon and adapter process, and real time:
+/// the interval is what is verified. Load can only delay an update, so the
+/// test bounds the gap between updates from below and waits on the updates.
+#[tokio::test]
+#[allow(deprecated)] // resources/subscribe: what stdio clients send today
+async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+    let registered = call_ipc(
+        &state_dir,
+        "workspace",
+        Operation::WorkspaceRegister {
+            workspace_id: "workspace".into(),
+            root: workspace.to_string_lossy().into_owned(),
+        },
+    )
+    .await;
+    assert!(matches!(registered.outcome, Outcome::Workspace { .. }));
+    let log = UpdateLog::default();
+    let client = timeout(DEADLINE, log.clone().serve(child_transport(&state_dir)))
+        .await
+        .expect("MCP initialization timed out")
+        .expect("MCP initialization failed");
+    let uri = "langspan://activity/workspace";
+    let refused = client
+        .subscribe(rmcp::model::SubscribeRequestParams::new(
+            "file:///etc/passwd",
+        ))
+        .await;
+    assert!(
+        refused.is_err(),
+        "only the activity resource can be subscribed to"
+    );
+    client
+        .subscribe(rmcp::model::SubscribeRequestParams::new(uri))
+        .await
+        .expect("subscribe");
+
+    // One event every 100 ms until two updates have arrived. Without the
+    // interval every one of those events would be an update.
+    let register = |n: u32| {
+        let state_dir = state_dir.clone();
+        async move {
+            let registered = call_ipc(
+                &state_dir,
+                &format!("s-{n}"),
+                Operation::SessionRegister {
+                    session_id: format!("agent-{n}"),
+                    workspace_id: "workspace".into(),
+                    parent: None,
+                    headless: false,
+                },
+            )
+            .await;
+            assert!(matches!(registered.outcome, Outcome::Session { .. }));
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let mut n = 0;
+    while log.0.lock().expect("update log").len() < 2 {
+        assert!(Instant::now() < deadline, "fewer than two updates in 40 s");
+        register(n).await;
+        n += 1;
+        sleep(Duration::from_millis(100)).await;
+    }
+    let times: Vec<std::time::Instant> = {
+        let seen = log.0.lock().expect("update log");
+        assert!(seen.iter().all(|(seen_uri, _)| seen_uri == uri), "{seen:?}");
+        seen.iter().map(|(_, at)| *at).collect()
+    };
+    assert_eq!(
+        times.len(),
+        2,
+        "an update for each event, not each interval"
+    );
+    assert!(
+        times[1].duration_since(times[0]) >= Duration::from_millis(4_900),
+        "two updates less than 5 seconds apart"
+    );
+
+    client
+        .unsubscribe(rmcp::model::UnsubscribeRequestParams::new(uri))
+        .await
+        .expect("unsubscribe");
+    // An update already on its way may land; after that nothing arrives for
+    // longer than an interval, although events keep coming.
+    sleep(Duration::from_millis(100)).await;
+    let before = log.0.lock().expect("update log").len();
+    let quiet_until = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < quiet_until {
+        register(n).await;
+        n += 1;
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(log.0.lock().expect("update log").len(), before);
+    timeout(DEADLINE, client.cancel())
+        .await
+        .expect("MCP shutdown timed out")
+        .expect("MCP shutdown failed");
+}
+
 /// `langspan_impact` with `depth` through a real MCP client, daemon,
 /// indexer and Git repository (roadmap D2).
 #[tokio::test]

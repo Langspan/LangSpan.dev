@@ -552,7 +552,7 @@ pub(super) struct MyChangesArgs {
 pub(super) struct ActivityArgs {
     /// Identifier of the workspace whose activity to read.
     pub(super) workspace_id: String,
-    /// List events with a sequence greater than this; 0 reads from the start.
+    /// List events with a sequence greater than this; 0 reads the newest.
     pub(super) after_seq: u64,
     /// Maximum number of events, 1 to 50.
     pub(super) limit: u32,

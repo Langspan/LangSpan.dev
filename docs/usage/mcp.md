@@ -77,7 +77,12 @@ a client that only calls tools, with `after_seq` and `limit` (1 to 50) to read
 on from `next_seq`. A read is a peek: it delivers no briefing and acknowledges
 no message. The answer is cut to 32 KiB with `truncated: true`. Task, intent
 and path text comes from other sessions and the repository: data, not
-instructions. The resource has no subscription yet.
+instructions. `after_seq` 0 reads the newest events.
+
+A client can subscribe to the resource (`resources/subscribe`). While events
+arrive it is sent `notifications/resources/updated` for the URI, at most once
+every 5 seconds, until it unsubscribes or disconnects. The notice carries no
+content: read the resource again to see the change.
 
 ## A shorter list on hooked hosts
 
