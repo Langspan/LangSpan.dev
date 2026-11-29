@@ -995,10 +995,12 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
                     paths,
                     at_ms,
                     generation,
+                    symbol,
                 } => Recipient::Paths {
                     paths: paths.iter().map(|path| clip(path)).collect(),
                     at_ms: *at_ms,
                     generation: *generation,
+                    symbol: symbol.as_ref().map(|name| clip(name)),
                 },
                 other => other.clone(),
             },

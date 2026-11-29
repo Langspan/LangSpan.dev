@@ -25,6 +25,7 @@ mod report_worker;
 mod repository;
 #[cfg(unix)]
 mod subscriptions;
+mod symbol_message;
 #[cfg(unix)]
 mod typed_mentions;
 #[cfg(unix)]
@@ -43,7 +44,7 @@ mod unix {
     use super::connection::{Context, MAX_HELD, accept_socket};
     use super::index_queries::{
         check_write, checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map,
-        graph_path, graph_query, observe_elsewhere, outline_read, prepare_anchors, prepare_brief,
+        graph_path, graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
         IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
@@ -1522,11 +1523,8 @@ mod unix {
             prepare_brief(store.state(), graph, &command)
         } else if let Command::RecordCheck { .. } = &command {
             super::example_lookup::prepare_record_check(store.state(), graph, &request_id, &command)
-        } else if matches!(
-            command,
-            Command::Remember { .. } | Command::ObserveNoteAnchors { .. }
-        ) {
-            match prepare_anchors(store.state(), graph, &command) {
+        } else if super::symbol_message::wants_index(&command) {
+            match super::symbol_message::prepare(store.state(), graph, &command) {
                 Ok(command) => command,
                 Err((code, message)) => {
                     return error(request_id, store.state().generation, code, message);

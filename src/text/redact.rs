@@ -734,6 +734,7 @@ mod tests {
                 text: secret.into(),
                 paths: vec![],
                 to_paths: Vec::new(),
+                to_symbol: None,
                 remote: true,
                 sender_source: None,
             },
@@ -759,6 +760,7 @@ mod tests {
             text: "see these".into(),
             paths: paths.iter().map(|path| (*path).into()).collect(),
             to_paths: Vec::new(),
+            to_symbol: None,
             remote,
             sender_source: None,
         };

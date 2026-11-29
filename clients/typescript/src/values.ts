@@ -343,3 +343,9 @@ export interface TrailFacts {
   no_task?: boolean;
   partial?: boolean;
 }
+
+/** A message's target name; `files` is what the coordinator's index found it in. */
+export interface ToSymbol {
+  name: string;
+  files?: string[];
+}

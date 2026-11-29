@@ -29,6 +29,7 @@ mod ids;
 mod intent_overlaps;
 mod keys;
 mod lines;
+mod message_symbol;
 mod messages;
 mod notices;
 mod observation;
@@ -124,6 +125,7 @@ pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
     MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
 };
+pub use message_symbol::ToSymbol;
 pub use messages::*;
 pub use notices::*;
 pub use observation::*;
@@ -309,6 +311,7 @@ fn decide_checked(
             text,
             paths,
             to_paths,
+            to_symbol,
             remote,
             sender_source,
         } => messages::decide_send_message(
@@ -317,7 +320,7 @@ fn decide_checked(
             (from, sender_source),
             to,
             text,
-            (paths, to_paths),
+            (paths, to_paths, to_symbol),
             *remote,
             request_id,
             now_ms,

@@ -183,11 +183,18 @@ told is decided at each briefing, not at send time: a session receives it when
 one of those files is held, declared in an intent, recently edited or read by
 it, for 30 minutes after the send (the briefing horizon), including a session
 that starts on the file later. The sender never receives it, and each session
-receives it once. It cannot be combined with `--to` or `--remote`. The briefing
+receives it once. It cannot be combined with `--to` or `--remote`.
+`--to-symbol NAME` (MCP `to_symbol`) tells the sessions working on a name
+instead: the daemon takes the (at most 32) files its index finds defining or
+mentioning NAME when the message is sent, and a session is concerned when it
+holds, edits or reads one of them, within the same 30 minutes. A name match,
+not a resolved use; without a complete index scan the send is refused, and a
+name the index does not know is held and reaches nobody. It cannot be
+combined with `--to`, `--to-path` or `--remote`. The briefing
 line reads `From session alice to sessions working on "src/api.rs": ...`. A
 client that does not know the recipient (capability `message_paths`) sees it as a
-message to every session. Addressing by symbol and the send result's
-`now_concerned` list are not built yet (issue #63).
+message to every session. The send result's `now_concerned` list is
+not built yet (issue #63).
 
 Delivery acknowledges a message; it does not establish that the model acted on
 it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To acknowledge

@@ -224,6 +224,7 @@ fn the_reason_is_a_handoff_to_the_adopter_or_a_shared_task_line_and_neither_is_r
             text: "Disk is nearly full; carry on with the upload handler".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
+            to_symbol: None,
             remote: false,
             sender_source: None,
         },

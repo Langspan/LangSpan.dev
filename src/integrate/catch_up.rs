@@ -659,6 +659,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
                 text,
                 paths,
                 to_paths: Vec::new(),
+                to_symbol: None,
                 remote: false,
                 sender_source: None,
             },

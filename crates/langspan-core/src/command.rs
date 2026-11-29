@@ -12,8 +12,8 @@ use crate::{
     InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
     ObservedFile, PathRegions, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication,
     RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults,
-    TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck,
-    WrittenLines, is_false, is_one, is_zero_u64,
+    ToSymbol, TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult,
+    WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -492,6 +492,11 @@ pub enum Command {
         /// each briefing (roadmap E4). Exclusive with `to` and `remote`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_paths: Vec<String>,
+        /// Address it to the sessions concerned with a name (roadmap E4).
+        /// A client gives the name; the daemon fills in the files the
+        /// index finds it in. Exclusive with `to`, `to_paths` and `remote`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_symbol: Option<ToSymbol>,
         /// Publish it to the sessions on other machines too (ADR 0041,
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]

@@ -85,6 +85,7 @@ pub(crate) fn reaches(state: &State, me: &Session, message: &Message, now_ms: u6
         paths,
         at_ms,
         generation,
+        ..
     } = &message.to
     else {
         return true;

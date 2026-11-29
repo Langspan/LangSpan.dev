@@ -350,6 +350,10 @@ pub(crate) fn request(
                     } else {
                         Vec::new()
                     },
+                    // The daemon fills in the files its index finds the name in.
+                    to_symbol: options
+                        .remove("--to-symbol")
+                        .map(langspan_core::ToSymbol::named),
                     // A value, as `--remote` takes one wherever else it appears.
                     remote: match options.remove("--remote").as_deref() {
                         None | Some("off") => false,

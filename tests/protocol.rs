@@ -2883,6 +2883,7 @@ fn a_senders_source_reaches_only_a_peer_with_sender_source() {
         text: "x".into(),
         paths: Vec::new(),
         to_paths: Vec::new(),
+        to_symbol: None,
         remote: false,
         sender_source: Some("shell_hook".into()),
     };
