@@ -40,7 +40,7 @@ pub struct State {
     pub remote_links: BTreeMap<String, RemoteLink>,
     /// Latest publication per teammate, keyed `workspace:participant`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub remote_peers: BTreeMap<String, RemotePeer>,
+    pub(crate) remote_peers: BTreeMap<String, RemotePeer>,
     /// Messages each workspace sent with `--remote`, newest first, while
     /// they may still be published or counted against the send quota.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -219,6 +219,16 @@ impl State {
     /// Each session's activity, to reshape for an older client.
     pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
         self.activity.values_mut()
+    }
+
+    pub fn remote_peers(&self) -> &BTreeMap<String, RemotePeer> {
+        &self.remote_peers
+    }
+
+    /// Holds a teammate's publication under `workspace:participant`, for a
+    /// test that builds a state without replaying the events behind it.
+    pub fn insert_remote_peer(&mut self, key: String, peer: RemotePeer) {
+        self.remote_peers.insert(key, peer);
     }
 
     pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
