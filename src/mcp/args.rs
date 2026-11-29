@@ -34,6 +34,13 @@ pub(super) struct IntentSetArgs {
     pub(super) paths: Vec<String>,
     /// A description of intended work, treated as data rather than instructions.
     pub(super) summary: String,
+    /// Contracts the work changes: keys of 1 to 64 lowercase letters, digits, dots,
+    /// underscores or hyphens that the project chooses, at most 8.
+    #[serde(default)]
+    pub(super) changes: Vec<String>,
+    /// Contracts the work reads, in the same form, at most 8.
+    #[serde(default)]
+    pub(super) reads: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

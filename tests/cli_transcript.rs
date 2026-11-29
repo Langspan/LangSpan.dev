@@ -704,6 +704,34 @@ fn transcript_of_the_coordination_commands() {
             "r-i3",
         ],
     );
+    // Named contracts (issue #716): s1 changes one and s2 reads it, so s2's
+    // reply names s1's change; the `--changes`/`--reads` keys are listed.
+    t.case(
+        "intent set, changing a contract",
+        &[
+            "intent",
+            "set",
+            "s1",
+            "src/lib.rs",
+            "--changes",
+            "event-types",
+            "--request-id",
+            "r-i4",
+        ],
+    );
+    t.case(
+        "intent set, reading a contract another session changes",
+        &[
+            "intent",
+            "set",
+            "s2",
+            "src/lib.rs",
+            "--reads",
+            "event-types",
+            "--request-id",
+            "r-i5",
+        ],
+    );
     t.case(
         "intent end",
         &["intent", "end", "s1", "--request-id", "r-i2"],

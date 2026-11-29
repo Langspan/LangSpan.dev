@@ -774,11 +774,9 @@ fn decide_checked(
         Command::ConfirmTold { session_id, keys } => {
             sessions::decide_confirm_told(state, session_id, keys)
         }
-        Command::IntentSet {
-            session_id,
-            paths,
-            summary,
-        } => sessions::decide_intent_set(state, session_id, paths, summary, now_ms),
+        Command::IntentSet { .. } | Command::IntentPlan { .. } => {
+            intent_overlaps::decide_intent(state, command, now_ms)
+        }
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
         Command::Reserve {
             session_id,

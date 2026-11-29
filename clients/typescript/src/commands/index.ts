@@ -181,6 +181,7 @@ export const OPS = [
   "history",
   "holders",
   "intent_end",
+  "intent_plan",
   "intent_set",
   "interface_shown",
   "landing_readiness",

@@ -41,7 +41,7 @@ pub(crate) struct Counter {
     pub(crate) claims: Vec<Reservation>,
 }
 
-fn validate_key(key: &str) -> Result<(), CoreError> {
+pub(crate) fn validate_key(key: &str) -> Result<(), CoreError> {
     if key.is_empty()
         || key.len() > RESERVATION_KEY_BYTES
         || !key.bytes().all(|byte| {

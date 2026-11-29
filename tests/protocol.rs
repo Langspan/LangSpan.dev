@@ -2656,6 +2656,39 @@ fn intent_overlaps_reach_only_a_client_with_the_intent_overlaps_capability() {
     }
 }
 
+/// ADR 0047: an intent's contracts, and the `contract` overlaps they raise,
+/// reach only a client with `intent_contracts`, which no frozen version has;
+/// an `intent_plan` request is not sent to a daemon without it.
+#[test]
+fn intent_contracts_reach_only_a_client_with_the_intent_contracts_capability() {
+    let with = include_bytes!("../fixtures/capabilities/intent_contracts/with.json");
+    let without = include_bytes!("../fixtures/capabilities/intent_contracts/without.json");
+    let response: Response = serde_json::from_slice(with).unwrap();
+    let all = Capabilities::ALL.names();
+    assert_eq!(
+        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
+        with
+    );
+    let others: Vec<String> = all
+        .iter()
+        .filter(|name| *name != "intent_contracts")
+        .cloned()
+        .collect();
+    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    assert_eq!(
+        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
+        String::from_utf8_lossy(without)
+    );
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
+        assert!(!text.contains("event-types"), "{version}: {text}");
+    }
+    let plan: Request =
+        serde_json::from_slice(include_bytes!("../fixtures/intent-plan-command-v10.json")).unwrap();
+    assert!(fits_with(Capabilities::ALL, &plan.command));
+    assert!(!fits_with(granted, &plan.command));
+}
+
 /// ADR 0044: a briefing's `reserved` claims and the `reserved` event reach
 /// only a client with `reservations`, which no frozen version has, and a
 /// `reserve` request is not sent to a daemon without it.

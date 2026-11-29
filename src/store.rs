@@ -1216,6 +1216,8 @@ mod tests {
                             paths: vec!["src/lib.rs".into()],
                             summary: "filler".into(),
                             generation,
+                            changes: Vec::new(),
+                            reads: Vec::new(),
                         },
                     }
                 } else {
