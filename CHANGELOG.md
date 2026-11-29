@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/Langspan/LangSpan.dev/compare/v0.16.0...v0.16.1) (2026-11-29)
+
+
+### Bug fixes
+
+* **release:** release-please opens the release pull request again ([#749](https://github.com/Langspan/LangSpan.dev/issues/749)) ([dd7a4c5](https://github.com/Langspan/LangSpan.dev/commit/dd7a4c5d24bf776e5d6bb45cb83a5da680a8d4b2)), closes [#85](https://github.com/Langspan/LangSpan.dev/issues/85)
+
 ## [0.16.0](https://github.com/Langspan/LangSpan.dev/compare/v0.15.1...v0.16.0) (2026-11-29)
 
 

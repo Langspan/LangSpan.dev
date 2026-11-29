@@ -2,7 +2,7 @@
 
 ## Current summary: version 0.16.0, 29 November 2026 <!-- x-release-please-version -->
 
-The crate in `Cargo.toml` is at 0.16.0, the latest release in <!-- x-release-please-version -->
+The crate in `Cargo.toml` is at 0.16.1, the latest release in <!-- x-release-please-version -->
 [CHANGELOG.md](../CHANGELOG.md) (28 November 2026; 0.1.0 was the first, on
 25 November). `tests/versions_in_docs.rs` fails when this heading names
 another version. This summary separates the merged implementation from
