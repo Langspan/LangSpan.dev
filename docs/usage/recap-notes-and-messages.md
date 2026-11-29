@@ -127,7 +127,7 @@ note only while it is `current`, as a plain note.
 the 4) and is told in the tool result of another session's first write of a
 file it names, once per session, instead of at a prompt or after a read. It
 informs; the write is never held, and the session that recorded it is not told.
-With `--symbol`, it fires on a write of the definition's file. MCP
+With `--symbol`, it fires on a write placed inside that definition, or one that could not be placed in a definition; a write placed in the file's other definitions doesn't. MCP
 `langspan_remember` takes `tripwire: true`. Claude Code reports a completed
 write's context mid-turn; hosts that don't are told at their next prompt.
 

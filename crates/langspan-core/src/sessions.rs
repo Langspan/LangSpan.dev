@@ -9,7 +9,7 @@
 
 mod adoptable;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +128,12 @@ pub struct SessionActivity {
     /// Most recent successful edits, newest first, at most `MAX_TOUCHED`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<TouchedPath>,
+    /// For a touched file, the names of the definitions this session's edits
+    /// of it were located in (roadmap B12: a symbol tripwire fires on those
+    /// only). No entry means an edit could not be placed in a definition, so
+    /// it may have changed any.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
     /// File versions this session last read or wrote, newest first, at most
     /// `MAX_KNOWN`. A path that falls off the end is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

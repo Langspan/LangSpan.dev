@@ -341,6 +341,36 @@ pub(crate) fn note_reaches(
     }
 }
 
+/// A tripwire on a definition (`remember --symbol`) is told only once the
+/// session has edited that definition in its file: an edit placed in other
+/// definitions of the file doesn't count, one that couldn't be placed does.
+/// Every other note passes.
+fn wrote_tripwire_symbol(state: &State, me: &Session, note: &Note) -> bool {
+    let Some(NoteAnchor {
+        name,
+        path: Some(path),
+        ..
+    }) = note
+        .anchor
+        .as_ref()
+        .filter(|_| note.tags.iter().any(|tag| tag == "tripwire"))
+    else {
+        return true;
+    };
+    let Some(activity) = state
+        .activity
+        .get(&me.session_id)
+        .filter(|activity| activity.generation == state.generation)
+    else {
+        return false;
+    };
+    activity.touched.iter().any(|touch| &touch.path == path)
+        && activity
+            .wrote_symbols
+            .get(path)
+            .is_none_or(|names| names.contains(name))
+}
+
 /// The up to four notes a briefing tells `me`: not its own, each reaching
 /// what it works on (`note_reaches`), what still holds first.
 pub(crate) fn notes_for(
@@ -360,6 +390,7 @@ pub(crate) fn notes_for(
         .filter(|note| {
             note.author.as_deref() != Some(me.session_id.as_str())
                 && note_reaches(note, concerned, &own, mentioned)
+                && wrote_tripwire_symbol(state, me, note)
         })
         .collect();
     notes.sort_by_key(|note| AnchorState::rank(note.anchor_state));

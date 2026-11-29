@@ -900,6 +900,17 @@ pub(crate) fn apply_operation_observed(
                 Some(&observation.session_id),
             );
         }
+        let located: Vec<_> = {
+            let lease = observation
+                .lease_id
+                .as_ref()
+                .and_then(|id| state.leases.get(id));
+            observation
+                .paths
+                .iter()
+                .map(|path| located_symbols(lease, path))
+                .collect()
+        };
         let activity = activity_mut(state, &observation.session_id);
         activity.wrote_since_boundary |= !observation.paths.is_empty();
         // The file is no longer the version the session knew. Until
@@ -909,7 +920,8 @@ pub(crate) fn apply_operation_observed(
             .known
             .retain(|version| !observation.paths.contains(&version.path));
         activity.last_ms = activity.last_ms.max(observation.observed_at_ms);
-        for path in &observation.paths {
+        for (path, located) in observation.paths.iter().zip(located) {
+            record_written_symbols(activity, path, located);
             activity.touched.retain(|touch| &touch.path != path);
             activity.touched.insert(
                 0,
@@ -920,8 +932,48 @@ pub(crate) fn apply_operation_observed(
             );
         }
         activity.touched.truncate(MAX_TOUCHED);
+        let touched = &activity.touched;
+        activity
+            .wrote_symbols
+            .retain(|path, _| touched.iter().any(|touch| &touch.path == path));
     }
     Ok(())
+}
+
+/// The names of the definitions `lease` located its edit of `path` in, or
+/// `None` when any part of it was not placed in one.
+fn located_symbols(lease: Option<&Lease>, path: &str) -> Option<BTreeSet<String>> {
+    let regions = &lease?
+        .regions
+        .iter()
+        .find(|held| held.path == path)?
+        .regions;
+    regions
+        .iter()
+        .map(|region| match region {
+            Region::Symbol { key, .. } => key.last().cloned(),
+            Region::Lines { .. } => None,
+        })
+        .collect()
+}
+
+/// Keep what the session's edits of `path` are known to have changed: the
+/// union of located edits, dropped for good once one could not be placed.
+fn record_written_symbols(
+    activity: &mut SessionActivity,
+    path: &str,
+    located: Option<BTreeSet<String>>,
+) {
+    let seen = activity.touched.iter().any(|touch| touch.path == path);
+    match (located, activity.wrote_symbols.get_mut(path)) {
+        (Some(names), Some(known)) => known.extend(names),
+        (Some(names), None) if !seen => {
+            activity.wrote_symbols.insert(path.to_owned(), names);
+        }
+        _ => {
+            activity.wrote_symbols.remove(path);
+        }
+    }
 }
 
 pub(crate) fn apply_workspace_git_observed(
