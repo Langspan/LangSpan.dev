@@ -21,7 +21,7 @@ flowchart LR
     HowTo -->|"look up an option"| Ref["Reference"]
     New -->|"understand first"| Concepts["Concepts"]
     Concepts -->|"try it"| QS
-    HowTo -->|"something failed"| Fix["Retries and recovery"]
+    HowTo -->|"something failed"| Fix["Troubleshooting"]
 ```
 
 *Figure 1. The usual route through the docs: try LangSpan, connect your agent
@@ -74,6 +74,7 @@ session's work.
 | Rename or move a definition with its calls | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |
 | Get a desktop notice when an edit is refused | [Desktop notices](usage/desktop-notices.md) |
 | Try the coordination loop from the command line | [Try the coordination loop with the CLI](usage/try-the-coordination-loop-with-the-cli.md) |
+| Fix a `doctor` problem, a setup error or a refusal | [Troubleshooting](troubleshooting.md) |
 | Recover after a failed or repeated command | [Retries and recovery](usage/retries-and-recovery.md) |
 
 ### See what happened
