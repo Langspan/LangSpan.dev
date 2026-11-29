@@ -93,8 +93,8 @@ pub(crate) fn decide_record_usage(
 }
 
 /// One session's tokens with one model, summed over its recorded turns.
+/// Only a response carries it, so it ignores a field it does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct UsageRow {
     pub session_id: String,
     /// The host kind the session ID names (`claude-code`, or `other`).
@@ -105,9 +105,9 @@ pub struct UsageRow {
 }
 
 /// What `langspan usage` answers: rows by session and model, in session
-/// order, at most `USAGE_ROWS` of them, and the sum of every row.
+/// order, at most `USAGE_ROWS` of them, and the sum of every row. Only a
+/// response carries it, so it ignores a field it does not know.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct UsageTotals {
     pub rows: Vec<UsageRow>,
     /// Rows past `USAGE_ROWS`, left out of `rows` but in `tokens`.

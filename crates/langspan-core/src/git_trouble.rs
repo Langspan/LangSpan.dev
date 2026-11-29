@@ -15,8 +15,8 @@ use crate::{
 pub const GIT_TROUBLE_EVENTS: usize = 100_000;
 
 /// One workspace's Git trouble seen in agents' shells, from the event log.
+/// Only a response carries it, so it ignores a field it does not know.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct LiveTrouble {
     pub conflicts: u64,
     pub rejected_pushes: u64,
