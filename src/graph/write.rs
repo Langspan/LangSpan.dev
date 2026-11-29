@@ -1108,8 +1108,7 @@ pub const MAX_UNREAD: usize = 4096;
 /// files (documentation, data, images) are not counted.
 pub(super) const OTHER_SOURCE: &[&str] = &[
     "clj", "cljs", "dart", "elm", "erl", "ex", "exs", "fs", "fsx", "groovy", "hrl", "hs", "jl",
-    "lua", "m", "ml", "mli", "mm", "nim", "pl", "pm", "r", "scala", "svelte", "swift", "vue",
-    "zig",
+    "lua", "m", "ml", "mli", "mm", "nim", "pl", "pm", "r", "scala", "svelte", "vue", "zig",
 ];
 
 /// What the last complete scan listed but the index cannot read. It is kept

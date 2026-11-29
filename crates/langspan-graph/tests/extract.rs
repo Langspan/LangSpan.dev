@@ -467,6 +467,7 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
         Language::Cpp => "cpp",
         Language::CppHeader => "hpp",
         Language::Kotlin => "kt",
+        Language::Swift => "swift",
     };
     for language in Language::ALL {
         assert_eq!(
@@ -1855,6 +1856,126 @@ fn a_kotlin_rewrap_is_not_a_signature_change_and_a_type_change_is() {
 #[test]
 fn a_kotlin_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
     let graph = extract(Language::Kotlin, b"fun fine(a: Int) = a\nfun half(( {{{\n").unwrap();
+    assert!(graph.partial);
+    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
+}
+
+const SWIFT: &str = r#"import Foundation
+import struct Shop.Cart
+
+let limit = 10
+var counter = 0
+
+@discardableResult
+public func place(_ cart: Cart, by user: User = .guest) -> Order {
+    func inner() {}
+    return total(cart)
+}
+
+private func helper() {}
+fileprivate func half() {}
+
+class Basket: Base {
+    init(items: [Item]) {}
+    func add(_ item: Item) {}
+    subscript(index: Int) -> Item { items[index] }
+    let fixed = 1
+}
+
+struct Point { let x: Int }
+enum Color { case red, green
+    case blue(Int) }
+actor Counter {}
+protocol Shape { func area() -> Double }
+typealias Id = String
+extension Basket { func total() -> Int { 0 } }
+private struct Secret { func peek() {} }
+"#;
+
+#[test]
+fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+    let graph = extract(Language::Swift, SWIFT.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    assert_eq!(
+        names(&graph),
+        [
+            ("limit", SymbolKind::Constant, true),
+            ("place", SymbolKind::Function, true),
+            ("helper", SymbolKind::Function, false),
+            ("half", SymbolKind::Function, false),
+            // Swift's default access, internal, is the module's.
+            ("Basket", SymbolKind::Type, true),
+            ("init", SymbolKind::Method, true),
+            ("add", SymbolKind::Method, true),
+            ("subscript", SymbolKind::Method, true),
+            ("Point", SymbolKind::Type, true),
+            ("Color", SymbolKind::Type, true),
+            ("green", SymbolKind::Constant, true),
+            ("red", SymbolKind::Constant, true),
+            ("blue", SymbolKind::Constant, true),
+            ("Counter", SymbolKind::Type, true),
+            ("Shape", SymbolKind::Interface, true),
+            ("area", SymbolKind::Method, true),
+            ("Id", SymbolKind::Type, true),
+            // A method in an extension; the extension is no type of its own.
+            ("total", SymbolKind::Method, true),
+            // Members of a private type are as hidden as the type.
+            ("Secret", SymbolKind::Type, false),
+            ("peek", SymbolKind::Method, false),
+        ]
+    );
+    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
+    // The attribute is not part of the function's signature or its lines.
+    assert_eq!(
+        find("place").signature,
+        "public func place(_ cart: Cart, by user: User = .guest) -> Order"
+    );
+    assert_eq!((find("place").line, find("place").end_line), (8, 11));
+    assert!(find("place").block.is_some());
+    assert_eq!(find("Basket").signature, "class Basket: Base");
+    assert_eq!((find("Basket").line, find("Basket").end_line), (16, 21));
+    assert_eq!(find("init").signature, "init(items: [Item])");
+    assert_eq!(find("subscript").signature, "subscript(index: Int) -> Item");
+    assert_eq!(find("limit").signature, "let limit");
+    assert_eq!(find("blue").signature, "blue(Int)");
+    assert_eq!(find("green").signature, "green");
+    assert_eq!(find("Shape").signature, "protocol Shape");
+    assert_eq!(find("Id").signature, "typealias Id = String");
+    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(imports, ["Foundation", "Shop.Cart"]);
+    assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
+    // The extension mentions the type it extends.
+    assert!(refers(&graph, "Basket"));
+    // A definition's own name and a local function are not references.
+    for own in ["place", "inner", "limit", "red", "Shape", "Id", "area"] {
+        assert!(!refers(&graph, own), "{own}");
+    }
+}
+
+#[test]
+fn a_swift_rewrap_is_not_a_signature_change_and_a_type_or_label_change_is() {
+    let changed = |before: &str, after: &str| {
+        let before = extract(Language::Swift, before.as_bytes()).unwrap();
+        let after = extract(Language::Swift, after.as_bytes()).unwrap();
+        diff(&before, &after)
+    };
+    let one_line = "struct O {\n    func place(cart: Cart, n: Int) -> Order { a }\n}\n";
+    let wrapped = "struct O {\n    func place(\n        cart: Cart,\n        n: Int\n    ) -> Order { b }\n}\n";
+    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
+    for after in [
+        "struct O {\n    func place(cart: Cart, n: Int64) -> Order { a }\n}\n",
+        "struct O {\n    func place(cart: Cart, count n: Int) -> Order { a }\n}\n",
+    ] {
+        let changes = changed(one_line, after);
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0].name, "place");
+        assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
+    }
+}
+
+#[test]
+fn a_swift_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    let graph = extract(Language::Swift, b"func fine(a: Int) {}\nfunc half(( {{{\n").unwrap();
     assert!(graph.partial);
     assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }

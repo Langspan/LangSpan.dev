@@ -16,6 +16,7 @@ mod php;
 mod resolve;
 mod ruby;
 mod sites;
+mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
 pub use resolve::resolve_import;
 pub use sites::{List, MAX_SITES, NameSites, Role, Site, name_sites};
@@ -54,11 +55,13 @@ pub enum Language {
     CppHeader,
     /// Kotlin source and scripts (`.kt`, `.kts`), indexed by `kotlin::visit`.
     Kotlin,
+    /// Swift source (`.swift`), indexed by `swift::visit`.
+    Swift,
 }
 
 impl Language {
     /// Every indexed language, in the order `langspan doctor` lists them.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -73,6 +76,7 @@ impl Language {
         Self::Cpp,
         Self::CppHeader,
         Self::Kotlin,
+        Self::Swift,
     ];
 
     /// Chosen by file extension only. Content is never sniffed.
@@ -93,6 +97,7 @@ impl Language {
             "cpp" | "cc" | "cxx" | "c++" => Self::Cpp,
             "hpp" | "hh" | "hxx" | "h++" => Self::CppHeader,
             "kt" | "kts" => Self::Kotlin,
+            "swift" => Self::Swift,
             _ => return None,
         })
     }
@@ -113,6 +118,7 @@ impl Language {
             Self::Cpp => "cpp",
             Self::CppHeader => "cpp_header",
             Self::Kotlin => "kotlin",
+            Self::Swift => "swift",
         }
     }
 
@@ -130,6 +136,7 @@ impl Language {
             Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
             Self::Cpp | Self::CppHeader => tree_sitter_cpp::LANGUAGE.into(),
             Self::Kotlin => tree_sitter_kotlin_ng::LANGUAGE.into(),
+            Self::Swift => tree_sitter_swift::LANGUAGE.into(),
         }
     }
 }
@@ -306,8 +313,8 @@ fn is_type_body(language: Language, kind: &str) -> bool {
         Language::Ruby => matches!(kind, "class" | "module" | "singleton_class"),
         // A method is always a member of a type, so its kind needs no context.
         Language::Php => false,
-        // `kotlin::visit` tells a method by its parent.
-        Language::Kotlin => false,
+        // `kotlin::visit` and `swift::visit` tell a method by its parent.
+        Language::Kotlin | Language::Swift => false,
     }
 }
 
@@ -401,7 +408,8 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
         | Language::Php
         | Language::Cpp
         | Language::CppHeader
-        | Language::Kotlin => false,
+        | Language::Kotlin
+        | Language::Swift => false,
     }
 }
 
@@ -641,6 +649,7 @@ fn is_reference(language: Language, kind: &str) -> bool {
             "identifier" | "type_identifier" | "field_identifier" | "namespace_identifier"
         ),
         Language::Kotlin => kind == "identifier",
+        Language::Swift => matches!(kind, "simple_identifier" | "type_identifier"),
     }
 }
 
@@ -760,6 +769,10 @@ fn visit(
         return defined;
     } else if language == Language::Kotlin
         && let Some(defined) = kotlin::visit(node, source, graph)
+    {
+        return defined;
+    } else if language == Language::Swift
+        && let Some(defined) = swift::visit(node, source, graph)
     {
         return defined;
     }

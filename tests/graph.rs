@@ -1585,6 +1585,122 @@ fn a_kotlin_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_se
     );
 }
 
+/// Roadmap D6, Swift (#784): Swift files are indexed, looked up and
+/// counted, a `fileprivate` method is no one's interface, and a changed
+/// method's notice reaches the session whose file calls it. A real
+/// coordinator and Git repository: the scan, the index pass and the notice
+/// at a prompt are what is verified.
+#[test]
+fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    let orders = "import Foundation\n\nstruct Orders {\n    func place(_ cart: Cart) -> Order {\n        return audit(cart)\n    }\n\n    fileprivate func audit(_ cart: Cart) -> Order { Order(cart) }\n}\n";
+    let checkout = "import Shop\n\nfunc submit(orders: Orders, cart: Cart) -> Order {\n    return orders.place(cart)\n}\n";
+    let orders_path = "Sources/Shop/Orders.swift";
+    let checkout_path = "Sources/Shop/Checkout.swift";
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            (orders_path, orders),
+            (checkout_path, checkout),
+            ("Sources/Shop/Report.swift", "func total() -> Int { 0 }\n"),
+            ("Package.resolved", "{}\n"),
+        ],
+    );
+    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
+    let place = &found["symbols"][0];
+    assert_eq!(place["path"], orders_path);
+    assert_eq!(
+        (place["line"].as_u64(), place["kind"].as_str()),
+        (Some(4), Some("method"))
+    );
+    assert_eq!(place["signature"], "func place(_ cart: Cart) -> Order");
+    assert_eq!(place["exported"], true);
+    let audit = w.graph("symbol", "audit");
+    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
+    assert_eq!(
+        paths(&w.graph("references", "place")["references"]),
+        [format!("{checkout_path}:4")]
+    );
+    // Swift is indexed, so it is not reported as another language.
+    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
+    let spots: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        spots["outcome"]["blind_spots"]["unsupported_languages"],
+        json!([]),
+        "{spots:#}"
+    );
+
+    // Bob works on Checkout.swift; Alice changes `audit`, then `place`.
+    w.edits(
+        "bob",
+        "b1",
+        checkout_path,
+        &format!("{checkout}// touched\n"),
+    );
+    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits(
+        "alice",
+        "a1",
+        orders_path,
+        &orders.replace(
+            "fileprivate func audit(_ cart: Cart)",
+            "fileprivate func audit(_ cart: Cart, level: Int)",
+        ),
+    );
+    w.wait_for(
+        "the fileprivate change indexed",
+        "symbol",
+        "audit",
+        |outcome| {
+            outcome["symbols"][0]["signature"]
+                == "fileprivate func audit(_ cart: Cart, level: Int) -> Order"
+        },
+    );
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "a fileprivate method is no one's interface"
+    );
+    // A new argument label is a new interface.
+    w.edits(
+        "alice",
+        "a2",
+        orders_path,
+        &orders.replace(
+            "func place(_ cart: Cart)",
+            "func place(_ cart: Cart, with coupon: Coupon)",
+        ),
+    );
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    assert!(
+        context.contains(&format!(r#"Interface change in "{orders_path}""#)),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.alice"), "{context}");
+    assert!(
+        context.contains(
+            r#"method "place" changed from "func place(_ cart: Cart) -> Order" to "func place(_ cart: Cart, with coupon: Coupon) -> Order""#
+        ),
+        "{context}"
+    );
+    assert!(
+        context.contains(&format!(r#""{checkout_path}""#)),
+        "{context}"
+    );
+    assert!(
+        !context.contains("Report.swift"),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
 /// A workspace removed, changed while unregistered, and registered again
 /// under the same ID and root is a new start: its next scan is a baseline,
 /// not a comparison with what was indexed before the removal.
