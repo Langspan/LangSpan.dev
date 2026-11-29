@@ -6,7 +6,6 @@ use super::unix::{LIVENESS_COALESCE_MS, now_ms};
 use langspan_core::{Command, ErrorCode, State};
 use std::{
     fs, io,
-    os::unix::fs::MetadataExt,
     path::Path,
     time::{Duration, Instant},
 };
@@ -672,7 +671,7 @@ fn file_key(root: &Path, key: &str, any_leaf: bool) -> Result<String, crate::Err
     }
     let target = fs::metadata(&resolved)?;
     if suffix.is_empty() {
-        if !any_leaf && (!target.is_file() || target.nlink() > 1) {
+        if !any_leaf && (!target.is_file() || crate::fs::identity::links(&resolved)? > 1) {
             return Err("admission supports regular files with a single hard link".into());
         }
     } else if !target.is_dir() || (!metadata.is_dir() && !metadata.file_type().is_symlink()) {
