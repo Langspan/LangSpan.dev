@@ -57,14 +57,37 @@ pub fn git_steps(command: &str) -> Result<Vec<GitStep>, &'static str> {
     if command.len() > MAX_GIT_COMMAND_BYTES {
         return Err("command longer than the read limit");
     }
+    let mut steps = Vec::new();
+    steps_in(command, None, true, 0, &mut steps)?;
+    Ok(steps)
+}
+
+/// How deep in substitutions within substitutions LangSpan reads.
+pub(super) const MAX_NESTING: usize = 8;
+
+/// The steps of `command`, run in `cwd` (known when `cwd_known`), added to
+/// `steps`; `nesting` substitutions deep.
+fn steps_in(
+    command: &str,
+    mut cwd: Option<PathBuf>,
+    mut cwd_known: bool,
+    nesting: usize,
+    steps: &mut Vec<GitStep>,
+) -> Result<(), &'static str> {
     // Cheap exit for the common case: no Git command at all.
     if !command.contains("git") {
-        return Ok(Vec::new());
+        return Ok(());
     }
-    let mut steps = Vec::new();
-    let mut cwd: Option<PathBuf> = None;
-    let mut cwd_known = true;
-    for words in Lexer::new(command).segments()? {
+    if nesting > MAX_NESTING {
+        return Err("substitutions nested deeper than LangSpan reads");
+    }
+    for Command { words, substituted } in Lexer::new(command).commands()? {
+        // Issue #625: the shell runs a substitution (`cat <(git commit)`)
+        // before the command it is in, in a subshell: from the directory so
+        // far, and a `cd` there does not move the rest of the line.
+        for text in &substituted {
+            steps_in(text, cwd.clone(), cwd_known, nesting + 1, steps)?;
+        }
         let words = command_words(&words);
         let Some(first) = words.first() else {
             continue;
@@ -97,7 +120,7 @@ pub fn git_steps(command: &str) -> Result<Vec<GitStep>, &'static str> {
         }
         steps.push(step);
     }
-    Ok(steps)
+    Ok(())
 }
 
 /// Git subcommands that can change the checkout under the sessions in it:
@@ -123,17 +146,29 @@ const CHECKOUT_SUBCOMMANDS: &[&str] = &[
 /// long or too unusual to read, or one naming another Git directory or work
 /// tree, does not.
 pub fn moves_checkout(command: &str) -> bool {
-    if command.len() > MAX_GIT_COMMAND_BYTES || !command.contains("git") {
+    command.len() <= MAX_GIT_COMMAND_BYTES && moves_checkout_in(command, 0)
+}
+
+/// [`moves_checkout`], `nesting` substitutions deep: a substitution's
+/// commands run too (issue #625).
+fn moves_checkout_in(command: &str, nesting: usize) -> bool {
+    if nesting > MAX_NESTING || !command.contains("git") {
         return false;
     }
-    let Ok(segments) = Lexer::new(command).segments() else {
+    let Ok(commands) = Lexer::new(command).commands() else {
         return false;
     };
-    segments.iter().any(|words| match command_words(words) {
-        [first, rest @ ..] if first.text == "git" || first.text.ends_with("/git") => {
-            subcommand(rest).is_some_and(|name| CHECKOUT_SUBCOMMANDS.contains(&name))
-        }
-        _ => false,
+    commands.iter().any(|command| {
+        command
+            .substituted
+            .iter()
+            .any(|text| moves_checkout_in(text, nesting + 1))
+            || match command_words(&command.words) {
+                [first, rest @ ..] if first.text == "git" || first.text.ends_with("/git") => {
+                    subcommand(rest).is_some_and(|name| CHECKOUT_SUBCOMMANDS.contains(&name))
+                }
+                _ => false,
+            }
     })
 }
 
@@ -400,6 +435,77 @@ fn commit(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'sta
 // A lenient shell lexer: words and command boundaries, nothing more
 // ---------------------------------------------------------------------------
 
+/// One open `${…}` in [`Lexer::parameter`].
+struct Brace {
+    /// Inside double quotes.
+    quoted: bool,
+    /// Inside a double-quoted string in it.
+    double: bool,
+    /// Inside a word's single-quoted text, which Bash expands.
+    span: bool,
+    part: Part,
+}
+
+impl Brace {
+    fn new(quoted: bool) -> Self {
+        Self {
+            quoted,
+            double: false,
+            span: false,
+            part: Part::Name(0),
+        }
+    }
+}
+
+/// Which part of a `${…}` the lexer is in.
+#[derive(Clone, Copy)]
+enum Part {
+    /// The parameter, with how many characters of it were read.
+    Name(usize),
+    /// A pattern (`#`, `%`, `/`, `^`, `,`). `replace` for `/`, whose
+    /// replacement, a word, follows the next `/`; `first` before the
+    /// pattern's first character, where a `/` is part of the operator.
+    Pattern { replace: bool, first: bool },
+    /// A word: a default, an alternative, a replacement or an offset.
+    Word,
+}
+
+impl Part {
+    /// The part after `c`, outside a double-quoted string.
+    fn after(self, c: char) -> Self {
+        match self {
+            Part::Name(read) if read > 0 && matches!(c, '#' | '%' | '^' | ',') => Part::Pattern {
+                replace: false,
+                first: true,
+            },
+            Part::Name(read) if read > 0 && c == '/' => Part::Pattern {
+                replace: true,
+                first: true,
+            },
+            Part::Name(read) if read > 0 && matches!(c, ':' | '-' | '=' | '?' | '+' | '@') => {
+                Part::Word
+            }
+            Part::Name(read) => Part::Name(read + 1),
+            Part::Pattern {
+                replace: true,
+                first: false,
+            } if c == '/' => Part::Word,
+            Part::Pattern { replace, .. } => Part::Pattern {
+                replace,
+                first: false,
+            },
+            Part::Word => Part::Word,
+        }
+    }
+}
+
+/// One simple command of a line, with the text of each substitution the
+/// shell runs before it.
+pub(super) struct Command {
+    pub(super) words: Vec<Word>,
+    pub(super) substituted: Vec<String>,
+}
+
 pub(super) struct Lexer {
     chars: Vec<char>,
     at: usize,
@@ -480,8 +586,24 @@ impl Lexer {
 
     /// The simple commands of the line, as words, and the text of each
     /// substitution the shell runs before them.
-    pub(super) fn read(mut self) -> Result<(Vec<Vec<Word>>, Vec<String>), &'static str> {
+    pub(super) fn read(self) -> Result<(Vec<Vec<Word>>, Vec<String>), &'static str> {
+        let mut segments = Vec::new();
+        let mut substituted = Vec::new();
+        for command in self.commands()? {
+            if !command.words.is_empty() {
+                segments.push(command.words);
+            }
+            substituted.extend(command.substituted);
+        }
+        Ok((segments, substituted))
+    }
+
+    /// The simple commands of the line, each with the substitutions it runs
+    /// first. A command can have substitutions and no words (`>$(cmd)`).
+    pub(super) fn commands(mut self) -> Result<Vec<Command>, &'static str> {
         let mut segments = vec![Vec::new()];
+        // The segment each substitution was found in.
+        let mut owners: Vec<usize> = Vec::new();
         let mut word: Option<Word> = None;
         let end_word = |segments: &mut Vec<Vec<Word>>, word: &mut Option<Word>| {
             if let Some(word) = word.take()
@@ -500,7 +622,9 @@ impl Lexer {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
                     if c == '\n' {
+                        // A heredoc's body belongs to the line's command.
                         self.skip_heredoc_bodies()?;
+                        owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
                     if segments.last().is_some_and(|last| !last.is_empty()) {
                         segments.push(Vec::new());
@@ -549,10 +673,23 @@ impl Lexer {
                 }
                 _ => self.word_part(&mut word)?,
             }
+            owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
         }
         end_word(&mut segments, &mut word);
-        segments.retain(|segment| !segment.is_empty());
-        Ok((segments, self.substituted))
+        let mut commands: Vec<Command> = segments
+            .into_iter()
+            .map(|words| Command {
+                words,
+                substituted: Vec::new(),
+            })
+            .collect();
+        for (owner, text) in owners.into_iter().zip(self.substituted) {
+            if let Some(command) = commands.get_mut(owner) {
+                command.substituted.push(text);
+            }
+        }
+        commands.retain(|command| !command.words.is_empty() || !command.substituted.is_empty());
+        Ok(commands)
     }
 
     /// Read one piece of a word (a character, a quoted string, an escape or
@@ -681,39 +818,62 @@ impl Lexer {
     }
 
     /// After `${`: to the closing brace, keeping the substitutions in it
-    /// (`${x:-$(cmd)}` runs `cmd`). Outside double quotes (`quoted` false),
-    /// single quotes in it make their text literal, and `$'…'` honours its
-    /// escapes, as Bash reads them.
+    /// (`${x:-$(cmd)}` runs `cmd`), as Bash reads it. A `}` in a
+    /// double-quoted string there does not close it. Outside double quotes
+    /// (`quoted` false), single quotes make their text literal, and `$'…'`
+    /// honours its escapes. Inside them (issue #625), Bash still pairs single
+    /// quotes, and a pattern's (`#`, `%`, `/`, `^`, `,`) are quotes: their
+    /// text is literal. zsh doesn't pair them, so a single-quoted `}` or `"`
+    /// there, where the two shells end the expansion or the string in
+    /// different places, is an error.
     fn parameter(&mut self, quoted: bool) -> Result<(), &'static str> {
-        let mut depth = 1_usize;
-        let mut double = false;
+        let mut open = vec![Brace::new(quoted)];
         while let Some(c) = self.peek(0) {
             self.at += 1;
+            let Some(brace) = open.last_mut() else { break };
+            if !brace.double {
+                brace.part = brace.part.after(c);
+            }
+            let unquoted_quote = !brace.quoted && !brace.double;
             match c {
                 '\\' => self.at += 1,
-                '$' if !quoted && !double && self.peek(0) == Some('\'') => self.dollar(false)?,
-                '\'' if !quoted && !double => {
-                    while self.peek(0).is_some_and(|c| c != '\'') {
-                        self.at += 1;
-                    }
-                    if self.peek(0).is_none() {
-                        return Err("an unterminated quote");
-                    }
-                    self.at += 1;
+                '$' if unquoted_quote && self.peek(0) == Some('\'') => self.dollar(false)?,
+                '\'' if unquoted_quote => {
+                    self.single_quoted_span()?;
                 }
-                '"' => double = !double,
+                '\'' if brace.double => {}
+                '\'' if brace.span => brace.span = false,
+                '\'' => {
+                    let span = self.single_quoted_span()?;
+                    if span.contains(['}', '"']) {
+                        return Err(
+                            "a single-quoted `}` or `\"` in a double-quoted `${…}`, which Bash and zsh read differently",
+                        );
+                    }
+                    // Bash expands a word's single-quoted text as if
+                    // double-quoted: its substitutions run.
+                    if !matches!(brace.part, Part::Pattern { .. }) {
+                        self.at -= span.chars().count() + 1;
+                        brace.span = true;
+                    }
+                }
+                '"' => brace.double = !brace.double,
                 '$' if self.peek(0) == Some('{') => {
                     self.at += 1;
-                    depth += 1;
+                    let quoted = brace.quoted || brace.double;
+                    open.push(Brace::new(quoted));
                 }
                 '$' if self.peek(0) == Some('(') => {
                     self.at += 1;
                     self.substitute(Self::substitution)?;
                 }
-                '`' => self.backquote(quoted || double)?,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
+                '`' => {
+                    let quoted = brace.quoted || brace.double;
+                    self.backquote(quoted)?;
+                }
+                '}' if !brace.double => {
+                    open.pop();
+                    if open.is_empty() {
                         return Ok(());
                     }
                 }
@@ -721,6 +881,24 @@ impl Lexer {
             }
         }
         Err("an unterminated parameter expansion")
+    }
+
+    /// After a single quote: to the closing one, returning the text between.
+    fn single_quoted_span(&mut self) -> Result<String, &'static str> {
+        let start = self.at;
+        while self.peek(0).is_some_and(|c| c != '\'') {
+            self.at += 1;
+        }
+        if self.peek(0).is_none() {
+            return Err("an unterminated quote");
+        }
+        self.at += 1;
+        Ok(self
+            .chars
+            .get(start..self.at - 1)
+            .unwrap_or_default()
+            .iter()
+            .collect())
     }
 
     /// The substitutions in an unquoted heredoc's body, read as Bash expands
@@ -974,6 +1152,87 @@ mod tests {
             steps("git add -A && git commit -m x"),
             [add(&[], false), commit(false, &[])]
         );
+    }
+
+    /// Issue #625: a commit in a substitution runs before the command it is
+    /// in, from the directory so far, and a `cd` there stays there.
+    #[test]
+    fn a_commit_in_a_substitution_is_a_step() {
+        for command in [
+            "cat <(true; git commit -m fix)",
+            "echo $(git commit -m fix)",
+            "echo `git commit -m fix`",
+            "echo \"${x:-$(git commit -m fix)}\"",
+            "tee >(git commit -m fix) </dev/null",
+            "cat <<EOF\n$(git commit -m fix)\nEOF",
+        ] {
+            assert_eq!(steps(command), [commit(false, &[])], "{command}");
+        }
+        let sub = Some(PathBuf::from("sub"));
+        let in_sub = |pathspecs: &[&str]| GitStep::Add {
+            cwd: sub.clone(),
+            pathspecs: pathspecs.iter().map(|p| (*p).to_owned()).collect(),
+            update: false,
+        };
+        assert_eq!(steps("cd sub && cat <(git add a)"), [in_sub(&["a"])]);
+        assert_eq!(steps("cat <(cd sub; git add a)"), [in_sub(&["a"])]);
+        assert_eq!(steps("echo $(cd sub) && git add a"), [add(&["a"], false)]);
+        assert_eq!(
+            steps("git commit -m \"$(git add b)\""),
+            [add(&["b"], false), commit(false, &[])],
+            "a substitution runs before the command it is in"
+        );
+        assert!(git_steps("cd \"$D\" && cat <(git commit -m x)").is_err());
+        let deep = format!(
+            "{}git commit -m x{}",
+            "$(echo ".repeat(MAX_NESTING + 1),
+            ")".repeat(MAX_NESTING + 1)
+        );
+        assert!(git_steps(&deep).is_err());
+        for command in [
+            "cat <(git checkout main)",
+            "echo $(git stash)",
+            "echo \"`git rebase main`\"",
+        ] {
+            assert!(moves_checkout(command), "{command}");
+        }
+        assert!(!moves_checkout("echo $(git status)"));
+    }
+
+    /// Issue #625: in a double-quoted `${…}`, Bash pairs single quotes, and
+    /// a pattern's quote its text. zsh does not pair them, so a quoted `}`
+    /// or `"` there is an error.
+    #[test]
+    fn single_quotes_in_a_double_quoted_parameter_read_as_bash_reads_them() {
+        for command in [
+            // Review of PR #613: a valid commit that read as an error.
+            "git commit -m \"${msg#'`'}\"",
+            "git commit -m \"${msg%%'`'*}\"",
+            "git commit -m \"${msg/'`'/x}\"",
+            "git commit -m \"${msg//'`'}\"",
+            "git commit -m \"${msg#'$(true)'}\"",
+            // A `}` in a nested double-quoted string does not close it.
+            "git commit -m \"${msg:-\"}\"}\"",
+            "git commit -m \"${msg:-\"${x}\"}\"",
+        ] {
+            assert_eq!(steps(command), [commit(false, &[])], "{command}");
+        }
+        // A word's single-quoted text, a replacement's too, is expanded.
+        for command in [
+            "echo \"${x:-'$(git commit -m fix)'}\"",
+            "echo \"${x/a/'$(git commit -m fix)'}\"",
+            "echo \"${x/\"a\"/'$(git commit -m fix)'}\"",
+            "echo \"${x/\\//'`git commit -m fix`'}\"",
+        ] {
+            assert_eq!(steps(command), [commit(false, &[])], "{command}");
+        }
+        for command in [
+            "git commit -m \"${msg#'}'}\"",
+            "git commit -m \"${msg:-'\"'}\"",
+            "echo \"${y:-'}\"'}\"; git commit -m x; echo '\"' #\"",
+        ] {
+            assert!(git_steps(command).is_err(), "{command}");
+        }
     }
 
     #[test]

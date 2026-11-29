@@ -414,7 +414,14 @@ whole command when that text could push (issue #610:
 `git log --format="$(git push origin HEAD:main)"`). An unquoted heredoc's
 body is not shell: its quotes and `#` are text, so the reader takes the
 substitutions out of it as Bash expands it and reads only those (review of
-PR #613). Deeper than eight substitutions it refuses without reading. A push outside the hooks, through
+PR #613). Deeper than eight substitutions it refuses without reading.
+Inside a double-quoted `${…}`, Bash still pairs single quotes: a pattern's
+(`${x#'…'}`, `%`, `/`) make their text literal, and a default's or a
+replacement's are expanded, substitutions included. zsh doesn't pair them, so
+a single-quoted `}` or `"` there, where the two shells end the expansion or
+the string in different places, is refused. A `}` in a double-quoted string
+inside `${…}` doesn't end it (`"${y:-"}"}"`), as in both shells; the reader
+used to end it there and miss the command after it (issue #625). A push outside the hooks, through
 a Git alias, or in a program a `git …` command runs (`git rebase --exec`)
 is not refused. The dry run costs one round trip to the remote before every
 hooked push, and a remote slower than the hook's budget refuses it. The
