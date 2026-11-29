@@ -215,7 +215,7 @@ pub fn doctor(
                 }
                 if let Some(link) = state.remote_links.get(id) {
                     let heard = state
-                        .remote_peers
+                        .remote_peers()
                         .values()
                         .filter(|peer| &peer.workspace_id == id)
                         .count();
