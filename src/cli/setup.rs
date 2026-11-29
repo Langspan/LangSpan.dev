@@ -418,7 +418,10 @@ fn report_task_skills(
     for (skill, plan) in plans {
         if plan.unchanged() {
             if install {
-                println!("{} already matches; nothing to change.", plan.path.display());
+                println!(
+                    "{} already matches; nothing to change.",
+                    plan.path.display()
+                );
             }
             continue;
         }
