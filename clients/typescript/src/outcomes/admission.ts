@@ -8,30 +8,13 @@ import type {
   Conflict,
   DiskObservation,
   Intent,
+  IntentOverlaps,
   Lease,
   Observation,
   Reservation,
   StaleFile,
 } from "../records.ts";
 import type { KeyVersion, StaleKey, WrittenLines } from "../values.ts";
-
-/** Other running sessions' work that shares a path with a new intent; capability `intent_overlaps`. */
-export interface IntentOverlap {
-  session_id: string;
-  kind: "intent" | "admission" | "prompt_target";
-  paths: string[];
-  /** The other session's checkout root, when it is not the caller's. */
-  worktree?: string;
-}
-
-export interface IntentOverlaps {
-  /** Newest first, at most 8. */
-  entries: IntentOverlap[];
-  /** Entries past the limit. */
-  omitted?: number;
-  /** True when the caller's checkout is not scanned yet: only its own is listed. */
-  worktrees_unavailable?: boolean;
-}
 
 export interface IntentOutcome {
   type: "intent";
