@@ -1,12 +1,16 @@
-before the plan
+session B, before the plan
 tools: ["\"Read\" {\"file_path\":\"/work/demo/src/cli.rs\"}"]
 answer:
 NAME: upload
-LINE: NONE
 
-after the plan
+session A declares the rename
+tools: ["\"Bash\" {\"command\":\"/work/demo/langspan --state-dir /work/demo/state intent set claude-code.00000033-0000-4000-8000-000000000033 src/net.rs --summary \\\"Rename the upload function\\\" --kind rename --symbol upload --to put_file --request-id i-3\",\"description\":\"Set LangSpan rename intent for src/net.rs\"}", "\"Bash\" {\"command\":\"sleep 90\",\"description\":\"Wait 90 seconds\",\"timeout\":120000}", "\"Bash\" {\"command\":\"sleep 90\",\"description\":\"Wait 90 seconds in the background\",\"run_in_background\":true}"]
+answer:
+
+
+session B, after the plan
 tools: []
 answer:
 NAME: put_file
-LINE: - claude-code session alice-00 in this checkout on branch "main": plans to rename "upload" to "put_file"; your recent file "src/cli.rs" mentions it; edited: "src/net.rs" (0s ago); declared: "Rename the upload function";
+LINE: - claude-code session 00000033 in this checkout on branch "main": plans to rename "upload" to "put_file"; your recent file "src/cli.rs" mentions it; declared: "Rename the upload function";
 

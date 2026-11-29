@@ -27,8 +27,8 @@
           "type": "clock_anchored",
           "anchor": {
             "generation": 1,
-            "clock_ms": 2297957552,
-            "wall_ms": 1795948621013
+            "clock_ms": 2298734533,
+            "wall_ms": 1795949397994
           }
         }
       },
@@ -38,7 +38,7 @@
           "type": "host_not_installed",
           "host": {
             "host": "codex",
-            "at_ms": 2297957581,
+            "at_ms": 2298734790,
             "generation": 1
           }
         }
@@ -49,7 +49,7 @@
           "type": "host_not_installed",
           "host": {
             "host": "cursor",
-            "at_ms": 2297957581,
+            "at_ms": 2298734790,
             "generation": 1
           }
         }
@@ -70,7 +70,7 @@
           "type": "workspace_git_observed",
           "git": {
             "workspace_id": "live",
-            "repository_id": "local-4a16f626f511b0e40e616d3eed97f9cf",
+            "repository_id": "local-7630573584e1da4e6868907c57dccc8b",
             "branch_ref": "refs/heads/main"
           }
         }
@@ -80,7 +80,7 @@
         "event": {
           "type": "session_registered",
           "session": {
-            "session_id": "claude-code.alice-0033",
+            "session_id": "claude-code.starter-0033",
             "workspace_id": "live",
             "generation": 1
           }
@@ -90,19 +90,24 @@
         "seq": 9,
         "event": {
           "type": "session_seen",
-          "session_id": "claude-code.alice-0033",
-          "at_ms": 2297957641,
+          "session_id": "claude-code.starter-0033",
+          "at_ms": 2298734942,
           "generation": 1
         }
       },
       {
         "seq": 10,
         "event": {
-          "type": "context_added",
-          "session_id": "claude-code.alice-0033",
-          "bytes": 51,
-          "turn": true,
-          "generation": 1
+          "type": "branch_observed",
+          "observation": {
+            "observation_id": "scan-1-9-0",
+            "workspace_id": "live",
+            "branch_ref": "HEAD",
+            "head_oid": "3a699c5e0521605ae88f10af69b38cd640a3a76f",
+            "tree_oid": "e7b34af082ce65aa1612b71ed5a80ff7617a039d",
+            "observed_at_ms": 2298735070,
+            "generation": 1
+          }
         }
       },
       {
@@ -110,12 +115,12 @@
         "event": {
           "type": "branch_observed",
           "observation": {
-            "observation_id": "scan-1-10-0",
+            "observation_id": "scan-1-9-1",
             "workspace_id": "live",
-            "branch_ref": "HEAD",
-            "head_oid": "c10f0613a29c57771a0c9707d3afb62256cbb0bf",
+            "branch_ref": "refs/heads/main",
+            "head_oid": "3a699c5e0521605ae88f10af69b38cd640a3a76f",
             "tree_oid": "e7b34af082ce65aa1612b71ed5a80ff7617a039d",
-            "observed_at_ms": 2297957788,
+            "observed_at_ms": 2298735070,
             "generation": 1
           }
         }
@@ -123,16 +128,11 @@
       {
         "seq": 12,
         "event": {
-          "type": "branch_observed",
-          "observation": {
-            "observation_id": "scan-1-10-1",
-            "workspace_id": "live",
-            "branch_ref": "refs/heads/main",
-            "head_oid": "c10f0613a29c57771a0c9707d3afb62256cbb0bf",
-            "tree_oid": "e7b34af082ce65aa1612b71ed5a80ff7617a039d",
-            "observed_at_ms": 2297957788,
-            "generation": 1
-          }
+          "type": "context_added",
+          "session_id": "claude-code.starter-0033",
+          "bytes": 53,
+          "turn": true,
+          "generation": 1
         }
       },
       {
@@ -140,7 +140,7 @@
         "event": {
           "type": "session_registered",
           "session": {
-            "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+            "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
             "workspace_id": "live",
             "generation": 1,
             "headless": true
@@ -151,8 +151,8 @@
         "seq": 14,
         "event": {
           "type": "session_seen",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "at_ms": 2297958249,
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "at_ms": 2298735490,
           "generation": 1
         }
       },
@@ -160,7 +160,7 @@
         "seq": 15,
         "event": {
           "type": "context_added",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
           "bytes": 77,
           "turn": true,
           "generation": 1
@@ -170,12 +170,12 @@
         "seq": 16,
         "event": {
           "type": "session_prompted",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "summary": "Use the Read tool on src/cli.rs and reply 'NAME: <the name it calls to upload a body>'.",
           "line_digests": [
-            "58ad0b7e428dc6bef8e2a8387bafcce8"
+            "9305c91717dcc23a0ba38dedf86af759"
           ],
-          "at_ms": 2297958406,
+          "at_ms": 2298735739,
           "generation": 1
         }
       },
@@ -183,11 +183,11 @@
         "seq": 17,
         "event": {
           "type": "prompt_targets_set",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
           "paths": [
             "src/net.rs"
           ],
-          "at_ms": 2297958449,
+          "at_ms": 2298735802,
           "generation": 1
         }
       },
@@ -195,7 +195,7 @@
         "seq": 18,
         "event": {
           "type": "context_added",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
           "bytes": 478,
           "turn": true,
           "generation": 1
@@ -205,7 +205,7 @@
         "seq": 19,
         "event": {
           "type": "source_observed",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
           "files": [
             {
               "path": "src/cli.rs",
@@ -216,7 +216,7 @@
             }
           ],
           "origin": "read",
-          "at_ms": 2297961204,
+          "at_ms": 2298738540,
           "generation": 1
         }
       },
@@ -224,12 +224,12 @@
         "seq": 20,
         "event": {
           "type": "tool_batch_observed",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
           "operation_ids": [
-            "lsh1-op-32c20d9f1faafc07a45d474888ee49cc"
+            "lsh1-op-53b9eefe8b8397cd36575e3db4cea93b"
           ],
           "calls": 1,
-          "at_ms": 2297961235,
+          "at_ms": 2298738842,
           "generation": 1
         }
       },
@@ -237,19 +237,19 @@
         "seq": 21,
         "event": {
           "type": "session_stopped",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
           "released": [],
           "failure": null,
-          "at_ms": 2297963755,
+          "at_ms": 2298740770,
           "generation": 1,
-          "prompt_id": "f743f691-d329-4375-adf3-3ceb3a1bcb07"
+          "prompt_id": "81d09d80-f713-42e0-8066-ac63abcf6c47"
         }
       },
       {
         "seq": 22,
         "event": {
           "type": "session_ended",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9"
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3"
         }
       },
       {
@@ -257,14 +257,14 @@
         "event": {
           "type": "trail_recorded",
           "trail": {
-            "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+            "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
             "workspace_id": "live",
-            "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+            "summary": "Use the Read tool on src/cli.rs and reply 'NAME: <the name it calls to upload a body>'.",
             "read": [
               "src/cli.rs"
             ],
             "headless": true,
-            "at_ms": 2297963845,
+            "at_ms": 2298740892,
             "generation": 1
           }
         }
@@ -272,137 +272,73 @@
       {
         "seq": 24,
         "event": {
-          "type": "session_prompted",
-          "session_id": "claude-code.alice-0033",
-          "summary": "Rename upload to put_file",
-          "line_digests": [
-            "a81e215695173da4ae4f5abf94c714c8"
-          ],
-          "at_ms": 2297964371,
-          "generation": 1
+          "type": "session_registered",
+          "session": {
+            "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+            "workspace_id": "live",
+            "generation": 1,
+            "headless": true
+          }
         }
       },
       {
         "seq": 25,
         "event": {
-          "type": "prompt_targets_set",
-          "session_id": "claude-code.alice-0033",
-          "paths": [
-            "src/net.rs"
-          ],
-          "at_ms": 2297964395,
+          "type": "session_seen",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "at_ms": 2298741674,
           "generation": 1
         }
       },
       {
         "seq": 26,
         "event": {
-          "type": "briefing_delivered",
-          "session_id": "claude-code.alice-0033",
-          "signature": "cbf29ce484222325",
-          "told_at_ms": 2297964396
+          "type": "trail_taken",
+          "workspace_id": "live",
+          "from": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033"
         }
       },
       {
         "seq": 27,
         "event": {
-          "type": "trail_taken",
-          "workspace_id": "live",
-          "from": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "session_id": "claude-code.alice-0033"
+          "type": "context_added",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "bytes": 801,
+          "turn": true,
+          "generation": 1
         }
       },
       {
         "seq": 28,
         "event": {
-          "type": "context_added",
-          "session_id": "claude-code.alice-0033",
-          "bytes": 1227,
-          "turn": true,
+          "type": "session_prompted",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "summary": "Run exactly this command with the Bash tool, once: /work/demo/langspan --state-dir /work/demo/state intent set …",
+          "line_digests": [
+            "d3bea8f8cef2814e2757e129f0aabc0d",
+            "0ec5be89e7643db1d6023986fd592e4a"
+          ],
+          "at_ms": 2298742001,
           "generation": 1
         }
       },
       {
         "seq": 29,
         "event": {
-          "type": "lease_granted",
-          "lease": {
-            "lease_id": "lsh1-admit-201a921676daef7bddb81919a7824153",
-            "session_id": "claude-code.alice-0033",
-            "workspace_id": "live",
-            "paths": [
-              "src/net.rs"
-            ],
-            "generation": 1,
-            "expires_at_ms": 2297994412,
-            "status": "active",
-            "operation": {
-              "operation_id": "lsh1-op-abd04ed496ef17c984d54170f6c27c31",
-              "source": "claude-code",
-              "tool": "Write",
-              "input_digest": "242fc3d3714610e73d7f52694e2d2b8bb848c6c126172d007b85e54ee5086905"
-            },
-            "base_unknown": [
-              "src/net.rs"
-            ]
-          }
+          "type": "context_added",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "bytes": 0,
+          "turn": true,
+          "generation": 1
         }
       },
       {
         "seq": 30,
         "event": {
-          "type": "operation_observed",
-          "observation": {
-            "observation_id": "lsh1-observe-post_tool_use-32a295484113c36f0e3165057c26adc8",
-            "session_id": "claude-code.alice-0033",
-            "workspace_id": "live",
-            "operation_id": "lsh1-op-abd04ed496ef17c984d54170f6c27c31",
-            "source": "claude-code",
-            "tool": "Write",
-            "paths": [
-              "src/net.rs"
-            ],
-            "result": "succeeded",
-            "lease_id": "lsh1-admit-201a921676daef7bddb81919a7824153",
-            "lease_relation": "current",
-            "concurrent_holders": [],
-            "observed_at_ms": 2297964431,
-            "generation": 1
-          }
-        }
-      },
-      {
-        "seq": 31,
-        "event": {
-          "type": "source_observed",
-          "session_id": "claude-code.alice-0033",
-          "files": [
-            {
-              "path": "src/net.rs",
-              "state": {
-                "type": "present",
-                "digest": "e6d9fa9aa22b7d0ab45df915ef1f36618a25c9fc1d8963e3e7a48485da30f006"
-              }
-            }
-          ],
-          "origin": "write",
-          "at_ms": 2297964438,
-          "generation": 1
-        }
-      },
-      {
-        "seq": 32,
-        "event": {
-          "type": "lease_completed",
-          "lease_id": "lsh1-admit-201a921676daef7bddb81919a7824153"
-        }
-      },
-      {
-        "seq": 33,
-        "event": {
           "type": "intent_set",
           "intent": {
-            "session_id": "claude-code.alice-0033",
+            "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
             "workspace_id": "live",
             "paths": [
               "src/net.rs"
@@ -420,63 +356,99 @@
         }
       },
       {
+        "seq": 31,
+        "event": {
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "operation_ids": [
+            "lsh1-op-c73260278a4d1533194687c0372bbffa"
+          ],
+          "calls": 1,
+          "at_ms": 2298745568,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 32,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "signature": "f3e63b3ef79aa40a",
+          "told_at_ms": 2298745930
+        }
+      },
+      {
+        "seq": 33,
+        "event": {
+          "type": "context_added",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "bytes": 766,
+          "turn": true,
+          "generation": 1
+        }
+      },
+      {
         "seq": 34,
         "event": {
           "type": "briefing_delivered",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "signature": "14607f63879838d7",
-          "told_at_ms": 2297964676,
-          "paths": [
-            "src/net.rs"
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "signature": "f3e63b3ef79aa40a",
+          "told": [
+            2357923842646178727,
+            13615126763028852779,
+            12115837002248145642
           ]
         }
       },
       {
         "seq": 35,
         "event": {
-          "type": "context_added",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "bytes": 908,
-          "turn": true,
+          "type": "session_prompted",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
+          "line_digests": [
+            "58ad0b7e428dc6bef8e2a8387bafcce8"
+          ],
+          "at_ms": 2298746147,
           "generation": 1
         }
       },
       {
         "seq": 36,
         "event": {
-          "type": "briefing_delivered",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "signature": "14607f63879838d7",
-          "told": [
-            14715899351435729361,
-            3939695482499058977,
-            89074044735980469,
-            2505461682646216462
-          ]
+          "type": "prompt_targets_set",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "paths": [
+            "src/net.rs"
+          ],
+          "at_ms": 2298746192,
+          "generation": 1
         }
       },
       {
         "seq": 37,
         "event": {
-          "type": "session_prompted",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
-          "line_digests": [
-            "58ad0b7e428dc6bef8e2a8387bafcce8"
+          "type": "briefing_delivered",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "signature": "60237e8c67c44c81",
+          "told": [
+            2357923842646178727,
+            13615126763028852779,
+            12115837002248145642
           ],
-          "at_ms": 2297964731,
-          "generation": 1
+          "told_at_ms": 2298746193,
+          "paths": [
+            "src/net.rs"
+          ]
         }
       },
       {
         "seq": 38,
         "event": {
-          "type": "prompt_targets_set",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "paths": [
-            "src/net.rs"
-          ],
-          "at_ms": 2297964757,
+          "type": "context_added",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "bytes": 748,
+          "turn": true,
           "generation": 1
         }
       },
@@ -484,27 +456,27 @@
         "seq": 39,
         "event": {
           "type": "briefing_delivered",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "signature": "84bd865c46b03e28",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "signature": "60237e8c67c44c81",
           "told": [
-            14715899351435729361,
-            3939695482499058977,
-            89074044735980469,
-            2505461682646216462
-          ],
-          "told_at_ms": 2297964758,
-          "paths": [
-            "src/net.rs"
+            2357923842646178727,
+            13615126763028852779,
+            12115837002248145642,
+            12774206042782930817,
+            10333482071100951375
           ]
         }
       },
       {
         "seq": 40,
         "event": {
-          "type": "context_added",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "bytes": 899,
-          "turn": true,
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "operation_ids": [
+            "lsh1-op-3a312aa06be3b2e55dae4a60b0a8ed7c"
+          ],
+          "calls": 1,
+          "at_ms": 2298747963,
           "generation": 1
         }
       },
@@ -512,74 +484,95 @@
         "seq": 41,
         "event": {
           "type": "briefing_delivered",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "signature": "84bd865c46b03e28",
-          "told": [
-            14715899351435729361,
-            3939695482499058977,
-            89074044735980469,
-            2505461682646216462,
-            3967594566581325449,
-            3975562439197530034
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "signature": "c3dd49564cf588e1+0000000000080000000000000000000200000000000000",
+          "told_at_ms": 2298747964,
+          "paths": [
+            "src/cli.rs",
+            "src/net.rs"
           ]
         }
       },
       {
         "seq": 42,
         "event": {
-          "type": "disk_observed",
-          "observation": {
-            "observation_id": "scan-1-41-0",
-            "workspace_id": "live",
-            "path": "src/net.rs",
-            "before": {
-              "type": "present",
-              "digest": "c59f5b2347c841d5535985463fd2fa0728b8ef125d01f441149204a8c3e72202"
-            },
-            "after": {
-              "type": "present",
-              "digest": "e6d9fa9aa22b7d0ab45df915ef1f36618a25c9fc1d8963e3e7a48485da30f006"
-            },
-            "related_operation_ids": [],
-            "observed_at_ms": 2297966012,
-            "generation": 1
-          }
+          "type": "briefing_delivered",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "signature": "c3dd49564cf588e1+0000000000080000000000000000000200000000000000",
+          "told": [
+            11630901002751284993,
+            5104465426368787911,
+            18090069304379451663,
+            16026829492601520511,
+            5490075729860377988
+          ]
         }
       },
       {
         "seq": 43,
         "event": {
-          "type": "session_stopped",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
-          "released": [],
-          "failure": null,
-          "at_ms": 2297968330,
-          "generation": 1,
-          "prompt_id": "c756a364-2c18-4e7a-8b04-0da29dc4c40a"
+          "type": "context_added",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "bytes": 928,
+          "turn": false,
+          "generation": 1
         }
       },
       {
         "seq": 44,
         "event": {
-          "type": "session_ended",
-          "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9"
+          "type": "session_stopped",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
+          "released": [],
+          "failure": null,
+          "at_ms": 2298751112,
+          "generation": 1,
+          "prompt_id": "d0b0b064-cc68-4864-a821-d4b7b8eca66c"
         }
       },
       {
         "seq": 45,
         "event": {
+          "type": "session_ended",
+          "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3"
+        }
+      },
+      {
+        "seq": 46,
+        "event": {
           "type": "trail_recorded",
           "trail": {
-            "session_id": "claude-code.1023b4e1-229a-4457-a9f0-fcd105fcd6c9",
+            "session_id": "claude-code.982c406b-a187-453c-8ea2-92c93c0f6df3",
             "workspace_id": "live",
             "summary": "Which name does src/cli.rs call to upload a body? If a system reminder beginning 'LangSpan:' says another session plans to rename it, answer with the new name and quote that reminder line verbatim.…",
             "read": [
               "src/cli.rs"
             ],
             "headless": true,
-            "at_ms": 2297968417,
+            "at_ms": 2298751444,
             "generation": 1
           }
+        }
+      },
+      {
+        "seq": 47,
+        "event": {
+          "type": "tool_batch_observed",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "operation_ids": [
+            "lsh1-op-4f0a020588f2a32f6a54f64cb5e7ccc8"
+          ],
+          "calls": 1,
+          "at_ms": 2298751453,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 48,
+        "event": {
+          "type": "briefing_delivered",
+          "session_id": "claude-code.00000033-0000-4000-8000-000000000033",
+          "signature": "cbf29ce484222325"
         }
       }
     ]
