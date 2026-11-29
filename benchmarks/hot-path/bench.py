@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Hot-path latency benchmark (issue #762).
+
+Times the paths every agent pays on every turn, against a real coordinator
+and a real Git repository that this script builds and removes:
+
+- process_floor: `langspan --version`, the cost of starting the process;
+- prompt: a Claude Code UserPromptSubmit, the briefing every turn starts with;
+- read: a completed Read (PostToolUse), which records the version read;
+- write_check: a PreToolUse Write on a clean file, the admission check, while
+  peer sessions hold edits on other files;
+- write_done: the PostToolUse Write that completes that admission;
+- status: `langspan status`;
+- status_mine: `langspan status --mine` for one session in the busy checkout.
+
+Each sample is one real child process, timed from spawn to exit, so every
+number includes process start. Each hook reply's coverage is checked, so a
+path that stops reaching the coordinator fails instead of looking fast; a
+hook past its budget is counted as a timeout and its time kept.
+
+Give --langspan more than once to compare builds: each gets its own
+repository and coordinator, and their samples alternate, so every build
+runs under the same machine load. --rows prints every sample as a JSON line
+on stderr.
+
+Run: python3 -I -B benchmarks/hot-path/bench.py --langspan target/release/langspan --base DIR
+"""
+
+import argparse
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+GIT = ["git", "-c", "user.name=Bench", "-c", "user.email=bench@example.invalid"]
+PATHS = ("process_floor", "prompt", "read", "write_check", "write_done", "status", "status_mine")
+ENV = dict(os.environ, LANGSPAN_AUTOSTART="off")
+ME = "bench-session"
+
+
+def run(args, cwd=None, data=None):
+    return subprocess.run(args, cwd=cwd, input=data, env=ENV, capture_output=True, check=False)
+
+
+def build_repo(root, files, dirty):
+    os.makedirs(root)
+    run(GIT + ["init", "-q", "--initial-branch=main", root])
+    paths = ["src/d%03d/f%05d.rs" % (i % 200, i) for i in range(files)]
+    for i, path in enumerate(paths):
+        os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+        with open(os.path.join(root, path), "w") as out:
+            out.write("pub fn f%d() -> u32 {\n    %d\n}\n" % (i, i))
+    run(GIT + ["add", "."], cwd=root)
+    run(GIT + ["commit", "-q", "-m", "init"], cwd=root)
+    for path in paths[:dirty]:
+        with open(os.path.join(root, path), "a") as out:
+            out.write("// dirty\n")
+    return paths
+
+
+def percentile(values, fraction):
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, int(round(fraction * (len(ordered) - 1)))))]
+
+
+def summary(samples):
+    return {
+        "n": len(samples),
+        "p50_ms": round(percentile(samples, 0.50), 2),
+        "p99_ms": round(percentile(samples, 0.99), 2),
+        "mean_ms": round(sum(samples) / len(samples), 2),
+    }
+
+
+def coverage(stderr):
+    for line in reversed(stderr.decode(errors="replace").splitlines()):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if record.get("event") == "langspan_hook":
+            return record.get("coverage", "")
+    return ""
+
+
+class Arm:
+    """One build under test: its repository, state directory and coordinator."""
+
+    def __init__(self, langspan, base, options):
+        self.langspan = os.path.abspath(langspan)
+        self.base = tempfile.mkdtemp(prefix="hp", dir=base)
+        self.root = os.path.join(self.base, "r")
+        self.state = os.path.join(self.base, "s")
+        self.daemon = None
+        os.makedirs(self.state, mode=0o700)
+        self.paths = build_repo(self.root, options.files, options.dirty)
+        self.clean = self.paths[options.dirty:]
+        self.daemon = subprocess.Popen(
+            [self.langspan, "daemon", "--state-dir", self.state],
+            env=ENV,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.cli = [self.langspan, "--state-dir", self.state]
+        for _ in range(200):
+            if run(self.cli + ["status"]).returncode == 0:
+                break
+            time.sleep(0.05)
+        self.hook = [self.langspan, "hook", "claude-code", "--state-dir", self.state]
+        self.hook += ["--workspace", "bench", "--root", self.root]
+        self.results = {name: [] for name in PATHS}
+        self.timeouts = {name: 0 for name in PATHS}
+        # Busy: peer sessions each hold an edit on a dirty file.
+        for peer in range(options.peers):
+            session = "peer-%d" % peer
+            run(self.hook, data=self.event(session, "UserPromptSubmit"))
+            run(self.hook, data=self.event(session, "PreToolUse", "Write", self.paths[peer], "p%d" % peer))
+
+    def event(self, session, name, tool=None, path=None, call=None):
+        body = {"session_id": session, "cwd": self.root, "hook_event_name": name, "prompt": "benchmark"}
+        if tool:
+            body.update(
+                tool_name=tool,
+                tool_use_id=call,
+                tool_input={"file_path": os.path.join(self.root, path), "content": "x"},
+            )
+        if name == "PostToolUse":
+            body["tool_response"] = {"success": True}
+        return json.dumps(body).encode()
+
+    def timed(self, path, args, data=None, expect=None):
+        start = time.perf_counter()
+        result = run(args, data=data)
+        elapsed = (time.perf_counter() - start) * 1000
+        if result.returncode != 0:
+            raise SystemExit("%s: %s failed: %s" % (path, args[1:3], result.stderr.decode()[-400:]))
+        found = coverage(result.stderr)
+        # A hook past its budget answers nothing: a real failure of the
+        # path, counted and kept in the timings.
+        if expect and found == "timeout":
+            self.timeouts[path] += 1
+        elif expect and found not in expect:
+            raise SystemExit("%s: coverage %r, wanted one of %s" % (path, found, expect))
+        self.results[path].append(elapsed)
+
+    def sample(self, i):
+        target = self.clean[i % len(self.clean)]
+        self.timed("process_floor", [self.langspan, "--version"])
+        self.timed("prompt", self.hook, self.event(ME, "UserPromptSubmit"), ("briefed", "no_briefing"))
+        read = self.event(ME, "PostToolUse", "Read", target, "r%d" % i)
+        self.timed("read", self.hook, read, ("read_recorded",))
+        missed = self.timeouts["write_check"]
+        check = self.event(ME, "PreToolUse", "Write", target, "w%d" % i)
+        self.timed("write_check", self.hook, check, ("admitted",))
+        # After a check that timed out, the write has no admission.
+        finished = ("observed",) if self.timeouts["write_check"] == missed else ("observed", "observed_unadmitted")
+        self.timed("write_done", self.hook, self.event(ME, "PostToolUse", "Write", target, "w%d" % i), finished)
+        self.timed("status", self.cli + ["status"])
+        self.timed("status_mine", self.cli + ["status", "--mine", "--session", "claude-code." + ME, "--root", self.root])
+
+    def report(self):
+        return {
+            "langspan": os.path.basename(self.langspan),
+            "version": run([self.langspan, "--version"]).stdout.decode().strip(),
+            "paths": {name: dict(summary(self.results[name]), timeouts=self.timeouts[name]) for name in PATHS},
+        }
+
+    def close(self):
+        if self.daemon:
+            self.daemon.terminate()
+            self.daemon.wait(timeout=10)
+        shutil.rmtree(self.base, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--langspan", action="append", required=True, help="a build to time; repeat to compare")
+    parser.add_argument("--base", required=True, help="directory for the temporary repositories and state")
+    parser.add_argument("--files", type=int, default=20000)
+    parser.add_argument("--dirty", type=int, default=300)
+    parser.add_argument("--peers", type=int, default=20)
+    parser.add_argument("--samples", type=int, default=100)
+    parser.add_argument("--rows", action="store_true", help="print every sample as a JSON line on stderr")
+    options = parser.parse_args()
+    if options.dirty < options.peers or options.files <= options.dirty:
+        raise SystemExit("need --peers <= --dirty < --files")
+    arms = []
+    try:
+        # A Unix socket path is limited to about 100 bytes: keep --base short.
+        for langspan in options.langspan:
+            arms.append(Arm(langspan, options.base, options))
+        for i in range(options.samples):
+            for number, arm in enumerate(arms):
+                arm.sample(i)
+                if options.rows:
+                    for name in PATHS:
+                        row = {"build": number, "path": name, "sample": i, "ms": round(arm.results[name][-1], 3)}
+                        print(json.dumps(row), file=sys.stderr)
+        report = {
+            "machine": platform.machine(),
+            "system": platform.system() + " " + platform.release(),
+            "files": options.files,
+            "dirty": options.dirty,
+            "peers": options.peers,
+            "builds": [arm.report() for arm in arms],
+        }
+        print(json.dumps(report, indent=2))
+    finally:
+        for arm in arms:
+            arm.close()
+
+
+if __name__ == "__main__":
+    main()
