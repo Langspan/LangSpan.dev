@@ -1635,20 +1635,25 @@ publishes it for a release ([npm publishing](#npm-publishing)).
 ## npm publishing
 
 `.github/workflows/npm-publish.yml` publishes `langspan` and
-`@langspan/client` for one published release, when a person publishes it or
-dispatches the workflow with its tag. It checks out the tag, checks each
-archive against `SHA256SUMS` and its attestation from the release workflow,
-runs both packages' tests against the release's Linux binary, stages the CLI
-package and publishes both with npm provenance. The registry credential is
-the repository secret `NPM_TOKEN`, a granular token for the `langspan` org
-that expires after 30 days.
+`@langspan/client` for one published release. The release workflow calls it
+once the published archives pass verification, and it also runs when a person
+publishes a release or dispatches it with a tag. It checks out the tag, checks
+each archive against `SHA256SUMS` and its attestation from the release
+workflow, runs both packages' tests against the release's Linux binary, stages
+the CLI package, fails unless both packages' versions equal the tag's, and
+publishes both with npm provenance. A dispatch with `remove-placeholder` also
+unpublishes or deprecates npm's `0.0.0-stage` placeholder and points `latest`
+at the tag's version. The registry credential is the repository secret
+`NPM_TOKEN`, a granular token for the `langspan` org that expires after 30
+days. The release workflow passes it to the called workflow by name, not with
+`secrets: inherit`.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | **Spoofing**: a package published from elsewhere | Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until trusted publishing replaces the token, whoever holds the token can publish without provenance; a consumer who doesn't check provenance can't tell. |
-| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published. The token reaches only the two publish steps, after the checkout, dependency install and tests. | `npm ci` and the client's build run code from `typescript` in the job that later holds the token, checked only against the lockfile's integrity hashes. |
+| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published. The token reaches only the publish and placeholder steps, after the checkout, dependency install, tests and version check. | `npm ci` and the client's build run code from `typescript` in the job that later holds the token, checked only against the lockfile's integrity hashes. |
 | **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
-| **Information disclosure**: the token leaks | It is referenced only as `secrets.NPM_TOKEN` in two steps' environment; GitHub masks it in logs, and the checkout keeps no Git credential. | A compromised step in that job could read it; it is scoped to one org's packages and expires. |
+| **Information disclosure**: the token leaks | It is referenced only as `secrets.NPM_TOKEN` in three steps' environment and in the release workflow's call; GitHub masks it in logs, and the checkout keeps no Git credential. | A compromised step in that job could read it; it is scoped to one org's packages and expires. |
 | **Denial of service** | A rerun skips a version npm already has, so a partial publish can be finished. The job stops after 30 minutes. | An expired token fails the publish until the owner replaces it. |
 | **Elevation of privilege** | `contents: read`, `attestations: read` and `id-token: write`, the last only to sign provenance. | The next step is npm trusted publishing (OIDC from this workflow), which removes the long-lived token. |
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/Langspan/LangSpan.dev/compare/v0.18.0...v0.18.1) (2026-11-29)
+
+
+### Bug fixes
+
+* **release:** publish the real version to npm on every release ([#812](https://github.com/Langspan/LangSpan.dev/issues/812)) ([b1f3e17](https://github.com/Langspan/LangSpan.dev/commit/b1f3e1740bbd90e8346fc1bd5822d51f90bd2df3))
+
 ## [0.18.0](https://github.com/Langspan/LangSpan.dev/compare/v0.17.0...v0.18.0) (2026-11-29)
 
 

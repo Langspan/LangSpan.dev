@@ -4,23 +4,37 @@ name: npm publish
 # (clients/typescript), the protocol client built from the tag. Both carry
 # npm provenance for this run.
 #
-# The release workflow publishes its draft with the workflow's own token,
-# and GitHub starts no workflow for an event that token causes, so a release
-# it publishes doesn't start this one: dispatch it with the release's tag.
-# A release a person publishes starts it.
+# The release workflow calls this one once its published archives pass
+# verification. It publishes its draft with the workflow's own token, and
+# GitHub starts no workflow for an event that token causes, so the release
+# event alone would never start this one. A release a person publishes starts
+# it, and a dispatch with a release's tag publishes that release again.
 #
 # The npm token (NPM_TOKEN, a granular token for the langspan org) reaches
-# only the two publish steps; npm trusted publishing is to replace it
-# (docs/security/threat-model.md#npm-publishing).
+# only the publish steps and the placeholder cleanup; npm trusted publishing
+# is to replace it (docs/security/threat-model.md#npm-publishing).
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: "The published release to put on npm, such as v0.16.2"
+        required: true
+        type: string
+    secrets:
+      NPM_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
         description: "The published release to put on npm, such as v0.16.2"
         required: true
         type: string
+      remove-placeholder:
+        description: "Remove npm's 0.0.0-stage placeholder (deprecate it if npm refuses) and point latest at this tag"
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: npm-publish
@@ -93,9 +107,6 @@ jobs:
         run: |
           set -euo pipefail
           node packaging/npm/stage.js "$RUNNER_TEMP/release/SHA256SUMS" "$RUNNER_TEMP/langspan-npm"
-          staged=$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/langspan-npm/package.json")
-          [ "$staged" = "$VERSION" ] ||
-            { echo "the staged package is $staged, not $VERSION" >&2; exit 1; }
       # A tag cut before the client was publishable holds it as private
       # 0.0.0; release-please keeps later tags at the release's version.
       - name: Set the client's version
@@ -103,6 +114,14 @@ jobs:
         run: |
           npm pkg delete private
           npm pkg set "version=$VERSION"
+      - name: Check each package's version is the tag's
+        run: |
+          set -euo pipefail
+          for manifest in "$RUNNER_TEMP/langspan-npm/package.json" clients/typescript/package.json; do
+            got=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$manifest")
+            [ "$got" = "$VERSION" ] ||
+              { echo "$manifest has version $got, not $VERSION from $TAG; nothing was published" >&2; exit 1; }
+          done
       # Each step skips a version npm already has, so a rerun after a
       # partial publish finishes the other package.
       - name: Publish @langspan/client
@@ -124,3 +143,24 @@ jobs:
           else
             npm publish "$RUNNER_TEMP/langspan-npm" --provenance --access public
           fi
+      # npm put a 0.0.0-stage placeholder ahead of each package's first
+      # release. A dispatch with remove-placeholder unpublishes it, which npm
+      # allows within 72 hours when nothing depends on it, deprecates it when
+      # npm refuses, and points latest at this tag's version.
+      - name: Remove the 0.0.0-stage placeholder
+        if: inputs.remove-placeholder
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          for package in langspan @langspan/client; do
+            if ! npm view "$package@0.0.0-stage" version >/dev/null 2>&1; then
+              echo "$package has no 0.0.0-stage on npm"
+            elif ! npm unpublish "$package@0.0.0-stage"; then
+              echo "npm refused to unpublish $package@0.0.0-stage; deprecating it instead"
+              npm deprecate "$package@0.0.0-stage" "Broken placeholder; install $VERSION or later"
+            fi
+            npm dist-tag add "$package@$VERSION" latest
+            npm dist-tag ls "$package" | grep -Fqx "latest: $VERSION" ||
+              { echo "$package's latest is not $VERSION after npm dist-tag add; run this again" >&2; exit 1; }
+          done

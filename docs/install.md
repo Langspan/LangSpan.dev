@@ -69,11 +69,11 @@ The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). Af
 
 ## Use npm
 
-The `langspan` npm package isn't published yet. Once it is, `npx langspan demo` runs LangSpan without a separate download, and `npm install -g langspan` keeps it installed, which `langspan setup` needs. It needs Node.js 18 or later and runs on the four targets above.
+`npx langspan demo` runs LangSpan without a separate download, and `npm install -g langspan` keeps it installed, which `langspan setup` needs. It needs Node.js 18 or later and runs on the four targets above.
 
 The package holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to run it later.
 
-The `npm publish` workflow (`.github/workflows/npm-publish.yml`) publishes it for a release, with npm provenance: it checks each archive against `SHA256SUMS` and with `gh attestation verify`, stages the package with `node packaging/npm/stage.js SHA256SUMS OUT` and publishes `OUT`. The checkout's copy is marked `private`, so npm refuses to publish it unstaged. The source is [`packaging/npm`](../packaging/npm).
+The `npm publish` workflow (`.github/workflows/npm-publish.yml`) publishes it for every release, once the release workflow has verified the published archives, with npm provenance: it checks each archive against `SHA256SUMS` and with `gh attestation verify`, stages the package with `node packaging/npm/stage.js SHA256SUMS OUT` and publishes `OUT`. The checkout's copy is marked `private`, so npm refuses to publish it unstaged. The source is [`packaging/npm`](../packaging/npm).
 
 ## Use the Claude Code plugin
 
