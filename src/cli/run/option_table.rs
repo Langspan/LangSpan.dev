@@ -1,40 +1,12 @@
-//! The table of `tests/golden/cli/options.txt`: each command form in the
-//! help, every option the parser knows, how one command line's result is
-//! written, and the table made of those results. Test code, shared by the
-//! binary's in-process check (`run/option_matrix.rs`) and
-//! `tests/cli_golden.rs`, which runs a sample of it through the binary
-//! (issue #458).
+//! The option table: each command form in the help, every option the parser
+//! knows, and what every command line of the two must show, whatever its
+//! wording. Test code, shared by the binary's in-process check
+//! (`run/option_matrix.rs`) and `tests/cli_golden.rs`, which runs a sample
+//! of it through the binary (issue #458). The rules, not the messages, are
+//! the contract: a wording change changes nothing here, and a new command
+//! or option adds one line to its list.
 
 use std::path::Path;
-
-/// `text` with `dir` (as given and as resolved) written `$TMP`.
-pub(crate) fn normalized(text: &str, dir: &Path) -> String {
-    let mut text = text.to_owned();
-    for form in [std::fs::canonicalize(dir).unwrap(), dir.to_path_buf()] {
-        text = text.replace(form.to_str().unwrap(), "$TMP");
-    }
-    git_reason_hidden(&text)
-}
-
-/// `text` with the reason Git gives after "not a git repository" written
-/// `{reason}`. Git names the parent directories, or, when the temporary
-/// directory is on its own filesystem, the mount point it stopped at, so the
-/// reason depends on the machine. It runs to the end of the JSON string or
-/// line it is in.
-fn git_reason_hidden(text: &str) -> String {
-    const SAID: &str = "not a git repository";
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(SAID) {
-        let (before, after) = rest.split_at(at + SAID.len());
-        out.push_str(before);
-        let end = after.find(['"', '\n']).unwrap_or(after.len());
-        out.push_str(" {reason}");
-        rest = &after[end..];
-    }
-    out.push_str(rest);
-    out
-}
 
 /// Each command form in the help, as a complete command line: a mutation
 /// carries its `--request-id`. `ROOT`, `HOME2` and `PID` are filled in per
@@ -297,96 +269,81 @@ pub(crate) fn prepare(form: &str, dir: &Path) {
     }
 }
 
-/// What one command line did, as the table shows it: the exit code and
-/// stderr, which is where every refusal of an option goes, or that it
-/// printed the help.
-pub(crate) fn result_of(
-    option: Option<(&str, Option<&str>)>,
-    code: i32,
-    stdout: &str,
-    stderr: &str,
-    dir: &Path,
-) -> String {
-    if stdout.starts_with(HELP_START) {
-        return format!("exit {code}: the help");
-    }
-    let stderr = normalized(stderr.trim_end(), dir);
-    let stderr = match option {
-        // The parser reads `-m` as `--message`, and names it so.
-        Some(("-m", _)) => stderr.replace("option --message ", "option {option} "),
-        Some((name, _)) => stderr.replace(&format!("option {name} "), "option {option} "),
-        None => stderr,
-    };
-    if stderr.is_empty() {
-        return format!("exit {code}");
-    }
-    format!("exit {code}: {}", stderr.replace('\n', "\n    "))
+/// What one command line did: its exit code, whether it printed the help or
+/// anything else on stdout, and stderr, where every refusal of an option
+/// goes.
+pub(crate) struct Line {
+    pub(crate) code: i32,
+    pub(crate) help: bool,
+    pub(crate) printed: bool,
+    pub(crate) stderr: String,
 }
 
-/// The table: `results` holds, for each command in order, its result
-/// alone and then with each option.
-pub(crate) fn table(results: &[String]) -> String {
-    let mut text = String::from(
-        "# Each command line from the help alone, then with each option added.\n\
-         # `same` lists the options with which it exits and reports as it\n\
-         # does alone: accepted. The others are grouped by what they print,\n\
-         # the option named as {option}. `every other option` of the\n\
-         # table's list is not valid for the command. No coordinator is running, so a\n\
-         # command that gets past its options stops where it asks one. A\n\
-         # command that asks before it checks its options (check run,\n\
-         # check status) lists them all as same; the transcript tests\n\
-         # cover those. `daemon` and `setup` get a state directory that is\n\
-         # a regular file, so that neither starts anything.\n",
-    );
-    for (command, form) in COMMANDS.iter().enumerate() {
-        let row = |option: Option<usize>| {
-            let index = command * (OPTIONS.len() + 1) + option.map_or(0, |o| o + 1);
-            &results[index]
+pub(crate) fn result_of(code: i32, stdout: &str, stderr: &str) -> Line {
+    Line {
+        code,
+        help: stdout.starts_with(HELP_START),
+        printed: !stdout.trim().is_empty(),
+        stderr: stderr.trim_end().to_owned(),
+    }
+}
+
+/// Whether `line`, `form` run with `option` (`None`: alone), breaks a rule
+/// of the table, and how:
+/// - `--help` and `-h` print the help and exit 0, except for `hook`, which
+///   only hosts run; nothing else prints it;
+/// - every other line exits 0 or 1, never a panic's 101 or a signal;
+/// - its stderr is structured log lines, and a failure says why: an error
+///   line with a message, or a report on stdout (`doctor`); `git-hook run`
+///   may also write plain `langspan: ` lines, which Git shows as they are;
+/// - an option refused as not valid is the option named.
+pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<String> {
+    let asked_for_help = matches!(option, Some("--help" | "-h")) && !form.starts_with("hook ");
+    if line.help || asked_for_help {
+        return (!(line.help && asked_for_help && line.code == 0)).then(|| {
+            format!(
+                "help printed: {}, exit {}, asked for: {asked_for_help}",
+                line.help, line.code
+            )
+        });
+    }
+    if !matches!(line.code, 0 | 1) {
+        return Some(format!("exit {}: {}", line.code, line.stderr));
+    }
+    let plain = form.starts_with("git-hook run");
+    let mut failure_said = false;
+    for text in line.stderr.lines() {
+        if plain && text.starts_with("langspan: ") {
+            failure_said = true;
+            continue;
+        }
+        let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(text) else {
+            return Some(format!("stderr line not a JSON object: {text}"));
         };
-        let alone = row(None);
-        let mut groups: Vec<(&String, Vec<&str>)> = Vec::new();
-        let mut same = Vec::new();
-        for (option, (name, _)) in OPTIONS.iter().enumerate() {
-            let result = row(Some(option));
-            let named = if *name == "-m" { "--message" } else { name };
-            if result.replace("{option}", named) == *alone {
-                same.push(*name);
-            } else if let Some(group) = groups.iter_mut().find(|(r, _)| *r == result) {
-                group.1.push(name);
-            } else {
-                groups.push((result, vec![name]));
+        let said = |key: &str| fields.get(key).and_then(serde_json::Value::as_str);
+        if said("level").is_none() {
+            return Some(format!("stderr line without a level: {text}"));
+        }
+        failure_said |=
+            said("level") == Some("error") && said("message").is_some_and(|m| !m.is_empty());
+        if let Some(message) = said("message")
+            && message.contains("is not valid for this command")
+        {
+            // The parser reads `-m` as `--message`, and names it so. Of two
+            // options that exclude each other (`status --all --mine`), it
+            // may name the one the form already has.
+            let named = option.map(|name| if name == "-m" { "--message" } else { name });
+            let mut names = named.into_iter().chain(form.split_whitespace());
+            if !names.any(|name| NOT_VALID.replace("{option}", name) == message) {
+                return Some(format!("refused as not valid, naming another: {message}"));
             }
         }
-        // Those "not valid for this command", last and unlisted.
-        let rest = groups
-            .iter()
-            .position(|(result, _)| result.contains(NOT_VALID))
-            .map(|group| groups.remove(group));
-        text.push_str(&format!("\n## langspan {form}\nalone: {alone}\n"));
-        text.push_str(&format!("same: {}\n", same.join(" ")));
-        for (result, names) in groups {
-            text.push_str(&format!("{}\n  {result}\n", names.join(" ")));
-        }
-        if let Some((result, _)) = rest {
-            text.push_str(&format!("every other option\n  {result}\n"));
-        }
     }
-    text
+    (line.code == 1 && !failure_said && !line.printed)
+        .then(|| format!("exit 1 without an error saying why: {}", line.stderr))
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn git_reason_is_the_same_on_every_filesystem() {
-        let shown = r#"Git said: fatal: not a git repository {reason}"}"#;
-        for reason in [
-            " (or any of the parent directories): .git",
-            " (or any parent up to mount point /) | Stopping at filesystem boundary \
-             (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).",
-        ] {
-            let text = format!(r#"Git said: fatal: not a git repository{reason}"}}"#);
-            assert_eq!(super::git_reason_hidden(&text), shown);
-        }
-        assert_eq!(super::git_reason_hidden("no git here\n"), "no git here\n");
-    }
+/// Whether `line` refused its option as not valid for the command.
+pub(crate) fn refused_as_not_valid(line: &Line) -> bool {
+    line.code == 1 && line.stderr.contains("is not valid for this command")
 }

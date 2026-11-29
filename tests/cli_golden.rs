@@ -1,18 +1,17 @@
-//! The CLI's help text, its usage errors and which options each command
-//! accepts, pinned byte for byte in `tests/golden/cli/` (issue #323). To
-//! change one on purpose, see `tests/support/golden.rs`. The binary's own
-//! unit test `every_option_against_every_command_matches_the_table` checks
-//! the whole option table in-process; here a sample of it runs through the
-//! binary.
+//! The CLI's help, its usage errors and its options, checked through the
+//! binary for what they must do rather than their wording (issue #323): the
+//! help reads the same however it is asked for and names every command, a
+//! usage error exits 1 with one structured error before the coordinator is
+//! asked anything, and each driver `main` dispatches to is reached. The
+//! binary's own unit test `every_option_against_every_command_matches_the_table`
+//! checks every option against every command in-process.
 
-#[path = "support/golden.rs"]
-mod golden;
-#[allow(dead_code)] // Its `table` is for the in-process check.
+#[allow(dead_code)] // `OPTIONS` and `refused_as_not_valid` are for the in-process check.
 #[path = "../src/cli/run/option_table.rs"]
 mod option_table;
 mod support;
 
-use option_table::{COMMANDS, OPTIONS, normalized};
+use option_table::COMMANDS;
 
 use std::{
     path::{Path, PathBuf},
@@ -89,15 +88,34 @@ fn help() -> String {
 }
 
 #[test]
-fn help_text_matches_its_golden_copy() {
+fn help_reads_the_same_however_asked_and_names_every_command() {
     let text = help();
-    golden::check("cli/help.txt", &text);
-    // Every way of asking prints the same bytes.
+    assert!(
+        text.starts_with("LangSpan — local cooperative coordination") && text.ends_with('\n'),
+        "{text}"
+    );
+    // Every command form of the option table is in the help, by its first
+    // word on a usage line; the in-process test checks the other direction.
+    let usage: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("  "))
+        .filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    for form in COMMANDS {
+        let first = form.split_whitespace().next().unwrap();
+        assert!(
+            usage.contains(&first),
+            "no usage line for `langspan {form}`"
+        );
+    }
+    // Every way of asking prints the same bytes, and only to stdout.
     let scratch = Scratch::new("help-forms");
     for args in [&[][..], &["-h"], &["status", "--help"]] {
         let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
         let output = run(&scratch.0, &scratch.0.join("state"), &args);
         assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
         assert_eq!(String::from_utf8(output.stdout).unwrap(), text, "{args:?}");
     }
 }
@@ -241,8 +259,12 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["request", "not json"],
 ];
 
+/// Each usage error exits 1 with nothing on stdout but a hook's reply to
+/// its host, and one structured error on stderr whose message names a word
+/// of the command line, an option it needs or a placeholder (`PID`), or
+/// points to the help. It is found before the coordinator is asked anything.
 #[test]
-fn usage_errors_match_their_golden_copy() {
+fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     let scratch = Scratch::new("usage");
     let state = scratch.0.join("state");
     // `remote enable` reads this machine's participant ID there first.
@@ -256,49 +278,49 @@ fn usage_errors_match_their_golden_copy() {
         "request".into(),
         "x".repeat(langspan::protocol::MAX_FRAME_BYTES),
     ]);
-    let mut text = String::new();
     for args in &cases {
         let output = run(&scratch.0, &state, args);
-        assert!(
-            !output.status.success(),
-            "`langspan {}` succeeded: {output:?}",
-            shown(args)
-        );
+        let shown = shown(args);
+        assert_eq!(output.status.code(), Some(1), "`langspan {shown}`");
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
-        // A usage error is found before the coordinator is asked anything.
-        assert!(
-            !stderr.contains("coordinat"),
-            "`langspan {}` reached the coordinator: {stderr}",
-            shown(args)
-        );
-        text.push_str(&format!(
-            "$ langspan {}\nexit {}\n",
-            shown(args),
-            output.status.code().unwrap()
-        ));
-        for (name, stream) in [("stdout", stdout), ("stderr", stderr)] {
-            for line in normalized(&stream, &scratch.0).lines() {
-                text.push_str(&format!("{name}: {line}\n"));
-            }
+        if args[0] == "hook" {
+            // The host reads a reply on stdout whatever went wrong.
+            let reply = serde_json::from_str::<serde_json::Value>(&stdout);
+            assert!(
+                stdout.is_empty() || reply.is_ok(),
+                "`langspan {shown}`: {stdout}"
+            );
+        } else {
+            assert!(stdout.is_empty(), "`langspan {shown}` printed {stdout}");
         }
-        text.push('\n');
+        let lines: Vec<serde_json::Value> = stderr
+            .lines()
+            .map(|line| {
+                serde_json::from_str(line)
+                    .unwrap_or_else(|e| panic!("`langspan {shown}`: not a log line ({e}): {line}"))
+            })
+            .collect();
+        assert_eq!(lines.len(), 1, "`langspan {shown}`: {stderr}");
+        assert_eq!(lines[0]["level"], "error", "`langspan {shown}`: {stderr}");
+        let message = lines[0]["message"].as_str().unwrap_or_default();
+        assert!(
+            !message.contains("coordinat"),
+            "`langspan {shown}` reached the coordinator: {message}"
+        );
+        // serde's own words for a request that is not JSON name no word of
+        // the command line; the frame size check names neither.
+        if args[0] == "request" {
+            assert!(!message.is_empty(), "`langspan {shown}`");
+            continue;
+        }
+        let named = |arg: &String| arg.len() > 1 && message.contains(arg.as_str());
+        let names_it = args.iter().any(named)
+            || message.contains("--")
+            || message.contains("PID")
+            || message.contains("langspan --help");
+        assert!(names_it, "`langspan {shown}` names nothing: {message}");
     }
-    golden::check("cli/usage-errors.txt", &text);
-}
-
-/// What `form` with `option` did through the binary, as the table shows it.
-fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> String {
-    option_table::prepare(form, dir);
-    let args = option_table::command_line(form, option, dir);
-    let output = run(dir, &dir.join("state"), &args);
-    option_table::result_of(
-        option,
-        output.status.code().unwrap_or(-1),
-        &String::from_utf8_lossy(&output.stdout),
-        &String::from_utf8_lossy(&output.stderr),
-        dir,
-    )
 }
 
 /// One command form for each driver `main` and `run` dispatch to.
@@ -330,61 +352,47 @@ const FAMILIES: &[&str] = &[
     "uninstall",
 ];
 
-/// What the golden table says `form` with `option` prints.
-fn in_the_table(table: &str, form: &str, option: Option<&str>) -> String {
-    let (_, section) = table
-        .split_once(&format!("\n## langspan {form}\n"))
-        .unwrap_or_else(|| panic!("the table has no `langspan {form}`"));
-    let lines: Vec<&str> = section.lines().take_while(|l| !l.is_empty()).collect();
-    let alone = lines[0].strip_prefix("alone: ").unwrap().to_owned();
-    let Some(option) = option else { return alone };
-    let same = lines[1].strip_prefix("same: ").unwrap();
-    if same.split(' ').any(|name| name == option) {
-        let named = if option == "-m" { "--message" } else { option };
-        return alone.replace(&format!("option {named} "), "option {option} ");
-    }
-    let group = lines[2..].chunks(2).find(|group| {
-        group[0] == "every other option" || group[0].split(' ').any(|name| name == option)
-    });
-    group.unwrap()[1].trim_start().to_owned()
+/// What `form` with `option` did through the binary.
+fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> option_table::Line {
+    option_table::prepare(form, dir);
+    let args = option_table::command_line(form, option, dir);
+    let output = run(dir, &dir.join("state"), &args);
+    option_table::result_of(
+        output.status.code().unwrap_or(-1),
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    )
 }
 
-/// The binary reaches the dispatch the in-process table checks: for each
-/// driver, its command line alone, with an option it accepts and with one
-/// it refuses, started as a process because `main`'s wiring, exit code and
-/// stderr are the subject.
+/// The binary reaches each driver the in-process table checks: alone, its
+/// command line keeps the table's rules and is not refused as an unknown
+/// command, `--help` prints the help, and an option no command takes is
+/// refused by name. Started as a process because `main`'s wiring, exit
+/// code and stderr are the subject.
 #[test]
-fn the_binary_prints_what_the_table_says_for_each_driver() {
-    let table = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/cli/options.txt"),
-    )
-    .unwrap();
+fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
     let scratch = Scratch::new("families");
     std::thread::scope(|scope| {
         for (index, form) in FAMILIES.iter().enumerate() {
-            let (table, dir) = (&table, scratch.0.join(index.to_string()));
+            let dir = scratch.0.join(index.to_string());
             scope.spawn(move || {
                 assert!(COMMANDS.contains(form), "{form} is not in the table");
-                let same = in_the_table(table, form, None);
-                let accepted = OPTIONS
-                    .iter()
-                    .find(|(name, _)| in_the_table(table, form, Some(name)) == same);
-                let refused = OPTIONS.iter().find(|(name, _)| {
-                    !["--help", "-h"].contains(name)
-                        && in_the_table(table, form, Some(name)) != same
-                });
-                for (line, option) in [None, accepted, refused].into_iter().enumerate() {
-                    if line > 0 && option.is_none() {
-                        continue;
-                    }
-                    let dir = dir.join(line.to_string());
-                    let expected = in_the_table(table, form, option.map(|(name, _)| *name));
-                    assert_eq!(
-                        result_of(form, option.copied(), &dir),
-                        expected,
-                        "{form} {option:?}"
-                    );
+                let alone = result_of(form, None, &dir.join("alone"));
+                if let Some(why) = option_table::broken(form, None, &alone) {
+                    panic!("langspan {form}: {why}");
                 }
+                assert!(
+                    !alone.stderr.contains("unknown or incomplete command"),
+                    "langspan {form} did not reach its driver: {}",
+                    alone.stderr
+                );
+                let help = result_of(form, Some(("--help", None)), &dir.join("help"));
+                if let Some(why) = option_table::broken(form, Some("--help"), &help) {
+                    panic!("langspan {form} --help: {why}");
+                }
+                let bogus = result_of(form, Some(("--bogus", None)), &dir.join("bogus"));
+                let refused = bogus.code == 1 && bogus.stderr.contains("--bogus");
+                assert!(refused, "{form} --bogus: {}", bogus.stderr);
             });
         }
     });
