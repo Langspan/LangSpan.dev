@@ -210,6 +210,51 @@ fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
     assert!(text(&again).contains("Nothing to land"), "{}", text(&again));
 }
 
+/// The `close_issue` command of the test below: records its words, and
+/// fails for issue 99.
+const CLOSE: &str = "#!/bin/sh\necho \"$*\" >> \"$CLOSED\"\n[ \"$2\" != 99 ]\n";
+
+#[test]
+fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
+    let w = World::new();
+    let work = w.work();
+    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"], "close_issue": ["sh", "close.sh", "issue", "{issue}", "landed as {commit}"]}"#;
+    fs::write(work.join(".langspan/land.json"), config).unwrap();
+    fs::write(work.join("close.sh"), CLOSE).unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "close issues"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let commit = |file: &str, message: &str| {
+        fs::write(work.join(file), "x\n").unwrap();
+        git(&work, &["add", file]);
+        git(&work, &["commit", "-q", "-m", message]);
+        git(&work, &["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    let first = commit("one.txt", "feat: one\n\nFixes #7\nPart of #8");
+    let second = commit("two.txt", "fix: two (closes #99, fixes #7)");
+    let closed = w.base.join("closed.txt");
+    let landed = w.land_cli(&["land", &first, &second], &[("CLOSED", &closed)]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    let tip = w.hub_trunk();
+    assert_eq!(
+        fs::read_to_string(&closed).unwrap(),
+        format!("issue 7 landed as {tip}\nissue 99 landed as {tip}\n"),
+        "once per issue, with the landed commit; never #8"
+    );
+    assert!(
+        said.contains("Closed #7, which these commits fix."),
+        "{said}"
+    );
+    assert!(said.contains("Not closed: #99."), "{said}");
+    // A landing the gate refuses closes nothing.
+    fs::remove_file(&closed).unwrap();
+    let broken = commit("fail.txt", "fix: broken\n\nFixes #5");
+    let refused = w.land_cli(&["land", &broken], &[("CLOSED", &closed)]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert!(!closed.exists(), "{}", text(&refused));
+}
+
 #[test]
 fn a_failing_gate_lands_nothing_and_prints_its_real_error_first() {
     let w = World::new();

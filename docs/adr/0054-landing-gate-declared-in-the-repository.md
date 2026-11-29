@@ -80,5 +80,13 @@ under the gate the repository declares in `.langspan/land.json`.**
 - This repository's gate, `scripts/land-gate.sh`, runs every check its CI
   runs on a pull request as the workflow writes it, or lists why not, and
   `tests/land_gate_ci.rs` fails when a workflow gains one it lacks.
-- Not yet built (issue #725): closing the issues a landed commit fixes, and
-  landing the session's unlanded commits when none are named.
+- **Closing what landed.** An integration branch is often not the default
+  branch, where a host closes an issue on `Fixes #N`. An optional
+  `close_issue` command, read and bounded like the gate and required to
+  name `{issue}`, runs once a landing is pushed, for each issue a landed
+  commit's message closes with a GitHub keyword, with `{issue}` and
+  `{commit}` (the landed commit) replaced. LangSpan doesn't talk to an issue
+  tracker itself; this repository's command is `gh issue close`. A failure
+  doesn't undo the landing; it is reported as not closed.
+- Not yet built (issue #725): landing the session's unlanded commits when
+  none are named.

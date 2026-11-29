@@ -34,6 +34,14 @@ const MAX_WORDS: usize = 64;
 const MAX_WORD_BYTES: usize = 4096;
 /// Reading the configuration, fetching and replaying, before the turn.
 const BUDGET: Duration = Duration::from_secs(120);
+/// GitHub's closing keywords: the word before `#N` that says a commit
+/// finishes issue N. "Part of #N" names none.
+const CLOSING: &[&str] = &[
+    "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved",
+];
+/// Issues closed after one landing, at most, and the time each may take.
+const MAX_ISSUES: usize = 16;
+const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +51,7 @@ struct File {
     remote: Option<String>,
     gate: Vec<String>,
     timeout_s: Option<u64>,
+    close_issue: Option<Vec<String>>,
 }
 
 /// A repository's landing gate.
@@ -54,6 +63,45 @@ pub struct Config {
     /// The command run on the result, without a shell.
     pub gate: Vec<String>,
     pub timeout_s: u64,
+    /// Run once a landing is pushed, for each issue its commits fix, with
+    /// `{issue}` and `{commit}` in its words replaced, without a shell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close_issue: Option<Vec<String>>,
+}
+
+/// Whether `words` is a command within the bounds the configuration allows.
+fn bounded(words: &[String]) -> bool {
+    words.first().is_some_and(|word| !word.is_empty())
+        && words.len() <= MAX_WORDS
+        && words
+            .iter()
+            .all(|word| word.len() <= MAX_WORD_BYTES && !word.contains('\0'))
+}
+
+/// Add the issues `message` says it fixes (`Fixes #12`, in any case) to
+/// `issues`. Only digits are taken from the message, which is data.
+fn fixed_issues(message: &str, issues: &mut std::collections::BTreeSet<u64>) {
+    let words: Vec<&str> = message.split_whitespace().collect();
+    for pair in words.windows(2) {
+        let [keyword, number] = pair else { continue };
+        let keyword = keyword
+            .trim_start_matches(|c: char| !c.is_ascii_alphabetic())
+            .trim_end_matches(':')
+            .to_ascii_lowercase();
+        let Some(digits) = number.strip_prefix('#') else {
+            continue;
+        };
+        let end = digits
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(digits.len());
+        let rest = digits.get(end..).unwrap_or_default();
+        if CLOSING.contains(&keyword.as_str())
+            && rest.chars().all(|c| ",.;:)".contains(c))
+            && let Some(issue) = digits.get(..end).and_then(|n| n.parse().ok())
+        {
+            issues.insert(issue);
+        }
+    }
 }
 
 /// Parse and bound `.langspan/land.json`. Anything unknown is refused, so a
@@ -75,14 +123,16 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
     if file.gate.first().is_none_or(String::is_empty) {
         return Err(bad("has no gate: give the command to run, as a list of words".into()).into());
     }
-    if file.gate.len() > MAX_WORDS
-        || file
-            .gate
-            .iter()
-            .any(|word| word.len() > MAX_WORD_BYTES || word.contains('\0'))
+    let too_large =
+        format!("more than {MAX_WORDS} words, a word over {MAX_WORD_BYTES} bytes or a NUL byte");
+    if !bounded(&file.gate) {
+        return Err(bad(format!("has a gate of {too_large}")).into());
+    }
+    if let Some(close) = &file.close_issue
+        && (!bounded(close) || !close.iter().any(|word| word.contains("{issue}")))
     {
         return Err(bad(format!(
-            "has a gate of more than {MAX_WORDS} words, a word over {MAX_WORD_BYTES} bytes or a NUL byte"
+            "has a close_issue that is empty, has {too_large}, or has no {{issue}} in its words"
         ))
         .into());
     }
@@ -98,7 +148,64 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         remote,
         gate: file.gate,
         timeout_s,
+        close_issue: file.close_issue,
     })
+}
+
+/// The issues the messages of `commits` say they fix, read before the turn
+/// so that an unreadable one stops the landing rather than going unclosed.
+fn issues_fixed(
+    root: &Path,
+    commits: &[String],
+    deadline: Instant,
+) -> Result<Vec<u64>, crate::Error> {
+    let mut issues = std::collections::BTreeSet::new();
+    for commit in commits {
+        let message = crate::git::output(
+            root,
+            &["log", "-1", "--format=%B", commit, "--"],
+            deadline,
+            CONFIG_LIMIT,
+        )?;
+        fixed_issues(&String::from_utf8_lossy(&message), &mut issues);
+    }
+    Ok(issues.into_iter().collect())
+}
+
+/// Run `command` for each of `issues` in `root`, its output added to `log`:
+/// the issues it closed, and those it did not.
+fn close_issues(
+    root: &Path,
+    command: &[String],
+    issues: &[u64],
+    commit: &str,
+    log: &Path,
+) -> (Vec<u64>, Vec<u64>) {
+    use std::io::{Seek, SeekFrom};
+    let mut closed = Vec::new();
+    let mut not_closed = Vec::new();
+    let sink = crate::fs::local::private_file(log, true)
+        .and_then(|mut file| Ok(file.seek(SeekFrom::End(0)).map(|_| file)?));
+    for (at, issue) in issues.iter().enumerate() {
+        let argv: Vec<String> = command
+            .iter()
+            .map(|word| {
+                word.replace("{issue}", &issue.to_string())
+                    .replace("{commit}", commit)
+            })
+            .collect();
+        let ran = match &sink {
+            Ok(file) if at < MAX_ISSUES => {
+                integrate::run_command_logged(root, &argv, CLOSE_LIMIT, file).ok()
+            }
+            _ => None,
+        };
+        match ran {
+            Some((integrate::Ran::Exited(0), _)) => closed.push(*issue),
+            _ => not_closed.push(*issue),
+        }
+    }
+    (closed, not_closed)
 }
 
 /// The configuration as committed at `revision`.
@@ -126,9 +233,15 @@ pub struct GatedLanding {
     pub config: Config,
     /// How many of the named commits have a change the branch lacks.
     pub commits: usize,
-    /// The gate's output from its last run.
+    /// The gate's output from its last run, and `close_issue`'s after it.
     pub log: PathBuf,
     pub landing: Landed,
+    /// The issues the landed commits fix that `close_issue` closed, and
+    /// those it failed to close or was not run for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_closed: Vec<u64>,
 }
 
 /// Land `commits`, oldest first, from the checkout at `root`.
@@ -168,12 +281,18 @@ pub fn land_commits(
     let local = read(&root, "HEAD", deadline)?;
     let base = integrate::remote_tip(&root, &local.remote, &local.onto, deadline)?;
     let config = read(&root, &base, deadline)?;
+    let issues = match config.close_issue {
+        Some(_) => issues_fixed(&root, commits, deadline)?,
+        None => Vec::new(),
+    };
     let log = state_dir.join(format!("land-gate-{workspace_id}.log"));
     let done = |commits, landing| GatedLanding {
         config: config.clone(),
         commits,
         log: log.clone(),
         landing,
+        closed: Vec::new(),
+        not_closed: Vec::new(),
     };
     let (chain, count) = match pick::pick_onto(&root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => {
@@ -230,7 +349,14 @@ pub fn land_commits(
         session_id,
         wait_s,
     )?;
-    Ok(done(count, landing))
+    let mut result = done(count, landing);
+    if let (Landed::Landed { landing, .. }, Some(command)) =
+        (&result.landing, &result.config.close_issue)
+    {
+        (result.closed, result.not_closed) =
+            close_issues(&root, command, &issues, &landing.commit_oid, &log);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -251,6 +377,7 @@ mod tests {
                 remote: "origin".into(),
                 gate: vec!["sh".into(), "gate.sh".into()],
                 timeout_s: DEFAULT_TIMEOUT_S,
+                close_issue: None,
             }
         );
         let config = parse(
@@ -274,6 +401,39 @@ mod tests {
         assert!(error(r#"{"version": 1, "onto": "trunk", "gate": [""]}"#).contains("has no gate"));
         assert!(error(r#"{"version": 1, "onto": "trunk"}"#).contains("missing field"));
         assert!(error("not json").contains("is not valid"));
+    }
+
+    #[test]
+    fn only_a_closing_keyword_before_an_issue_number_names_an_issue_fixed() {
+        let mut issues = std::collections::BTreeSet::new();
+        for message in [
+            "feat: x\n\nFixes #725",
+            "fix: y (Closes #3, resolves: #4.)",
+            "FIXED #9\nfixes #725",
+            // Not closing: no keyword, another word, a number with more.
+            "Part of #10\nRefs #11\nfixes #12abc\nfixes 13\nfix #\nprefixes #14",
+        ] {
+            fixed_issues(message, &mut issues);
+        }
+        assert_eq!(issues.into_iter().collect::<Vec<_>>(), [3, 4, 9, 725]);
+    }
+
+    #[test]
+    fn a_close_issue_command_must_be_bounded_and_name_the_issue() {
+        let config = parse(
+            br#"{"version": 1, "onto": "t", "gate": ["make"], "close_issue": ["gh", "issue", "close", "{issue}"]}"#,
+        )
+        .unwrap();
+        assert_eq!(config.close_issue.unwrap()[3], "{issue}");
+        // This repository's own, which landings here read from trunk.
+        let ours = parse(include_bytes!("../../.langspan/land.json")).unwrap();
+        assert!(ours.close_issue.is_some_and(|close| close[0] == "gh"));
+        for close in [r#"[]"#, r#"["gh", "issue", "close"]"#, r#"["", "{issue}"]"#] {
+            let text = format!(
+                r#"{{"version": 1, "onto": "t", "gate": ["make"], "close_issue": {close}}}"#
+            );
+            assert!(error(&text).contains("close_issue"), "{close}");
+        }
     }
 
     #[test]
