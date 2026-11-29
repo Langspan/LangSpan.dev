@@ -485,6 +485,12 @@ pub(super) struct LandQueueArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct BriefingStatsArgs {
+    pub(super) workspace_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FlakyTestsArgs {
     pub(super) workspace_id: String,
     /// Only this check's tests; every check's when left out.

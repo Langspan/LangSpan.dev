@@ -209,6 +209,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_today"
                 | "langspan_report"
                 | "langspan_land_queue"
+                | "langspan_briefing_stats"
                 | "langspan_flaky_tests"
                 | "langspan_policy"
                 | "langspan_check_write"
@@ -1705,6 +1706,30 @@ async fn stdio_recap_lists_an_ended_sessions_trail_without_taking_it() {
     // Without the end hook's journal facts, the trail says so.
     assert!(trail.partial);
     assert_eq!(trail.taken_by, None);
+    disconnect(client).await;
+}
+
+/// `langspan_briefing_stats` (issue #43) answers over the real MCP stdio
+/// server and daemon from the persisted log. A workspace with no
+/// briefed session yields zeros. The daemon and socket are what
+/// is verified; the settling rules are in the core tests.
+#[tokio::test]
+async fn stdio_briefing_stats_answers_from_the_log_through_the_daemon() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let _daemon = Daemon::start(&state_dir).await;
+    let client = connect(&state_dir).await;
+    let result = call_tool(
+        &client,
+        "langspan_briefing_stats",
+        json!({"workspace_id": "app"}),
+    )
+    .await;
+    assert_ne!(result.is_error, Some(true), "{result:?}");
+    let value = result.structured_content.expect("structured stats");
+    assert_eq!(value["workspace_id"], "app");
+    assert_eq!(value["sessions"], 0);
+    assert_eq!(value["exit_code"], 0);
     disconnect(client).await;
 }
 
