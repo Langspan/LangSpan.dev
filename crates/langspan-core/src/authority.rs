@@ -97,6 +97,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::History { .. }
         | Command::Today { .. }
         | Command::GitTrouble { .. }
+        | Command::Collisions { .. }
         | Command::Report { .. }
         | Command::Count { .. }
         | Command::Usage { .. }

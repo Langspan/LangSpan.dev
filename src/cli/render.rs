@@ -606,6 +606,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             );
         }
         Outcome::GitTrouble { live } => println!("{}", crate::git_trouble::live_line(live)),
+        Outcome::Collisions { list, .. } => crate::collisions::print(list),
         Outcome::Report { report } => println!("{}", crate::report::text(report)),
         Outcome::Count { count } => println!(
             "{} refusals from {} to {} (UTC).",

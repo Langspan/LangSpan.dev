@@ -213,6 +213,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| matches!(words, ["collisions", _]),
+        switches: &["--open"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| matches!(before, ["git-trouble", _]),
         values: &["--weeks"],
         ..Flags::NONE

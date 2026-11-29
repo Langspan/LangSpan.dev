@@ -79,6 +79,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Refusals this month](usage/refusals-this-month.md)
 
+## [Collisions to reconcile](usage/collisions.md)
+
 ## [Git trouble before and after](usage/git-trouble.md)
 
 ## [Tokens per merged change](usage/tokens-per-merged-change.md)

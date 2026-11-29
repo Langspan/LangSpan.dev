@@ -48,6 +48,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
     ("briefing_outcomes", None),
     ("build_errors", None),
+    ("collisions", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("git_trouble", None),
@@ -664,6 +665,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         }
         Command::ReportKeys { .. } => granted.has("versioned_keys"),
         Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
+        Command::Collisions { .. } => granted.has("collisions"),
         _ => true,
     }
 }

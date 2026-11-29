@@ -21,6 +21,7 @@ use crate::{
 
 use crate::ListedExample;
 use crate::LiveTrouble;
+use crate::CollisionList;
 
 // One reply per request, built and sent once: its size does not matter, and
 // boxing `Status`'s state would only add an allocation to every status read.
@@ -475,6 +476,11 @@ pub enum Outcome {
     },
     GitTrouble {
         live: LiveTrouble,
+    },
+    /// The workspace's collisions, open ones first (roadmap B19).
+    Collisions {
+        workspace_id: String,
+        list: CollisionList,
     },
     Report {
         report: Report,
