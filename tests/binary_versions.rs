@@ -462,3 +462,105 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
     assert!(!text.0, "{}", text.1);
     assert!(text.1.contains("does not record its version"), "{}", text.1);
 }
+
+/// Run the installed `event` hook command from `settings` as the host does
+/// (`sh -c`, the event on stdin) and return its output.
+fn run_installed_hook(
+    settings: &Path,
+    event: &str,
+    root: &Path,
+    home: &Path,
+) -> std::process::Output {
+    use std::io::Write;
+    let parsed: Value = serde_json::from_str(&fs::read_to_string(settings).unwrap()).unwrap();
+    let command = parsed["hooks"][event][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    let mut shell = Process::new("sh");
+    support::in_home(&mut shell, home);
+    let mut child = shell
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+        .args(["-c", command])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let body = serde_json::json!({
+        "hook_event_name": event,
+        "session_id": "upgrade-1",
+        "cwd": root,
+        "source": "startup",
+    });
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(body.to_string().as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// Roadmap I5: hooks installed before an upgrade name the package manager's
+/// stable path, so after the binary there is replaced and the coordinator
+/// restarted they still reach it. The process and files are what is under
+/// test: a new file at the same path, a new coordinator process.
+#[test]
+fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_and_the_coordinator_restarted()
+ {
+    let mut fixture = Fixture::new("u");
+    let root = fixture.repo();
+    let keg = fixture.keg();
+    let home = fixture.base.join("home");
+    let installed = support::output_once_not_busy(|| {
+        let mut command = Process::new(&keg);
+        support::in_home(&mut command, &home);
+        command
+            .args([
+                "hooks",
+                "install",
+                "claude-code",
+                "--workspace",
+                "app",
+                "--root",
+            ])
+            .arg(&root)
+            .arg("--apply")
+            .arg("--state-dir")
+            .arg(fixture.state_dir());
+        command
+    });
+    assert!(installed.status.success(), "{installed:?}");
+    let settings = root.join(".claude/settings.local.json");
+    fixture.start();
+    let before = run_installed_hook(&settings, "SessionStart", &root, &home);
+    assert!(before.status.success(), "before the upgrade: {before:?}");
+
+    // The upgrade: a new file at the same path, then a restarted coordinator.
+    let upgraded = fixture.base.join("keg/bin/langspan.upgraded");
+    fs::copy(env!("CARGO_BIN_EXE_langspan"), &upgraded).unwrap();
+    fs::rename(&upgraded, &keg).unwrap();
+    if let Some(mut daemon) = fixture.daemon.take() {
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+    }
+    let _ = fs::remove_file(fixture.state_dir().join("daemon.sock"));
+    fixture.start();
+
+    let after = run_installed_hook(&settings, "SessionStart", &root, &home);
+    assert!(after.status.success(), "after the upgrade: {after:?}");
+    assert_eq!(
+        before.stdout.is_empty(),
+        after.stdout.is_empty(),
+        "{before:?} / {after:?}"
+    );
+    let (code, findings) = fixture.doctor(&root);
+    assert!(
+        findings
+            .iter()
+            .all(|(ok, text)| *ok || !text.contains("version")),
+        "{code:?} {findings:#?}"
+    );
+}
