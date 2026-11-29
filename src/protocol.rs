@@ -51,6 +51,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
+    ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
     ("notice_recipients", None),
@@ -208,6 +209,11 @@ pub fn encode_with(
         && let Outcome::CallBreaks { callers, .. } = &mut earlier.outcome
     {
         callers.clear();
+    }
+    if !granted.has("intent_overlaps")
+        && let Outcome::Intent { overlaps, .. } = &mut earlier.outcome
+    {
+        *overlaps = Default::default();
     }
     if !granted.has("reservations")
         && let Outcome::Briefing { briefing } = &mut earlier.outcome

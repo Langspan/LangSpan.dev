@@ -1,6 +1,7 @@
 //! What the `langspan` command prints.
 
 mod graph;
+mod intents;
 mod landing;
 mod messages;
 mod recaps;
@@ -162,12 +163,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             confirmed,
         } => println!("Session {session_id}: {confirmed} briefing item(s) now told."),
         // Intents and admissions
-        Outcome::Intent { intent } => println!(
-            "Intent for {}: {} on {:?}.",
-            intent.session_id,
-            serde_json::to_string(&intent.summary)?,
-            intent.paths
-        ),
+        Outcome::Intent { intent, overlaps } => intents::print_intent(intent, overlaps)?,
         Outcome::IntentEnded { session_id } => println!("Intent ended for {session_id}."),
         Outcome::Reserved { reservation, held } => {
             println!(

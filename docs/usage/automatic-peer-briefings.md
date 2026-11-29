@@ -74,6 +74,13 @@ shared with relevant local sessions:
   prompt is always summarised by that line.
 - A declared intent (`langspan intent set`, MCP `langspan_intent_set`)
   replaces the task line in briefings while it is set.
+  The reply lists the live work that shares a path with the intent (ADR 0047):
+  other running sessions' intents, admissions and prompt targets in this
+  repository, across its linked worktrees, newest first, at most 8 with a count
+  of the rest. It only informs: the intent is recorded whatever it overlaps. A
+  client without the `intent_overlaps` capability is sent no list. Before
+  LangSpan has scanned the checkout, the reply says other worktrees are
+  unavailable and lists this checkout's only.
 
 To compare prompts, the hook sends the coordinator a digest of each of the
 prompt's first 32 non-empty lines, after redaction. Digests are kept with the

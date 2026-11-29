@@ -1091,6 +1091,7 @@ pub(crate) fn decide_intent_set(
     session_id: &String,
     paths: &Vec<String>,
     summary: &String,
+    now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let session = current_session(state, session_id)?;
     validate_summary(summary)?;
@@ -1101,6 +1102,7 @@ pub(crate) fn decide_intent_set(
         summary: summary.clone(),
         generation: state.generation,
     };
+    let overlaps = crate::intent_overlaps::intent_overlaps(state, session, &intent.paths, now_ms);
     let events = if state.intents.get(session_id) == Some(&intent) {
         Vec::new()
     } else {
@@ -1110,7 +1112,7 @@ pub(crate) fn decide_intent_set(
     };
     Ok(Decision {
         events,
-        outcome: Outcome::Intent { intent },
+        outcome: Outcome::Intent { intent, overlaps },
     })
 }
 

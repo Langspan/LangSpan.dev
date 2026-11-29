@@ -22,6 +22,7 @@ mod event;
 mod examples;
 mod flaky;
 mod history;
+mod intent_overlaps;
 mod ids;
 mod keys;
 mod lines;
@@ -132,6 +133,7 @@ pub use report::{
     ReportKnown, ReportQuery, ReportSession, host_kind, known_sessions, open_intents, report,
     session_workspaces,
 };
+pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
@@ -775,7 +777,7 @@ fn decide_checked(
             session_id,
             paths,
             summary,
-        } => sessions::decide_intent_set(state, session_id, paths, summary),
+        } => sessions::decide_intent_set(state, session_id, paths, summary, now_ms),
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
         Command::Reserve {
             session_id,

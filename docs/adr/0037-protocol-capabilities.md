@@ -44,6 +44,7 @@ order. The table below is generated: each row's fields are
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
+| `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) | none |
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
