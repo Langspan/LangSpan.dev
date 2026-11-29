@@ -526,6 +526,10 @@ of LangSpan's entries in `.gemini/settings.json`, `~/.gemini/settings.json`
 | Denial of service | The hook does no coordination work and exits at once. |
 | Elevation of privilege | The hook prints `{}`, which gives no decision, so Gemini CLI's own approval decides, and exits 0. It never answers `allow`. |
 
+## Hermes session directory
+
+[ADR 0053](../adr/0053-hermes-agent-adapter.md) (issue #719) makes the Hermes hook read one column of another program's database: the `cwd` of the `sessions` row for the event's session ID, in `$HERMES_HOME/state.db` (default `~/.hermes/state.db`). The file is opened read-only with a 500 ms busy wait and is never written. The value is data: it is bounded to 4096 bytes, and only places the session in a workspace the hook then resolves as it does any directory. Another same-user process that can write `state.db` could place a session in another repository, as it could forge any hook event. `HERMES_HOME` comes from the hook's own environment, which the host gave it. A missing file, table, row or empty value gives no decision, so the control fails toward no coordination, never toward the gateway's directory.
+
 ## Antigravity
 
 [ADR 0035](../adr/0035-antigravity-adapter.md) adds Antigravity, LangSpan's Google host. Its hook is

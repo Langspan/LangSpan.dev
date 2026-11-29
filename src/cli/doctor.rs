@@ -905,7 +905,7 @@ fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool,
     };
     let current = hermes_profile::names_state_dir(&block, state_dir);
     let text = if current {
-        "LangSpan's hooks are in {}. A Hermes session is coordinated only in the directory its gateway started in: the hooks report the gateway's directory, not the session's (ADR 0053, issue #719). The Hermes agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
+        "LangSpan's hooks are in {}. A Hermes session is placed in the directory its profile's state.db records for it, since the hooks report the gateway's directory, not the session's; a session with no row there gets no decision (ADR 0053, issue #719). The Hermes agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
     } else {
         "LangSpan's hooks in {} use a different state directory than this command, so they talk to a different coordinator; run `langspan install --hosts hermes --apply` with this command's state directory."
     };
