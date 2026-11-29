@@ -86,10 +86,8 @@ fn setting(root: &Path) -> Result<bool, Error> {
 
 /// `gh` on `path`: the first executable file of that name.
 pub(crate) fn find(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let runnable = |gh: &PathBuf| {
-        std::fs::metadata(gh).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
+    let runnable =
+        |gh: &PathBuf| std::fs::metadata(gh).is_ok_and(|m| crate::local::is_executable(&m));
     (std::env::split_paths(path?))
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join("gh"))
