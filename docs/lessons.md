@@ -23,3 +23,7 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 ## 28 November 2026
 
 - **Allowlist what a safety probe passes through; never denylist it.** The push-routing dry run passed the agent's push words to Git and refused bad options one at a time. Each review round found another (`--no-dry-run`, `--no-porcelain`, an abbreviation, a trailing `--repo` that took the probe's own `--dry-run` as its value), and each one turned the probe into a real push. When untrusted words reach a command that must stay harmless, accept only a short list of known-safe forms, refuse the rest by name, and put the probe's own options where nothing can consume or undo them.
+
+## 29 November 2026
+
+- **Test what output must do, not its wording.** Golden copies of the CLI's help, option table and outcome transcripts were re-pinned by nearly every feature (30 and 28 times in a week for the two largest), and with many agents landing at once each new command conflicted with the next. Check fields, counts, exit codes, ordering and structure instead, and keep byte-for-byte goldens for wire formats, stored schemas and replies to recorded host events, where the bytes are the contract.
