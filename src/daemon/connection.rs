@@ -5,16 +5,14 @@
 //! answers and the frames pushed to its subscriptions until the client
 //! closes it.
 
+use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, unsupported_version};
 use super::websocket;
-use crate::{
-    local,
-    protocol::{
-        self, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
-        SubscribeCommand, SubscribeRequest,
-    },
+use crate::protocol::{
+    self, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
+    SubscribeCommand, SubscribeRequest,
 };
 use langspan_core::{Command, ErrorCode, Subscription, validate_request_id};
 use serde::Deserialize;
@@ -30,7 +28,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream, unix},
     sync::{OwnedSemaphorePermit, Semaphore, mpsc as queue, oneshot},
     time::timeout,
 };
@@ -77,17 +74,17 @@ impl Context {
     }
 }
 
-/// Accepts the owner's connections on the Unix socket for ever.
+/// Accepts the owner's connections on the local endpoint for ever.
 pub(super) async fn accept_socket(
-    listener: UnixListener,
+    mut listener: Listener,
     context: Context,
 ) -> Result<(), crate::Error> {
     loop {
-        let (stream, _) = listener.accept().await?;
+        let accepted = listener.accept().await?;
         context.activity.touch();
-        if !local::peer_is_owner(&stream) {
+        let Some(stream) = accepted else {
             continue;
-        }
+        };
         let Ok(permit) = context.slots.clone().try_acquire_owned() else {
             drop(stream);
             continue;
@@ -109,7 +106,7 @@ enum ReadFailure {
 /// One newline-terminated frame of at most `MAX_FRAME_BYTES`; `None` at the
 /// end of the stream.
 pub(super) async fn read_line(
-    reader: &mut BufReader<unix::OwnedReadHalf>,
+    reader: &mut BufReader<EndpointReader>,
 ) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     (&mut *reader)
@@ -128,9 +125,12 @@ pub(super) async fn read_line(
     Ok(Some(bytes))
 }
 
-async fn serve_socket(stream: UnixStream, permit: OwnedSemaphorePermit, context: &Context) {
+async fn serve_socket(
+    (reader, mut writer): (EndpointReader, EndpointWriter),
+    permit: OwnedSemaphorePermit,
+    context: &Context,
+) {
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
-    let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
     let read = match timeout(io_timeout, read_line(&mut reader)).await {
         Ok(Ok(Some(bytes))) => Ok(bytes),
@@ -336,7 +336,7 @@ pub(super) enum Outgoing {
 }
 
 pub(super) enum Reader {
-    Socket(BufReader<unix::OwnedReadHalf>),
+    Socket(BufReader<EndpointReader>),
     Web(websocket::Reader),
 }
 
@@ -352,7 +352,7 @@ impl Reader {
 }
 
 pub(super) enum Writer {
-    Socket(unix::OwnedWriteHalf),
+    Socket(EndpointWriter),
     Web(websocket::Sender),
 }
 

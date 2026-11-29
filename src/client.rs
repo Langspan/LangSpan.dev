@@ -32,19 +32,22 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
     ClientError::Corrupt(error.to_string())
 }
 
-#[cfg(unix)]
-mod unix {
+/// Calls to the coordinator's local endpoint: its Unix socket, or on
+/// Windows its named pipe (ADR 0055).
+mod ipc {
     use super::{ClientError, corrupt};
     use crate::protocol::{Capabilities, PROTOCOL_VERSION, Request, Response, encode, read_frame};
     use langspan_core::{ErrorCode, Outcome};
+    #[cfg(unix)]
     use rustix::{
         event::{PollFd, PollFlags, Timespec, poll},
         io::Errno,
         net::{self, AddressFamily, SocketAddrUnix, SocketType},
     };
+    #[cfg(unix)]
+    use std::{io::Read, os::unix::net::UnixStream};
     use std::{
-        io::{self, Read, Write},
-        os::unix::net::UnixStream,
+        io::{self, Write},
         path::Path,
         time::{Duration, Instant},
     };
@@ -132,11 +135,10 @@ mod unix {
                 "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
             ))
         })?;
-        let socket = state_dir.join("daemon.sock");
-        let stream = connect(&socket, deadline).map_err(|error| {
+        let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+        let stream = stream.map_err(|error| {
             let message = format!(
-                "coordination unavailable at {}: {error}; start `langspan daemon --state-dir <dir>`",
-                socket.display()
+                "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
             );
             lost(&error, message)
         })?;
@@ -144,15 +146,14 @@ mod unix {
         // connection. That is the same unavailability as a refused connect,
         // except the request may already be recorded, so the retry must reuse
         // its request ID.
-        let frame = DeadlineStream::new(stream, deadline)
+        let frame = with_deadline(stream, deadline)
             .and_then(|mut stream| {
                 stream.write_all(&bytes)?;
                 read_frame(stream)
             })
             .map_err(|error| {
                 let message = format!(
-                    "coordination unavailable at {}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id",
-                    socket.display()
+                    "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
                 );
                 lost(&error, message)
             })?;
@@ -196,6 +197,7 @@ mod unix {
             .ok_or_else(timed_out)
     }
 
+    #[cfg(unix)]
     fn wait_ready(stream: &UnixStream, flags: PollFlags, deadline: Instant) -> io::Result<()> {
         loop {
             let timeout = Timespec::try_from(remaining(deadline)?).map_err(|_| {
@@ -220,13 +222,60 @@ mod unix {
     }
 
     /// Whether the daemon accepts a connection before `deadline`: the same
-    /// owner-only socket checks and nonblocking connect as a call, so a full
-    /// listen backlog or a stalled daemon answers "no" in time.
+    /// owner-only endpoint checks and bounded connect as a call, so a full
+    /// listen backlog, busy pipe or stalled daemon answers "no" in time.
     pub fn accepts(state_dir: &Path, deadline: Instant) -> bool {
         crate::local::check_endpoint(state_dir).is_ok()
-            && connect(&state_dir.join("daemon.sock"), deadline).is_ok()
+            && connect_endpoint(state_dir, deadline).1.is_ok()
     }
 
+    /// Where the coordinator of `state_dir` listens, as messages name it,
+    /// and a connection to it made before `deadline`.
+    #[cfg(unix)]
+    fn connect_endpoint(state_dir: &Path, deadline: Instant) -> (String, io::Result<UnixStream>) {
+        let socket = state_dir.join("daemon.sock");
+        let stream = connect(&socket, deadline);
+        (socket.display().to_string(), stream)
+    }
+
+    /// Where the coordinator of `state_dir` listens, as messages name it,
+    /// and a connection to it made before `deadline`. The pipe refuses a
+    /// server of another user (`connect_pipe`).
+    #[cfg(windows)]
+    fn connect_endpoint(
+        state_dir: &Path,
+        deadline: Instant,
+    ) -> (String, io::Result<langspan_windows::PipeStream>) {
+        match crate::local::pipe_name(state_dir) {
+            Ok(name) => {
+                let stream = langspan_windows::connect_pipe(&name, deadline);
+                (name, stream)
+            }
+            Err(error) => (
+                state_dir.display().to_string(),
+                Err(io::Error::other(error.to_string())),
+            ),
+        }
+    }
+
+    /// `stream`, with each read and write stopping at `deadline`.
+    #[cfg(unix)]
+    fn with_deadline(stream: UnixStream, deadline: Instant) -> io::Result<DeadlineStream> {
+        DeadlineStream::new(stream, deadline)
+    }
+
+    /// `stream`, whose reads and writes already stop at the deadline it was
+    /// connected with.
+    #[cfg(windows)]
+    fn with_deadline(
+        stream: langspan_windows::PipeStream,
+        deadline: Instant,
+    ) -> io::Result<langspan_windows::PipeStream> {
+        remaining(deadline)?;
+        Ok(stream)
+    }
+
+    #[cfg(unix)]
     fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
         remaining(deadline)?;
         let address = SocketAddrUnix::new(path)?;
@@ -263,11 +312,13 @@ mod unix {
         Ok(stream)
     }
 
+    #[cfg(unix)]
     struct DeadlineStream {
         stream: UnixStream,
         deadline: Instant,
     }
 
+    #[cfg(unix)]
     impl DeadlineStream {
         fn new(stream: UnixStream, deadline: Instant) -> io::Result<Self> {
             remaining(deadline)?;
@@ -293,12 +344,14 @@ mod unix {
         }
     }
 
+    #[cfg(unix)]
     impl Read for DeadlineStream {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             self.perform(PollFlags::IN, |stream| stream.read(buffer))
         }
     }
 
+    #[cfg(unix)]
     impl Write for DeadlineStream {
         fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
             self.perform(PollFlags::OUT, |stream| stream.write(buffer))
@@ -309,7 +362,8 @@ mod unix {
         }
     }
 
-    #[cfg(test)]
+    /// These stand in for the coordinator with a Unix socket of their own.
+    #[cfg(all(test, unix))]
     mod tests {
         use super::*;
 
@@ -897,17 +951,7 @@ mod unix {
     }
 }
 
-#[cfg(unix)]
-pub use unix::{accepts, call, call_until};
-
-#[cfg(not(unix))]
-pub fn call_until(
-    state_dir: &std::path::Path,
-    request: &crate::protocol::Request,
-    _deadline: std::time::Instant,
-) -> Result<crate::protocol::Response, ClientError> {
-    call(state_dir, request)
-}
+pub use ipc::{accepts, call, call_until};
 
 /// Pages `full_state` reads before it gives up: far more than any real
 /// history, so that a cursor that never ends cannot hold a caller forever.
@@ -1057,14 +1101,4 @@ pub fn status_from(
 ) -> Result<(langspan_core::State, langspan_core::StatusSummary), ClientError> {
     let mut generation = 0;
     status_with(|command| read(state_dir, &mut generation, command), needed)
-}
-
-#[cfg(not(unix))]
-pub fn call(
-    _state_dir: &std::path::Path,
-    _request: &crate::protocol::Request,
-) -> Result<crate::protocol::Response, ClientError> {
-    Err(ClientError::Unavailable(
-        "this initial transport requires Unix sockets; Windows support is not implemented".into(),
-    ))
 }

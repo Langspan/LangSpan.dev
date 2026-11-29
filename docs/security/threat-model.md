@@ -117,11 +117,20 @@ and is open evidence.
 
 ## The Windows named pipe
 
-[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator will
-listen on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock`. The pipe
-and both of its ends are built in `langspan-windows` (`pipe.rs`,
-`pipe_client.rs`). The `langspan` crate doesn't use them yet, because it
-doesn't build on Windows.
+[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator
+listens on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock` (issue
+#759). The pipe and both of its ends are built in `langspan-windows`
+(`pipe.rs`, `pipe_client.rs`). In the `langspan` crate, `local::pipe_name`
+(`src/fs/local.rs`) names the pipe from the canonical state directory, so the
+coordinator and every client of one directory find the same name. The
+coordinator binds and accepts it in `src/daemon/endpoint.rs`
+(`Listener::bind`, `Listener::accept`), which `accept_socket` in
+`src/daemon/connection.rs` serves. Clients connect in `src/client.rs`
+(`connect_endpoint`), which `call`, `call_until` and `accepts` use, after
+`local::check_endpoint` has found the state directory owner-only. A client
+another user runs is refused at accept and logged as `peer_refused`. A
+connection that fails before it is connected is logged as `accept_failed`, and
+the coordinator carries on.
 
 | Threat | Treatment |
 | --- | --- |
@@ -161,10 +170,13 @@ make the same decisions as the Unix ownership and mode checks.
 `daemon.log` has no owner-only append mode on Windows, so it is opened
 owner-only and positioned at its end; the coordinator is its only writer. The
 coordinator's endpoint is the named pipe above, so a state directory has no
-path-length limit there. The `langspan` crate still doesn't build on Windows,
-because process control and IPC are not yet written for it. Until that is
-done, no Windows run has exercised these checks in `src/fs/local.rs`. The
-helpers they call are tested on `windows-2025`.
+path-length limit there. The coordinator's check that its state directory is
+still the one it started with compares a volume serial number and file index
+in place of a device and inode (`src/fs/identity.rs`, `langspan-windows`
+`file_id.rs`). Admission's refusal of a hard-linked file reads the link count
+the same way. The `langspan` crate builds for Windows (issue #759), but its
+tests don't yet run there, so no Windows run has exercised these checks in
+`src/fs/local.rs`. The helpers they call are tested on `windows-2025`.
 
 ## STRIDE assessment
 
