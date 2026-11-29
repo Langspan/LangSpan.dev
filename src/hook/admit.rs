@@ -289,6 +289,15 @@ impl Session<'_> {
                         format!("unexpected outcome {:?} while waiting", other.outcome),
                     ));
                 }
+                // The coordinator no longer takes a path that became a
+                // directory: refused below as unreadable, holder or not.
+                Err(Failure::Rejected(_))
+                    if base
+                        .iter()
+                        .any(|file| file_state(self.root, &file.path).is_none()) =>
+                {
+                    holders.clear();
+                }
                 Err(failure) => {
                     // As for coordination unavailable at any other time: no
                     // decision.
@@ -324,19 +333,17 @@ impl Session<'_> {
         }
         // The holder is gone. An edit planned against a version that is no
         // longer on disk is refused, naming what changed.
-        let changed = match changed_while_waiting(self.root, base, &wait) {
-            Ok(changed) => changed,
-            Err(reply) => return WaitEnd::Decided(reply),
-        };
+        let (changed, unreadable) = changed_while_waiting(self.root, base, &wait);
         let wait = Waited {
             holder: wait.holder,
             waited: started.elapsed(),
         };
-        if changed.is_empty() {
+        if changed.is_empty() && unreadable.is_empty() {
             return WaitEnd::Released(wait);
         }
         let mut reply = deny_stale_with(
             &changed,
+            &unreadable,
             &ids.session_id,
             |path| crate::shell::change_note(&self.config.state_dir, self.root, path),
             &format!(
@@ -344,7 +351,16 @@ impl Session<'_> {
                 wait.waited.as_millis()
             ),
         );
-        reply.detail = "file changed while this edit waited for its holder".into();
+        let result = if unreadable.is_empty() {
+            reply.detail = "file changed while this edit waited for its holder".into();
+            langspan_core::WaitResult::RefusedStale
+        } else {
+            reply.detail = format!(
+                "{} could not be read again after this edit waited for its holder",
+                unreadable.join(", ")
+            );
+            langspan_core::WaitResult::RefusedUnreadable
+        };
         let now = changed
             .into_iter()
             .map(|file| langspan_core::ObservedFile {
@@ -352,14 +368,7 @@ impl Session<'_> {
                 state: file.current,
             })
             .collect();
-        self.record_wait(
-            ids,
-            operation,
-            keys,
-            &wait,
-            langspan_core::WaitResult::RefusedStale,
-            now,
-        );
+        self.record_wait(ids, operation, keys, &wait, result, now);
         WaitEnd::Decided(reply)
     }
 
@@ -559,26 +568,21 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     .to_string();
 }
 
-/// The files of `base` whose version on disk changed while the edit waited.
-/// A file that can no longer be read (now a symlink, a directory or over
-/// the size bound) is not known to be unchanged, so the wait decides
-/// nothing: the reply says which (review follow-up #244).
+/// The files of `base` whose version on disk changed while the edit waited,
+/// and those that can no longer be read (now a symlink, a directory or over
+/// the size bound): the version the edit was planned against is gone, so
+/// they are refused too (review follow-up #244).
 fn changed_while_waiting(
     root: &Path,
     base: &[langspan_core::ObservedFile],
     wait: &Waited,
-) -> Result<Vec<langspan_core::StaleFile>, Reply> {
+) -> (Vec<langspan_core::StaleFile>, Vec<String>) {
     let mut changed = Vec::new();
+    let mut unreadable = Vec::new();
     for file in base {
         let Some(now) = file_state(root, &file.path) else {
-            return Err(Reply::none(
-                "unknown",
-                format!(
-                    "{} could not be read again after waiting {} ms for its holder, so whether it changed is unknown; read it again, then retry the edit",
-                    file.path,
-                    wait.waited.as_millis()
-                ),
-            ));
+            unreadable.push(file.path.clone());
+            continue;
         };
         if now != file.state {
             changed.push(langspan_core::StaleFile {
@@ -589,7 +593,7 @@ fn changed_while_waiting(
             });
         }
     }
-    Ok(changed)
+    (changed, unreadable)
 }
 
 type Located = (

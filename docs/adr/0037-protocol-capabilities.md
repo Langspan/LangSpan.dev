@@ -73,6 +73,7 @@ order. The table below is generated: each row's fields are
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) | 6 |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) | none |
 | `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) | 4 |
+| `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) | none |
 | `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) | none |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) | none |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) | none |

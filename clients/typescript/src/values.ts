@@ -333,7 +333,12 @@ export type PolicyCase =
 
 export type Policy = "advisory" | "wait" | "refuse";
 
-export type WaitResult = "admitted" | "refused_conflict" | "refused_stale" | "refused_unread";
+export type WaitResult =
+  | "admitted"
+  | "refused_conflict"
+  | "refused_stale"
+  | "refused_unread"
+  | "refused_unreadable";
 
 /** A file an ended session edited, for its trail (`trail.rs`). */
 export interface TrailFile {

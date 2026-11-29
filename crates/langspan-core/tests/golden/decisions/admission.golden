@@ -1285,3 +1285,37 @@
     }
   }
 }
+## wait-bob-unreadable
+{
+  "events": [
+    {
+      "type": "write_waited",
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "paths": [
+        "src/api.rs"
+      ],
+      "holder_session_id": "claude-code.alice",
+      "waited_ms": 300,
+      "result": "refused_unreadable",
+      "at_ms": 99100,
+      "generation": 1
+    },
+    {
+      "type": "write_refused",
+      "session_id": "codex.bob",
+      "workspace_id": "app",
+      "kind": "stale_base",
+      "paths": [
+        "src/api.rs"
+      ],
+      "peer_session_id": "claude-code.alice",
+      "at_ms": 99100,
+      "generation": 1
+    }
+  ],
+  "outcome": {
+    "type": "wait_recorded",
+    "session_id": "codex.bob"
+  }
+}

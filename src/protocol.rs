@@ -80,6 +80,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
     ("trails", Some(PROTOCOL_VERSION_4)),
+    ("unreadable_waits", None),
     ("usage", None),
     ("versioned_keys", None),
     ("withheld_events", None),
@@ -451,6 +452,11 @@ fn event_needs(event: &Event) -> Needs {
         E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
             Needs::Capability("worked_examples")
         }
+        // A result no frozen version reads (issue #244).
+        E::WriteWaited {
+            result: langspan_core::WaitResult::RefusedUnreadable,
+            ..
+        } => Needs::Capability("unreadable_waits"),
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
         // Added at version 4 without a new version (roadmap B28 and C9).

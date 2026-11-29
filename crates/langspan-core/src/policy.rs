@@ -134,6 +134,11 @@ pub enum WaitResult {
     /// After the wait, the edit would change lines another session wrote,
     /// unread.
     RefusedUnread,
+    /// After the holder let go, a path could no longer be read within the
+    /// version bounds (now a directory, a symlink or over the size bound),
+    /// so the version the edit was planned against is gone. Recorded as a
+    /// stale-base refusal; `changed` holds only the files that could be read.
+    RefusedUnreadable,
 }
 
 /// What a session did after a refusal: the first of its next admitted tool
@@ -341,7 +346,12 @@ pub(crate) fn decide_wait(
             "A changed file must be one of the paths waited for",
         ));
     }
-    if !changed.is_empty() && report.result != WaitResult::RefusedStale {
+    if !changed.is_empty()
+        && !matches!(
+            report.result,
+            WaitResult::RefusedStale | WaitResult::RefusedUnreadable
+        )
+    {
         return Err(error(
             "invalid_wait",
             "Changed files are reported only with a stale refusal",
@@ -380,6 +390,20 @@ pub(crate) fn decide_wait(
                 at_ms: now_ms,
                 generation: state.generation,
             });
+            events.push(refused(RefusalKind::StaleBase));
+        }
+        // Found by the hook only: a file it can no longer read has no
+        // version to keep, so only the files it could read are observed.
+        WaitResult::RefusedUnreadable => {
+            if !changed.is_empty() {
+                events.push(Event::SourceObserved {
+                    session_id: report.session_id.into(),
+                    files: changed,
+                    origin: SourceOrigin::Refused,
+                    at_ms: now_ms,
+                    generation: state.generation,
+                });
+            }
             events.push(refused(RefusalKind::StaleBase));
         }
         _ => {}
