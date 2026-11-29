@@ -86,3 +86,26 @@ test("the scoreboard counts the log, shows GitHub only when on, and never shows 
   assert.equal(off.briefings.value, 0);
   assert.ok(M.scoreboard([]).every((c) => c.source));
 });
+
+test("a scene is shown with its sessions, paths, source seq numbers and the idle time cut", () => {
+  const rows = [
+    row(1, "write_refused", { refusal: "conflict", paths: ["src/x.rs"], peer_session_id: "b", at_ms: 1000 }),
+    row(9, "briefing_delivered", { session_id: "c", at_ms: 1000 + 3 * 3600 * 1000 }),
+  ];
+  const [first, second] = M.tour(M.classify(rows, isEdit)).map(M.describe);
+  assert.deepEqual([first.title, first.sessions, first.paths, first.seqs, first.skipped], ["Same files kept apart", ["a", "b"], ["src/x.rs"], "event 1", ""]);
+  assert.deepEqual([second.title, second.sessions, second.seqs], ["Briefed", ["c"], "event 9"]);
+  assert.equal(second.skipped, "179 min of quiet time skipped");
+  assert.equal(M.describe({ label: "L", session: "a", peer: "", at_ms: null, paths: [], seqs: [4, 6], skipped_ms: 0 }).seqs, "events 4, 6");
+});
+
+test("a count the log cannot give reads Not measured, never 0", () => {
+  const lines = M.scoreboard([], null).map(M.describeCount);
+  const byLabel = Object.fromEntries(lines.map((l) => [l.label, l]));
+  assert.equal(byLabel["Merge conflicts"].shown, "Not measured");
+  assert.equal(byLabel["Changes merged"].shown, "Not measured");
+  assert.equal(byLabel["Changes merged"].note, "not measured: GitHub is off");
+  assert.equal(byLabel["Briefings delivered"].shown, "0");
+  assert.equal(byLabel["Briefings delivered"].source, "event log");
+  assert.equal(byLabel["Merge conflicts"].source, "no source yet");
+});

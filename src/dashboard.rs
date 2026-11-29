@@ -62,7 +62,20 @@ const LIVE_VIEW_MARKER: &str = "/*langspan:live-view*/";
 const LIVE_CSS_MARKER: &str = "/*langspan:live-view-css*/";
 /// The Value view (issue #658): its model, its renderer and its styles,
 /// placed the same way.
-const VALUE_PARTS: [(&str, &str); 6] = [
+const VALUE_PARTS: [(&str, &str); 9] = [
+    // The Moments view (issue #756): its model, renderer and styles.
+    (
+        "/*langspan:moments-model*/",
+        include_str!("dashboard-moments.js"),
+    ),
+    (
+        "/*langspan:moments-view*/",
+        include_str!("dashboard-moments-view.js"),
+    ),
+    (
+        "/*langspan:moments-view-css*/",
+        include_str!("dashboard-moments.css"),
+    ),
     // The Replay view (issue #495): its model and renderer.
     (
         "/*langspan:replay-model*/",
