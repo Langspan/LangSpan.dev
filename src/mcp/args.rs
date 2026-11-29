@@ -394,6 +394,11 @@ pub(super) struct SendMessageArgs {
     pub(super) text: String,
     /// Workspace-relative files it is about; may be empty. At most 8.
     pub(super) paths: Vec<String>,
+    /// Address it to the sessions concerned with any of these files (held,
+    /// declared, edited or read), decided at each of their briefings for 30
+    /// minutes. At most 8; not with `to` or `remote`.
+    #[serde(default)]
+    pub(super) to_paths: Vec<String>,
     /// Also publish it to the sessions on other machines, for 30 minutes,
     /// readable by everyone who can fetch the repository. Only where the
     /// owner turned message sharing on; not with `to`.
@@ -411,7 +416,7 @@ impl SendMessageArgs {
             to: self.to,
             text: self.text,
             paths: self.paths,
-            to_paths: Vec::new(),
+            to_paths: self.to_paths,
             remote: self.remote,
             sender_source: Some("mcp".into()),
         }
