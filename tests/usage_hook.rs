@@ -71,7 +71,7 @@ impl Fixture {
 
     /// Run one Claude Code event through the hook, with `--usage on` when
     /// `usage`; returns the log line's detail.
-    fn hook(&self, usage: bool, event: Value) -> String {
+    fn event(&self, usage: bool, event: Value) -> String {
         let extra: &[&str] = if usage { &["--usage", "on"] } else { &[] };
         let output = support::hook_call(
             &self.state_dir(),
@@ -95,7 +95,7 @@ impl Fixture {
     }
 
     fn start(&self) {
-        self.hook(
+        self.event(
             true,
             json!({"session_id": SESSION, "cwd": self.base.join("work"),
                 "hook_event_name": "SessionStart", "source": "startup"}),
@@ -103,7 +103,7 @@ impl Fixture {
     }
 
     fn stop(&self, usage: bool, transcript: &Path) -> String {
-        self.hook(
+        self.event(
             usage,
             json!({"session_id": SESSION, "cwd": self.base.join("work"),
                 "hook_event_name": "Stop", "stop_hook_active": false,
@@ -325,14 +325,14 @@ fn a_subagent_stop_reads_the_subagents_own_transcript() {
     // A subagent's session begins at its first tool call.
     let file = fixture.base.join("work/a.txt");
     fs::write(&file, "hello\n").unwrap();
-    fixture.hook(
+    fixture.event(
         true,
         json!({"session_id": SESSION, "cwd": fixture.base.join("work"),
             "hook_event_name": "PreToolUse", "agent_id": "a1", "agent_type": "Explore",
             "tool_name": "Write", "tool_use_id": "toolu_1",
             "tool_input": {"file_path": file, "content": "x\n"}}),
     );
-    let detail = fixture.hook(
+    let detail = fixture.event(
         true,
         json!({"session_id": SESSION, "cwd": fixture.base.join("work"),
             "hook_event_name": "SubagentStop", "agent_id": "a1", "agent_type": "Explore",
