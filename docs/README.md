@@ -95,8 +95,10 @@ session's work.
 
 | Reference | Covers |
 | --- | --- |
+| [Command reference](reference/cli.md) | Every command by task, with the global options, environment variables and exit codes |
+| [MCP tools](usage/mcp.md) | Every tool the MCP server offers, generated from its tool list |
+| [What leaves your machine](reference/what-leaves-your-machine.md) | Every outbound path, what triggers it and what it sends |
 | [Usage guide](usage.md) | Every command page, the error codes, and the anchors earlier versions used |
-| [MCP tools](usage/mcp.md) | Every tool the MCP server offers |
 | [Configuration and limits](usage/configuration-and-limits.md) | Configuration keys, environment variables, retention and size limits |
 | [Automatic peer briefings](usage/automatic-peer-briefings.md) | What a briefing contains and when a hook sends one |
 | [Source versions](usage/source-versions.md) | How a write is checked against the version the agent read |
