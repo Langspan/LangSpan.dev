@@ -22,6 +22,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 const BOB: &str = "00000000-0000-4000-8000-0000000000b2";
 const CAROL: &str = "00000000-0000-4000-8000-0000000000c3";
+const DAVE: &str = "00000000-0000-4000-8000-0000000000d4";
 const TASK: &str = "Fix the upload handler";
 
 fn id(session: &str) -> String {
@@ -455,6 +456,79 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     );
 }
 
+/// Issue #729, through the real hook, daemon and Git, because what is
+/// verified is the journal on disk and the commit Git makes: `commit --mine
+/// --same-task` commits the lines of an ended session of the same task, and
+/// leaves an ended session of another task and a live one of the same task
+/// as they are; `--adopt SESSION` then takes the other task's by name.
+#[test]
+fn commit_mine_takes_over_an_ended_same_task_sessions_lines_and_no_live_sessions() {
+    let f = Fixture::new();
+    f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.lifecycle(ALICE, "SessionEnd", None);
+    f.lifecycle(DAVE, "UserPromptSubmit", Some("Write the release notes"));
+    f.edit(DAVE, "dave-1", "b.txt", "beta", "beta, by Dave");
+    f.lifecycle(DAVE, "SessionEnd", None);
+    f.lifecycle(CAROL, "UserPromptSubmit", Some(TASK));
+    f.edit(
+        CAROL,
+        "carol-1",
+        "shared.txt",
+        "line 18\n",
+        "line 18, by Carol\n",
+    );
+    f.lifecycle(BOB, "UserPromptSubmit", Some(TASK));
+
+    let committed = f.langspan(
+        BOB,
+        "bob-1",
+        "commit --mine --same-task -m 'Alice, for Bob'",
+    );
+    let text = said(&committed);
+    assert!(committed.status.success(), "{text}");
+    assert!(
+        text.contains(&format!(
+            "Session {} adopted the uncommitted work of ended session {}. Reason: both sessions have the same task line.",
+            id(BOB),
+            id(ALICE)
+        )),
+        "{text}"
+    );
+    let head = git(&f.work(), &["show", "--name-only", "--format=%s", "HEAD"]);
+    assert_eq!(head.trim(), "Alice, for Bob\n\na.txt", "{head}");
+    assert_eq!(f.status(), " M b.txt\n M shared.txt\n");
+    assert_eq!(f.adoptions(), 1);
+    let carols = f.status_mine(CAROL, "carol-2");
+    assert_eq!(
+        owners(&carols),
+        vec![pair("shared.txt", "mine")],
+        "{carols}"
+    );
+
+    // Running it again finds nothing more of the same task.
+    let again = f.langspan(BOB, "bob-2", "commit --mine --same-task -m again --json");
+    assert!(again.status.success(), "{}", said(&again));
+    let report: Value = serde_json::from_slice(&again.stdout).unwrap();
+    assert_eq!(report["result"], "nothing_to_commit", "{report}");
+    assert!(report.get("adopted").is_none(), "{report}");
+
+    let named = f.langspan(
+        BOB,
+        "bob-3",
+        &format!(
+            "commit --mine --adopt {} -m 'Dave, for Bob' --json",
+            id(DAVE)
+        ),
+    );
+    assert!(named.status.success(), "{}", said(&named));
+    let report: Value = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(report["adopted"][0]["from"], id(DAVE), "{report}");
+    assert_eq!(report["paths"], json!(["b.txt"]), "{report}");
+    assert_eq!(f.status(), " M shared.txt\n");
+    assert_eq!(f.adoptions(), 2);
+}
+
 #[test]
 fn adopting_a_live_session_is_refused_and_changes_nothing() {
     let f = Fixture::new();
@@ -606,6 +680,7 @@ fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lin
         langspan_core::Command::Adopt {
             session_id: id(BOB),
             from: id(ALICE),
+            same_task: false,
         },
     );
     let recorded = langspan::client::call(&f.state(), &request)
@@ -665,6 +740,7 @@ fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_se
         langspan_core::Command::Adopt {
             session_id: id(BOB),
             from: id(&helper),
+            same_task: false,
         },
     );
     let recorded = langspan::client::call(&f.state(), &request)

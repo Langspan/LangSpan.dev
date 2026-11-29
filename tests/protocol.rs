@@ -128,6 +128,7 @@ fn v3_adoption_request_outcome_and_left_work_briefing_request_match_the_golden_v
         Command::Adopt {
             session_id: "claude-code.bob".into(),
             from: "claude-code.alice".into(),
+            same_task: false,
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);

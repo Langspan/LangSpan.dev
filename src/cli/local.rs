@@ -17,7 +17,7 @@ pub(crate) fn commit_mine(
 ) -> Result<u8, langspan::Error> {
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]"
+            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]"
                 .into(),
         );
     }
@@ -30,15 +30,42 @@ pub(crate) fn commit_mine(
         None => std::env::current_dir()?,
     };
     let session = options.remove("--session");
+    let adopt = options.remove("--adopt");
+    let same_task = options.remove("--same-task").is_some();
     no_unused_options(options)?;
     let session = match session {
         Some(session) => session,
         None => langspan::commit::running_session(state_dir, &root)?,
     };
+    // Issue #729: an ended session's lines are made this session's first.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut adopted = Vec::new();
+    if let Some(from) = &adopt {
+        let request_id = unique("adopt", &[&session, from]);
+        adopted.push(langspan::adopt::adopt(
+            state_dir,
+            &request_id,
+            &session,
+            from,
+            deadline,
+        )?);
+    }
+    if same_task {
+        adopted.extend(langspan::adopt::adopt_same_task(
+            state_dir, &root, &session, deadline,
+        )?);
+    }
     let report = langspan::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
     if json {
-        println!("{}", serde_json::to_string(&report)?);
+        let mut value = serde_json::to_value(&report)?;
+        if !adopted.is_empty() {
+            value["adopted"] = serde_json::to_value(&adopted)?;
+        }
+        println!("{value}");
     } else {
+        for adoption in &adopted {
+            println!("{}", adoption.text());
+        }
         println!("{}", report.text());
     }
     Ok(report.exit_code())

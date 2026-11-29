@@ -814,7 +814,7 @@ fn decide_checked(
             failure,
             prompt_id,
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
-        Command::Adopt { session_id, from } => adopt(state, session_id, from, now_ms),
+        Command::Adopt { .. } => adopt(state, command, now_ms),
         Command::Admit {
             session_id,
             paths,

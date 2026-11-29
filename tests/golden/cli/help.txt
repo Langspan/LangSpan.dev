@@ -255,7 +255,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  case; with --path, only notes about PATH or the whole
                                  workspace. Best first, --limit 1 to 50 (default 10).
                                  Reads only; no briefing changes
-  commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]
+  commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]
                                  Commit only this session's own uncommitted changes in
                                  a checkout other sessions share: whole files that are
                                  all its own, its hunks of files that hold others'
@@ -266,7 +266,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  no session wrote in them (a script's output) are this
                                  session's unless another session has uncommitted
                                  changes there. Without --session, the session whose
-                                 shell call is running it now
+                                 shell call is running it now. --adopt first takes
+                                 over an ended session's lines, as adopt does;
+                                 --same-task those of every ended session with this
+                                 session's task line. A live session's lines stay its
+                                 own
   adopt SESSION [--session ID] [--root DIR]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then

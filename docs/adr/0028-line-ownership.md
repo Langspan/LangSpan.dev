@@ -148,6 +148,15 @@ explicitly:
   most four, with their task lines, and suggests `langspan adopt`. Only the
   start hook names them, so a session is told once per start.
 
+**Adopting from `commit --mine`** (added 28 November 2026, issue #729).
+`commit --mine --adopt SESSION` adopts as `langspan adopt` does, then
+commits. `commit --mine --same-task` asks, for each session whose
+journaled lines are still uncommitted in the checkout, an `Adopt` with the
+optional `same_task: true`: the core refuses it with `different_task`
+unless both sessions have the same task line, after the checks above, so a
+live session keeps its lines whatever its task. An older coordinator
+rejects the unknown field, and nothing is adopted.
+
 **Shell writes and whole-content hosts** (added 26 November 2026, issue
 #23). A shell command whose targets the parser names is admitted through the
 same path as an edit, with no stated edit, so each target may change any line

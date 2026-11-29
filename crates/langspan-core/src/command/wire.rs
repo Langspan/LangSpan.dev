@@ -904,6 +904,8 @@ pub(super) enum CommandWire {
     Adopt {
         session_id: String,
         from: String,
+        #[serde(default)]
+        same_task: bool,
     },
     // -----------------------------------------------------------------------
     // Reads of the state and the event log, the version and retention

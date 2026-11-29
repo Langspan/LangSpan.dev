@@ -37,6 +37,7 @@ error_codes! {
     AlreadyRetracted = "already_retracted",
     CoordinationUnavailable = "coordination_unavailable",
     DifferentRepository = "different_repository",
+    DifferentTask = "different_task",
     IndexExportFailed = "index_export_failed",
     IndexImportRefused = "index_import_refused",
     IndexUnavailable = "index_unavailable",

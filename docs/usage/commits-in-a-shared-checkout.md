@@ -212,6 +212,21 @@ person or agent decides. The adopting session is found as for
 `commit --mine`. The MCP tool `langspan_adopt` does the same. `recap` names
 the transfer under both sessions, as do `status` and the dashboard.
 
+`commit --mine` can adopt first, so the continuing session commits the ended
+session's lines in one step (issue #729):
+
+```sh
+langspan commit --mine -m MESSAGE --adopt SESSION   # as langspan adopt SESSION, then the commit
+langspan commit --mine -m MESSAGE --same-task       # every ended session of this session's task
+```
+
+With `--same-task`, each session whose journaled lines are still uncommitted
+in the checkout is asked of the coordinator as an adoption that holds only
+when both sessions have the same `Task:` line. It is refused, and its lines
+stay where they are, for another task (`different_task`), for a session that
+has not ended (`session_live`), and for one another session adopted. The
+commit's report starts with each adoption made (`adopted` in `--json`).
+
 When a session starts in a checkout where an ended session's journaled lines
 are still uncommitted and nobody adopted them, its briefing says so once,
 with that session's task line, and suggests the command:

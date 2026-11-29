@@ -331,3 +331,19 @@ fn prepared_adapter_inputs_are_refused_on_the_wire() {
         );
     }
 }
+
+/// `same_task` (issue #729) beside `adopt-command-v10.json`, which stays
+/// the shape older clients send.
+#[test]
+fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
+    let wire = include_bytes!("../fixtures/adopt-same-task-request-v10.json");
+    let request: Request = serde_json::from_slice(wire).unwrap();
+    assert!(matches!(
+        request.command,
+        Command::Adopt {
+            same_task: true,
+            ..
+        }
+    ));
+    assert_eq!(encode(&request).unwrap(), wire);
+}

@@ -1011,6 +1011,11 @@ pub enum Command {
     Adopt {
         session_id: String,
         from: String,
+        /// Adopt only when both sessions have the same task line, else
+        /// refuse with `different_task` (issue #729): `commit --mine
+        /// --same-task` asks it of every ended session with lines left.
+        #[serde(default, skip_serializing_if = "is_false")]
+        same_task: bool,
     },
     /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
     /// receipt stores the original `Brief`. `inflight` is what the daemon's
