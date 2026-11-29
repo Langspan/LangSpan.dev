@@ -554,9 +554,10 @@ in a file the other session worked on, and the renamer is told of that peer;
 with no finished scan the briefing says prediction is unavailable. Informs
 only. A name match, not a resolved call; the command line takes one part. Tests:
 `tests/typed_intents.rs` (real daemon, index and Claude Code hook) and
-`crates/langspan-core/tests/typed_intents.rs` (in process). One real Claude
-Code run quoted the plan and answered with the new name
-([evidence](evidence/typed-intents/README.md)); two real hosts have not run it.
+`crates/langspan-core/tests/typed_intents.rs` (in process). One run of two
+real Claude Code sessions, one declaring the rename, had the other quote the
+plan and answer with the new name
+([evidence](evidence/typed-intents/README.md)); no other host has run it.
 
 Tests: four extraction cases across the languages, including hostile and
 oversized input, and two end-to-end cases with a real daemon in which files
