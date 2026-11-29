@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ClockAnchor, Command, CoreError, Decision, Event, Outcome, RecordedEvent, State, error,
+    ClockAnchor, Command, CoreError, Decision, Event, Outcome, Recap, RecordedEvent, State, error,
     host_kind, known_session, today::Placement,
 };
 
@@ -119,6 +119,44 @@ pub struct UsageTotals {
     pub undated_turns: u64,
     /// Older turns exist that the bounded read did not reach.
     pub older_unread: bool,
+}
+
+/// One session's recorded tokens as a recap shows them: the sum over its
+/// models, and the model that answered most turns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionUsage {
+    pub model: Option<String>,
+    pub tokens: TokenCounts,
+    pub turns: u64,
+}
+
+impl Recap {
+    /// Give each session of the recap its row of `totals`; a session with
+    /// none keeps `usage` absent.
+    pub fn attach_usage(&mut self, totals: &UsageTotals) {
+        for session in &mut self.sessions {
+            let mut found: Option<SessionUsage> = None;
+            let mut best = 0;
+            let own = totals
+                .rows
+                .iter()
+                .filter(|row| row.session_id == session.session_id);
+            for row in own {
+                let usage = found.get_or_insert(SessionUsage {
+                    model: None,
+                    tokens: TokenCounts::default(),
+                    turns: 0,
+                });
+                usage.tokens = usage.tokens.plus(row.tokens);
+                usage.turns += row.turns;
+                if row.turns > best {
+                    best = row.turns;
+                    usage.model = row.model.clone();
+                }
+            }
+            session.usage = found;
+        }
+    }
 }
 
 /// The events `usage_totals` reads: the newest `usage_recorded` events and

@@ -445,6 +445,10 @@ pub struct RecapSession {
     /// most `RECAP_ITEMS`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adopted: Vec<String>,
+    /// Token counts the session's hook recorded (issue #62); absent while
+    /// usage is off or nothing was recorded. Counts and a model name only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<SessionUsage>,
 }
 
 /// A bounded account of one workspace: who is here, what changed, what is
@@ -832,6 +836,7 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
                         .take(RECAP_ITEMS)
                         .map(|adoption| adoption.from.clone())
                         .collect(),
+                    usage: None,
                 },
             )
         })

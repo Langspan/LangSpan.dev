@@ -1,7 +1,21 @@
 //! Recaps, trails and reports.
 
 use super::{ago, coverage_text};
-use langspan_core::{History, Recall, Recap};
+use langspan_core::{History, Recall, Recap, SessionUsage};
+
+fn print_usage(usage: Option<&SessionUsage>) {
+    let Some(usage) = usage else { return };
+    let model = usage.model.as_ref();
+    println!(
+        "  Used {} input, {} output, {} cache-read and {} cache-write tokens over {} turn(s){}.",
+        usage.tokens.input,
+        usage.tokens.output,
+        usage.tokens.cache_read,
+        usage.tokens.cache_write,
+        usage.turns,
+        model.map_or(String::new(), |model| format!(", mostly with {model}"))
+    );
+}
 
 pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
     println!(
@@ -59,6 +73,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
                 ))
                 .unwrap_or_default()
         );
+        print_usage(session.usage.as_ref());
         if let Some(adopter) = &session.adopted_by {
             println!("  Its uncommitted work was adopted by session {adopter}.");
         }

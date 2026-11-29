@@ -306,3 +306,5 @@ returns the newest 4 in `trails`. Listing a trail does not deliver it. Each
 workspace keeps 16 trails, dropping the oldest; compaction drops them all.
 Trails stay on this machine. The end hook does not spool its report, so a
 session that ends while the daemon is down leaves no trail.
+
+With token accounting on (`--usage on` in the hook command), each session's entry in `recap` and `recap --json` also carries `usage`: the tokens its recorded turns used, the model that answered most of them and the turn count. It is absent otherwise. See [ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md).
