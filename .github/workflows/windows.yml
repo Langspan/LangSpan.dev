@@ -45,4 +45,4 @@ jobs:
       - name: Test the crate
         run: cargo test --locked -p langspan-windows
       - name: Test langspan-core and langspan-graph
-        run: cargo test --locked -p langspan-core -p langspan-graph
+        run: cargo test --locked --no-fail-fast -p langspan-core -p langspan-graph
