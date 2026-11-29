@@ -204,6 +204,10 @@ fn lone(words: &[Word]) -> Result<Option<GitPush>, Refused> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/properties/shell.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
