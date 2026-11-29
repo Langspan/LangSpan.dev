@@ -222,9 +222,33 @@ fn setup_verbose_shows_each_file_once_in_full() {
         "{shown}"
     );
     // Claude Code's and Codex's copies of the skill: its text once.
-    assert_eq!(shown.matches("would become (").count(), 1, "{shown}");
+    assert_eq!(
+        shown.matches("<!-- langspan-managed:skill:v1 -->").count(),
+        1,
+        "{shown}"
+    );
     assert!(
         shown.contains(".codex/AGENTS.md would get the same skill text as "),
+        "{shown}"
+    );
+    // Each task skill once, with its text (issue #87).
+    for name in [
+        "langspan-land",
+        "langspan-recover",
+        "langspan-shared-commit",
+    ] {
+        let heading = format!("skills/{name}/SKILL.md would become (");
+        assert_eq!(shown.matches(&heading).count(), 1, "{name}: {shown}");
+        assert!(
+            shown.contains(&format!("---\nname: {name}\n")),
+            "{name}: {shown}"
+        );
+    }
+    assert_eq!(
+        shown
+            .matches("<!-- langspan-managed:task-skill:v1 -->")
+            .count(),
+        3,
         "{shown}"
     );
     assert_eq!(base.snapshot(), before, "{shown}");

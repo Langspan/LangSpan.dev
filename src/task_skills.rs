@@ -72,9 +72,16 @@ impl Plan {
         self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
     }
 
-    /// What a dry run prints: the file's path and size.
-    pub fn shown(&self) -> String {
+    /// What a dry run prints: the file's path and size, and with `full` its
+    /// text, as `setup --verbose` shows every file.
+    pub fn shown(&self, full: bool) -> String {
         match &self.planned {
+            Some(text) if full => format!(
+                "{} would become ({} bytes):\n{}",
+                self.path.display(),
+                text.len(),
+                text.trim_end()
+            ),
             Some(text) => format!(
                 "{} would become ({} bytes).",
                 self.path.display(),
@@ -107,9 +114,13 @@ impl Plan {
             .into());
         }
         fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()))?;
-        if let Some(folder) = path.parent() {
-            // Only when nothing else is in the folder.
-            let _ = fs::remove_dir(folder);
+        // The skill's folder, then Claude Code's `skills` folder, each only
+        // when nothing else is in it. The general skill is removed first, so
+        // the `skills` folder is empty only once the last task skill goes.
+        for folder in path.ancestors().skip(1).take(2) {
+            if fs::remove_dir(folder).is_err() {
+                break;
+            }
         }
         Ok(true)
     }
