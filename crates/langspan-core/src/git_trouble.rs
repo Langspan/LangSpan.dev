@@ -6,7 +6,63 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, Decision, Event, Outcome, SessionId, State, error, known_session};
+use crate::{
+    ClockAnchor, CoreError, Decision, Event, Outcome, SessionId, State, WorkspaceId, error,
+    known_session,
+};
+
+/// How many of the newest `git_trouble_observed` events `git_trouble` reads.
+pub const GIT_TROUBLE_EVENTS: usize = 100_000;
+
+/// One workspace's Git trouble seen in agents' shells, from the event log.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveTrouble {
+    pub conflicts: u64,
+    pub rejected_pushes: u64,
+    pub reverts: u64,
+    /// The wall time (Unix milliseconds) of the first one counted, when its
+    /// coordinator's clock was anchored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<u64>,
+    /// More than `GIT_TROUBLE_EVENTS` were recorded: older ones are not
+    /// counted.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub older_unread: bool,
+}
+
+/// Count `workspace_id`'s `git_trouble_observed` events among `events`, in
+/// log order; each `clock_anchored` before them places their times.
+pub fn live_trouble(events: &[Event], workspace_id: &WorkspaceId) -> LiveTrouble {
+    let mut anchor: Option<&ClockAnchor> = None;
+    let mut live = LiveTrouble::default();
+    for event in events {
+        match event {
+            Event::ClockAnchored { anchor: placed } => anchor = Some(placed),
+            Event::GitTroubleObserved {
+                workspace_id: of,
+                kind,
+                at_ms,
+                generation,
+                ..
+            } if of == workspace_id.as_str() => {
+                let count = match kind {
+                    GitTroubleKind::Conflict => &mut live.conflicts,
+                    GitTroubleKind::RejectedPush => &mut live.rejected_pushes,
+                    GitTroubleKind::Revert => &mut live.reverts,
+                };
+                *count = count.saturating_add(1);
+                if live.since_ms.is_none() {
+                    live.since_ms = anchor
+                        .filter(|anchor| anchor.generation == *generation)
+                        .map(|anchor| anchor.wall(*at_ms));
+                }
+            }
+            _ => {}
+        }
+    }
+    live
+}
 
 /// What went wrong, or was undone, in one Git command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -375,7 +375,7 @@ cases! {
     ],
     "observation" => [
         ObserveWorkspaceGit, ObserveBranch, ObserveDisk, ObserveScan, ObserveUncoordinated,
-        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble,
+        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble, GitTrouble,
     ],
     "messages" => [
         SendMessage, AckMessage, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,

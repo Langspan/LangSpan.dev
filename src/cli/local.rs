@@ -203,6 +203,40 @@ pub(crate) fn refusal_count(
     Ok(0)
 }
 
+/// `git-trouble WORKSPACE [--weeks N]`: the weekly Git counts of the
+/// workspace's checkout and the trouble agents' shells met (issue #83). The
+/// coordinator being down is an error.
+pub(crate) fn git_trouble(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::git_trouble as trouble;
+    let weeks = number(options, "--weeks", u64::from(trouble::DEFAULT_WEEKS))?;
+    let weeks = u32::try_from(weeks)
+        .ok()
+        .filter(|weeks| (1..=trouble::MAX_WEEKS).contains(weeks))
+        .ok_or_else(|| format!("--weeks is 1 to {}; got {weeks}", trouble::MAX_WEEKS))?;
+    no_unused_options(options)?;
+    let live = trouble::ask_live(state_dir, workspace)?;
+    let root = langspan::landing::workspace_root(state_dir, workspace)?;
+    let now_s = i64::try_from(langspan::store::wall_now_ms() / 1000)?;
+    let deadline = std::time::Instant::now() + trouble::LOG_TIMEOUT;
+    let (weeks, coverage) = trouble::history(&root, weeks, now_s, deadline)?;
+    let baseline = trouble::Baseline {
+        weeks,
+        live,
+        coverage,
+    };
+    if json {
+        println!("{}", serde_json::to_string(&baseline)?);
+    } else {
+        print!("{}", trouble::text(&baseline));
+    }
+    Ok(0)
+}
+
 /// `briefing stats WORKSPACE`: which briefed files ended sessions used, read
 /// from the event log (issue #43). The coordinator being down is an error.
 pub(crate) fn briefing_stats(

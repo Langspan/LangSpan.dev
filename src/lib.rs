@@ -90,6 +90,7 @@ mod briefing;
 pub mod briefing_stats;
 pub mod count;
 pub mod dashboard;
+pub mod git_trouble;
 pub mod notify;
 mod report;
 pub mod status_line;

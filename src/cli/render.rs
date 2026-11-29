@@ -600,6 +600,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 crate::today::text(today, &crate::today::shown(&today.window), None)
             );
         }
+        Outcome::GitTrouble { live } => println!("{}", crate::git_trouble::live_line(live)),
         Outcome::Report { report } => println!("{}", crate::report::text(report)),
         Outcome::Count { count } => println!(
             "{} refusals from {} to {} (UTC).",

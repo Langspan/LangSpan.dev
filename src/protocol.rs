@@ -658,6 +658,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             granted.has("rename_holds") || !calls.is_empty() || renamed.is_empty()
         }
         Command::ReportKeys { .. } => granted.has("versioned_keys"),
+        Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
         _ => true,
     }
 }

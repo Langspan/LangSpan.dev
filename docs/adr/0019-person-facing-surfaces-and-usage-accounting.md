@@ -31,7 +31,7 @@ such numbers to be measured.
 | J11 | Detecting that an agent ran out of quota | Not now | Depends on J10. Claude Code's StopFailure event is hooked (below), but nothing reads it for quota or usage |
 | H8 | `compliance_report`: how often each person's and agent's writes were checked first, intents completed or abandoned, collisions, blocks and overrides (added by the second review) | Built 26 November 2026 ([issue #81](https://github.com/Langspan/LangSpan.dev/issues/81)): `langspan report` and MCP `langspan_report`, per session and host kind, from LangSpan's own events; see "Coordination report (H8)" below. Not yet run with both hosts on a shared task | First not now: on a hooked host every write is checked by construction, so the rate says little. Built when the rest was wanted counted from LangSpan's events; it gives counts, not a checked-first rate |
 | H9 | Block outcomes: each refusal settled as adapted, overrode, waited or abandoned (added by the second review) | Built 26 November 2026 ([issue #82](https://github.com/Langspan/LangSpan.dev/issues/82)): `refusal_outcomes` in `langspan report`, derived from the event log; see "Refusal outcomes (H9)" below. No retained real-host run holds a `write_refused` event to compare with yet | First not now: a product figure would need the benchmark's definition first, as for H5. Built as counts of recorded events per outcome, which claim no saving and give no rate |
-| H10 | Git trouble baseline: conflicts, rejected pushes and reverts seen in agents' shells, and 26 weeks of `git log` counts (added by the second review) | Being built from 29 November 2026 ([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)): the live counts first; see "Git trouble (H10)" below | First not now: a new read of the owner's Git history for a figure nothing uses yet. A report built from the counts by a hosted service is out of scope ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
+| H10 | Git trouble baseline: conflicts, rejected pushes and reverts seen in agents' shells, and 26 weeks of `git log` counts (added by the second review) | Built 29 November 2026 ([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)): `langspan git-trouble`, weekly `git log` counts and the conflicts, rejected pushes and reverts hooks saw in Claude Code and Codex shells; see "Git trouble (H10)" below. Not in `report` or the local page | First not now: a new read of the owner's Git history for a figure nothing uses yet. A report built from the counts by a hosted service is out of scope ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
 
 **StopFailure (row A2), amended 25 November 2026.** This record first left
 the Claude Code StopFailure hook out, since its only uses were J10 and J11.
@@ -453,7 +453,7 @@ change after a refusal is still to be retained; the status-line input used by
 the tests is constructed from Claude Code's documentation
 (`fixtures/claude-code-statusline-constructed.json`).
 
-**Git trouble (H10), being built from 29 November 2026
+**Git trouble (H10), built 29 November 2026
 ([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)).** The owner
 asked for the baseline, so the condition for revisiting is met: a person
 comparing weeks before and after LangSpan needs it. Decided for the live
@@ -479,8 +479,23 @@ counts, built first:
 - Gemini CLI and Cursor wait for recorded events with their shells' result
   fields.
 
-The history counts (`langspan git-trouble`, from `git log`) are the next
-slice. A hosted report built from them stays out of scope (ADR 0016).
+Decided for the history counts and the command:
+
+- `langspan git-trouble WORKSPACE [--weeks N] [--json]`, 26 weeks by
+  default and at most 104. It runs `git --no-optional-locks log` of the
+  checkout's `HEAD` once per ISO week (Monday to Sunday, UTC, by committer
+  date), newest first, and counts the commits, those whose subject starts
+  with `Revert `, and the merge commits whose subject says "conflict". The
+  runs share a 10-second deadline and a budget of 20,000 commits, so a slow
+  or huge history keeps its newest weeks and says `timed_out` or
+  `truncated`. Git reads only the local repository.
+- The live counts are a read of the coordinator, `git_trouble` (capability
+  `git_trouble`): the workspace's newest 100,000 `git_trouble_observed`
+  events, placed on the wall clock by their generation's clock anchor.
+- The figures appear only in this command. Adding them to `report` (H8) and
+  the local page waits until someone asks for them there; nothing is sent
+  anywhere, and a hosted report built from them stays out of scope (ADR
+  0016).
 
 ## Consequences
 

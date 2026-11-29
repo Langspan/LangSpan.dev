@@ -561,6 +561,9 @@ pub(super) enum CommandWire {
         workspace_id: Option<String>,
         from_ms: u64,
     },
+    GitTrouble {
+        workspace_id: String,
+    },
     /// Read-only, answered from the event log: the coordination report of
     /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
     /// session and per host kind.

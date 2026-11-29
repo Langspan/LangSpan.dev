@@ -45,6 +45,12 @@ export interface TodayCommand {
   from_ms: number;
 }
 
+/** Read-only: the Git trouble seen in one workspace's agents' shells; capability `git_trouble`. */
+export interface GitTroubleCommand {
+  op: "git_trouble";
+  workspace_id: string;
+}
+
 /** Read-only: the coordination report of one workspace since `from_ms`. */
 export interface ReportCommand {
   op: "report";

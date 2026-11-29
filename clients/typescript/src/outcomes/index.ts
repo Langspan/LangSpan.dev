@@ -89,6 +89,7 @@ import type {
   RecallOutcome,
   HistoryOutcome,
   TodayOutcome,
+  GitTroubleOutcome,
   ReportOutcome,
   CountOutcome,
   StatusLineOutcome,
@@ -152,6 +153,7 @@ export const OUTCOME_TYPES = [
   "flaky_test_forgotten",
   "flaky_tests",
   "forgotten",
+  "git_trouble",
   "git_trouble_recorded",
   "graph",
   "graph_blind_spots",
@@ -312,6 +314,7 @@ export type Outcome =
   | RecallOutcome
   | HistoryOutcome
   | TodayOutcome
+  | GitTroubleOutcome
   | ReportOutcome
   | CountOutcome
   | StatusLineOutcome

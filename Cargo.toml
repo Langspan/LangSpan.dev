@@ -61,6 +61,11 @@ path = "tests/live/claude_sender.rs"
 name = "claude_tripwire"
 path = "tests/live/claude_tripwire.rs"
 
+# Issue #83: an agent's real merge conflict is counted as Git trouble; ignored.
+[[test]]
+name = "claude_git_trouble"
+path = "tests/live/claude_git_trouble.rs"
+
 # Issue #87 part 2: the agent loads langspan-land and lands two branches; ignored.
 [[test]]
 name = "claude_land_skill"

@@ -101,6 +101,7 @@ vectors! {
     Recall => "recall-outcome-v10.json",
     History => "history-outcome-v10.json",
     Today => "today-outcome-v10.json",
+    GitTrouble => "git-trouble-outcome-v10.json",
     Report => "report-outcome-v10.json",
     Count => "count-outcome-v10.json",
     StatusLine => "status-line-outcome-v10.json",

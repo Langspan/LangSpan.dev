@@ -30,6 +30,15 @@ removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
 and `uninstall --hosts gemini-cli` still removes an earlier install.
 
+**Git trouble baseline (H10, issue #83).** After each `Bash` call on Claude
+Code and Codex, the hook reads the command's result in memory and records a
+conflict, rejected push or revert as `git_trouble_observed` (a kind and a
+verb only); `langspan git-trouble` adds weekly `git log` counts of commits,
+reverts and merges that name a conflict. A real Claude Code merge conflict
+was counted once ([evidence](evidence/git-trouble/README.md)); rejected
+pushes, reverts and Codex's events are covered by integration tests with
+real Git output, not by a real-host run. Not in `report` or the local page.
+
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters; the
 [Cursor](adr/0032-cursor-adapter.md) adapter built from documentation;

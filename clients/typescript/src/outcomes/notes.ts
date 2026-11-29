@@ -6,6 +6,7 @@ import type {
   Conflict,
   History,
   InterfaceNotice,
+  LiveTrouble,
   Message,
   MessageStatus,
   Note,
@@ -113,6 +114,11 @@ export interface HistoryOutcome {
 export interface TodayOutcome {
   type: "today";
   today: Today;
+}
+
+export interface GitTroubleOutcome {
+  type: "git_trouble";
+  live: LiveTrouble;
 }
 
 export interface ReportOutcome {

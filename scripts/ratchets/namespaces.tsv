@@ -79,6 +79,7 @@ namespace	briefing	application
 namespace	today	application
 namespace	briefing_stats	application
 namespace	count	application
+namespace	git_trouble	application
 namespace	tokens	application
 namespace	usage	application
 namespace	value	application
