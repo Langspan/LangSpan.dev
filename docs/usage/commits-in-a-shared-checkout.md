@@ -75,10 +75,23 @@ never takes another session's lines. A named file with no uncommitted change,
 or outside the checkout, is an error. Put `--` before a path that begins with
 `-`.
 
+A commit that would remove lines another live session added recently is held
+once, and nothing is committed (exit 1, result `refused`, with `reverts` in
+`--json`: each file, where in it, and the session that added the lines). That
+covers a stale copy written back, a regenerated file that drops a line
+another session added by hand, or a patch that carries the reverse of their
+commit. The lines are the session's own journaled writes and its
+`commit --mine` commits among `HEAD`'s last 64 moves (the branch's reflog
+names the session). A blank line, or one of fewer than four characters, does
+not count. Re-read the files: if the removal is meant, run the same command
+again and it commits. If the coordinator cannot be reached, the commit goes
+ahead, and the output says the check did not run (`reverts_unchecked`).
+
 The MCP tool `langspan_commit_mine` does the same (with `paths`, relative to
 the workspace root), and its result holds the
 same fields as `--json` (`result`, `session_id`, `commit`, `paths`, `claimed`
-when a named file was taken, `left`, `refused`, `moved`, and `index` when the
+when a named file was taken, `left`, `refused`, `reverts` when the commit was
+held for removing a peer's lines, `moved`, and `index` when the
 shared index could not be updated),
 plus `exit_code` and `request_id`. The output lists what was left
 uncommitted and, when anything was left or refused, points to

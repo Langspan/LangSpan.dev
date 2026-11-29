@@ -234,6 +234,17 @@ Fixed on `main` since the validation:
   a `commit --mine` afterwards, real Git and a real daemon
   (`tests/commit_guard.rs`); the Claude Code run calling it before
   `commit --mine` is pending.
+- Issue #737: `commit --mine` holds once a commit that removes lines a live
+  session added recently, in its journaled writes or in its own
+  `commit --mine` commits among `HEAD`'s last reflog moves, naming the file,
+  the lines and the session (`reverts` in `--json`); run again, it commits
+  ([ADR 0026](adr/0026-commit-guard-and-commit-mine.md), section 4). Tested
+  with two sessions' real hooks, real Git and a real daemon, including an
+  ended peer and a line no peer added (`tests/commit_revert.rs`). On Claude
+  Code, two runs where the agent's rebuild dropped a peer's just-committed
+  line: the hold named the peer, and the agent did not rerun the commit
+  ([evidence](evidence/revert-hold/README.md)). The shell guard and the
+  `pre-commit` hook do not run this check yet.
 - Issue #683, first part: `langspan ship BRANCH COMMIT...` cherry-picks the
   named commits in memory onto the remote's pull-request branch (or its
   default branch for a new one) and pushes a fast-forward, never forced and

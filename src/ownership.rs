@@ -4,4 +4,5 @@ pub mod commit;
 mod commit_diff;
 mod commit_mine;
 mod git_hook;
+mod reverts;
 mod status_mine;
