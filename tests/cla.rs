@@ -16,7 +16,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const BRANCH: &str = "cla-signatures";
