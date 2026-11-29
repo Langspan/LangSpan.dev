@@ -86,6 +86,7 @@ events remain: upgrade the client to read them all.
 | 0.16.1 | 88 | none |
 | 0.16.2 | 88 | none |
 | 0.17.0 | 90 | adds `decided`, `decision_forgotten` |
+| 0.18.0 | 90 | none |
 
 <!-- end generated -->
 
