@@ -16,8 +16,10 @@ shows and doesn't show.
 - LangSpan runs on macOS and Linux (glibc 2.35 or later). The macOS binary isn't
   signed with an Apple Developer ID, so macOS rejects it after a browser
   download. See the
-  [install guide](../install.md#a-browser-download-on-macos). No Homebrew formula
-  is published.
+  [install guide](../install.md#a-browser-download-on-macos). You can also
+  install it with [Homebrew](../install.md#use-homebrew)
+  (`brew install langspan/tap/langspan`) or [npm](../install.md#use-npm)
+  (`npm install -g langspan`).
 
 ## What the benchmark shows
 

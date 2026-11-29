@@ -72,8 +72,8 @@ symbol publication is not a released capability. See
 - The coordinator, hooks, CLI, MCP and SQLite run locally. LangSpan Live is
   a read-only dashboard. No LangSpan hosted account is required. The released
   `langspan setup` command connects detected hosts, starts the coordinator
-  and installs a login service where supported. The install script and
-  Homebrew tap remain unpublished.
+  and installs a login service where supported. The install script, the
+  Homebrew tap and the npm package are published.
 - Remote awareness is opt-in through Git metadata publications. Source
   contents are excluded from these publications; task text requires its own
   opt-in. This does not describe the coding-agent provider's data handling.
