@@ -125,6 +125,7 @@ pub mod mcp;
 pub mod cli;
 pub mod demo;
 pub mod skill;
+pub mod task_skills;
 
 // Compatibility aliases: old paths kept until importers are repointed.
 pub use briefing::recent;

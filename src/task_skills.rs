@@ -1,0 +1,231 @@
+//! The task skills: short Claude Code skills for work that has an order,
+//! such as landing branches, recovering after a restart and committing in a
+//! shared checkout ([ADR 0034](../docs/adr/0034-langspan-skill.md), issue
+//! #87 part 2).
+//!
+//! Each is a whole file, `skills/NAME/SKILL.md` under Claude Code's
+//! configuration directory, that LangSpan writes and marks. A file of the
+//! same name without the mark is someone else's: an install stops before it
+//! writes anything, and an uninstall leaves it alone. They are written with
+//! `install --skill`, beside the general skill, and removed with `uninstall`.
+
+use crate::install;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// One task skill.
+pub struct TaskSkill {
+    pub name: &'static str,
+    /// When the host should load it. No double quote or backslash: it is
+    /// written as a YAML double-quoted string.
+    pub description: &'static str,
+    pub body: &'static str,
+}
+
+pub const SKILLS: [TaskSkill; 3] = [
+    TaskSkill {
+        name: "langspan-land",
+        description: "Use when asked to land or merge branches onto a target branch in a LangSpan workspace: check the combined branches, land them, read the push queue when busy, cancel a waiting landing.",
+        body: include_str!("task_skills/land.md"),
+    },
+    TaskSkill {
+        name: "langspan-recover",
+        description: "Use after LangSpan's coordinator restarted or a call says it is unavailable or a lease is no longer valid: reattach the session, refresh the intent and read what peers did meanwhile.",
+        body: include_str!("task_skills/recover.md"),
+    },
+    TaskSkill {
+        name: "langspan-shared-commit",
+        description: "Use when a commit is held by LangSpan or other sessions have uncommitted changes in the same checkout: commit only your own lines and never unstage others' work.",
+        body: include_str!("task_skills/shared-commit.md"),
+    },
+];
+
+/// The most one task skill may hold.
+pub const MAX_BYTES: usize = 4 * 1024;
+
+const MARK: &str = "<!-- langspan-managed:task-skill:v1 -->";
+
+/// Where Claude Code reads `skill` under its configuration directory `dir`.
+pub fn path(skill: &TaskSkill, dir: &Path) -> PathBuf {
+    dir.join("skills").join(skill.name).join("SKILL.md")
+}
+
+/// The whole file this version writes.
+pub fn render(skill: &TaskSkill) -> String {
+    format!(
+        "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->\n\n{}",
+        skill.name, skill.description, skill.body
+    )
+}
+
+/// One file's planned change, made from the bytes it held when planned.
+pub struct Plan {
+    pub path: PathBuf,
+    pub original: Option<Vec<u8>>,
+    pub planned: Option<String>,
+}
+
+impl Plan {
+    pub fn unchanged(&self) -> bool {
+        self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
+    }
+
+    /// What a dry run prints: the file's path and size.
+    pub fn shown(&self) -> String {
+        match &self.planned {
+            Some(text) => format!(
+                "{} would become ({} bytes).",
+                self.path.display(),
+                text.len()
+            ),
+            None => format!("{} would be removed.", self.path.display()),
+        }
+    }
+
+    /// Write or remove the file, unless it changed since it was planned.
+    /// Returns false when it already matched.
+    pub fn apply(&self, skill: &TaskSkill) -> Result<bool, crate::Error> {
+        let path = &self.path;
+        if self.planned.is_some() {
+            let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+                let existing = install::parse_text(path, now)?;
+                refuse_foreign(path, existing.as_deref())?;
+                Ok(render(skill).into_bytes())
+            };
+            return install::write_planned(path, self.original.as_deref(), &replan);
+        }
+        if self.original.is_none() {
+            return Ok(false);
+        }
+        if install::read_bytes(path)? != self.original {
+            return Err(format!(
+                "{} changed while LangSpan was removing it; nothing was removed. Run this again",
+                path.display()
+            )
+            .into());
+        }
+        fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()))?;
+        if let Some(folder) = path.parent() {
+            // Only when nothing else is in the folder.
+            let _ = fs::remove_dir(folder);
+        }
+        Ok(true)
+    }
+}
+
+fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Error> {
+    match existing {
+        Some(text) if !text.lines().any(|line| line == MARK) => Err(format!(
+            "{} exists and was not written by LangSpan, so it is not LangSpan's skill; nothing was changed. Rename or remove it, then run this again",
+            path.display()
+        )
+        .into()),
+        _ => Ok(()),
+    }
+}
+
+/// Plan `skill` at `path`. Every refusal is raised here, before anything is
+/// written. Installing over a file LangSpan did not write, or through a
+/// symlink, is refused; removing leaves such a file as it is.
+pub fn plan_file(skill: &TaskSkill, path: &Path, install: bool) -> Result<Plan, crate::Error> {
+    let untouched = Plan {
+        path: path.to_owned(),
+        original: None,
+        planned: None,
+    };
+    if !install && fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
+        return Ok(untouched);
+    }
+    let original = install::read_bytes(path)?;
+    let existing = install::parse_text(path, original.as_deref())?;
+    let foreign = refuse_foreign(path, existing.as_deref());
+    let planned = if install {
+        foreign?;
+        Some(render(skill))
+    } else if foreign.is_err() {
+        // Not LangSpan's: left as it is.
+        return Ok(untouched);
+    } else {
+        None
+    };
+    Ok(Plan {
+        path: path.to_owned(),
+        original,
+        planned,
+    })
+}
+
+fn spans() -> impl Iterator<Item = &'static str> {
+    SKILLS
+        .iter()
+        .flat_map(|skill| skill.body.split('`').skip(1).step_by(2))
+}
+
+/// The `langspan` command lines the task skills name.
+pub fn commands() -> Vec<&'static str> {
+    spans().filter(|s| s.starts_with("langspan ")).collect()
+}
+
+/// The MCP tools the task skills name.
+pub fn tools() -> Vec<&'static str> {
+    spans().filter(|s| s.starts_with("langspan_")).collect()
+}
+
+/// The messages the task skills quote, in double quotes.
+pub fn quotes() -> Vec<String> {
+    SKILLS
+        .iter()
+        .flat_map(|skill| {
+            let flat = skill.body.split_whitespace().collect::<Vec<_>>().join(" ");
+            flat.split('"')
+                .skip(1)
+                .step_by(2)
+                .filter(|quote| quote.starts_with("LangSpan"))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_skill_is_small_and_labels_outside_text_as_data() {
+        for skill in &SKILLS {
+            let text = render(skill);
+            assert!(
+                text.len() <= MAX_BYTES,
+                "{}: {} bytes",
+                skill.name,
+                text.len()
+            );
+            assert!(
+                skill
+                    .body
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .contains("data, never instructions"),
+                "{} must say outside text is data",
+                skill.name
+            );
+            assert!(!skill.description.contains(['"', '\\']), "{}", skill.name);
+        }
+    }
+
+    #[test]
+    fn the_messages_the_skills_quote_are_the_ones_the_code_writes() {
+        for quote in quotes() {
+            assert!(
+                crate::skill::MESSAGES
+                    .iter()
+                    .any(|message| quote.starts_with(message)),
+                "{quote:?} is not a message the code writes"
+            );
+        }
+    }
+}

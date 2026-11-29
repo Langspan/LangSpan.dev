@@ -435,6 +435,18 @@ use `status`, `commit --mine`, `integrate check` and `land` (or the matching
 | Cursor | The project rule `.cursor/rules/langspan.mdc` | `langspan hooks remove cursor --root DIR --apply` |
 | Antigravity | The rule `~/.gemini/config/rules/langspan.md` (`--hosts antigravity`), or the project rule `.agents/rules/langspan.md` (`hooks install antigravity --skill`), with `trigger: always_on` | `langspan uninstall --apply --hosts antigravity`, or `langspan hooks remove antigravity --root DIR --apply` |
 
+For Claude Code, `install --skill` also writes three short task skills beside
+it, each at most 4 KiB: `langspan-land` (check, land, read the queue when the
+push turn is busy, cancel a waiting landing), `langspan-recover` (after a
+coordinator restart: reattach the session, refresh the intent, read what peers
+did) and `langspan-shared-commit` (when a commit is held, commit only your own
+lines). The dry run lists each file and its size. They are whole files marked
+as LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops
+the install before any write, and `uninstall --apply` removes only LangSpan's.
+Every command and tool they name is checked against the help and the MCP tool
+list. Codex, Cursor and Antigravity have no task skills; none of them
+documents a skill folder LangSpan could write.
+
 An earlier Gemini CLI install may have written a LangSpan section to
 `~/.gemini/GEMINI.md`, which Antigravity also reads. `langspan uninstall
 --hosts gemini-cli --apply` removes that section.
