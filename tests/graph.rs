@@ -1237,6 +1237,124 @@ fn a_ruby_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_sess
     );
 }
 
+/// Roadmap D6, PHP: a Composer-style layout is indexed, looked up and counted,
+/// a private method is no one's interface, and the issue's example notice, in
+/// PHP, reaches the session whose file calls the changed method. A real
+/// coordinator and Git repository: the scan, the index pass and the notice at
+/// a prompt are what is verified.
+#[test]
+fn a_php_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    let orders = "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/cart.php';\n\nclass Orders\n{\n    public function place(Cart $cart): Order\n    {\n        return $this->audit($cart);\n    }\n\n    private function audit(Cart $cart): Order\n    {\n        return new Order($cart);\n    }\n}\n";
+    let checkout = "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/orders.php';\n\nclass Checkout\n{\n    public function submit(Cart $cart): Order\n    {\n        return (new Orders())->place($cart);\n    }\n}\n";
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            ("src/Shop/Orders.php", orders),
+            ("src/Shop/Checkout.php", checkout),
+            (
+                "src/Shop/report.php",
+                "<?php\nfunction total(): int { return 0; }\n",
+            ),
+            ("composer.json", "{\"name\": \"shop/shop\"}\n"),
+        ],
+    );
+    let found = w.wait_for("the definitions of place", "symbol", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert_eq!(found["coverage"]["indexable_files"], 3, "{found:#}");
+    let place = &found["symbols"][0];
+    assert_eq!(place["path"], "src/Shop/Orders.php");
+    assert_eq!(
+        (place["line"].as_u64(), place["kind"].as_str()),
+        (Some(8), Some("method"))
+    );
+    assert_eq!(
+        place["signature"],
+        "public function place(Cart $cart): Order"
+    );
+    assert_eq!(place["exported"], true);
+    let audit = w.graph("symbol", "audit");
+    assert_eq!(audit["symbols"][0]["exported"], false, "{audit:#}");
+    assert_eq!(
+        paths(&w.graph("references", "place")["references"]),
+        ["src/Shop/Checkout.php:10"]
+    );
+    let impact = w.graph("impact", "src/Shop/Orders.php");
+    assert!(
+        paths(&impact["references"])
+            .iter()
+            .any(|path| path.starts_with("src/Shop/Checkout.php")),
+        "{impact:#}"
+    );
+    // PHP is indexed, so it is not reported as another language.
+    let (_, text) = w.cli(&["graph", "blind-spots", "app", "--json"]);
+    let spots: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        spots["outcome"]["blind_spots"]["unsupported_languages"],
+        json!([]),
+        "{spots:#}"
+    );
+
+    // Bob works on Checkout.php; Alice changes `audit`, then `place`.
+    w.edits(
+        "bob",
+        "b1",
+        "src/Shop/Checkout.php",
+        &format!("{checkout}// touched\n"),
+    );
+    w.wait_for("bob's edit indexed", "references", "place", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits(
+        "alice",
+        "a1",
+        "src/Shop/Orders.php",
+        &orders.replace(
+            "private function audit(Cart $cart)",
+            "private function audit(Cart $cart, int $level)",
+        ),
+    );
+    w.wait_for("the private change indexed", "symbol", "audit", |outcome| {
+        outcome["symbols"][0]["signature"]
+            == "private function audit(Cart $cart, int $level): Order"
+    });
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "a private method is no one's interface"
+    );
+    w.edits(
+        "alice",
+        "a2",
+        "src/Shop/Orders.php",
+        &orders.replace(
+            "public function place(Cart $cart)",
+            "public function place(Cart $cart, Coupon $coupon)",
+        ),
+    );
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    assert!(
+        context.contains(r#"Interface change in "src/Shop/Orders.php""#),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.alice"), "{context}");
+    assert!(
+        context.contains(
+            r#"method "place" changed from "public function place(Cart $cart): Order" to "public function place(Cart $cart, Coupon $coupon): Order""#
+        ),
+        "{context}"
+    );
+    assert!(context.contains(r#""src/Shop/Checkout.php""#), "{context}");
+    assert!(
+        !context.contains("report.php"),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
 /// A workspace removed, changed while unregistered, and registered again
 /// under the same ID and root is a new start: its next scan is a baseline,
 /// not a comparison with what was indexed before the removal.

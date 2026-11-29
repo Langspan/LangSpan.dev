@@ -218,7 +218,77 @@ fn ruby_call_site(node: Node, source: &[u8]) -> Option<Call> {
     })
 }
 
+/// A PHP call: `f(x)`, `$a->f(x)`, `$a?->f(x)`, `A::f(x)` and `new T(x)`,
+/// named by the last part of a qualified name. `$f(x)` and `new $c(x)` name
+/// nothing, and `new T` has no argument list; all are left out. An argument
+/// unpacked with `...` makes the count unknown.
+fn php_call_site(node: Node, source: &[u8]) -> Option<Call> {
+    let (name, member) = match node.kind() {
+        "function_call_expression" => (
+            php_simple_name(node.child_by_field_name("function")?)?,
+            false,
+        ),
+        "member_call_expression" | "nullsafe_member_call_expression" => {
+            (node.child_by_field_name("name")?, true)
+        }
+        "scoped_call_expression" => (node.child_by_field_name("name")?, true),
+        "object_creation_expression" => {
+            let mut cursor = node.walk();
+            let named = node
+                .named_children(&mut cursor)
+                .find(|child| matches!(child.kind(), "name" | "qualified_name"))?;
+            (php_simple_name(named)?, false)
+        }
+        _ => return None,
+    };
+    let name_text = text(name, source);
+    if name_text.is_empty() || name_text.len() > NAME_BYTES {
+        return None;
+    }
+    let arguments = match node.child_by_field_name("arguments") {
+        Some(arguments) => arguments,
+        None => {
+            let mut cursor = node.walk();
+            node.named_children(&mut cursor)
+                .find(|child| child.kind() == "arguments")?
+        }
+    };
+    let mut count = 0u32;
+    let mut known = true;
+    let mut cursor = arguments.walk();
+    for argument in arguments.named_children(&mut cursor) {
+        match argument.kind() {
+            kind if kind.contains("comment") => {}
+            "variadic_unpacking" => known = false,
+            "argument" if text(argument, source).starts_with("...") => known = false,
+            _ => count += 1,
+        }
+    }
+    Some(Call {
+        name: name_text.to_owned(),
+        line: line(name),
+        lines: (line(node), end_line(arguments)),
+        args: known.then_some(count),
+        member,
+    })
+}
+
+/// A PHP name as called: `f` of `f` or `\Shop\f`.
+fn php_simple_name(node: Node) -> Option<Node> {
+    match node.kind() {
+        "name" => Some(node),
+        "qualified_name" => {
+            let mut cursor = node.walk();
+            node.named_children(&mut cursor).last()
+        }
+        _ => None,
+    }
+}
+
 fn call_site(language: Language, node: Node, source: &[u8]) -> Option<Call> {
+    if language == Language::Php {
+        return php_call_site(node, source);
+    }
     if language == Language::Java {
         return java_call_site(node, source);
     }
@@ -301,6 +371,11 @@ pub fn arity(language: Language, signature: &str) -> Option<Arity> {
         }
         Language::Python => vec![format!("{signature}:\n    pass\n")],
         Language::Ruby => vec![format!("{signature}\nend\n")],
+        // A function, or a method, which is only ever a member of a type.
+        Language::Php => vec![
+            format!("<?php {signature} {{}}"),
+            format!("<?php class L {{ {signature} {{}} }}"),
+        ],
         Language::TypeScript | Language::Tsx => vec![
             format!("{signature} {{}}"),
             format!("{signature} => {{}}"),
@@ -355,6 +430,7 @@ fn is_function(language: Language, kind: &str) -> bool {
         }
         Language::C | Language::CHeader => kind == "function_definition",
         Language::Ruby => matches!(kind, "method" | "singleton_method"),
+        Language::Php => matches!(kind, "function_definition" | "method_declaration"),
     }
 }
 
@@ -427,6 +503,9 @@ fn parameters(language: Language, function: Node, source: &[u8]) -> Option<Arity
     }
     if language == Language::Ruby {
         return crate::ruby::arity(function);
+    }
+    if language == Language::Php {
+        return crate::php::arity(function);
     }
     let list = function.child_by_field_name("parameters")?;
     if language == Language::CSharp {

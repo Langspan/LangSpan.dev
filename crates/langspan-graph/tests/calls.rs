@@ -452,3 +452,48 @@ fn ruby_parameter_counts() {
     assert_eq!(a("class Orders < Base"), None);
     assert_eq!(a("MAX"), None);
 }
+
+#[test]
+fn php_call_sites_count_arguments_and_say_when_they_cannot() {
+    let source = "<?php\n$o->total(1, 2);\nplace($a, ...$rest);\n\\Shop\\f($a);\nOrders::build(1);\nnew Thing(1, 2);\n$f(1);\n$o?->find();\n";
+    assert_eq!(
+        found(Language::Php, source),
+        [
+            call("total", 2, Some(2), true),
+            call("place", 3, None, false),
+            call("f", 4, Some(1), false),
+            call("build", 5, Some(1), true),
+            call("Thing", 6, Some(2), false),
+            call("find", 8, Some(0), true),
+        ]
+    );
+}
+
+#[test]
+fn php_parameter_counts() {
+    let a = |signature: &str| arity(Language::Php, signature);
+    let counts = |min, max| {
+        Some(Arity {
+            min,
+            max,
+            receiver: false,
+        })
+    };
+    assert_eq!(
+        a("function place(Cart $cart, $coupon = null)"),
+        counts(1, Some(2))
+    );
+    assert_eq!(
+        a("public static function build(Cart $cart): Order"),
+        counts(1, Some(1))
+    );
+    assert_eq!(a("function audit()"), counts(0, Some(0)));
+    assert_eq!(a("function all($first, string ...$rest)"), counts(1, None));
+    assert_eq!(
+        a("public function __construct(private Cart $cart, public ?int $k = null)"),
+        counts(1, Some(2))
+    );
+    // Not a function.
+    assert_eq!(a("class Orders extends Base"), None);
+    assert_eq!(a("MAX"), None);
+}

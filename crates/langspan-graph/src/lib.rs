@@ -11,6 +11,7 @@ use tree_sitter::{Node, Parser};
 mod c;
 mod calls;
 mod csharp;
+mod php;
 mod resolve;
 mod ruby;
 mod sites;
@@ -43,11 +44,12 @@ pub enum Language {
     /// marked partial.
     CHeader,
     Ruby,
+    Php,
 }
 
 impl Language {
     /// Every indexed language, in the order `langspan doctor` lists them.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -58,6 +60,7 @@ impl Language {
         Self::C,
         Self::CHeader,
         Self::Ruby,
+        Self::Php,
     ];
 
     /// Chosen by file extension only. Content is never sniffed.
@@ -74,6 +77,7 @@ impl Language {
             "c" => Self::C,
             "h" => Self::CHeader,
             "rb" => Self::Ruby,
+            "php" => Self::Php,
             _ => return None,
         })
     }
@@ -90,6 +94,7 @@ impl Language {
             Self::C => "c",
             Self::CHeader => "c_header",
             Self::Ruby => "ruby",
+            Self::Php => "php",
         }
     }
 
@@ -104,6 +109,7 @@ impl Language {
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::C | Self::CHeader => tree_sitter_c::LANGUAGE.into(),
             Self::Ruby => tree_sitter_ruby::LANGUAGE.into(),
+            Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
         }
     }
 }
@@ -274,6 +280,8 @@ fn is_type_body(language: Language, kind: &str) -> bool {
         Language::C | Language::CHeader => kind == "compound_statement",
         // A `def` in a class or module is a method; `class << self` too.
         Language::Ruby => matches!(kind, "class" | "module" | "singleton_class"),
+        // A method is always a member of a type, so its kind needs no context.
+        Language::Php => false,
     }
 }
 
@@ -360,7 +368,9 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
         }
         Language::Java => java_exported(node),
         // `csharp::visit` and `c::visit` judge their exports themselves.
-        Language::CSharp | Language::C | Language::CHeader | Language::Ruby => false,
+        Language::CSharp | Language::C | Language::CHeader | Language::Ruby | Language::Php => {
+            false
+        }
     }
 }
 
@@ -592,6 +602,9 @@ fn is_reference(language: Language, kind: &str) -> bool {
         Language::Java => matches!(kind, "identifier" | "type_identifier"),
         Language::CSharp => kind == "identifier",
         Language::Ruby => matches!(kind, "identifier" | "constant"),
+        // A `$variable`'s own name is skipped by `php::visit`, so a name seen
+        // here can be a function, class or constant.
+        Language::Php => kind == "name",
     }
 }
 
@@ -698,6 +711,10 @@ fn visit(
         return defined;
     } else if language == Language::Ruby
         && let Some(defined) = ruby::visit(node, in_type, source, graph)
+    {
+        return defined;
+    } else if language == Language::Php
+        && let Some(defined) = php::visit(node, source, graph)
     {
         return defined;
     }

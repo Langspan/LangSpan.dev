@@ -712,6 +712,7 @@ mod review_regressions {
             Some(Language::CSharp)
         );
         assert_eq!(Language::for_path("lib/orders.rb"), Some(Language::Ruby));
+        assert_eq!(Language::for_path("src/Orders.php"), Some(Language::Php));
         assert_eq!(Language::for_path("src/orders.c"), Some(Language::C));
         assert_eq!(
             Language::for_path("include/orders.h"),
@@ -909,6 +910,7 @@ mod review_regressions {
             langspan_graph::Language::C => "src/a.c",
             langspan_graph::Language::CHeader => "src/a.h",
             langspan_graph::Language::Ruby => "lib/a.rb",
+            langspan_graph::Language::Php => "src/a.php",
         }
     }
 
@@ -1096,6 +1098,11 @@ mod review_regressions {
             ),
             (CHeader, "#define CLAMP(x, lo)", "#define CLAMP(xlo)"),
             (Ruby, "def place(cart)", "def place(cart, coupon)"),
+            (
+                Php,
+                "function place(Cart $cart): Order",
+                "function place(Cart $cart, Coupon $c): Order",
+            ),
         ];
         for (language, before, after) in changed {
             let path = language_path(*language);
@@ -1144,6 +1151,11 @@ mod review_regressions {
                 Ruby,
                 "def  place( cart ,  coupon = nil )",
                 "def place(cart, coupon = nil)",
+            ),
+            (
+                Php,
+                "function  place( Cart $cart ,  ?Coupon $c = null ): Order",
+                "function place(Cart $cart, ?Coupon $c = null): Order",
             ),
         ];
         for (language, before, after) in respaced {

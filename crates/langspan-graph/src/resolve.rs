@@ -66,7 +66,12 @@ pub fn resolve_import(
             });
             with_extension.into_iter().collect()
         }
-        Language::Ruby => Vec::new(),
+        // Only an include of a path (`./a.php`, written by the extractor)
+        // names a file; a `use` names a namespace, which Composer maps.
+        Language::Php if target.starts_with('.') => {
+            joined(directory(importer), target).into_iter().collect()
+        }
+        Language::Ruby | Language::Php => Vec::new(),
     };
     candidates.into_iter().find(|candidate| exists(candidate))
 }

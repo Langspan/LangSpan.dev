@@ -298,3 +298,24 @@ fn a_ruby_require_relative_is_the_file_beside_the_importer_and_a_require_is_not_
     assert_eq!(resolved("lib/shop/orders.rb", "json", &files), None);
     assert_eq!(resolved("orders.rb", "../../etc/passwd", &files), None);
 }
+
+#[test]
+fn a_php_include_of_a_path_is_the_file_beside_the_importer_and_a_use_is_not_read() {
+    let files = ["src/Shop/helpers.php", "src/config.php"];
+    assert_eq!(
+        targets(
+            Language::Php,
+            "<?php\nuse Shop\\Cart;\nrequire_once __DIR__ . '/helpers.php';\nrequire '../config.php';\ninclude $path;\n"
+        ),
+        ["Shop\\Cart", "./helpers.php", "../config.php"]
+    );
+    assert_eq!(
+        resolved("src/Shop/orders.php", "./helpers.php", &files).as_deref(),
+        Some("src/Shop/helpers.php")
+    );
+    assert_eq!(
+        resolved("src/Shop/orders.php", "../config.php", &files).as_deref(),
+        Some("src/config.php")
+    );
+    assert_eq!(resolved("src/Shop/orders.php", "Shop\\Cart", &files), None);
+}
