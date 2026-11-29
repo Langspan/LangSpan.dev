@@ -243,15 +243,17 @@ Fixed on `main` since the validation:
   staged and unstaged edit left as it was (`tests/ship.rs`). Pending: the
   default of the session's own commits since its last ship, an MCP tool, and
   a run from a real host in a shared checkout.
-- Issue #725, first part ([ADR 0054](adr/0054-landing-gate-declared-in-the-repository.md)):
+- Issue #725 ([ADR 0054](adr/0054-landing-gate-declared-in-the-repository.md)):
   `langspan land COMMIT...` without `--onto` cherry-picks the named commits
   in memory onto the integration branch `.langspan/land.json` names and lands
   them through the push turn, under the gate that file declares on that
-  branch, run on exactly the result; a failing gate prints the end of its
-  output first and pushes nothing, and nothing lands without the coordinator.
-  This repository's gate is `scripts/land-gate.sh`, which runs every check
-  CI runs on a pull request; `tests/land_gate_ci.rs` reads the workflows and
-  fails when one gains a check the gate lacks. Tested with real Git, a
+  branch, run on exactly the result; a failing gate prints its first error
+  lines and the step that failed, and pushes nothing, and nothing lands
+  without the coordinator. This repository's gate is `scripts/land-gate.sh`,
+  which runs every check CI runs on a pull request and CI's full lane (every
+  test of the workspace under nextest's default profile, and the workspace's
+  lint); `tests/land_gate_ci.rs` reads the workflows and fails when one gains
+  a check the gate lacks or the gate stops running the full lane. Tested with real Git, a
   bare remote, a real coordinator and a real gate script, including two
   landings queued for the turn, and the repository's `close_issue` command
   run once per issue the landed commits fix (`tests/land_gate.rs`; a script

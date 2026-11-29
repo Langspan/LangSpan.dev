@@ -180,10 +180,12 @@ fi
 # built target/debug/langspan. No separate `cargo build`: its features
 # resolve without the dev-dependencies, so it would relink the binary (and
 # the next test build would relink it back) for no extra coverage. The
-# release build below is the plain build.
-LANGSPAN=target/debug/langspan bash scripts/demo-two-developers.sh
+# release build below is the plain build. Both are under CARGO_TARGET_DIR
+# when that is set, as a landing's gate sets it.
+target=${CARGO_TARGET_DIR:-target}
+LANGSPAN=$target/debug/langspan bash scripts/demo-two-developers.sh
 if [ "${LANGSPAN_CHECK_RELEASE:-true}" != false ]; then
   cargo build --workspace --release --locked
-  LANGSPAN=target/release/langspan bash scripts/demo-two-developers.sh
+  LANGSPAN=$target/release/langspan bash scripts/demo-two-developers.sh
 fi
 leftovers
