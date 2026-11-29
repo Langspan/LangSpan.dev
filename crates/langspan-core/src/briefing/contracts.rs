@@ -2,8 +2,7 @@
 //! which contracts its intent changes or reads that the asking session's
 //! intent changes or reads. Each contract is told once per peer. Advisory.
 
-use super::{PeerWork, item_key};
-use crate::{Intent, Session, State};
+use crate::{Intent, PeerWork, Session, State};
 
 /// The contracts `theirs` meets `mine` on, as the peer's line names them:
 /// those it changes, then those it only reads. Empty without both intents.
@@ -30,7 +29,7 @@ pub(super) fn is_empty(peer: &PeerWork) -> bool {
 }
 
 fn key(peer: &PeerWork, kind: &str, contract: &str) -> u64 {
-    item_key(&["peer", &peer.session_id, kind, contract])
+    super::item_key(&["peer", &peer.session_id, kind, contract])
 }
 
 /// The peer's contract lines, for the signature; empty when it has none, so
@@ -63,11 +62,17 @@ pub(super) fn keys(peer: &PeerWork) -> Vec<u64> {
 
 /// Leaves the peer only the contracts `keep` calls news; whether any is.
 pub(super) fn keep_news(peer: &mut PeerWork, mut keep: impl FnMut(u64) -> bool) -> bool {
-    let mut changes = std::mem::take(&mut peer.contract_changes);
-    changes.retain(|c| keep(key(peer, "contract_changes", c)));
+    let (changes, reads) = (peer.contract_changes.clone(), peer.contract_reads.clone());
+    let mut news = |kind: &str, all: Vec<String>| -> Vec<String> {
+        all.into_iter()
+            .filter(|contract| keep(key(peer, kind, contract)))
+            .collect()
+    };
+    let (changes, reads) = (
+        news("contract_changes", changes),
+        news("contract_reads", reads),
+    );
     peer.contract_changes = changes;
-    let mut reads = std::mem::take(&mut peer.contract_reads);
-    reads.retain(|c| keep(key(peer, "contract_reads", c)));
     peer.contract_reads = reads;
     !is_empty(peer)
 }
