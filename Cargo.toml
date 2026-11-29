@@ -42,6 +42,11 @@ path = "tests/live/claude_headless.rs"
 name = "claude_since"
 path = "tests/live/claude_since.rs"
 
+# Issue #59: the activity resource attached on a real host; ignored.
+[[test]]
+name = "claude_activity"
+path = "tests/live/claude_activity.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
