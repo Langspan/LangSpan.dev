@@ -88,9 +88,11 @@ shared with relevant local sessions:
   named in both lists counts as a change. Two running sessions' intents conflict
   on a contract when one changes it and the other changes or reads it; two reads
   don't. The reply lists each conflict, for example `session alice plans to change
-  contract "event-types"`. Only the reply reports it so far; briefings don't yet
-  (issue #716). A daemon or client without the `intent_contracts` capability is
-  sent no contract fields.
+  contract "event-types"`. Each session's next changes-only briefing also says
+  it once, on the other session's line: `plans to change contract "event-types";
+  your intent changes or reads it;` or `plans to read contract "mcp-tools"; your
+  intent changes it;`. Advisory only. A daemon or client without the
+  `intent_contracts` capability is sent no contract fields.
 
 To compare prompts, the hook sends the coordinator a digest of each of the
 prompt's first 32 non-empty lines, after redaction. Digests are kept with the

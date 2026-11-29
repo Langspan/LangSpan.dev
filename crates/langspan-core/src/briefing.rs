@@ -80,6 +80,14 @@ pub struct PeerWork {
     /// its parent. Advisory: it never holds a write.
     #[serde(default, skip_serializing_if = "is_false")]
     pub same_task: bool,
+    /// Contracts this peer's intent changes that the asking session's intent
+    /// changes or reads (issue #716). Each is told once. Advisory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contract_changes: Vec<String>,
+    /// Contracts this peer's intent only reads that the asking session's
+    /// intent changes (issue #716). Each is told once. Advisory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contract_reads: Vec<String>,
     /// How this peer is related to the asking session through a host
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -346,6 +354,10 @@ fn brief(
             .get(&peer.session_id)
             .filter(|intent| intent.generation == state.generation);
         let targets = prompt_targets(&peer.session_id);
+        let my_intent = state
+            .intents
+            .get(&me.session_id)
+            .filter(|intent| intent.generation == state.generation);
         // Every file the peer holds or edited within the horizon, not only
         // those listed: such a file is shown as edited, never as looked at.
         let mut edited: BTreeSet<String> = editing.iter().cloned().collect();
@@ -381,6 +393,15 @@ fn brief(
             .cloned()
             .collect();
         let claims = editing.iter().cloned().collect();
+        let (contract_changes, contract_reads) = match (my_intent, intent) {
+            (Some(mine), Some(theirs)) => {
+                let (mut changes, reads) =
+                    crate::intent_overlaps::contract_meetings(&mine.changes, &mine.reads, theirs);
+                changes.sort();
+                (changes, reads)
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
         let one_task = same_task::same_task((&my_targets, &my_claims), (&targets, &claims));
         editing.truncate(BRIEF_PATHS);
         recent.truncate(BRIEF_PATHS);
@@ -440,6 +461,8 @@ fn brief(
                 same_task: one_task
                     && !task_known
                     && !activity.is_some_and(|activity| activity.ended),
+                contract_changes: if task_known { Vec::new() } else { contract_changes },
+                contract_reads: if task_known { Vec::new() } else { contract_reads },
                 relation,
                 looking,
                 place_told: false,
@@ -835,6 +858,15 @@ fn brief(
         if peer.same_task {
             signature.push_str("|same_task");
         }
+        // Likewise only when present (issue #716).
+        for (label, keys) in [
+            ("contract_changes", &peer.contract_changes),
+            ("contract_reads", &peer.contract_reads),
+        ] {
+            if !keys.is_empty() {
+                signature.push_str(&format!("|{label}:{}", keys.join(",")));
+            }
+        }
         signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
     }
     Ok((
@@ -942,6 +974,10 @@ fn place_key(peer: &PeerWork) -> u64 {
 
 fn peer_path_key(peer: &PeerWork, kind: &str, path: &str) -> u64 {
     item_key(&["peer", &peer.session_id, kind, path])
+}
+
+fn contract_key(peer: &PeerWork, kind: &str, contract: &str) -> u64 {
+    item_key(&["peer", &peer.session_id, kind, contract])
 }
 
 fn same_task_key(peer: &PeerWork) -> u64 {
@@ -1064,6 +1100,16 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
         if peer.same_task {
             keys.push(same_task_key(peer));
         }
+        keys.extend(
+            peer.contract_changes
+                .iter()
+                .map(|key| contract_key(peer, "contract_changes", key)),
+        );
+        keys.extend(
+            peer.contract_reads
+                .iter()
+                .map(|key| contract_key(peer, "contract_reads", key)),
+        );
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -1154,7 +1200,19 @@ fn keep_changes(
         // is kept below even if that line was told before.
         peer.same_task = peer.same_task && keep(same_task_key(peer), false);
         work_news |= peer.same_task;
-        let mut any = peer.same_task;
+        // Each contract is told once per peer (issue #716).
+        let mut told_contracts = |peer: &PeerWork, kind: &str, keys: &mut Vec<String>| {
+            keys.retain(|key| keep(contract_key(peer, kind, key), false));
+        };
+        let mut changes = std::mem::take(&mut peer.contract_changes);
+        told_contracts(peer, "contract_changes", &mut changes);
+        peer.contract_changes = changes;
+        let mut reads = std::mem::take(&mut peer.contract_reads);
+        told_contracts(peer, "contract_reads", &mut reads);
+        peer.contract_reads = reads;
+        let contract_news = !peer.contract_changes.is_empty() || !peer.contract_reads.is_empty();
+        work_news |= contract_news;
+        let mut any = peer.same_task || contract_news;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
             let key = item_key(&["peer", &id, kind, path]);
@@ -1176,7 +1234,7 @@ fn keep_changes(
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
-        if !header_fresh && !peer.same_task {
+        if !header_fresh && !peer.same_task && !contract_news {
             // Its task was told: the line names the peer and what is new.
             peer.summary = None;
             peer.intent = None;
@@ -1299,6 +1357,8 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.overlap.is_empty()
         && peer.target_overlap.is_empty()
         && !peer.same_task
+        && peer.contract_changes.is_empty()
+        && peer.contract_reads.is_empty()
         && peer.summary.is_none()
         && peer.intent.is_none()
 }

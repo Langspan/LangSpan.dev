@@ -321,6 +321,9 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("place_told") {
         strip(value, is_peer, &["place_told"]);
     }
+    if !granted.has("intent_contracts") {
+        strip(value, is_peer, &["contract_changes", "contract_reads"]);
+    }
     if !granted.has("interface_notices") {
         strip(value, is_briefing, &["interface_notice_ids"]);
     }
