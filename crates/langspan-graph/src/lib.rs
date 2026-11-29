@@ -11,6 +11,7 @@ use tree_sitter::{Node, Parser};
 mod c;
 mod calls;
 mod csharp;
+mod kotlin;
 mod php;
 mod resolve;
 mod ruby;
@@ -51,11 +52,13 @@ pub enum Language {
     /// A C++ header (`.hpp`, `.hh`, `.hxx`, `.h++`), with a header's export
     /// rule.
     CppHeader,
+    /// Kotlin source and scripts (`.kt`, `.kts`), indexed by `kotlin::visit`.
+    Kotlin,
 }
 
 impl Language {
     /// Every indexed language, in the order `langspan doctor` lists them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -69,6 +72,7 @@ impl Language {
         Self::Php,
         Self::Cpp,
         Self::CppHeader,
+        Self::Kotlin,
     ];
 
     /// Chosen by file extension only. Content is never sniffed.
@@ -88,6 +92,7 @@ impl Language {
             "php" => Self::Php,
             "cpp" | "cc" | "cxx" | "c++" => Self::Cpp,
             "hpp" | "hh" | "hxx" | "h++" => Self::CppHeader,
+            "kt" | "kts" => Self::Kotlin,
             _ => return None,
         })
     }
@@ -107,6 +112,7 @@ impl Language {
             Self::Php => "php",
             Self::Cpp => "cpp",
             Self::CppHeader => "cpp_header",
+            Self::Kotlin => "kotlin",
         }
     }
 
@@ -123,6 +129,7 @@ impl Language {
             Self::Ruby => tree_sitter_ruby::LANGUAGE.into(),
             Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
             Self::Cpp | Self::CppHeader => tree_sitter_cpp::LANGUAGE.into(),
+            Self::Kotlin => tree_sitter_kotlin_ng::LANGUAGE.into(),
         }
     }
 }
@@ -299,6 +306,8 @@ fn is_type_body(language: Language, kind: &str) -> bool {
         Language::Ruby => matches!(kind, "class" | "module" | "singleton_class"),
         // A method is always a member of a type, so its kind needs no context.
         Language::Php => false,
+        // `kotlin::visit` tells a method by its parent.
+        Language::Kotlin => false,
     }
 }
 
@@ -391,7 +400,8 @@ fn exported(language: Language, node: Node, name: &str) -> bool {
         | Language::Ruby
         | Language::Php
         | Language::Cpp
-        | Language::CppHeader => false,
+        | Language::CppHeader
+        | Language::Kotlin => false,
     }
 }
 
@@ -630,6 +640,7 @@ fn is_reference(language: Language, kind: &str) -> bool {
             kind,
             "identifier" | "type_identifier" | "field_identifier" | "namespace_identifier"
         ),
+        Language::Kotlin => kind == "identifier",
     }
 }
 
@@ -745,6 +756,10 @@ fn visit(
         return defined;
     } else if language == Language::Php
         && let Some(defined) = php::visit(node, source, graph)
+    {
+        return defined;
+    } else if language == Language::Kotlin
+        && let Some(defined) = kotlin::visit(node, source, graph)
     {
         return defined;
     }

@@ -298,6 +298,9 @@ fn call_site(language: Language, node: Node, source: &[u8]) -> Option<Call> {
     if language == Language::Ruby {
         return ruby_call_site(node, source);
     }
+    if language == Language::Kotlin {
+        return crate::kotlin::call_site(node, source);
+    }
     let call_kind = match language {
         Language::Python => "call",
         _ => "call_expression",
@@ -399,6 +402,12 @@ pub fn arity(language: Language, signature: &str) -> Option<Arity> {
         ],
         // A method or constructor is only ever a member of a type.
         Language::Java | Language::CSharp => vec![format!("class L {{ {signature} {{}} }}")],
+        // A function, or a method as declared in its class. The grammar
+        // wants the class's body on lines of its own.
+        Language::Kotlin => vec![
+            format!("{signature} {{}}"),
+            format!("class L {{\n{signature} {{}}\n}}"),
+        ],
     };
     candidates
         .iter()
@@ -449,6 +458,7 @@ fn is_function(language: Language, kind: &str) -> bool {
         }
         Language::Ruby => matches!(kind, "method" | "singleton_method"),
         Language::Php => matches!(kind, "function_definition" | "method_declaration"),
+        Language::Kotlin => kind == "function_declaration",
     }
 }
 
@@ -527,6 +537,9 @@ fn parameters(language: Language, function: Node, source: &[u8]) -> Option<Arity
     }
     if language == Language::Php {
         return crate::php::arity(function);
+    }
+    if language == Language::Kotlin {
+        return crate::kotlin::arity(function, source);
     }
     let list = function.child_by_field_name("parameters")?;
     if language == Language::CSharp {
