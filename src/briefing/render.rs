@@ -1191,9 +1191,7 @@ pub(crate) fn render_peers_placed(
         } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
             line.push_str(" (process no longer confirmed running)");
         }
-        if let Some(limited) = &peer.limited {
-            line.push_str(&super::limited::text(limited));
-        }
+        line.push_str(&super::limited::text(peer.limited.as_ref()));
         line.push(':');
         // The same task first (issue #537), so a shortened line keeps it;
         // the peer's task line, kept for it, comes after its files.
@@ -1261,9 +1259,7 @@ pub(crate) fn render_peers_placed(
             .filter(|full| full.len() <= PEER_LINE_LIMIT + 1);
         // A peer known only by where it looked says nothing without it. One
         // whose only news is that it ended or may have, is told that alone.
-        let status = peer.ended
-            || peer.limited.is_some()
-            || peer.liveness == Some(langspan_core::LivenessStatus::Unknown);
+        let status = super::limited::status_only(peer);
         let bare = line.ends_with(':') && !(status && peer.looking.is_empty());
         if line.ends_with(':') && !bare {
             line.pop();
