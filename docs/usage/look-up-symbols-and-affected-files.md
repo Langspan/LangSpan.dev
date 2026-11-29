@@ -20,8 +20,8 @@ a `const` or `constexpr` object unless it is `extern`. A function declared in
 a class, or defined under a qualified name such as `Orders::place`, is a
 method; a named namespace is a module; a template's signature keeps its
 `template <...>`.
-A Kotlin definition (`.kt`, `.kts`) is exported unless it is `private` or
-`internal`. A `fun` in a class, object or interface is a method and one inside
+A Kotlin definition (`.kt`, `.kts`) is exported unless it, or a class or
+object around it, is `private` or `internal`. A `fun` in a class, object or interface is a method and one inside
 a function is not indexed; a `const val`, a `val` at the top of a file and an
 enum entry are constants. `import shop.cart.Cart` resolves to
 `shop/cart/Cart.kt` under a directory above the importing file.
