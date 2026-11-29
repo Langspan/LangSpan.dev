@@ -9,7 +9,7 @@ use crate::{
     TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, one,
 };
 
-use crate::{GitTroubleKind, GitVerb};
+use crate::{GitTroubleKind, GitVerb, IntentPart};
 
 // Serde's internally tagged unit variants ignore extra fields. The empty struct
 // variant here preserves Command::Status while enforcing the wire contract.
@@ -104,6 +104,9 @@ pub(super) enum CommandWire {
         changes: Vec<String>,
         #[serde(default)]
         reads: Vec<String>,
+        /// Typed parts (capability `intent_contracts`, issue #33).
+        #[serde(default)]
+        parts: Vec<IntentPart>,
     },
     IntentEnd {
         session_id: String,
