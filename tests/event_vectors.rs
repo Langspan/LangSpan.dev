@@ -56,6 +56,7 @@ vectors! {
     TrailRecorded => "trail-recorded-event-v10.json",
     TrailTaken => "trail-taken-event-v10.json",
     SessionStopped => "session-stopped-event-v10.json",
+    SessionLimited => "session-limited-event-v10.json",
     ToolBatchObserved => "tool-batch-observed-event-v10.json",
     BriefingDelivered => "briefing-delivered-event-v10.json",
     ContextAdded => "context-added-event-v10.json",

@@ -62,6 +62,7 @@ order. The table below is generated: each row's fields are
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) | none |
 | `same_task` | a briefing peer's `same_task` (issue #537) | none |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) | none |
+| `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) | none |
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) | 6 |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) | none |

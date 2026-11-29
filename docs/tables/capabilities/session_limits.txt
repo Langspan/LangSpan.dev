@@ -1,0 +1,1 @@
+the `session_limited` event of a session that stopped on a usage or rate limit (issue #93)
