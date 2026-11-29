@@ -1,9 +1,14 @@
 {
   "name": "@langspan/client",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.16.2",
   "description": "A TypeScript client for the LangSpan coordination protocol",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/Langspan/LangSpan.dev/tree/main/clients/typescript",
+  "bugs": "https://github.com/Langspan/LangSpan.dev/issues",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Langspan/LangSpan.dev.git",
@@ -24,11 +29,12 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "prepack": "npm run build && cp ../../LICENSE LICENSE",
+    "prepack": "npm run build && cp ../../LICENSE ../../NOTICE .",
     "test": "node --test \"test/*.test.ts\"",
     "test:package": "node --test \"test/package/*.test.ts\""
   },

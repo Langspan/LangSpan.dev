@@ -67,7 +67,7 @@ test("the packed client installs into a project and works from its node_modules"
   const project = await mkdtemp(join(tmpdir(), "langspan-ts-pack-"));
   const coordinator = await startCoordinator();
   try {
-    // `prepack` builds dist/ with tsc and copies the repository's LICENSE.
+    // `prepack` builds dist/ with tsc and copies the repository's LICENSE and NOTICE.
     await run("npm", ["pack", "--pack-destination", project], { cwd: packageDir });
     const tarball = (await readdir(project)).find((name) => name.endsWith(".tgz"));
     assert.ok(tarball, "npm pack wrote no tarball");
@@ -77,7 +77,7 @@ test("the packed client installs into a project and works from its node_modules"
       cwd: project,
     });
     const installed = join(project, "node_modules/@langspan/client");
-    for (const file of ["LICENSE", "README.md", "dist/node.js", "dist/node.d.ts", "dist/protocol.js", "dist/protocol.d.ts"]) {
+    for (const file of ["LICENSE", "NOTICE", "README.md", "dist/node.js", "dist/node.d.ts", "dist/protocol.js", "dist/protocol.d.ts"]) {
       assert.ok(existsSync(join(installed, file)), `the installed package lacks ${file}`);
     }
     for (const folder of ["src", "test", "node_modules"]) {
@@ -94,5 +94,6 @@ test("the packed client installs into a project and works from its node_modules"
     // What `npm pack` built in the package folder.
     await rm(join(packageDir, "dist"), { recursive: true, force: true });
     await rm(join(packageDir, "LICENSE"), { force: true });
+    await rm(join(packageDir, "NOTICE"), { force: true });
   }
 });

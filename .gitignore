@@ -7,6 +7,7 @@
 !/tests/fixtures/store-*/*.sqlite3
 # The TypeScript client's dev tools, installed without a lockfile (docs/dependencies.md).
 /clients/typescript/node_modules
-# What `npm pack` builds there: the JavaScript, and the copy of LICENSE it ships.
+# What `npm pack` builds there: the JavaScript, and the copies of LICENSE and NOTICE it ships.
 /clients/typescript/dist/
 /clients/typescript/LICENSE
+/clients/typescript/NOTICE
