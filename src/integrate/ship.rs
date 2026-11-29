@@ -5,7 +5,7 @@
 //! never forced, never to the default branch. The owner's working tree,
 //! index, HEAD and branches are not read into or changed.
 
-use super::{Merge, merge_tree, new_commit, oid, remote_tip, revision, text, tree_of};
+use super::{Merge, merge_tree, oid, pick::Picked, remote_tip, revision};
 use crate::git;
 use std::{
     path::Path,
@@ -125,51 +125,21 @@ pub fn ship(
         );
     }
     let main = target(root, remote, branch, deadline)?;
-    // Each commit is checked before anything is fetched or made.
-    let mut picks = Vec::new();
-    for name in commits {
-        let commit = super::commit(root, name, deadline)?;
-        let parents = text(
-            root,
-            &["rev-list", "--parents", "-n", "1", &commit],
-            deadline,
-        )?;
-        match parents.split(' ').skip(1).collect::<Vec<_>>().as_slice() {
-            [parent] => picks.push((commit, (*parent).to_owned())),
-            [] => return Err(format!("{name} has no parent; nothing was shipped").into()),
-            _ => {
-                return Err(format!(
-                    "{name} is a merge commit, and ship replays single commits; name the commits it merged instead. Nothing was shipped"
-                )
-                .into());
-            }
-        }
-    }
+    let picks = super::pick::picks(root, commits, deadline)?;
     let exists = super::remote_branch_tip(root, remote, branch, deadline)?.is_some();
     let onto = format!("{remote}/{}", if exists { branch } else { &main });
     let base = remote_tip(root, remote, if exists { branch } else { &main }, deadline)?;
-    let scratch = crate::rewrite::Scratch::new()?;
-    let (mut tip, mut count) = (base.clone(), 0);
-    for (commit, parent) in picks {
-        let tree = match merge_tree(root, &tip, &commit, Some(&parent), deadline)? {
-            Merge::Clean(tree) => tree,
-            Merge::Conflict { paths, .. } => {
-                return Ok(Shipped::Conflict {
-                    branch: branch.into(),
-                    onto,
-                    commit,
-                    paths,
-                });
-            }
-        };
-        if tree == tree_of(root, &tip, deadline)? {
-            continue;
+    let (tip, count) = match super::pick::pick_onto(root, &base, &picks, deadline)? {
+        Picked::Tip { tip, count } => (tip, count),
+        Picked::Conflict { commit, paths, .. } => {
+            return Ok(Shipped::Conflict {
+                branch: branch.into(),
+                onto,
+                commit,
+                paths,
+            });
         }
-        let original = crate::rewrite::original(root, &commit, deadline)?;
-        let message = scratch.file("message", &original.message)?;
-        tip = new_commit(root, &tree, &tip, &message, &original.author, deadline)?;
-        count += 1;
-    }
+    };
     if tip == base {
         return Ok(Shipped::NothingToShip {
             branch: branch.into(),

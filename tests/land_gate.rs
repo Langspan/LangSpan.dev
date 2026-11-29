@@ -1,0 +1,336 @@
+#![cfg(unix)]
+//! `langspan land COMMIT...` (issue #725, ADR 0054): a session's own commits
+//! landed on the integration branch under the gate the repository declares.
+//! What is verified is Git (in-memory replay, a fast-forward push to a real
+//! remote), the coordinator's push turn across processes and a real gate
+//! command, so these run the real CLI against a real coordinator and real
+//! repositories.
+
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command as Process, Output, Stdio},
+    time::Duration,
+};
+
+mod support;
+use support::{Owned, git};
+
+/// Fails when the tree holds `fail.txt`; waits for `$LAND_HOLD` to exist,
+/// at most 20 s, when that is set.
+const GATE: &str = r#"#!/bin/sh
+if [ -n "$LAND_HOLD" ]; then
+  n=0; while [ ! -e "$LAND_HOLD" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done
+fi
+echo "gate ran on $(cat a.txt)"
+if [ -e fail.txt ]; then echo "error: fail.txt says $(cat fail.txt)"; exit 3; fi
+"#;
+const CONFIG: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
+
+struct World {
+    base: PathBuf,
+    daemon: Owned,
+}
+
+impl World {
+    fn new() -> Self {
+        let base = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ls-land-gate-{}-{}", std::process::id(), next()));
+        fs::create_dir(&base).unwrap();
+        let hub = base.join("hub.git");
+        git(
+            &base,
+            &["init", "-q", "--bare", "-b", "main", hub.to_str().unwrap()],
+        );
+        let work = base.join("work");
+        git(
+            &base,
+            &["clone", "-q", hub.to_str().unwrap(), work.to_str().unwrap()],
+        );
+        git(&work, &["config", "user.name", "Dev"]);
+        git(&work, &["config", "user.email", "dev@example.invalid"]);
+        git(&work, &["checkout", "-q", "-b", "trunk"]);
+        fs::create_dir(work.join(".langspan")).unwrap();
+        fs::write(work.join(".langspan/land.json"), CONFIG).unwrap();
+        fs::write(work.join("gate.sh"), GATE).unwrap();
+        fs::write(work.join("a.txt"), "base\n").unwrap();
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-q", "-m", "base"]);
+        git(&work, &["push", "-q", "origin", "trunk"]);
+        let state = base.join("state");
+        fs::create_dir(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        let daemon = support::coordinator(&state);
+        let world = Self { base, daemon };
+        let add = [
+            "workspace",
+            "add",
+            "app",
+            work.to_str().unwrap(),
+            "--request-id",
+            "ws",
+        ];
+        let added = world.land_cli(&add, &[]);
+        assert!(added.status.success(), "{added:?}");
+        world
+    }
+    fn work(&self) -> PathBuf {
+        self.base.join("work")
+    }
+    fn hub(&self) -> PathBuf {
+        self.base.join("hub.git")
+    }
+    fn command(&self, args: &[&str], env: &[(&str, &Path)]) -> Process {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
+            .current_dir(self.work())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .arg("--state-dir")
+            .arg(self.base.join("state"))
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        command
+    }
+    fn land_cli(&self, args: &[&str], env: &[(&str, &Path)]) -> Output {
+        let mut args = args.to_vec();
+        if args.first() != Some(&"workspace") {
+            args.extend(["--session", "s1"]);
+        }
+        self.command(&args, env).output().unwrap()
+    }
+    /// A commit on the shared checkout's `trunk`, by `author`, as `commit
+    /// --mine` would make it.
+    fn commit(&self, author: &str, file: &str, text: &str) -> String {
+        let work = self.work();
+        fs::write(work.join(file), text).unwrap();
+        git(&work, &["add", file]);
+        let name = format!("user.name={author}");
+        git(&work, &["-c", &name, "commit", "-q", "-m", file]);
+        git(&work, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+    fn hub_trunk(&self) -> String {
+        git(&self.hub(), &["rev-parse", "trunk"]).trim().to_owned()
+    }
+    fn hub_file(&self, file: &str) -> Option<String> {
+        let output = Process::new("git")
+            .arg("-C")
+            .arg(self.hub())
+            .args(["show", &format!("trunk:{file}")])
+            .output()
+            .unwrap();
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    /// Everything about the shared checkout a landing must not move.
+    fn checkout(&self) -> String {
+        let work = self.work();
+        [
+            &["symbolic-ref", "HEAD"][..],
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/heads/",
+            ],
+            &["status", "--porcelain"],
+            &["worktree", "list", "--porcelain"],
+        ]
+        .iter()
+        .map(|args| git(&work, args))
+        .collect()
+    }
+    fn queue(&self) -> serde_json::Value {
+        let output = self
+            .command(&["land-queue", "app", "--onto", "trunk", "--json"], &[])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        self.daemon.stop();
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+fn next() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn lands_only_the_named_commits_once_the_gate_passes_on_exactly_that_result() {
+    let w = World::new();
+    // Another session's commit sits between trunk and this session's.
+    w.commit("Other", "other.txt", "theirs\n");
+    let mine = w.commit("Alice", "mine.txt", "mine\n");
+    let before = w.checkout();
+    let landed = w.land_cli(&["land", &mine], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    assert!(said.contains("LANDED "), "{said}");
+    assert!(said.contains("1 commit(s)"), "{said}");
+    assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
+    assert_eq!(w.hub_file("other.txt"), None, "only the named commit lands");
+    let hub = w.hub();
+    assert_eq!(
+        git(&hub, &["log", "-1", "--format=%an %s", "trunk"]).trim(),
+        "Alice mine.txt"
+    );
+    assert_eq!(
+        git(&hub, &["rev-list", "--count", "trunk"]).trim(),
+        "2",
+        "linear"
+    );
+    assert_eq!(w.checkout(), before, "the shared checkout is not touched");
+    let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    assert_eq!(log, "gate ran on base\n");
+    // Landing the same commit again finds its change already there.
+    let again = w.land_cli(&["land", &mine], &[]);
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again));
+    assert!(text(&again).contains("Nothing to land"), "{}", text(&again));
+}
+
+#[test]
+fn a_failing_gate_lands_nothing_and_prints_its_real_error_first() {
+    let w = World::new();
+    let tip = w.hub_trunk();
+    let mine = w.commit("Alice", "fail.txt", "broken\n");
+    let refused = w.land_cli(&["land", &mine], &[]);
+    let stdout = String::from_utf8_lossy(&refused.stdout).into_owned();
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert_eq!(w.hub_trunk(), tip, "nothing was pushed");
+    let at = |needle: &str| {
+        stdout
+            .lines()
+            .position(|line| line.contains(needle))
+            .unwrap_or_else(|| panic!("{needle:?} not in {stdout}"))
+    };
+    assert!(
+        at("error: fail.txt says broken") < at("Not landed"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Nothing was pushed."), "{stdout}");
+    assert!(stdout.contains("land-gate-app.log"), "{stdout}");
+}
+
+#[test]
+fn the_gate_comes_from_the_integration_branch_not_from_the_commits_landed() {
+    let w = World::new();
+    let tip = w.hub_trunk();
+    w.commit("Alice", "fail.txt", "broken\n");
+    let weakened = r#"{"version": 1, "onto": "trunk", "gate": ["true"]}"#;
+    let mine = w.commit("Alice", ".langspan/land.json", weakened);
+    let first = git(&w.work(), &["rev-parse", "HEAD~1"]);
+    let refused = w.land_cli(&["land", first.trim(), &mine], &[]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("error: fail.txt says broken"),
+        "{}",
+        text(&refused)
+    );
+    assert_eq!(w.hub_trunk(), tip);
+}
+
+#[test]
+fn a_conflict_with_the_integration_branch_lands_nothing_and_shows_the_hunks() {
+    let w = World::new();
+    let teammate = w.base.join("teammate");
+    git(
+        &w.base,
+        &[
+            "clone",
+            "-q",
+            "-b",
+            "trunk",
+            w.hub().to_str().unwrap(),
+            teammate.to_str().unwrap(),
+        ],
+    );
+    fs::write(teammate.join("a.txt"), "theirs\n").unwrap();
+    git(&teammate, &["commit", "-q", "-am", "theirs"]);
+    git(&teammate, &["push", "-q", "origin", "trunk"]);
+    let tip = w.hub_trunk();
+    let mine = w.commit("Alice", "a.txt", "mine\n");
+    let refused = w.land_cli(&["land", &mine], &[]);
+    let said = text(&refused);
+    assert_eq!(refused.status.code(), Some(2), "{said}");
+    assert!(said.contains("conflicts with"), "{said}");
+    assert!(
+        said.contains("theirs") && said.contains("mine"),
+        "the hunks: {said}"
+    );
+    assert!(said.contains("Nothing was pushed."), "{said}");
+    assert_eq!(w.hub_trunk(), tip);
+}
+
+#[test]
+fn two_concurrent_landings_queue_for_the_push_turn_and_both_land() {
+    let w = World::new();
+    let first = w.commit("Alice", "one.txt", "1\n");
+    let second = w.commit("Bob", "two.txt", "2\n");
+    let hold = w.base.join("hold");
+    let one = Owned::spawn(&mut w.command(
+        &["land", &first, "--session", "s1"],
+        &[("LAND_HOLD", hold.as_path())],
+    ));
+    support::wait_until(
+        "the first landing to hold the turn",
+        Duration::from_secs(20),
+        || !w.queue()["holder"].is_null(),
+    );
+    let two = Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[]));
+    support::wait_until(
+        "the second landing to wait in line",
+        Duration::from_secs(20),
+        || {
+            w.queue()["waiting"]
+                .as_array()
+                .is_some_and(|line| line.len() == 1)
+        },
+    );
+    fs::write(&hold, "").unwrap();
+    let (one, two) = (one.wait_with_output(), two.wait_with_output());
+    assert_eq!(one.status.code(), Some(0), "{}", text(&one));
+    assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    assert_eq!(w.hub_file("one.txt").as_deref(), Some("1\n"));
+    assert_eq!(w.hub_file("two.txt").as_deref(), Some("2\n"));
+    let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
+    // `t` wrote the base commit (support::git).
+    assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
+}
+
+#[test]
+fn without_the_coordinator_nothing_lands() {
+    let mut w = World::new();
+    let tip = w.hub_trunk();
+    let mine = w.commit("Alice", "mine.txt", "mine\n");
+    w.daemon.stop();
+    let refused = w.land_cli(&["land", &mine], &[]);
+    let said = text(&refused);
+    assert_ne!(refused.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains("no landing without the coordinator"),
+        "{said}"
+    );
+    assert_eq!(w.hub_trunk(), tip);
+}

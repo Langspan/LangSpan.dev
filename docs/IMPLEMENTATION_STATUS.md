@@ -210,6 +210,18 @@ Fixed on `main` since the validation:
   staged and unstaged edit left as it was (`tests/ship.rs`). Pending: the
   default of the session's own commits since its last ship, an MCP tool, and
   a run from a real host in a shared checkout.
+- Issue #725, first part ([ADR 0054](adr/0054-landing-gate-declared-in-the-repository.md)):
+  `langspan land COMMIT...` without `--onto` cherry-picks the named commits
+  in memory onto the integration branch `.langspan/land.json` names and lands
+  them through the push turn, under the gate that file declares on that
+  branch, run on exactly the result; a failing gate prints the end of its
+  output first and pushes nothing, and nothing lands without the coordinator.
+  This repository's gate is `scripts/land-gate.sh`. Tested with real Git, a
+  bare remote, a real coordinator and a real gate script, including two
+  landings queued for the turn (`tests/land_gate.rs`). Pending: closing the
+  issues a landing fixes, the default of the session's unlanded commits, a
+  test that the gate covers CI's pull-request checks, retiring the dogfood
+  script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the

@@ -178,6 +178,7 @@ const COMMANDS: &[Flags] = &[
             "--timeout-s",
             "--session",
             "--wait-s",
+            "--root",
         ],
         apply: true,
         ..Flags::NONE

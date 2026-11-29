@@ -1,0 +1,1 @@
+{"version": 1, "onto": "trunk", "remote": "origin", "gate": ["sh", "scripts/land-gate.sh"], "timeout_s": 3600}
