@@ -13,6 +13,7 @@ use std::{
 };
 mod admit;
 mod deny;
+mod example_offer;
 mod git_trouble;
 mod lifecycle;
 mod main_moved;

@@ -475,6 +475,11 @@ fn lifecycle(
     // the peer briefing changed. It is never remembered as delivered.
     let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
         .map_or((None, None), |(text, placed)| (Some(text), placed));
+    // A worked example of a task like this one (roadmap C11), last.
+    let offer_room = room.saturating_sub(context.as_ref().map_or(0, |text| text.len() + 2));
+    let offer = (code.as_ref().filter(|(_, coverage)| coverage.scanned))
+        .and_then(|(matches, _)| session.example_offer(&ids, matches, offer_room));
+    let context = joined(context, offer);
     targets_note.push_str(&away_note);
     let told_since = since_section.is_some();
     let context = joined(since_section, context);

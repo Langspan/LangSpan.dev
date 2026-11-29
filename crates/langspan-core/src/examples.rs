@@ -288,22 +288,44 @@ pub struct ListedExample {
     /// Already offered to the session that asked.
     #[serde(default, skip_serializing_if = "crate::is_false")]
     pub offered: bool,
+    /// A live session other than the one that asked edited one of its files
+    /// within `BRIEF_HORIZON_MS`: that session's line is told, not this.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub peer_editing: bool,
 }
 
 /// The workspace's examples, newest first, each marked by `fresh` (what the
-/// index says of its helpers), its expiry at `wall_ms`, and whether
-/// `session_id` was offered it.
+/// index says of its helpers), its expiry at `wall_ms`, whether
+/// `session_id` was offered it, and whether another live session edited
+/// one of its files within the briefing horizon of `now_ms`.
 pub fn listed_examples(
     state: &State,
     workspace_id: &WorkspaceId,
     session_id: Option<&SessionId>,
-    wall_ms: u64,
+    (wall_ms, now_ms): (u64, u64),
     fresh: impl Fn(&Example) -> Option<bool>,
 ) -> Result<Vec<ListedExample>, CoreError> {
     validate_known_workspace(state, workspace_id.as_str())?;
     let offered = session_id
         .map(|session| state.examples_offered(workspace_id, session))
         .unwrap_or_default();
+    // Files a live peer edited recently, in this generation.
+    let editing: BTreeSet<&str> = state
+        .activity
+        .values()
+        .filter(|activity| {
+            activity.generation == state.generation
+                && session_id.is_none_or(|asking| activity.session_id != asking.as_str())
+                && crate::notices::live_session(state, &activity.session_id)
+                && state
+                    .sessions
+                    .get(activity.session_id.as_str())
+                    .is_some_and(|session| session.workspace_id == workspace_id.as_str())
+        })
+        .flat_map(|activity| &activity.touched)
+        .filter(|touched| now_ms.saturating_sub(touched.at_ms) <= crate::BRIEF_HORIZON_MS)
+        .map(|touched| touched.path.as_str())
+        .collect();
     let mut listed: Vec<ListedExample> = state
         .examples(workspace_id)
         .iter()
@@ -311,6 +333,10 @@ pub fn listed_examples(
             fresh: fresh(example),
             expired: wall_ms.saturating_sub(example.offered_wall_ms) >= EXAMPLE_EXPIRY_MS,
             offered: offered.contains(&example.example_id),
+            peer_editing: example
+                .files
+                .iter()
+                .any(|path| editing.contains(path.as_str())),
             example: example.clone(),
         })
         .collect();

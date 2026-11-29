@@ -229,4 +229,6 @@ export interface ListedExample {
   fresh?: boolean;
   expired?: boolean;
   offered?: boolean;
+  /** Another live session edited one of its files recently. */
+  peer_editing?: boolean;
 }
