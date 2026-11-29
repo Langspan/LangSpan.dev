@@ -310,7 +310,7 @@ const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), a
   + " return { scope: document.getElementById('value-scope').textContent, val: texts('[data-region=val] .kpi-label').join(), dora: texts('[data-region=dora] .kpi-label').join(),"
   + " work: texts('[data-region=work] .vv-work .kpi-label').join(), off: all('[data-region=dora] .vv-off [data-connect]').length, bands: all('[data-region=dora] .vv-band').length,"
   + " arrows: all('[data-region=val] .vv-delta').length, rels: all('.vv-rel').length, waiting: all('.vv-rel.vv-waiting').length, mixes: all('.vv-mix-bar[role=img]').length,"
-  + " ticks: all('.vv-tick').length, ranked: all('.vv-claims tbody tr').length, links: all('.vv-claims a').filter((a) => a.href.startsWith('https://github.com/')).length,"
+  + " ticks: all('.vv-tick').length, ranked: all('.vv-claims tbody tr').length, links: all('#value-view a').length,"
   + " needs: texts('[data-region=backlog] .vv-state strong').join(), ghosts: all('.vv-ghost').length, banner: !document.getElementById('value-connect').hidden,"
   + " plots: all('svg.vv-plot[role=img]').length, trends: all('svg.vv-plot .trend').length, sparks: all('svg.vv-spark').length, tables: all('.vv-table').length,"
   + " fit: all('svg.vv-plot').every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(200, s.parentElement.clientWidth)) < 1)"
@@ -381,7 +381,7 @@ async function valueView(p, live, axe) {
   // target's two marks. Backlog: the two open ranked issues, each a link.
   check(full.val === VALUE_VAL && full.dora === VALUE_DORA && full.arrows === 2 && full.rels === 2 && full.waiting === 1 && full.bands === 4
     && full.sparks === 2 && full.text.includes('Too few days for a trend') && full.mixes === 2 && full.ticks === 4 && full.ranked === 2
-    && full.links === 2 && full.off === 0 && full.ghosts === 0 && !full.banner && full.plots >= 8 && full.trends >= 1 && full.tables === 5 && full.errors === 0,
+    && full.links === 0 && full.off === 0 && full.ghosts === 0 && !full.banner && full.plots >= 8 && full.trends >= 1 && full.tables === 5 && full.errors === 0,
     'value: the pinned answer draws all five sections from its figures (' + JSON.stringify({ ...full, text: undefined }) + ')');
   check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
   // Delivery performance's four charts are the short ones.

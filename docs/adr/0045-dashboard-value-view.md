@@ -62,7 +62,8 @@ earlier pass (issue #730):
    20 % bugs and 10 % enablers, over 24 hours and 7 days.
 4. Backlog: open issues by their `type:` label, and the open issues with
    the highest weighted shortest job first (WSJF) in the repository's
-   `.langspan/wsjf.json`, as numbers and links; titles stay off the page.
+   `.langspan/wsjf.json`, by number; titles and links stay off the page,
+   which holds no address beyond its own origin.
 5. Coordination, what LangSpan did between agents: overlaps settled by
    agents, interface notices that reached dependents, agents working at
    once, and merged changes per agent, as numbers, with their charts under a

@@ -151,8 +151,7 @@ dialog.vv-sheet::backdrop { background: var(--vv-scrim); }
 /* Backlog: the open issues the repository ranks highest. */
 .vv-claims th, .vv-claims td { text-align: left; }
 .vv-claims .vv-n { text-align: right; white-space: nowrap; }
-.vv-claim { display: block; font-weight: 600; color: var(--accent-text); }
-.vv-claim:hover { text-decoration: underline; }
+.vv-claim { display: block; font-weight: 600; }
 .vv-how { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; font-weight: 400; }
 @media (max-width: 767px) {
   .vv-rel { grid-template-columns: 96px minmax(0, 1fr) 50px; gap: 8px; }
