@@ -1186,6 +1186,16 @@ pub(crate) fn render_peers_placed(
         if peer.same_task {
             line.push_str(" same task as yours: take a different part or agree who does it;");
         }
+        // Named contracts (issue #716), right after the task match: the
+        // meeting is what the reader has to settle before either writes.
+        for (verb, theirs, keys) in [
+            ("plans to change", "your intent changes or reads it", &peer.contract_changes),
+            ("plans to read", "your intent changes it", &peer.contract_reads),
+        ] {
+            for key in keys {
+                line.push_str(&format!(" {verb} contract {}; {theirs};", quoted(key)));
+            }
+        }
         // Shared files first: they are what the reader most needs if the
         // line has to be shortened. Each path's end is kept, to tell which
         // a cut left out.

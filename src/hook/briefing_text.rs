@@ -222,6 +222,8 @@ fn peer(id: &str, path: &str) -> PeerWork {
         overlap: vec![path.into(); 8],
         target_overlap: Vec::new(),
         same_task: false,
+        contract_changes: Vec::new(),
+        contract_reads: Vec::new(),
         relation: None,
         looking: Vec::new(),
         place_told: false,
@@ -258,6 +260,25 @@ fn the_same_task_is_said_first_and_names_the_peers_task() {
     same.same_task = false;
     let text = render_briefing(&briefing(vec![same]));
     assert!(!text.contains("same task"), "{text}");
+}
+
+/// Issue #716: a contract two intents meet on is named with what each does to it.
+#[test]
+fn a_met_contract_is_named_with_what_each_session_does_to_it() {
+    let mut other = targeting("alice", "src/http.rs");
+    other.contract_changes = vec!["event-types".into()];
+    other.contract_reads = vec!["mcp-tools".into()];
+    let text = render_briefing(&briefing(vec![other]));
+    assert!(
+        text.contains(
+            r#" plans to change contract "event-types"; your intent changes or reads it;"#
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#" plans to read contract "mcp-tools"; your intent changes it;"#),
+        "{text}"
+    );
 }
 
 #[test]
