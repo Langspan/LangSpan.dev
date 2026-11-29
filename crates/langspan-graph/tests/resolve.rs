@@ -272,3 +272,29 @@ fn every_candidate_is_a_normalized_workspace_path() {
         });
     }
 }
+
+#[test]
+fn a_ruby_require_relative_is_the_file_beside_the_importer_and_a_require_is_not_read() {
+    let files = ["lib/shop/cart.rb", "lib/json.rb", "lib/shop/util/money.rb"];
+    assert_eq!(
+        targets(
+            Language::Ruby,
+            "require_relative 'cart'\nrequire 'json'\nrequire_relative \"util/money\"\nrequire_relative name\n"
+        ),
+        ["./cart", "json", "./util/money"]
+    );
+    assert_eq!(
+        resolved("lib/shop/orders.rb", "./cart", &files).as_deref(),
+        Some("lib/shop/cart.rb")
+    );
+    assert_eq!(
+        resolved("lib/shop/orders.rb", "./util/money", &files).as_deref(),
+        Some("lib/shop/util/money.rb")
+    );
+    assert_eq!(
+        resolved("lib/shop/orders.rb", "../json", &files).as_deref(),
+        Some("lib/json.rb")
+    );
+    assert_eq!(resolved("lib/shop/orders.rb", "json", &files), None);
+    assert_eq!(resolved("orders.rb", "../../etc/passwd", &files), None);
+}
