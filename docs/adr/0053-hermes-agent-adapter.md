@@ -139,9 +139,8 @@ The host asks its user to approve each new `(event, command)` pair on first
 use. LangSpan never writes the host's allowlist: approving a hook is the
 owner's decision. Until it is approved, a gateway, cron or ACP session skips
 the hook with a warning. `doctor` reports the install, and that a Hermes
-session is coordinated only in the directory its gateway started in, until
-[issue #719](https://github.com/Langspan/LangSpan.dev/issues/719) is
-decided.
+session is placed by its profile's `state.db`
+([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719), below).
 
 ### Failure
 
@@ -177,8 +176,15 @@ second repository reported the first one's. Such a session is placed in the
 wrong workspace, and its relative paths are resolved there. No hook event
 carries the session's own directory; the host keeps it per task, and in
 its `state.db`. [Issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)
-decides how to find it; until then a Hermes session is coordinated
-correctly only in the directory its gateway started in.
+decided how to find it: the hook reads the `cwd` column of the `sessions`
+row whose `id` is the event's session ID, from `$HERMES_HOME/state.db`
+(default `~/.hermes/state.db`), opened read-only with a 500 ms busy wait. The
+event's own `cwd` is never used. A missing file, table, row or empty value
+gives no decision, never a guess, so a session that cannot be placed is not
+coordinated rather than coordinated in the wrong repository. The column
+names come from the issue's reading of the host's source and are tested
+against a SQLite file of that shape; a run of a real host against its own
+`state.db` is still to do.
 
 Still unverified: the first-use approval prompt (the run used
 `--accept-hooks`), `patch` in V4A mode, `search_files`, a session ID

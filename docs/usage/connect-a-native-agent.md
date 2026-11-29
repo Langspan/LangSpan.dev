@@ -341,12 +341,14 @@ evidence and what is still unverified.
 ## The Hermes agent
 
 The Hermes agent adapter is built from the host's documentation and source
-and checked against a real run of v0.23.5. **A Hermes session is coordinated
-only in the directory its gateway started in.** `hermes chat` runs the agent
-and its hooks in the host's gateway process, and each hook reports that
+and checked against a real run of v0.23.5. **A Hermes session is placed in the
+directory its profile's `state.db` records for it.** `hermes chat` runs the
+agent and its hooks in the host's gateway process, and each hook reports that
 process's directory, not the session's
-([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)). Start
-the gateway (`hermes gateway run`) in the repository you work in. The host
+([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)). The hook
+reads the session's directory from `$HERMES_HOME/state.db` (default
+`~/.hermes/state.db`), read-only, by session ID. A session with no row there,
+or no readable database, gets no decision. The host
 reads shell hooks from its profile's `config.yaml`, not from a project, so
 only the user-level install covers it, and only when named:
 

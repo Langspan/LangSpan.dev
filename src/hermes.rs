@@ -28,6 +28,8 @@ use std::{io::Read, time::Instant};
 
 use crate::hosts::HERMES_SOURCE as SOURCE;
 
+mod state;
+
 #[derive(Debug, Deserialize)]
 struct HostEvent {
     hook_event_name: String,
@@ -80,7 +82,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     }
 }
 
-fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
+fn dispatch(mut event: HostEvent, config: &Config, deadline: Instant) -> Reply {
     let Some(session) = event
         .session_id
         .as_deref()
@@ -92,6 +94,17 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
             "Hermes event lacks a usable session identity",
         );
     };
+    // The event's own `cwd` is the gateway's directory; the session's is in
+    // the profile's `state.db`. Without it there is no workspace to decide in.
+    match state::session_directory(event.session_id.as_deref().unwrap_or_default()) {
+        Ok(directory) => event.cwd = Some(directory),
+        Err(detail) => {
+            return Reply::none(
+                "unsupported",
+                format!("{detail}; the Hermes session's directory is unknown, so no decision"),
+            );
+        }
+    }
     let extra = event.extra.as_ref();
     let phase = match event.hook_event_name.as_str() {
         "pre_llm_call" => return turn(&event, &session, config, deadline),

@@ -24,8 +24,10 @@ real host. The [Hermes agent](adr/0053-hermes-agent-adapter.md) ran for real
 (Hermes 0.23.5, a local model; events in `fixtures/hermes-0.23.5`, replayed by
 `tests/hermes.rs`): a write to a held file and a stale patch were refused
 with LangSpan's reason, and the first turn was briefed. Its hooks report the
-gateway's directory, not the session's, so a session is coordinated only in
-the directory its gateway started in (issue #719). Gemini CLI support was
+gateway's directory, not the session's, so the hook reads the session's
+directory from the profile's `state.db` and gives no decision without it
+(issue #719; tested against a SQLite file of the documented shape, not yet
+against a real host's `state.db`). Gemini CLI support was
 removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
 and `uninstall --hosts gemini-cli` still removes an earlier install.
