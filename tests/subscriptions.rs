@@ -108,20 +108,45 @@ fn a_subscriber_that_reconnects_after_its_last_seq_receives_what_it_missed_in_or
     }
 }
 
+/// How many lines of `bytes` bytes, each written on its own, a Unix socket
+/// takes before a write would wait: what the kernel holds for a client that
+/// stops reading. Linux holds several times what macOS does.
+fn socket_buffer_frames(bytes: usize) -> usize {
+    use std::io::{ErrorKind, Write};
+    let (mut writer, _reader) = std::os::unix::net::UnixStream::pair().unwrap();
+    writer.set_nonblocking(true).unwrap();
+    let mut line = vec![b'x'; bytes.max(1)];
+    *line.last_mut().unwrap() = b'\n';
+    let mut frames = 0;
+    loop {
+        match writer.write(&line) {
+            Ok(_) => frames += 1,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return frames,
+            Err(e) => panic!("measuring the socket buffer: {e}"),
+        }
+    }
+}
+
 /// The client's queue in the coordinator holds 256 frames; the kernel's
 /// socket buffer holds some more. Past both, one resync and the close.
 #[test]
 fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
+    const QUEUE_FRAMES: usize = 256;
     let coordinator = Coordinator::start(json!({"io_timeout_ms": 5000}));
     coordinator.workspace("app", &["src/a.rs"]);
     coordinator.session("alice", "app");
     coordinator.session("bob", "app");
     let (mut client, _) = subscribe_bob(&coordinator, Transport::Socket, None);
-    let mut sent = Vec::new();
-    for n in 0..400 {
+    let mut sent = vec![coordinator.edit("e-first", "alice", "src/a.rs")];
+    let first = client.frame();
+    let mut delivered = vec![first["seq"].as_u64().unwrap()];
+    // Enough edits to fill the socket buffer and then the queue, whatever
+    // this kernel's buffer holds; a fixed count filled macOS's but not
+    // Linux's. The margin covers frames that grow as `seq` gains digits.
+    let edits = socket_buffer_frames(first.to_string().len() + 1) + QUEUE_FRAMES + 64;
+    for n in 0..edits {
         sent.push(coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"));
     }
-    let mut delivered = Vec::new();
     let resync = loop {
         let frame = client.frame();
         match frame["type"].as_str() {
