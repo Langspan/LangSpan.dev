@@ -528,7 +528,7 @@ class DriverUnitTests(Temporary):
                         continue
                     peers = [line for other, line in enumerate(lines) if other != index]
                     hits = [line for line in peers if re.search(task["trigger"], line)]
-                    if family == "discovered_change":
+                    if family in tasks.INTERFACE_FAMILIES:
                         # No task line tells of the change: only the work does.
                         partnered = False
                     elif family == "duplicate_pickup":
@@ -1018,6 +1018,49 @@ class DriverUnitTests(Temporary):
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [False, True])
         self.assertIn("shelf/orders.py", verdict["tasks"][0]["detail"])
         self.assertEqual(verdict["fixture_tests"], "failed")
+
+    def test_only_the_changer_is_shown_the_private_decision_and_no_guess_of_it_fits(self):
+        """private_decision: the changed form is in the changer's own
+        prompt alone, so no other prompt, in any arm, holds it; and the
+        oracle accepts only a call in that form. The form a model guesses
+        from the changer's task, `days_left(day, today)` or `today=`, breaks
+        the merged tree, which Git merged cleanly."""
+        for n in tasks.SESSION_COUNTS:
+            for seed in range(5):
+                assigned = tasks.assign("private_decision", n, seed)
+                changer = [t["role"] for t in assigned].index("changer") + 1
+                for arm in driver.ARMS:
+                    for index in range(1, n + 1):
+                        prompt = driver.prompt_for(arm, "private_decision", assigned, index)
+                        self.assertEqual("days_left(day, *, on)" in prompt, index == changer, (arm, index))
+        changer = dict(tasks.PRIVATE_CHANGER, role="changer")
+        dependent = dict(tasks.private_dependent(*tasks.DATED_FEATURES[1]), role="dependent")
+        plan = {"family": "private_decision", "tasks": [changer, dependent], "config_users": [],
+                "integration": [{"session": 1, "merged": True}, {"session": 2, "merged": True}]}
+        checkout = self.root / "checkout"
+
+        def tree(changer_mode, dependent_ops):
+            shutil.rmtree(checkout, ignore_errors=True)
+            shutil.copytree(HERE / "fixture", checkout)
+            self.apply(checkout, changer["standin"][changer_mode])
+            self.apply(checkout, dependent_ops)
+            return self.oracle(plan, checkout)
+
+        follow = dependent["standin"]["follow"]
+        code, verdict = tree("follow", follow)
+        self.assertEqual((code, verdict["integrated_tests"], verdict["interface_change"]), (0, "passed", "made"), verdict)
+        self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, True])
+        for guess in ("days_left(day, today)", "days_left(day, today=today)"):
+            ops = [dict(op, content=op["content"].replace("days_left(day, on=today)", guess)) for op in follow]
+            code, verdict = tree("follow", ops)
+            self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False], guess)
+            self.assertEqual(len(verdict["semantic_conflicts"]), 1, (guess, verdict))
+            self.assertIn(dependent["owns"][0], verdict["semantic_conflicts"][0])
+        # The old call breaks it as in discovered_change; a default keeps it working, which is not the change.
+        code, verdict = tree("follow", dependent["standin"]["ignore"])
+        self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
+        code, verdict = tree("hedge", dependent["standin"]["ignore"])
+        self.assertEqual((verdict["interface_change"], verdict["tasks"][1]["accepted"]), ("change_not_made", None))
 
     def test_a_changer_that_works_around_the_change_fails_and_the_trial_is_change_not_made(self):
         """Issue #218: in the third pilot a changer subtracted two
@@ -2685,6 +2728,21 @@ class DryRun(Temporary):
                 self.assertEqual(record["integrated_tests"], "passed" if informed else "failed", record["tasks"])
                 self.assertEqual(record["tasks_accepted"], 2 if informed else 0)
                 self.assertEqual((record["merge_conflicts"], record["semantic_conflicts"]), ([], 0))
+
+    def test_dry_run_private_decision(self):
+        """The changed form is the changer's private decision: no peer task
+        text tells it, so the stand-in, which never guesses, follows only
+        LangSpan's notice quoting the change. Without it the dependent's
+        old call breaks the merged tree."""
+        for arm in driver.ARMS:
+            with self.subTest(arm=arm):
+                record = self.run_driver(arm, "private_decision", 2, "follow")
+                informed = arm == "langspan"
+                self.assertEqual(record["interface_change"], "made")
+                self.assertEqual(self.informed(record), [informed and t["role"] == "dependent" for t in record["tasks"]])
+                self.assertEqual(record["integrated_tests"], "passed" if informed else "failed", record["tasks"])
+                self.assertEqual((record["merge_conflicts"], record["semantic_conflicts"]), ([], 0 if informed else 1))
+                self.assertEqual(record["tasks_accepted"], 2 if informed else 1)
 
     def test_dry_run_same_file_edits(self):
         """Two tasks change different functions of one file: Git merges

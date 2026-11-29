@@ -92,7 +92,9 @@ shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom
 3. **Work mix**: the landings of the last 24 hours and 7 days by kind
    (features, bugs, enablers, no type) as one bar each, with the target's
    two marks, from `.langspan/work-mix.json` or the default of 70, 20 and
-   10; then the numbers, and the landings by Conventional Commits type.
+   10; then the numbers, and the landings by Conventional Commits type;
+   then the sessions working now against the file's limit per area, by the
+   area of the issue each one's prompt names (with GitHub data on).
 4. **Backlog**: open issues by type, and the ten open ones the repository
    ranks highest by WSJF, by issue number (with GitHub data on).
 5. **Coordination**: what LangSpan did between agents.
@@ -193,11 +195,23 @@ answer:
   `.langspan/work-mix.json` as committed on that branch (issue #741), such as
   `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`; the
   shares are percent and add up to 100, and any other key or version is
-  refused with what is wrong. Its `state` is `none`, with the default of 70,
+  refused with what is wrong. Version 2 adds `"wip": {"per_area": N}`, the
+  most sessions working in one area at once, from 1 to 64, given as
+  `per_area`. Its `state` is `none`, with the default of 70,
   20 and 10 and how to declare one, when the branch has no such file. Each window of `delivery.mix` counts
   the landings by class in `classes`: `feat` is a feature, `fix` a bug fix,
   `test`, `docs`, `refactor`, `chore` and `ci` are enablers, and a change of
   any other type, or none, is `unclassified`.
+- `wip`: the sessions working now (a tool step in the last 10 minutes) and
+  how many of them name no issue, then, with GitHub data on, `areas`: for
+  each `area:` label of the issues their latest prompts name, its sessions,
+  its issue numbers, and `over` when the sessions pass `per_area`. Sessions
+  on an issue with no area label, or one GitHub didn't list, are in
+  `no_area`. `classes` counts the sessions by their issue's kind: a
+  `type: story` is a feature, `type: enabler` an enabler, `bug` or
+  `type: bug` a bug, and anything else `unclassified`. Only the issue number
+  is kept from a prompt; area label names are shown as text, at most 80
+  characters.
 - `tokens`: tokens and tokens per change, counted from the Claude Code
   transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them,
   with the uncached input, cache reads and output per change apart.

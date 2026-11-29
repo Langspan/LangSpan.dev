@@ -378,10 +378,12 @@ async function valueView(p, live, axe) {
   // Value delivered: the waiting row above v0.1.0. Delivery performance:
   // four keys with a band each, and a line where two days have a value
   // (releases and failure rate). Work mix: two bars, each with the
-  // target's two marks. Backlog: the two open ranked issues, each a link.
+  // target's two marks, then work in progress against the limit per area
+  // (issue #741). Backlog: the two open ranked issues, each a link.
   check(full.val === VALUE_VAL && full.dora === VALUE_DORA && full.arrows === 2 && full.rels === 2 && full.waiting === 1 && full.bands === 4
     && full.sparks === 2 && full.text.includes('Too few days for a trend') && full.mixes === 2 && full.ticks === 4 && full.ranked === 2
-    && full.links === 0 && full.off === 0 && full.ghosts === 0 && !full.banner && full.plots >= 8 && full.trends >= 1 && full.tables === 5 && full.errors === 0,
+    && full.text.includes('0 sessions working now, against a limit of 1 per area. No area is over it.')
+    && full.links === 0 && full.off === 0 && full.ghosts === 0 && !full.banner && full.plots >= 8 && full.trends >= 1 && full.tables === 6 && full.errors === 0,
     'value: the pinned answer draws all five sections from its figures (' + JSON.stringify({ ...full, text: undefined }) + ')');
   check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
   // Delivery performance's four charts are the short ones.

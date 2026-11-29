@@ -41,6 +41,12 @@ enforces the shared-checkout side of them: each session lands only its own
 lines, and one landing holds the turn at a time
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
+To limit how many sessions work in one area at once, give the work-mix file
+below a limit per area. The Value view then counts the sessions working now
+by the area of the issue each one's latest prompt names (its `area:` label on
+GitHub, with GitHub data on), and marks an area over the limit. The view
+reports the limit; it doesn't stop a session from starting.
+
 ## 4. Agree a work mix
 
 Decide what share of landings goes to features, bug fixes and enablers
@@ -48,9 +54,13 @@ Decide what share of landings goes to features, bug fixes and enablers
 others.
 
 To declare it, commit `.langspan/work-mix.json` to the landing branch, such
-as `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`. The
-Value view's Work mix section compares the last 24 hours and 7 days with
-that target. Without the file, it uses 70, 20 and 10.
+as `{"version": 2, "mix": {"feature": 70, "bug": 20, "enabler": 10}, "wip":
+{"per_area": 1}}`. Version 1 has no `wip`. The Value view's Work mix section
+compares the last 24 hours and 7 days with that target. Without the file, it
+uses 70, 20 and 10 and no limit per area. A landing's kind comes from its
+Conventional Commits type; the kind of an issue a session works on comes from
+its `type:` label (`type: story` is a feature, `type: enabler` an enabler,
+and `bug` or `type: bug` a bug).
 
 ## 5. Stop the line on red
 

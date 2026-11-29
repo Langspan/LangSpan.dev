@@ -58,8 +58,21 @@ var LangSpanValue = (function () {
     const hours = num(a.window_hours) || 4;
     return { error, asof: at(a.asof), hours, days: Math.round((rows.length * hours) / 24), rows,
       day: figures(answered.map((s) => s.last_24h)), before: figures(answered.map((s) => s.previous_24h)),
-      coordination, delivery, tokens, github, connect: ["off", "no_cli", "signed_out"].includes(github.state),
+      coordination, delivery, tokens, github, connect: ["off", "no_cli", "signed_out"].includes(github.state), wip: wip(a.wip),
       confounders: Array.isArray(a.confounders) ? a.confounders.filter((c) => typeof c === "string") : [] };
+  }
+
+  // Work in progress by area (issue #741): each area's sessions and issues,
+  // over the policy's limit when the answer says so, then the sessions whose
+  // issue has no area; or why there are no areas.
+  function wip(section) {
+    const s = obj(section), count = (v) => num(v) || 0;
+    const issues = (v) => (Array.isArray(obj(v).issues) ? obj(v).issues.filter((n) => num(n) !== null) : []);
+    const rows = list(s.areas).map((a) => ({ area: text(a.area), sessions: count(a.sessions), issues: issues(a), over: a.over === true }));
+    const none = obj(s.no_area);
+    if (count(none.sessions)) rows.push({ area: "", sessions: count(none.sessions), issues: issues(none), over: false });
+    return { ok: s.state === "ok", why: text(s.error) || text(s.detail), limit: num(s.per_area), working: count(s.working),
+      no_issue: count(s.no_issue), rows, over: rows.filter((r) => r.over).length };
   }
 
   // A figure and its unit, as the strip shows them.
@@ -310,5 +323,5 @@ var LangSpanValue = (function () {
       + ". Refusals before then, or before the coordinator last started, are not known. The Live view says how to rebind the workspace.";
   }
 
-  return { model, figures, tile, dora, daily, delivered, mix, spark, delta, trend, ceiling, plot, ghost, table, steps, refused, FORMAT, DORA, WORK };
+  return { model, figures, tile, dora, daily, delivered, mix, wip, spark, delta, trend, ceiling, plot, ghost, table, steps, refused, FORMAT, DORA, WORK };
 })();

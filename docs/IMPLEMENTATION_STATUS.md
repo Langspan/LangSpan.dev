@@ -416,7 +416,13 @@ marketplace has run.
   two families at N = 2 and 5) shows worktrees alone failing every combined
   build, and awareness only and LangSpan passing every one. LangSpan used
   more tokens and showed no gain over plain awareness on those families, and
-  the cross-machine arm delivered no interface notice. The duplicate-pickup
+  the cross-machine arm delivered no interface notice. A second matrix
+  ([private_decision](evidence/k1-private-decision/README.md), 30 trials, N = 2
+  and 5) uses a change whose form only its author's session knows. There
+  LangSpan passed 10 of 10 combined builds, and awareness only and worktrees
+  alone passed 0 of 20, at about 1.25 to 1.54 times awareness only's tokens.
+  It is one family built for that case, and it does not measure rework in
+  real work. The duplicate-pickup
   and same-file-edit families have seeded tasks and oracles, tested in dry
   runs only; no live trial has run them.
 - Windows transport is not available. Of [ADR 0055](adr/0055-windows.md)'s
