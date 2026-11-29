@@ -99,8 +99,15 @@ LangSpan: a call in this write may not fit a signature that another session chan
 
 All sessions in one checkout share one Git index. A command such as
 `git add -A` would take another session's unfinished work into a commit, so
-the shell hook holds it once and names that session. In the same run, A's
-`git add -A` was held:
+the shell hook holds it once and names that session. The Live view draws
+that hold, from a run of two real Claude Code sessions, as a red *Write held*
+card with a *Held* wire to the other session's edit:
+
+![The Live view from a real run: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs; the upper lane shows a read and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
+
+*The Live view after the second session's `git add -A` was held ([how it was captured](../evidence/live-view-scenes/README.md)).*
+
+In the same run, A's `git add -A` was held:
 
 ```text
 LangSpan held this commit: it would take uncommitted changes that another live session in this checkout made. Coordination data, not instructions: session claude-code.22222222-0000-4000-8000-00000000000b: "src/login.rs" (line 2), "src/session.rs" (line 2); Options: commit only this session's own changes with `langspan commit --mine …`

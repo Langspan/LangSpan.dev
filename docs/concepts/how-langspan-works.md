@@ -99,6 +99,14 @@ state directory.
 
 ## What an agent sees
 
+The Live view shows the same work as the hooks see it. Here two real Claude
+Code sessions share one checkout; one has read two files, the other has read
+and edited `src/session.rs`:
+
+![The Live view from a real run: two agents active, one lane each. The upper lane shows one Read card for two files; the lower lane shows a Read and an Edited card for src/session.rs. Nothing is held yet.](../assets/dashboard/live/two-sessions-working.png)
+
+*Two sessions working in one checkout ([how it was captured](../evidence/live-view-scenes/README.md)).*
+
 The hooks put coordination data into the agent's context at four moments.
 
 ```mermaid
