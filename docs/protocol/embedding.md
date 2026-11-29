@@ -12,9 +12,11 @@ built today.
 
 The client is in [`clients/typescript`](../../clients/typescript/package.json).
 It needs Node 22.18 or later, which runs TypeScript without a build step. It
-has no runtime dependencies. It isn't published to npm yet. Node doesn't
-strip types from files under `node_modules`, so use it in one of two ways:
+has no runtime dependencies. Use it in one of three ways:
 
+- Install it from npm: `npm install @langspan/client`. The published package
+  holds JavaScript and type declarations, which `node_modules` needs: Node
+  doesn't strip types from files there.
 - Import it by path from a checkout of this repository, as the example below
   does.
 - Build the package and install the tarball. Run `npm ci` and then `npm pack`
