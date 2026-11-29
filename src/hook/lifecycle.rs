@@ -22,6 +22,9 @@ struct LifecycleEvent {
     error: Option<Value>,
     /// PostToolBatch's calls. Only each call's `tool_use_id` is read.
     tool_calls: Option<Value>,
+    /// A stop's transcript, opened only with `--usage on` (issue #92).
+    transcript_path: Option<String>,
+    agent_transcript_path: Option<String>,
 }
 
 /// The end of a reply or of a tool batch: bookkeeping, never a decision.
@@ -781,11 +784,25 @@ fn turn_event(event: LifecycleEvent, source: &str, config: &Config, deadline: In
     // The prompt whose reply finished, which ends a between-step watcher
     // started for it (issue #214). A subagent's stop ends no prompt.
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
-    match kind {
+    // Claude Code's transcript format only; the transcript is never opened
+    // unless usage is on.
+    let transcript = match &kind {
+        TurnKind::Stop { .. } => Some(event.transcript_path),
+        TurnKind::SubagentStop => Some(event.agent_transcript_path),
+        TurnKind::Batch { .. } => None,
+    }
+    .filter(|_| config.usage && source == crate::claude_code::SOURCE);
+    let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
         TurnKind::Stop { failure } => session.stop(&own, failure, prompt, false),
         TurnKind::SubagentStop => session.stop(&own, None, None, true),
+    };
+    // A session the coordinator never saw has no counts to keep either.
+    if let Some(transcript) = transcript.filter(|_| reply.coverage != "no_session") {
+        let recorded = session.record_usage(&own, transcript.as_deref());
+        reply.detail.push_str(&recorded);
     }
+    reply
 }
 
 impl Session<'_> {
