@@ -82,10 +82,9 @@ fn released() -> Vec<String> {
         .collect()
 }
 
-/// The releases that need a store directory and have none: those older than
-/// `current`, the version the manifest names. The stores are built from a
-/// release's tag, so the version being released is never asked for them
-/// (issue #566, `support/releases.rs`).
+/// The releases that need a store directory and have none: `current`, the
+/// version the manifest names, and every older one. The release pull request
+/// carries its own stores (issue #566, ADR 0058, `support/releases.rs`).
 fn missing_stores<'a>(
     releases: &'a [String],
     current: &str,
@@ -102,27 +101,28 @@ fn versions(list: &[&str]) -> Vec<String> {
     list.iter().map(|v| v.to_string()).collect()
 }
 
-/// A release PR, and main once 0.9.0 is published, carry 0.9.0: no store is
-/// asked of it, while an older release without one is still missing.
+/// ADR 0058: a release PR, and main once 0.9.0 is published, carry 0.9.0,
+/// and the release PR carries its stores: a 0.9.0 without them is missing,
+/// as is an older release without them.
 #[test]
-fn the_version_being_released_needs_no_stores_yet() {
+fn the_version_being_released_needs_its_stores() {
     let releases = versions(&["0.9.0", "0.8.0", "0.7.0"]);
     let missing = missing_stores(&releases, "0.9.0", |r| r == "0.8.0");
-    assert_eq!(missing, ["0.7.0"]);
+    assert_eq!(missing, ["0.9.0", "0.7.0"]);
 }
 
-/// Issue #566: the next release PR, at 0.10.0, needs the 0.9.0 stores.
+/// The next release PR, at 0.10.0, needs the 0.9.0 stores as well as its own.
 #[test]
 fn the_next_release_pr_needs_the_previous_release_stores() {
     let releases = versions(&["0.10.0", "0.9.0", "0.8.0"]);
-    let missing = missing_stores(&releases, "0.10.0", |r| r == "0.8.0");
+    let missing = missing_stores(&releases, "0.10.0", |r| r != "0.9.0");
     assert_eq!(missing, ["0.9.0"]);
 }
 
 /// A release that changed nothing the store holds still gets its own
 /// directory: the check is then mechanical, and a release cannot be missed.
-/// The version the manifest names is not asked for one; the release
-/// workflow opens the pull request that adds it.
+/// The version the manifest names is asked for one too: the release
+/// workflow pushes it to the release pull request (ADR 0058).
 #[test]
 fn every_release_has_a_golden_store_directory() {
     let releases = released();
@@ -141,9 +141,9 @@ fn every_release_has_a_golden_store_directory() {
     });
     assert!(
         missing.is_empty(),
-        "no golden stores for release {missing:?}: merge the pull request the release workflow \
-         opened for it, or write them with `bash scripts/golden-stores.sh VERSION` \
-         (docs/development-process.md, Releases)"
+        "no golden stores for release {missing:?}: wait for the release workflow to push them \
+         to the release pull request, or write them with \
+         `bash scripts/release-fixtures.sh VERSION` (docs/development-process.md, Releases)"
     );
 }
 
