@@ -155,7 +155,12 @@ once for each issue a landed commit's message closes (`Fixes #12`,
 ```
 
 `land` then prints `Closed #12`, or `Not closed: #12` when the command
-failed; the landing stands either way. Any other key is refused. `land` reads `onto` from your `HEAD`
+failed; the landing stands either way. Any other key is refused.
+
+Run `langspan land` with no commits to land your session's own: the commits
+`langspan commit --mine` made for this session on `HEAD` (Git's reflog
+records the session) that the integration branch has no copy of yet. It
+names the session as `--session` does, by default the one running it. `land` reads `onto` from your `HEAD`
 commit and the gate from the integration branch as fetched, so a commit
 can't change the gate it lands under. It cherry-picks the named commits in
 memory onto that branch, leaving out any whose change is already there, and

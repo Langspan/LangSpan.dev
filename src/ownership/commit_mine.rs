@@ -666,15 +666,24 @@ enum Attempt {
     Failed(String),
 }
 
+/// The reflog message of the branch move a commit by `session_id` makes:
+/// Git's own record of which session made which commit, which `land` with
+/// no commits named reads (issue #725).
+pub(crate) fn mine_reflog(session_id: &str) -> String {
+    format!("langspan commit --mine {session_id}")
+}
+
 /// Make the commit of `staged` on `head`, atomically: a private index built
 /// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`, and
-/// the branch moved only if it still points at `head`.
+/// the branch moved only if it still points at `head`, its reflog naming
+/// `session_id`.
 fn commit_on(
     root: &Path,
     git_dir: &Path,
     head: &str,
     staged: &[(FileDiff, Choice)],
     message: &str,
+    session_id: &str,
     deadline: Instant,
 ) -> Result<String, Attempt> {
     let failed = Attempt::Failed;
@@ -745,7 +754,7 @@ fn commit_on(
             &[
                 "update-ref",
                 "-m",
-                "langspan commit --mine",
+                &mine_reflog(session_id),
                 &target,
                 &commit,
                 head,
@@ -971,7 +980,15 @@ pub fn commit_mine(
             report.result = "nothing_to_commit";
             return Ok(report);
         }
-        match commit_on(&root, &git_dir, &head, &planned.staged, message, deadline) {
+        match commit_on(
+            &root,
+            &git_dir,
+            &head,
+            &planned.staged,
+            message,
+            session_id,
+            deadline,
+        ) {
             Ok(commit) => break (report, commit, taken_lines(&planned.staged)),
             Err(Attempt::Moved) if !moved => {
                 moved = true;

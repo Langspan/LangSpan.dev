@@ -126,7 +126,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  one new commit on top of it, only when that is
                                  certain. Your branches are never changed.
                                  Optional --remote (default origin), --request-id
-  land COMMIT... [--session ID] [--wait-s N] [--root DIR]
+  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR]
                                  Without --onto: land your own commits (oldest first)
                                  on the integration branch that .langspan/land.json
                                  names, cherry-picked in memory onto its newest tip,
@@ -134,6 +134,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  passes on exactly the result. Lands when run. Waits
                                  for the push turn, then pushes and retries as above.
                                  A failing gate prints the end of its output first.
+                                 With no COMMIT, the session's commit --mine commits
+                                 on HEAD that the branch has no copy of. Runs the
+                                 file's close_issue for each issue they fix.
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
