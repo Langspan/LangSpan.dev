@@ -335,6 +335,24 @@ same: --json --apply --state-dir --name --home
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan example list w
+alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
+same: --json --apply --state-dir --home
+--help -h
+  exit 0: the help
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
+## langspan example retire w e1 --request-id r1
+alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
+same: --json --apply --state-dir --home
+--help -h
+  exit 0: the help
+--request-id
+  exit 1: {"level":"error","message":"duplicate option --request-id"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan integrate check w --onto main --name n b -- true
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --apply --rebase --adapt-renames --symbols --state-dir --request-id --remote --timeout-s --session --home

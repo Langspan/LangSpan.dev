@@ -67,6 +67,8 @@ pub(crate) const COMMANDS: &[&str] = &[
     "check status w",
     "check auto w",
     "check flaky w",
+    "example list w",
+    "example retire w e1 --request-id r1",
     "integrate check w --onto main --name n b -- true",
     "land w --onto main --name n b",
     "ship feat c1",

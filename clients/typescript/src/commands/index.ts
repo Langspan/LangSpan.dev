@@ -46,6 +46,9 @@ import type {
   RecordCheckCommand,
   FlakyTestsCommand,
   ForgetFlakyTestCommand,
+  ExamplesCommand,
+  RetireExampleCommand,
+  ShowExampleCommand,
   AutoCheckEnableCommand,
   AutoCheckDisableCommand,
   CheckStatusCommand,
@@ -166,6 +169,7 @@ export const OPS = [
   "count",
   "dashboard",
   "events",
+  "examples",
   "flaky_tests",
   "forget",
   "forget_flaky_test",
@@ -232,6 +236,7 @@ export const OPS = [
   "report",
   "report_keys",
   "reserve",
+  "retire_example",
   "retract_message",
   "send_message",
   "session_end",
@@ -242,6 +247,7 @@ export const OPS = [
   "set_policy",
   "set_presence",
   "set_prompt_targets",
+  "show_example",
   "show_message",
   "status",
   "status_line",
@@ -299,6 +305,9 @@ export type Command =
   | RecordCheckCommand
   | FlakyTestsCommand
   | ForgetFlakyTestCommand
+  | ExamplesCommand
+  | RetireExampleCommand
+  | ShowExampleCommand
   | AutoCheckEnableCommand
   | AutoCheckDisableCommand
   | CheckStatusCommand

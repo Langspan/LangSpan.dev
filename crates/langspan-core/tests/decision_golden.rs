@@ -423,7 +423,8 @@ cases! {
         ForgetRemote, RemoteWithdrawn,
     ],
     "checks" => [
-        RecordCheck, RecordCheckPrepared, CheckStatus, FlakyTests, ForgetFlakyTest, AutoCheckEnable,
+        RecordCheck, RecordCheckPrepared, Examples, RetireExample, ShowExample, CheckStatus,
+        FlakyTests, ForgetFlakyTest, AutoCheckEnable,
         AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],

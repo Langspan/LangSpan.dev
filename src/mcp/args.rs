@@ -557,6 +557,15 @@ pub(super) struct FlakyTestsArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ExamplesArgs {
+    pub(super) workspace_id: String,
+    /// Your session ID: each example then says whether you were offered it.
+    #[serde(default)]
+    pub(super) session_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct LandCancelArgs {
     pub(super) workspace_id: String,
     pub(super) onto: String,

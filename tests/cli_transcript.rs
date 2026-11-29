@@ -382,6 +382,9 @@ cases! {
     Checks => "check status",
     FlakyTests => "flaky tests",
     FlakyTestForgotten => "forget flaky test",
+    Examples => "examples",
+    ExampleRetired => "retire example",
+    ExampleShown => "show example",
     Readiness => "landing readiness",
     Landed => "record landing",
     Turn => "take turn",
@@ -1073,6 +1076,22 @@ fn transcript_of_the_remaining_outcomes() {
         "forget flaky test",
         "r-k2",
         json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
+    );
+    // No example is kept here: the list is empty and nothing is retired.
+    t.request(
+        "examples",
+        "read",
+        json!({"op": "examples", "workspace_id": "w"}),
+    );
+    t.request(
+        "retire example",
+        "r-ex1",
+        json!({"op": "retire_example", "workspace_id": "w", "example_id": "ex-none"}),
+    );
+    t.request(
+        "show example",
+        "r-ex2",
+        json!({"op": "show_example", "session_id": "s1", "example_id": "ex-none"}),
     );
     t.request(
         "auto check enable",

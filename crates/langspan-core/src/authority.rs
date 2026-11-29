@@ -64,6 +64,9 @@ pub fn authority(command: &Command) -> Authority {
         | Command::RecordCheck { .. }
         | Command::FlakyTests { .. }
         | Command::ForgetFlakyTest { .. }
+        | Command::Examples { .. }
+        | Command::RetireExample { .. }
+        | Command::ShowExample { .. }
         | Command::AutoCheckDisable { .. }
         | Command::CheckStatus { .. }
         | Command::LandingReadiness { .. }

@@ -1934,6 +1934,63 @@ fn a_passing_check_after_the_last_write_leaves_an_example_naming_its_helpers() {
     assert_eq!(examples_recorded(&f).len(), 1);
 }
 
+/// `example list` over a real daemon and index: fresh while the helpers
+/// keep their signatures, stale once one changes, and gone once retired,
+/// with the retirement in the event log.
+#[test]
+fn an_example_is_listed_stale_after_a_helper_changes_and_retiring_it_is_logged() {
+    let f = Fixture::new(100);
+    invoices_task(&f, INVOICES);
+    f.check_run(&["true"]);
+    let list = || -> Value {
+        let (code, stdout, stderr) = f.cli(&["example", "list", "work", "--json"]);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        serde_json::from_str(&stdout).unwrap()
+    };
+    let listed = list();
+    let id = listed["examples"][0]["example"]["example_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(listed["examples"][0]["fresh"], true, "{listed}");
+    let (_, human, _) = f.cli(&["example", "list", "work"]);
+    assert!(
+        human.contains(r#"used: "paginate" in "src/api/page.rs""#),
+        "{human}"
+    );
+    // A helper's signature changes; once the index holds it, the example
+    // is stale.
+    fs::write(
+        f.root().join("src/api/page.rs"),
+        "pub fn paginate(n: u32, size: u32) -> u32 {\n    n + size\n}\n",
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while list()["examples"][0]["fresh"] != false {
+        assert!(Instant::now() < deadline, "never stale: {}", list());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (code, stdout, stderr) =
+        f.cli(&["example", "retire", "work", &id, "--request-id", "retire-1"]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("it is offered no more"), "{stdout}");
+    assert_eq!(list()["examples"], json!([]));
+    let request = Request::new(
+        "events",
+        Command::Events {
+            after: 0,
+            limit: 1000,
+        },
+    );
+    let Outcome::Events { events } = client::call(&f.state_dir(), &request).unwrap().outcome else {
+        panic!("no event page");
+    };
+    assert!(events.iter().any(|recorded| matches!(
+        &recorded.event,
+        Event::ExampleRetired { example_id, .. } if *example_id == id
+    )));
+}
+
 /// As above, with a check that fails after the last write: no example.
 #[test]
 fn a_failing_check_after_the_last_write_leaves_no_example() {

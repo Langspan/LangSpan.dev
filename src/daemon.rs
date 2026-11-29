@@ -1437,6 +1437,9 @@ mod unix {
                     } => graph_blind_spots(graph, store.state(), workspace_id, *limit)
                         .map_err(|message| (ErrorCode::IndexUnavailable, message)),
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
+                    Command::Examples { .. } => {
+                        super::example_lookup::listed(graph, store.state(), &command)
+                    }
                     Command::GraphSymbol { .. }
                     | Command::GraphReferences { .. }
                     | Command::GraphImpact { .. } => graph_query(graph, store.state(), &command)
