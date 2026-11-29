@@ -357,6 +357,7 @@ ProcessIdentity
 PromptTargets
 Publication
 PublishRow
+PushReason
 QUALIFIER_BYTES
 QueuedLanding
 RANK_CANDIDATES

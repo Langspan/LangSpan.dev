@@ -107,6 +107,7 @@ fn ready() -> State {
                 to_symbol: None,
                 remote: false,
                 sender_source: None,
+                now: false,
             },
             2,
         ),

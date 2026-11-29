@@ -2886,6 +2886,7 @@ fn a_senders_source_reaches_only_a_peer_with_sender_source() {
         to_symbol: None,
         remote: false,
         sender_source: Some("shell_hook".into()),
+        now: false,
     };
     let sent = command.clone();
     for_capabilities(Capabilities::ALL, &mut command);

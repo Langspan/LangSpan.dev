@@ -1,0 +1,1 @@
+{"version":10,"request_id":"m-7","command":{"op":"send_message","workspace_id":"demo","from":null,"to":"claude-code.b1","text":"Stop editing src/schema.rs; the migration is changing.","paths":["src/schema.rs"],"now":true}}

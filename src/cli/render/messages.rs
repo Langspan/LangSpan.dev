@@ -6,6 +6,8 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
     let Outcome::MessageSent {
         message,
         now_concerned,
+        pushed,
+        reason,
     } = outcome
     else {
         return;
@@ -48,6 +50,21 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
         } else {
             println!("Concerned now: {}.", sessions.join(", "));
         }
+    }
+    match (pushed, reason) {
+        (Some(true), _) => println!("Pushed into its running session now."),
+        (Some(false), Some(reason)) => println!(
+            "Not pushed: {}. It is told at its next hook instead.",
+            match reason {
+                langspan_core::PushReason::NotAccepting => "the session did not turn pushes on",
+                langspan_core::PushReason::NoListener => "no langspan mcp process of it is running",
+                langspan_core::PushReason::Timeout =>
+                    "its langspan mcp process did not confirm in time",
+                langspan_core::PushReason::RateLimited =>
+                    "it was pushed a message less than 30 seconds ago",
+            }
+        ),
+        _ => {}
     }
 }
 

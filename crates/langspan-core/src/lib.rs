@@ -36,6 +36,8 @@ mod observation;
 mod outcome;
 mod plan;
 mod policy;
+mod push;
+pub use push::PushReason;
 mod rank;
 mod recall;
 mod recent;
@@ -314,17 +316,22 @@ fn decide_checked(
             to_symbol,
             remote,
             sender_source,
-        } => messages::decide_send_message(
-            state,
-            workspace_id,
-            (from, sender_source),
-            to,
-            text,
-            (paths, to_paths, to_symbol),
-            *remote,
-            request_id,
-            now_ms,
-        ),
+            now,
+        } => push::check(*now, to.as_ref(), *remote)
+            .and_then(|()| {
+                messages::decide_send_message(
+                    state,
+                    workspace_id,
+                    (from, sender_source),
+                    to,
+                    text,
+                    (paths, to_paths, to_symbol),
+                    *remote,
+                    request_id,
+                    now_ms,
+                )
+            })
+            .map(|decision| push::not_yet(decision, *now)),
         Command::Handoff {
             session_id,
             text,

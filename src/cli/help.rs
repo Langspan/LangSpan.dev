@@ -380,11 +380,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   git-hook run pre-commit [--root DIR]
                                  What the installed hook runs: exits 10 to hold the
                                  commit, 0 otherwise (also when the check cannot run)
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on] [--now]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is
                                  from the owner. Each recipient is told once, at its
                                  next prompt or start (Claude Code: also mid-turn).
+                                 --now with --to pushes it into that session at once
+                                 when the session turned pushes on; the result says
+                                 whether it was pushed.
                                  --remote on also tells every session on other
                                  machines, for 30 minutes, where the owner shares
                                  messages. --to-symbol NAME tells the sessions working on a
