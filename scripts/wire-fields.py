@@ -4,7 +4,8 @@
 Usage: python3 -I -B scripts/wire-fields.py VERSION
 
 Reads the Rust sources at the tag vVERSION with `git show` (the checkout is
-never touched) and writes fixtures/wire-fields/VERSION.txt: every name that
+never touched), or at the commit RELEASE_REF names when it is set (HEAD on the
+release pull request, before the tag exists; ADR 0058), and writes fixtures/wire-fields/VERSION.txt: every name that
 the release's source files that derive `Deserialize` declare as a field (`name:` at the start of a line,
 which covers struct fields and struct variants) or as a serde rename, and each `outcome:TYPE` the release's `Outcome`
 enum has, one per line, sorted. The list over-approximates, because a function parameter
@@ -12,6 +13,7 @@ looks like a field, so it can only let an unknown field pass, never fail a
 known one. tests/protocol.rs checks that nothing sent to a release holds a
 name outside its list. Lists are frozen: an existing one is never replaced.
 """
+import os
 import re
 import subprocess
 import sys
@@ -50,7 +52,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     version = sys.argv[1]
-    tag = f"v{version}"
+    tag = os.environ.get("RELEASE_REF") or f"v{version}"
     files = [
         name
         for name in git("ls-tree", "-r", "--name-only", tag).splitlines()

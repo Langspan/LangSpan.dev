@@ -9,9 +9,12 @@ name: Release
 # it and runs the demonstration again; withdraw handles a failure, and after
 # a pass homebrew-tap updates the Homebrew formula and npm calls
 # npm-publish.yml to publish the npm packages.
-# release-fixtures and release-fixtures-pr open the pull request that adds
-# the release's golden stores and frozen event-type list, and when it merges
-# release-pr-refresh updates the open release pull request with main.
+# release-pr-fixtures and release-pr-fixtures-push add the release's golden
+# stores and frozen event-type list to the release pull request itself, so the
+# tag holds them (ADR 0058). After publishing, release-fixtures checks them;
+# for a tag without them it and release-fixtures-pr open a pull request that
+# adds them, and when it merges release-pr-refresh updates the open release
+# pull request with main.
 #
 # A draft first, so the assets are attached before anyone sees the release.
 # A release is immutable only when the repository setting "Enable release
@@ -93,6 +96,143 @@ jobs:
           fi
           gh workflow run check.yml --ref "$branch"
           gh workflow run content.yml --ref "$branch"
+
+  # ADR 0058: the release pull request carries its own golden stores and
+  # frozen lists, so the commit that bumps the version holds them, and so
+  # does the tag; publishing then turns no branch red. Each time
+  # release-please writes its pull request, this job builds them from the
+  # branch's head with scripts/release-fixtures.sh, unless the head holds
+  # them already. It builds and runs that code, so it gets no write token:
+  # it hands a patch to release-pr-fixtures-push.
+  release-pr-fixtures:
+    name: Golden stores and frozen list for the release pull request
+    needs: release-please
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.prs_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      head: ${{ steps.need.outputs.head }}
+      version: ${{ steps.need.outputs.version }}
+      written: ${{ steps.need.outputs.written }}
+    env:
+      BRANCH: release-please--branches--main--components--langspan
+      PR: ${{ needs.release-please.outputs.pr }}
+    steps:
+      - name: Check the release branch
+        run: |
+          set -euo pipefail
+          branch=$(jq -r '.headBranchName // empty' <<< "$PR")
+          if [ "$branch" != "$BRANCH" ]; then
+            echo "Unexpected release branch '$branch'; not building fixtures." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BRANCH }}
+          persist-credentials: false
+      - id: need
+        name: Whether the release pull request lacks its fixtures
+        run: |
+          set -euo pipefail
+          version=$(jq -r '."."' .release-please-manifest.json)
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -e "tests/fixtures/store-$version" ] || [ -e "fixtures/event-types/$version.txt" ]; then
+            echo "The release pull request holds the fixtures of $version already."
+            echo "written=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "written=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the toolchain from rust-toolchain.toml, and sqlite3
+        if: steps.need.outputs.written == 'true'
+        run: |
+          rustup toolchain install
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends sqlite3
+      - name: Write the fixtures
+        if: steps.need.outputs.written == 'true'
+        env:
+          VERSION: ${{ steps.need.outputs.version }}
+        run: bash scripts/release-fixtures.sh "$VERSION"
+      - name: Keep them as a patch
+        if: steps.need.outputs.written == 'true'
+        run: |
+          set -eu
+          git add -A
+          git diff --cached --binary > release-fixtures.patch
+          git diff --cached --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.need.outputs.written == 'true'
+        with:
+          name: release-pr-fixtures
+          path: release-fixtures.patch
+          if-no-files-found: error
+          retention-days: 7
+
+  # Commits release-pr-fixtures' patch onto the head it was built from and
+  # pushes it to the release branch, as the release app so the pull
+  # request's checks run again. Nothing from the checkout runs here, and the
+  # patch may touch only the paths the script writes. When release-please
+  # rewrote the branch meanwhile, the push is refused and nothing is lost:
+  # that rewrite started a run that builds the fixtures of the new head.
+  release-pr-fixtures-push:
+    name: Push the fixtures to the release pull request
+    needs: [release-please, release-pr-fixtures]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-pr-fixtures.outputs.written == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      BRANCH: release-please--branches--main--components--langspan
+      HEAD_SHA: ${{ needs.release-pr-fixtures.outputs.head }}
+      VERSION: ${{ needs.release-pr-fixtures.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write # push to the release branch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-pr-fixtures
+          path: ${{ runner.temp }}/fixtures
+      - name: Commit and push to the release branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SLUG: ${{ steps.app-token.outputs.app-slug }}
+          PATCH: ${{ runner.temp }}/fixtures/release-fixtures.patch
+        run: |
+          set -euo pipefail
+          git apply --index "$PATCH"
+          git diff --cached --name-only | while read -r path; do
+            case $path in
+              "tests/fixtures/store-$VERSION/"* | "fixtures/event-types/$VERSION.txt" | "fixtures/wire-fields/$VERSION.txt" | tests/protocol.rs | docs/*.md) ;;
+              *) echo "the patch touches $path, which release-fixtures.sh does not write" >&2; exit 1 ;;
+            esac
+          done
+          git -c user.name="$SLUG[bot]" -c user.email="$SLUG[bot]@users.noreply.github.com" \
+            commit -q -m "test: golden stores and frozen event-type list of v$VERSION (ADR 0058)"
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git"
+          if git push "$remote" "HEAD:refs/heads/$BRANCH"; then
+            exit 0
+          fi
+          now=$(git ls-remote "$remote" "refs/heads/$BRANCH" | cut -f1)
+          if [ "$now" != "$HEAD_SHA" ]; then
+            echo "The release branch moved from $HEAD_SHA to $now while the fixtures were built; the run that moved it builds them again."
+            exit 0
+          fi
+          echo "the push to $BRANCH failed with the branch still at $HEAD_SHA" >&2
+          exit 1
 
   # Issue #662: release-please doesn't regenerate its pull request for a
   # `test:` commit that changes no release notes, so after a release's
@@ -339,11 +479,15 @@ jobs:
           gh release edit "$TAG" --draft=false --latest
 
   # What the release adds to the tests (issue #566): its golden stores, their
-  # state snapshots and its frozen event-type list, built from the tag by
-  # scripts/release-fixtures.sh. The tests never ask them of the version main
-  # carries, so publishing turns no pull request red; the next release pull
-  # request fails until they land. This job builds and runs the tag's code,
-  # so it gets no write token: it hands a patch to release-fixtures-pr.
+  # state snapshots and its frozen event-type list. The release pull request
+  # carried them (ADR 0058), so this job checks that the tag holds them and
+  # that its frozen lists are the ones its code gives, which fails if the
+  # pull request merged behind main. A tag without them (a release pull
+  # request merged before release-pr-fixtures-push) gets them built from the
+  # tag by scripts/release-fixtures.sh; the tests ask them of the version
+  # main carries, so main fails until they land. This job builds and runs
+  # the tag's code, so it gets no write token: it hands a patch to
+  # release-fixtures-pr.
   release-fixtures:
     name: Golden stores and frozen list of the release
     needs: [release-please, publish]
@@ -352,6 +496,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      patch: ${{ steps.tagged.outputs.held == 'false' }}
     env:
       TAG: ${{ needs.release-please.outputs.tag }}
     steps:
@@ -360,20 +506,37 @@ jobs:
           ref: ${{ env.TAG }}
           fetch-depth: 0 # the tag itself, which golden-stores.sh builds from
           persist-credentials: false
+      - id: tagged
+        name: Whether the tag holds its fixtures
+        run: |
+          set -eu
+          if [ -e "tests/fixtures/store-${TAG#v}" ]; then
+            echo "held=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$TAG holds no golden stores: the release pull request merged without them; building them from the tag."
+            echo "held=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the tag's frozen lists against its code
+        if: steps.tagged.outputs.held == 'true'
+        run: bash scripts/release-fixtures.sh --check "${TAG#v}"
       - name: Install the toolchain from rust-toolchain.toml, and sqlite3
+        if: steps.tagged.outputs.held == 'false'
         run: |
           rustup toolchain install
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends sqlite3
       - name: Write the fixtures
+        if: steps.tagged.outputs.held == 'false'
         run: bash scripts/release-fixtures.sh "${TAG#v}"
       - name: Keep them as a patch
+        if: steps.tagged.outputs.held == 'false'
         run: |
           set -eu
           git add -A
           git diff --cached --binary > release-fixtures.patch
           git diff --cached --stat
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tagged.outputs.held == 'false'
         with:
           name: release-fixtures
           path: release-fixtures.patch
@@ -386,7 +549,7 @@ jobs:
   release-fixtures-pr:
     name: Open the pull request with the release's fixtures
     needs: [release-please, release-fixtures]
-    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true' && needs.release-fixtures.outputs.patch == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
@@ -434,7 +597,7 @@ jobs:
             --title "test: golden stores and frozen event-type list of $TAG" --body "$(cat <<EOF
           The release workflow wrote these with \`bash scripts/release-fixtures.sh $version\` on $TAG: the golden stores from that tag's demonstration and build (\`scripts/golden-stores.sh\`), their state snapshots (\`LANGSPAN_UPDATE_GOLDEN=1\` on \`tests/golden_stores.rs\`), the frozen event-type list, the generated table naming it, and the $version row in \`RELEASES\` (\`tests/protocol.rs\`), written by \`write_the_release_row\` from the tag's protocol version and the capabilities its requests name: the newest row's capability list when they are the same, otherwise a new \`NAMED_\` list before \`RELEASES\`.
 
-          To finish: review the new state snapshots, and any new \`NAMED_\` list (its comment says what it adds and drops; say why, with the issue), and merge this. Merging it updates the open release pull request's branch with main. The next release pull request fails until this lands (docs/development-process.md, Releases).
+          To finish: review the new state snapshots, and any new \`NAMED_\` list (its comment says what it adds and drops; say why, with the issue), and merge this. Merging it updates the open release pull request's branch with main. The release pull request merged without these, so main fails until this lands (docs/development-process.md, Releases).
           EOF
           )"
 
