@@ -175,6 +175,33 @@ fn each_stop_records_only_the_tokens_its_turn_added() {
         },
         "the two stops do not add up to the whole transcript"
     );
+    // Issue #62: `recap` shows the same tokens the host reports for the two
+    // turns, and the model.
+    let recap: Value = serde_json::from_str(&run(Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(&state)
+        .args(["recap", "live", "--json"])))
+    .unwrap();
+    let sessions = recap["outcome"]["recap"]["sessions"].as_array().unwrap();
+    let mine = sessions.iter().find(|s| s["session_id"] == own.as_str());
+    let shown = &mine.unwrap_or_else(|| panic!("{recap:#}"))["usage"];
+    let host =
+        |key: &str| first["usage"][key].as_u64().unwrap() + second["usage"][key].as_u64().unwrap();
+    eprintln!("recap usage: {shown}");
+    assert_eq!(shown["turns"], 2, "{shown}");
+    assert!(shown["model"].as_str().is_some(), "{shown}");
+    assert_eq!(shown["tokens"]["input"], host("input_tokens"), "{shown}");
+    assert_eq!(shown["tokens"]["output"], host("output_tokens"), "{shown}");
+    assert_eq!(
+        shown["tokens"]["cache_write"],
+        host("cache_creation_input_tokens"),
+        "{shown}"
+    );
+    assert_eq!(
+        shown["tokens"]["cache_read"],
+        host("cache_read_input_tokens"),
+        "{shown}"
+    );
     let mut pending = vec![state.clone()];
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(dir).unwrap() {

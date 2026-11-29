@@ -57,3 +57,15 @@ left out.
 - **A change in approach.** Nothing reaches the agent; this shows that the
   counts were recorded, not that anyone used them.
 - **Sample size.** One host, one model, four sessions of two turns each.
+
+## The recap against the host's own figures (issue #62)
+
+The same test now also runs `langspan recap live --json` after the two turns
+and compares the session's `usage` with the sum of the two `result.usage`
+objects Claude Code printed. One run on 29 November 2026 (same host and model
+as above, a debug build of `trunk`): `usage` was `turns` 2, `model`
+`claude-opus-5-5`, input 6, output 13, cache write 32,613, cache read 26,249,
+equal to the host's sums on all four counts; the test passed. Part of #62.
+
+Not shown: a billing kind or a cost in the recap (not built), a host other
+than Claude Code, and more than one run of this check.
