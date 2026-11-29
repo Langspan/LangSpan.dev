@@ -8,13 +8,14 @@ use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge, Message,
-    MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers, PolicyRow,
-    PresenceSetting, Publication, QueuedLanding, Recall, Recap, RecordedEvent, RefusalCount,
-    RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary, SentPublication, Session,
-    SessionLiveness, ShownMessage, StaleFile, StaleKey, State, StatusLine, StatusRecord,
-    StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn, Workspace, WorkspaceEnding,
-    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines, is_false, is_zero,
+    IntentOverlaps, InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge,
+    Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
+    PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap, RecordedEvent,
+    RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
+    SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
+    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
+    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
+    WrittenLines, is_false, is_zero,
 };
 
 // One reply per request, built and sent once: its size does not matter, and
@@ -78,8 +79,12 @@ pub enum Outcome {
     // -----------------------------------------------------------------------
     // Intents and admissions
     // -----------------------------------------------------------------------
+    /// The intent, and the other running sessions' work that shares a path
+    /// with it (capability `intent_overlaps`, issue #715).
     Intent {
         intent: Intent,
+        #[serde(default, skip_serializing_if = "IntentOverlaps::is_empty")]
+        overlaps: IntentOverlaps,
     },
     IntentEnded {
         session_id: String,

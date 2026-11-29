@@ -19,6 +19,27 @@ use crate::{Error, git};
 
 const GIT_LIMIT: usize = 16 << 20;
 const GIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What `commits` reads.
+const LOG_FORMAT: &str = "--format=%H %at %ct %P%x00%s%x00%T";
+/// The Git configuration key naming the branch changes land on before
+/// `--onto`, such as `origin/trunk`; unset, they land on `--onto` itself.
+pub(super) const SETTING: &str = "langspan.dashboardLanded";
+
+/// The branch `SETTING` names in `root`, if it names one.
+pub(super) fn landing_branch(root: &Path) -> Result<Option<String>, Error> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let args = ["config", "--get", SETTING];
+    let (status, value) = git::run_with_env(root, &args, &[], deadline, 1024)?;
+    match status.code() {
+        Some(0) => Ok(Some(String::from_utf8_lossy(&value).trim().to_owned())),
+        Some(1) => Ok(None),
+        _ => Err(format!(
+            "cannot read {SETTING} in {}; check it with git config --get {SETTING}",
+            root.display()
+        )
+        .into()),
+    }
+}
 /// A tag name is repository text: shown as data, and never longer than this.
 const TAG_CHARS: usize = 100;
 
@@ -29,6 +50,8 @@ struct Commit {
     committer_ms: u64,
     /// `feat` or `fix`, from the subject's Conventional Commits type.
     kind: Option<&'static str>,
+    /// What a squash of it carries: its tree, where Git gave it.
+    tree: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -53,11 +76,14 @@ pub(super) fn kind(subject: &str) -> Option<&'static str> {
     })
 }
 
-/// `git log --format=%H %at %ct %P%x00%s` output, by commit ID.
+/// `git log --format=%H %at %ct %P%x00%s%x00%T` output, by commit ID.
 fn commits(log: &str) -> Result<BTreeMap<String, Commit>, Error> {
     let mut found = BTreeMap::new();
     for line in log.lines() {
-        let (head, subject) = line.split_once('\0').unwrap_or((line, ""));
+        let (head, rest) = line.split_once('\0').unwrap_or((line, ""));
+        let (subject, tree) = rest
+            .rsplit_once('\0')
+            .map_or((rest, None), |(s, t)| (s, Some(t)));
         let mut words = head.split(' ');
         let (Some(id), Some(author), Some(committer)) = (words.next(), words.next(), words.next())
         else {
@@ -73,6 +99,7 @@ fn commits(log: &str) -> Result<BTreeMap<String, Commit>, Error> {
             committer_ms: ms(committer)
                 .map_err(|_| "Git's log had a commit without a committer time")?,
             kind: kind(subject),
+            tree: tree.map(str::to_owned),
         };
         found.insert(id.to_owned(), commit);
     }
@@ -125,14 +152,20 @@ fn previous(since_ms: u64, tagged: &[(String, u64, String)], line: &str) -> Opti
 /// output, tip first) that `all` holds, with its release and lead time. The
 /// line comes from Git, not from following parents in `all`: a time filter
 /// can leave out a first-parent commit and keep its newer ancestors.
+///
+/// With a `landing` branch (its log and first-parent line), the changes
+/// are its landings instead, each released by the first release of an
+/// onto change whose tree is that of the landing or a newer one: a squash
+/// of the landing branch carries its tree. A merge that brings an onto
+/// commit into the landing branch is no landing.
 fn history(
     line: &str,
     all: &BTreeMap<String, Commit>,
     tagged: &[(String, u64, String)],
+    landing: Option<(&str, &BTreeMap<String, Commit>)>,
 ) -> History {
-    let line: Vec<_> = (line.lines())
-        .filter_map(|id| all.get_key_value(id))
-        .collect();
+    let onto: BTreeSet<&str> = line.lines().collect();
+    let line = held(line, all);
     let on_line: BTreeSet<&str> = line.iter().map(|(id, _)| id.as_str()).collect();
     let mut releases: Vec<(String, u64)> = (tagged.iter())
         .filter(|(_, _, commit)| on_line.contains(commit.as_str()))
@@ -146,6 +179,43 @@ fn history(
             *entry = (*entry).min(*at);
             first
         });
+    let mut changes = walk(&line, all, |id, _| tag_at.get(id).copied(), |_| false);
+    if let Some((landing, landed)) = landing {
+        // Every onto commit is a change, so the two line up.
+        let mut by_tree: BTreeMap<&str, u64> = BTreeMap::new();
+        for ((_, commit), change) in line.iter().zip(&changes) {
+            if let (Some(tree), Some((at, _))) = (&commit.tree, change.release) {
+                let entry = by_tree.entry(tree.as_str()).or_insert(at);
+                *entry = (*entry).min(at);
+            }
+        }
+        let release = |_: &str, commit: &Commit| {
+            (commit.tree.as_deref()).and_then(|tree| by_tree.get(tree).copied())
+        };
+        let merges_onto = |commit: &Commit| {
+            (commit.parents.get(1)).is_some_and(|parent| onto.contains(parent.as_str()))
+        };
+        changes = walk(&held(landing, landed), landed, release, merges_onto);
+    }
+    History { changes, releases }
+}
+
+/// The commits of the first-parent `line`, tip first, that `all` holds.
+fn held<'a>(line: &str, all: &'a BTreeMap<String, Commit>) -> Vec<(&'a String, &'a Commit)> {
+    (line.lines())
+        .filter_map(|id| all.get_key_value(id))
+        .collect()
+}
+
+/// Each change on `line` (tip first) but those `skip` leaves out, with its
+/// first commit and its release: the earliest time `released` gives it or
+/// a newer commit on the line.
+fn walk(
+    line: &[(&String, &Commit)],
+    all: &BTreeMap<String, Commit>,
+    released: impl Fn(&str, &Commit) -> Option<u64>,
+    skip: impl Fn(&Commit) -> bool,
+) -> Vec<Change> {
     // Oldest first, so each change's commits are those no earlier one brought.
     let mut delivered = BTreeSet::new();
     let mut firsts: Vec<u64> = (line.iter().rev())
@@ -155,20 +225,21 @@ fn history(
         })
         .collect();
     firsts.reverse();
-    // From the tip back, the earliest tag at or after each change contains it.
-    let mut released = None::<u64>;
+    let mut release = None::<u64>;
     let mut changes = Vec::new();
     for ((id, commit), first) in line.iter().zip(firsts) {
-        if let Some(at) = tag_at.get(id.as_str()) {
-            released = Some(released.map_or(*at, |seen| seen.min(*at)));
+        if let Some(at) = released(id, commit) {
+            release = Some(release.map_or(at, |seen| seen.min(at)));
         }
-        changes.push(Change {
-            at: commit.committer_ms,
-            kind: commit.kind,
-            release: released.map(|at| (at, at.saturating_sub(first))),
-        });
+        if !skip(commit) {
+            changes.push(Change {
+                at: commit.committer_ms,
+                kind: commit.kind,
+                release: release.map(|at| (at, at.saturating_sub(first))),
+            });
+        }
     }
-    History { changes, releases }
+    changes
 }
 
 /// The earliest author time of `merge` and the commits its other parents
@@ -198,9 +269,19 @@ impl History {
     /// while no tag is that new, and otherwise all of it after the last
     /// release before `since_ms`, which a release since then and its lead
     /// times need.
-    pub(super) fn read(root: &Path, onto: &str, since_ms: u64) -> Result<Self, Error> {
+    /// With `landed`, its first-parent changes since `since_ms` are the
+    /// changes instead.
+    pub(super) fn read(
+        root: &Path,
+        onto: &str,
+        landed: Option<&str>,
+        since_ms: u64,
+    ) -> Result<Self, Error> {
         if onto.is_empty() || onto.starts_with('-') {
             return Err(format!("--onto {onto:?} is not a branch name").into());
+        }
+        if let Some(landed) = landed.filter(|b| b.is_empty() || b.starts_with('-')) {
+            return Err(format!("{SETTING} {landed:?} is not a branch name").into());
         }
         let deadline = Instant::now() + GIT_TIMEOUT;
         let fail = |error: git::GitError| {
@@ -231,19 +312,59 @@ impl History {
             since = None;
             after = previous(since_ms, &tagged, &line).map(|commit| format!("^{commit}"));
         }
-        let mut args = vec!["log", "--topo-order", "--format=%H %at %ct %P%x00%s"];
+        let mut args = vec!["log", "--topo-order", LOG_FORMAT];
         args.extend(since.as_deref());
         args.extend(["--end-of-options", onto]);
         args.extend(after.as_deref());
         args.push("--");
         let log = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
-        Self::parse(&String::from_utf8_lossy(&log), &line, &refs)
+        let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+        let mut landing = None;
+        if let Some(landed) = landed {
+            let args = [
+                "rev-list",
+                "--first-parent",
+                "--end-of-options",
+                landed,
+                "--",
+            ];
+            let fail = |error: git::GitError| {
+                format!(
+                    "cannot read the history of {landed} in {}: {error}; check that {SETTING} names a branch there",
+                    root.display()
+                )
+            };
+            let line = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
+            let since = format!("--since-as-filter=@{}", since_ms / 1000);
+            let args = [
+                "log",
+                "--topo-order",
+                LOG_FORMAT,
+                &since,
+                "--end-of-options",
+                landed,
+                "--",
+            ];
+            let log = git::output(root, &args, deadline, GIT_LIMIT).map_err(fail)?;
+            landing = Some((text(log), text(line)));
+        }
+        let landing = (landing.as_ref()).map(|(log, line)| (log.as_str(), line.as_str()));
+        Self::parse(&text(log), &line, &refs, landing)
     }
 
-    /// The history from `log`, the first-parent `line` and `refs`, the
-    /// outputs `read` asks Git for.
-    pub(super) fn parse(log: &str, line: &str, refs: &str) -> Result<Self, Error> {
-        Ok(history(line, &commits(log)?, &tags(refs)))
+    /// The history from `log`, the first-parent `line` and `refs`, and the
+    /// landing branch's log and line, the outputs `read` asks Git for.
+    pub(super) fn parse(
+        log: &str,
+        line: &str,
+        refs: &str,
+        landing: Option<(&str, &str)>,
+    ) -> Result<Self, Error> {
+        let landed = landing.map(|(log, _)| commits(log)).transpose()?;
+        let landing = landing
+            .zip(landed.as_ref())
+            .map(|((_, line), all)| (line, all));
+        Ok(history(line, &commits(log)?, &tags(refs), landing))
     }
 
     pub(super) fn merged(&self, span: Span) -> u64 {
@@ -306,7 +427,7 @@ mod tests {
 
     #[test]
     fn changes_releases_and_lead_times_follow_the_first_parent_line() {
-        let found = history(LINE, &commits(LOG).unwrap(), &tagged());
+        let found = history(LINE, &commits(LOG).unwrap(), &tagged(), None);
         assert_eq!(
             found.changes,
             [
@@ -352,7 +473,7 @@ mod tests {
                    t1 10000 10000 a\0first on the topic\n\
                    a 0 0\0start\n";
         let all = commits(log).unwrap();
-        let found = history("m2\nm1\na\n", &all, &tags("60000\0m2\0\0v\n"));
+        let found = history("m2\nm1\na\n", &all, &tags("60000\0m2\0\0v\n"), None);
         let leads: Vec<_> = found.changes.iter().map(|c| c.release).collect();
         assert_eq!(
             leads,
@@ -362,6 +483,34 @@ mod tests {
                 Some((60_000_000, 60_000_000))
             ]
         );
+    }
+
+    /// Changes land on `trunk` one by one, and `s` on main squashes them up
+    /// to `l2`, whose tree it carries; `v1` releases `s`. The landings are
+    /// the changes, released by `v1` up to `l2`; `l3` is not released yet,
+    /// and `mm`, which merges main back into trunk, is no landing.
+    #[test]
+    fn landings_are_the_changes_and_a_squash_s_tree_releases_them() {
+        let main = "s 30000 30000 a\0Landed on trunk: 2 changes\0ts\n\
+                    a 0 0\0start\0ta\n";
+        let trunk = "mm 45000 45000 l3 s\0Merge main into trunk\0t4\n\
+                     l3 40000 40000 l2\0feat: three\0t3\n\
+                     l2 20000 20000 l1\0fix: two\0ts\n\
+                     l1 10000 10000 a\0feat: one\0t1\n\
+                     a 0 0\0start\0ta\n";
+        let landing = Some((trunk, "mm\nl3\nl2\nl1\na\n"));
+        let found = History::parse(main, "s\na\n", "50000\0s\0\0v1\n", landing).unwrap();
+        let s = 1000;
+        assert_eq!(
+            found.changes,
+            [
+                change(40_000 * s, Some("feat"), None),
+                change(20_000 * s, Some("fix"), Some((50_000 * s, 30_000 * s))),
+                change(10_000 * s, Some("feat"), Some((50_000 * s, 40_000 * s))),
+                change(0, None, Some((50_000 * s, 50_000 * s)))
+            ]
+        );
+        assert_eq!(found.releases, [("v1".to_owned(), 50_000 * s)]);
     }
 
     #[test]
@@ -401,7 +550,7 @@ mod tests {
         let since = 60_000_000;
         assert_eq!(previous(since, &tags(refs), "b\na\n").as_deref(), Some("a"));
         // The log `read` asks for, which leaves out `a`.
-        let found = History::parse("b 20000 20000 a\0feat: b\n", "b\na\n", refs).unwrap();
+        let found = History::parse("b 20000 20000 a\0feat: b\n", "b\na\n", refs, None).unwrap();
         assert_eq!(
             found.releases(since),
             json!([{"tag": "v1", "t": minute(90_000_000)}])
@@ -452,7 +601,7 @@ mod tests {
     #[test]
     fn a_first_parent_commit_left_out_by_time_does_not_cut_the_line() {
         let log = "c 9000 9000 b\0feat: tip\na 8000 8000 o\0fix: recent\n";
-        let found = History::parse(log, "c\nb\na\no\n", "").unwrap();
+        let found = History::parse(log, "c\nb\na\no\n", "", None).unwrap();
         let figures = found.figures(Span {
             from: 0,
             to: 10_000_000,
@@ -478,7 +627,7 @@ mod tests {
         commit(NOW_S - 3600, "feat: tip");
 
         let since = (NOW_S - 2 * DAY_S) * 1000;
-        let found = History::read(&root, "main", since).unwrap();
+        let found = History::read(&root, "main", None, since).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
         let figures = found.figures(Span {
             from: since,
@@ -509,7 +658,7 @@ mod tests {
         git(now - 3600, &["tag", "-a", "-m", "v1", "v1"]);
 
         let since = (now - 2 * day) * 1000;
-        let found = History::read(&root, "main", since).unwrap();
+        let found = History::read(&root, "main", None, since).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(
             found.releases(since),
@@ -525,9 +674,53 @@ mod tests {
         assert_eq!(figures["lead_h"], json!(hours(20 * day * 1000 - 3_600_000)));
     }
 
+    /// Against a real repository, because what is checked is the trees and
+    /// lines Git gives for two branches, and the setting Git reads: three
+    /// landings on `trunk`, the first two squashed onto main and released.
+    #[test]
+    fn a_landing_branch_counts_its_landings_and_their_release() {
+        let root = scratch("history-landed");
+        let git = |at: u64, args: &[&str]| git_at(&root, at, args);
+        let land = |at: u64, message: &str| {
+            std::fs::write(root.join(message.replace([' ', ':'], "-")), message).unwrap();
+            git(at, &["add", "--all"]);
+            git(at, &["commit", "--quiet", "-m", message]);
+        };
+        let h = 3600;
+        git(NOW_S, &["init", "--quiet", "--initial-branch=main"]);
+        land(NOW_S - 40 * DAY_S, "start");
+        git(NOW_S, &["switch", "--quiet", "-c", "trunk"]);
+        land(NOW_S - 5 * h, "feat: one");
+        land(NOW_S - 4 * h, "fix: two");
+        git(NOW_S, &["switch", "--quiet", "main"]);
+        git(NOW_S, &["merge", "--quiet", "--squash", "trunk"]);
+        git(
+            NOW_S - 3 * h,
+            &["commit", "--quiet", "-m", "Landed on trunk"],
+        );
+        git(NOW_S - 2 * h, &["tag", "-a", "-m", "v1", "v1"]);
+        git(NOW_S, &["switch", "--quiet", "trunk"]);
+        land(NOW_S - h, "feat: three");
+        assert_eq!(landing_branch(&root).unwrap(), None);
+        git(NOW_S, &["config", "langspan.dashboardLanded", "trunk"]);
+        assert_eq!(landing_branch(&root).unwrap().as_deref(), Some("trunk"));
+
+        let since = (NOW_S - 2 * DAY_S) * 1000;
+        let found = History::read(&root, "main", Some("trunk"), since).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let figures = found.figures(Span {
+            from: since,
+            to: NOW_S * 1000,
+        });
+        assert_eq!(
+            figures,
+            json!({"merged": 3, "feat": 2, "fix": 1, "rework": 33, "deploys": 1, "lead_h": 2.0})
+        );
+    }
+
     #[test]
     fn an_unreleased_change_has_no_lead_time_and_bad_lines_fail() {
-        let found = history(LINE, &commits(LOG).unwrap(), &[]);
+        let found = history(LINE, &commits(LOG).unwrap(), &[], None);
         assert!(found.changes.iter().all(|c| c.release.is_none()));
         let empty = found.figures(Span { from: 1, to: 2 });
         assert_eq!(

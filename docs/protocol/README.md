@@ -586,7 +586,12 @@ The coordinator writes these frames:
   lines or a whole file), a reported write or keys first seen
   (`keys_recorded`, except one with `refused`, which records what a refusal
   told its session and changed nothing) or a file seen changed on disk
-  (`disk_observed`).
+  (`disk_observed`). A subscription whose request names the capability
+  `intent_frames` also gets an `intent_set` frame, and an `intent_ended`
+  frame, for the intent of another session when its paths include a file
+  the subscription watches (a file key, or a symbol key of that file) (ADR
+  0047, issue #717). The feed reports planned work and decides nothing;
+  without the capability a subscriber gets no intent frame.
 - **`resync`**: `last_seq` and `reason` (`queue_full`, or `too_large` for
   an event that does not fit one frame). Every matching event up to
   `last_seq` was sent. The coordinator closes the connection after it; the

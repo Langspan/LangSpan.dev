@@ -27,6 +27,12 @@ var LangSpanValue = (function () {
     if (f.merged !== undefined) f.other = Math.max(0, f.merged - (f.feat || 0) - (f.fix || 0));
     if (f.tok_in !== undefined) f.tokens_m = Number((((f.tok_in || 0) + (f.tok_cache || 0) + (f.tok_out || 0)) / 1e6).toFixed(1));
     if (f.per_change !== undefined) f.per_change_k = Math.round(f.per_change / 1e3);
+    // Input and output per change, with cache reads apart, as `langspan tokens` shows them.
+    if (f.per_change_in !== undefined) {
+      f.per_change_io = (f.per_change_in || 0) + (f.per_change_out || 0);
+      f.per_change_io_k = Math.round(f.per_change_io / 1e3);
+      f.per_change_cache_k = Math.round((f.per_change_cache || 0) / 1e3);
+    }
     if (f.refused) f.settled_pct = Math.round((100 * (f.settled || 0)) / f.refused);
     if (f.conc && f.merged !== undefined) f.per_agent = Number((f.merged / f.conc).toFixed(1));
     return f;
@@ -82,11 +88,12 @@ var LangSpanValue = (function () {
   }
 
   const HEADLINE = [
-    { key: "merged", label: "Merged changes", icon: "land", better: "up", format: "count", from: "delivery" },
+    { key: "merged", label: "Changes landed", icon: "land", better: "up", format: "count", from: "delivery" },
+    { key: "closed", label: "Issues closed", icon: "check", better: "up", format: "count", from: "github" },
     { key: "lead_h", label: "Lead time", icon: "health", better: "down", format: "hours", from: "delivery" },
     { key: "cfr", label: "Change failure rate", icon: "fail", better: "down", format: "percent", change: "points", from: "github" },
     { key: "recover_min", label: "Recovery time", icon: "check", better: "down", format: "minutes", from: "github" },
-    { key: "per_change", label: "Tokens per change", icon: "layers", better: "down", format: "tokens", from: "tokens" },
+    { key: "per_change_io", label: "Tokens per change without cache reads", icon: "layers", better: "down", format: "tokens", from: "tokens" },
     { key: "open", label: "Open issues", icon: "note", better: "down", format: "count", from: "github" },
     { key: "deploys", label: "Releases", icon: "land", better: "up", format: "count", from: "delivery" },
   ];
@@ -94,7 +101,7 @@ var LangSpanValue = (function () {
     { key: "settled_pct", label: "Overlaps settled by agents", icon: "ban", better: "up", format: "percent", change: "points", from: "coordination" },
     { key: "iface", label: "Interface notices delivered", icon: "notice", better: "up", format: "count", from: "coordination" },
     { key: "conc", label: "Agents working at once", icon: "users", better: null, format: "one", from: "coordination" },
-    { key: "per_agent", label: "Merged per agent", icon: "land", better: "up", format: "one", from: "coordination" },
+    { key: "per_agent", label: "Landed per agent", icon: "land", better: "up", format: "one", from: "coordination" },
   ];
 
   // One tile in one of four states: `connect` (GitHub is not connected, so

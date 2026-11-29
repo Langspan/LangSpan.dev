@@ -12,8 +12,10 @@ mod c;
 mod calls;
 mod csharp;
 mod resolve;
+mod sites;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
 pub use resolve::resolve_import;
+pub use sites::{MAX_SITES, NameSites, Site, name_sites};
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;

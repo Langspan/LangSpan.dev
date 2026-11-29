@@ -1,0 +1,392 @@
+//! Worked examples (issue #48): which finished task leaves one, and which
+//! prompt is offered it. Pure rules over constructed records.
+
+use std::collections::BTreeSet;
+
+use langspan_core::{
+    Asking, CheckRecord, CheckResult, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Example,
+    ExampleDefinition, FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, is_test_path,
+    keep_example, offer_example, record_example,
+};
+
+const WALL: u64 = 1_800_000_000_000;
+
+fn def(name: &str, path: &str, signature: &str) -> ExampleDefinition {
+    ExampleDefinition {
+        name: name.into(),
+        path: path.into(),
+        signature: signature.into(),
+    }
+}
+
+/// `check run tests`, passed, started at 1000 and recorded at 1500.
+fn check(result: CheckResult) -> CheckRecord {
+    CheckRecord {
+        check_id: "check-1".into(),
+        workspace_id: "ws".into(),
+        name: "tests".into(),
+        command: "cargo test".into(),
+        tree_oid: "a".repeat(40),
+        head_oid: None,
+        inputs: Vec::new(),
+        result,
+        duration_ms: 500,
+        recorded_ms: 1500,
+        generation: 1,
+        changed_since: false,
+        symbol_findings: None,
+    }
+}
+
+fn files() -> Vec<String> {
+    ["src/api/invoices.rs", "src/api/mod.rs", "tests/invoices.rs"]
+        .map(String::from)
+        .to_vec()
+}
+
+fn task<'a>(files: &'a [String], last_write_ms: u64) -> FinishedTask<'a> {
+    FinishedTask {
+        session_id: "claude-code.alice",
+        workspace_id: "ws",
+        generation: 1,
+        task: Some("Add the invoices endpoint"),
+        last_write_ms,
+        files,
+    }
+}
+
+fn found() -> FoundDefinitions {
+    FoundDefinitions {
+        added: vec![
+            def(
+                "list_invoices",
+                "src/api/invoices.rs",
+                "pub fn list_invoices(req: &Request) -> Json",
+            ),
+            def(
+                "invoice_fixture",
+                "tests/invoices.rs",
+                "fn invoice_fixture()",
+            ),
+        ],
+        used: vec![
+            def(
+                "paginate",
+                "src/api/page.rs",
+                "pub fn paginate<T>(items: Vec<T>) -> Page<T>",
+            ),
+            def(
+                "require_role",
+                "src/auth.rs",
+                "pub fn require_role(req: &Request, role: Role)",
+            ),
+            // Its own definition, called from another: not a helper it used.
+            def(
+                "list_invoices",
+                "src/api/invoices.rs",
+                "pub fn list_invoices(req: &Request) -> Json",
+            ),
+        ],
+    }
+}
+
+fn invoices_example() -> Example {
+    let files = files();
+    record_example(
+        &task(&files, 900),
+        &check(CheckResult::Passed {}),
+        found(),
+        "example-1".into(),
+        WALL,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_passing_check_after_the_last_write_leaves_one_example_naming_the_helpers() {
+    let example = invoices_example();
+    assert_eq!(example.session_id, "claude-code.alice");
+    assert_eq!(example.task, "Add the invoices endpoint");
+    assert_eq!(example.check_name, "tests");
+    assert_eq!(example.files, files());
+    // The test file's helper is not what the task added.
+    let names = |defs: &[ExampleDefinition]| -> Vec<String> {
+        defs.iter().map(|d| d.name.clone()).collect()
+    };
+    assert_eq!(names(&example.added), ["list_invoices"]);
+    assert_eq!(names(&example.used), ["paginate", "require_role"]);
+    assert_eq!(example.offered_wall_ms, WALL);
+}
+
+#[test]
+fn a_failed_or_inconclusive_check_leaves_no_example() {
+    let files = files();
+    for result in [
+        CheckResult::Failed { exit_code: 101 },
+        CheckResult::Inconclusive {},
+    ] {
+        let made = record_example(
+            &task(&files, 900),
+            &check(result),
+            found(),
+            "e".into(),
+            WALL,
+        );
+        assert_eq!(made, Err(NoExample::NotPassed));
+    }
+}
+
+#[test]
+fn a_check_whose_tree_may_predate_the_last_write_leaves_no_example() {
+    let files = files();
+    let passed = check(CheckResult::Passed {});
+    // The command started at 1000; a write at 1001 may not be in its tree.
+    let late = record_example(&task(&files, 1001), &passed, found(), "e".into(), WALL);
+    assert_eq!(late, Err(NoExample::NotAfterLastWrite));
+    let at_start = record_example(&task(&files, 1000), &passed, found(), "e".into(), WALL);
+    assert!(at_start.is_ok());
+    let changed = CheckRecord {
+        changed_since: true,
+        ..passed.clone()
+    };
+    let made = record_example(&task(&files, 900), &changed, found(), "e".into(), WALL);
+    assert_eq!(made, Err(NoExample::NotAfterLastWrite));
+    // Another generation's clock is not comparable.
+    let earlier = CheckRecord {
+        generation: 2,
+        ..passed.clone()
+    };
+    let made = record_example(&task(&files, 900), &earlier, found(), "e".into(), WALL);
+    assert_eq!(made, Err(NoExample::NotAfterLastWrite));
+    let named = CheckRecord {
+        inputs: vec!["src/api/invoices.rs".into()],
+        ..passed
+    };
+    let made = record_example(&task(&files, 900), &named, found(), "e".into(), WALL);
+    assert_eq!(made, Err(NoExample::NotWorkingTree));
+}
+
+#[test]
+fn no_task_line_test_files_alone_or_nothing_added_leave_no_example() {
+    let files = files();
+    let passed = check(CheckResult::Passed {});
+    for line in [None, Some("  ")] {
+        // `--prompt-summary off` keeps no task line.
+        let off = FinishedTask {
+            task: line,
+            ..task(&files, 900)
+        };
+        let made = record_example(&off, &passed, found(), "e".into(), WALL);
+        assert_eq!(made, Err(NoExample::NoTask));
+    }
+    let tests_only = vec!["tests/invoices.rs".to_string()];
+    let made = record_example(&task(&tests_only, 900), &passed, found(), "e".into(), WALL);
+    assert_eq!(made, Err(NoExample::OnlyTests));
+    let bodies_only = FoundDefinitions {
+        added: vec![def(
+            "invoice_fixture",
+            "tests/invoices.rs",
+            "fn invoice_fixture()",
+        )],
+        used: found().used,
+    };
+    let made = record_example(&task(&files, 900), &passed, bodies_only, "e".into(), WALL);
+    assert_eq!(made, Err(NoExample::NothingAdded));
+    let other = CheckRecord {
+        workspace_id: "elsewhere".into(),
+        ..passed
+    };
+    let made = record_example(&task(&files, 900), &other, found(), "e".into(), WALL);
+    assert_eq!(made, Err(NoExample::OtherWorkspace));
+}
+
+#[test]
+fn an_example_keeps_a_bounded_number_of_definitions() {
+    let files = files();
+    let many = FoundDefinitions {
+        added: (0..20)
+            .map(|n| def(&format!("f{n:02}"), "src/a.rs", "pub fn f()"))
+            .collect(),
+        used: (0..20)
+            .map(|n| def(&format!("g{n:02}"), "src/b.rs", "pub fn g()"))
+            .collect(),
+    };
+    let passed = check(CheckResult::Passed {});
+    let example = record_example(&task(&files, 900), &passed, many, "e".into(), WALL).unwrap();
+    assert_eq!(example.added.len(), EXAMPLE_DEFINITIONS);
+    assert_eq!(example.used.len(), EXAMPLE_DEFINITIONS);
+    assert_eq!(example.added.first().map(|d| d.name.as_str()), Some("f00"));
+}
+
+#[test]
+fn a_workspace_keeps_one_example_per_session_and_at_most_the_bound() {
+    let mut kept = Vec::new();
+    for n in 0..MAX_EXAMPLES as u64 + 3 {
+        keep_example(
+            &mut kept,
+            Example {
+                example_id: format!("e{n}"),
+                session_id: format!("s{n}"),
+                offered_wall_ms: WALL + n,
+                ..invoices_example()
+            },
+        );
+    }
+    assert_eq!(kept.len(), MAX_EXAMPLES);
+    // The three offered least recently went.
+    assert!(
+        !kept
+            .iter()
+            .any(|e| ["e0", "e1", "e2"].contains(&e.example_id.as_str()))
+    );
+    keep_example(
+        &mut kept,
+        Example {
+            example_id: "again".into(),
+            session_id: "s5".into(),
+            ..invoices_example()
+        },
+    );
+    assert_eq!(kept.len(), MAX_EXAMPLES);
+    let of_s5: Vec<&str> = kept
+        .iter()
+        .filter(|e| e.session_id == "s5")
+        .map(|e| e.example_id.as_str())
+        .collect();
+    assert_eq!(of_s5, ["again"]);
+}
+
+fn set(items: &[&str]) -> BTreeSet<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+/// Bob's prompt: "Add list_orders to src/api/orders.rs; paginate it".
+struct Prompt {
+    names: BTreeSet<String>,
+    files: BTreeSet<String>,
+    peer_editing: BTreeSet<String>,
+    offered: BTreeSet<String>,
+}
+
+impl Prompt {
+    fn orders() -> Self {
+        Prompt {
+            names: set(&["list_orders", "paginate"]),
+            files: set(&["src/api/orders.rs"]),
+            peer_editing: BTreeSet::new(),
+            offered: BTreeSet::new(),
+        }
+    }
+
+    fn asking(&self, wall_ms: u64) -> Asking<'_> {
+        Asking {
+            session_id: "claude-code.bob",
+            names: &self.names,
+            files: &self.files,
+            peer_editing: &self.peer_editing,
+            offered: &self.offered,
+            wall_ms,
+        }
+    }
+}
+
+#[test]
+fn a_prompt_naming_a_used_helper_in_the_same_module_is_offered_the_example_once() {
+    let examples = vec![invoices_example()];
+    let mut prompt = Prompt::orders();
+    let offered = offer_example(&examples, &prompt.asking(WALL + 1), |_| true);
+    assert_eq!(offered.map(|e| e.example_id.as_str()), Some("example-1"));
+    // The caller records the offer; the same session is not offered it again.
+    prompt.offered.insert("example-1".into());
+    assert!(offer_example(&examples, &prompt.asking(WALL + 2), |_| true).is_none());
+}
+
+#[test]
+fn an_example_needs_a_shared_name_and_a_shared_directory() {
+    let examples = vec![invoices_example()];
+    let mut elsewhere = Prompt::orders();
+    elsewhere.files = set(&["src/billing/orders.rs"]);
+    assert!(offer_example(&examples, &elsewhere.asking(WALL), |_| true).is_none());
+    let mut unrelated = Prompt::orders();
+    unrelated.names = set(&["list_orders"]);
+    assert!(offer_example(&examples, &unrelated.asking(WALL), |_| true).is_none());
+    // A name it added counts as much as one it used.
+    let mut added = Prompt::orders();
+    added.names = set(&["list_invoices"]);
+    assert!(offer_example(&examples, &added.asking(WALL), |_| true).is_some());
+}
+
+#[test]
+fn an_example_whose_helper_changed_or_went_is_not_offered() {
+    let examples = vec![invoices_example()];
+    let prompt = Prompt::orders();
+    let offered = offer_example(&examples, &prompt.asking(WALL), |helper| {
+        helper.name != "require_role"
+    });
+    assert!(offered.is_none());
+}
+
+#[test]
+fn a_live_peer_on_the_same_files_wins_over_the_example() {
+    let examples = vec![invoices_example()];
+    for path in ["src/api/mod.rs", "src/api/orders.rs"] {
+        let mut prompt = Prompt::orders();
+        prompt.peer_editing = set(&[path]);
+        assert!(offer_example(&examples, &prompt.asking(WALL), |_| true).is_none());
+    }
+}
+
+#[test]
+fn an_example_expires_unoffered_and_is_not_offered_to_its_own_session() {
+    let examples = vec![invoices_example()];
+    let prompt = Prompt::orders();
+    let expired = WALL + EXAMPLE_EXPIRY_MS;
+    assert!(offer_example(&examples, &prompt.asking(expired), |_| true).is_none());
+    assert!(offer_example(&examples, &prompt.asking(expired - 1), |_| true).is_some());
+    let own = Asking {
+        session_id: "claude-code.alice",
+        ..prompt.asking(WALL)
+    };
+    assert!(offer_example(&examples, &own, |_| true).is_none());
+}
+
+#[test]
+fn the_most_recently_recorded_fitting_example_is_offered() {
+    let older = invoices_example();
+    let newer = Example {
+        example_id: "example-2".into(),
+        session_id: "codex.carol".into(),
+        recorded_wall_ms: WALL + 10,
+        ..invoices_example()
+    };
+    let examples = vec![newer, older];
+    let prompt = Prompt::orders();
+    let offered = offer_example(&examples, &prompt.asking(WALL + 20), |_| true);
+    assert_eq!(offered.map(|e| e.example_id.as_str()), Some("example-2"));
+}
+
+#[test]
+fn test_files_are_known_by_their_path() {
+    for path in [
+        "tests/invoices.rs",
+        "crates/core/tests/a.rs",
+        "pkg/api/handler_test.go",
+        "test_api.py",
+        "app/api_test.py",
+        "web/src/__tests__/a.tsx",
+        "web/src/api.test.ts",
+        "web/src/api.spec.js",
+        "src/main/java/ApiTest.java",
+        "Api.Tests/InvoiceTests.cs",
+    ] {
+        assert!(is_test_path(path), "{path}");
+    }
+    for path in [
+        "src/api/invoices.rs",
+        "src/testing.rs",
+        "src/contest/a.rs",
+        "latest.py",
+    ] {
+        assert!(!is_test_path(path), "{path}");
+    }
+}

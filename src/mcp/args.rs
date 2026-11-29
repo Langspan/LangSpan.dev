@@ -336,6 +336,11 @@ pub(super) struct RememberArgs {
     /// '-'.
     #[serde(default)]
     pub(super) tags: Vec<String>,
+    /// Tell the note in the tool result of another session's first write
+    /// of one of `paths`, once, instead of at a prompt: the tag
+    /// `tripwire`. A tripwire informs; the write goes through.
+    #[serde(default)]
+    pub(super) tripwire: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -480,6 +485,12 @@ pub(super) struct LandQueueArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct BriefingStatsArgs {
+    pub(super) workspace_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FlakyTestsArgs {
     pub(super) workspace_id: String,
     /// Only this check's tests; every check's when left out.
@@ -540,4 +551,15 @@ pub(super) struct MyChangesArgs {
     /// The session whose changes, and whose subagents', are listed as its
     /// own.
     pub(super) session_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ActivityArgs {
+    /// Identifier of the workspace whose activity to read.
+    pub(super) workspace_id: String,
+    /// List events with a sequence greater than this; 0 reads the newest.
+    pub(super) after_seq: u64,
+    /// Maximum number of events, 1 to 50.
+    pub(super) limit: u32,
 }

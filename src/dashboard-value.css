@@ -11,6 +11,8 @@
 #value-view { display: grid; gap: 18px; margin-bottom: 24px; }
 #value-view > * { min-width: 0; }
 #value-view .kpis, #value-view .layout { margin: 0; }
+/* Eight headline figures: one row when wide, two of four below (the page's own breakpoint). */
+@media (min-width: 1280px) { #value-view .kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .kpis .vv-skeleton, .kpis .vv-state { grid-column: 1 / -1; }
 .vv-head h2 { font-size: 18px; }
 .vv-head p { color: var(--text-muted); font-size: 13px; margin-top: 3px; }

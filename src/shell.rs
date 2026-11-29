@@ -196,6 +196,25 @@ pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<Strin
         .collect()
 }
 
+/// Whether an agent's shell command that names `commit` is running now in
+/// the physical workspace `workspace`: a commit the Bash pre-tool guard
+/// has already decided, which the Git `pre-commit` hook lets through.
+pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
+    let now = now_ms();
+    listing(state_dir)
+        .into_iter()
+        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter_map(|(path, _, _)| read_record(&path))
+        .any(|record| {
+            record.finished_ms.is_none()
+                && record.workspace.as_deref() == Some(workspace)
+                && record
+                    .command
+                    .as_deref()
+                    .is_some_and(|command| command.contains("git") && command.contains("commit"))
+        })
+}
+
 /// Close the runs of `session_id` whose result never arrived, when the
 /// session's reply or the session itself ends: a call the host refused after
 /// the pre-tool hook (its permission check) sends no post event, and no call

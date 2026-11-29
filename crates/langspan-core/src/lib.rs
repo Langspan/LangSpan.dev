@@ -10,6 +10,7 @@ mod admission;
 mod anchors;
 mod authority;
 mod briefing;
+mod briefing_stats;
 mod checks;
 mod classes;
 mod command;
@@ -18,9 +19,11 @@ mod count;
 mod dashboard;
 mod error_code;
 mod event;
+mod examples;
 mod flaky;
 mod history;
 mod ids;
+mod intent_overlaps;
 mod keys;
 mod lines;
 mod messages;
@@ -32,8 +35,10 @@ mod rank;
 mod recall;
 mod recent;
 mod refusal_outcome;
+mod refused;
 mod remote;
 mod rename_holds;
+mod replying;
 mod report;
 mod reservations;
 mod route;
@@ -56,6 +61,10 @@ pub use anchors::{
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
+pub use briefing_stats::{
+    BRIEFING_STATS_PATHS, BriefingStats, MAX_BRIEFED_PATHS, PathOutcomes, UnbriefedWrite,
+    briefing_stats,
+};
 pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
@@ -74,6 +83,11 @@ pub use dashboard::{
 };
 pub use error_code::ErrorCode;
 pub use event::Event;
+pub use examples::{
+    Asking, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, EXAMPLE_LINE_BYTES, Example, ExampleDefinition,
+    FinishedTask, FoundDefinitions, MAX_EXAMPLES, NoExample, is_test_path, keep_example,
+    offer_example, record_example,
+};
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
@@ -85,6 +99,7 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
+pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use keys::Units;
 pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
@@ -112,6 +127,7 @@ pub use recent::{
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
 pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
+pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
 pub use rename_holds::{MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use report::{
@@ -762,7 +778,7 @@ fn decide_checked(
             session_id,
             paths,
             summary,
-        } => sessions::decide_intent_set(state, session_id, paths, summary),
+        } => sessions::decide_intent_set(state, session_id, paths, summary, now_ms),
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
         Command::Reserve {
             session_id,
@@ -798,7 +814,7 @@ fn decide_checked(
             failure,
             prompt_id,
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
-        Command::Adopt { session_id, from } => adopt(state, session_id, from, now_ms),
+        Command::Adopt { .. } => adopt(state, command, now_ms),
         Command::Admit {
             session_id,
             paths,
@@ -1344,12 +1360,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             from,
             session_id,
         } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
-        Event::BriefingDelivered {
-            session_id,
-            signature,
-            told,
-            told_at_ms,
-        } => briefing::apply_briefing_delivered(state, session_id, signature, told, told_at_ms)?,
+        Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => {
             if *generation <= state.generation {
@@ -1396,6 +1407,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         }
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
+    replying::apply(state, event);
     Ok(())
 }
 

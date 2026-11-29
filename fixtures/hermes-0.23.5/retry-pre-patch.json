@@ -1,0 +1,23 @@
+{
+  "hook_event_name": "pre_tool_call",
+  "tool_name": "patch",
+  "tool_input": {
+    "path": "calc.py",
+    "old_string": "return a - b",
+    "new_string": "return a - b  # difference",
+    "replace_all": false
+  },
+  "session_id": "local-00000000000000000000000000000000000000000000000000000000000000b1",
+  "cwd": "/work/repo",
+  "profile": "default",
+  "extra": {
+    "task_id": "local-00000000000000000000000000000000000000000000000000000000000000b1",
+    "tool_call_id": "2H1GUYpRCDKmPMKnPSLL8j93P82fMa0T",
+    "turn_id": "local-00000000000000000000000000000000000000000000000000000000000000b1:local-00000000000000000000000000000000000000000000000000000000000000b1:d7b22d44",
+    "api_request_id": "local-00000000000000000000000000000000000000000000000000000000000000b1:local-00000000000000000000000000000000000000000000000000000000000000b1:d7b22d44:api:1",
+    "middleware_trace": [],
+    "conversation_id": "local-00000000000000000000000000000000000000000000000000000000000000b1",
+    "telemetry_schema_version": "hermes.observer.v1",
+    "kanban_task_id": ""
+  }
+}

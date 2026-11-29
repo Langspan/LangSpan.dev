@@ -99,11 +99,60 @@ pub fn adopt(
     from: &str,
     deadline: Instant,
 ) -> Result<AdoptReport, crate::Error> {
+    adopt_if(state_dir, request_id, session_id, from, false, deadline)?
+        .map_err(|(code, message)| format!("{code}: {message}").into())
+}
+
+/// Refusals that leave an ended session's lines where they are when
+/// `commit --mine --same-task` asks: not the same task, not ended, adopted
+/// by another session, or no longer known to the coordinator.
+const NOT_TAKEN: [&str; 5] = [
+    "different_task",
+    "session_live",
+    "already_adopted",
+    "other_workspace",
+    "session_not_found",
+];
+
+/// `commit --mine --same-task` (issue #729): `session_id` adopts every
+/// ended session whose journaled lines are still uncommitted at `root` and
+/// whose task line is its own. The coordinator decides each one, so a
+/// session that has not ended keeps its lines. Returns the adoptions made
+/// or repeated, in session order.
+pub fn adopt_same_task(
+    state_dir: &Path,
+    root: &Path,
+    session_id: &str,
+    deadline: Instant,
+) -> Result<Vec<AdoptReport>, crate::Error> {
+    let mut adopted = Vec::new();
+    for from in left_sessions(state_dir, root, session_id, deadline) {
+        let request_id = crate::ids::wire_id("adopt-same-task", &[session_id, &from]);
+        match adopt_if(state_dir, &request_id, session_id, &from, true, deadline)? {
+            Ok(report) => adopted.push(report),
+            Err((code, _)) if NOT_TAKEN.contains(&code.as_str()) => {}
+            Err((code, message)) => return Err(format!("{code}: {message}").into()),
+        }
+    }
+    Ok(adopted)
+}
+
+/// One adoption; the coordinator's refusal, as its code and message, is
+/// the inner error.
+fn adopt_if(
+    state_dir: &Path,
+    request_id: &str,
+    session_id: &str,
+    from: &str,
+    same_task: bool,
+    deadline: Instant,
+) -> Result<Result<AdoptReport, (String, String)>, crate::Error> {
     let request = Request::new(
         request_id,
         Command::Adopt {
             session_id: session_id.into(),
             from: from.into(),
+            same_task,
         },
     );
     let response = crate::client::call_until(state_dir, &request, deadline)?;
@@ -116,7 +165,7 @@ pub fn adopt(
             earlier,
             kept,
         } => (adoption, root, recorded, live, earlier, kept),
-        Outcome::Error { code, message } => return Err(format!("{code}: {message}").into()),
+        Outcome::Error { code, message } => return Ok(Err((code, message))),
         other => return Err(format!("the coordinator answered {other:?}").into()),
     };
     // Lines an earlier adopter never credited are still under the session
@@ -133,7 +182,7 @@ pub fn adopt(
             })?;
         moved.extend(paths);
     }
-    Ok(AdoptReport {
+    Ok(Ok(AdoptReport {
         result: if recorded {
             "adopted"
         } else {
@@ -144,7 +193,7 @@ pub fn adopt(
         reason: adoption.reason,
         paths: moved.into_iter().collect(),
         live,
-    })
+    }))
 }
 
 /// The sessions other than `me` whose journaled lines are still among the
@@ -152,7 +201,12 @@ pub fn adopt(
 /// coordinator decides which of them have ended. Bounded by `LEFT_PATHS`
 /// files read and by `deadline`; a file that cannot be read in time counts
 /// as still changed.
-pub fn left_sessions(state_dir: &Path, root: &Path, me: &str, deadline: Instant) -> Vec<String> {
+pub(crate) fn left_sessions(
+    state_dir: &Path,
+    root: &Path,
+    me: &str,
+    deadline: Instant,
+) -> Vec<String> {
     let entries = journal::entries(state_dir, root);
     let writers = journal::writers(&entries);
     if writers

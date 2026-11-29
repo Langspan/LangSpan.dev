@@ -11,9 +11,11 @@ AnchorLookup
 AnchorState
 Applicability
 Arity
+Asking
 AttemptResult
 Authority
 AutoCheck
+BRIEFING_STATS_PATHS
 BRIEF_HORIZON_MS
 BRIEF_INTERFACE_NOTICES
 BRIEF_LEFT_WORK
@@ -25,6 +27,7 @@ BlindTotals
 BranchObservation
 BranchTip
 Briefing
+BriefingStats
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
@@ -83,9 +86,14 @@ DenialRow
 Denials
 Dependent
 DiskObservation
+EXAMPLE_DEFINITIONS
+EXAMPLE_EXPIRY_MS
+EXAMPLE_LINE_BYTES
 EditRow
 ErrorCode
 Event
+Example
+ExampleDefinition
 FILE_MOVED
 FLAKY_DECAY_RUNS
 FLAKY_MIN_FLIPS
@@ -93,9 +101,12 @@ FLAKY_WINDOW_RUNS
 FailureClass
 FileKind
 FileState
+FinishedTask
 FlakyCount
 FlakyTest
+FoundDefinitions
 GraphCoverage
+HERMES_HOST
 HISTORY_ATTRIBUTION
 HISTORY_EVENTS
 HISTORY_LIMIT
@@ -119,6 +130,8 @@ IndexedNames
 InflightNotice
 InflightSymbol
 Intent
+IntentOverlap
+IntentOverlaps
 InterfaceCause
 InterfaceChange
 InterfaceGrade
@@ -154,6 +167,7 @@ MAX_AUTO_CHECK_ARG_BYTES
 MAX_AUTO_CHECK_TIMEOUT_S
 MAX_AWAY_AFTER_MS
 MAX_BATCH_OPERATIONS
+MAX_BRIEFED_PATHS
 MAX_BRIEF_PEERS
 MAX_CALLER_SITES
 MAX_CALL_BREAKS
@@ -171,11 +185,13 @@ MAX_CHECK_TAIL_BYTES
 MAX_CONTEXT_RECORD_BYTES
 MAX_DEFINITION_COUNT
 MAX_ENDING_SESSIONS
+MAX_EXAMPLES
 MAX_FIXED_NAMED
 MAX_FLAKY_LISTED
 MAX_HOSTS
 MAX_IMPACT_DEPTH
 MAX_INFLIGHT_TOLD
+MAX_INTENT_OVERLAPS
 MAX_INTENT_SUMMARY_BYTES
 MAX_KEYS
 MAX_KEY_BASES
@@ -205,6 +221,7 @@ MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
 MAX_RECORDED_KEYS
 MAX_REFUSALS
+MAX_REFUSED
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -263,6 +280,7 @@ NOTICE_CHANGES
 NOTICE_DEPENDENTS
 NameContext
 NameRef
+NoExample
 Note
 NoteAnchor
 NoteRow
@@ -279,6 +297,7 @@ OpenMessage
 Outcome
 OutlineEntry
 OutlinedRead
+OverlapKind
 OverlapRow
 PENDING
 PRESENCE_PATHS
@@ -286,6 +305,7 @@ PRESENCE_WINDOW_MS
 PUBLICATION_BYTES
 PartialFile
 PathFacts
+PathOutcomes
 PathRefusal
 PathRegions
 PathStep
@@ -348,6 +368,8 @@ RecordedKey
 RefusalCount
 RefusalKind
 RefusalOutcome
+Refusals
+RefusedRow
 Region
 Relation
 RemoteLink
@@ -452,6 +474,7 @@ Turn
 TurnQueueing
 TurnWaiter
 UNCOORDINATED_LINE_LIMIT
+UnbriefedWrite
 UncoordinatedChange
 UncoordinatedNotice
 UninstalledHost
@@ -485,6 +508,7 @@ apply
 authority
 briefing_concern
 briefing_keys
+briefing_stats
 call_breaks
 call_candidates
 count_refusals
@@ -498,10 +522,13 @@ inflight_notice
 inflight_told
 is_graph_name
 is_qualifier
+is_test_path
+keep_example
 known_sessions
 live_sessions
 message_status
 messages_bytes
+offer_example
 open_intents
 owed_messages
 owner_grant_effect
@@ -509,6 +536,7 @@ rank_definitions
 rank_dependents
 rank_inputs
 recall_notes
+record_example
 remember_lookups
 rename_evidence_words
 renamed_to

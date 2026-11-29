@@ -1,0 +1,31 @@
+{
+  "hook_event_name": "pre_llm_call",
+  "tool_name": null,
+  "tool_input": null,
+  "session_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+  "cwd": "/work/repo",
+  "profile": "default",
+  "extra": {
+    "task_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "turn_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200",
+    "user_message": "In this repository: 1) read calc.py with read_file. 2) use the patch tool to add a function sub(a, b) returning a - b to calc.py. 3) run 'git status --short' with the terminal tool. 4) use write_file to replace src/parser.rs with a version whose parse trims each part. Do each step with the tool named.",
+    "conversation_history": [
+      {
+        "role": "user",
+        "content": "In this repository: 1) read calc.py with read_file. 2) use the patch tool to add a function sub(a, b) returning a - b to calc.py. 3) run 'git status --short' with the terminal tool. 4) use write_file to replace src/parser.rs with a version whose parse trims each part. Do each step with the tool named.",
+        "timestamp": 1795916385.138698,
+        "display_metadata": {
+          "gateway_input_owner": "69ddb830-2a8f-5866-b3d6-2aa3de660de0",
+          "submission_id": "82312617d6644d119532b7a4d55f0430"
+        },
+        "platform_message_id": "cca82c3639b74f67b286cdf9b38adefc"
+      }
+    ],
+    "is_first_turn": true,
+    "model": "qwen2.5-3b",
+    "platform": "cli",
+    "sender_id": "uid:1000",
+    "telemetry_schema_version": "hermes.observer.v1",
+    "kanban_task_id": ""
+  }
+}

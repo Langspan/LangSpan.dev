@@ -6,10 +6,12 @@
 /// its name here, and the tests compare the server's tools with this list by
 /// name. Documents do not state how many tools there are.
 pub const TOOL_NAMES: &[&str] = &[
+    "langspan_activity",
     "langspan_admit",
     "langspan_adopt",
     "langspan_blind_spots",
     "langspan_brief",
+    "langspan_briefing_stats",
     "langspan_changes",
     "langspan_check_write",
     "langspan_commit_mine",

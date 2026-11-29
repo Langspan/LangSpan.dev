@@ -236,11 +236,11 @@ stderr: {"level":"error","message":"a commit message is required: -m MESSAGE"}
 
 $ langspan commit
 exit 1
-stderr: {"level":"error","message":"`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]"}
+stderr: {"level":"error","message":"`commit` needs --mine: langspan commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]"}
 
 $ langspan install --hosts nothing
 exit 1
-stderr: {"level":"error","message":"unknown host \"nothing\"; choose from claude-code, codex, cursor and antigravity"}
+stderr: {"level":"error","message":"unknown host \"nothing\"; choose from claude-code, codex, cursor, antigravity and hermes"}
 
 $ langspan install --hosts claude-code --statusline maybe
 exit 1
@@ -276,7 +276,7 @@ stderr: {"level":"error","message":"--workspace ID is required"}
 
 $ langspan hook nothing
 exit 1
-stderr: {"level":"error","event":"langspan_hook","coverage":"unknown","message":"usage: langspan hook claude-code|codex|cursor|antigravity [--event NAME] [--workspace ID --root DIR]"}
+stderr: {"level":"error","event":"langspan_hook","coverage":"unknown","message":"usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]"}
 
 $ langspan hook antigravity
 exit 1

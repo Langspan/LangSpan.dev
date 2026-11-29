@@ -212,6 +212,21 @@ person or agent decides. The adopting session is found as for
 `commit --mine`. The MCP tool `langspan_adopt` does the same. `recap` names
 the transfer under both sessions, as do `status` and the dashboard.
 
+`commit --mine` can adopt first, so the continuing session commits the ended
+session's lines in one step (issue #729):
+
+```sh
+langspan commit --mine -m MESSAGE --adopt SESSION   # as langspan adopt SESSION, then the commit
+langspan commit --mine -m MESSAGE --same-task       # every ended session of this session's task
+```
+
+With `--same-task`, each session whose journaled lines are still uncommitted
+in the checkout is asked of the coordinator as an adoption that holds only
+when both sessions have the same `Task:` line. It is refused, and its lines
+stay where they are, for another task (`different_task`), for a session that
+has not ended (`session_live`), and for one another session adopted. The
+commit's report starts with each adoption made (`adopted` in `--json`).
+
 When a session starts in a checkout where an ended session's journaled lines
 are still uncommitted and nobody adopted them, its briefing says so once,
 with that session's task line, and suggests the command:
@@ -295,3 +310,31 @@ change, the keys of the lines it added and removed, and a copy of file
 versions up to 512 KiB. Nothing of it leaves the machine. See
 [ADR 0026](../adr/0026-commit-guard-and-commit-mine.md) for the rules and what
 is not covered (identical lines, moved lines, changes LangSpan did not see).
+
+## Hold a commit made outside an agent shell
+
+The guard above reads only an agent's shell commands. A commit from your
+terminal, an IDE or a script can still take a live session's uncommitted
+lines. `langspan git-hook install` adds a Git `pre-commit` hook that closes
+that gap. It is not installed unless you ask.
+
+```sh
+langspan git-hook install            # prints the hook; writes nothing
+langspan git-hook install --apply    # writes it (follows core.hooksPath)
+langspan git-hook remove --apply     # removes it
+```
+
+If a `pre-commit` hook that LangSpan did not write is already there, install
+leaves it alone and names it. Call `langspan --state-dir DIR git-hook run
+pre-commit` from it and treat exit code 10 as "hold the commit".
+
+When the staged changes include lines a live session wrote, the commit fails
+once. The message (at most 1,200 bytes) names the sessions, files and lines,
+and offers `git restore --staged PATH` or `langspan commit --mine --session
+ID`. The same commit run again succeeds. The hook never unstages, stashes or
+rewrites anything. `langspan commit --mine` passes through it, and a commit
+an agent runs in its shell is left to that shell's own guard.
+
+If the coordinator is not running, the journal cannot be read or the check
+takes more than 2 seconds, the commit goes through and the hook prints one
+line saying the check did not run.

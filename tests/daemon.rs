@@ -546,7 +546,7 @@ fn a_summary_near_its_limit_that_holds_secrets_is_stored_redacted_never_refused(
                 },
             )
             .outcome;
-        let Outcome::Intent { intent } = outcome else {
+        let Outcome::Intent { intent, .. } = outcome else {
             panic!("{} bytes: {outcome:?}", original.len())
         };
         assert_bounded_redaction(&intent.summary, original, 2048);

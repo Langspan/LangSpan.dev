@@ -31,6 +31,9 @@ pub struct State {
     pub workspace_git: BTreeMap<String, WorkspaceGit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub activity: BTreeMap<String, SessionActivity>,
+    /// Sessions in a reply, with when its prompt was recorded (issue #714).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) replying: BTreeMap<String, u64>,
     /// Workspaces the owner chose to publish, by workspace ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub remote_links: BTreeMap<String, RemoteLink>,

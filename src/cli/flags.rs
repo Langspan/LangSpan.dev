@@ -215,8 +215,19 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before.first() == Some(&"commit"),
-        switches: &["--mine"],
-        values: &["--message", "--root", "--session"],
+        switches: &["--mine", "--same-task"],
+        values: &["--message", "--root", "--session", "--adopt"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |_, before| matches!(before, ["git-hook", "install" | "remove"]),
+        values: &["--root"],
+        apply: true,
+        ..Flags::NONE
+    },
+    Flags {
+        form: |_, before| before == ["git-hook", "run", "pre-commit"],
+        values: &["--root"],
         ..Flags::NONE
     },
     Flags {
@@ -335,6 +346,13 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| matches!(words, ["refactor", "rename", _]),
+        values: &["--to", "--session"],
+        apply: true,
+        symbol: Repeat::Once("a rename names one definition: give --symbol once"),
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE
@@ -348,6 +366,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"remember"),
+        switches: &["--tripwire"],
         values: &["--session"],
         symbol: Repeat::Once("a note is anchored to one definition: give --symbol once"),
         tag: Repeat::Any,

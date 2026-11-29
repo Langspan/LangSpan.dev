@@ -16,6 +16,9 @@ pub fn hooks(
     if install && vendor.removed() {
         return Err(install::GEMINI_REMOVED.into());
     }
+    if vendor == install::Vendor::Hermes {
+        return Err(install::HERMES_PROFILE_ONLY.into());
+    }
     let root = std::fs::canonicalize(options.remove("--root").ok_or("--root DIR is required")?)
         .map_err(|e| format!("cannot resolve --root: {e}"))?;
     let settings = options
@@ -249,6 +252,41 @@ type FilePlan<'a> = (
     Option<Box<crate::install::LeftEmpty<'a>>>,
 );
 
+/// The Hermes agent's profile `config.yaml`, with LangSpan's block of
+/// hooks added (`registration`) or taken out (ADR 0053). It holds its MCP
+/// servers too, so no other plan writes it.
+fn hermes_plan<'a>(
+    files: &crate::user_install::HostFiles,
+    registration: Option<&'a crate::install::UserRegistration>,
+) -> Result<FilePlan<'a>, crate::Error> {
+    use crate::install::{self as hooks, hermes_profile};
+    if registration.is_some() && !files.config_dir.is_dir() {
+        return Err(format!(
+            "{} does not exist: run the Hermes agent once to create its profile, then run this again. Nothing was changed",
+            files.config_dir.display()
+        )
+        .into());
+    }
+    let path = files.hooks.clone();
+    let plan = move |now: Option<&[u8]>| -> Result<(Option<String>, String), crate::Error> {
+        let existing = hooks::parse_text(&path, now)?;
+        let planned = hermes_profile::plan(existing.as_deref(), registration)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok((existing, planned))
+    };
+    let original = hooks::read_bytes(&files.hooks)?;
+    let (existing, planned) = plan(original.as_deref())?;
+    Ok((
+        files.hooks.clone(),
+        Planned::Text(existing, planned),
+        original,
+        Box::new(move |now| Ok(plan(now)?.1.into_bytes())),
+        registration
+            .is_none()
+            .then(|| -> Box<hooks::LeftEmpty> { Box::new(|bytes: &[u8]| bytes.is_empty()) }),
+    ))
+}
+
 /// `guidance`: print LangSpan's block for AGENTS.md and similar files, or
 /// write it into (`install`) or take it out of (`remove`) one file of the
 /// owner's repository. A dry run unless `--apply`. Needs no coordinator.
@@ -428,7 +466,7 @@ pub fn user_install(
             .map(|name| {
                 Vendor::from_name(name.trim()).ok_or_else(|| {
                     format!(
-                        "unknown host {:?}; choose from claude-code, codex, cursor and antigravity",
+                        "unknown host {:?}; choose from claude-code, codex, cursor, antigravity and hermes",
                         name.trim()
                     )
                 })
@@ -530,6 +568,10 @@ pub fn user_install(
             .find(|(each, _)| *each == vendor)
             .map(|(_, server)| server);
         let files = home.files(vendor);
+        if vendor == Vendor::Hermes {
+            plans.push(hermes_plan(&files, registration)?);
+            continue;
+        }
         let original = hooks::read_bytes(&files.hooks)?;
         let existing = hooks::parse_json(&files.hooks, original.as_deref())?;
         if vendor.removed() {
@@ -715,6 +757,8 @@ pub fn user_install(
             }
             // Planned with its hooks, above.
             Vendor::Gemini => {}
+            // Never handed to this installer: not in `Vendor::from_name`.
+            Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
         }
     }
     // The skill: written only with --skill, removed by uninstall wherever

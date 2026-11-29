@@ -1,0 +1,21 @@
+{
+  "hook_event_name": "pre_tool_call",
+  "tool_name": "write_file",
+  "tool_input": {
+    "path": "src/parser.rs",
+    "content": "pub fn parse(input: &str) -> Vec<String> { input.trim().split_whitespace().map(|part| part.to_string()).collect() }"
+  },
+  "session_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+  "cwd": "/work/repo",
+  "profile": "default",
+  "extra": {
+    "task_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "tool_call_id": "aptH8uqvFL4HXc20FQiWfqlxRGbbrIa4",
+    "turn_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200",
+    "api_request_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200:api:1",
+    "middleware_trace": [],
+    "conversation_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "telemetry_schema_version": "hermes.observer.v1",
+    "kanban_task_id": ""
+  }
+}

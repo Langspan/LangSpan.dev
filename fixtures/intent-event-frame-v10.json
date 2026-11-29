@@ -1,0 +1,1 @@
+{"type":"event","subscriptions":["sub-1"],"seq":14,"digest":"7d1a54127b222502f5b79b5fb0803061152a44f92b37e23c6527baf665d4da9a","event":{"type":"intent_set","intent":{"session_id":"claude-code.alice","workspace_id":"app","paths":["src/api.rs"],"summary":"add session refresh","generation":1}}}

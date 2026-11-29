@@ -102,7 +102,10 @@ so one failing source never blanks the others. Issue #669 pins the fields.
   changes are main's first-parent commits; a release is a tag on that
   history; lead time is the median, over the changes a tag released, of the
   tag's time minus the change's first commit time; rework rate is the share
-  of merged changes whose subject is a `fix:`.
+  of merged changes whose subject is a `fix:`. Where changes land on another
+  branch and reach main as squashes, `langspan.dashboardLanded` names that
+  branch: its landings are the changes, and a squash's tree ties each to its
+  release (issue #724).
 - **Local transcripts**, through `langspan tokens`'s reader and its bounds:
   token counts per message. Text is parsed past and dropped.
 

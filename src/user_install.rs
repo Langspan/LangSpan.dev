@@ -85,6 +85,16 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
+        // The default profile's `config.yaml` holds both its shell hooks and
+        // its MCP servers; `HERMES_HOME` relocates it (ADR 0053).
+        Vendor::Hermes => {
+            let config_dir = override_dir.unwrap_or_else(|| home.join(".hermes"));
+            HostFiles {
+                hooks: config_dir.join("config.yaml"),
+                mcp: config_dir.join("config.yaml"),
+                config_dir,
+            }
+        }
     }
 }
 

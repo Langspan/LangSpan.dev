@@ -690,6 +690,20 @@ fn transcript_of_the_coordination_commands() {
             "r-i1",
         ],
     );
+    // Another session's intent on the same path is listed (issue #715).
+    t.case(
+        "intent set, overlapping another session's intent",
+        &[
+            "intent",
+            "set",
+            "s2",
+            "src/lib.rs",
+            "--summary",
+            "parser tests",
+            "--request-id",
+            "r-i3",
+        ],
+    );
     t.case(
         "intent end",
         &["intent", "end", "s1", "--request-id", "r-i2"],

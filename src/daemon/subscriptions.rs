@@ -6,7 +6,7 @@
 
 use crate::protocol::{self, Capabilities, Frame, ResyncReason, encode_frame};
 use crate::store::{Committed, EventReader};
-use langspan_core::{ErrorCode, Subscription};
+use langspan_core::{ErrorCode, Event, Intent, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
 use tokio::sync::{mpsc as queue, oneshot};
 
@@ -278,10 +278,16 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
             if stream.cursor >= *seq || ended.iter().any(|(id, _)| id == connection) {
                 continue;
             }
+            let intent = intent_of(reader, stream.granted, *seq, event);
             let subscriptions: Vec<String> = stream
                 .subscriptions
                 .iter()
-                .filter(|(_, subscription)| subscription.delivers(event))
+                .filter(|(_, subscription)| {
+                    subscription.delivers(event)
+                        || intent
+                            .as_ref()
+                            .is_some_and(|i| subscription.delivers_intent(i))
+                })
                 .map(|(id, _)| id.clone())
                 .collect();
             if !subscriptions.is_empty() {
@@ -303,6 +309,25 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
         end(streams, connection, why);
     }
     Ok(events.len() == PASS_EVENTS as usize)
+}
+
+/// The intent `event` sets or ends, for a stream granted `intent_frames`
+/// (ADR 0047, issue #717); none for any other event. An ended intent is
+/// read back from the log, which names only its session.
+fn intent_of(
+    reader: &EventReader,
+    granted: Capabilities,
+    seq: u64,
+    event: &Event,
+) -> Option<Intent> {
+    if !granted.has("intent_frames") {
+        return None;
+    }
+    match event {
+        Event::IntentSet { intent } => Some(intent.clone()),
+        Event::IntentEnded { session_id } => reader.intent_before(session_id, seq).ok().flatten(),
+        _ => None,
+    }
 }
 
 /// The `resync` line a connection's writer sends when it must stop.

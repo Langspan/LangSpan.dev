@@ -37,6 +37,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ### [Antigravity](usage/connect-a-native-agent.md#antigravity)
 
+### [The Hermes agent](usage/connect-a-native-agent.md#the-hermes-agent)
+
 ### [Removing an earlier Gemini CLI install](usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install)
 
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)
@@ -152,6 +154,7 @@ time:
 | `already_retracted` | No | The message was already withdrawn. |
 | `coordination_unavailable` | Same ID | The coordinator did not answer in time, or its queue is unavailable; the outcome is unknown. |
 | `different_repository` | No | The new root is a checkout of another repository. |
+| `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
 | `index_export_failed` | No | The index export file could not be created or written. |
 | `index_import_refused` | No | The index file could not be imported, or the workspace has no complete scan yet. |
 | `index_unavailable` | Same ID | The source index is busy or not available. |

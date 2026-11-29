@@ -27,10 +27,11 @@ use windows::Span;
 const VERSION: u64 = 1;
 
 /// What the coordinator figures leave out or mix in.
-const CONFOUNDERS: [&str; 5] = [
+const CONFOUNDERS: [&str; 6] = [
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
     "Events recorded before the coordinator's first clock anchor have no wall time. They are counted as undated and left out of the windows.",
+    "A coordinator from before briefing memory recorded a briefing without its time. Such a briefing is placed at the newest timed event before it in the log, which the coordinator wrote first.",
     "A session counts as working for 10 minutes after each timed tool step (a read, an operation or a refused write), as the Live view counts it. A lease alone has no time and is not counted.",
     "A release is a tag on the branch's first-parent line. A tag elsewhere is not counted, and a change with no release yet has no lead time.",
 ];
@@ -110,6 +111,8 @@ fn origin_head(root: &Path) -> Result<String, crate::Error> {
 /// be read.
 pub(crate) struct Read {
     git_source: String,
+    /// The branch changes land on, when not the one releases are tagged on.
+    landed_on: Option<String>,
     git: Result<history::History, String>,
     transcripts: Result<tokens::Transcripts, String>,
     github: gh::State,
@@ -122,18 +125,30 @@ pub(crate) struct Read {
 pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
     let since = windows::first(now_ms);
     let onto = (sources.onto.clone()).map_or_else(|| origin_head(&sources.root), Ok);
-    let git_source = format!(
-        "Git: first-parent commits and tags of {} in {}",
-        onto.as_deref().unwrap_or("origin/HEAD"),
-        sources.root.display()
-    );
+    let landed = history::landing_branch(&sources.root);
+    let onto_name = onto.as_deref().unwrap_or("origin/HEAD");
+    let landed_on = landed.as_ref().ok().cloned().flatten();
+    let git_source = match &landed_on {
+        Some(landed) => format!(
+            "Git: changes landed on {landed} (first-parent, leaving out merges of {onto_name}), and tags of {onto_name}, in {}",
+            sources.root.display()
+        ),
+        None => format!(
+            "Git: first-parent commits and tags of {onto_name} in {}",
+            sources.root.display()
+        ),
+    };
     let branch = (onto.as_deref().ok()).map(|b| b.strip_prefix("origin/").unwrap_or(b));
     let github = gh::read(&sources.root, branch, &sources.github, since);
-    let git = onto.and_then(|onto| history::History::read(&sources.root, &onto, since));
+    let git = onto.and_then(|onto| {
+        let landed = landed?;
+        history::History::read(&sources.root, &onto, landed.as_deref(), since)
+    });
     let transcripts = (sources.claude_dir.clone())
         .and_then(|dir| tokens::transcripts(&dir, since).map_err(|error| error.to_string()));
     Read {
         git_source,
+        landed_on,
         git: git.map_err(|error| error.to_string()),
         transcripts,
         github,
@@ -208,6 +223,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
                 history.figures(span)
             });
             out.insert("releases".into(), history.releases(since));
+            out.insert("landed_on".into(), json!(read.landed_on));
             Value::Object(out)
         }
         Err(error) => failed(&read.git_source, error),
@@ -253,12 +269,19 @@ fn usage(tally: &tokens::Tally, merged: Option<&history::History>, span: Span) -
         .fold(tokens::Usage::default(), |sum, (_, counted)| {
             sum.plus(counted)
         });
-    let merged = merged.map(|history| history.merged(span));
+    let merged = merged
+        .map(|history| history.merged(span))
+        .filter(|n| *n > 0);
+    let per = |tokens: u64| merged.map(|n| tokens / n);
+    // Cache reads apart from input and output, as `langspan tokens` does.
     json!({
         "tok_in": sum.uncached_input(),
         "tok_cache": sum.cache_read_input_tokens,
         "tok_out": sum.output_tokens,
-        "per_change": merged.filter(|n| *n > 0).map(|n| sum.total() / n),
+        "per_change": per(sum.total()),
+        "per_change_in": per(sum.uncached_input()),
+        "per_change_cache": per(sum.cache_read_input_tokens),
+        "per_change_out": per(sum.output_tokens),
     })
 }
 
@@ -327,7 +350,9 @@ mod tests {
             .for_each(|line| tally.add(Some(line.as_bytes())));
         Read {
             git_source: "Git: first-parent commits and tags of main in /repo".into(),
-            git: history::History::parse(&history, "c\nb\na\n", &refs).map_err(|e| e.to_string()),
+            landed_on: None,
+            git: history::History::parse(&history, "c\nb\na\n", &refs, None)
+                .map_err(|e| e.to_string()),
             transcripts: Ok(tokens::Transcripts {
                 projects: "/claude/projects".into(),
                 files: 1,

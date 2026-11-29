@@ -6,7 +6,7 @@
 //! bytes unchanged. Anything else it cannot vouch for reads `changed`,
 //! `gone` or `unknown`, never `current`.
 
-use crate::{CoreError, Note, SymbolRef, error};
+use crate::{CoreError, Note, Session, State, SymbolRef, error, own_paths};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -316,8 +316,19 @@ pub(crate) fn resolve(
 pub(crate) fn note_reaches(
     note: &Note,
     concerned: &BTreeSet<String>,
+    written: &BTreeSet<String>,
     mentioned: &BTreeSet<String>,
 ) -> bool {
+    // A tripwire (roadmap B12) is told once its session has written a file
+    // the note names, or its definition's file: not for a read. The CLI and
+    // MCP adapter (`cli::options::with_tripwire`) set the tag.
+    if note.tags.iter().any(|tag| tag == "tripwire") {
+        return note
+            .paths
+            .iter()
+            .chain(note.anchor.iter().flat_map(|anchor| &anchor.path))
+            .any(|path| written.contains(path));
+    }
     match &note.anchor {
         None => note.paths.is_empty() || note.paths.iter().any(|path| concerned.contains(path)),
         Some(anchor) => {
@@ -328,6 +339,62 @@ pub(crate) fn note_reaches(
                 || mentioned.contains(&anchor.name)
         }
     }
+}
+
+/// A tripwire on a definition (`remember --symbol`) is told only once the
+/// session has edited that definition in its file: an edit placed in other
+/// definitions of the file doesn't count, one that couldn't be placed does.
+/// Every other note passes.
+fn wrote_tripwire_symbol(state: &State, me: &Session, note: &Note) -> bool {
+    let Some(NoteAnchor {
+        name,
+        path: Some(path),
+        ..
+    }) = note
+        .anchor
+        .as_ref()
+        .filter(|_| note.tags.iter().any(|tag| tag == "tripwire"))
+    else {
+        return true;
+    };
+    let Some(activity) = state
+        .activity
+        .get(&me.session_id)
+        .filter(|activity| activity.generation == state.generation)
+    else {
+        return false;
+    };
+    activity.touched.iter().any(|touch| &touch.path == path)
+        && activity
+            .wrote_symbols
+            .get(path)
+            .is_none_or(|names| names.contains(name))
+}
+
+/// The up to four notes a briefing tells `me`: not its own, each reaching
+/// what it works on (`note_reaches`), what still holds first.
+pub(crate) fn notes_for(
+    state: &State,
+    me: &Session,
+    concerned: &BTreeSet<String>,
+    mentioned: &BTreeSet<String>,
+    now_ms: u64,
+) -> Vec<Note> {
+    let own = own_paths(state, me, now_ms);
+    let mut notes: Vec<&Note> = state
+        .notes
+        .get(&me.workspace_id)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|note| {
+            note.author.as_deref() != Some(me.session_id.as_str())
+                && note_reaches(note, concerned, &own, mentioned)
+                && wrote_tripwire_symbol(state, me, note)
+        })
+        .collect();
+    notes.sort_by_key(|note| AnchorState::rank(note.anchor_state));
+    notes.into_iter().take(4).cloned().collect()
 }
 
 /// The anchors of a workspace's held notes, for the daemon to look up: a

@@ -297,8 +297,8 @@ const VALUE_DRAWN = "(() => { const v = document.getElementById('value-view'), a
   + " plots: all('svg.vv-plot[role=img]').length, trends: all('svg.vv-plot .trend').length, sparks: all('.vv-spark').length, tables: all('.vv-table').length,"
   + " fit: all('svg.vv-plot').every((s) => Math.abs(s.viewBox.baseVal.width - Math.max(280, s.parentElement.clientWidth)) < 1),"
   + " errors: all('.vv-error').length, retries: all('[data-value-retry]').length, empty: texts('.vv-state:not(.vv-error) strong').length, text: v.textContent }; })()";
-const VALUE_STRIP = 'Merged changes,Lead time,Change failure rate,Recovery time,Tokens per change,Open issues,Releases';
-const VALUE_WORK = 'Overlaps settled by agents,Interface notices delivered,Agents working at once,Merged per agent';
+const VALUE_STRIP = 'Changes landed,Issues closed,Lead time,Change failure rate,Recovery time,Tokens per change without cache reads,Open issues,Releases';
+const VALUE_WORK = 'Overlaps settled by agents,Interface notices delivered,Agents working at once,Landed per agent';
 async function valueView(p, live, axe) {
   const sized = async (label) => {
     for (const theme of THEMES) {
@@ -320,7 +320,7 @@ async function valueView(p, live, axe) {
   await p.go('about:blank');
   await p.go(live.url + '#value');
   const real = await until('the Value view to draw /api/value', () => p.eval(VALUE_DRAWN), 30000).catch(() => null);
-  check(real && real.tiles === VALUE_STRIP && real.work === VALUE_WORK && real.off === 3 && real.ghosts === 6 && real.banner && real.errors === 0
+  check(real && real.tiles === VALUE_STRIP && real.work === VALUE_WORK && real.off === 4 && real.ghosts === 6 && real.banner && real.errors === 0
     && real.plots >= 1 && real.sparks >= 1 && real.empty >= 2 && /^Last 7 days, measured /.test(real.scope),
     'value: /api/value drawn outcomes first, GitHub tiles kept as ghosts with Connect GitHub (' + JSON.stringify({ ...real, text: undefined }) + ')');
   const sheet = await p.eval("(async () => { const $ = (id) => document.getElementById(id), sheet = $('value-sheet'), texts = (s) => [...sheet.querySelectorAll(s)].map((n) => n.textContent);"
@@ -336,7 +336,7 @@ async function valueView(p, live, axe) {
   // next poll held off: every tile full, with its measured arrow.
   const full = await p.eval("(() => { Object.assign(valueView, { asked: Date.now() + 3600e3, failure: '', model: LangSpanValue.model(" + JSON.stringify(hostileValue()) + ") });"
     + " renderValue(); return Object.assign(" + VALUE_DRAWN + ", { pwned: window.__pwned === undefined, scripts: document.scripts.length, imgs: document.images.length }); })()");
-  check(full.tiles === VALUE_STRIP && full.off === 0 && full.ghosts === 0 && !full.banner && full.arrows === 7 && full.good === 1 && full.bad === 2
+  check(full.tiles === VALUE_STRIP && full.off === 0 && full.ghosts === 0 && !full.banner && full.arrows === 8 && full.good === 2 && full.bad === 2
     && full.plots >= 8 && full.trends >= 4 && full.tables === 4 && full.errors === 0,
     'value: the pinned answer draws every tile with its arrow, charts with trend lines and their tables (' + JSON.stringify({ ...full, text: undefined }) + ')');
   check(full.pwned && full.scripts === 1 && full.imgs === 0 && full.text.includes('onerror'), 'value: hostile text in an answer is shown as text, never markup');
@@ -355,7 +355,7 @@ async function valueView(p, live, axe) {
   check(failed.errors === 6 && failed.retries === 6 && failed.text.includes('HTTP 503'), 'value: without an answer every region shows the error state and Read it again');
   await p.eval("document.querySelector('#value-view [data-value-retry]').click()");
   const again = await until('the Value view to read again', async () => { const state = await p.eval(VALUE_DRAWN); return state && state.errors === 0 && state; }, 30000).catch(() => null);
-  check(again && again.tiles === VALUE_STRIP && again.off === 3, 'value: Read it again draws the server\'s answer');
+  check(again && again.tiles === VALUE_STRIP && again.off === 4, 'value: Read it again draws the server\'s answer');
   const asked = p.requests.filter((url) => url.includes('/api/value'));
   check(asked.length >= 2 && asked.every((url) => url === live.origin + '/api/value'), 'value: requests /api/value without the token in its URL (' + asked.length + ' requests)');
 }

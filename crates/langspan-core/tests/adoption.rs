@@ -95,6 +95,7 @@ fn adopt(state: &mut State, session: &str, from: &str) -> Outcome {
         Command::Adopt {
             session_id: session.into(),
             from: from.into(),
+            same_task: false,
         },
         10,
     )
@@ -148,6 +149,7 @@ fn an_adoption_is_one_event_naming_both_sessions_and_a_retry_records_nothing_mor
     let command = Command::Adopt {
         session_id: "bob".into(),
         from: "alice".into(),
+        same_task: false,
     };
     let recorded = events(&state, command.clone());
     assert_eq!(recorded.len(), 1, "{recorded:?}");
@@ -246,6 +248,7 @@ fn the_recap_names_the_transfer_and_replay_gives_the_same_state() {
         Command::Adopt {
             session_id: "bob".into(),
             from: "alice".into(),
+            same_task: false,
         },
     )] {
         let decision = decide(&state, &command, id, 10);
@@ -374,4 +377,63 @@ fn removing_the_workspace_drops_its_adoptions() {
     )
     .unwrap();
     assert!(state.adoptions.is_empty());
+}
+
+fn adopt_same_task(state: &mut State, session: &str, from: &str) -> Outcome {
+    run(
+        state,
+        &format!("t-{session}-{from}"),
+        Command::Adopt {
+            session_id: session.into(),
+            from: from.into(),
+            same_task: true,
+        },
+        10,
+    )
+}
+
+/// Issue #729: `commit --mine --same-task` adopts only an ended session
+/// whose task line is the adopter's; a live one keeps its lines even then.
+#[test]
+fn a_same_task_adoption_is_refused_for_another_task_and_for_a_live_session() {
+    let mut state = ready();
+    assert_eq!(
+        refused(adopt_same_task(&mut state, "bob", "alice")),
+        "different_task"
+    );
+    retask(&mut state, "bob", "Write the release notes", 1);
+    assert_eq!(
+        refused(adopt_same_task(&mut state, "bob", "alice")),
+        "different_task"
+    );
+    retask(&mut state, "carol", "Fix the upload handler", 2);
+    assert_eq!(
+        refused(adopt_same_task(&mut state, "bob", "carol")),
+        "session_live"
+    );
+    assert!(state.adoptions.is_empty(), "no refusal records an adoption");
+    retask(&mut state, "bob", "Fix the upload handler", 3);
+    match adopt_same_task(&mut state, "bob", "alice") {
+        Outcome::Adopted {
+            adoption, recorded, ..
+        } => {
+            assert!(recorded);
+            assert_eq!(adoption.reason, Some(AdoptReason::SameTask {}));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A task line under a request ID of its own, so a session can change it.
+fn retask(state: &mut State, session: &str, summary: &str, n: u64) {
+    run(
+        state,
+        &format!("task-{session}-{n}"),
+        Command::SessionPrompt {
+            session_id: session.into(),
+            summary: summary.into(),
+            line_digests: Vec::new(),
+        },
+        3 + n,
+    );
 }

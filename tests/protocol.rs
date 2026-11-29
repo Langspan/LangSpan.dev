@@ -128,6 +128,7 @@ fn v3_adoption_request_outcome_and_left_work_briefing_request_match_the_golden_v
         Command::Adopt {
             session_id: "claude-code.bob".into(),
             from: "claude-code.alice".into(),
+            same_task: false,
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);
@@ -652,6 +653,83 @@ fn v10_place_told_briefing_matches_the_committed_golden_vector() {
     };
     assert!(!briefing.peers[0].place_told);
     assert_eq!(encode(&response).unwrap(), older.as_bytes());
+}
+
+/// Issues #537 and #624: a peer's `same_task` and `place_told` reach only a
+/// client that names the capability, so a release that never declared them
+/// (every one up to 0.8.0 and 0.11.0) keeps reading its briefing.
+#[test]
+fn a_peer_flag_reaches_only_a_client_that_names_its_capability() {
+    for (file, field) in [
+        (
+            &include_bytes!("../fixtures/same-task-briefing-response-v3.json")[..],
+            "same_task",
+        ),
+        (
+            &include_bytes!("../fixtures/place-told-briefing-response-v10.json")[..],
+            "place_told",
+        ),
+    ] {
+        let response: Response = serde_json::from_slice(file).unwrap();
+        let wanted = format!("\"{field}\":true");
+        for (named, sees) in [(vec![field.to_string()], true), (vec![], false)] {
+            let granted = Capabilities::negotiate(10, Some(&named));
+            let wire = encode_with(granted, Some(&named), &response).unwrap();
+            let wire = String::from_utf8(wire).unwrap();
+            assert_eq!(
+                wire.contains(&wanted),
+                sees,
+                "{field} named {named:?}: {wire}"
+            );
+        }
+        // A client that names none, whatever its version, never gets it.
+        for version in 3..=10 {
+            let granted = Capabilities::negotiate(version, None);
+            let wire = encode_with(granted, None, &response).unwrap();
+            assert!(
+                !String::from_utf8(wire).unwrap().contains(field),
+                "{field} {version}"
+            );
+        }
+    }
+}
+
+/// Issue #43: a delivery's `paths` reach only a client that names
+/// `briefing_outcomes`; any other reads the event page it always did.
+#[test]
+fn a_deliverys_paths_reach_only_a_client_that_names_the_capability() {
+    use langspan_core::{Event, Outcome, RecordedEvent};
+    let response = Response {
+        version: PROTOCOL_VERSION,
+        request_id: "r".into(),
+        replayed: false,
+        generation: 1,
+        lease_valid: None,
+        outcome: Outcome::Events {
+            events: vec![RecordedEvent {
+                seq: 1,
+                event: Event::BriefingDelivered {
+                    session_id: "alice".into(),
+                    signature: "sig".into(),
+                    told: Vec::new(),
+                    told_at_ms: Some(1),
+                    paths: vec!["src/a.rs".into()],
+                },
+            }],
+        },
+    };
+    for (named, sees) in [
+        (vec!["briefing_outcomes".to_string()], true),
+        (vec!["opaque_events".to_string()], false),
+    ] {
+        let granted = Capabilities::negotiate(10, Some(&named));
+        let wire = encode_with(granted, Some(&named), &response).unwrap();
+        let wire = String::from_utf8(wire).unwrap();
+        assert_eq!(wire.contains("\"paths\":[\"src/a.rs\"]"), sees, "{wire}");
+    }
+    let granted = Capabilities::negotiate(10, None);
+    let wire = encode_with(granted, None, &response).unwrap();
+    assert!(!String::from_utf8(wire).unwrap().contains("src/a.rs"));
 }
 
 #[test]
@@ -1734,6 +1812,7 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
                 signature: "sig".into(),
                 told: vec![7, 9],
                 told_at_ms: Some(1_000),
+                paths: Vec::new(),
             },
         },
         RecordedEvent {
@@ -2547,6 +2626,34 @@ fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
     let earlier = include_bytes!("../fixtures/check-calls-command-v10.json");
     let request: Request = serde_json::from_slice(earlier).unwrap();
     assert_eq!(encode(&request).unwrap(), earlier);
+}
+
+/// ADR 0047: an intent outcome's `overlaps` reach only a client with
+/// `intent_overlaps`, which no frozen version has.
+#[test]
+fn intent_overlaps_reach_only_a_client_with_the_intent_overlaps_capability() {
+    let with = include_bytes!("../fixtures/capabilities/intent_overlaps/with.json");
+    let without = include_bytes!("../fixtures/capabilities/intent_overlaps/without.json");
+    let response: Response = serde_json::from_slice(with).unwrap();
+    let all = Capabilities::ALL.names();
+    assert_eq!(
+        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
+        with
+    );
+    let others: Vec<String> = all
+        .iter()
+        .filter(|name| *name != "intent_overlaps")
+        .cloned()
+        .collect();
+    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    assert_eq!(
+        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
+        String::from_utf8_lossy(without)
+    );
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
+        assert!(!text.contains("\"overlaps\""), "{version}: {text}");
+    }
 }
 
 /// ADR 0044: a briefing's `reserved` claims and the `reserved` event reach

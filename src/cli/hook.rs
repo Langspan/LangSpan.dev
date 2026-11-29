@@ -65,7 +65,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             _ => None,
         }
         .ok_or(
-            "usage: langspan hook claude-code|codex|cursor|antigravity [--event NAME] [--workspace ID --root DIR]",
+            "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]",
         )?;
         // Only a host whose events do not name themselves takes `--event`,
         // and it must be one the install registers.
@@ -221,6 +221,9 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 ),
                 langspan::install::Vendor::ClaudeCode => {
                     langspan::claude_code::run_until(bytes.as_slice(), &config, deadline)
+                }
+                langspan::install::Vendor::Hermes => {
+                    langspan::hermes::run_until(bytes.as_slice(), &config, deadline)
                 }
             },
             Err(error) => langspan::hook::Reply {

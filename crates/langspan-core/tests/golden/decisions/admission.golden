@@ -85,6 +85,10 @@
       ],
       "summary": "Rework the session handler",
       "generation": 1
+    },
+    "overlaps": {
+      "entries": [],
+      "worktrees_unavailable": true
     }
   }
 }
@@ -125,6 +129,18 @@
       ],
       "summary": "Rename the login form",
       "generation": 1
+    },
+    "overlaps": {
+      "entries": [
+        {
+          "session_id": "claude-code.alice",
+          "kind": "intent",
+          "paths": [
+            "src/api.rs"
+          ]
+        }
+      ],
+      "worktrees_unavailable": true
     }
   }
 }

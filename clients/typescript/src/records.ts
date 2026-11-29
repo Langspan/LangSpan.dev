@@ -70,6 +70,27 @@ export interface StaleFile {
   changed_by: string | null;
 }
 
+/** What kind of live work shares a path with a new intent. */
+export type OverlapKind = "intent" | "admission" | "prompt_target";
+
+/** Other running sessions' work that shares a path with a new intent; capability `intent_overlaps`. */
+export interface IntentOverlap {
+  session_id: string;
+  kind: OverlapKind;
+  paths: string[];
+  /** The other session's checkout root, when it is not the caller's. */
+  worktree?: string;
+}
+
+export interface IntentOverlaps {
+  /** Newest first, at most 8. */
+  entries: IntentOverlap[];
+  /** Entries past the limit. */
+  omitted?: number;
+  /** True when the caller's checkout is not scanned yet: only its own is listed. */
+  worktrees_unavailable?: boolean;
+}
+
 export interface Reservation {
   scope: string;
   key: string;

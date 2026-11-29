@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, Event, MAX_KEYS, Region, UnitKey, error, valid_symbol_key, validate_id,
+    CoreError, Event, Intent, MAX_KEYS, Region, UnitKey, error, valid_symbol_key, validate_id,
     validate_relative_path,
 };
 
@@ -75,6 +75,18 @@ impl Subscription {
         workspace_id == self.workspace_id
             && author != Some(self.session_id.as_str())
             && keys.iter().any(|key| self.watches(key))
+    }
+
+    /// Whether the intent of another session of this workspace, being set
+    /// or ended, names a file this subscription watches (ADR 0047,
+    /// issue #717). Read-only: it reports planned work and decides nothing.
+    pub fn delivers_intent(&self, intent: &Intent) -> bool {
+        intent.workspace_id == self.workspace_id
+            && intent.session_id != self.session_id
+            && intent
+                .paths
+                .iter()
+                .any(|path| self.watches(&UnitKey::File { path: path.clone() }))
     }
 
     fn watches(&self, changed: &UnitKey) -> bool {

@@ -1,0 +1,12 @@
+{
+  "hook_event_name": "on_session_finalize",
+  "tool_name": null,
+  "tool_input": null,
+  "session_id": "20261128_101500_c0ffee",
+  "cwd": "/work/demo",
+  "profile": "default",
+  "extra": {
+    "platform": "cli",
+    "kanban_task_id": ""
+  }
+}

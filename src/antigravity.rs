@@ -292,7 +292,7 @@ fn lifecycle(
 }
 
 /// The context a reply in the shape `hook::lifecycle_resolved` writes holds.
-fn context(reply: &Reply) -> Option<String> {
+pub(crate) fn context(reply: &Reply) -> Option<String> {
     serde_json::from_str::<Value>(&reply.stdout)
         .ok()?
         .get("hookSpecificOutput")?
@@ -306,7 +306,7 @@ fn context(reply: &Reply) -> Option<String> {
 /// else the first that did not fail. Each was briefed within what the ones
 /// before it left of the briefing limit, so the join is never cut: what was
 /// delivered is shown.
-fn joined(replies: Vec<Reply>) -> Reply {
+pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
     if replies.len() == 1 {
         return replies
             .into_iter()

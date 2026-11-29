@@ -984,7 +984,8 @@
         "tag": "v0.1.0",
         "t": "2026-11-25T17:30Z"
       }
-    ]
+    ],
+    "landed_on": null
   },
   "tokens": {
     "source": "Claude Code transcripts under /claude/projects, counted as langspan tokens counts them",
@@ -996,7 +997,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-19T04:00Z",
@@ -1004,7 +1008,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-19T08:00Z",
@@ -1012,7 +1019,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-19T12:00Z",
@@ -1020,7 +1030,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-19T16:00Z",
@@ -1028,7 +1041,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-19T20:00Z",
@@ -1036,7 +1052,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-20T00:00Z",
@@ -1044,7 +1063,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-20T04:00Z",
@@ -1052,7 +1074,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-20T08:00Z",
@@ -1060,7 +1085,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-20T12:00Z",
@@ -1068,7 +1096,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-20T16:00Z",
@@ -1076,7 +1107,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-20T20:00Z",
@@ -1084,7 +1118,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-21T00:00Z",
@@ -1092,7 +1129,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-21T04:00Z",
@@ -1100,7 +1140,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-21T08:00Z",
@@ -1108,7 +1151,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-21T12:00Z",
@@ -1116,7 +1162,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-21T16:00Z",
@@ -1124,7 +1173,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-21T20:00Z",
@@ -1132,7 +1184,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-22T00:00Z",
@@ -1140,7 +1195,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-22T04:00Z",
@@ -1148,7 +1206,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-22T08:00Z",
@@ -1156,7 +1217,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-22T12:00Z",
@@ -1164,7 +1228,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": 0
+        "per_change": 0,
+        "per_change_in": 0,
+        "per_change_cache": 0,
+        "per_change_out": 0
       },
       {
         "t": "2026-11-22T16:00Z",
@@ -1172,7 +1239,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-22T20:00Z",
@@ -1180,7 +1250,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-23T00:00Z",
@@ -1188,7 +1261,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-23T04:00Z",
@@ -1196,7 +1272,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-23T08:00Z",
@@ -1204,7 +1283,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-23T12:00Z",
@@ -1212,7 +1294,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-23T16:00Z",
@@ -1220,7 +1305,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-23T20:00Z",
@@ -1228,7 +1316,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-24T00:00Z",
@@ -1236,7 +1327,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-24T04:00Z",
@@ -1244,7 +1338,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-24T08:00Z",
@@ -1252,7 +1349,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-24T12:00Z",
@@ -1260,7 +1360,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": 0
+        "per_change": 0,
+        "per_change_in": 0,
+        "per_change_cache": 0,
+        "per_change_out": 0
       },
       {
         "t": "2026-11-24T16:00Z",
@@ -1268,7 +1371,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-24T20:00Z",
@@ -1276,7 +1382,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-25T00:00Z",
@@ -1284,7 +1393,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-25T04:00Z",
@@ -1292,7 +1404,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-25T08:00Z",
@@ -1300,7 +1415,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-25T12:00Z",
@@ -1308,7 +1426,10 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       },
       {
         "t": "2026-11-25T16:00Z",
@@ -1316,7 +1437,10 @@
         "tok_in": 61997,
         "tok_cache": 124981,
         "tok_out": 619,
-        "per_change": 187597
+        "per_change": 187597,
+        "per_change_in": 61997,
+        "per_change_cache": 124981,
+        "per_change_out": 619
       },
       {
         "t": "2026-11-25T20:00Z",
@@ -1324,20 +1448,29 @@
         "tok_in": 0,
         "tok_cache": 0,
         "tok_out": 0,
-        "per_change": null
+        "per_change": null,
+        "per_change_in": null,
+        "per_change_cache": null,
+        "per_change_out": null
       }
     ],
     "last_24h": {
       "tok_in": 61997,
       "tok_cache": 124981,
       "tok_out": 619,
-      "per_change": 187597
+      "per_change": 187597,
+      "per_change_in": 61997,
+      "per_change_cache": 124981,
+      "per_change_out": 619
     },
     "previous_24h": {
       "tok_in": 0,
       "tok_cache": 0,
       "tok_out": 0,
-      "per_change": 0
+      "per_change": 0,
+      "per_change_in": 0,
+      "per_change_cache": 0,
+      "per_change_out": 0
     },
     "files": 1,
     "messages": 4,
@@ -3396,6 +3529,7 @@
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
     "Events recorded before the coordinator's first clock anchor have no wall time. They are counted as undated and left out of the windows.",
+    "A coordinator from before briefing memory recorded a briefing without its time. Such a briefing is placed at the newest timed event before it in the log, which the coordinator wrote first.",
     "A session counts as working for 10 minutes after each timed tool step (a read, an operation or a refused write), as the Live view counts it. A lease alone has no time and is not counted.",
     "A release is a tag on the branch's first-parent line. A tag elsewhere is not counted, and a change with no release yet has no lead time.",
     "Tokens are every Claude Code session in this folder, including work on other repositories and work never merged.",

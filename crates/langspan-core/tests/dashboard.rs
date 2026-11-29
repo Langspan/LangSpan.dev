@@ -471,6 +471,55 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
     assert!(bytes.len() < 48 * 1024, "{} bytes", bytes.len());
 }
 
+/// A session whose last tool call is a long command sends nothing while it
+/// runs (issue #714). In a reply, from its prompt to its stop, it counts as
+/// active past the 30 minutes after its last step; once the reply stops,
+/// it is idle, as is a session with no reply under way.
+#[test]
+fn a_session_in_a_long_command_stays_active_until_its_reply_stops() {
+    let mut state = ready();
+    let (alice, bob) = ("claude-code.alice-1234567890", "codex.bob-0987654321");
+    let prompt = |session: &str| Command::SessionPrompt {
+        session_id: session.into(),
+        summary: "build it".into(),
+        line_digests: Vec::new(),
+    };
+    run(&mut state, "p-alice", prompt(alice), 1_000);
+    run(&mut state, "p-bob", prompt(bob), 1_000);
+    run(
+        &mut state,
+        "stop-bob",
+        Command::SessionStop {
+            session_id: bob.into(),
+            failure: None,
+            prompt_id: None,
+        },
+        1_500,
+    );
+    edited(&mut state, alice, "src/a.rs", 2_000);
+    let later = 2_000 + 30 * 60_000 + 60 * 60_000;
+    let state_of = |state: &State, id: &str| {
+        let d = view(state, later);
+        let found = row_of(&d, &format!("local:{id}"))
+            .first()
+            .map(|row| row.state);
+        (found, d.active_agents)
+    };
+    assert_eq!(state_of(&state, alice), (Some(AgentState::Active), 1));
+    assert_eq!(state_of(&state, bob).0, Some(AgentState::Idle));
+    run(
+        &mut state,
+        "stop-alice",
+        Command::SessionStop {
+            session_id: alice.into(),
+            failure: None,
+            prompt_id: None,
+        },
+        later - 1,
+    );
+    assert_eq!(state_of(&state, alice), (Some(AgentState::Idle), 0));
+}
+
 fn register(state: &mut State, session: &str, workspace: &str) {
     run(
         state,

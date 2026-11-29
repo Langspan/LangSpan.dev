@@ -69,7 +69,8 @@ pub const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravity];
 /// For a project's Antigravity rule, see [`project_path`].
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
-        Vendor::ClaudeCode => dir.join("skills").join(NAME).join("SKILL.md"),
+        // The Hermes agent reads the same `skills/<name>/SKILL.md` layout.
+        Vendor::ClaudeCode | Vendor::Hermes => dir.join("skills").join(NAME).join("SKILL.md"),
         Vendor::Codex => dir.join("AGENTS.md"),
         Vendor::Gemini => dir.join("GEMINI.md"),
         Vendor::Cursor => dir
@@ -94,13 +95,13 @@ pub fn project_path(vendor: Vendor, root: &Path) -> PathBuf {
 fn whole(vendor: Vendor) -> bool {
     matches!(
         vendor,
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity
+        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity | Vendor::Hermes
     )
 }
 
 fn note(vendor: Vendor) -> &'static str {
     match vendor {
-        Vendor::ClaudeCode => {
+        Vendor::ClaudeCode | Vendor::Hermes => {
             "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->"
         }
         Vendor::Cursor => {
@@ -121,7 +122,7 @@ fn note(vendor: Vendor) -> &'static str {
 pub fn render(vendor: Vendor) -> String {
     let note = note(vendor);
     match vendor {
-        Vendor::ClaudeCode => format!(
+        Vendor::ClaudeCode | Vendor::Hermes => format!(
             "---\nname: {NAME}\ndescription: \"{DESCRIPTION}\"\n---\n{MARK}\n{note}\n\n{SOURCE}"
         ),
         Vendor::Cursor => format!(

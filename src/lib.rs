@@ -87,6 +87,7 @@ pub mod test_output;
 mod briefing;
 
 // person
+pub mod briefing_stats;
 pub mod count;
 pub mod dashboard;
 pub mod notify;
@@ -103,9 +104,13 @@ pub mod claude_code;
 pub mod codex;
 pub mod cursor;
 pub mod gemini_removed;
+pub mod hermes;
 pub mod hook;
 mod spool;
 mod wait;
+
+// refactor
+pub mod refactor;
 
 // Interface layer.
 

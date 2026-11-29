@@ -1,0 +1,1 @@
+{"version":10,"request_id":"adopt-same-task-1","command":{"op":"adopt","session_id":"claude-code.bob","from":"claude-code.alice","same_task":true}}

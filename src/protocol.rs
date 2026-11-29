@@ -46,21 +46,27 @@ pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
+    ("briefing_outcomes", None),
     ("build_errors", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
+    ("intent_frames", None),
+    ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
     ("notice_recipients", None),
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
+    ("place_told", None),
     ("recap_since", None),
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
+    ("refused_roots", None),
     ("remote_messages", None),
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
+    ("same_task", None),
     ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
@@ -127,6 +133,16 @@ impl Capabilities {
     }
 }
 
+/// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
+/// when asked. The coordinator reads the tag by name.
+pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
+    let mut tags = tags.to_vec();
+    if tripwire {
+        tags.push("tripwire".into());
+    }
+    tags
+}
+
 /// Whether the daemon answers requests of `version`: every version from
 /// the oldest to this build's.
 pub fn answers(version: u16) -> bool {
@@ -164,6 +180,9 @@ pub fn encode_with(
     if !granted.has("outline_reads") {
         without_outline_reads(&mut earlier.outcome);
     }
+    if !granted.has("briefing_outcomes") {
+        without_briefing_outcomes(&mut earlier.outcome);
+    }
     if !granted.has("inflight_partial")
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
     {
@@ -182,10 +201,20 @@ pub fn encode_with(
     {
         recap.notice_recipients.clear();
     }
+    if !granted.has("refused_roots")
+        && let Outcome::Dashboard { dashboard } = &mut earlier.outcome
+    {
+        dashboard.refused_roots.clear();
+    }
     if !granted.has("rename_holds")
         && let Outcome::CallBreaks { callers, .. } = &mut earlier.outcome
     {
         callers.clear();
+    }
+    if !granted.has("intent_overlaps")
+        && let Outcome::Intent { overlaps, .. } = &mut earlier.outcome
+    {
+        *overlaps = Default::default();
     }
     if !granted.has("reservations")
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
@@ -273,6 +302,13 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     }
     if !granted.has("refusal_outcomes") {
         strip(value, is_counts, &["refusal_outcomes"]);
+    }
+    // A peer's flags (issues #537 and #624); both are skipped when false.
+    if !granted.has("same_task") {
+        strip(value, is_peer, &["same_task"]);
+    }
+    if !granted.has("place_told") {
+        strip(value, is_peer, &["place_told"]);
     }
     if !granted.has("interface_notices") {
         strip(value, is_briefing, &["interface_notice_ids"]);
@@ -525,6 +561,22 @@ fn without_briefing_memory(outcome: &mut Outcome) {
     });
 }
 
+/// `outcome` without `briefing_outcomes` (issue #43): the `paths` of each
+/// delivery in an event page.
+fn without_briefing_outcomes(outcome: &mut Outcome) {
+    reshape(
+        outcome,
+        |_| {},
+        |events| {
+            for recorded in events {
+                if let Event::BriefingDelivered { paths, .. } = &mut recorded.event {
+                    *paths = Vec::new();
+                }
+            }
+        },
+    );
+}
+
 /// Whether a daemon that granted `granted` reads `command` once reshaped by
 /// `for_capabilities`. A daemon without `landing_rewrites` refuses a
 /// request to record a landing with `rebased` or `adapted` commits as
@@ -690,6 +742,15 @@ fn is_counts(fields: &Map<String, Value>) -> bool {
 /// taken, so a client without `trails` is told none.
 fn is_briefing(fields: &Map<String, Value>) -> bool {
     has_all(fields, &["changed", "omitted_peers"])
+}
+
+/// A peer in a briefing (`PeerWork`, the only object with `session_id`,
+/// `workspace_root`, `same_workspace` and `overlap`).
+fn is_peer(fields: &Map<String, Value>) -> bool {
+    has_all(
+        fields,
+        &["session_id", "workspace_root", "same_workspace", "overlap"],
+    )
 }
 
 /// A recap (`Recap`, with `sessions` and `omitted_sessions`).

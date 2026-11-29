@@ -7,7 +7,9 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
-use std::collections::BTreeSet;
+mod adoptable;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -126,6 +128,12 @@ pub struct SessionActivity {
     /// Most recent successful edits, newest first, at most `MAX_TOUCHED`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<TouchedPath>,
+    /// For a touched file, the names of the definitions this session's edits
+    /// of it were located in (roadmap B12: a symbol tripwire fires on those
+    /// only). No entry means an edit could not be placed in a definition, so
+    /// it may have changed any.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
     /// File versions this session last read or wrote, newest first, at most
     /// `MAX_KNOWN`. A path that falls off the end is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -540,43 +548,17 @@ pub(crate) fn finished(state: &State, session_id: &str) -> bool {
 pub const MAX_LEFT: usize = 64;
 
 /// `session_id` takes over `from`'s uncommitted work (issue #161).
-pub(crate) fn adopt(
-    state: &State,
-    session_id: &str,
-    from: &str,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    // The adopter is the caller, at work: registered, perhaps not yet again
-    // since the coordinator restarted.
-    let me = known_session(state, session_id)?;
-    let theirs = known_session(state, from)?;
-    if session_id == from {
-        return Err(error(
-            "invalid_adoption",
-            "A session cannot adopt its own work; name the ended session whose work to take over",
-        ));
-    }
-    if finished(state, session_id) {
-        return Err(error(
-            "session_ended",
-            "This session has ended; adopt from the session that continues the task",
-        ));
-    }
-    if theirs.workspace_id != me.workspace_id {
-        return Err(error(
-            "other_workspace",
-            &format!(
-                "That session worked in workspace {:?}, not this session's {:?}; only an ended session's work in the same checkout can be adopted",
-                theirs.workspace_id, me.workspace_id
-            ),
-        ));
-    }
-    if !finished(state, from) {
-        return Err(error(
-            "session_live",
-            "That session has not ended: LangSpan has neither its end nor its process's exit. Ask it to commit its own work, or adopt once it has ended",
-        ));
-    }
+pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Decision, CoreError> {
+    let Command::Adopt {
+        session_id,
+        from,
+        same_task,
+    } = command
+    else {
+        return Err(error("internal", "not an adoption"));
+    };
+    let (session_id, from) = (session_id.as_str(), from.as_str());
+    let me = adoptable::adoptable(state, &SessionId::from(session_id), from, *same_task)?;
     // An adopter that ended after its adoption was recorded, before its
     // adapter credited the lines, leaves them under the session it adopted;
     // that session cannot be adopted again. Passing the adoption on credits
@@ -754,13 +736,7 @@ fn adopt_reason(
             message_id: message.message_id.clone(),
         });
     }
-    let task = |id: &str| {
-        state
-            .activity
-            .get(id)
-            .and_then(|activity| activity.summary.as_deref())
-    };
-    (task(from).is_some() && task(from) == task(session_id)).then_some(AdoptReason::SameTask {})
+    adoptable::same_task_line(state, session_id, from).then_some(AdoptReason::SameTask {})
 }
 
 /// Of `left`, the sessions a briefing names as having left uncommitted
@@ -1073,6 +1049,7 @@ pub(crate) fn decide_confirm_told(
                 signature: signature.clone(),
                 told,
                 told_at_ms: None,
+                paths: Vec::new(),
             });
         }
     }
@@ -1090,6 +1067,7 @@ pub(crate) fn decide_intent_set(
     session_id: &String,
     paths: &Vec<String>,
     summary: &String,
+    now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let session = current_session(state, session_id)?;
     validate_summary(summary)?;
@@ -1100,6 +1078,7 @@ pub(crate) fn decide_intent_set(
         summary: summary.clone(),
         generation: state.generation,
     };
+    let overlaps = crate::intent_overlaps::intent_overlaps(state, session, &intent.paths, now_ms);
     let events = if state.intents.get(session_id) == Some(&intent) {
         Vec::new()
     } else {
@@ -1109,7 +1088,7 @@ pub(crate) fn decide_intent_set(
     };
     Ok(Decision {
         events,
-        outcome: Outcome::Intent { intent },
+        outcome: Outcome::Intent { intent, overlaps },
     })
 }
 

@@ -1,0 +1,1 @@
+an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715)

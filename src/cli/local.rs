@@ -17,7 +17,7 @@ pub(crate) fn commit_mine(
 ) -> Result<u8, langspan::Error> {
     if options.remove("--mine").is_none() {
         return Err(
-            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]"
+            "`commit` needs --mine: langspan commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]"
                 .into(),
         );
     }
@@ -30,18 +30,120 @@ pub(crate) fn commit_mine(
         None => std::env::current_dir()?,
     };
     let session = options.remove("--session");
+    let adopt = options.remove("--adopt");
+    let same_task = options.remove("--same-task").is_some();
     no_unused_options(options)?;
     let session = match session {
         Some(session) => session,
         None => langspan::commit::running_session(state_dir, &root)?,
     };
+    // Issue #729: an ended session's lines are made this session's first.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut adopted = Vec::new();
+    if let Some(from) = &adopt {
+        let request_id = unique("adopt", &[&session, from]);
+        adopted.push(langspan::adopt::adopt(
+            state_dir,
+            &request_id,
+            &session,
+            from,
+            deadline,
+        )?);
+    }
+    if same_task {
+        adopted.extend(langspan::adopt::adopt_same_task(
+            state_dir, &root, &session, deadline,
+        )?);
+    }
     let report = langspan::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
     if json {
-        println!("{}", serde_json::to_string(&report)?);
+        let mut value = serde_json::to_value(&report)?;
+        if !adopted.is_empty() {
+            value["adopted"] = serde_json::to_value(&adopted)?;
+        }
+        println!("{value}");
     } else {
+        for adoption in &adopted {
+            println!("{}", adoption.text());
+        }
         println!("{}", report.text());
     }
     Ok(report.exit_code())
+}
+
+/// `commit --mine` and `git-hook`: the commands about commits in a shared checkout.
+pub(crate) fn git(
+    state_dir: &std::path::Path,
+    words: &[&str],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    match words {
+        ["commit", paths @ ..] => commit_mine(state_dir, paths, options, json),
+        _ => git_hook(state_dir, words, apply, options, json),
+    }
+}
+
+/// `git-hook install|remove [--apply]` and `git-hook run pre-commit`: the Git
+/// `pre-commit` hook that holds a commit made outside an agent shell once
+/// (roadmap B8).
+pub(crate) fn git_hook(
+    state_dir: &std::path::Path,
+    words: &[&str],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
+    let root = match options.remove("--root") {
+        Some(root) => PathBuf::from(root),
+        None => std::env::current_dir()?,
+    };
+    no_unused_options(options)?;
+    let change = match words {
+        ["git-hook", "install"] => {
+            let binary = std::env::current_exe()?;
+            let state_dir = std::path::absolute(state_dir)?;
+            (install(&root, &binary, &state_dir, apply)?, true)
+        }
+        ["git-hook", "remove"] => (remove(&root, apply)?, false),
+        ["git-hook", "run", "pre-commit"] => {
+            // Never an error: a check that cannot run lets the commit through.
+            return Ok(match pre_commit(state_dir, &root) {
+                Verdict::Pass(note) => {
+                    if let Some(note) = note {
+                        eprintln!("{note}");
+                    }
+                    0
+                }
+                Verdict::Hold(message) => {
+                    eprintln!("{message}");
+                    HOLD_EXIT
+                }
+            });
+        }
+        _ => {
+            return Err(
+                "usage: langspan git-hook install|remove [--root DIR] [--apply], or git-hook run pre-commit"
+                    .into(),
+            );
+        }
+    };
+    let (change, install) = change;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "path": change.path,
+                "applied": change.applied,
+                "content": change.content,
+            })
+        );
+    } else {
+        println!("{}", change.text(install));
+    }
+    Ok(0)
 }
 
 /// `statusline`: sessions here and refusals today, for the person (H2).
@@ -97,6 +199,24 @@ pub(crate) fn refusal_count(
         println!("{}", serde_json::to_string(&answer)?);
     } else {
         println!("{}", answer.text(&month.label()));
+    }
+    Ok(0)
+}
+
+/// `briefing stats WORKSPACE`: which briefed files ended sessions used, read
+/// from the event log (issue #43). The coordinator being down is an error.
+pub(crate) fn briefing_stats(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    options: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    let stats = langspan::briefing_stats::ask(state_dir, workspace)?;
+    if json {
+        println!("{}", serde_json::to_string(&stats)?);
+    } else {
+        println!("{}", langspan::briefing_stats::text(&stats));
     }
     Ok(0)
 }

@@ -61,7 +61,15 @@ shows its current work, not its oldest. Steps without a recorded time
 **Coordinator health**, collapsed under the Live canvas, keeps every
 workspace's root, branch, sessions, scans, publishing and source index
 coverage, and the install command for each agent host without LangSpan
-hooks. If the coordinator stops answering, the page keeps the last view,
+hooks. A checkout whose hooks the coordinator turned away in the last 30
+minutes gets a **Hooks turned away** card (issue #714). Its hooks name a
+workspace ID that is registered at another root, often a checkout this one
+replaced. No session there is registered, so none is counted, briefed or
+admitted, and the Active sessions count says so. The card names both roots
+and gives the `langspan workspace move` command that rebinds the ID; for a
+checkout that is not a replacement, reinstall its hooks with an ID of its
+own. The daemon keeps the last 4 such checkouts in memory, not in its log.
+If the coordinator stops answering, the page keeps the last view,
 dims it and says since when. The page follows the system's light or dark
 theme; the theme button switches it.
 
@@ -143,8 +151,15 @@ answer:
   directory), the first-parent commits of `--onto` (default: the branch
   `origin/HEAD` names) as merged changes, its tags as releases, and lead
   time from a change's first commit to the first tag that contains it.
-- `tokens`: tokens and tokens per merged change, counted from the Claude Code
-  transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them.
+  When changes land on another branch first and reach `--onto` as squashes,
+  name it with `git config langspan.dashboardLanded origin/trunk` (read at
+  each request). Its first-parent commits are then the changes (a merge of
+  `--onto` back into it is none), `landed_on` names it, and a landing is
+  released by the first tag of an `--onto` commit whose tree is the
+  landing's or a newer landing's, as a squash's is.
+- `tokens`: tokens and tokens per change, counted from the Claude Code
+  transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them,
+  with the uncached input, cache reads and output per change apart.
 - `github`: change failure rate, recovery time, the backlog and pull request
   flow, from GitHub through your own `gh` sign-in. It is off until you turn
   it on (below).

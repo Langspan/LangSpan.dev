@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Applicability, BRIEF_HORIZON_MS, CheckResult, ClockAnchor, Event, GraphCoverage,
-    LivenessStatus, QueuedLanding, REMOTE_HORIZON_MS, Recipient, RefusalKind, SourceOrigin, State,
-    ToolResult, live_lease,
+    LivenessStatus, QueuedLanding, REMOTE_HORIZON_MS, Recipient, RefusalKind, RefusedRow,
+    SourceOrigin, State, ToolResult, live_lease,
 };
 
 /// Agent rows in one view, at most.
@@ -354,10 +354,15 @@ pub struct Dashboard {
     /// #491). Absent before one is recorded, and from an older daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_anchor: Option<ClockAnchor>,
+    /// Checkouts whose hooks were turned away because their workspace ID is
+    /// bound to another root (issue #714). Filled by the daemon; at most
+    /// `MAX_REFUSED`, and only for a client with `refused_roots`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused_roots: Vec<RefusedRow>,
 }
 
 /// Bytes a string takes encoded as JSON, an upper bound.
-fn encoded(text: &str) -> usize {
+pub(crate) fn encoded(text: &str) -> usize {
     2 + text
         .bytes()
         .map(|byte| match byte {
@@ -377,7 +382,7 @@ fn encoded_opt(text: &Option<String>) -> usize {
 }
 
 /// At most `DASHBOARD_TEXT` characters, cut with an ellipsis.
-fn clip(text: &str) -> String {
+pub(crate) fn clip(text: &str) -> String {
     if text.chars().count() <= DASHBOARD_TEXT {
         return text.into();
     }
@@ -523,7 +528,7 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
             AgentState::Ended
         } else if !editing.is_empty() {
             AgentState::Editing
-        } else if active_age_ms.is_some_and(|age| age <= BRIEF_HORIZON_MS) {
+        } else if active_age_ms.is_some_and(|age| crate::replying::working(state, id, age)) {
             AgentState::Active
         } else {
             AgentState::Idle
@@ -1130,6 +1135,7 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         more_workspaces,
         uninstalled_hosts: state.uninstalled_hosts.keys().cloned().collect(),
         clock_anchor: state.clock_anchor,
+        refused_roots: Vec::new(),
     }
 }
 

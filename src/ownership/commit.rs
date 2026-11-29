@@ -36,6 +36,10 @@ pub use super::attribution::Owner;
 use super::attribution::{Reading, file_owners, lines_of};
 pub(crate) use super::attribution::{is_live, is_own};
 pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
+/// The Git `pre-commit` hook (roadmap B8).
+pub mod git_hook {
+    pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
+}
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
 use super::commit_mine::{git_bounded, git_in};
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
@@ -236,15 +240,24 @@ pub(crate) fn live_sessions(
     config: &Config,
     deadline: Instant,
 ) -> Result<BTreeSet<String>, String> {
+    live_in(&config.state_dir, &config.workspace_id, deadline).map_err(|error| error.to_string())
+}
+
+/// `live_sessions` for a workspace named by its ID.
+pub(super) fn live_in(
+    state_dir: &Path,
+    workspace_id: &str,
+    deadline: Instant,
+) -> Result<BTreeSet<String>, crate::Error> {
     let request = crate::protocol::Request::new(
         "read",
         Command::Recap {
-            workspace_id: config.workspace_id.clone(),
+            workspace_id: workspace_id.into(),
             tag: None,
             since: None,
         },
     );
-    let response = crate::client::call_until(&config.state_dir, &request, deadline)
+    let response = crate::client::call_until(state_dir, &request, deadline)
         .map_err(|e| format!("coordinator: {e}"))?;
     match response.outcome {
         Outcome::Recap { recap } => Ok(recap
@@ -255,7 +268,7 @@ pub(crate) fn live_sessions(
             })
             .map(|session| session.session_id)
             .collect()),
-        other => Err(format!("coordinator answered {other:?}")),
+        other => Err(format!("coordinator answered {other:?}").into()),
     }
 }
 

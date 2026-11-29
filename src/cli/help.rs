@@ -188,6 +188,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
+  refactor rename WORKSPACE --symbol OLD --to NEW [--session ID] [--apply]
+                                 Dry run: a diff of OLD's one indexed definition and
+                                 every identifier written OLD, matched by name, and
+                                 the mentions left as they are (comments, strings,
+                                 other files). --apply --session ID writes it as one
+                                 admitted change of that session; a holder, unread
+                                 lines, an incomplete scan or an unresolved site
+                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.
@@ -213,6 +221,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  kind and workspace, once per session, kind and files
                                  a day, and how many were retried and let through.
                                  Says what LangSpan did, not what it saved. Reads only
+  briefing stats WORKSPACE       Which briefed files ended sessions used: per path, written
+                                 after a read, written unread, read only or unopened,
+                                 and the files written that no briefing named. Counts
+                                 of what sessions did after a briefing, not of what it
+                                 caused. Reads only
   tokens --onto BRANCH [--days N] [--root DIR]
                                  Claude Code tokens per merged change by local day
                                  (default 14 days): usage counts from the transcripts
@@ -228,13 +241,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  holder, up to N ms (0 to 2000, default 2000; 0 is
                                  refuse), never past half the hook's remaining budget,
                                  then compare the file again. Every other kind is fixed
-  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]...
+  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire]
                                  Keep a one-line note for the repository or for files;
                                  sessions working there are told. Survives restarts.
                                  --symbol anchors it to the one indexed definition of
                                  NAME in PATH (or the workspace); briefings then say
                                  whether that code changed since. Up to 4 tags, each
-                                 1 to 32 bytes of a-z, 0-9 and '-'
+                                 1 to 32 bytes of a-z, 0-9 and '-'. --tripwire (the tag
+                                 "tripwire") tells it in the tool result of another
+                                 session's first write of PATH, once, not at a prompt
   forget WORKSPACE NOTE          Remove a note
   recall WORKSPACE QUERY [--path PATH] [--limit N]
                                  Find held notes holding every word of QUERY (1 to 200
@@ -242,7 +257,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  case; with --path, only notes about PATH or the whole
                                  workspace. Best first, --limit 1 to 50 (default 10).
                                  Reads only; no briefing changes
-  commit --mine -m MESSAGE [--session ID] [--root DIR] [PATH...]
+  commit --mine -m MESSAGE [--adopt SESSION] [--same-task] [--session ID] [--root DIR] [PATH...]
                                  Commit only this session's own uncommitted changes in
                                  a checkout other sessions share: whole files that are
                                  all its own, its hunks of files that hold others'
@@ -253,7 +268,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  no session wrote in them (a script's output) are this
                                  session's unless another session has uncommitted
                                  changes there. Without --session, the session whose
-                                 shell call is running it now
+                                 shell call is running it now. --adopt first takes
+                                 over an ended session's lines, as adopt does;
+                                 --same-task those of every ended session with this
+                                 session's task line. A live session's lines stay its
+                                 own
   adopt SESSION [--session ID] [--root DIR]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then
@@ -261,6 +280,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  also wrote stay shared. Refused for a live session and
                                  for one of another workspace. Recorded as an event.
                                  Session found as for commit --mine
+  git-hook install|remove [--root DIR] [--apply]
+                                 A Git pre-commit hook that holds a commit made in a
+                                 terminal or an IDE once when it takes a live
+                                 session's uncommitted lines. Without --apply, prints
+                                 the hook. Follows core.hooksPath; refuses to replace
+                                 a pre-commit hook LangSpan did not write
+  git-hook run pre-commit [--root DIR]
+                                 What the installed hook runs: exits 10 to hold the
+                                 commit, 0 otherwise (also when the check cannot run)
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is
@@ -359,7 +387,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   changes WORKSPACE [--after SEQ] [--limit N]
                                  Read disk and local-branch observations and scan freshness
   request JSON                   Send a complete version 3 request envelope
-  hook claude-code|codex|cursor|antigravity [--event NAME]
+  hook claude-code|codex|cursor|antigravity|hermes [--event NAME]
        [--workspace ID --root DIR]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read, Grep and Bash
@@ -370,7 +398,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  write_to_file, replace_file_content,
                                  multi_replace_file_content, run_command, read_file
                                  and view_file, whose events do not name themselves,
-                                 so --event NAME is required for it alone); reads one
+                                 so --event NAME is required for it alone; Hermes:
+                                 pre_tool_call and post_tool_call for write_file,
+                                 patch, terminal, read_file and search_files, and
+                                 pre_llm_call and on_session_finalize, built from
+                                 documentation and not yet verified on a real host);
+                                 reads one
                                  event on stdin. Shell commands are covered partly
                                  (ADR 0011). `hook gemini-cli`, from an install made
                                  before Gemini CLI support was removed, does nothing

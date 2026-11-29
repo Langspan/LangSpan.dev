@@ -64,6 +64,10 @@
       ],
       "summary": "Rework the session handler",
       "generation": 1
+    },
+    "overlaps": {
+      "entries": [],
+      "worktrees_unavailable": true
     }
   }
 }

@@ -254,6 +254,12 @@ pub enum Event {
         /// when it only forgot items that no longer apply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         told_at_ms: Option<u64>,
+        /// The paths this delivery showed the session, at most
+        /// `MAX_BRIEFED_PATHS` (issue #43): what `briefing_stats` settles
+        /// against the session's later reads and writes. Absent from an
+        /// earlier delivery, which settles nothing.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
     },
     /// A hook placed `bytes` of text in the session's context; `turn` when
     /// it did so at the start of a turn (a session start or a prompt), with

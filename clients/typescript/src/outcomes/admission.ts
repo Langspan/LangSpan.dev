@@ -8,6 +8,7 @@ import type {
   Conflict,
   DiskObservation,
   Intent,
+  IntentOverlaps,
   Lease,
   Observation,
   Reservation,
@@ -18,6 +19,8 @@ import type { KeyVersion, StaleKey, WrittenLines } from "../values.ts";
 export interface IntentOutcome {
   type: "intent";
   intent: Intent;
+  /** Present when there is something to report; capability `intent_overlaps`. */
+  overlaps?: IntentOverlaps;
 }
 
 export interface IntentEndedOutcome {

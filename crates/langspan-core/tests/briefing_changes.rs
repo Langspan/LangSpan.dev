@@ -321,6 +321,7 @@ fn a_delivery_remembers_at_most_max_told_keys() {
         signature: "0123456789abcdef".into(),
         told: (0..told as u64).collect(),
         told_at_ms: Some(1),
+        paths: Vec::new(),
     };
     apply(&mut state, &delivered(MAX_TOLD)).unwrap();
     assert_eq!(state.activity["alice"].told.len(), MAX_TOLD);

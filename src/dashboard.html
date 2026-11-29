@@ -847,9 +847,14 @@ function renderKpis(d) {
   const checks = list(d.checks);
   const failed = checks.filter((c) => c.result && c.result.type === 'failed').length;
   const stale = checks.filter((c) => c.applies === 'stale').length;
+  // Sessions whose hooks the coordinator turned away are not counted
+  // (issue #714); the note says so instead of implying an idle machine.
+  const refused = list(d.refused_roots).length;
   byId('kpis').replaceChildren(
     kpi('users', 'Active sessions', num(d.active_agents) === null ? '—' : count(d.active_agents), false,
-      'Listed: ' + local + ' on this machine, ' + (shown.length - local) + ' from teammates' + (more ? '; ' + more + ' rows not listed' : '')),
+      refused ? 'Hooks turned away in ' + plural(refused, 'checkout') + ': their sessions are not counted. See Health'
+        : 'Listed: ' + local + ' on this machine, ' + (shown.length - local) + ' from teammates' + (more ? '; ' + more + ' rows not listed' : ''),
+      refused ? 't-bad' : ''),
     kpi('layers', 'Shared paths', total(d.overlaps, d.more_overlaps), false, 'Touched by 2+ sessions in 30 min', 't-accent'),
     kpi('lock', 'Held files', total(d.editing, d.more_editing), false, 'Admitted edits now, this machine'),
     kpi('ban', 'Refusals', denials ? refusalCount : '—', !!truncated,
@@ -1281,6 +1286,21 @@ function renderHealth(d) {
       el('code', 'install', Object.prototype.hasOwnProperty.call(advice, host) ? str(advice[host]) : 'langspan install --hosts ' + host)));
   }
   cards.push(hostCard);
+  // A checkout whose hooks register a workspace ID bound to another root
+  // is refused before any session registers (issue #714).
+  for (const r of list(d.refused_roots)) {
+    const id = str(r.workspace_id), root = str(r.root);
+    // A root clipped for the view would name the wrong directory.
+    const arg = root.endsWith('…') ? 'NEW_ROOT'
+      : /^[A-Za-z0-9_./-]+$/.test(root) ? root : "'" + root.replace(/'/g, "'\\''") + "'";
+    cards.push(add(el('div', 'health-card'), add(el('h3'), icon('warn'), 'Hooks turned away'),
+      add(el('div', 'item'), add(el('div'), el('span', 't-bad', 'Not coordinated: '), el('span', 'mono', root),
+        el('span', 'muted', ' · ' + plural(count(r.refusals), 'refusal') + ', the last ' + ago(r.age_ms))),
+        el('div', 'muted', 'Its hooks name workspace ' + id + ', which is registered at ' + str(r.registered_root)
+          + '. No session there is registered, so none is counted, briefed or admitted. If this checkout replaced that one, rebind the ID:'),
+        el('code', 'install', 'langspan workspace move ' + id + ' ' + arg + ' --request-id move-' + id),
+        el('div', 'muted', 'Otherwise reinstall this checkout’s hooks with a workspace ID of its own.'))));
+  }
   cards.push(add(el('div', 'health-card'), add(el('h3'), icon('peer'), 'Publication'),
     el('p', 'caveat', 'Publication failures are written to the daemon’s log, not recorded in state; a sequence that keeps rising means publications are being pushed. Teammates’ work is advisory and never refuses a local edit.')));
   byId('health').replaceChildren(...cards);

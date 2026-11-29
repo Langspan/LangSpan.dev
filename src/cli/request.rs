@@ -1,11 +1,16 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
+//! `refactor rename`, which asks several, is passed on to its driver.
 
 use crate::flags::{absolute_option, number};
+use crate::refactor::refactor_rename;
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
-use langspan::{client, protocol::Request};
+use langspan::{
+    client,
+    protocol::{Request, with_tripwire},
+};
 use langspan_core::{Command, Outcome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -20,6 +25,9 @@ pub(crate) fn request(
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
+    if let ["refactor", "rename", workspace] = words.as_slice() {
+        return refactor_rename(&state_dir, workspace, &symbols, apply, &mut options, json);
+    }
     let mut enable_root: Option<String> = None;
     let request = if let ["request", body] = words.as_slice() {
         no_unused_options(&options)?;
@@ -311,7 +319,7 @@ pub(crate) fn request(
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
                 symbol: symbols.first().cloned(),
-                tags: tags.clone(),
+                tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
             },
             ["forget", workspace, note] => Command::Forget {
                 workspace_id: (*workspace).into(),

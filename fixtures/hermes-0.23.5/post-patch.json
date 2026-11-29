@@ -1,0 +1,27 @@
+{
+  "hook_event_name": "post_tool_call",
+  "tool_name": "patch",
+  "tool_input": {
+    "path": "calc.py",
+    "old_string": "def add(a, b):",
+    "new_string": "def sub(a, b): return a - b"
+  },
+  "session_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+  "cwd": "/work/repo",
+  "profile": "default",
+  "extra": {
+    "result": "{\"success\": true, \"diff\": \"--- a//work/repo/calc.py\\n+++ b//work/repo/calc.py\\n@@ -1,2 +1,2 @@\\n-def add(a, b):\\n+def sub(a, b): return a - b\\n     return a + b\\n\", \"files_modified\": [\"/work/repo/calc.py\"], \"lint\": {\"status\": \"error\", \"output\": \"IndentationError: unexpected indent (line 2, column 4)\"}, \"resolved_path\": \"/work/repo/calc.py\"}",
+    "task_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "tool_call_id": "htoIiRRiJGfcDxkIo9ryF4jgx9twlXC4",
+    "turn_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200",
+    "api_request_id": "local-00000000000000000000000000000000000000000000000000000000000000a1:local-00000000000000000000000000000000000000000000000000000000000000a1:728d6200:api:1",
+    "conversation_id": "local-00000000000000000000000000000000000000000000000000000000000000a1",
+    "duration_ms": 82,
+    "status": "ok",
+    "error_type": null,
+    "error_message": null,
+    "middleware_trace": [],
+    "telemetry_schema_version": "hermes.observer.v1",
+    "kanban_task_id": ""
+  }
+}

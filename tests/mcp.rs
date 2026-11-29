@@ -194,6 +194,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
             "langspan_status"
                 | "langspan_events"
                 | "langspan_changes"
+                | "langspan_activity"
                 | "langspan_symbol"
                 | "langspan_references"
                 | "langspan_impact"
@@ -208,6 +209,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_today"
                 | "langspan_report"
                 | "langspan_land_queue"
+                | "langspan_briefing_stats"
                 | "langspan_flaky_tests"
                 | "langspan_policy"
                 | "langspan_check_write"
@@ -1101,6 +1103,283 @@ async fn stdio_message_status_reports_pending_then_delivered_through_the_brief_t
     disconnect(client).await;
 }
 
+/// `langspan://activity/{workspace_id}` and `langspan_activity` through a real
+/// MCP client and daemon (issue #59): both give the same JSON, a read
+/// delivers no message, and the answer names holds and events. A real daemon
+/// and stdio adapter, because what is verified is the wire.
+#[tokio::test]
+async fn stdio_activity_resource_and_tool_agree_and_a_read_acknowledges_nothing() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+    let registered = call_ipc(
+        &state_dir,
+        "workspace",
+        Operation::WorkspaceRegister {
+            workspace_id: "workspace".into(),
+            root: workspace.to_string_lossy().into_owned(),
+        },
+    )
+    .await;
+    assert!(matches!(registered.outcome, Outcome::Workspace { .. }));
+    for session in ["codex.bob", "claude-code.alice"] {
+        let registered = call_ipc(
+            &state_dir,
+            session,
+            Operation::SessionRegister {
+                session_id: session.into(),
+                workspace_id: "workspace".into(),
+                parent: None,
+                headless: false,
+            },
+        )
+        .await;
+        assert!(matches!(registered.outcome, Outcome::Session { .. }));
+    }
+    let client = connect(&state_dir).await;
+    let admitted = response(
+        call_tool(
+            &client,
+            "langspan_admit",
+            json!({"request_id":"admit-bob", "session_id":"codex.bob",
+                   "paths":["src/shared.rs"], "ttl_ms":60000}),
+        )
+        .await,
+    );
+    assert!(matches!(admitted.outcome, Outcome::Admitted { .. }));
+    let sent = response(
+        call_tool(
+            &client,
+            "langspan_send_message",
+            json!({"request_id":"m-1", "workspace_id":"workspace", "session_id":"codex.bob",
+                   "to":"claude-code.alice", "text":"hold on src/shared.rs", "paths":[]}),
+        )
+        .await,
+    );
+    assert!(matches!(sent.outcome, Outcome::MessageSent { .. }));
+
+    let templates = timeout(DEADLINE, client.list_resource_templates(None))
+        .await
+        .expect("template list timed out")
+        .expect("template list failed");
+    assert_eq!(
+        templates
+            .resource_templates
+            .iter()
+            .map(|t| t.uri_template.as_str())
+            .collect::<Vec<_>>(),
+        ["langspan://activity/{workspace_id}"]
+    );
+    let listed = timeout(DEADLINE, client.list_resources(None))
+        .await
+        .expect("resource list timed out")
+        .expect("resource list failed");
+    assert!(listed.resources.is_empty());
+
+    let read = timeout(
+        DEADLINE,
+        client.read_resource(rmcp::model::ReadResourceRequestParams::new(
+            "langspan://activity/workspace",
+        )),
+    )
+    .await
+    .expect("resource read timed out")
+    .expect("resource read failed");
+    let rmcp::model::ResourceContents::TextResourceContents { text, .. } = &read.contents[0] else {
+        panic!("not text");
+    };
+    assert!(text.len() <= 32 * 1024);
+    let resource: Value = serde_json::from_str(text).expect("resource is JSON");
+    let tool = call_tool(
+        &client,
+        "langspan_activity",
+        json!({"workspace_id":"workspace", "after_seq":0, "limit":50}),
+    )
+    .await;
+    assert_eq!(tool.is_error, Some(false));
+    let tool_view = tool.structured_content.expect("structured activity");
+    // `age_ms` moves with the clock; everything else must be equal.
+    let strip = |mut view: Value| {
+        view["scan"] = Value::Null;
+        for session in view["sessions"].as_array_mut().unwrap() {
+            session["recent"] = Value::Null;
+        }
+        view
+    };
+    assert_eq!(strip(resource.clone()), strip(tool_view));
+
+    let sessions = resource["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2, "{resource}");
+    let bob = sessions
+        .iter()
+        .find(|s| s["session_id"] == "codex.bob")
+        .expect("bob listed");
+    assert_eq!(bob["host"], "codex");
+    assert_eq!(bob["editing"], json!(["src/shared.rs"]));
+    assert_eq!(
+        resource["holds"],
+        json!([{"session_id":"codex.bob","paths":["src/shared.rs"]}])
+    );
+    let events = resource["recent_events"].as_array().unwrap();
+    assert!(!events.is_empty());
+    let seqs: Vec<u64> = events.iter().map(|e| e["seq"].as_u64().unwrap()).collect();
+    assert!(
+        seqs.windows(2).all(|w| w[0] > w[1]),
+        "newest first: {seqs:?}"
+    );
+    assert_eq!(resource["next_seq"], seqs[0]);
+    assert_eq!(resource["truncated"], false);
+
+    // The reads above acknowledged nothing: alice's briefing still delivers it.
+    let briefed = response(
+        call_tool(
+            &client,
+            "langspan_brief",
+            json!({"request_id":"b-1", "session_id":"claude-code.alice", "max_peers":4}),
+        )
+        .await,
+    );
+    assert!(
+        format!("{briefed:?}").contains("hold on src/shared.rs"),
+        "{briefed:?}"
+    );
+
+    // A URI that is not an activity resource is refused, naming the template.
+    let refused = client
+        .read_resource(rmcp::model::ReadResourceRequestParams::new(
+            "file:///etc/passwd",
+        ))
+        .await;
+    assert!(
+        format!("{refused:?}").contains("langspan://activity/"),
+        "{refused:?}"
+    );
+    disconnect(client).await;
+}
+
+/// Counts the `resources/updated` notifications a client is sent, with when.
+#[derive(Clone, Default)]
+struct UpdateLog(std::sync::Arc<std::sync::Mutex<Vec<(String, std::time::Instant)>>>);
+
+impl rmcp::ClientHandler for UpdateLog {
+    async fn on_resource_updated(
+        &self,
+        params: rmcp::model::ResourceUpdatedNotificationParam,
+        _context: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        self.0
+            .lock()
+            .expect("update log")
+            .push((params.uri, std::time::Instant::now()));
+    }
+}
+
+/// A subscribed client is told a workspace's activity changed, at most once
+/// every 5 seconds while events arrive, and not after it unsubscribes
+/// (issue #59). It needs a real daemon and adapter process, and real time:
+/// the interval is what is verified. Load can only delay an update, so the
+/// test bounds the gap between updates from below and waits on the updates.
+#[tokio::test]
+#[allow(deprecated)] // resources/subscribe: what stdio clients send today
+async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+    let registered = call_ipc(
+        &state_dir,
+        "workspace",
+        Operation::WorkspaceRegister {
+            workspace_id: "workspace".into(),
+            root: workspace.to_string_lossy().into_owned(),
+        },
+    )
+    .await;
+    assert!(matches!(registered.outcome, Outcome::Workspace { .. }));
+    let log = UpdateLog::default();
+    let client = timeout(DEADLINE, log.clone().serve(child_transport(&state_dir)))
+        .await
+        .expect("MCP initialization timed out")
+        .expect("MCP initialization failed");
+    let uri = "langspan://activity/workspace";
+    let refused = client
+        .subscribe(rmcp::model::SubscribeRequestParams::new(
+            "file:///etc/passwd",
+        ))
+        .await;
+    assert!(
+        refused.is_err(),
+        "only the activity resource can be subscribed to"
+    );
+    client
+        .subscribe(rmcp::model::SubscribeRequestParams::new(uri))
+        .await
+        .expect("subscribe");
+
+    // One event every 100 ms until two updates have arrived. Without the
+    // interval every one of those events would be an update.
+    let register = |n: u32| {
+        let state_dir = state_dir.clone();
+        async move {
+            let registered = call_ipc(
+                &state_dir,
+                &format!("s-{n}"),
+                Operation::SessionRegister {
+                    session_id: format!("agent-{n}"),
+                    workspace_id: "workspace".into(),
+                    parent: None,
+                    headless: false,
+                },
+            )
+            .await;
+            assert!(matches!(registered.outcome, Outcome::Session { .. }));
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let mut n = 0;
+    while log.0.lock().expect("update log").len() < 2 {
+        assert!(Instant::now() < deadline, "fewer than two updates in 40 s");
+        register(n).await;
+        n += 1;
+        sleep(Duration::from_millis(100)).await;
+    }
+    let times: Vec<std::time::Instant> = {
+        let seen = log.0.lock().expect("update log");
+        assert!(seen.iter().all(|(seen_uri, _)| seen_uri == uri), "{seen:?}");
+        seen.iter().map(|(_, at)| *at).collect()
+    };
+    assert_eq!(
+        times.len(),
+        2,
+        "an update for each event, not each interval"
+    );
+    assert!(
+        times[1].duration_since(times[0]) >= Duration::from_millis(4_900),
+        "two updates less than 5 seconds apart"
+    );
+
+    client
+        .unsubscribe(rmcp::model::UnsubscribeRequestParams::new(uri))
+        .await
+        .expect("unsubscribe");
+    // An update already on its way may land; after that nothing arrives for
+    // longer than an interval, although events keep coming.
+    sleep(Duration::from_millis(100)).await;
+    let before = log.0.lock().expect("update log").len();
+    let quiet_until = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < quiet_until {
+        register(n).await;
+        n += 1;
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(log.0.lock().expect("update log").len(), before);
+    timeout(DEADLINE, client.cancel())
+        .await
+        .expect("MCP shutdown timed out")
+        .expect("MCP shutdown failed");
+}
+
 /// `langspan_impact` with `depth` through a real MCP client, daemon,
 /// indexer and Git repository (roadmap D2).
 #[tokio::test]
@@ -1427,6 +1706,30 @@ async fn stdio_recap_lists_an_ended_sessions_trail_without_taking_it() {
     // Without the end hook's journal facts, the trail says so.
     assert!(trail.partial);
     assert_eq!(trail.taken_by, None);
+    disconnect(client).await;
+}
+
+/// `langspan_briefing_stats` (issue #43) answers over the real MCP stdio
+/// server and daemon from the persisted log. A workspace with no
+/// briefed session yields zeros. The daemon and socket are what
+/// is verified; the settling rules are in the core tests.
+#[tokio::test]
+async fn stdio_briefing_stats_answers_from_the_log_through_the_daemon() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let _daemon = Daemon::start(&state_dir).await;
+    let client = connect(&state_dir).await;
+    let result = call_tool(
+        &client,
+        "langspan_briefing_stats",
+        json!({"workspace_id": "app"}),
+    )
+    .await;
+    assert_ne!(result.is_error, Some(true), "{result:?}");
+    let value = result.structured_content.expect("structured stats");
+    assert_eq!(value["workspace_id"], "app");
+    assert_eq!(value["sessions"], 0);
+    assert_eq!(value["exit_code"], 0);
     disconnect(client).await;
 }
 

@@ -59,6 +59,7 @@ impl UserHome {
             Vendor::Codex => Some("CODEX_HOME"),
             Vendor::Cursor | Vendor::Antigravity => None,
             Vendor::Gemini => Some("GEMINI_CLI_HOME"),
+            Vendor::Hermes => Some("HERMES_HOME"),
         };
         user_install::host_files(
             vendor,
@@ -176,6 +177,8 @@ fn user_install_of(
         Vendor::Codex => install::read_text(&files.mcp)
             .map_err(|e| e.to_string())
             .and_then(|text| user_install::parse_codex(text.as_deref().unwrap_or("")))?,
+        // No MCP entry is written to its profile (ADR 0053).
+        Vendor::Hermes => None,
     };
     let Some(first) = hooks.first() else {
         return Ok(if server.is_some() {
