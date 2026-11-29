@@ -3282,7 +3282,7 @@ const NAMED_0_16: &[&str] = &[
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 20] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 21] = [
     (
         "0.1.0",
         3,
@@ -3402,6 +3402,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 20] = [
         10,
         Some(NAMED_0_16),
         include_str!("../fixtures/event-types/0.16.1.txt"),
+    ),
+    (
+        "0.16.2",
+        10,
+        Some(NAMED_0_16),
+        include_str!("../fixtures/event-types/0.16.2.txt"),
     ),
 ];
 
