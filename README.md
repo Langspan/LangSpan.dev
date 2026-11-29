@@ -95,6 +95,8 @@ flowchart LR
 - **Landing.** `langspan land` puts commits on an integration branch only when the repository's check passes, and a red branch stops landings.
 - **A live view.** `langspan dashboard --open` shows every session, its files and its held writes.
 
+![The Live view from a real run of two Claude Code sessions in one checkout: a red Write held card with a Held wire to the other session's edit of src/session.rs.](docs/assets/dashboard/live/held-write.png)
+
 ## Hosts
 
 <a id="supported-agents"></a>

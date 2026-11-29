@@ -147,3 +147,8 @@ unsafe_code = "forbid"
 [lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+
+# Issue #794: the Live view captured from two real Claude Code sessions; ignored.
+[[test]]
+name = "claude_live_view_scenes"
+path = "tests/live/claude_live_view_scenes.rs"
