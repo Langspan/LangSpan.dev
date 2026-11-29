@@ -13,6 +13,7 @@ import type {
   ToolResult,
   WrittenLines,
 } from "../values.ts";
+import type { GitTroubleKind, GitVerb } from "../records.ts";
 
 export interface IntentSetCommand {
   op: "intent_set";
@@ -146,6 +147,6 @@ export interface ObserveWorkspaceGitCommand {
 export interface RecordGitTroubleCommand {
   op: "record_git_trouble";
   session_id: string;
-  kind: "conflict" | "rejected_push" | "revert";
-  verb: "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
+  kind: GitTroubleKind;
+  verb: GitVerb;
 }
