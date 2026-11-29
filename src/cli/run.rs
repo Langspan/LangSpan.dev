@@ -5,8 +5,8 @@ use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
-    adopt, briefing_stats, demo, events_verify, git, notify, refusal_count, replay, status_line,
-    status_mine, tokens, websocket,
+    adopt, briefing_stats, conformance, demo, events_verify, git, notify, refusal_count, replay,
+    status_line, status_mine, tokens, websocket,
 };
 use crate::request::request;
 use crate::serve::{daemon, dashboard, mcp};
@@ -130,6 +130,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
             return events_verify(&state_dir, &options, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
+        ["conformance", form @ ..] => return conformance(form, &command, &options, json),
         ["tokens"] => return tokens(&mut options, json),
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);

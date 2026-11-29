@@ -654,7 +654,12 @@ vectors and tests. The slices:
 5. **Spec and conformance, [#631](https://github.com/Langspan/LangSpan.dev/issues/631).**
    The normative spec, a JSON Schema per frame, scenario vectors from
    `langspan-core`, and a suite that runs against LangSpan and any other
-   coordinator. Starts after 1 to 4 have their frames.
+   coordinator. Starts after 1 to 4 have their frames. Built:
+   `docs/protocol/`, `tests/protocol_conformance.rs`, and
+   `langspan conformance run`, which replays the vectors against a
+   coordinator behind an adapter that takes the log and each request's time
+   (`tests/conformance_suite.rs`: the reference, and a second coordinator
+   written from the spec).
 6. **Reach, [#632](https://github.com/Langspan/LangSpan.dev/issues/632).** The
    TypeScript client and the embedding API, each with the suite in its CI.
    Starts after #631.

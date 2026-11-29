@@ -334,7 +334,8 @@
         "version": 10,
         "request_id": "r-6",
         "capabilities": [
-          "versioned_keys"
+          "versioned_keys",
+          "composition_table"
         ],
         "command": {
           "op": "admit_tool",

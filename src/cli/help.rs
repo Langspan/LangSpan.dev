@@ -466,6 +466,16 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
+  conformance run VECTORS -- ADAPTER [ARG...]
+                                 Replay each scenario vector (*.json) of the folder
+                                 VECTORS against a coordinator behind ADAPTER, a
+                                 program that reads a starting log and timed requests
+                                 on stdin and writes each answer and the events it
+                                 appended (docs/protocol/README.md, "Conformance
+                                 suite"); prints each vector's result and exits 1
+                                 when one fails. No coordinator needs to run
+  conformance adapter            The reference coordinator as such an adapter, on
+                                 stdin and stdout
   compact [--keep-days N] [--apply]
                                  Delete events and receipts older than N days (default
                                  90, 7..3650) after snapshotting the state they built.
