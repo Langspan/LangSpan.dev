@@ -189,6 +189,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &self.base.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
+            .env("HERMES_HOME", self.base.join("home/.hermes"))
             .env_remove("LANGSPAN_CAPTURE_DIR")
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .args(["hook", host])
@@ -221,10 +222,37 @@ impl Fixture {
         for placeholder in PLACEHOLDER_ROOTS {
             body = body.replace(placeholder, self.root().to_str().unwrap());
         }
+        if host == "hermes" {
+            self.hermes_session_works_in_root(&body);
+        }
         let args: Vec<&str> = event.map(|e| vec!["--event", e]).unwrap_or_default();
         self.hook(host, &args, |mut stdin| {
             stdin.write_all(body.as_bytes()).unwrap();
         })
+    }
+    /// Hermes runs its hooks in the gateway, so the hook reads the session's
+    /// directory from the profile's `state.db` (issue #719): record the
+    /// event's session there as working in this fixture's repository.
+    fn hermes_session_works_in_root(&self, body: &str) {
+        let parsed: Value = serde_json::from_str(body).unwrap();
+        let Some(session) = parsed["session_id"].as_str() else {
+            return;
+        };
+        let profile = self.base.join("home/.hermes");
+        fs::create_dir_all(&profile).unwrap();
+        let state = rusqlite::Connection::open(profile.join("state.db")).unwrap();
+        state
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS sessions \
+                 (id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT)",
+            )
+            .unwrap();
+        state
+            .execute(
+                "INSERT OR REPLACE INTO sessions (id, cwd) VALUES (?1, ?2)",
+                (session, self.root().to_str().unwrap()),
+            )
+            .unwrap();
     }
 }
 
