@@ -41,6 +41,8 @@ pub(crate) struct Log {
     messages: Vec<u64>,
     /// Each session's tool steps.
     steps: BTreeMap<String, Vec<u64>>,
+    /// The issue each session's latest prompt names, when it names one.
+    issues: HashMap<String, u64>,
 }
 
 impl Log {
@@ -137,6 +139,17 @@ impl Log {
             Event::OperationObserved { observation } => {
                 self.step(&observation.session_id, observation.observed_at_ms);
             }
+            // The work a session is on (issue #741), from its owner's words.
+            Event::SessionPrompted {
+                session_id,
+                summary,
+                ..
+            } => {
+                match super::wip::issue_named(summary) {
+                    Some(issue) => self.issues.insert(session_id.clone(), issue),
+                    None => self.issues.remove(session_id),
+                };
+            }
             Event::SourceObserved {
                 session_id,
                 origin: SourceOrigin::Read,
@@ -155,6 +168,19 @@ impl Log {
         for steps in self.steps.values_mut() {
             steps.sort_unstable();
         }
+    }
+
+    /// The sessions working at `now_ms`, `WORKING_MS` after their last tool
+    /// step, each with the issue its latest prompt named; `settle` first.
+    pub(super) fn working(&self, now_ms: u64) -> Vec<Option<u64>> {
+        let now = |at: &u64| *at <= now_ms && now_ms < at + WORKING_MS;
+        let working = self
+            .steps
+            .iter()
+            .filter(|(_, steps)| steps.last().is_some_and(now));
+        working
+            .map(|(session, _)| self.issues.get(session).copied())
+            .collect()
     }
 
     /// The figures for one span; `settle` first.
@@ -377,5 +403,36 @@ mod tests {
             "cut at the span's end"
         );
         assert_eq!(working_time(&[], SPAN), 0);
+    }
+
+    /// A session works on the issue its latest prompt names, and only while
+    /// its last tool step is under `WORKING_MS` old.
+    #[test]
+    fn a_working_session_is_on_the_issue_its_latest_prompt_names() {
+        let read = |session: &str, at_ms: u64| {
+            json!({"type": "source_observed", "session_id": session, "files": [],
+                "origin": "read", "at_ms": at_ms, "generation": 1})
+        };
+        let prompted = |session: &str, summary: &str| {
+            json!({"type": "session_prompted", "session_id": session, "summary": summary,
+                "at_ms": 0, "generation": 1})
+        };
+        let log = log(&[
+            anchor(1, 0, SPAN.from),
+            prompted("a", "Resolve issue #741"),
+            prompted("b", "Resolve issue #22"),
+            prompted("b", "now something else"),
+            prompted("c", "Fix #5"),
+            prompted("old", "Resolve issue #1"),
+            read("a", 60_000),
+            read("b", 60_000),
+            read("c", 0),
+            read("old", 0),
+            read("c", 2 * 60_000),
+        ]);
+        let now = SPAN.from + WORKING_MS;
+        assert_eq!(log.working(now), [Some(741), None, Some(5)]);
+        assert_eq!(log.working(SPAN.from + 60_000 + WORKING_MS), [Some(5)]);
+        assert!(log.working(SPAN.from - 1).is_empty(), "before every step");
     }
 }

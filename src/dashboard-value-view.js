@@ -301,7 +301,20 @@ function valueMix(m) {
     ['All landed', String(day.total), String(week.total)]], 'Landed work by Conventional Commits type');
   byType.querySelector('tbody').lastChild.className = 'vv-all';
   const why = policy.state === 'ok' ? null : add(el('p', 'vv-gap'), icon('arrow-flat'), str(policy.detail || policy.error));
-  return [chart, why, classes, valueMore('mix-types', 'By commit type', byType)];
+  return [chart, why, classes, valueMore('mix-types', 'By commit type', byType), ...valueWip(m.wip)];
+}
+// Work in progress by area (issue #741): the sessions working now on each
+// area's issues against the policy's limit per area.
+function valueWip(w) {
+  if (!w.ok) return w.why ? [add(el('p', 'vv-gap'), icon('arrow-flat'), 'Work in progress by area: ' + w.why)] : [];
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const against = w.limit === null ? 'with no limit per area' : 'against a limit of ' + w.limit + ' per area';
+  const lead = plural(w.working, 'session', 'sessions') + ' working now, ' + against + '. '
+    + (w.over ? plural(w.over, 'area is', 'areas are') + ' over it.' : 'No area is over it.')
+    + (w.no_issue ? ' ' + plural(w.no_issue, 'session names', 'sessions name') + ' no issue.' : '');
+  const rows = w.rows.map((r) => [r.area || 'No area', r.sessions + (r.over ? ' (over the limit)' : ''), r.issues.map((n) => '#' + n).join(', ') || '–']);
+  return [el('p', 'vv-chart-sub vv-wip', lead),
+    valueMore('wip', 'Work in progress by area', valueTable(['Area', 'Sessions', 'Issues'], rows, 'Sessions working now by area'))];
 }
 function valueMethod(m) {
   const source = (s) => (s.ok ? str(s.source) : 'Not read: ' + s.why);
