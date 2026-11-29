@@ -24,9 +24,13 @@
 //! way: the one definition, with the comments and attributes right above
 //! it, is cut from its file and appended to an existing sibling file of
 //! the same language, Rust or Go (`relocate`).
+//!
+//! A recipe (`run_recipe`, `refactor recipe`) is a named list of these
+//! steps in the state directory's `recipes/`, run in order (`recipe`).
 
 mod parameter;
 mod plan;
+mod recipe;
 mod relocate;
 
 use crate::hook::{self, Config, Operation, Phase};
@@ -34,6 +38,8 @@ use crate::install::Vendor;
 use langspan_core::{Command, GraphCoverage, Outcome, SymbolRef, ToolResult};
 pub use parameter::Addition;
 pub use plan::{FileChange, MAX_FILES, Mention, Names, Parameter, Place, Plan, Why, unified_diff};
+pub(crate) use recipe::Step;
+pub use recipe::{On, RecipeReport, StepKind, run as run_recipe};
 pub use relocate::Relocation;
 use std::{
     fs,

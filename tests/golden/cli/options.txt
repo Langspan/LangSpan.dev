@@ -603,6 +603,20 @@ same: --json --state-dir --request-id --session
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan refactor recipe w --name n
+alone: exit 1: {"level":"error","message":"no recipe n: write its steps as a JSON array to $TMP/state/recipes/n.json, a regular file of at most 64 KiB"}
+same: --json --state-dir --request-id --session
+--apply
+  exit 1: {"level":"error","message":"--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)"}
+--help -h
+  exit 0: the help
+--name
+  exit 1: {"level":"error","message":"duplicate option --name"}
+--home
+  exit 1: {"level":"error","message":"--home is valid only for `install`, `uninstall`, `doctor` and `hosts`"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan check-write s1 a.rs
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --symbol --state-dir --request-id

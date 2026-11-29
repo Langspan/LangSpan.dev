@@ -705,6 +705,12 @@ not mention the name: `--to`, which must be a relative path without `.` or
 definition's own directory, so it cannot reach outside the workspace. Only the
 definition's own lines move, and only Rust path segments naming the module it
 leaves are rewritten.
+`refactor recipe` reads one more file, `recipes/NAME.json` in the state
+directory, never a repository's: NAME is letters, digits, `-` and `_`, so it
+cannot leave that folder; the file must be a regular file, not a symbolic link,
+of at most 64 KiB, holding 1 to 16 steps with no field besides the tool's. Each
+step is then checked and admitted as when run alone. Whoever can write the
+state directory can already act as the owner's sessions.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |

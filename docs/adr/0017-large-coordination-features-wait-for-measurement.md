@@ -26,7 +26,7 @@ often.
 | B17 | Typed intents (rename, add a parameter) with conflict prediction | `intent set` on paths with a summary | Path-level intents are shown to miss conflicts that typed ones would predict |
 | B18 | `plan_work`: work units split into independent groups, checked live | None | Measurement shows planning collisions that briefings do not prevent |
 | B19 | A queue of collided work to reconcile | None | Collisions are frequent enough to need a queue |
-| B20 | Typed refactor operations over definitions and call sites, and recipes | `refactor rename`: one definition and every identifier naming it, matched by name, as one admitted write of a session; see [B20](#b20-the-rename-built-first) | Met: graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) was built ahead of its own condition. `refactor rename` built 28 November 2026 at the owner's request ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)); the MCP tool `langspan_refactor` runs the same rename; `refactor add-parameter` and `refactor move` (Rust and Go) built 29 November 2026, in the CLI and the MCP tool; recipes are not built yet. Not yet run on a host |
+| B20 | Typed refactor operations over definitions and call sites, and recipes | `refactor rename`: one definition and every identifier naming it, matched by name, as one admitted write of a session; see [B20](#b20-the-rename-built-first) | Met: graph depth ([ADR 0020](0020-source-graph-depth-after-launch.md)) was built ahead of its own condition. `refactor rename` built 28 November 2026 at the owner's request ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36)); the MCP tool `langspan_refactor` runs the same rename; `refactor add-parameter` and `refactor move` (Rust and Go) built 29 November 2026, in the CLI and the MCP tool; recipes (`refactor recipe`) built 29 November 2026. Not yet run on a host |
 | C5 | Briefings that learn from hits and misses per repository | Fixed bounds and relevance rules ([ADR 0004](0004-automatic-peer-briefing.md)) | Hit and miss rates are measured |
 | C11 | Worked examples from finished, tested tasks | The rules of what qualifies and what is offered, and the events that keep examples (`example_recorded`, `example_shown`, `example_retired`; capability `worked_examples`), in the core (`examples.rs`); recorded beside a passing working-tree check after a session's last write, with the definitions it wrote and their callees from the source index (`RecordCheckPrepared`); listed with whether each helper is still indexed as it was (`langspan example list`, MCP `langspan_examples`), retired (`langspan example retire`), and offered in one line after the code briefing at the prompt hook, once per session (`show_example`), never while stale, expired or a live peer's files; a retained Claude Code run (`docs/evidence/worked-examples`) shows the offer reaching a repeated task, not yet fewer steps | Taken up on 28 November 2026 at the owner's request, before a run showed it; issue #48 builds it in slices, and its retained run is the measurement |
 
@@ -82,6 +82,14 @@ Each choice is the smallest that meets the issue's criteria for `rename`.
   reached any other way, such as `crate::upload` through a re-export, is
   listed as unqualified and refuses rather than breaks, unless its file also
   has a `use` the move rewrites.
+- A recipe is a JSON array of the MCP tool's steps in the state directory's
+  `recipes/`, the owner's own file, never one in a repository. Its steps are
+  run one after another, each its own admitted change, not as one: a later
+  step is planned from what the earlier ones wrote, which the index must see
+  first, so one admission of every step's files cannot be planned ahead. The
+  run stops at the first step not applied and reports how many were; the dry
+  run plans the first step only. A recipe is not an MCP operation: an agent
+  can run each step itself, and the file is the owner's.
 
 ## Roadmap
 

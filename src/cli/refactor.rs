@@ -1,11 +1,11 @@
-//! `langspan refactor rename`, `refactor add-parameter` and `refactor
-//! move`: the operations in `langspan::refactor`, with their plan printed
-//! for a person.
+//! `langspan refactor rename`, `refactor add-parameter`, `refactor move`
+//! and `refactor recipe`: the operations in `langspan::refactor`, with
+//! their plan printed for a person.
 
 use langspan::cli::options::no_unused_options;
 use langspan::refactor::{
-    AddParameter, Addition, Move, Names, Relocation, Rename, Report, add_parameter,
-    move_definition, rename,
+    AddParameter, Addition, Move, Names, On, Relocation, Rename, Report, add_parameter,
+    move_definition, rename, run_recipe,
 };
 use std::collections::BTreeMap;
 
@@ -22,8 +22,9 @@ pub(crate) fn refactor(
         [_, "rename", _] => refactor_rename,
         [_, "add-parameter", _] => refactor_add_parameter,
         [_, "move", _] => refactor_move,
+        [_, "recipe", _] => refactor_recipe,
         _ => {
-            return Err("use `refactor rename WORKSPACE`, `refactor add-parameter WORKSPACE` or `refactor move WORKSPACE`".into());
+            return Err("use `refactor rename WORKSPACE`, `refactor add-parameter WORKSPACE`, `refactor move WORKSPACE` or `refactor recipe WORKSPACE`".into());
         }
     };
     let workspace = words.get(2).copied().unwrap_or_default();
@@ -131,6 +132,54 @@ fn refactor_move(
     )?;
     let title = format!("Move {symbol} to {destination}");
     show(&report, &title, apply, session.as_deref(), json)
+}
+
+fn refactor_recipe(
+    state_dir: &std::path::Path,
+    workspace: &str,
+    _symbols: &[String],
+    apply: bool,
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let name = options
+        .remove("--name")
+        .ok_or("--name NAME is required: the recipe, recipes/NAME.json in the state directory")?;
+    let session = options.remove("--session");
+    let request_id = options.remove("--request-id");
+    no_unused_options(options)?;
+    let on = On {
+        workspace,
+        session: session.as_deref(),
+        request_id: request_id.as_deref(),
+        apply,
+    };
+    if apply && session.is_none() {
+        return Err("--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)".into());
+    }
+    let report = run_recipe(state_dir, &name, &on)?;
+    let total = report.operations.len();
+    let code = u8::from(apply && report.applied < total);
+    if json {
+        println!("{}", serde_json::to_string(&report)?);
+        return Ok(code);
+    }
+    println!("Recipe {name}: {total} step(s).");
+    for (number, step) in report.steps.iter().enumerate() {
+        let plan = &step.plan;
+        let title = match plan.parameter.as_ref() {
+            Some(added) => format!("add parameter {} to {}", added.text, plan.from),
+            None => format!("{} to {}", plan.from, plan.to),
+        };
+        let title = format!("Step {} of {total}, {title}", number + 1);
+        show(step, &title, apply, session.as_deref(), false)?;
+    }
+    if apply {
+        println!("Applied {} of {total} step(s).", report.applied);
+    } else if total > 1 {
+        println!("Steps 2 to {total} are planned when --apply has written the step before each.");
+    }
+    Ok(code)
 }
 
 /// Print `report`; exit code 1 when `apply` wrote nothing.

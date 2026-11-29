@@ -170,6 +170,13 @@ pub(super) fn behind(from: &str, definitions: &[SymbolRef]) -> String {
     )
 }
 
+/// Whether `refused` says only that the index has not yet seen a
+/// definition the working tree has: `behind`, or no definition at all.
+pub(super) fn waits_for_index(refused: &str) -> bool {
+    refused.starts_with("the index is behind")
+        || refused.starts_with("the index holds no definition")
+}
+
 /// The rename of `names` across `files` (path, content or `None` when it
 /// could not be read), given the index's definitions of each name and its
 /// coverage. `truncated`: more files mention a name than were given.

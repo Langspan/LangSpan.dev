@@ -431,6 +431,68 @@ fn a_move_rewrites_the_caller_s_path_and_a_peer_holding_the_destination_refuses_
     assert!(context.contains("claude-code.alice"), "{context}");
 }
 
+/// A recipe's second step is planned from what its first wrote, so only
+/// the running index shows it waiting for the first to be seen: a rename,
+/// then a parameter added under the new name, each journaled as the
+/// session's. A recipe is read from the state directory, never the tree.
+#[test]
+fn a_recipe_renames_then_adds_a_parameter_under_the_new_name_in_two_admitted_steps() {
+    let w = World::new();
+    let recipe = json!([
+        {"operation": "rename", "symbol": "upload", "to": "put_file"},
+        {"operation": "add_parameter", "symbol": "put_file", "parameter": "retries: u32", "default": "3"},
+    ]);
+    fs::create_dir(w.state().join("recipes")).unwrap();
+    fs::write(w.state().join("recipes/tidy.json"), recipe.to_string()).unwrap();
+    fs::create_dir(w.work().join("recipes")).unwrap();
+    fs::write(w.work().join("recipes/here.json"), recipe.to_string()).unwrap();
+    let run = |extra: &[&str]| {
+        let mut args = vec!["refactor", "recipe", "app"];
+        args.extend_from_slice(extra);
+        w.cli(&args)
+    };
+    let (code, out) = run(&["--name", "here"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no recipe here: write its steps"), "{out}");
+
+    let (code, out) = run(&["--name", "tidy"]);
+    assert_eq!(code, 0, "{out}");
+    for line in [
+        "Recipe tidy: 2 step(s).\n",
+        "Step 1 of 2, upload to put_file (defined at src/net.rs:1): 2 line(s) in 2 file(s).\n",
+        "Steps 2 to 2 are planned when --apply has written the step before each.",
+    ] {
+        assert!(out.contains(line), "{line:?} missing from {out}");
+    }
+    assert_eq!(w.file("src/net.rs"), NET);
+
+    let (code, out) = run(&[
+        "--name",
+        "tidy",
+        "--apply",
+        "--session",
+        "claude-code.alice",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Applied 2 of 2 step(s)."), "{out}");
+    assert_eq!(
+        w.file("src/net.rs"),
+        NET.replace("upload(path: &str)", "put_file(path: &str, retries: u32)")
+    );
+    assert_eq!(
+        w.file("src/cli.rs"),
+        CLI.replace("net::upload(\"upload\")", "net::put_file(\"upload\", 3)")
+    );
+    let journaled = langspan::journal::entries(&w.state(), &w.work())
+        .into_iter()
+        .filter(|entry| entry.session_id == "claude-code.alice" && entry.path == "src/net.rs")
+        .count();
+    assert!(
+        journaled >= 2,
+        "each step is the session's write: {journaled}"
+    );
+}
+
 /// The MCP tool runs the same operation as the CLI, through a real
 /// `langspan mcp` child process: what is verified is the tool's arguments
 /// and its result as a host sees them, and the write on disk and in the
