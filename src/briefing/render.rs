@@ -1191,8 +1191,7 @@ pub(crate) fn render_peers_placed(
         } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
             line.push_str(" (process no longer confirmed running)");
         }
-        line.push_str(&super::limited::text(peer.limited.as_ref()));
-        line.push(':');
+        line.push_str(&format!("{}:", super::limited::text(peer.limited.as_ref())));
         // The same task first (issue #537), so a shortened line keeps it;
         // the peer's task line, kept for it, comes after its files.
         if peer.same_task {
