@@ -253,7 +253,7 @@ fn fixtures() -> PathBuf {
 
 /// The host whose events a folder of `fixtures/` holds.
 fn host(folder: &str) -> &'static str {
-    ["claude-code", "codex", "cursor", "antigravity"]
+    ["claude-code", "codex", "cursor", "antigravity", "hermes"]
         .into_iter()
         .find(|host| folder.starts_with(&format!("{host}-")))
         .unwrap_or_else(|| panic!("fixtures/{folder}: name its host here"))
@@ -359,6 +359,7 @@ folders! {
     codex_2026_11_26 => "codex-2026-11-26",
     codex_contract => "codex-contract",
     cursor_constructed => "cursor-constructed",
+    hermes_constructed => "hermes-constructed",
 }
 
 /// The folders of `fixtures/` that hold no host's hook events.
