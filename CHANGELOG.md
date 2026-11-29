@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/Langspan/LangSpan.dev/compare/v0.16.1...v0.16.2) (2026-11-29)
+
+
+### Bug fixes
+
+* untrack the absolute node_modules symlink and date v0.16.0 29 November ([#771](https://github.com/Langspan/LangSpan.dev/issues/771)) ([e208f1f](https://github.com/Langspan/LangSpan.dev/commit/e208f1ff2a7e62f469488543758a4984e3569a64))
+
 ## [0.16.1](https://github.com/Langspan/LangSpan.dev/compare/v0.16.0...v0.16.1) (2026-11-29)
 
 
