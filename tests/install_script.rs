@@ -623,21 +623,24 @@ fn the_script_never_evaluates_input_or_asks_for_root() {
 
 #[test]
 fn the_docs_lead_with_the_one_line_install_and_the_release_attaches_it() {
-    for (doc, heading) in [
-        ("README.md", "## Quickstart"),
-        ("docs/install.md", "# Install"),
-    ] {
-        let text = fs::read_to_string(repo(doc)).unwrap();
-        let section = &text[text.find(heading).unwrap()..];
-        let one_line = section
-            .find(ONE_LINE)
-            .unwrap_or_else(|| panic!("{doc} lacks {ONE_LINE:?}"));
-        let manual = section.find("curl -fsSLO").expect("the manual steps stay");
-        assert!(
-            one_line < manual,
-            "{doc} must give the one-line install first"
-        );
-    }
+    // The README is a router (issue #766): it gives the one-line install
+    // and links the install guide, which keeps the manual steps after it.
+    let readme = fs::read_to_string(repo("README.md")).unwrap();
+    let quickstart = &readme[readme.find("## Quickstart").unwrap()..];
+    assert!(
+        quickstart.contains(ONE_LINE),
+        "README.md lacks {ONE_LINE:?}"
+    );
+    let text = fs::read_to_string(repo("docs/install.md")).unwrap();
+    let section = &text[text.find("# Install").unwrap()..];
+    let one_line = section
+        .find(ONE_LINE)
+        .unwrap_or_else(|| panic!("docs/install.md lacks {ONE_LINE:?}"));
+    let manual = section.find("curl -fsSLO").expect("the manual steps stay");
+    assert!(
+        one_line < manual,
+        "docs/install.md must give the one-line install first"
+    );
     let workflow = fs::read_to_string(repo(".github/workflows/release.yml")).unwrap();
     assert!(
         workflow.contains("dist/install.sh"),
