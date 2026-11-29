@@ -193,13 +193,11 @@ const TARGETS: [&str; 4] = [
 
 #[test]
 fn the_quickstart_names_one_target_per_platform() {
-    for (doc, heading) in [("docs/install.md", "# Install")] {
-        assert_eq!(
-            target_rows(&read(doc), heading),
-            TARGETS,
-            "{doc} needs a four-row table of release targets under {heading:?}"
-        );
-    }
+    assert_eq!(
+        target_rows(&read("docs/install.md"), "# Install"),
+        TARGETS,
+        "docs/install.md needs a four-row table of release targets under \"# Install\""
+    );
 }
 
 #[test]
