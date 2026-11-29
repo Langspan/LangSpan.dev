@@ -142,11 +142,11 @@ pub(super) fn listed(
             })
         })
     };
-    let wall_ms = crate::store::wall_now_ms();
+    let (wall_ms, now) = (crate::store::wall_now_ms(), super::unix::now_ms());
     let session = session_id.as_deref().map(SessionId::from);
     let workspace = WorkspaceId::from(workspace_id.as_str());
     let examples =
-        langspan_core::listed_examples(state, &workspace, session.as_ref(), wall_ms, fresh)
+        langspan_core::listed_examples(state, &workspace, session.as_ref(), (wall_ms, now), fresh)
             .map_err(|error| (ErrorCode::UnknownWorkspace, error.message))?;
     Ok(Outcome::Examples {
         workspace_id: workspace_id.clone(),

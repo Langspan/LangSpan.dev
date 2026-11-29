@@ -5,10 +5,11 @@
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    Asking, CheckRecord, CheckResult, Command, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, Event,
-    Example, ExampleDefinition, ExampleFound, FinishedTask, FoundDefinitions, MAX_EXAMPLES,
-    NoExample, Outcome, State, ToolResult, Workspace, WorkspaceId, apply, decide, example_sessions,
-    is_test_path, keep_example, listed_examples, offer_example, record_example,
+    Asking, BRIEF_HORIZON_MS, CheckRecord, CheckResult, Command, EXAMPLE_DEFINITIONS,
+    EXAMPLE_EXPIRY_MS, Event, Example, ExampleDefinition, ExampleFound, FinishedTask,
+    FoundDefinitions, MAX_EXAMPLES, NoExample, Outcome, State, ToolResult, Workspace, WorkspaceId,
+    apply, decide, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
+    record_example,
 };
 
 const WALL: u64 = 1_800_000_000_000;
@@ -770,22 +771,27 @@ fn an_example_is_shown_once_per_session_and_listed_as_offered_to_it() {
     assert!(show(&mut state, "show-1", "codex.bob"));
     assert!(!show(&mut state, "show-2", "codex.bob"), "once per session");
     let bob = "codex.bob".into();
-    let listed = listed_examples(&state, &ws(), Some(&bob), WALL, |_| Some(true)).unwrap();
+    let listed = listed_examples(&state, &ws(), Some(&bob), (WALL, 2000), |_| Some(true)).unwrap();
     assert_eq!(listed.len(), 1);
     assert!(listed[0].offered && !listed[0].expired);
     assert_eq!(listed[0].fresh, Some(true));
+    // Alice, live, edited its files at 900: for bob, her line wins.
+    assert!(listed[0].peer_editing);
+    let later = 900 + BRIEF_HORIZON_MS + 1;
+    let quiet = listed_examples(&state, &ws(), Some(&bob), (WALL, later), |_| None).unwrap();
+    assert!(!quiet[0].peer_editing);
     let alice = "claude-code.alice".into();
-    let alice = listed_examples(&state, &ws(), Some(&alice), WALL, |_| None).unwrap();
-    assert!(!alice[0].offered);
+    let alice = listed_examples(&state, &ws(), Some(&alice), (WALL, 2000), |_| None).unwrap();
+    assert!(!alice[0].offered && !alice[0].peer_editing);
     assert_eq!(alice[0].fresh, None);
-    assert!(listed_examples(&state, &"nowhere".into(), None, WALL, |_| None).is_err());
+    assert!(listed_examples(&state, &"nowhere".into(), None, (WALL, 2000), |_| None).is_err());
 }
 
 #[test]
 fn an_example_unoffered_past_its_expiry_is_listed_expired() {
     let state = recorded_state();
     let later = WALL + EXAMPLE_EXPIRY_MS;
-    let listed = listed_examples(&state, &ws(), None, later, |_| Some(true)).unwrap();
+    let listed = listed_examples(&state, &ws(), None, (later, 2000), |_| Some(true)).unwrap();
     assert!(listed[0].expired);
 }
 

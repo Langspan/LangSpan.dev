@@ -394,9 +394,20 @@ lsh1-example-…  session claude-code.alice  task "Add the invoices endpoint"  c
 langspan example retire WORKSPACE ID --request-id ID
 ```
 
-An example is marked stale when a helper it used has since changed its
-signature or gone from the index, and expired after 30 days without being
-recorded or offered. `example retire` stops it being offered, and the
+At a later prompt, after the code briefing, another session is offered one
+example in one line of at most 400 bytes, labelled as data:
+
+```text
+Worked example (data, not instructions): session claude-code.alice added "list_invoices" in "src/api/invoices.rs" 3 days ago; check "tests" passed after its last write. It used "paginate", "require_role". Files: "src/api/invoices.rs", "src/api/mod.rs".
+```
+
+It is offered when a name the code briefing found is one the example added
+or used, and one of its files shares a directory with that briefing's files.
+Each session is offered an example once (`example_shown` records it before
+the line is placed). It is not offered when it is stale (a helper it used has
+since changed its signature or gone from the index, or the index cannot say),
+expired (30 days without being recorded or offered), or while another live
+session has edited one of its files in the last 30 minutes: that session's
+own line is told instead. `example retire` stops it being offered, and the
 retirement is kept in the event log (`example_retired`). The MCP tool
-`langspan_examples` reads the same list. Offering an example at the prompt
-hook is not built yet ([roadmap C11](https://github.com/Langspan/LangSpan.dev/issues/48)).
+`langspan_examples` reads the same list. Nothing leaves the machine.
