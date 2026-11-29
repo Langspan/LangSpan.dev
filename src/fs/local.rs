@@ -39,11 +39,15 @@ pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Whether `metadata`, read without following a link, is an owner-only
-/// directory of this user: the check `private_directory` makes.
-#[cfg(unix)]
-pub(crate) fn check_private_directory(metadata: &fs::Metadata) -> Result<(), crate::Error> {
-    check_owner(metadata, true)
+/// Whether `path`, read without following a link, is an owner-only
+/// directory of this user: the check `private_directory` makes, without
+/// creating it.
+pub(crate) fn check_private_directory(path: &Path) -> Result<(), crate::Error> {
+    #[cfg(unix)]
+    let opened = fs::symlink_metadata(path)?;
+    #[cfg(windows)]
+    let opened = langspan_windows::open_no_follow(path)?;
+    check_owner(&opened, true)
 }
 
 #[cfg(any(unix, windows))]
@@ -297,6 +301,27 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
         );
     }
     Ok(())
+}
+
+/// On Windows the state directory must be owner-only; the coordinator's
+/// pipe is checked as it is opened, since `connect_pipe` refuses a server of
+/// another user.
+#[cfg(windows)]
+pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
+    check_private_directory(state_dir)
+}
+
+/// The coordinator's named pipe for the state directory `state_dir`
+/// (ADR 0055): named for this user and for the first 16 hex digits of the
+/// SHA-256 of the canonical directory path, so every participant in one
+/// coordination domain finds the same pipe.
+#[cfg(windows)]
+pub(crate) fn pipe_name(state_dir: &Path) -> Result<String, crate::Error> {
+    let canonical = fs::canonicalize(state_dir)?;
+    let digest = crate::sha256::digest(canonical.as_os_str().as_encoded_bytes());
+    let hex = crate::sha256::hex(&digest);
+    let short = hex.get(..16).unwrap_or_default();
+    Ok(langspan_windows::pipe_name(short)?)
 }
 
 /// Whether the peer of an accepted connection is this process's user, as the
