@@ -58,6 +58,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("place_told", None),
     ("recap_since", None),
     ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
+    ("refused_roots", None),
     ("remote_messages", None),
     ("rename_holds", None),
     ("renames", Some(PROTOCOL_VERSION_4)),
@@ -183,6 +184,11 @@ pub fn encode_with(
         && let Outcome::Recap { recap } = &mut earlier.outcome
     {
         recap.notice_recipients.clear();
+    }
+    if !granted.has("refused_roots")
+        && let Outcome::Dashboard { dashboard } = &mut earlier.outcome
+    {
+        dashboard.refused_roots.clear();
     }
     if !granted.has("rename_holds")
         && let Outcome::CallBreaks { callers, .. } = &mut earlier.outcome

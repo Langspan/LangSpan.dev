@@ -51,6 +51,7 @@ order. The table below is generated: each row's fields are
 | `place_told` | a briefing peer's `place_told` (issue #624) | none |
 | `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) | none |
 | `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) | 5 |
+| `refused_roots` | the dashboard's `refused_roots` (issue #714) | none |
 | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) | none |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) | none |
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) | 4 |

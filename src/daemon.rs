@@ -14,6 +14,8 @@ mod index_worker;
 #[cfg(unix)]
 mod prepare;
 #[cfg(unix)]
+mod refusals;
+#[cfg(unix)]
 mod remote_worker;
 #[cfg(unix)]
 mod report_worker;
@@ -671,6 +673,7 @@ mod unix {
                 // day.
                 let mut next_compaction = Instant::now();
                 let mut next_watch = Instant::now() + WATCH_EVERY;
+                let mut refusals = langspan_core::Refusals::default();
                 loop {
                     match receiver.recv_timeout(store.maintenance_wait(Duration::from_millis(100))) {
                         Ok(job) => {
@@ -688,7 +691,9 @@ mod unix {
                             let touched = touched_workspace(store.state(), &job.request.command);
                             let check_before = auto_check_of(store.state(), &job.request.command);
                             let boundary = boundary_session(&job.request.command);
-                            let response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request);
+                            let registration = super::refusals::registration(&job.request.command);
+                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request);
+                            super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
                             let messages = [
                                 auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
                                 interface_message(store.state(), graph_reader.as_ref(), &response),

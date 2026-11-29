@@ -206,6 +206,7 @@ MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
 MAX_RECORDED_KEYS
 MAX_REFUSALS
+MAX_REFUSED
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -349,6 +350,8 @@ RecordedKey
 RefusalCount
 RefusalKind
 RefusalOutcome
+Refusals
+RefusedRow
 Region
 Relation
 RemoteLink

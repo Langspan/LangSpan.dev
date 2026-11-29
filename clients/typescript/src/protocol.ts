@@ -38,6 +38,7 @@ export const CAPABILITIES = [
   "place_told",
   "recap_since",
   "refusal_outcomes",
+  "refused_roots",
   "remote_messages",
   "rename_holds",
   "renames",

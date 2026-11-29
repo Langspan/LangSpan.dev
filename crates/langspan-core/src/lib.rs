@@ -32,6 +32,7 @@ mod rank;
 mod recall;
 mod recent;
 mod refusal_outcome;
+mod refused;
 mod remote;
 mod rename_holds;
 mod report;
@@ -112,6 +113,7 @@ pub use recent::{
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
 pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
+pub use refused::{MAX_REFUSED, RefusedRow, Refusals};
 pub use remote::*;
 pub use rename_holds::{MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use report::{
