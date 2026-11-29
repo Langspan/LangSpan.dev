@@ -17,7 +17,7 @@ use windows_sys::Win32::{
     Foundation::{ERROR_INVALID_PARAMETER, FILETIME, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::Threading::{
         GetProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
     },
 };
 
@@ -39,45 +39,7 @@ pub struct ProcessSample {
 /// belongs to another user or can't be queried, and
 /// [`io::ErrorKind::InvalidInput`] for ID 0.
 pub fn sample_process(pid: u32) -> io::Result<ProcessSample> {
-    if pid == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "process ID 0 is the idle process, not a process to probe",
-        ));
-    }
-    let not_found = || io::Error::new(io::ErrorKind::NotFound, format!("no process has ID {pid}"));
-    // SAFETY: OpenProcess takes no pointers; it returns a new handle that
-    // nothing else owns, or null.
-    let raw = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            0,
-            pid,
-        )
-    };
-    if raw.is_null() {
-        let error = io::Error::last_os_error();
-        // OpenProcess reports an ID that names no process as an invalid
-        // parameter.
-        return Err(match error.raw_os_error() {
-            Some(code) if code == ERROR_INVALID_PARAMETER as i32 => not_found(),
-            _ => error,
-        });
-    }
-    // SAFETY: OpenProcess succeeded, so `raw` is an open handle we own.
-    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
-    // Process IDs are multiples of 4, and Windows may resolve another value
-    // to a nearby ID. Only an exact match is the process asked for.
-    // SAFETY: `process` is open with PROCESS_QUERY_LIMITED_INFORMATION.
-    if unsafe { GetProcessId(process.as_raw_handle()) } != pid {
-        return Err(not_found());
-    }
-    if UserSid::of_process(process.as_handle())? != UserSid::current()? {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("process {pid} belongs to another user"),
-        ));
-    }
+    let process = open_own(pid, PROCESS_SYNCHRONIZE)?;
     let zero = FILETIME {
         dwLowDateTime: 0,
         dwHighDateTime: 0,
@@ -107,6 +69,61 @@ pub fn sample_process(pid: u32) -> io::Result<ProcessSample> {
         creation_time: u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime),
         exited,
     })
+}
+
+/// Ends process `pid` at once, as `SIGKILL` does on Unix: it gets no chance
+/// to clean up. Errors are of the kinds [`sample_process`] reports; another
+/// user's process is refused before anything is sent.
+pub fn terminate_process(pid: u32) -> io::Result<()> {
+    let process = open_own(pid, PROCESS_TERMINATE)?;
+    // SAFETY: `process` is open with PROCESS_TERMINATE.
+    if unsafe { TerminateProcess(process.as_raw_handle(), TERMINATED) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// The exit code a terminated process reports, as a job's do.
+const TERMINATED: u32 = 1;
+
+/// Opens process `pid` of the current user with `access`, and the right to
+/// query it, refusing ID 0, an ID Windows resolved to a nearby process and
+/// another user's process.
+fn open_own(pid: u32, access: u32) -> io::Result<OwnedHandle> {
+    if pid == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "process ID 0 is the idle process, not a process to probe",
+        ));
+    }
+    let not_found = || io::Error::new(io::ErrorKind::NotFound, format!("no process has ID {pid}"));
+    // SAFETY: OpenProcess takes no pointers; it returns a new handle that
+    // nothing else owns, or null.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | access, 0, pid) };
+    if raw.is_null() {
+        let error = io::Error::last_os_error();
+        // OpenProcess reports an ID that names no process as an invalid
+        // parameter.
+        return Err(match error.raw_os_error() {
+            Some(code) if code == ERROR_INVALID_PARAMETER as i32 => not_found(),
+            _ => error,
+        });
+    }
+    // SAFETY: OpenProcess succeeded, so `raw` is an open handle we own.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    // Process IDs are multiples of 4, and Windows may resolve another value
+    // to a nearby ID. Only an exact match is the process asked for.
+    // SAFETY: `process` is open with PROCESS_QUERY_LIMITED_INFORMATION.
+    if unsafe { GetProcessId(process.as_raw_handle()) } != pid {
+        return Err(not_found());
+    }
+    if UserSid::of_process(process.as_handle())? != UserSid::current()? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("process {pid} belongs to another user"),
+        ));
+    }
+    Ok(process)
 }
 
 #[cfg(test)]
@@ -184,5 +201,22 @@ mod tests {
     fn the_system_process_belongs_to_another_user() {
         let error = sample_process(4).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        let error = terminate_process(4).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+    }
+
+    /// A real child process ends when terminated, with the exit code a
+    /// terminated job's processes report; an ID that names none is refused.
+    #[test]
+    fn terminating_a_child_ends_it() {
+        let mut child = Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        terminate_process(child.id()).unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(TERMINATED as i32));
+        let unused = terminate_process(u32::MAX - 3).unwrap_err();
+        assert_eq!(unused.kind(), io::ErrorKind::NotFound, "{unused}");
     }
 }
