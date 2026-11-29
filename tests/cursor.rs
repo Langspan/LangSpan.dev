@@ -10,12 +10,10 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command as Process, Stdio},
+    process::Command as Process,
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -24,7 +22,7 @@ const FIXTURE_ROOT: &str = "/work/demo";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    _daemon: support::Owned,
 }
 
 #[derive(Debug)]
@@ -60,62 +58,26 @@ impl Fixture {
         git(&root, &["init", "--quiet", "-b", "main"]);
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         git(&root, &["add", "a.txt"]);
-        git(
-            &root,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@example.invalid",
-                "commit",
-                "--quiet",
-                "-m",
-                "init",
-            ],
-        );
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        git(&root, &["commit", "--quiet", "-m", "init"]);
         // Owned before anything can panic, so `Drop` stops it (issue #239).
-        let fixture = Self {
+        let daemon = support::coordinator(&base.join("state"));
+        Self {
             base,
-            child: Some(child),
-        };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
+            _daemon: daemon,
         }
-        fixture
     }
     fn root(&self) -> PathBuf {
         self.base.join("work")
     }
     fn run(&self, vendor: &str, event: &Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            vendor,
+            "work",
+            &self.root(),
+            &[],
+            event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -151,10 +113,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         let _ = fs::remove_dir_all(&self.base);
     }
 }
