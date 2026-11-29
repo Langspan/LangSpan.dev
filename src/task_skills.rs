@@ -157,6 +157,17 @@ pub fn plan_file(skill: &TaskSkill, path: &Path, install: bool) -> Result<Plan, 
     })
 }
 
+/// Every task skill's plan under Claude Code's configuration directory `dir`.
+pub fn plan_all(
+    dir: &Path,
+    install: bool,
+) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
+    SKILLS
+        .iter()
+        .map(|skill| Ok((skill, plan_file(skill, &path(skill, dir), install)?)))
+        .collect()
+}
+
 fn spans() -> impl Iterator<Item = &'static str> {
     SKILLS
         .iter()

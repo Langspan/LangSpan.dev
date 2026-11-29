@@ -406,6 +406,40 @@ fn no_host(home: &UserHome) -> crate::Error {
     .into()
 }
 
+/// Claude Code's task skills, beside the general skill: one line each (path
+/// and size) in a dry run. Returns how many files change.
+fn report_task_skills(
+    plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
+    install: bool,
+    mode: Mode,
+    apply: bool,
+) -> Result<usize, crate::Error> {
+    let mut changed = 0;
+    for (skill, plan) in plans {
+        if plan.unchanged() {
+            if install {
+                println!("{} already matches; nothing to change.", plan.path.display());
+            }
+            continue;
+        }
+        changed += 1;
+        if mode == Mode::Brief {
+            println!(
+                "{}",
+                would_be(&plan.path, plan.original.is_some(), plan.planned.is_none())
+            );
+        } else if !apply {
+            println!("{}", plan.shown());
+        } else if plan.apply(skill)? {
+            match plan.planned {
+                Some(_) => println!("Wrote {}.", plan.path.display()),
+                None => println!("Removed {}.", plan.path.display()),
+            }
+        }
+    }
+    Ok(changed)
+}
+
 /// A brief plan's line for one file.
 fn would_be(path: &std::path::Path, exists: bool, removed: bool) -> String {
     let what = match (removed, exists) {
@@ -765,8 +799,7 @@ pub fn user_install(
     // LangSpan's is found. Someone else's file of the same name stops an
     // install here, before anything is written.
     let mut skills: Vec<crate::skill::FilePlan> = Vec::new();
-    let mut task_skills: Vec<(&crate::task_skills::TaskSkill, crate::task_skills::Plan)> =
-        Vec::new();
+    let mut task_skills = Vec::new();
     for &vendor in &vendors {
         // `uninstall --hosts gemini-cli` takes out the section an earlier
         // `install --skill` put in ~/.gemini/GEMINI.md, which Antigravity
@@ -787,13 +820,9 @@ pub fn user_install(
         }
         let path = crate::skill::path(vendor, &home.files(vendor).config_dir);
         skills.push(crate::skill::plan_file(vendor, &path, install)?);
-        // Claude Code's task skills go with the general one.
         if vendor == Vendor::ClaudeCode {
             let dir = &home.files(vendor).config_dir;
-            for skill in &crate::task_skills::SKILLS {
-                let path = crate::task_skills::path(skill, dir);
-                task_skills.push((skill, crate::task_skills::plan_file(skill, &path, install)?));
-            }
+            task_skills.extend(crate::task_skills::plan_all(dir, install)?);
         }
     }
     let mut changed = 0;
@@ -893,29 +922,7 @@ pub fn user_install(
             );
         }
     }
-    // The task skills: one line each (path and size) in a dry run.
-    for (skill, plan) in &task_skills {
-        if plan.unchanged() {
-            if install {
-                println!("{} already matches; nothing to change.", plan.path.display());
-            }
-            continue;
-        }
-        changed += 1;
-        if mode == Mode::Brief {
-            println!(
-                "{}",
-                would_be(&plan.path, plan.original.is_some(), plan.planned.is_none())
-            );
-        } else if !apply {
-            println!("{}", plan.shown());
-        } else if plan.apply(skill)? {
-            match plan.planned {
-                Some(_) => println!("Wrote {}.", plan.path.display()),
-                None => println!("Removed {}.", plan.path.display()),
-            }
-        }
-    }
+    changed += report_task_skills(&task_skills, install, mode, apply)?;
     if !install {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;
