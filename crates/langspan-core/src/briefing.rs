@@ -355,10 +355,6 @@ fn brief(
             .get(&peer.session_id)
             .filter(|intent| intent.generation == state.generation);
         let targets = prompt_targets(&peer.session_id);
-        let my_intent = state
-            .intents
-            .get(&me.session_id)
-            .filter(|intent| intent.generation == state.generation);
         // Every file the peer holds or edited within the horizon, not only
         // those listed: such a file is shown as edited, never as looked at.
         let mut edited: BTreeSet<String> = editing.iter().cloned().collect();
@@ -394,7 +390,6 @@ fn brief(
             .cloned()
             .collect();
         let claims = editing.iter().cloned().collect();
-        let (contract_changes, contract_reads) = contracts::meetings(my_intent, intent);
         let one_task = same_task::same_task((&my_targets, &my_claims), (&targets, &claims));
         editing.truncate(BRIEF_PATHS);
         recent.truncate(BRIEF_PATHS);
@@ -403,6 +398,8 @@ fn brief(
         // A subagent's task is the asking parent's own request: its files
         // are news to the parent, its task line and declared intent are not.
         let task_known = relation == Some(PeerRelation::Subagent);
+        let (contract_changes, contract_reads) =
+            contracts::meetings(state, me, intent.filter(|_| !task_known));
         if task_known && editing.is_empty() && recent.is_empty() {
             continue;
         }
@@ -454,8 +451,8 @@ fn brief(
                 same_task: one_task
                     && !task_known
                     && !activity.is_some_and(|activity| activity.ended),
-                contract_changes: if task_known { Vec::new() } else { contract_changes },
-                contract_reads: if task_known { Vec::new() } else { contract_reads },
+                contract_changes,
+                contract_reads,
                 relation,
                 looking,
                 place_told: false,
