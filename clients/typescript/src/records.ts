@@ -126,19 +126,6 @@ export interface RecordedEvent {
   event: Event;
 }
 
-/**
- * The fields a page entry or a subscription frame adds for a client that
- * names `chained_events` (docs/protocol "The chain"): `digest` is SHA-256
- * of `prev_digest` and `stored`, the event's JSON exactly as hashed. Both
- * digests are absent on an event not chained yet, and `stored` on one the
- * coordinator shows redacted. Read an entry as `RecordedEvent & EventLink`.
- */
-export interface EventLink {
-  digest?: string;
-  prev_digest?: string;
-  stored?: string;
-}
-
 export type Adoption = Fields;
 export type AutoCheck = Fields;
 export type BlindSpots = Fields;
