@@ -236,7 +236,26 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         "{delivery}"
     );
     assert!(day["lead_h"].as_f64().unwrap() < 1.0, "{day}");
-    assert_eq!(delivery["releases"][0]["tag"], "v1");
+    // v1 released the feature; the docs change waits on main (issue #743).
+    let v1 = &delivery["releases"][0];
+    assert_eq!(
+        (&v1["tag"], &v1["feature"], &v1["total"]),
+        (&json!("v1"), &json!(1), &json!(1))
+    );
+    let waiting = &delivery["waiting"];
+    assert_eq!(
+        (&waiting["enabler"], &waiting["total"], &waiting["promoted"]),
+        (&json!(1), &json!(1), &json!(1)),
+        "{waiting}"
+    );
+    assert!(waiting["oldest"].is_string(), "{waiting}");
+    assert_eq!(delivery["promotions"], Value::Null, "no landing branch");
+    let dora = &delivery["dora"];
+    assert_eq!(dora["days"].as_array().unwrap().len(), 7, "{dora}");
+    assert_eq!(
+        (&dora["last_7d"]["deploys"], &dora["bands"]["deploys"]),
+        (&json!(1), &json!("High"))
+    );
     // The mix of landed work matches `git log --no-merges` on main: one
     // feat and one docs commit, in both windows.
     for window in ["last_24h", "last_7d"] {
