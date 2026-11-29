@@ -1,7 +1,7 @@
 //! The person's status line (roadmap H2): sessions here, refusals today.
 use langspan_core::{
-    BRIEF_HORIZON_MS, ClockAnchor, Command, Event, FileState, ObservedFile, Outcome, RefusalKind,
-    SourceOrigin, State, StatusLine, ToolIdentity, ToolResult, apply, decide,
+    BRIEF_HORIZON_MS, ClockAnchor, Command, Event, FileState, HeldRename, ObservedFile, Outcome,
+    RefusalKind, SourceOrigin, State, StatusLine, ToolIdentity, ToolResult, apply, decide,
 };
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
@@ -253,6 +253,7 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             paths: vec!["src/api.rs".into()],
             peer_session_id: Some("bob".into()),
             input_digest: Some("f".repeat(64)),
+            renamed: Vec::new(),
             at_ms: now + 1,
             generation: 1,
         }
@@ -390,6 +391,7 @@ fn a_held_commit_is_recorded_from_the_hook_once_per_request() {
         kind: RefusalKind::CommitHeld,
         paths: (0..12).map(|n| format!("src/f{n:02}.rs")).collect(),
         peer_session_id: Some("bob".into()),
+        renamed: Vec::new(),
     };
     let events = ok(&mut state, "held-1", command.clone(), 50);
     match events.as_slice() {
@@ -415,6 +417,7 @@ fn a_held_commit_is_recorded_from_the_hook_once_per_request() {
             kind: RefusalKind::Conflict,
             paths: vec!["src/a.rs".into()],
             peer_session_id: None,
+            renamed: Vec::new(),
         },
         51,
     );
@@ -428,10 +431,86 @@ fn a_held_commit_is_recorded_from_the_hook_once_per_request() {
             kind: RefusalKind::CommitHeld,
             paths: vec!["src/a.rs".into()],
             peer_session_id: None,
+            renamed: Vec::new(),
         },
         52,
     );
     assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    assert_eq!(refusals(&state), 1);
+}
+
+/// Issue #810: a held rename is reported with the names it held, and the
+/// record keeps them; a held rename without names, or names on another
+/// kind, is refused and records nothing.
+#[test]
+fn a_held_rename_is_recorded_with_its_names_and_only_with_them() {
+    let mut state = ready();
+    register(&mut state, "alice", "main", None);
+    register(&mut state, "bob", "main", None);
+    let renamed = vec![
+        HeldRename {
+            path: "src/config.rs".into(),
+            name: "parse_config".into(),
+            to: Some("load_config".into()),
+        },
+        HeldRename {
+            path: "src/config.rs".into(),
+            name: "old_helper".into(),
+            to: None,
+        },
+    ];
+    let held = |kind, renamed: Vec<HeldRename>| Command::RecordRefusal {
+        session_id: "alice".into(),
+        kind,
+        paths: vec!["src/config.rs".into()],
+        peer_session_id: Some("bob".into()),
+        renamed,
+    };
+    let events = ok(
+        &mut state,
+        "rename-1",
+        held(RefusalKind::RenameHeld, renamed.clone()),
+        50,
+    );
+    match events.as_slice() {
+        [
+            Event::WriteRefused {
+                kind: RefusalKind::RenameHeld,
+                renamed: kept,
+                peer_session_id,
+                ..
+            },
+        ] => {
+            assert_eq!(kept, &renamed);
+            assert_eq!(peer_session_id.as_deref(), Some("bob"));
+        }
+        other => panic!("{other:?}"),
+    }
+    let control = HeldRename {
+        name: "bad\nname".into(),
+        ..renamed[0].clone()
+    };
+    let outside = HeldRename {
+        path: "../outside.rs".into(),
+        ..renamed[0].clone()
+    };
+    for (id, command) in [
+        ("none", held(RefusalKind::RenameHeld, Vec::new())),
+        ("other-kind", held(RefusalKind::CommitHeld, renamed.clone())),
+        (
+            "too-many",
+            held(RefusalKind::RenameHeld, vec![renamed[0].clone(); 9]),
+        ),
+        ("control", held(RefusalKind::RenameHeld, vec![control])),
+        ("outside", held(RefusalKind::RenameHeld, vec![outside])),
+    ] {
+        let (outcome, events) = run(&mut state, id, command, 51);
+        assert!(
+            matches!(&outcome, Outcome::Error { code, .. } if code == "invalid_refusal"),
+            "{id}: {outcome:?}"
+        );
+        assert!(events.is_empty(), "{id}");
+    }
     assert_eq!(refusals(&state), 1);
 }
 
@@ -449,6 +528,7 @@ fn refusals_today_start_at_the_given_midnight_and_reset_after_it() {
                 kind: RefusalKind::CommitHeld,
                 paths: vec!["src/a.rs".into()],
                 peer_session_id: None,
+                renamed: Vec::new(),
             },
             at,
         );
@@ -500,6 +580,7 @@ fn refusals_without_a_clock_anchor_are_not_placed_on_a_day() {
             paths: vec!["src/a.rs".into()],
             peer_session_id: None,
             input_digest: None,
+            renamed: Vec::new(),
             at_ms: 5,
             generation: 1,
         },
@@ -533,6 +614,7 @@ fn the_kept_refusals_are_bounded() {
                 kind: RefusalKind::CommitHeld,
                 paths: vec!["src/a.rs".into()],
                 peer_session_id: None,
+                renamed: Vec::new(),
             },
             100 + n,
         );
@@ -547,6 +629,7 @@ fn the_kept_refusals_are_bounded() {
             kind: RefusalKind::CommitHeld,
             paths: vec!["src/a.rs".into()],
             peer_session_id: None,
+            renamed: Vec::new(),
         },
         49 * 3_600_000,
     );

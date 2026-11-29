@@ -218,6 +218,7 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
             kind: RefusalKind::CommitHeld,
             paths: vec!["src/lib.rs".into()],
             peer_session_id: Some("codex.bob".into()),
+            renamed: Vec::new(),
         },
         at(MIDNIGHT + 62_000),
     );

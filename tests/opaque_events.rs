@@ -133,7 +133,7 @@ fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
     };
     let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
         "generation": 1, "lease_valid": null, "outcome": {"type": "events",
-        "events": [refused(1, "commit_held"), refused(2, "landing_held")]}});
+        "events": [refused(1, "commit_held"), refused(2, "landing_held"), refused(3, "rename_held")]}});
     let response: Response = serde_json::from_value(wire).unwrap();
     let kinds = |named: &[&str]| -> Vec<Value> {
         let named: Vec<String> = named.iter().map(|name| name.to_string()).collect();
@@ -146,4 +146,6 @@ fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
     };
     assert_eq!(kinds(&[]), ["commit_held"]);
     assert_eq!(kinds(&["landing_held"]), ["commit_held", "landing_held"]);
+    // Issue #810: a held rename likewise, only to a client naming its kind.
+    assert_eq!(kinds(&["rename_held"]), ["commit_held", "rename_held"]);
 }

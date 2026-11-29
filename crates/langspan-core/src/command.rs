@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
     InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
@@ -737,6 +738,9 @@ pub enum Command {
         paths: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_session_id: Option<String>,
+        /// The names a `rename_held` refusal held; empty for other kinds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        renamed: Vec<HeldRename>,
     },
     /// Read-only: the policy table in effect for a workspace (roadmap B28).
     Policy {

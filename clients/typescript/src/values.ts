@@ -321,7 +321,15 @@ export type RefusalKind =
   | "stale_base"
   | "unread_lines"
   | "commit_held"
-  | "landing_held";
+  | "landing_held"
+  | "rename_held";
+
+/** A name a held write renamed (to `to`) or removed, in `path`. Repository text. */
+export interface HeldRename {
+  path: string;
+  name: string;
+  to?: string;
+}
 
 export type PolicyCase =
   | "advisory"

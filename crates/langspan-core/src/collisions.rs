@@ -37,14 +37,15 @@ pub enum CollisionKind {
 
 impl CollisionKind {
     /// None for a landing held while the line is stopped: it waits on the
-    /// integration branch, not on another session.
+    /// integration branch, not on another session. None for a rename held
+    /// once: its repeat goes through, with no write it waits for.
     fn of(kind: RefusalKind) -> Option<Self> {
         match kind {
             RefusalKind::Conflict => Some(Self::Conflict),
             RefusalKind::StaleBase => Some(Self::Stale),
             RefusalKind::UnreadLines => Some(Self::UnreadLines),
             RefusalKind::CommitHeld => Some(Self::Commit),
-            RefusalKind::LandingHeld => None,
+            RefusalKind::LandingHeld | RefusalKind::RenameHeld => None,
         }
     }
 }

@@ -4,6 +4,9 @@
 //! makes it. Caller-side notices reached 0 of 20 callers before their
 //! write in #194's rerun, so the renaming write is where to act.
 //!
+//! Each hold is recorded with the coordinator as a `rename_held` refusal
+//! naming the held names (issue #810); a failed record leaves the hold.
+//!
 //! The marks are one owner-only file per session, file and name under
 //! `STATE/rename-held/`, named by a digest and holding the operation ID
 //! that was held, so the same call delivered again is held again; marks a
@@ -13,7 +16,7 @@ use super::{
     BREAK_FILES, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, quoted,
     session_label, truncate, wire_id,
 };
-use langspan_core::{Command, Outcome, PeerCallers};
+use langspan_core::{Command, HeldRename, Outcome, PeerCallers, RefusalKind};
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
@@ -110,7 +113,53 @@ impl Session<'_> {
         if let Err(why) = mark(state_dir, &ids.session_id, &ids.operation_id, &held) {
             return Some(Err(format!("rename not held: {why}")));
         }
-        Some(Ok(hold(&renamed, &callers)))
+        let mut reply = hold(&renamed, &callers);
+        if let Some(why) = self.record_held(ids, &held, &callers) {
+            reply.detail.push_str(&format!("; not recorded: {why}"));
+        }
+        Some(Ok(reply))
+    }
+
+    /// Record the hold as a `rename_held` refusal of this session, naming
+    /// the held names and the first caller worktree's first session (issue
+    /// #810). The request ID is the call's, so the same call delivered
+    /// again is answered from its receipt and counted once. `Some` says
+    /// why it was not recorded; the hold stands either way.
+    fn record_held(
+        &self,
+        ids: &Identities,
+        held: &[&Renamed],
+        callers: &[PeerCallers],
+    ) -> Option<String> {
+        let renamed: Vec<HeldRename> = held
+            .iter()
+            .take(langspan_core::MAX_RENAMED)
+            .map(|r| HeldRename {
+                path: r.path.clone(),
+                name: r.name.clone(),
+                to: r.to.clone(),
+            })
+            .collect();
+        let mut paths: Vec<String> = renamed.iter().map(|r| r.path.clone()).collect();
+        paths.sort();
+        paths.dedup();
+        let recorded = self.call(
+            wire_id("rename-held", &[self.source, &ids.operation_id]),
+            Command::RecordRefusal {
+                session_id: ids.session_id.clone(),
+                kind: RefusalKind::RenameHeld,
+                paths,
+                peer_session_id: callers
+                    .iter()
+                    .find_map(|caller| caller.sessions.first().cloned()),
+                renamed,
+            },
+        );
+        match recorded.map(|response| response.outcome) {
+            Ok(Outcome::RefusalRecorded { .. }) => None,
+            Ok(other) => Some(format!("coordinator answered {other:?}")),
+            Err(failure) => Some(failure_reply(failure).detail),
+        }
     }
 }
 

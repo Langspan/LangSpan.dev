@@ -309,4 +309,39 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
         "*** Begin Patch\n*** Delete File: src/config.rs\n*** End Patch",
     );
     assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);
+
+    // Issue #810: each hold is in the coordinator's event log as a
+    // `rename_held` refusal of the held session, with its old and new
+    // names and Bob as the peer; the same call delivered again is not
+    // recorded twice, and a write that went through records none.
+    let (code, text) = w.cli(&["events", "--limit", "1000", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let events: Value = serde_json::from_str(&text).unwrap();
+    let held: Vec<Value> = events["outcome"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["event"])
+        .filter(|event| event["type"] == "write_refused" && event["kind"] == "rename_held")
+        .map(|event| {
+            json!([
+                event["session_id"],
+                event["peer_session_id"],
+                event["paths"],
+                event["renamed"]
+            ])
+        })
+        .collect();
+    let file = json!(["src/config.rs"]);
+    let removed = json!([{"path": "src/config.rs", "name": "parse_config"}]);
+    assert_eq!(
+        held,
+        [
+            json!(["claude-code.alice", "claude-code.bob", file,
+                [{"path": "src/config.rs", "name": "parse_config", "to": "load_config"}]]),
+            json!(["codex.carol", "claude-code.bob", file, removed]),
+            json!(["codex.erin", "claude-code.bob", file, removed]),
+        ],
+        "{text}"
+    );
 }

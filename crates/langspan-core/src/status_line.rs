@@ -63,6 +63,10 @@ pub enum RefusalKind {
     /// don't declare they fix the failure (issue #739). Decided by `land`
     /// and reported to the daemon; `paths` are the files they change.
     LandingHeld,
+    /// A write held once because it renames or removes a name another
+    /// worktree's uncommitted files still use (issues #213, #810). Decided
+    /// by the hook and reported to the daemon with the names (`renamed`).
+    RenameHeld,
 }
 
 impl RefusalKind {
@@ -74,13 +78,18 @@ impl RefusalKind {
             Self::UnreadLines => "unread_lines",
             Self::CommitHeld => "commit_held",
             Self::LandingHeld => "landing_held",
+            Self::RenameHeld => "rename_held",
         }
     }
 
     /// A refusal decided outside the coordinator and reported to it: of a
-    /// commit or a landing, never of a write, so no later write settles it.
+    /// commit, a landing or a rename held once, so no later admission
+    /// settles it.
     pub(crate) fn reported(&self) -> bool {
-        matches!(self, Self::CommitHeld | Self::LandingHeld)
+        matches!(
+            self,
+            Self::CommitHeld | Self::LandingHeld | Self::RenameHeld
+        )
     }
 }
 

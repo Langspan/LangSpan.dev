@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
+use crate::HeldRename;
 use crate::TokenCounts;
 
 use crate::{
@@ -56,6 +57,10 @@ pub enum Event {
         /// was kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
+        /// The names a `rename_held` refusal held (issue #810); empty, and
+        /// absent from the record, for every other kind.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        renamed: Vec<HeldRename>,
         at_ms: u64,
         generation: u64,
     },

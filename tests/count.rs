@@ -304,6 +304,7 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
             kind: RefusalKind::CommitHeld,
             paths: vec!["src/other.rs".into()],
             peer_session_id: Some("claude-code.bob".into()),
+            renamed: Vec::new(),
         },
     );
     let outcome = langspan::client::call(&w.state(), &request)
@@ -346,7 +347,7 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     assert_eq!(code, 0, "{text}");
     assert!(
         text.starts_with(
-            "April 2027: 1 refusal (1 conflict, 0 stale_base, 0 unread_lines, 0 commit_held, 0 landing_held)\n"
+            "April 2027: 1 refusal (1 conflict, 0 stale_base, 0 unread_lines, 0 commit_held, 0 landing_held, 0 rename_held)\n"
         ),
         "{text}"
     );
@@ -368,7 +369,7 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
         .collect();
     assert_eq!(line.len(), 1, "{today}");
     assert!(
-        line[0].contains(": 2 refusals (1 conflict, 0 stale_base, 0 unread_lines, 1 commit_held, 0 landing_held) in every workspace, 2 in app."),
+        line[0].contains(": 2 refusals (1 conflict, 0 stale_base, 0 unread_lines, 1 commit_held, 0 landing_held, 0 rename_held) in every workspace, 2 in app."),
         "{today}"
     );
     assert_no_outcome_claimed(line[0]);

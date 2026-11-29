@@ -10,6 +10,7 @@ use crate::{
     one,
 };
 
+use crate::HeldRename;
 use crate::{GitTroubleKind, GitVerb, IntentPart};
 
 // Serde's internally tagged unit variants ignore extra fields. The empty struct
@@ -650,6 +651,8 @@ pub(super) enum CommandWire {
         paths: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_session_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        renamed: Vec<HeldRename>,
     },
     /// Read-only: the policy table in effect for a workspace (roadmap B28).
     Policy {

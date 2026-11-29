@@ -2,6 +2,7 @@
 // `crates/langspan-core/src/command.rs`, in its order).
 
 import type {
+  HeldRename,
   ObservedFile,
   PathRegions,
   Policy,
@@ -18,6 +19,8 @@ export interface RecordRefusalCommand {
   kind: RefusalKind;
   paths: string[];
   peer_session_id?: string;
+  /** The names a `rename_held` refusal held; absent for other kinds. */
+  renamed?: HeldRename[];
 }
 
 /** Read-only: the policy table in effect for a workspace. */
