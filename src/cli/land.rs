@@ -656,6 +656,23 @@ pub(crate) fn promote(
             promotion.head
         ),
     }
+    let batch = &promotion.batch;
+    if let (Some(oldest), Some(age_s)) = (&batch.oldest, batch.oldest_age_s) {
+        let age = match age_s / 60 {
+            minutes @ 0..120 => format!("{minutes} min"),
+            minutes => format!("{} h", minutes / 60),
+        };
+        println!(
+            "Batch: {} landing(s); the oldest, {oldest}, landed {age} ago.",
+            promotion.changes
+        );
+    }
+    if batch.over {
+        println!(
+            "Large batch: {} landings is over max_batch {} in .langspan/land.json. Promote as soon as {onto} is green (`langspan promote --merge`), so fewer landings wait together.",
+            promotion.changes, batch.max_batch
+        );
+    }
     let head = &promotion.head;
     match &promotion.line {
         Some(Line::Red { fix_line }) => println!(

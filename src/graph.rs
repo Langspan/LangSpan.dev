@@ -711,6 +711,7 @@ mod review_regressions {
             Language::for_path("src/Shop/Orders.cs"),
             Some(Language::CSharp)
         );
+        assert_eq!(Language::for_path("lib/orders.rb"), Some(Language::Ruby));
         assert_eq!(Language::for_path("src/orders.c"), Some(Language::C));
         assert_eq!(
             Language::for_path("include/orders.h"),
@@ -907,6 +908,7 @@ mod review_regressions {
             langspan_graph::Language::CSharp => "src/A.cs",
             langspan_graph::Language::C => "src/a.c",
             langspan_graph::Language::CHeader => "src/a.h",
+            langspan_graph::Language::Ruby => "lib/a.rb",
         }
     }
 
@@ -1093,6 +1095,7 @@ mod review_regressions {
                 "static unsignedlong f(const struct cart *c)",
             ),
             (CHeader, "#define CLAMP(x, lo)", "#define CLAMP(xlo)"),
+            (Ruby, "def place(cart)", "def place(cart, coupon)"),
         ];
         for (language, before, after) in changed {
             let path = language_path(*language);
@@ -1136,6 +1139,11 @@ mod review_regressions {
                 C,
                 "struct order* place(struct cart* cart,\n                    int n)",
                 "struct order *place(struct cart *cart, int n)",
+            ),
+            (
+                Ruby,
+                "def  place( cart ,  coupon = nil )",
+                "def place(cart, coupon = nil)",
             ),
         ];
         for (language, before, after) in respaced {

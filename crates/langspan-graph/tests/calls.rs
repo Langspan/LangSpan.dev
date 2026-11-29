@@ -415,3 +415,40 @@ fn a_definitions_bytes_and_the_calls_within_its_lines() {
         [("open".into(), 4), ("open".into(), 5), ("hash".into(), 6)]
     );
 }
+
+#[test]
+fn ruby_call_sites_count_arguments_and_say_when_they_cannot() {
+    let source = "cart.total(1, 2)\nputs cart\nplace(a, *rest)\nf(a, k: 1, j: 2, &blk)\ncart.items\nOrders.new(x)\n";
+    assert_eq!(
+        found(Language::Ruby, source),
+        [
+            call("total", 1, Some(2), true),
+            call("puts", 2, Some(1), false),
+            call("place", 3, None, false),
+            call("f", 4, Some(2), false),
+            call("new", 6, Some(1), true),
+        ]
+    );
+}
+
+#[test]
+fn ruby_parameter_counts() {
+    let a = |signature: &str| arity(Language::Ruby, signature);
+    let counts = |min, max| {
+        Some(Arity {
+            min,
+            max,
+            receiver: false,
+        })
+    };
+    assert_eq!(a("def place(cart, coupon = nil)"), counts(1, Some(2)));
+    assert_eq!(a("def self.build(cart)"), counts(1, Some(1)));
+    assert_eq!(a("def audit"), counts(0, Some(0)));
+    assert_eq!(a("def place cart, note"), counts(2, Some(2)));
+    assert_eq!(a("def all(first, *rest, &block)"), counts(1, None));
+    // Keyword parameters depend on how a call spells its hash.
+    assert_eq!(a("def place(cart, retries: 3)"), None);
+    // Not a method.
+    assert_eq!(a("class Orders < Base"), None);
+    assert_eq!(a("MAX"), None);
+}

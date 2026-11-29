@@ -143,7 +143,7 @@ rm "$(command -v langspan)"
 
 - **Briefings.** At session start and at each new prompt, an agent gets a short summary of related work: other sessions' tasks, the files they're editing and their recent edits, including uncommitted work and linked worktrees.
 - **Edit coordination.** In a shared checkout, the hook refuses a supported edit that overlaps another session's hold on a file or symbol, or that starts from a stale read. The agent can reread, retry or choose other work. A workspace can instead [wait briefly for an active hold](docs/usage.md#coordination-policies); this is off by default.
-- **Interface notices.** A local source index notices changed signatures, renames and removals in Rust, Python, TypeScript and JavaScript, Go, Java, C# and C, and tells related sessions. It matches names, not resolved types.
+- **Interface notices.** A local source index notices changed signatures, renames and removals in Rust, Python, TypeScript and JavaScript, Go, Java, C#, C and Ruby, and tells related sessions. It matches names, not resolved types.
 - **Checks on the combined tree.** Record a check against an exact Git tree, test combined branches, and land only on a matching pass.
 - **Commits in a shared checkout.** `langspan commit --mine` commits only the session's own files and hunks.
 - **Teammates on other machines.** Opt-in sharing through your Git remote publishes work metadata, not source contents. Remote activity informs agents and never blocks a local edit.
