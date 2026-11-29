@@ -9,6 +9,8 @@
 
 pub(crate) mod pick;
 pub mod ship;
+
+// The module that writes the owner's checkout, apart from the rest.
 pub mod catch_up;
 
 use crate::git;
