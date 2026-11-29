@@ -753,6 +753,19 @@ turn, deadlines and push rules.
 | Denial of service | The gate is killed with its process group at `timeout_s` (default 1800 s, at most 3600 s). Reading the file, fetching and replaying before the turn share a 120 s deadline. Without the coordinator there is no landing (fail closed). A landing whose process ended holds the turn until the turn's deadline, one attempt's budget including `timeout_s`. |
 | Elevation of privilege | The gate runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced and only after the gate passed on exactly the pushed tree. |
 
+**Closing the issues a landing fixes.** An optional `close_issue` command,
+read and bounded like the gate (it must name `{issue}`), runs once a landing
+is pushed, in the caller's checkout, without a shell, once per issue the
+landed commits' messages close with a GitHub keyword (`Fixes #N`), at most
+16, each killed with its process group after 60 s. Commit messages are
+untrusted data: only the digits after `#` reach the command, as `{issue}`,
+and the landed commit's ID as `{commit}`. This repository's command is
+`gh issue close`, a network call to GitHub with `gh`'s own sign-in, which
+LangSpan never reads. Its output goes to the gate's log. A failure leaves
+the landing as it is and is reported as not closed (tampering with the
+tracker is bounded to closing an issue a commit's message names; repudiation
+is GitHub's own record of the close and its comment).
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the

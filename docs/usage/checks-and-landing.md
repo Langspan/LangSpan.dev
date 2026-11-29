@@ -145,7 +145,17 @@ in a committed `.langspan/land.json`:
 ```
 
 `remote` (default `origin`) and `timeout_s` (default 1800, at most 3600) are
-optional; any other key is refused. `land` reads `onto` from your `HEAD`
+optional, and so is `close_issue`, a command run after a landing is pushed,
+once for each issue a landed commit's message closes (`Fixes #12`,
+`closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and
+`{commit}` in its words replaced:
+
+```json
+"close_issue": ["gh", "issue", "close", "{issue}", "--comment", "Landed as {commit}."]
+```
+
+`land` then prints `Closed #12`, or `Not closed: #12` when the command
+failed; the landing stands either way. Any other key is refused. `land` reads `onto` from your `HEAD`
 commit and the gate from the integration branch as fetched, so a commit
 can't change the gate it lands under. It cherry-picks the named commits in
 memory onto that branch, leaving out any whose change is already there, and
