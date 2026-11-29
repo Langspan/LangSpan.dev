@@ -225,8 +225,12 @@ Fixed on `main` since the validation:
   stands in for `gh issue close`, which no test runs against GitHub).
   `langspan land` with no commits takes the session's own `commit --mine`
   commits that the branch has no copy of, found through the reflog, tested
-  with real `commit --mine` commits of two sessions. Pending: retiring the
-  dogfood script, and a run from a real host.
+  with real `commit --mine` commits of two sessions. The push turn lasts
+  60 s from each renewal and the landing renews it while its gate runs, so
+  a killed landing holds it up for at most 60 s; tested with a gate longer
+  than the turn's deadline that keeps the turn and lands, and a landing
+  killed during its gate whose turn the next landing takes over. Pending:
+  retiring the dogfood script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
   Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the

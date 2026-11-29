@@ -406,6 +406,92 @@ fn two_concurrent_landings_queue_for_the_push_turn_and_both_land() {
     assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
 }
 
+/// The test-only push turn deadline (`LANGSPAN_TEST_TURN_TTL_MS`).
+const TURN_TTL: &str = "LANGSPAN_TEST_TURN_TTL_MS";
+
+/// The push turn is renewed while the landing that holds it lives: a gate
+/// that runs several times the turn's deadline keeps the turn, and a landing
+/// that arrives meanwhile waits instead of taking it over. Across processes
+/// and the coordinator's clock, so this runs real landings.
+#[test]
+fn a_gate_longer_than_the_turns_deadline_keeps_the_turn_and_lands() {
+    let w = World::new();
+    let first = w.commit("Alice", "one.txt", "1\n");
+    let second = w.commit("Bob", "two.txt", "2\n");
+    let hold = w.base.join("hold");
+    let ttl = Path::new("1000");
+    let one = Owned::spawn(&mut w.command(
+        &["land", &first, "--session", "s1"],
+        &[("LAND_HOLD", hold.as_path()), (TURN_TTL, ttl)],
+    ));
+    support::wait_until(
+        "the first landing to hold the turn",
+        Duration::from_secs(20),
+        || !w.queue()["holder"].is_null(),
+    );
+    let holder = w.queue()["holder"]["turn_id"].clone();
+    let two =
+        Owned::spawn(&mut w.command(&["land", &second, "--session", "s2"], &[(TURN_TTL, ttl)]));
+    support::wait_until(
+        "the turn to outlive three of its deadlines with its first holder",
+        Duration::from_secs(20),
+        || {
+            let queue = w.queue();
+            assert_eq!(queue["holder"]["turn_id"], holder, "{queue}");
+            queue["held_ms"].as_u64().is_some_and(|held| held >= 3000)
+        },
+    );
+    fs::write(&hold, "").unwrap();
+    let (one, two) = (one.wait_with_output(), two.wait_with_output());
+    assert_eq!(one.status.code(), Some(0), "{}", text(&one));
+    assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
+    assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
+}
+
+/// A landing killed while its gate runs stops renewing its push turn, so the
+/// turn ends at its short deadline and the next landing takes it over,
+/// instead of waiting out the gate's timeout (1800 s here). This kills a
+/// real landing process, which is what is verified.
+#[test]
+fn a_killed_landings_turn_passes_to_the_next_landing_at_its_short_deadline() {
+    let w = World::new();
+    let first = w.commit("Alice", "one.txt", "1\n");
+    let second = w.commit("Bob", "two.txt", "2\n");
+    let hold = w.base.join("hold");
+    // The killed landing's checkout of the result stays behind; here, with
+    // the rest of the test's files.
+    let tmp = w.base.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let ttl = Path::new("2000");
+    let mut one = Owned::spawn(&mut w.command(
+        &["land", &first, "--session", "s1"],
+        &[
+            ("LAND_HOLD", hold.as_path()),
+            (TURN_TTL, ttl),
+            ("TMPDIR", tmp.as_path()),
+        ],
+    ));
+    support::wait_until(
+        "the first landing to hold the turn",
+        Duration::from_secs(20),
+        || !w.queue()["holder"].is_null(),
+    );
+    one.stop();
+    // Lets the killed landing's gate, in a process group of its own, end.
+    fs::write(&hold, "").unwrap();
+    let two = w
+        .command(
+            &["land", &second, "--session", "s2", "--wait-s", "60"],
+            &[(TURN_TTL, ttl)],
+        )
+        .output()
+        .unwrap();
+    assert_eq!(two.status.code(), Some(0), "{}", text(&two));
+    assert_eq!(w.hub_file("two.txt").as_deref(), Some("2\n"));
+    assert_eq!(w.hub_file("one.txt"), None, "the killed landing pushed");
+}
+
 #[test]
 fn without_the_coordinator_nothing_lands() {
     let mut w = World::new();
