@@ -19,6 +19,7 @@ been written down since this index was added.
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
+| The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. Cursor has had no real-host run. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -1309,6 +1310,27 @@ daemon's own environment, only delays the commit (at most 10 s) for a test.
 | Information disclosure | Retention reduces what is kept. The snapshot holds the derived state only (what `status --all` shows), which the events already held. SQLite reuses the freed pages without overwriting them at once, so removed text can remain in the file's free space until it is reused. |
 | Denial of service | A compaction runs in the single writer and blocks other requests while it replays the events after the previous snapshot (0.6 s for 500,000 small events in one measurement). The daemon runs it only when configured, once a day. An unacknowledged message, open admission or push turn holds the snapshot before it, so old events can remain; the report names what holds it. |
 | Elevation of privilege | Compaction makes no admission or decision and changes no state the daemon holds: the snapshot must equal it. |
+
+## The conformance suite and its adapter
+
+[The protocol specification](../protocol/README.md#conformance-suite), issue
+#631. `langspan conformance run VECTORS -- ADAPTER` starts the program the
+person names, once for each vector file, and exchanges JSON lines with it
+over its standard input and output. The adapter is a child process the
+person chose; it runs as that person, with their environment. The suite
+never contacts the coordinator, reads no state directory and opens no
+socket or network connection. `langspan conformance adapter` is the pure
+core behind the same lines: it reads standard input, writes standard
+output, and touches no file, clock or socket.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The suite runs the program it is given and says nothing about what that program is. A pass shows that the adapter answered the vectors, not that a deployed coordinator does. |
+| Tampering | The adapter's lines and the vector files are data. Each is parsed as JSON and compared with the vector; nothing in them is run or followed. Text from either reaches the output only inside a failure, with control and bidirectional characters removed and cut to 600 bytes. `--json` carries the same cut text. |
+| Repudiation | The suite records nothing. Its output is the only record of a run. |
+| Information disclosure | The suite sends the adapter the vector's log and requests, which are public test data. The adapter inherits the person's environment, as any command they run does. |
+| Denial of service | A vector file is at most 4 MiB and a line 1 MiB. Each answer, and the adapter's exit, has 10 seconds; past that the adapter is killed and the vector fails. An adapter is always killed and waited for before the next vector starts, so none outlives the run. A process the adapter itself starts is the adapter's to stop. |
+| Elevation of privilege | The adapter gets nothing the person's shell would not give it. The suite passes its arguments as given, without a shell. |
 
 ## The event log's hash chain
 

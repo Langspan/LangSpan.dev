@@ -85,6 +85,12 @@ homepage hero's renderer drawing `/api/events`, geometry-tested under
 `node --test` and served by a real coordinator in `tests/dashboard.rs`; no
 browser capture retained yet, [evidence](evidence/dashboard-live/README.md));
 the [observation spool](adr/0014-observation-spool.md);
+the [protocol conformance suite](protocol/README.md#conformance-suite)
+(issue #631: `langspan conformance run` replays the scenario vectors, with
+their times, against a coordinator behind an adapter; tested against the
+reference coordinator as a process of its own and against a second
+coordinator written in Python from the specification, which has registration
+and liveness only; no outside implementation has run it);
 [version tolerance](adr/0015-version-tolerance.md); the
 [release pipeline](adr/0031-releases.md); the
 [LangSpan skill](adr/0034-langspan-skill.md) (`install --skill`, off by

@@ -106,6 +106,25 @@ fn boot_events(generation: u64, anchor: ClockAnchor) -> StoreResult<[Event; 3]> 
 
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// A response's `lease_valid`: for an outcome that names a lease, whether
+/// that lease is active, of the current generation and unexpired at
+/// `now_ms`; `None` for any other outcome.
+pub(crate) fn lease_valid(state: &State, outcome: &Outcome, now_ms: u64) -> Option<bool> {
+    let lease_id = match outcome {
+        Outcome::Admitted { lease } => Some(&lease.lease_id),
+        Outcome::Completed { lease_id } => Some(lease_id),
+        Outcome::Observed { observation } => observation.lease_id.as_ref(),
+        _ => None,
+    };
+    lease_id.map(|id| {
+        state.leases.get(id).is_some_and(|lease| {
+            lease.status == LeaseStatus::Active
+                && lease.generation == state.generation
+                && lease.expires_at_ms > now_ms
+        })
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct Execution {
     pub outcome: Outcome,
@@ -578,24 +597,11 @@ impl Store {
     }
 
     fn execution(&self, outcome: Outcome, replayed: bool, now_ms: u64) -> Execution {
-        let lease_id = match &outcome {
-            Outcome::Admitted { lease } => Some(&lease.lease_id),
-            Outcome::Completed { lease_id } => Some(lease_id),
-            Outcome::Observed { observation } => observation.lease_id.as_ref(),
-            _ => None,
-        };
-        let lease_valid = lease_id.map(|id| {
-            self.state.leases.get(id).is_some_and(|lease| {
-                lease.status == LeaseStatus::Active
-                    && lease.generation == self.state.generation
-                    && lease.expires_at_ms > now_ms
-            })
-        });
         Execution {
+            lease_valid: lease_valid(&self.state, &outcome, now_ms),
             outcome,
             replayed,
             generation: self.state.generation,
-            lease_valid,
         }
     }
 

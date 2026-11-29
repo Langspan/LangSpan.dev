@@ -1,6 +1,6 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`, `count`,
-//! `events verify`, `replay`, `notify` and `demo`.
+//! `events verify`, `replay`, `conformance`, `notify` and `demo`.
 
 use crate::check::unique;
 use crate::flags::number;
@@ -298,6 +298,46 @@ pub(crate) fn replay(
         println!("{}", told.text());
     }
     Ok(0)
+}
+
+/// `conformance adapter` and `conformance run VECTORS -- ADAPTER...`: the
+/// protocol's scenario vectors replayed against a coordinator behind an
+/// adapter, and the reference coordinator as one (issue #631). No daemon.
+/// `run` exits 1 when a vector fails.
+pub(crate) fn conformance(
+    words: &[&str],
+    adapter: &[String],
+    options: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::cli::conformance;
+    no_unused_options(options)?;
+    let vectors = match words {
+        ["adapter"] if adapter.is_empty() => {
+            conformance::adapter(std::io::stdin().lock(), std::io::stdout().lock())?;
+            return Ok(0);
+        }
+        ["run", vectors] => vectors,
+        _ => {
+            return Err(
+                "usage: langspan conformance run VECTORS -- ADAPTER [ARG...], or langspan conformance adapter"
+                    .into(),
+            );
+        }
+    };
+    let verdicts = conformance::run(
+        std::path::Path::new(vectors),
+        adapter,
+        conformance::ANSWER_TIMEOUT,
+    )?;
+    if json {
+        println!("{}", serde_json::to_string(&verdicts)?);
+    } else {
+        println!("{}", conformance::text(&verdicts));
+    }
+    Ok(u8::from(
+        verdicts.iter().any(|verdict| verdict.failure.is_some()),
+    ))
 }
 
 /// `tokens --onto BRANCH [--days N] [--root DIR]`: Claude Code tokens per
