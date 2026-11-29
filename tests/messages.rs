@@ -530,7 +530,10 @@ fn a_message_for_everyone_reaches_a_codex_session_as_it_starts_and_not_its_sende
     assert!(
         mentions(
             &bob,
-            &format!(r#"- From session {alice} to every session: "Rebasing main at noon""#)
+            // Sent from a terminal with --from, so the sender is labeled.
+            &format!(
+                r#"- From session {alice} (sender given by hand) to every session: "Rebasing main at noon""#
+            )
         ),
         "{:?}",
         bob.context
