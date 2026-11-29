@@ -32,20 +32,19 @@
 
 /* Wide (1280 px and up): time runs left to right. */
 .live{width:min(1440px,100%);min-width:0;margin:0 auto}
-.live-bar code{min-width:0;overflow-wrap:anywhere}
 .live-band{border-radius:22px;padding:40px 40px 0;background-color:var(--band);background-image:radial-gradient(var(--band-dot) 1px,transparent 1px);background-size:16px 16px;overflow:hidden}
 .live-frame{position:relative;margin:0 auto;border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0;overflow:hidden;background:var(--card);box-shadow:0 30px 60px -40px var(--lv-shadow)}
 .live-bar{min-height:42px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 16px;border-bottom:1px solid var(--card-line);font-size:13px}
-.live-repo,.live-sep{color:var(--muted)}
-.live-bar code{color:var(--ink)}
-.live-agents{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--slate);white-space:nowrap}
+.live-agents{display:inline-flex;align-items:center;gap:6px;color:var(--slate);white-space:nowrap}
 .live-agents i{width:8px;height:8px;border-radius:50%;background:var(--rec-fg)}
 .live-tools{position:absolute;right:14px;top:54px;z-index:3;display:flex;gap:6px}
-.live-tools button{font-size:12px;font-weight:600;min-width:30px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.live-tools button{display:inline-flex;align-items:center;justify-content:center;line-height:1;font-size:12px;font-weight:600;min-width:30px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .live-tools button:hover{border-color:var(--muted)}
 .live-tools button:active,.live .pop-close:active{background:var(--well)}
 .live button:disabled{cursor:not-allowed;opacity:.55}
-.live-tools .live-pause{min-width:60px}
+/* + and − are drawn, so they sit centered whatever the font. */
+.live-tools [data-cam=in],.live-tools [data-cam=out]{width:30px;padding:0}
+.live-tools svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
 .live-tools button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .live-main{position:relative}
 /* The canvas. Each breakpoint sets these sizes; the renderer reads them, so
@@ -56,7 +55,6 @@
 .live-canvas.panning{cursor:grabbing}
 .live-canvas:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .live-status{position:absolute;left:24px;top:16px;z-index:4;margin:0;font-size:14px;color:var(--slate)}
-.live-status strong{color:var(--ink)}
 .live-world{position:absolute;left:0;top:0;width:1px;height:1px;transform-origin:0 0;will-change:transform}
 .live .wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .live .wire path{fill:none;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:1 1}
@@ -138,7 +136,6 @@
 @media (max-width:759px){
   .live-canvas{--card-w:96px;--card-h:100px;--held-h:150px;--row-h:200px;--row-top:48px;--gutter:84px;--card-gap:8px;--flow-k:46;--card-min-text:12;--layout:narrow;height:640px}
   .live-status{left:10px;right:10px;top:8px;font-size:12px}
-  .live-status strong{font-weight:400;color:var(--slate)}
   .live .lane-name{left:8px;font-size:12px;padding-left:16px}
   .live .lane-name::before{width:10px;height:10px;top:7px}
   .live .lane-name .full,.live .lane-name .meta{display:none}.live .lane-name .short{display:inline}
@@ -148,7 +145,6 @@
   .live .pop-close{width:44px;height:44px;right:0;top:0}
   .live .pop dl{grid-template-columns:1fr}
   .live .pop dt{padding-top:4px}
-  .live-repo,.live-sep{display:none}
   .live-bar{padding:8px 10px;font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){.live *{transition:none!important}}

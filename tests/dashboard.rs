@@ -665,7 +665,7 @@ fn the_served_page_draws_the_live_view_from_a_real_hold() {
         "data-gutter",
         "data-cam=\"follow\"",
         "id=\"view-value\"",
-        "id=\"health-more\"",
+        "id=\"uncoordinated\"",
         "options.more ? options.more(c, lane)",
         "var LangSpanLiveView = (function",
         "LangSpanLiveView.mount(",

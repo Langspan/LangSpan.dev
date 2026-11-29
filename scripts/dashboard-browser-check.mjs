@@ -11,7 +11,7 @@
 // directory, with hostile task, path and message text, and checks the live
 // page (polling, token, 401, 403, a restarted dashboard, 503, stale view,
 // selection, focus and scroll
-// across refreshes) and the --demo page at 390, 768, 1024, 1280 and 1600 px
+// across refreshes) and the --demo page at 390, 820, 1024, 1280 and 1680 px
 // in the light and dark themes: no page errors, no request beyond the page's
 // own origin, no page-level horizontal overflow, and accessibility rules
 // (names, labels, headings, unique IDs, text contrast). With --axe it also
@@ -32,7 +32,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all
 const binary = path.resolve(args.binary || 'target/debug/langspan');
 const browserPath = args.browser || process.env.LANGSPAN_BROWSER;
 const out = path.resolve(args.out || 'target/dashboard-browser');
-const WIDTHS = [390, 768, 1024, 1280, 1600];
+const WIDTHS = [390, 820, 1024, 1280, 1680];
 const THEMES = ['light', 'dark'];
 if (!browserPath) fail('pass --browser PATH or set LANGSPAN_BROWSER to a browser executable with the DevTools protocol');
 if (typeof WebSocket !== 'function') fail('Node 22 or later is required for its WebSocket');
@@ -278,6 +278,18 @@ async function audit(p, label, axe) {
   }
 }
 
+// ---- The Live view's frame (issue #730) ----------------------------------------
+// What the frame around the canvas shows, and whether each zoom icon sits
+// at its button's center.
+const LIVE_CHROME_SEEN = "(() => { const q = (s) => document.querySelector(s), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];"
+  + " const off = (k) => { const b = q('[data-cam=' + k + ']'), [bx, by] = mid(b.getBoundingClientRect()), [sx, sy] = mid(b.querySelector('svg').getBoundingClientRect());"
+  + " return Math.max(Math.abs(bx - sx), Math.abs(by - sy)); };"
+  + " return { subtitle: !!q('#context, .context'), list: !!q('#live-repo, #live-branch'), pause: !!q('[data-hero-play]'), footer: !!q('footer'),"
+  + " health: !!q('#health-more'), chip: q('#live-agents').textContent, status: q('.live-status').textContent, zoom: [off('in'), off('out')] }; })()";
+const LIVE_CHROME = "(() => { const s = " + LIVE_CHROME_SEEN + ";"
+  + " return !s.subtitle && !s.list && !s.pause && !s.footer && !s.health && /^\\d+ agents? active$/.test(s.chip)"
+  + " && /^\\d+ writes? held in the last 10 min$/.test(s.status) && s.zoom.every((d) => d < 1); })()";
+
 // ---- The Value view (issue #658) ---------------------------------------------
 // The answer `/api/value` is pinned to, GitHub connected, with hostile text
 // in every string the page shows from an answer.
@@ -490,18 +502,20 @@ async function main() {
     check(orphan && orphan.columns === 0 && orphan.card.includes('NOTE-ORPHAN') && orphan.card.includes('MSG-ORPHAN') && orphan.card.includes('No session lists this file now.')
       && !orphan.card.includes('NOTE-ORPHAN-ELSEWHERE'),
       'live: a path with no column still shows its own repository\'s messages and notes (' + JSON.stringify(orphan) + ')');
-    // Two views, Live and Value, kept in the URL; health shows, collapsed, with Live only.
+    // Two views, Live and Value, kept in the URL; what is not coordinated
+    // shows with Live only, and only while this machine has a problem.
     await until('Live', () => p.eval("location.hash === '#live' && !document.getElementById('live-view').hidden"), 15000);
     const views = await p.eval("(async () => { const $ = (id) => document.getElementById(id), wait = () => new Promise((r) => setTimeout(r, 100));"
-      + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, health: !$('health-more').hidden, files: !$('files-view').hidden });"
-      + " const out = { tabs: [...$('views').querySelectorAll('button')].map((b) => b.textContent).join(), closed: !$('health-more').open, first: seen() };"
+      + " const seen = (h) => ({ hash: location.hash, live: !$('live-view').hidden, value: !$('value-view').hidden, problems: !$('uncoordinated').hidden, files: !$('files-view').hidden });"
+      + " const out = { tabs: [...$('views').querySelectorAll('button')].map((b) => b.textContent).join(), first: seen(),"
+      + " problem: strings(view.uninstalled_hosts).length + list(view.refused_roots).length > 0 };"
       + " $('view-value').click(); out.value = Object.assign(seen(), { text: $('value-heading').textContent });"
       + " location.hash = '#files'; await wait(); out.files = seen();"
       + " location.hash = '#value'; await wait(); out.back = seen(); $('view-live').click(); return out; })()");
-    check(views.tabs === 'Live,Value' && views.closed && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"health":true,"files":false}'
-      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.health && views.value.text === 'Is LangSpan paying off?'
+    check(views.tabs === 'Live,Value' && JSON.stringify(views.first) === '{"hash":"#live","live":true,"value":false,"problems":' + views.problem + ',"files":false}'
+      && views.value.hash === '#value' && views.value.value && !views.value.live && !views.value.problems && views.value.text === 'Is LangSpan paying off?'
       && views.files.hash === '#live' && views.files.live && views.back.hash === '#value' && views.back.value,
-      'live: Live and Value views in the URL, #files lands on Live, health under Live only (' + JSON.stringify(views) + ')');
+      'live: Live and Value views in the URL, #files lands on Live, problems under Live only (' + JSON.stringify(views) + ')');
     // The page picks its view after its first reads, not at load: wait for the
     // normalized fragment and its panel, the other panel hidden.
     for (const [hash, want, other] of [['#value', 'value', 'live'], ['#files', 'live', 'value']]) {
@@ -549,6 +563,20 @@ async function main() {
     await sleep(4500);
     const polledLater = await p.eval("performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/state')).length");
     check(polledLater >= polled + 2, 'live: polls /api/state about every 2 s (' + polled + ' then ' + polledLater + ')');
+    // With motion on and no Pause button, the view holds while a card's
+    // details are open, past the 8 s after which it otherwise resumes, and
+    // resumes once they close and the view is left alone.
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await p.go(live.url);
+    await until('the a.txt card', () => p.eval("!!document.querySelector('.card-hit[title=\"a.txt\"]')"), 15000);
+    await p.eval("document.querySelector('.card-hit[title=\"a.txt\"]').click()");
+    await sleep(9500);
+    const holding = await p.eval("({ open: !document.querySelector('[data-pop]').hidden, playing: liveView.clock().playing })");
+    await p.eval("document.querySelector('[data-pop-close]').click()");
+    await sleep(9500);
+    const resumed = await p.eval("liveView.clock().playing");
+    check(holding.open && !holding.playing && resumed, 'live: an open card holds the view, which resumes once it closes ('
+      + JSON.stringify({ ...holding, resumed }) + ')');
     const stateRequests = p.requests.filter((url) => url.includes('/api/state'));
     check(stateRequests.length > 0 && stateRequests.every((url) => url === live.origin + '/api/state'),
       'live: requests /api/state without the token in its URL');
@@ -561,6 +589,9 @@ async function main() {
         await p.size(width, theme);
         await p.go(live.url);
         await until('a live view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
+        await until('the Live canvas', () => p.eval("!document.querySelector('[data-camera]').hidden"), 15000);
+        check(await p.eval(LIVE_CHROME), 'live ' + theme + ' ' + width + ': no subtitle, title bar list, Pause or footer; '
+          + '"N agents active", the held count once, + and − centered (' + JSON.stringify(await p.eval(LIVE_CHROME_SEEN)) + ')');
         await p.shot('live-' + theme + '-' + width + '.png');
         await audit(p, 'live ' + theme + ' ' + width, args.axe);
       }
