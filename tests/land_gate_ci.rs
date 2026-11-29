@@ -70,6 +70,16 @@ const NOT_AS_WRITTEN: &[(&str, Option<&str>, &str)] = &[
         "reports a red main, on pushes only",
     ),
     (
+        "cargo clippy --locked -p langspan-windows",
+        None,
+        "Windows only (windows.yml): the crate is empty where the gate runs, and the gate's workspace lint covers that",
+    ),
+    (
+        "cargo test --locked -p langspan-windows",
+        None,
+        "Windows only (windows.yml): the crate is empty where the gate runs",
+    ),
+    (
         "bash scripts/coverage.sh",
         None,
         "measured every night; a pull request runs it only when the coverage scripts change",
