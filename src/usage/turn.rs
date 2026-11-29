@@ -1,14 +1,13 @@
 //! The hook's read of one session's transcript at a stop (issue #92): only
 //! the bytes added since that session's last read. The offset is kept per
 //! session in `usage/` under the state directory, with the transcript's
-//! device and inode, and the file stays locked from the read until the
+//! identity (`fs::identity`), and the file stays locked from the read until the
 //! counts are kept, so two hooks of one session never count a line twice.
 //! A transcript replaced by another file is read from its start.
 
 use std::{
     fs::{File, TryLockError},
     io::{Read, Seek, SeekFrom, Write},
-    os::unix::fs::MetadataExt,
     path::Path,
 };
 
@@ -66,8 +65,7 @@ pub(crate) fn read_turn(
     let mut kept = String::new();
     (&record).take(64).read_to_string(&mut kept)?;
     let mut file = open(transcript)?;
-    let metadata = file.metadata()?;
-    let identity = (metadata.dev(), metadata.ino());
+    let identity = crate::fs::identity::of_file(&file)?;
     let start = match parse(&kept) {
         Some((dev, ino, offset)) if (dev, ino) == identity => offset,
         _ => 0,

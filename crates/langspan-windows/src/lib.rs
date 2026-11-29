@@ -10,6 +10,8 @@
 //! - `create_private_directory`, `open_private_file`, `create_private_file`,
 //!   `open_no_follow` and `is_owner_only`: owner-only files and directories, the Windows
 //!   counterpart of modes 0700 and 0600.
+//! - `file_id` and `file_id_at`: a file's volume, index and hard-link count,
+//!   the counterpart of a Unix device, inode and link count.
 //! - `Job`: a job object that ends a check's processes together, the
 //!   counterpart of a process group.
 //! - `sample_process`: the process probe, which knows a process by its ID and
@@ -31,6 +33,8 @@ mod acl;
 #[cfg(windows)]
 mod clock;
 #[cfg(windows)]
+mod file_id;
+#[cfg(windows)]
 mod job;
 #[cfg(windows)]
 mod owner_only;
@@ -45,6 +49,8 @@ mod token;
 
 #[cfg(windows)]
 pub use clock::interrupt_time_ms;
+#[cfg(windows)]
+pub use file_id::{FileId, file_id, file_id_at};
 #[cfg(windows)]
 pub use job::Job;
 #[cfg(windows)]
