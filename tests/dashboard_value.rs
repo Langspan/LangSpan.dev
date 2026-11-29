@@ -114,6 +114,25 @@ fn dashboard(state: &Path, args: &[&str], claude: &Path) -> (Child, u16, String)
     (child, port.parse().unwrap(), token.to_owned())
 }
 
+/// Waits, up to 30 s, for the coordinator's first Git scan of the workspace,
+/// which it records in the background in one transaction (`branch_observed`
+/// for each branch and `HEAD`), so that the log stops growing.
+fn scanned(state: &Path) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let output = langspan(state).args(["events", "--json"]).output().unwrap();
+        if String::from_utf8_lossy(&output.stdout).contains("\"branch_observed\"") {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no Git scan recorded within 30 s: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn admit(state: &Path, root: &Path, session: &str, call: &str) -> String {
     let event = json!({
         "session_id": session, "turn_id": "turn", "transcript_path": null, "cwd": root,
@@ -164,6 +183,8 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     let _daemon = support::coordinator(&state);
     assert_eq!(admit(&state, &root, BOB, "call-1"), "admitted");
     assert_eq!(admit(&state, &root, CAROL, "call-2"), "denied");
+    // The two reads compared below must see the same log.
+    scanned(&state);
     let root_arg = root.to_str().unwrap();
     let (child, port, token) = dashboard(&state, &["--root", root_arg, "--onto", "main"], &claude);
     run.0.push(child);
