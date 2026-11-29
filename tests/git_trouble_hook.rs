@@ -75,7 +75,7 @@ impl Fixture {
     }
 
     /// Run one host event through the hook; returns its log line's detail.
-    fn hook(&self, vendor: &str, event: &Value) -> String {
+    fn deliver(&self, vendor: &str, event: &Value) -> String {
         let output = support::hook_call(
             &self.base.join("state"),
             vendor,
@@ -193,7 +193,7 @@ fn recorded(name: &str) -> Value {
 fn a_claude_code_merge_conflict_is_recorded_once_and_a_status_is_not() {
     let fixture = Fixture::new();
     let status = fixture.run(&["status", "--short"]);
-    let detail = fixture.hook(
+    let detail = fixture.deliver(
         "claude-code",
         &fixture.claude("toolu_status", "git status --short", &status),
     );
@@ -204,13 +204,13 @@ fn a_claude_code_merge_conflict_is_recorded_once_and_a_status_is_not() {
     assert_eq!(merge.status.code(), Some(1), "{merge:?}");
     let event = fixture.claude("toolu_merge", "git merge other", &merge);
     assert_eq!(event["hook_event_name"], "PostToolUseFailure");
-    let detail = fixture.hook("claude-code", &event);
+    let detail = fixture.deliver("claude-code", &event);
     assert!(
         detail.contains("git trouble recorded (conflict in merge)"),
         "{detail}"
     );
     // The host delivers the same event again: still one.
-    fixture.hook("claude-code", &event);
+    fixture.deliver("claude-code", &event);
     assert_eq!(
         fixture.trouble(),
         [(GitTroubleKind::Conflict, GitVerb::Merge)]
@@ -261,7 +261,7 @@ fn a_claude_code_rejected_push_and_revert_are_recorded() {
 
     let push = fixture.run(&["push", "origin", "main"]);
     assert_ne!(push.status.code(), Some(0), "{push:?}");
-    let detail = fixture.hook(
+    let detail = fixture.deliver(
         "claude-code",
         &fixture.claude("toolu_push", "git push origin main", &push),
     );
@@ -274,7 +274,7 @@ fn a_claude_code_rejected_push_and_revert_are_recorded() {
     assert_eq!(revert.status.code(), Some(0), "{revert:?}");
     let event = fixture.claude("toolu_revert", "git revert --no-edit HEAD~1", &revert);
     assert_eq!(event["hook_event_name"], "PostToolUse");
-    fixture.hook("claude-code", &event);
+    fixture.deliver("claude-code", &event);
 
     assert_eq!(
         fixture.trouble(),
@@ -289,7 +289,7 @@ fn a_claude_code_rejected_push_and_revert_are_recorded() {
 fn a_codex_merge_conflict_is_recorded_from_its_output_alone() {
     let fixture = Fixture::new();
     let status = fixture.run(&["status"]);
-    fixture.hook(
+    fixture.deliver(
         "codex",
         &fixture.codex("exec-status", "git status", &status),
     );
@@ -297,7 +297,7 @@ fn a_codex_merge_conflict_is_recorded_from_its_output_alone() {
 
     let merge = fixture.run(&["merge", "other"]);
     assert_eq!(merge.status.code(), Some(1), "{merge:?}");
-    let detail = fixture.hook(
+    let detail = fixture.deliver(
         "codex",
         &fixture.codex("exec-merge", "git merge other", &merge),
     );
