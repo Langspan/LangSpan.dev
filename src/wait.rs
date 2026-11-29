@@ -51,7 +51,9 @@ const MAX_REFUSAL_BYTES: u64 = 64 * 1024;
 
 fn refusal_path(state_dir: &Path, operation_id: &str) -> PathBuf {
     let name = crate::sha256::hex(&crate::sha256::digest(operation_id.as_bytes()));
-    state_dir.join(REFUSED_DIR).join(&name[..32])
+    state_dir
+        .join(REFUSED_DIR)
+        .join(name.chars().take(32).collect::<String>())
 }
 
 /// Keep `reply`, the refusal a wait for `operation_id` ended in, so the same
@@ -105,15 +107,15 @@ pub(crate) fn kept_refusal(
         crate::local::read_private(&refusal_path(state_dir, operation_id), MAX_REFUSAL_BYTES)
             .ok()??;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let coverage = match value["coverage"].as_str()? {
+    let coverage = match value.get("coverage")?.as_str()? {
         "denied" => "denied",
         "denied_stale" => "denied_stale",
         _ => return None,
     };
     Some(crate::hosts::port::Reply {
-        stdout: value["stdout"].as_str()?.to_owned(),
+        stdout: value.get("stdout")?.as_str()?.to_owned(),
         coverage,
-        detail: value["detail"].as_str()?.to_owned(),
+        detail: value.get("detail")?.as_str()?.to_owned(),
     })
 }
 
