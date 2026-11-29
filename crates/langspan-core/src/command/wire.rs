@@ -837,6 +837,11 @@ pub(super) enum CommandWire {
         repository_id: String,
         branch_ref: Option<String>,
     },
+    RecordGitTrouble {
+        session_id: String,
+        kind: crate::GitTroubleKind,
+        verb: crate::GitVerb,
+    },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns
     // -----------------------------------------------------------------------

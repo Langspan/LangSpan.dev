@@ -31,7 +31,7 @@ such numbers to be measured.
 | J11 | Detecting that an agent ran out of quota | Not now | Depends on J10. Claude Code's StopFailure event is hooked (below), but nothing reads it for quota or usage |
 | H8 | `compliance_report`: how often each person's and agent's writes were checked first, intents completed or abandoned, collisions, blocks and overrides (added by the second review) | Built 26 November 2026 ([issue #81](https://github.com/Langspan/LangSpan.dev/issues/81)): `langspan report` and MCP `langspan_report`, per session and host kind, from LangSpan's own events; see "Coordination report (H8)" below. Not yet run with both hosts on a shared task | First not now: on a hooked host every write is checked by construction, so the rate says little. Built when the rest was wanted counted from LangSpan's events; it gives counts, not a checked-first rate |
 | H9 | Block outcomes: each refusal settled as adapted, overrode, waited or abandoned (added by the second review) | Built 26 November 2026 ([issue #82](https://github.com/Langspan/LangSpan.dev/issues/82)): `refusal_outcomes` in `langspan report`, derived from the event log; see "Refusal outcomes (H9)" below. No retained real-host run holds a `write_refused` event to compare with yet | First not now: a product figure would need the benchmark's definition first, as for H5. Built as counts of recorded events per outcome, which claim no saving and give no rate |
-| H10 | Git trouble baseline: conflicts, rejected pushes and reverts seen in agents' shells, and 26 weeks of `git log` counts (added by the second review) | Not now | A new read of the owner's Git history for a figure nothing uses yet. A report built from the counts by a hosted service is out of scope ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
+| H10 | Git trouble baseline: conflicts, rejected pushes and reverts seen in agents' shells, and 26 weeks of `git log` counts (added by the second review) | Being built from 29 November 2026 ([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)): the live counts first; see "Git trouble (H10)" below | First not now: a new read of the owner's Git history for a figure nothing uses yet. A report built from the counts by a hosted service is out of scope ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
 
 **StopFailure (row A2), amended 25 November 2026.** This record first left
 the Claude Code StopFailure hook out, since its only uses were J10 and J11.
@@ -452,6 +452,35 @@ one definition of each. A real Claude Code session showing the line
 change after a refusal is still to be retained; the status-line input used by
 the tests is constructed from Claude Code's documentation
 (`fixtures/claude-code-statusline-constructed.json`).
+
+**Git trouble (H10), being built from 29 November 2026
+([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)).** The owner
+asked for the baseline, so the condition for revisiting is met: a person
+comparing weeks before and after LangSpan needs it. Decided for the live
+counts, built first:
+
+- After a `Bash` call on Claude Code or Codex, the hook reads the command's
+  words and its result, in memory: Claude Code's `PostToolUse` output
+  (`tool_response.stdout` and `stderr`, no exit status) or
+  `PostToolUseFailure` `error` (`Exit code N` and the output), and Codex's
+  `tool_response` text (output only). Only the first 64 KiB is read.
+- A conflict is a `CONFLICT (` line from a `pull`, `merge`, `rebase`,
+  `cherry-pick`, `stash pop` or `revert` that did not succeed; a rejected
+  push is a `! [rejected]` or `! [remote rejected]` line from a `push` that
+  did not succeed; a revert is the summary line of the commit a `revert`
+  made. Where the host gives no exit status, Git's lines alone decide. A
+  translated Git is not read.
+- The hook sends `record_git_trouble` (kind and verb, one request per tool
+  call) after the shell post-hook's own work, and only with at least 100 ms
+  of its budget left. The coordinator stores `git_trouble_observed` with the
+  session, workspace, kind, verb and time (capability `git_trouble`). No
+  command text, output or commit message is stored or logged, nothing
+  reaches the model, and nothing is held.
+- Gemini CLI and Cursor wait for recorded events with their shells' result
+  fields.
+
+The history counts (`langspan git-trouble`, from `git log`) are the next
+slice. A hosted report built from them stays out of scope (ADR 0016).
 
 ## Consequences
 

@@ -120,6 +120,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveDisk { .. }
         | Command::ObserveBranch { .. }
         | Command::ObserveWorkspaceGit { .. }
+        | Command::RecordGitTrouble { .. }
         | Command::SessionPrompt { .. }
         | Command::SetPromptTargets { .. }
         | Command::ObservePresence { .. }

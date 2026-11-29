@@ -308,7 +308,42 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed while parsing");
     }
-    hook::execute(operation, &resolved, deadline)
+    let result = match operation.phase {
+        Phase::ShellPost => shell_result(&body),
+        _ => None,
+    };
+    hook::execute_shell(operation, &resolved, deadline, result)
+}
+
+/// A finished `Bash` call's result: its `tool_response` text, which real
+/// Codex sends as the command's output alone (`fixtures/codex-2026-11-26`),
+/// with no exit status. The wrapped form of `patch_result` is read too, for
+/// its status.
+fn shell_result(body: &[u8]) -> Option<hook::ShellResult> {
+    #[derive(Deserialize)]
+    struct Post {
+        tool_response: Option<Value>,
+    }
+    let text = serde_json::from_slice::<Post>(body)
+        .ok()?
+        .tool_response?
+        .as_str()?
+        .to_owned();
+    let wrapped = text.strip_prefix("Exit code: ").and_then(|rest| {
+        let (code, rest) = rest.split_once('\n')?;
+        let (_, output) = rest.split_once("Output:\n")?;
+        Some((code.trim().parse::<i32>().ok()?, output.to_owned()))
+    });
+    Some(match wrapped {
+        Some((code, output)) => hook::ShellResult {
+            exit: Some(code),
+            output,
+        },
+        None => hook::ShellResult {
+            exit: None,
+            output: text,
+        },
+    })
 }
 
 #[derive(Clone, Copy)]

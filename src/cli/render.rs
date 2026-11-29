@@ -214,6 +214,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Local branch observation {}: {:?} -> {:?}.",
             observation.observation_id, observation.branch_ref, observation.head_oid
         ),
+        Outcome::GitTroubleRecorded { session_id } => {
+            println!("Git trouble recorded for session {session_id}.")
+        }
         // State, the event log and Git state
         Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
         Outcome::StatusRecords { records, next } => {

@@ -47,6 +47,7 @@ vectors! {
     DiskObserved => "disk-observed-event-v10.json",
     BranchObserved => "branch-observed-event-v10.json",
     WorkspaceGitObserved => "workspace-git-observed-event-v10.json",
+    GitTroubleObserved => "git-trouble-observed-event-v10.json",
     SessionPrompted => "session-prompted-event-v10.json",
     PromptTargetsSet => "prompt-targets-set-event-v10.json",
     PresenceObserved => "presence-observed-event-v10.json",

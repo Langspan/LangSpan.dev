@@ -43,6 +43,7 @@ order. The table below is generated: each row's fields are
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) | none |
 | `composition_table` | a lease's `rebased_over`, a stale key's `change` and `intent`; the `conflict_table_loaded` event (issue #630) | none |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) | none |
+| `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) | none |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) | 8 |
 | `intent_contracts` | an intent's `changes` and `reads` contracts, the `intent_plan` command, and the `contract` overlaps of an intent outcome (ADR 0047, issue #716) | none |
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) | none |

@@ -21,6 +21,7 @@ mod error_code;
 mod event;
 mod examples;
 mod flaky;
+mod git_trouble;
 mod history;
 mod ids;
 mod intent_overlaps;
@@ -93,6 +94,7 @@ pub use flaky::{
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
 };
+pub use git_trouble::{GitTrouble, GitTroubleKind, GitVerb};
 pub use history::{
     HISTORY_ATTRIBUTION, HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES,
     HISTORY_RELATED, HISTORY_RELATED_MS, History, HistoryEntry, HistoryMessage, HistoryNote,
@@ -631,6 +633,14 @@ fn decide_checked(
             repository_id,
             branch_ref,
         ),
+        Command::RecordGitTrouble {
+            session_id,
+            kind,
+            verb,
+        } => {
+            let session_id = SessionId::from(session_id.as_str());
+            git_trouble::decide(state, &session_id, (*kind, *verb), now_ms)
+        }
         Command::ObserveScan {
             workspace_id,
             failure,
@@ -1134,6 +1144,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::WorkspaceGitObserved { git } => {
             observation::apply_workspace_git_observed(state, git)?
         }
+        Event::GitTroubleObserved { kind, verb, .. } => git_trouble::apply((*kind, *verb))?,
         Event::ScanFailed { failure } => observation::apply_scan_failed(state, failure)?,
         Event::ScanRecovered { workspace_id } => {
             observation::apply_scan_recovered(state, workspace_id)?
