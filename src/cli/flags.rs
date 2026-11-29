@@ -416,6 +416,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words.first() == Some(&"decide"),
+        values: &["--keep", "--avoid", "--session"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"remember"),
         switches: &["--tripwire"],
         values: &["--session"],
@@ -544,7 +549,14 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if options.insert(arg.clone(), value).is_some() {
+                // `decide` repeats these; a line holds no line break, so a
+                // line break joins the values unambiguously.
+                if matches!(arg.as_str(), "--keep" | "--avoid")
+                    && let Some(earlier) = options.get_mut(&arg)
+                {
+                    earlier.push('\n');
+                    earlier.push_str(&value);
+                } else if options.insert(arg.clone(), value).is_some() {
                     return Err(format!("duplicate option {arg}").into());
                 }
             }

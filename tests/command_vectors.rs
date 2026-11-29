@@ -77,6 +77,8 @@ vectors! {
         Remember => "remember-command-v10.json",
         ObserveNoteAnchors => "observe-note-anchors-command-v10.json",
         Forget => "forget-command-v10.json",
+        Decide => "decide-command-v10.json",
+        Decisions => "decisions-command-v10.json",
         SendMessage => "send-message-command-v10.json",
         AckMessage => "ack-message-command-v10.json",
         ShowMessage => "show-message-command-v10.json",
@@ -245,7 +247,7 @@ fn recorded_route(op: &str) -> Route {
         | "remote_sent" | "compact" | "show_message" | "message_status" | "usage" => Route::Store,
         "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"
         | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "recap"
-        | "trails" | "policy" | "holders" | "recall" => Route::Read,
+        | "trails" | "policy" | "holders" | "recall" | "decisions" => Route::Read,
         // A dry run without `apply`, as its vector sends it.
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,

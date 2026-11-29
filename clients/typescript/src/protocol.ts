@@ -54,6 +54,7 @@ export const CAPABILITIES = [
   "same_task",
   "sender_source",
   "session_limits",
+  "standing_decisions",
   "subscriptions",
   "symbol_findings",
   "tolerant_responses",

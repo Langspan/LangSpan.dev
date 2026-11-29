@@ -406,6 +406,19 @@ pub(super) enum CommandWire {
         workspace_id: String,
         note_id: String,
     },
+    Decide {
+        workspace_id: String,
+        author: Option<String>,
+        text: String,
+        paths: Vec<String>,
+        #[serde(default)]
+        keep: Vec<String>,
+        #[serde(default)]
+        avoid: Vec<String>,
+    },
+    Decisions {
+        workspace_id: String,
+    },
     // -----------------------------------------------------------------------
     // Messages
     // -----------------------------------------------------------------------

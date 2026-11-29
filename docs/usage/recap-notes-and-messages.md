@@ -22,6 +22,20 @@ exceeded. Any local session can read or remove a note.
 A briefing carries at most four notes, and only those about the session's own
 files or the whole workspace.
 
+## Standing decisions
+
+A decision names the lines of one to eight files that must stay (`--keep`) or must
+not come back (`--avoid`), at most four of each, each a literal line of at most 200
+bytes. `decisions` lists them with the session that recorded each and when; `forget`
+removes one by its ID. Today they are recorded and listed only. Holding a write that
+reverses one is not built yet ([ADR 0017](../adr/0017-large-coordination-features-wait-for-measurement.md)).
+
+```sh
+./target/release/langspan decide demo "The field is upload_id, not uploadId." src/types.ts --avoid "  uploadId: string," --session alice --request-id dec-1
+./target/release/langspan decisions demo --json
+./target/release/langspan forget demo dec-1 --request-id forget-2
+```
+
 ## What happened since the last session
 
 ```sh

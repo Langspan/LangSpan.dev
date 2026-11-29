@@ -81,6 +81,8 @@ import type {
   InterfaceDependentsObservedOutcome,
   RememberedOutcome,
   NoteAnchorsObservedOutcome,
+  DecidedOutcome,
+  DecisionsOutcome,
   ForgottenOutcome,
   MessageSentOutcome,
   MessageAcknowledgedOutcome,
@@ -155,6 +157,8 @@ export const OUTCOME_TYPES = [
   "context_recorded",
   "count",
   "dashboard",
+  "decided",
+  "decisions",
   "disk_observed",
   "error",
   "events",
@@ -320,6 +324,8 @@ export type Outcome =
   | InterfaceDependentsObservedOutcome
   | RememberedOutcome
   | NoteAnchorsObservedOutcome
+  | DecidedOutcome
+  | DecisionsOutcome
   | ForgottenOutcome
   | MessageSentOutcome
   | MessageAcknowledgedOutcome

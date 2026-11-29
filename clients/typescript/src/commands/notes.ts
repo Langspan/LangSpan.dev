@@ -42,6 +42,23 @@ export interface ForgetCommand {
   note_id: string;
 }
 
+/** A standing decision: lines of the named files that must stay or must not come back. */
+export interface DecideCommand {
+  op: "decide";
+  workspace_id: string;
+  author: string | null;
+  text: string;
+  paths: string[];
+  keep?: string[];
+  avoid?: string[];
+}
+
+/** Read-only: the workspace's standing decisions, newest first. */
+export interface DecisionsCommand {
+  op: "decisions";
+  workspace_id: string;
+}
+
 /** One line to a session (`to`), or to every other one; `from` null is the owner. */
 export interface SendMessageCommand {
   op: "send_message";
