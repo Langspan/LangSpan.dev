@@ -69,6 +69,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("reservations", None),
     ("same_task", None),
     ("sender_source", None),
+    ("session_limits", None),
     ("subscriptions", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("tolerant_responses", None),
@@ -411,6 +412,7 @@ fn event_needs(event: &Event) -> Needs {
         // Made by a client's reader, never sent: no daemon holds one.
         E::Opaque { .. } => Needs::Capability("opaque_events"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
+        E::SessionLimited { .. } => Needs::Capability("session_limits"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),

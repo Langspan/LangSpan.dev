@@ -10,11 +10,12 @@ use crate::Example;
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
-    Landing, LandingAttempt, Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation,
-    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey, RefusalKind,
-    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
-    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
+    Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
+    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey,
+    RefusalKind, RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session,
+    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter,
+    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
+    is_false,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -230,6 +231,18 @@ pub enum Event {
         /// one (issue #214). Absent from older records.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<String>,
+    },
+    /// The session's reply ended on a usage or rate limit (issue #93). It
+    /// follows the `SessionStopped` of the same stop. The session's intent
+    /// stays set; its next prompt clears the mark. `resets_at_ms` is wall
+    /// time, present only when the host stated it.
+    SessionLimited {
+        session_id: String,
+        kind: LimitKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resets_at_ms: Option<u64>,
+        at_ms: u64,
+        generation: u64,
     },
     /// The host finished a batch of tool calls and is about to ask the model
     /// again (Claude Code's PostToolBatch). `operation_ids` name at most

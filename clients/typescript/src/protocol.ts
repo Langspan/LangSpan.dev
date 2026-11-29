@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "reservations",
   "same_task",
   "sender_source",
+  "session_limits",
   "subscriptions",
   "symbol_findings",
   "tolerant_responses",

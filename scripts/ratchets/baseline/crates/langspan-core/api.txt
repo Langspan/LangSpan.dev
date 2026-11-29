@@ -157,6 +157,8 @@ LeaseStatus
 LeftQueue
 LeftUncommitted
 LeftWork
+LimitKind
+Limited
 LineRange
 LivenessStatus
 LookedPath
