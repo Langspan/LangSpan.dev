@@ -353,11 +353,13 @@ marketplace has run.
   write hook's lookup still grows with that file's own entries (PR #57).
 - No Cursor hook has run on a real host, and none of the launch-bar work
   after 25 November has a Codex or Antigravity run.
-- Comparative evidence of reduced rework or manual relay is still open: no
-  comparison arm of the [coordination benchmark](../benchmarks/coordination/README.md)
-  has been run on current `main`. `matrix.py` runs a whole comparison and
-  writes its results document; only its stand-in dry runs have run, and no
-  live matrix result is kept.
+- Comparative evidence of reduced rework or manual relay is still open. The
+  first live matrix of the [coordination benchmark](../benchmarks/coordination/README.md)
+  ([K1 evidence](evidence/k1-benchmark/README.md), 65 trials, Claude Code,
+  two families at N = 2 and 5) shows worktrees alone failing every combined
+  build, and awareness only and LangSpan passing every one. LangSpan used
+  more tokens and showed no gain over plain awareness on those families, and
+  the cross-machine arm delivered no interface notice.
 - Windows transport is not available.
 
 For the current implementation and limits, start with the
