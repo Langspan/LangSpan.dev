@@ -31,6 +31,8 @@ test("the pinned answer becomes seven days of joined windows and both days", () 
   // One row carries every source's figures for its window.
   for (const key of ["refused", "merged", "tok_out", "main_runs", "open"]) assert.equal(typeof newest[key], "number", key);
   assert.deepEqual([m.day.merged, m.day.fix, m.day.other, m.day.cfr, m.day.per_change, m.day.per_change_k], [1, 1, 0, 50, 187597, 188]);
+  // Per change, input and output apart from cache reads: 61,997 + 619, and 124,981.
+  assert.deepEqual([m.day.per_change_io, m.day.per_change_io_k, m.day.per_change_cache_k], [62616, 63, 125]);
   // 1 of 2 refused writes completed by the same session; 61,997 + 124,981 + 619 tokens.
   assert.deepEqual([m.day.settled_pct, m.day.tokens_m, m.before.settled_pct], [50, 0.2, undefined]);
   // No agent counted as working, so no merged-per-agent figure: never a division by zero.
@@ -41,13 +43,15 @@ test("the pinned answer becomes seven days of joined windows and both days", () 
 
 test("the headline strip is the server's last 24 hours with a measured arrow", () => {
   const strip = tiles(Value.model(answer()));
-  assert.deepEqual(Object.keys(strip), ["merged", "lead_h", "cfr", "recover_min", "per_change", "open", "deploys"]);
+  assert.deepEqual(Object.keys(strip), ["merged", "closed", "lead_h", "cfr", "recover_min", "per_change_io", "open", "deploys"]);
+  assert.equal(strip.merged.label, "Changes landed");
   const read = (t) => [t.state, t.value, t.unit, t.delta.dir, t.delta.tone, t.delta.text];
   assert.deepEqual(read(strip.merged), ["full", "1", "", "flat", "none", "No change"]);
   assert.deepEqual(read(strip.lead_h), ["full", "27.0", "h", "flat", "none", "No earlier value"]);
   assert.deepEqual(read(strip.cfr), ["full", "50", "%", "flat", "none", "No earlier value"]);
   assert.deepEqual(read(strip.recover_min), ["full", "60", "min", "flat", "none", "No earlier value"]);
-  assert.deepEqual(read(strip.per_change), ["full", "188", "k", "up", "bad", "+188k"]);
+  assert.deepEqual(read(strip.closed), ["full", "1", "", "up", "good", "+1"]);
+  assert.deepEqual(read(strip.per_change_io), ["full", "63", "k", "up", "bad", "+63k"]);
   assert.deepEqual(read(strip.open), ["full", "5", "", "up", "bad", "+3"]);
   assert.deepEqual(read(strip.deploys), ["full", "1", "", "up", "good", "+1"]);
   assert.equal(strip.deploys.delta.said, "up 1, better than the 24 hours before");
@@ -75,7 +79,7 @@ test("GitHub figures keep their place until GitHub is connected", () => {
     off.github = { source: "GitHub, read through gh", state, detail: "why", command: "git -C '/r <b>' config langspan.dashboardGithub true" };
     const m = Value.model(off), strip = tiles(m);
     assert.equal(m.connect, true, state);
-    assert.deepEqual(Object.values(strip).map((t) => t.state), ["full", "full", "connect", "connect", "full", "connect", "full"], state);
+    assert.deepEqual(Object.values(strip).map((t) => t.state), ["full", "connect", "full", "connect", "connect", "full", "connect", "full"], state);
     assert.equal(m.rows[41].open, undefined, "no GitHub figure is made up");
     const sheet = Value.steps(m.github);
     assert.deepEqual(sheet.map((s) => s.done), done, state);

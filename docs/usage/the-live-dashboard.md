@@ -151,8 +151,15 @@ answer:
   directory), the first-parent commits of `--onto` (default: the branch
   `origin/HEAD` names) as merged changes, its tags as releases, and lead
   time from a change's first commit to the first tag that contains it.
-- `tokens`: tokens and tokens per merged change, counted from the Claude Code
-  transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them.
+  When changes land on another branch first and reach `--onto` as squashes,
+  name it with `git config langspan.dashboardLanded origin/trunk` (read at
+  each request). Its first-parent commits are then the changes (a merge of
+  `--onto` back into it is none), `landed_on` names it, and a landing is
+  released by the first tag of an `--onto` commit whose tree is the
+  landing's or a newer landing's, as a squash's is.
+- `tokens`: tokens and tokens per change, counted from the Claude Code
+  transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them,
+  with the uncached input, cache reads and output per change apart.
 - `github`: change failure rate, recovery time, the backlog and pull request
   flow, from GitHub through your own `gh` sign-in. It is off until you turn
   it on (below).

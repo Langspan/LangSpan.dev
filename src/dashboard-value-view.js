@@ -142,7 +142,7 @@ function valueDelivery(m) {
     { from: 'github', title: 'Recovery time', sub: 'Minutes, red to green', kind: 'line', series: one('recover_min', 'Recovery'), unit: ' min',
       target: { v: 60, label: 'Elite: 60 min' }, what: 'red runs on main', needs: 'when main went red and green again' }]),
   valueNumbers(m, 'delivery', 'Numbers', [['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main runs', 'main_runs', 'github'],
-    ['Failed', 'main_fail', 'github'], ['Failure rate (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'], ['Merged', 'merged', 'delivery'], ['Fixes', 'fix', 'delivery']])];
+    ['Failed', 'main_fail', 'github'], ['Failure rate (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'], ['Landed', 'merged', 'delivery'], ['Fixes', 'fix', 'delivery']])];
 }
 function valueBacklog(m) {
   const g = m.github, day = m.day, kinds = strings(g.kinds);
@@ -165,9 +165,11 @@ function valueCost(m) {
   if (!count(t.messages)) return [valueState('No value yet', 'No token usage in the last ' + m.days + ' days: ' + str(t.source) + '.')];
   return [valueCharts(m, [
     { from: 'tokens', title: 'Tokens used', sub: 'Millions, cache reads included', kind: 'bars', series: one('tokens_m', 'Tokens'), unit: 'M', what: 'token usage' },
-    { from: 'tokens', title: 'Tokens per merged change', sub: 'Thousands', kind: 'line', series: one('per_change_k', 'Per change'), unit: 'k', what: 'merged changes to divide by' }]),
+    { from: 'tokens', title: 'Tokens per landed change', sub: 'Thousands, input and output; cache reads apart', kind: 'line', series: one('per_change_io_k', 'Per change'),
+      unit: 'k', what: 'landed changes to divide by' }]),
   valueNumbers(m, 'cost', 'Numbers', [['Tokens (M)', 'tokens_m', 'tokens'], ['Uncached input', 'tok_in', 'tokens'], ['Cache reads', 'tok_cache', 'tokens'],
-    ['Output', 'tok_out', 'tokens'], ['Merged', 'merged', 'delivery'], ['Per change (k)', 'per_change_k', 'tokens']])];
+    ['Output', 'tok_out', 'tokens'], ['Landed', 'merged', 'delivery'], ['Per change (k)', 'per_change_io_k', 'tokens'],
+    ['Cache reads per change (k)', 'per_change_cache_k', 'tokens']])];
 }
 function valueWork(m) {
   const c = m.coordination;
@@ -175,25 +177,25 @@ function valueWork(m) {
   if (!count(c.events)) return [valueState('No value yet', 'The coordinator has recorded no events.')];
   const sum = (key) => m.rows.reduce((total, row) => total + (row[key] || 0), 0);
   return [add(el('ul', 'vv-work'), ...LangSpanValue.WORK.map((spec) => valueTile(LangSpanValue.tile(m, spec), m.rows))),
-    add(el('p', 'vv-gap'), icon('arrow-flat'), 'Not measured yet: how often a person steps in per merged change. ' + sum('settled') + ' of ' + sum('refused')
+    add(el('p', 'vv-gap'), icon('arrow-flat'), 'Not measured yet: how often a person steps in per landed change. ' + sum('settled') + ' of ' + sum('refused')
       + ' refused writes in the last ' + m.days + ' days were completed by the same agent.' + (c.complete === false ? ' The log is still being read; these are the figures so far.' : '')),
     valueMore('work', 'Charts by window', valueCharts(m, [
       { from: 'coordination', title: 'Refused writes, and completed', kind: 'bars', whole: true, what: 'refused writes',
         series: [{ key: 'refused', label: 'Refused', color: 's2' }, { key: 'settled', label: 'Completed by the same agent', color: 's1' }] },
       { from: 'coordination', title: 'Interface notices to dependents', kind: 'bars', whole: true, series: one('iface', 'Notices'), what: 'interface notices' },
       { from: 'coordination', title: 'Agents working at once', kind: 'line', series: one('conc', 'Agents'), what: 'working agents' },
-      { from: 'coordination', title: 'Merged per agent', kind: 'line', series: one('per_agent', 'Merged per agent'), what: 'merged changes while agents worked' }]))];
+      { from: 'coordination', title: 'Landed per agent', kind: 'line', series: one('per_agent', 'Landed per agent'), what: 'landed changes while agents worked' }]))];
 }
 function valueFlow(m) {
   return [valueCharts(m, [
-    { from: 'delivery', title: 'Throughput', sub: 'Changes merged', kind: 'stack', whole: true, what: 'merged changes',
+    { from: 'delivery', title: 'Throughput', sub: 'Changes landed' + (m.delivery.landed_on ? ' on ' + str(m.delivery.landed_on) : ''), kind: 'stack', whole: true, what: 'landed changes',
       series: [{ key: 'feat', label: 'Features', color: 's1' }, { key: 'fix', label: 'Fixes', color: 's2' }, { key: 'other', label: 'Docs, tests and CI', color: 's3' }] },
     { from: 'github', title: 'Cycle time', sub: 'Minutes, opened to merged', kind: 'line', series: one('cycle_min', 'Cycle time'), unit: ' min',
       target: { v: 45, label: 'Target: 45 min' }, what: 'merged pull requests', needs: 'when each pull request opened and merged' },
     { from: 'github', title: 'Bugs filed', kind: 'bars', whole: true, series: one('bugs', 'Bugs', 's2'), what: 'issues labeled bug', needs: 'issues labeled bug' },
     { from: 'github', title: 'Review debt', sub: 'Open follow-up issues', kind: 'line', zero: true, series: one('debt', 'Review debt'),
       target: { v: 5, label: 'Target: 5' }, what: 'review follow-up issues', needs: 'open review follow-up issues' }]),
-  valueNumbers(m, 'flow', 'Every window', [['Merged', 'merged', 'delivery'], ['Features', 'feat', 'delivery'], ['Fixes', 'fix', 'delivery'], ['Cycle (min)', 'cycle_min', 'github'],
+  valueNumbers(m, 'flow', 'Every window', [['Landed', 'merged', 'delivery'], ['Features', 'feat', 'delivery'], ['Fixes', 'fix', 'delivery'], ['Cycle (min)', 'cycle_min', 'github'],
     ['Releases', 'deploys', 'delivery'], ['Lead time (h)', 'lead_h', 'delivery'], ['Main failure (%)', 'cfr', 'github'], ['Recovery (min)', 'recover_min', 'github'],
     ['Bugs', 'bugs', 'github'], ['Open issues', 'open', 'github'], ['Review debt', 'debt', 'github'], ['Agents', 'conc', 'coordination'], ['Refused', 'refused', 'coordination'],
     ['Completed', 'settled', 'coordination'], ['Interface notices', 'iface', 'coordination'], ['Tokens (M)', 'tokens_m', 'tokens']])];
@@ -205,7 +207,7 @@ function valueMethod(m) {
     ['Elite', 'DORA 2024 levels: lead time 24 h, change failure rate 5%, recovery 60 min.'],
     ['Target', 'Cycle time 45 min and 5 open review follow-ups, set by the owner.'],
     ['Windows', m.hours + ' hours, aligned to UTC. The newest is still open and drawn lighter.'],
-    ['Merged per agent', 'Merged changes over the mean number of agents working at once.'],
+    ['Landed per agent', 'Landed changes over the mean number of agents working at once.'],
     ['Coordinator', source(m.coordination)], ['Git', source(m.delivery)], ['Tokens', source(m.tokens)], ['GitHub', m.connect ? 'Not connected' : source(m.github)]]),
   add(el('ul', 'vv-list'), ...m.confounders.map((text) => el('li', null, text)))];
 }
