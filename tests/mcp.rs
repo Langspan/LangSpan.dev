@@ -213,6 +213,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_land_queue"
                 | "langspan_briefing_stats"
                 | "langspan_doctor"
+                | "langspan_collisions"
                 | "langspan_flaky_tests"
                 | "langspan_examples"
                 | "langspan_policy"
