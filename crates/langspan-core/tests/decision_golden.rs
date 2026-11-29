@@ -438,6 +438,7 @@ cases! {
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold, Trails],
     "hosts" => [ObserveHosts],
+    "wake" => [WakeEnable, WakeDisable, ObserveWake, WakeAttach],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
         Report, Count, Usage, History,

@@ -9,6 +9,7 @@ mod messages;
 mod recaps;
 mod remote;
 mod state;
+mod wake;
 mod workspaces;
 
 use crate::protocol::Response;
@@ -319,6 +320,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::AutoCheckDisabled { workspace_id } => {
             println!("Automatic check is off for workspace {workspace_id}.")
         }
+        Outcome::Wake { workspace_id, wake } => wake::print_setting(workspace_id, wake),
         // Briefings, refused edits and source versions
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {

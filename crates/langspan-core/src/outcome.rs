@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::UsageTotals;
+use crate::WakeWorkspace;
 use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
@@ -221,6 +222,12 @@ pub enum Outcome {
     },
     AutoCheckDisabled {
         workspace_id: String,
+    },
+    /// Wake in the workspace after `wake enable`, `wake disable` or a step
+    /// the wake worker reported (ADR 0049).
+    Wake {
+        workspace_id: String,
+        wake: Box<WakeWorkspace>,
     },
     // -----------------------------------------------------------------------
     // Briefings, refused edits and source versions

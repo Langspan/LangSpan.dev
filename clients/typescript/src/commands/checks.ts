@@ -12,6 +12,7 @@ import type {
   TurnQueueing,
   WiderCheck,
 } from "../values.ts";
+import type { WakeSetting, WakeStep } from "../records.ts";
 
 export interface RecordCheckCommand {
   op: "record_check";
@@ -79,6 +80,33 @@ export interface AutoCheckEnableCommand {
 export interface AutoCheckDisableCommand {
   op: "auto_check_disable";
   workspace_id: string;
+}
+
+/** Start the host headless for an owner message nobody took (ADR 0049). */
+export interface WakeEnableCommand {
+  op: "wake_enable";
+  workspace_id: string;
+  setting: WakeSetting;
+}
+
+export interface WakeDisableCommand {
+  op: "wake_disable";
+  workspace_id: string;
+}
+
+/** The coordinator's wake worker reporting one step of a wake. */
+export interface ObserveWakeCommand {
+  op: "observe_wake";
+  workspace_id: string;
+  wake_id: string;
+  step: WakeStep;
+}
+
+/** A starting session names the wake that started its host. */
+export interface WakeAttachCommand {
+  op: "wake_attach";
+  session_id: string;
+  wake_id: string;
 }
 
 /** Read-only: every check record and whether it applies to `tree_oid`. */

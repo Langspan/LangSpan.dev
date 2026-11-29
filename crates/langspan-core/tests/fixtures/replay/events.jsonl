@@ -125,3 +125,13 @@
 {"type":"decided","decision":{"decision_id":"dec-1","workspace_id":"work","author":"alice","text":"The field is upload_id.","paths":["src/api.rs"],"avoid":["  uploadId: string,"]},"at":{"at_ms":120,"generation":2}}
 {"type":"decided","decision":{"decision_id":"dec-2","workspace_id":"work","author":"bob","text":"Temporary decision.","paths":["src/api.rs"],"keep":["fn upload("]},"at":{"at_ms":121,"generation":2}}
 {"type":"decision_forgotten","workspace_id":"work","decision_id":"dec-2"}
+{"type":"workspace_registered","workspace":{"workspace_id":"quiet","root":"/repos/quiet"}}
+{"type":"wake_enabled","workspace_id":"quiet","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}
+{"type":"message_sent","message":{"message_id":"m-quiet-1","workspace_id":"quiet","from":null,"to":{"kind":"everyone"},"text":"Finish the retry test","paths":[]},"at_ms":125,"generation":2}
+{"type":"message_sent","message":{"message_id":"m-quiet-2","workspace_id":"quiet","from":null,"to":{"kind":"everyone"},"text":"Then update the changelog","paths":[]},"at_ms":126,"generation":2}
+{"type":"wake_started","workspace_id":"quiet","run":{"wake_id":"wake-1","message_id":"m-quiet-1","host":"claude-code","pid":41822,"started":{"at_ms":60125,"generation":2}}}
+{"type":"session_registered","session":{"session_id":"woken","workspace_id":"work","generation":2,"headless":true}}
+{"type":"wake_bound","workspace_id":"quiet","wake_id":"wake-1","session_id":"woken"}
+{"type":"wake_finished","workspace_id":"quiet","ended":{"wake_id":"wake-1","message_id":"m-quiet-1","host":"claude-code","step":{"step":"finished","result":"exited","exit_code":0},"duration_ms":25,"at":{"at_ms":60150,"generation":2}}}
+{"type":"wake_failed","workspace_id":"quiet","ended":{"wake_id":"wake-2","message_id":"m-quiet-2","host":"claude-code","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"},"at":{"at_ms":60200,"generation":2}}}
+{"type":"wake_disabled","workspace_id":"quiet"}

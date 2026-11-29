@@ -11,6 +11,7 @@ import type {
   ListedExample,
   QueuedLanding,
   Turn,
+  WakeWorkspace,
 } from "../records.ts";
 
 export interface AutoCheckOutcome {
@@ -21,6 +22,13 @@ export interface AutoCheckOutcome {
 export interface AutoCheckDisabledOutcome {
   type: "auto_check_disabled";
   workspace_id: string;
+}
+
+/** Wake in the workspace after a wake command (ADR 0049). */
+export interface WakeOutcome {
+  type: "wake";
+  workspace_id: string;
+  wake: WakeWorkspace;
 }
 
 export interface CheckRecordedOutcome {

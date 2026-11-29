@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
+use crate::WakeWorkspace;
 use crate::remote::{RemoteDelivered, RemoteSent};
 
 // `BTreeMap` is the crate root's import, which the core's import boundary
@@ -112,6 +113,9 @@ pub struct State {
     /// turned one on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_checks: BTreeMap<String, AutoCheck>,
+    /// Wake per workspace (ADR 0049): off unless the owner turned it on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) wakes: BTreeMap<String, WakeWorkspace>,
     /// Automatic check results not yet delivered, per session, newest first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub check_notices: BTreeMap<String, Vec<CheckNotice>>,
@@ -245,6 +249,11 @@ impl State {
 
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
         self.clock_anchor
+    }
+
+    /// Wake per workspace (ADR 0049).
+    pub fn wakes(&self) -> &BTreeMap<String, WakeWorkspace> {
+        &self.wakes
     }
 
     pub fn refusals(&self) -> &[RecentRefusal] {

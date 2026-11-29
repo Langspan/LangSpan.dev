@@ -30,7 +30,7 @@ until it has a class.
 - **Coordination**: records or reads coordination state. Any client of the
   socket may send it.
 - **Owner grant**: the coordinator acts beyond that state with the owner's
-  authority. Seven commands:
+  authority. Nine commands:
 
 | Command | CLI | Why |
 | --- | --- | --- |
@@ -41,10 +41,13 @@ until it has a class.
 | `set_policy` | `langspan policy set` | Changes the safety control every session's admission meets. |
 | `workspace_remove` | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `compact` | `langspan compact` | Deletes events and receipts. |
+| `wake_enable` | `langspan wake enable WORKSPACE` | Starts an agent unattended for an owner message nobody took ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md)). |
+| `observe_wake` | None: the coordinator's own wake worker | Records a step of a wake, so no other client can end or claim one. |
 
 The class is per command, not per argument: a dry run of `compact`,
 `workspace_remove` or `graph_import` is an owner grant too, so one rule covers
-each command. Turning a grant off (`auto_check_disable`, `remote_disable`) and
+each command. Turning a grant off (`auto_check_disable`, `remote_disable`,
+`wake_disable`) and
 `workspace_move`, which rebinds a workspace only to a checkout of the same
 repository, are coordination.
 

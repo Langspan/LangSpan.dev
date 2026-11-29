@@ -241,6 +241,7 @@ cases! {
     ToolBatchObserved => "observe tool batch",
     AutoCheck => "auto check enable",
     AutoCheckDisabled => "auto check disable",
+    Wake => "wake",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
@@ -841,6 +842,11 @@ fn transcript_of_the_remaining_outcomes() {
         "auto check disable",
         "r-k4",
         json!({"op": "auto_check_disable", "workspace_id": "w"}),
+    );
+    t.request(
+        "wake",
+        "r-wk1",
+        json!({"op": "wake_disable", "workspace_id": "w"}),
     );
     let check_id = check["check"]["check_id"]
         .as_str()
