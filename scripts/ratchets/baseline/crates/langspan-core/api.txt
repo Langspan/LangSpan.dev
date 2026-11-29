@@ -330,10 +330,10 @@ PENDING
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PUBLICATION_BYTES
+PartKind
 PartialFile
 PathFacts
 PathOutcomes
-PartKind
 PathRefusal
 PathRegions
 PathStep
