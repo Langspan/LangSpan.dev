@@ -713,6 +713,11 @@ mod review_regressions {
         );
         assert_eq!(Language::for_path("lib/orders.rb"), Some(Language::Ruby));
         assert_eq!(Language::for_path("src/Orders.php"), Some(Language::Php));
+        assert_eq!(Language::for_path("src/orders.cpp"), Some(Language::Cpp));
+        assert_eq!(
+            Language::for_path("include/orders.hpp"),
+            Some(Language::CppHeader)
+        );
         assert_eq!(Language::for_path("src/orders.c"), Some(Language::C));
         assert_eq!(
             Language::for_path("include/orders.h"),
@@ -911,6 +916,8 @@ mod review_regressions {
             langspan_graph::Language::CHeader => "src/a.h",
             langspan_graph::Language::Ruby => "lib/a.rb",
             langspan_graph::Language::Php => "src/a.php",
+            langspan_graph::Language::Cpp => "src/a.cpp",
+            langspan_graph::Language::CppHeader => "include/a.hpp",
         }
     }
 
@@ -1103,6 +1110,16 @@ mod review_regressions {
                 "function place(Cart $cart): Order",
                 "function place(Cart $cart, Coupon $c): Order",
             ),
+            (
+                Cpp,
+                "unsigned long total(const Cart& c)",
+                "unsignedlong total(const Cart& c)",
+            ),
+            (
+                CppHeader,
+                "Order place(Cart c)",
+                "Order place(Cart c, Coupon k)",
+            ),
         ];
         for (language, before, after) in changed {
             let path = language_path(*language);
@@ -1156,6 +1173,11 @@ mod review_regressions {
                 Php,
                 "function  place( Cart $cart ,  ?Coupon $c = null ): Order",
                 "function place(Cart $cart, ?Coupon $c = null): Order",
+            ),
+            (
+                CppHeader,
+                "Order  place( const Cart &cart ,\n              int n )",
+                "Order place(const Cart& cart, int n)",
             ),
         ];
         for (language, before, after) in respaced {

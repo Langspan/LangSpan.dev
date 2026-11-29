@@ -1,7 +1,7 @@
 # Look up symbols and affected files
 
 The source index finds definitions and name mentions in Rust, Python,
-TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby and PHP; `langspan doctor`
+TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP and C++; `langspan doctor`
 lists them. A Java definition is exported when another package can reach it:
 `public` or `protected`, or a member of an interface that is not `private`.
 A C# definition is exported when another assembly can reach it: `public`,
@@ -12,6 +12,14 @@ A C function or `const` object in a `.c` file is exported unless it is
 `static`; everything in a header (`.h`) is exported, since every file that
 includes it can use it. A `.h` file of a C++ project parses only as far as C
 allows and is marked partial.
+C++ files (`.cpp`, `.cc`, `.cxx`, `.c++`) and headers (`.hpp`, `.hh`, `.hxx`,
+`.h++`) follow C's rule, with three more. In a header, a class member is
+exported only when it is `public` (a `class` starts private, a `struct`
+public). In a source file, nothing in an anonymous namespace is exported, nor
+a `const` or `constexpr` object unless it is `extern`. A function declared in
+a class, or defined under a qualified name such as `Orders::place`, is a
+method; a named namespace is a module; a template's signature keeps its
+`template <...>`.
 A Ruby method is exported unless a bare `private` or `protected` precedes it
 in its class, it follows `private def`, or `private :name` names it; a
 constant is exported unless `private_constant` names it. Only that text is
@@ -136,7 +144,7 @@ definition was found:
 - `path`: the calling file imports the file that defines the name. Relative
   imports in TypeScript and JavaScript (`./store` is `src/store.ts`,
   `src/store/index.ts` or the `.ts` file a `./store.js` is built from), Python
-  modules, Rust `crate::`, `super::` and `self::` paths, and a C
+  modules, Rust `crate::`, `super::` and `self::` paths, and a C or C++
   `#include "..."` from the including file's directory, and a Ruby
   `require_relative`, and a PHP `require` or `include` of a literal path, are
   resolved. A Ruby `require` goes through the load path, which is not read.
