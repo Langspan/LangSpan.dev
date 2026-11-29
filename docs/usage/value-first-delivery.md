@@ -21,11 +21,16 @@ score, by issue number. See [the Value view](the-live-dashboard.md) and the
 ## 2. Work in small batches
 
 A small change reaches review sooner, conflicts less and is cheaper to undo.
-Land each change on its own, and promote them together often.
+Land each change on its own, and promote as soon as the integration branch
+is green rather than waiting for more.
 
 - [`langspan land`](checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate)
   puts one session's commits on the integration branch after the
   repository's gate passes.
+- [`langspan promote`](checks-and-landing.md#promote-the-integration-branch-with-one-pull-request)
+  reports its batch: how many landings it carries and how long ago the
+  oldest landed. The pull request records it, and a batch over `max_batch`
+  in `.langspan/land.json` (20 landings by default) prints a warning.
 - The Value view's delivery performance section reports the batch size, the
   median number of landings per promotion. A rising number means releases
   are getting larger.

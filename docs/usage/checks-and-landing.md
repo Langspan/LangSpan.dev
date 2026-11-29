@@ -155,7 +155,9 @@ once for each issue a landed commit's message closes (`Fixes #12`,
 ```
 
 `land` then prints `Closed #12`, or `Not closed: #12` when the command
-failed; the landing stands either way. Any other key is refused.
+failed; the landing stands either way. `max_batch` (default 20, at most
+10000) is the number of landings one promotion may carry before `promote`
+warns. Any other key is refused.
 
 Run `langspan land` with no commits to land your session's own: the commits
 `langspan commit --mine` made for this session on `HEAD` (Git's reflog
@@ -206,6 +208,14 @@ when a check failed; nothing is merged then. The default branch's own rules,
 such as reviews or a merge queue, still apply. `promote` never pushes.
 `--dry-run` prints the title and body and changes nothing. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion).
+
+Nothing holds a green branch back to collect more landings: run
+`promote --merge` again once the checks pass, and it merges then. Each run
+prints the batch, the number of landings it carries and how long ago the
+oldest landed (its commit's committer time, which `land` sets), and
+`--json` gives it as `batch`. The pull request body records the batch
+size, the oldest landing's ID and its time. A batch over `max_batch` adds a
+warning to the output and to the body.
 
 ### Stop the line while the integration branch is red
 
