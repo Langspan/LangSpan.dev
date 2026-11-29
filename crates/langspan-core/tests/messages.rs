@@ -118,7 +118,7 @@ fn a_direct_message_reaches_its_recipient_once_and_no_one_else() {
             &["src/api.rs"],
         ),
     );
-    let Outcome::MessageSent { message } = sent else {
+    let Outcome::MessageSent { message, .. } = sent else {
         panic!("{sent:?}");
     };
     assert_eq!(message.message_id, "m1", "the request ID names the message");
@@ -274,7 +274,7 @@ fn messages_are_one_bounded_line_about_at_most_eight_normalized_files() {
             &["src/b.rs", "src/a.rs", "src/a.rs"],
         ),
     );
-    let Outcome::MessageSent { message } = sent else {
+    let Outcome::MessageSent { message, .. } = sent else {
         panic!("{sent:?}");
     };
     assert_eq!(message.paths, ["src/a.rs", "src/b.rs"], "sorted, once each");
@@ -426,7 +426,7 @@ fn a_handoff_goes_to_exactly_the_first_other_session_that_starts_or_prompts() {
             paths: vec!["tests/login.rs".into()],
         },
     );
-    let Outcome::MessageSent { message } = handed else {
+    let Outcome::MessageSent { message, .. } = handed else {
         panic!("{handed:?}");
     };
     assert_eq!(message.to, Recipient::NextSession {});
@@ -1194,7 +1194,7 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
         _ => unreachable!(),
     };
     let sent = |outcome: Outcome| match outcome {
-        Outcome::MessageSent { message } => message.sender_source,
+        Outcome::MessageSent { message, .. } => message.sender_source,
         other => panic!("{other:?}"),
     };
     assert_eq!(

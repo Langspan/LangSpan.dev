@@ -8,8 +8,8 @@ use crate::{
     BRIEF_HORIZON_MS, BRIEF_PATHS, CoreError, DEFAULT_PATH_HOPS, FILE_MOVED, InflightSymbol,
     InterfaceImpact, InterfaceNotice, KnownVersion, Lease, LeaseStatus, LookedPath,
     MAX_DEFINITION_COUNT, MAX_LOOKING, MAX_PROMPT_SUMMARY_BYTES, Message, NOTICE_CHANGES,
-    NOTICE_DEPENDENTS, ObservedFile, PresenceKind, PresenceSetting, RecentPath, Recipient, Session,
-    SessionActivity, SessionId, State, ToldNotice, WorkspaceId, error, smallest_id_first,
+    NOTICE_DEPENDENTS, ObservedFile, Outcome, PresenceKind, PresenceSetting, RecentPath, Recipient,
+    Session, SessionActivity, SessionId, State, ToldNotice, WorkspaceId, error, smallest_id_first,
     validate_arity, validate_id, validate_observed_file, validate_relative_path,
     validate_rename_record, validate_request_id,
 };
@@ -93,6 +93,31 @@ pub(crate) fn reaches(state: &State, me: &Session, message: &Message, now_ms: u6
     *generation == state.generation && now_ms.saturating_sub(*at_ms) <= BRIEF_HORIZON_MS && {
         let concerned = concerned_paths(state, me, now_ms);
         paths.iter().any(|path| concerned.contains(path))
+    }
+}
+
+/// The reply to a send. For a message to files or a name it lists the other
+/// sessions of the workspace that `reaches` now: who would be told at a
+/// briefing at send time (roadmap E4).
+pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outcome {
+    let now_concerned = matches!(message.to, Recipient::Paths { .. }).then(|| {
+        let mut sessions: Vec<String> = state
+            .sessions
+            .values()
+            .filter(|session| {
+                session.workspace_id == message.workspace_id
+                    && session.generation == state.generation
+                    && message.from.as_deref() != Some(session.session_id.as_str())
+                    && reaches(state, session, &message, now_ms)
+            })
+            .map(|session| session.session_id.clone())
+            .collect();
+        sessions.sort();
+        sessions
+    });
+    Outcome::MessageSent {
+        message,
+        now_concerned,
     }
 }
 

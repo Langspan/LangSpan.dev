@@ -193,8 +193,9 @@ name the index does not know is held and reaches nobody. It cannot be
 combined with `--to`, `--to-path` or `--remote`. The briefing
 line reads `From session alice to sessions working on "src/api.rs": ...`. A
 client that does not know the recipient (capability `message_paths`) sees it as a
-message to every session. The send result's `now_concerned` list is
-not built yet (issue #63).
+message to every session. The send result's `now_concerned` lists the
+other sessions that would receive it at a briefing now (empty when none is
+concerned yet; absent for a message to a session or to everyone).
 
 Delivery acknowledges a message; it does not establish that the model acted on
 it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To acknowledge
