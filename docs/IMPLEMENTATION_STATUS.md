@@ -109,7 +109,9 @@ lacks and is told what it was granted; the coordinator grants all four).
 `chained_events` (issue #631) gives each event on a page and in a subscription
 frame its `digest`, `prev_digest` and stored JSON; tests against a real
 coordinator over its socket and the WebSocket recompute each link, and follow
-the chain across a page from one subscription frame to the next. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
+the chain across a page from one subscription frame to the next, and the
+TypeScript client's vector run recomputes every link with Node's own SHA-256.
+LangSpan's own clients do not name it, so their pages stay full. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
 
 **Roadmap and the launch bar.** A source-level capability review on

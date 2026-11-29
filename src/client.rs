@@ -754,7 +754,7 @@ mod ipc {
             std::fs::remove_dir_all(&dir).unwrap();
             assert_eq!(
                 asked[0]["capabilities"],
-                serde_json::json!(Capabilities::ALL.names())
+                serde_json::json!(Capabilities::OWN.names())
             );
             assert_eq!(asked[1]["capabilities"], serde_json::json!(granted));
             assert_eq!(asked[1]["version"], version);

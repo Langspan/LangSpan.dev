@@ -1200,7 +1200,7 @@ mod unix {
         command: &Command,
         outcome: &mut Outcome,
     ) {
-        if !matches!(outcome, Outcome::Events { .. }) {
+        if granted == protocol::Capabilities::OWN || !matches!(outcome, Outcome::Events { .. }) {
             return;
         }
         if let Command::Events { after, limit } = command {
@@ -1515,7 +1515,7 @@ mod unix {
                 // A record given in parts is cut from its JSON in the
                 // client's shape, which the reply's own reshaping cannot
                 // reach (review comment 4712860167).
-                if granted != protocol::Capabilities::ALL
+                if !granted.reads_every_field()
                     && let Command::StatusRecords { after, page_bytes } = &command
                     && matches!(execution.outcome, Outcome::StatusRecords { .. })
                 {
