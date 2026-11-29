@@ -1021,6 +1021,24 @@
             "count": 0,
             "share": 0
           }
+        },
+        "classes": {
+          "feature": {
+            "count": 0,
+            "share": 0
+          },
+          "bug": {
+            "count": 1,
+            "share": 100
+          },
+          "enabler": {
+            "count": 0,
+            "share": 0
+          },
+          "unclassified": {
+            "count": 0,
+            "share": 0
+          }
         }
       },
       "last_7d": {
@@ -1058,7 +1076,34 @@
             "count": 1,
             "share": 33
           }
+        },
+        "classes": {
+          "feature": {
+            "count": 1,
+            "share": 33
+          },
+          "bug": {
+            "count": 1,
+            "share": 33
+          },
+          "enabler": {
+            "count": 0,
+            "share": 0
+          },
+          "unclassified": {
+            "count": 1,
+            "share": 33
+          }
         }
+      }
+    },
+    "policy": {
+      "source": ".langspan/work-mix.json on main",
+      "state": "ok",
+      "mix": {
+        "feature": 70,
+        "bug": 20,
+        "enabler": 10
       }
     },
     "landed_on": null

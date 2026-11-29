@@ -157,6 +157,10 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     let (state, root, claude) = (base.join("state"), base.join("work"), base.join("claude"));
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("a.txt"), "hello\n").unwrap();
+    // The work-mix policy is read from the branch, as Git has it (issue #741).
+    fs::create_dir(root.join(".langspan")).unwrap();
+    let policy = r#"{"version": 1, "mix": {"feature": 60, "bug": 30, "enabler": 10}}"#;
+    fs::write(root.join(".langspan/work-mix.json"), policy).unwrap();
     git(&root, &["init", "--quiet", "--initial-branch=main"]);
     git(&root, &["add", "."]);
     git(&root, &["commit", "--quiet", "-m", "feat: first"]);
@@ -241,7 +245,17 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
         assert_eq!(mix["types"]["feat"], json!({"count": 1, "share": 50}));
         assert_eq!(mix["types"]["docs"], json!({"count": 1, "share": 50}));
         assert_eq!(mix["types"]["fix"], json!({"count": 0, "share": 0}));
+        let classes = &mix["classes"];
+        assert_eq!(classes["feature"], json!({"count": 1, "share": 50}));
+        assert_eq!(classes["enabler"], json!({"count": 1, "share": 50}));
+        assert_eq!(classes["bug"], json!({"count": 0, "share": 0}));
     }
+    let policy = &delivery["policy"];
+    assert_eq!(policy["state"], "ok", "{policy}");
+    assert_eq!(
+        policy["mix"],
+        json!({"feature": 60, "bug": 30, "enabler": 10})
+    );
 
     let tokens = &value["tokens"];
     let day = &tokens["last_24h"];
