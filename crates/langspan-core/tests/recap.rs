@@ -258,7 +258,7 @@ fn a_failed_scan_is_recorded_once_and_cleared_by_a_complete_one() {
     assert!(recap(&mut state).scan_failure.is_none());
     let long = "x\n".repeat(400);
     run(&mut state, "s5", scan(Some(&long)), 6);
-    let detail = &state.scan_failures["work"].detail;
+    let detail = &state.scan_failures()["work"].detail;
     assert!(detail.len() <= 200 && !detail.contains('\n'));
 }
 

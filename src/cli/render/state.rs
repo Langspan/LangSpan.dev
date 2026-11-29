@@ -91,7 +91,7 @@ pub(super) fn print_status(
     println!(
         "{active} active admission(s). Session registration is not a process-liveness signal."
     );
-    for host in state.uninstalled_hosts.keys() {
+    for host in state.uninstalled_hosts().keys() {
         println!("{}", crate::install::detect::status_line(host, state_dir));
     }
     if let Some(summary) = summary {

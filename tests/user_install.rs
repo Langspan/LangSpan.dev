@@ -1506,7 +1506,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
         loop {
             if let Ok(response) = client::call(&state_dir, &status())
                 && let Outcome::Status { state, .. } = response.outcome
-                && state.uninstalled_hosts.contains_key("cursor") == want
+                && state.uninstalled_hosts().contains_key("cursor") == want
             {
                 return state;
             }
@@ -1518,7 +1518,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     // Antigravity is never proposed unless named, Gemini CLI never;
     // installed hosts are covered.
     assert_eq!(
-        state.uninstalled_hosts.keys().collect::<Vec<_>>(),
+        state.uninstalled_hosts().keys().collect::<Vec<_>>(),
         ["cursor"]
     );
     let events = |kind: &str| {
@@ -1642,7 +1642,7 @@ impl Home {
         loop {
             if let Ok(response) = client::call(&self.state_dir(), &status())
                 && let Outcome::Status { state, .. } = response.outcome
-                && state.uninstalled_hosts.contains_key(host) == want
+                && state.uninstalled_hosts().contains_key(host) == want
             {
                 return state;
             }
@@ -1706,7 +1706,7 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
         || failures() == 1 && home.count("host_cleared") == 0,
     );
     let state = home.held("cursor", true);
-    assert!(state.uninstalled_hosts.contains_key("cursor"));
+    assert!(state.uninstalled_hosts().contains_key("cursor"));
     assert_eq!(home.count("host_cleared"), 0);
     let log = fs::read_to_string(home.base.join("daemon.log")).unwrap();
     let failed: Vec<&str> = log

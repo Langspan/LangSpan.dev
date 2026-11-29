@@ -328,7 +328,7 @@ pub(super) fn graph_blind_spots(
     let (mut blind_spots, coverage) = graph
         .with_coverage(&of, |graph| graph.blind_spots(workspace_id, limit))
         .map_err(|error| error.to_string())?;
-    let scan_failure = state.scan_failures.get(workspace_id).cloned();
+    let scan_failure = state.scan_failures().get(workspace_id).cloned();
     let totals = &blind_spots.totals;
     let mut truncated = [
         (blind_spots.partial.len(), totals.partial),

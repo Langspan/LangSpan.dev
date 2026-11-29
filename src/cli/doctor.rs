@@ -141,7 +141,7 @@ pub fn doctor(
                     );
                     continue;
                 }
-                match state.scan_failures.get(id) {
+                match state.scan_failures().get(id) {
                     Some(failure) => note(
                         false,
                         format!(

@@ -318,9 +318,9 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
     w.wait_for_scan_of_head();
     let state = w.state();
     assert!(
-        !state.scan_failures.contains_key("work"),
+        !state.scan_failures().contains_key("work"),
         "{:?}",
-        state.scan_failures
+        state.scan_failures()
     );
     w.wait("the coverage in state", || {
         w.state().scan_coverage.get("work").cloned()
@@ -409,7 +409,7 @@ fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
             .then_some(())
     });
     assert!(
-        !w.state().scan_failures.contains_key("work"),
+        !w.state().scan_failures().contains_key("work"),
         "a scan during a merge completes"
     );
 

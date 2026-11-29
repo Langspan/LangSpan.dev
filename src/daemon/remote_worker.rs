@@ -58,7 +58,11 @@ pub(super) fn host_worker(sender: mpsc::SyncSender<Job>, directory: PathBuf, eve
                     .values()
                     .map(|workspace| PathBuf::from(&workspace.root))
                     .collect::<Vec<_>>(),
-                state.uninstalled_hosts.keys().cloned().collect::<Vec<_>>(),
+                state
+                    .uninstalled_hosts()
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>(),
             )),
             _ => None,
         };
