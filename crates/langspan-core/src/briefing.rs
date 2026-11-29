@@ -103,6 +103,10 @@ pub struct PeerWork {
     /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
     pub place_told: bool,
+    /// This peer's last reply ended on a usage or rate limit (issue #93) and
+    /// it has not prompted since. Its intent stays set; nothing is held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<crate::sessions::Limited>,
 }
 
 /// A peer that belongs to the same host conversation as the asking session.
@@ -456,6 +460,7 @@ fn brief(
                 relation,
                 looking,
                 place_told: false,
+                limited: activity.and_then(|activity| activity.limited.clone()),
             },
         ));
     }
@@ -850,6 +855,9 @@ fn brief(
         }
         // Likewise only when present (issue #716).
         signature.push_str(&contracts::signature(peer));
+        if let Some(limited) = &peer.limited {
+            signature.push_str(&format!("|limited:{:?}:{}", limited.kind, limited.at_ms));
+        }
         signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
     }
     Ok((
@@ -940,6 +948,10 @@ fn peer_key(peer: &PeerWork) -> u64 {
         peer.summary.as_deref().unwrap_or(""),
         peer.intent.as_deref().unwrap_or(""),
         if peer.ended { "ended" } else { "" },
+        &peer
+            .limited
+            .as_ref()
+            .map_or(String::new(), |limited| format!("limited{}", limited.at_ms)),
         if peer.liveness == Some(LivenessStatus::Unknown) {
             "unknown"
         } else {

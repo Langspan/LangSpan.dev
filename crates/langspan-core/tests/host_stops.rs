@@ -380,3 +380,63 @@ fn the_next_prompt_clears_the_limited_mark() {
     );
     assert_eq!(limited(&state, "alice"), None);
 }
+
+fn brief(state: &mut State, id: &str, now: u64) -> langspan_core::Briefing {
+    let (outcome, _) = run(
+        state,
+        id,
+        Command::BriefPrepared {
+            session_id: "bob".into(),
+            max_peers: 8,
+            deliver: true,
+            mid_turn: false,
+            recent: false,
+            recent_window_ms: None,
+            mcp: false,
+            changes_only: false,
+            confirm: false,
+            remote_messages: false,
+            left: Vec::new(),
+            inflight: Vec::new(),
+            inflight_partial: false,
+            mentioned: Default::default(),
+        },
+        now,
+    );
+    match outcome {
+        Outcome::Briefing { briefing } => briefing,
+        other => panic!("{other:?}"),
+    }
+}
+
+// Pure core logic (issue #93): a peer's briefing names the limited session
+// once, keeps its intent, and drops the mark after its next prompt.
+#[test]
+fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
+    let mut state = ready();
+    set_intent(&mut state, "alice");
+    stop(&mut state, "stop-1", "alice", Some("rate_limit"), 50);
+    let first = brief(&mut state, "b1", 60);
+    let alice = first
+        .peers
+        .iter()
+        .find(|p| p.session_id == "alice")
+        .expect("alice");
+    assert_eq!(alice.limited.as_ref().map(|l| l.at_ms), Some(50));
+    assert_eq!(alice.intent.as_deref(), Some("Rename upload fields"));
+    assert!(first.changed);
+    let again = brief(&mut state, "b2", 70);
+    assert!(!again.changed, "told once");
+    run(
+        &mut state,
+        "prompt-1",
+        Command::SessionPrompt {
+            session_id: "alice".into(),
+            summary: "carry on".into(),
+            line_digests: Vec::new(),
+        },
+        80,
+    );
+    let after = brief(&mut state, "b3", 90);
+    assert!(after.peers.iter().all(|p| p.limited.is_none()));
+}
