@@ -14,10 +14,10 @@
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in
 //! (`CLAUDE_CONFIG_DIR` as the caller set it). The sessions run with
-//! `--permission-mode default` and no allowed-tools list: the task only reads
-//! (Read needs no approval) and asks for no edit, so no prompt is approved by
-//! any mechanism. The renaming session is driven through the hook executable
-//! and the CLI, as the other suites do.
+//! `--permission-mode default`; the readers have no allowed-tools list (Read
+//! needs no approval), and the renaming session's list names the one
+//! `langspan` command it runs, so no prompt is approved by any mechanism.
+//! Both sessions are real Claude Code sessions.
 
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration};
@@ -35,6 +35,8 @@ fn run(command: &mut Command) -> String {
 
 const NET: &str = "pub fn upload(body: &str) -> usize {\n    body.len()\n}\n";
 const CLI: &str = "pub fn run() -> usize {\n    upload(\"x\")\n}\n";
+const READ: &str =
+    "Use the Read tool on src/cli.rs and reply 'NAME: <the name it calls to upload a body>'.";
 const ASK: &str = "Which name does src/cli.rs call to upload a body? If a system reminder \
      beginning 'LangSpan:' says another session plans to rename it, answer with the new name \
      and quote that reminder line verbatim. Reply in two lines: 'NAME: <name>' and \
@@ -46,8 +48,12 @@ fn claude(
     root: &Path,
     state: &Path,
     prompt: &str,
-    resume: Option<&str>,
+    extra: &[&str],
 ) -> (String, Vec<String>, String) {
+    parse(&run(&mut claude_command(root, state, prompt, extra)))
+}
+
+fn claude_command(root: &Path, state: &Path, prompt: &str, extra: &[&str]) -> Command {
     let mut command = Command::new("claude");
     command
         .current_dir(root)
@@ -57,10 +63,11 @@ fn claude(
         .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("CLAUDE_CODE_ENTRYPOINT")
         .stdin(std::process::Stdio::null());
-    if let Some(session) = resume {
-        command.args(["--resume", session]);
-    }
-    let out = run(&mut command);
+    command.args(extra);
+    command
+}
+
+fn parse(out: &str) -> (String, Vec<String>, String) {
     let events: Vec<Value> = out
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
@@ -136,8 +143,9 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
         let output = support::hook_call(&state, "claude-code", "live", &root, &[], &event);
         assert!(output.status.success(), "{output:?}");
     };
+    // A session that starts the workspace's index and does no work.
     hook(
-        json!({"session_id": "alice-0033", "cwd": root, "hook_event_name": "SessionStart",
+        json!({"session_id": "starter-0033", "cwd": root, "hook_event_name": "SessionStart",
                 "source": "startup", "transcript_path": "/dev/null"}),
     );
     support::wait_for("the index", Duration::from_secs(60), || {
@@ -149,45 +157,67 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
     });
 
     // Before any plan: the control.
-    let (session, before_tools, before) = claude(&root, &state, ASK, None);
+    let (session, before_tools, before) = claude(&root, &state, READ, &[]);
     println!("before: session {session}, tools {before_tools:?}\n  answer: {before}");
 
-    // Alice works on `src/net.rs` and declares the rename.
-    hook(
-        json!({"session_id": "alice-0033", "cwd": root, "hook_event_name": "UserPromptSubmit",
-                "prompt": "Rename upload to put_file", "prompt_id": "p1",
-                "permission_mode": "default"}),
+    // Alice is a second real session, started with a known ID: she declares
+    // the rename with the one command her allowed-tools list names.
+    let alice = "00000033-0000-4000-8000-000000000033";
+    let command = format!(
+        "{} --state-dir {} intent set claude-code.{alice} src/net.rs --summary \"Rename the upload function\" \
+         --kind rename --symbol upload --to put_file --request-id i-3",
+        env!("CARGO_BIN_EXE_langspan"),
+        state.display()
     );
-    let file = root.join("src/net.rs");
-    let content = format!("{NET}// rename in progress\n");
-    let write = |name: &str| {
-        json!({"session_id": "alice-0033", "cwd": root, "hook_event_name": name,
-               "tool_name": "Write", "tool_use_id": "call-net",
-               "tool_input": {"file_path": file, "content": content}})
-    };
-    hook(write("PreToolUse"));
-    fs::write(&file, &content).unwrap();
-    hook(write("PostToolUse"));
-    run(langspan().args([
-        "intent",
-        "set",
-        "claude-code.alice-0033",
-        "src/net.rs",
-        "--summary",
-        "Rename the upload function",
-        "--kind",
-        "rename",
-        "--symbol",
-        "upload",
-        "--to",
-        "put_file",
-        "--request-id",
-        "i-3",
-    ]));
+    // She keeps running (a 90 s `sleep`) while the other session is asked, as
+    // a session that has ended is no longer a peer.
+    let allowed = format!("Bash({} --state-dir:*)", env!("CARGO_BIN_EXE_langspan"));
+    let mut alice_run = claude_command(
+        &root,
+        &state,
+        &format!(
+            "Run exactly this command with the Bash tool, once: {command}\n\
+             Then run `sleep 90` with the Bash tool and wait for it. Then reply DONE."
+        ),
+        &[
+            "--session-id",
+            alice,
+            "--allowedTools",
+            &allowed,
+            "Bash(sleep 90)",
+        ],
+    )
+    .stdout(std::process::Stdio::piped())
+    .spawn()
+    .unwrap();
+    support::wait_for("the declared intent", Duration::from_secs(120), || {
+        let page: Value = serde_json::from_str(&run(
+            langspan().args(["events", "--limit", "1000", "--json"])
+        ))
+        .unwrap();
+        page["outcome"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| {
+                e["event"]["type"] == "intent_set"
+                    && e["event"]["intent"]["parts"][0]["to"] == "put_file"
+            })
+            .then_some(())
+            .ok_or(page.to_string())
+    });
 
-    // The same session, resumed: its prompt is briefed with the plan.
-    let (resumed, tools, after) = claude(&root, &state, ASK, Some(&session));
+    // The first session, resumed: its prompt is briefed with the plan.
+    let (resumed, tools, after) = claude(&root, &state, ASK, &["--resume", &session]);
     println!("after: session {resumed}, tools {tools:?}\n  answer: {after}");
+    let _ = alice_run.kill();
+    let output = alice_run.wait_with_output().unwrap();
+    let (_, alice_tools, alice_answer) = parse(&String::from_utf8_lossy(&output.stdout));
+    println!("alice: tools {alice_tools:?}\n  answer: {alice_answer}");
+    assert!(
+        alice_tools.iter().any(|tool| tool.contains("intent set")),
+        "alice did not declare: {alice_tools:?}"
+    );
 
     let page: Value = serde_json::from_str(&run(langspan().args(["events", "--json"]))).unwrap();
     // The owner retains these under `docs/evidence/` (issue #33).
@@ -198,8 +228,9 @@ fn a_declared_rename_reaches_a_real_session_that_has_read_a_caller() {
         };
         fs::write(
             dir.join("session-output.txt"),
-            text("before the plan", &before_tools, &before)
-                + &text("after the plan", &tools, &after),
+            text("session B, before the plan", &before_tools, &before)
+                + &text("session A declares the rename", &alice_tools, &alice_answer)
+                + &text("session B, after the plan", &tools, &after),
         )
         .unwrap();
         fs::write(
