@@ -112,6 +112,21 @@ against, so it stays an owner command, as with `remote enable`.
   workspace, so its next hook event is refused (`workspace_conflict` or
   `session_conflict`); a new session there registers the old root as a new
   workspace, as any unregistered checkout is.
+- A registration takes over an ID whose bound root no longer exists (issue
+  #726). The ID's root must be gone (`lstat` finds nothing), the registering
+  root must be the top of a Git checkout, and that checkout's Git common
+  directory must digest to the repository the workspace's scan recorded, so
+  it is a linked worktree or the same main checkout of that repository. The
+  coordinator then records it as the move without `--switch` would, with the
+  same checks after it (`workspace_busy` while an admission or landing is
+  current) and the same `workspace_moved` event. Anything else is refused as
+  before. A checkout moved with its `.git` directory, or a new clone, has
+  another common directory and stays refused until `workspace move`. The
+  dashboard's Hooks turned away card, the Value page's coordination section
+  and `langspan doctor` (for the project hooks of the checkout it runs in)
+  name each refusal, the bound root, and the move command. Before this, the
+  shared checkout's hooks were refused for a day after the linked worktree
+  the ID was bound to was deleted, and nothing a person looks at said so.
 - `langspan workspace remove ID [--request-id ID]` is a dry run, a read that
   lists what would end: current sessions (by ID, at most 32, the rest
   counted), intents, notes, pending messages and the automatic check.

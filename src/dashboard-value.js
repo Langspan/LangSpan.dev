@@ -273,5 +273,18 @@ var LangSpanValue = (function () {
     ];
   }
 
-  return { model, figures, tile, delta, trend, ceiling, plot, burn, six, ghost, table, steps, FORMAT, HEADLINE, WORK };
+  // What the coordination figures leave out (issue #726): the checkouts whose
+  // hooks the coordinator turned away in the last 30 minutes, from the Live
+  // view's `refused_roots`. Those sessions never register, so no figure here
+  // counts them. The coordinator keeps the refusals in memory only, so
+  // earlier ones are not known. Empty when there are none.
+  function refused(rows) {
+    const named = list(rows).map((r) => text(r.root) + " (workspace " + text(r.workspace_id) + ", registered at " + text(r.registered_root) + ")");
+    if (!named.length) return "";
+    return "Not counted: the coordinator turned away the hooks of " + (named.length === 1 ? "1 checkout" : named.length + " checkouts")
+      + " in the last 30 minutes, so their sessions are in none of these figures: " + named.join("; ")
+      + ". Refusals before then, or before the coordinator last started, are not known. The Live view says how to rebind the workspace.";
+  }
+
+  return { model, figures, tile, delta, trend, ceiling, plot, burn, six, ghost, table, steps, refused, FORMAT, HEADLINE, WORK };
 })();
