@@ -27,6 +27,7 @@ mod git_trouble;
 mod history;
 mod ids;
 mod intent_overlaps;
+mod typed_parts;
 mod keys;
 mod lines;
 mod messages;
@@ -117,6 +118,7 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
+pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use keys::Units;
 pub use keys::{
