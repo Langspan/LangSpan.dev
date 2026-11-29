@@ -38,6 +38,7 @@ mod refusal_outcome;
 mod refused;
 mod remote;
 mod rename_holds;
+mod replying;
 mod report;
 mod reservations;
 mod route;
@@ -1406,6 +1407,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         }
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
+    replying::apply(state, event);
     Ok(())
 }
 

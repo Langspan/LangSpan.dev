@@ -55,6 +55,16 @@ fn is_zero(value: &u64) -> bool {
     *value == 0
 }
 
+/// `activity` without the keys of what each session was told: bookkeeping
+/// for its next briefing (issue #222); `status --all` has them.
+fn untold(activity: BTreeMap<String, SessionActivity>) -> BTreeMap<String, SessionActivity> {
+    let strip = |(id, mut activity): (String, SessionActivity)| {
+        activity.told = Vec::new();
+        (id, activity)
+    };
+    activity.into_iter().map(strip).collect()
+}
+
 /// The bounded view: every open admission, the sessions that hold one, were
 /// active within `STATUS_RECENT_MS`, are seen alive, or registered in this
 /// generation and have done nothing yet, and the rest of the current state.
@@ -70,6 +80,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         session_liveness,
         workspace_git,
         activity,
+        replying: _,
         remote_links,
         remote_peers,
         checks,
@@ -175,15 +186,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         leases: open,
         session_liveness: keep(session_liveness, of_shown),
         workspace_git: workspace_git.clone(),
-        // The keys of what each session was told are bookkeeping for its
-        // next briefing (issue #222); `status --all` has them.
-        activity: keep(activity, of_shown)
-            .into_iter()
-            .map(|(id, mut activity)| {
-                activity.told = Vec::new();
-                (id, activity)
-            })
-            .collect(),
+        activity: untold(keep(activity, of_shown)),
+        replying: BTreeMap::new(),
         remote_links: remote_links.clone(),
         remote_peers: remote_peers.clone(),
         checks: checks.clone(),

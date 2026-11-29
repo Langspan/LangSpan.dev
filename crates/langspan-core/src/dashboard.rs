@@ -528,7 +528,7 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
             AgentState::Ended
         } else if !editing.is_empty() {
             AgentState::Editing
-        } else if active_age_ms.is_some_and(|age| age <= BRIEF_HORIZON_MS) {
+        } else if active_age_ms.is_some_and(|age| crate::replying::working(state, id, age)) {
             AgentState::Active
         } else {
             AgentState::Idle
