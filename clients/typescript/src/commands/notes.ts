@@ -52,6 +52,8 @@ export interface SendMessageCommand {
   paths: string[];
   /** Publish it to the sessions on other machines too; capability `remote_messages`. */
   remote?: boolean;
+  /** Where `from` came from: `shell_hook`, `given` or `mcp`; capability `sender_source`. */
+  sender_source?: string;
 }
 
 export interface AckMessageCommand {

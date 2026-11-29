@@ -401,6 +401,22 @@ pub(super) struct SendMessageArgs {
     pub(super) remote: bool,
 }
 
+impl SendMessageArgs {
+    /// The command it asks for; the caller's own claim names the sender, so
+    /// its source is `mcp` (issue #64).
+    pub(super) fn command(self) -> langspan_core::Command {
+        langspan_core::Command::SendMessage {
+            workspace_id: self.workspace_id,
+            from: Some(self.session_id),
+            to: self.to,
+            text: self.text,
+            paths: self.paths,
+            remote: self.remote,
+            sender_source: Some("mcp".into()),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RetractMessageArgs {
