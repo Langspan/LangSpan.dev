@@ -19,7 +19,10 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use langspan_core::{AnchorIndex, Command, Event, InflightSymbol, State, SymbolRef, apply, decide};
+use langspan_core::{
+    AnchorIndex, Command, Event, ExampleDefinition, ExampleFound, FoundDefinitions, InflightSymbol,
+    State, SymbolRef, apply, decide,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -92,6 +95,21 @@ enum AdapterInput {
         workspace_id: String,
         index: Index,
     },
+    RecordCheckPrepared {
+        check: Command,
+        examples: Vec<Found>,
+        wall_ms: u64,
+    },
+}
+
+/// What the index found for one session at a check (`ExampleFound`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Found {
+    session_id: String,
+    example_id: String,
+    added: Vec<ExampleDefinition>,
+    used: Vec<ExampleDefinition>,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +212,25 @@ impl From<AdapterInput> for Command {
             } => Command::NoteAnchorsPrepared {
                 workspace_id,
                 index: index.into(),
+            },
+            AdapterInput::RecordCheckPrepared {
+                check,
+                examples,
+                wall_ms,
+            } => Command::RecordCheckPrepared {
+                check: Box::new(check),
+                examples: examples
+                    .into_iter()
+                    .map(|found| ExampleFound {
+                        session_id: found.session_id,
+                        example_id: found.example_id,
+                        found: FoundDefinitions {
+                            added: found.added,
+                            used: found.used,
+                        },
+                    })
+                    .collect(),
+                wall_ms,
             },
         }
     }
@@ -386,7 +423,7 @@ cases! {
         ForgetRemote, RemoteWithdrawn,
     ],
     "checks" => [
-        RecordCheck, CheckStatus, FlakyTests, ForgetFlakyTest, AutoCheckEnable,
+        RecordCheck, RecordCheckPrepared, CheckStatus, FlakyTests, ForgetFlakyTest, AutoCheckEnable,
         AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],
