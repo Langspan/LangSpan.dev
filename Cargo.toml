@@ -122,6 +122,11 @@ path = "tests/live/claude_typed_intents.rs"
 name = "claude_message_paths"
 path = "tests/live/claude_message_paths.rs"
 
+# Issue #34: two real sessions work the groups `plan` gives; ignored.
+[[test]]
+name = "claude_plan_work"
+path = "tests/live/claude_plan_work.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
