@@ -19,6 +19,7 @@ import type {
   StatusLine,
   Today,
   TrailView,
+  UsageTotals,
 } from "../records.ts";
 
 export interface InterfaceObservedOutcome {
@@ -131,6 +132,11 @@ export interface CountOutcome {
   count: RefusalCount;
 }
 
+export interface UsageOutcome {
+  type: "usage";
+  usage: UsageTotals;
+}
+
 export interface StatusLineOutcome {
   type: "status_line";
   line: StatusLine;
@@ -154,5 +160,10 @@ export interface HoldersOutcome {
 
 export interface WaitRecordedOutcome {
   type: "wait_recorded";
+  session_id: string;
+}
+
+export interface UsageRecordedOutcome {
+  type: "usage_recorded";
   session_id: string;
 }
