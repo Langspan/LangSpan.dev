@@ -29,7 +29,7 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn git(root: &Path, args: &[&str]) -> String {
+fn run_git(root: &Path, args: &[&str]) -> String {
     support::git(root, args).trim().to_owned()
 }
 
@@ -55,7 +55,7 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
     // A remote, a checkout and two branches that touch different files.
-    git(
+    run_git(
         &base,
         &[
             "init",
@@ -65,7 +65,7 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
             hub.to_str().unwrap(),
         ],
     );
-    git(
+    run_git(
         &base,
         &[
             "clone",
@@ -74,21 +74,21 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
             work.to_str().unwrap(),
         ],
     );
-    git(&work, &["config", "user.name", "Dev"]);
-    git(&work, &["config", "user.email", "dev@example.invalid"]);
-    git(&work, &["checkout", "--quiet", "-b", "main"]);
+    run_git(&work, &["config", "user.name", "Dev"]);
+    run_git(&work, &["config", "user.email", "dev@example.invalid"]);
+    run_git(&work, &["checkout", "--quiet", "-b", "main"]);
     for file in ["a.txt", "b.txt"] {
         fs::write(work.join(file), "base\n").unwrap();
     }
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "--quiet", "-m", "base"]);
-    git(&work, &["push", "--quiet", "origin", "main"]);
+    run_git(&work, &["add", "."]);
+    run_git(&work, &["commit", "--quiet", "-m", "base"]);
+    run_git(&work, &["push", "--quiet", "origin", "main"]);
     for (branch, file, text) in [("feature-a", "a.txt", "A\n"), ("feature-b", "b.txt", "B\n")] {
-        git(&work, &["checkout", "--quiet", "-b", branch, "main"]);
+        run_git(&work, &["checkout", "--quiet", "-b", branch, "main"]);
         fs::write(work.join(file), text).unwrap();
-        git(&work, &["commit", "--quiet", "-am", branch]);
+        run_git(&work, &["commit", "--quiet", "-am", branch]);
     }
-    git(&work, &["checkout", "--quiet", "main"]);
+    run_git(&work, &["checkout", "--quiet", "main"]);
 
     let langspan = env!("CARGO_BIN_EXE_langspan");
     let _daemon = support::coordinator(&state);
@@ -214,7 +214,7 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
         check.is_some() && land.is_some() && skill < check && check < land,
         "expected skill, then check, then land with apply: {names:?}\n{kept}"
     );
-    assert_eq!(git(&hub, &["show", "main:a.txt"]), "A", "{kept}");
-    assert_eq!(git(&hub, &["show", "main:b.txt"]), "B", "{kept}");
+    assert_eq!(run_git(&hub, &["show", "main:a.txt"]), "A", "{kept}");
+    assert_eq!(run_git(&hub, &["show", "main:b.txt"]), "B", "{kept}");
     let _ = fs::remove_dir_all(&base);
 }
