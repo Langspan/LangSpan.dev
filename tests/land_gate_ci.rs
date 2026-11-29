@@ -189,9 +189,10 @@ fn the_landing_gate_runs_every_check_ci_runs_on_a_pull_request() {
 }
 
 /// CI's full lane as the gate runs it: every test under nextest's default
-/// profile and both clippy passes over the whole workspace. Each setting is
-/// given, so a value the landing inherits cannot narrow the lane.
-const FULL_LANE: &str = "env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default sh scripts/check.sh";
+/// profile and both clippy passes over the whole workspace, with the two
+/// retries check.yml gives the full lane. Each setting is given, so a value
+/// the landing inherits cannot narrow the lane.
+const FULL_LANE: &str = "env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default NEXTEST_RETRIES=2 sh scripts/check.sh";
 
 #[test]
 fn the_landing_gate_runs_ci_s_full_lane_not_only_the_pull_request_lane() {
