@@ -2558,8 +2558,3 @@ async fn admit_expected_reports_a_changed_file_once_and_written_versions_pass() 
     assert_eq!(bad.is_error, Some(true));
     disconnect(client).await;
 }
-
-/// `langspan://activity/{workspace_id}` and `langspan_activity` through a real
-/// MCP client and daemon (issue #59): both give the same JSON, a read
-/// delivers no message, and the answer names holds and events. A real daemon
-/// and stdio adapter, because what is verified is the wire.
