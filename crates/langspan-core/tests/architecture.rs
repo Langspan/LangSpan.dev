@@ -67,6 +67,7 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         &allowed_imports[..],
         &[
             "use std::borrow::Borrow;",
+            "use std::collections::BTreeMap;",
             "use std::collections::BTreeSet;",
             "use std::ops::Bound;",
             "use std::{iter, mem};",
