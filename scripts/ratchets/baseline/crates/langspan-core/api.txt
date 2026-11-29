@@ -11,6 +11,7 @@ AnchorLookup
 AnchorState
 Applicability
 Arity
+Asking
 AttemptResult
 Authority
 AutoCheck
@@ -85,9 +86,14 @@ DenialRow
 Denials
 Dependent
 DiskObservation
+EXAMPLE_DEFINITIONS
+EXAMPLE_EXPIRY_MS
+EXAMPLE_LINE_BYTES
 EditRow
 ErrorCode
 Event
+Example
+ExampleDefinition
 FILE_MOVED
 FLAKY_DECAY_RUNS
 FLAKY_MIN_FLIPS
@@ -95,8 +101,10 @@ FLAKY_WINDOW_RUNS
 FailureClass
 FileKind
 FileState
+FinishedTask
 FlakyCount
 FlakyTest
+FoundDefinitions
 GraphCoverage
 HERMES_HOST
 HISTORY_ATTRIBUTION
@@ -122,6 +130,8 @@ IndexedNames
 InflightNotice
 InflightSymbol
 Intent
+IntentOverlap
+IntentOverlaps
 InterfaceCause
 InterfaceChange
 InterfaceGrade
@@ -175,11 +185,13 @@ MAX_CHECK_TAIL_BYTES
 MAX_CONTEXT_RECORD_BYTES
 MAX_DEFINITION_COUNT
 MAX_ENDING_SESSIONS
+MAX_EXAMPLES
 MAX_FIXED_NAMED
 MAX_FLAKY_LISTED
 MAX_HOSTS
 MAX_IMPACT_DEPTH
 MAX_INFLIGHT_TOLD
+MAX_INTENT_OVERLAPS
 MAX_INTENT_SUMMARY_BYTES
 MAX_KEYS
 MAX_KEY_BASES
@@ -268,6 +280,7 @@ NOTICE_CHANGES
 NOTICE_DEPENDENTS
 NameContext
 NameRef
+NoExample
 Note
 NoteAnchor
 NoteRow
@@ -284,6 +297,7 @@ OpenMessage
 Outcome
 OutlineEntry
 OutlinedRead
+OverlapKind
 OverlapRow
 PENDING
 PRESENCE_PATHS
@@ -508,10 +522,13 @@ inflight_notice
 inflight_told
 is_graph_name
 is_qualifier
+is_test_path
+keep_example
 known_sessions
 live_sessions
 message_status
 messages_bytes
+offer_example
 open_intents
 owed_messages
 owner_grant_effect
@@ -519,6 +536,7 @@ rank_definitions
 rank_dependents
 rank_inputs
 recall_notes
+record_example
 remember_lookups
 rename_evidence_words
 renamed_to
