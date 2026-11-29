@@ -3929,7 +3929,7 @@
     }
   },
   "confounders": [
-    "A session's work in progress is the earliest issue number in its latest prompt. A session whose prompt names none, or names another issue than the one it works on, is counted as its prompt says.",
+    "A session's work in progress is the earliest issue number in its latest prompt. A session whose prompt names none, or names another issue than the one it works on, is counted as its prompt says. Sessions of every workspace the coordinator serves are counted, so a number from another repository's session is looked up among this repository's issues.",
     "A change that landed before the oldest window is not read, so a change waiting longer for a release shows as waiting since then at most, and a promotion before then is not counted.",
     "Refused writes are those the hooks saw. A write made outside the hooks is neither refused nor counted.",
     "A refused write counts as completed when the same session later holds one of its paths. That shows it wrote the file, not that the result was right.",
