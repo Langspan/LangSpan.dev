@@ -55,8 +55,8 @@ holder instead of being refused at once:
    changed while this edit waited … for the session holding them."), naming
    the path and the holder. That refusal is given once: the retry is
    admitted. A file that can no longer be read (now a symlink, a directory
-   or over the size bound) gets no decision, naming the path, since whether
-   it changed is unknown.
+   or over 4 MiB) is refused the same way, naming the path and saying it can
+   no longer be read: the version the edit was planned against is gone.
 5. Files unchanged: the hook asks again, with every usual check, and the
    edit is admitted.
 
@@ -75,8 +75,11 @@ logs `wait_unavailable`.
 {"type":"refusal_settled","session_id":"claude-code.…","workspace_id":"app","kind":"stale_base","paths":["src/api.rs"],"refused_at_ms":…,"outcome":"retried_admitted","ms_to_next_admitted":11800,"at_ms":…,"generation":1}
 ```
 
-`result` is `admitted`, `refused_conflict`, `refused_stale` or
-`refused_unread`. A refused wait is also a `write_refused` event of its kind.
+`result` is `admitted`, `refused_conflict`, `refused_stale`,
+`refused_unread` or `refused_unreadable` (a file could no longer be read;
+recorded as a `stale_base` refusal, and sent only to a client that names the
+`unreadable_waits` capability). A refused wait is also a `write_refused`
+event of its kind.
 A conflict, stale or unread-lines refusal is settled by the session's next
 admitted tool write or its stop: `retried_admitted` (the write names a
 refused path, with `ms_to_next_admitted`), `moved_on` (other paths only) or

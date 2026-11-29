@@ -57,6 +57,41 @@ fn the_store_reads_events_strictly_and_never_an_opaque_one() {
     assert_eq!(error.code, "unreadable_event");
 }
 
+/// Issue #244: a wait refused for a file that could no longer be read is a
+/// `write_waited` result no frozen version reads, so only a client naming
+/// `unreadable_waits` gets it; the other results go to every client.
+#[test]
+fn an_unreadable_wait_is_sent_only_to_a_client_that_reads_its_result() {
+    let waited = |seq: u64, result: &str| {
+        serde_json::json!({"seq": seq, "event": {"type": "write_waited", "session_id": "s1",
+            "workspace_id": "app", "paths": ["a.rs"], "holder_session_id": "s2",
+            "waited_ms": 300, "result": result, "at_ms": 5, "generation": 1}})
+    };
+    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
+        "generation": 1, "lease_valid": null, "outcome": {"type": "events",
+        "events": [waited(1, "refused_stale"), waited(2, "refused_unreadable")]}});
+    let response: Response = serde_json::from_value(wire).unwrap();
+    // A version 10 client, naming what that version has and `extra`.
+    let results = |extra: &[&str]| -> Vec<Value> {
+        let mut named = Capabilities::negotiate(10, None).names();
+        named.extend(extra.iter().map(|name| name.to_string()));
+        let granted = Capabilities::negotiate(10, Some(&named));
+        let page: Value =
+            serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap())
+                .unwrap();
+        let events = page["outcome"]["events"].as_array().unwrap();
+        events
+            .iter()
+            .map(|e| e["event"]["result"].clone())
+            .collect()
+    };
+    assert_eq!(results(&[]), ["refused_stale"]);
+    assert_eq!(
+        results(&["unreadable_waits"]),
+        ["refused_stale", "refused_unreadable"]
+    );
+}
+
 /// A page of a type that needs `outline_reads`, as a daemon holds it.
 fn daemon_page() -> Response {
     let wire = std::fs::read_to_string(

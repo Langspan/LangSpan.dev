@@ -1,0 +1,1 @@
+the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244)

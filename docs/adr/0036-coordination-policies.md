@@ -71,10 +71,14 @@ retention snapshot; removing the workspace removes it.
    path and the holder. As with an admission's stale refusal, the version the
    session was told about becomes its known version, so the retry is
    admitted: one refusal per change. A path whose version can no longer be
-   read (now a symlink, a directory or over the size bound) is not known to
-   be unchanged: the hook gives no decision (`unknown`, naming the path) and
-   records no `write_waited`. That is a stopgap (review follow-up #244); a
-   refusal of its own would need a new `WaitResult` here.
+   read (now a symlink, a directory or over the size bound) is refused the
+   same way, the reply saying it can no longer be read, and recorded as the
+   `refused_unreadable` result (review follow-up #244). It has no version to
+   keep, so only the paths that could be read become known versions; the
+   retry does not send the unreadable path's version and is not refused for
+   it again. The coordinator stops taking a path that became a directory for
+   its holder read, so that rejection also ends the wait in this refusal,
+   and `record_wait` alone takes a directory there: a record admits nothing.
 6. Otherwise the hook asks again under a second request ID. The coordinator
    repeats every check, including the session's own known versions, so a
    stale or unread-lines refusal can still follow. An admission holds under
@@ -97,7 +101,10 @@ and logs `wait_unavailable`. A wait never extends past the hook's deadline.
 
 - `write_waited`: `session_id`, `paths`, `holder_session_id`, `waited_ms` and
   `result` (`admitted`, `refused_conflict`, `refused_stale`,
-  `refused_unread`). A refused wait is also a `write_refused` of its kind.
+  `refused_unread`, `refused_unreadable`). A refused wait is also a
+  `write_refused` of its kind; `refused_unreadable` is a `stale_base` one.
+  No frozen protocol version reads `refused_unreadable`, so only a client
+  naming the `unreadable_waits` capability is sent that event (ADR 0037).
 - `refusal_settled`: each write refusal (`conflict`, `stale_base`,
   `unread_lines`) is settled by the session's next admitted tool write or its
   stop. `outcome` is `retried_admitted` (the write names a refused path, with

@@ -13,6 +13,7 @@ pub(crate) fn deny_stale(
 ) -> Reply {
     deny_stale_with(
         stale,
+        &[],
         session_id,
         shell,
         "These files changed after this session last read them.",
@@ -20,14 +21,23 @@ pub(crate) fn deny_stale(
 }
 
 /// A stale-source refusal whose first sentence, `lead`, says when the
-/// files changed.
+/// files changed. `unreadable` are files whose version can no longer be
+/// read at all (issue #244).
 pub(super) fn deny_stale_with(
     stale: &[langspan_core::StaleFile],
+    unreadable: &[String],
     session_id: &str,
     shell: impl Fn(&str) -> Option<crate::shell::ChangeNote>,
     lead: &str,
 ) -> Reply {
     let mut changed = String::new();
+    for path in unreadable {
+        changed.push_str(&format!(
+            "{:?} (can no longer be read: now a directory, a symlink or over {} MiB); ",
+            clean(path, SUMMARY_LIMIT),
+            crate::fs::file_state::MAX_VERSION_BYTES / (1024 * 1024)
+        ));
+    }
     for file in stale {
         changed.push_str(&format!("{:?}", clean(&file.path, SUMMARY_LIMIT)));
         let command = shell(&file.path).filter(|note| {

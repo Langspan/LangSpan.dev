@@ -389,6 +389,68 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
     }
 }
 
+/// Issue #244: a file the hook can no longer read after the wait has no
+/// version to keep. The wait is a stale-base refusal, counted and settled
+/// like any other; only the files that could be read become known versions.
+#[test]
+fn a_file_unreadable_after_a_wait_is_a_stale_refusal_with_no_version_kept() {
+    let mut state = ready();
+    let readable = ObservedFile {
+        path: "src/api.rs".into(),
+        state: FileState::Missing,
+    };
+    for (id, changed) in [
+        ("unreadable-1", Vec::new()),
+        ("unreadable-2", vec![readable.clone()]),
+    ] {
+        let (outcome, events) = run(
+            &mut state,
+            id,
+            Command::RecordWait {
+                session_id: "bob".into(),
+                paths: vec!["src/api.rs".into(), "src/big.rs".into()],
+                holder_session_id: Some("alice".into()),
+                waited_ms: 300,
+                result: WaitResult::RefusedUnreadable,
+                changed: changed.clone(),
+                input_digest: None,
+            },
+            400,
+        );
+        assert!(
+            matches!(outcome, Outcome::WaitRecorded { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!(refused(&events), vec![RefusalKind::StaleBase], "{id}");
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::WriteWaited {
+                result: WaitResult::RefusedUnreadable,
+                ..
+            }
+        )));
+        let observed: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::SourceObserved { files, .. } => Some(files.clone()),
+                _ => None,
+            })
+            .collect();
+        let expected = if changed.is_empty() {
+            vec![]
+        } else {
+            vec![changed]
+        };
+        assert_eq!(observed, expected, "{id}");
+    }
+    // The retry, admitted, settles both refusals.
+    let events = admit(&mut state, "b2", "bob", "src/big.rs", 1_400);
+    assert_eq!(
+        settled(&events),
+        vec![(SettledOutcome::RetriedAdmitted, Some(1_000)); 2]
+    );
+}
+
 #[test]
 fn a_refusal_is_settled_by_the_next_admitted_write_or_the_stop() {
     let mut state = ready();
