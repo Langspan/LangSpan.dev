@@ -454,6 +454,9 @@ pub(super) enum CommandWire {
     AckMessage {
         session_id: String,
         message_id: String,
+        /// Pushed by the session's `langspan mcp` process (ADR 0048).
+        #[serde(default, skip_serializing_if = "is_false")]
+        pushed: bool,
     },
     /// Read-only: one message as it was sent, from its `message_sent`
     /// event, so also after every recipient has acknowledged it.

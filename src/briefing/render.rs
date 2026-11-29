@@ -734,7 +734,7 @@ fn cut_message_line(line: String, message: &langspan_core::Message) -> String {
 
 /// One message as a briefing line: who sent it, to whom, its quoted text
 /// and files, within `MESSAGE_LINE_LIMIT`.
-fn message_line(message: &langspan_core::Message) -> String {
+pub(crate) fn message_line(message: &langspan_core::Message) -> String {
     let mut line = match &message.from {
         Some(session) if message.sender_source.as_deref() == Some("given") => format!(
             "- From session {} (sender given by hand)",

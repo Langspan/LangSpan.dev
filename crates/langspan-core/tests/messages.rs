@@ -340,6 +340,7 @@ fn acknowledging_removes_a_message_once_and_only_for_its_recipient() {
     let ack = |session: &str| Command::AckMessage {
         session_id: session.into(),
         message_id: "m1".into(),
+        pushed: false,
     };
     let decision = decide(&state, &ack("carol"), "a0", 1);
     assert!(decision.events.is_empty(), "not addressed to carol");
@@ -1022,6 +1023,7 @@ mod retraction {
                 Command::AckMessage {
                     session_id: "carol".into(),
                     message_id: id,
+                    pushed: false,
                 },
             );
         }

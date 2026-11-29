@@ -10,6 +10,8 @@ use langspan_core::{ErrorCode, Event, Intent, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
 use tokio::sync::{mpsc as queue, oneshot};
 
+pub(super) mod relay;
+
 /// Frames waiting for one connection's writer. When it fills, the
 /// connection is sent a resync and closed.
 pub(super) const QUEUE_FRAMES: usize = 256;
@@ -53,9 +55,10 @@ enum Control {
     Committed,
 }
 
-/// How the state owner and the connections reach the fan-out.
+/// How the state owner and the connections reach the fan-out, and the
+/// relay of pushed messages (ADR 0048), which reaches them the same way.
 #[derive(Clone)]
-pub(super) struct Hub(mpsc::SyncSender<Control>);
+pub(super) struct Hub(mpsc::SyncSender<Control>, pub(super) relay::Relay);
 
 impl Hub {
     /// Opens the fan-out's reader on the store in `state_dir`, which the
@@ -68,7 +71,7 @@ impl Hub {
         std::thread::Builder::new()
             .name("langspan-subscriptions".into())
             .spawn(move || fan_out(&controls, &reader))?;
-        Ok(Self(sender))
+        Ok(Self(sender, relay::Relay::start()))
     }
 
     /// Something may have been committed. Never waits: a full queue

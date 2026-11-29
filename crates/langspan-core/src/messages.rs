@@ -144,20 +144,6 @@ impl From<Message> for ShownMessage {
     }
 }
 
-/// How a message reached a session's context (roadmap E12).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Delivery {
-    /// A briefing a hook placed at session start or at a prompt.
-    Briefing,
-    /// A briefing a hook placed after a completed tool call, mid-turn.
-    MidTurn,
-    /// The session's own call to the MCP tool `langspan_brief`.
-    McpBrief,
-    /// `langspan ack` or its operation: marked seen without a briefing.
-    Ack,
-}
-
 /// Where a sent message stands as a whole.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -1110,8 +1096,8 @@ pub(crate) fn decide_handoff(
 #[allow(clippy::ptr_arg)]
 pub(crate) fn decide_ack_message(
     state: &State,
-    session_id: &String,
-    message_id: &String,
+    (session_id, message_id): (&String, &String),
+    via: Delivery,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let session = known_session(state, session_id)?;
@@ -1131,7 +1117,7 @@ pub(crate) fn decide_ack_message(
                 workspace_id: session.workspace_id.clone(),
                 message_id: message_id.clone(),
                 session_id: session_id.clone(),
-                via: Some(Delivery::Ack),
+                via: Some(via),
                 at_ms: Some(now_ms),
                 generation: Some(state.generation),
             }]

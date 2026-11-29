@@ -719,7 +719,7 @@ mod unix {
                             {
                                 urgent.push_back(id);
                             }
-                            let _ = job.reply.send(response); // Retry recovers a committed but dropped reply.
+                            owner_hub.1.answer(store.state(), response, job.reply); // Retry recovers a committed but dropped reply.
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,

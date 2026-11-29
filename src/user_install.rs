@@ -107,6 +107,9 @@ pub struct McpServer {
     /// shorten the tool list, written as `--tools hooked --host NAME`.
     /// `None` lists every tool.
     pub hooked_host: Option<String>,
+    /// `install --accept-push on` (ADR 0048): a message sent with `--now`
+    /// is pushed into the session, written as `--accept-push on`.
+    pub accept_push: bool,
 }
 
 impl McpServer {
@@ -124,11 +127,18 @@ impl McpServer {
                 host.clone(),
             ]);
         }
+        if self.accept_push {
+            args.extend(["--accept-push".into(), "on".into()]);
+        }
         args
     }
 
     /// The server `args` describe, if they are exactly what `args` writes.
     fn from_args(executable: PathBuf, args: &[String]) -> Option<Self> {
+        let (accept_push, args) = match args {
+            [rest @ .., option, on] if option == "--accept-push" && on == "on" => (true, rest),
+            _ => (false, args),
+        };
         let (state_dir, hooked_host) = match args {
             [mcp, option, state_dir] if mcp == "mcp" && option == "--state-dir" => {
                 (state_dir, None)
@@ -149,6 +159,7 @@ impl McpServer {
             executable,
             state_dir: state_dir.into(),
             hooked_host,
+            accept_push,
         })
     }
 
@@ -662,6 +673,7 @@ mod tests {
             executable: "/opt/bin/langspan".into(),
             state_dir: state.into(),
             hooked_host: None,
+            accept_push: false,
         }
     }
 
@@ -692,6 +704,17 @@ mod tests {
             ])
         );
         assert_eq!(parse_claude_entry(entry), Some(hooked("/s", "claude-code")));
+        // `--accept-push on` (ADR 0048) round-trips after either shape.
+        for pushed in [hooked("/s", "claude-code"), server("/s")] {
+            let pushed = McpServer {
+                accept_push: true,
+                ..pushed
+            };
+            let entry =
+                &plan_claude(original.clone(), Some(&pushed)).unwrap()["mcpServers"]["langspan"];
+            assert_eq!(entry["args"].as_array().unwrap().last(), Some(&json!("on")));
+            assert_eq!(parse_claude_entry(entry), Some(pushed));
+        }
         let plain = plan_claude(installed.clone(), Some(&server("/s"))).unwrap();
         assert_eq!(
             plain["mcpServers"]["langspan"]["args"]
@@ -797,6 +820,7 @@ mod tests {
             executable: "/opt/bin/langspan-0.2".into(),
             state_dir: "/s".into(),
             hooked_host: None,
+            accept_push: false,
         };
         assert!(plan_claude(json!({}), Some(&renamed)).is_err());
     }

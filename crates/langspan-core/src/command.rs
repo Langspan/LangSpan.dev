@@ -532,6 +532,10 @@ pub enum Command {
     AckMessage {
         session_id: String,
         message_id: String,
+        /// The session's `langspan mcp` process pushed it into the running
+        /// session (ADR 0048, capability `push_messages`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        pushed: bool,
     },
     /// Read-only: one message as it was sent, from its `message_sent`
     /// event, so also after every recipient has acknowledged it.

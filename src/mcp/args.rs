@@ -448,6 +448,11 @@ pub(super) struct SendMessageArgs {
     /// owner turned message sharing on; not with `to`.
     #[serde(default)]
     pub(super) remote: bool,
+    /// Push it into the receiving session at once, when that session turned
+    /// pushes on; needs `to`. The result says whether it was pushed, and if
+    /// not why; a message not pushed waits for the next hook.
+    #[serde(default)]
+    pub(super) now: bool,
 }
 
 impl SendMessageArgs {
@@ -464,7 +469,7 @@ impl SendMessageArgs {
             to_symbol: self.to_symbol.map(langspan_core::ToSymbol::named),
             remote: self.remote,
             sender_source: Some("mcp".into()),
-            now: false,
+            now: self.now,
         }
     }
 }
