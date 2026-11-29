@@ -345,6 +345,9 @@ fn covering_line(event: &Event) -> usize {
         Event::UncoordinatedDelivered { .. } => 92,
         Event::HostNotInstalled { .. } => 15,
         Event::HostCleared { .. } => 16,
+        Event::ExampleRecorded { .. } => 116,
+        Event::ExampleShown { .. } => 117,
+        Event::ExampleRetired { .. } => 118,
         Event::RemoteMessageDelivered { .. } => 114,
         // Never in a log: `apply` refuses it (tests/opaque_events.rs).
         Event::Opaque { .. } => 0,

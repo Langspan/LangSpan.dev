@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Example;
+
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
@@ -575,6 +577,26 @@ pub enum Event {
     /// configuration directory is gone.
     HostCleared {
         host: String,
+    },
+    // -----------------------------------------------------------------------
+    // Worked examples
+    // -----------------------------------------------------------------------
+    /// A session's finished, checked task kept as a worked example (roadmap
+    /// C11): names, paths and signatures, never a body.
+    ExampleRecorded {
+        example: Example,
+    },
+    /// The example was offered in `session_id`'s briefing, at `wall_ms`.
+    ExampleShown {
+        workspace_id: String,
+        example_id: String,
+        session_id: String,
+        wall_ms: u64,
+    },
+    /// The owner retired the example: it is offered no more.
+    ExampleRetired {
+        workspace_id: String,
+        example_id: String,
     },
     // -----------------------------------------------------------------------
     // A type this build does not know

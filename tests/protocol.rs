@@ -3753,7 +3753,9 @@ fn answer(outcome: langspan_core::Outcome) -> Response {
 /// release's requests are granted, holds only types of that release's
 /// frozen list, and every current type all releases granted the same read.
 /// 0.1.0 and 0.2.0 both speak version 3, which gets what 0.1.0 reads. A
-/// release that reads `withheld` is told how many were left out.
+/// release that reads `withheld` is told how many were left out. A release
+/// granted `opaque_events` reads a type it does not know by its name alone,
+/// so it is sent every type.
 #[test]
 fn each_release_is_sent_only_the_event_types_it_reads() {
     use langspan_core::Outcome;
@@ -3774,7 +3776,11 @@ fn each_release_is_sent_only_the_event_types_it_reads() {
     };
     for (release, version, named, _) in RELEASES {
         let (granted, named) = release_grant(version, named);
-        let expected = &reads(granted) & &current;
+        let expected = if granted.has("opaque_events") {
+            current.clone()
+        } else {
+            &reads(granted) & &current
+        };
         for outcome in [
             Outcome::Events {
                 events: events.clone(),
@@ -3881,7 +3887,7 @@ fn each_release_is_sent_only_field_names_it_declares() {
     field_names_now(&root.join("crates"), &mut fields_now);
     let mut checked = 0;
     let mut gaps = std::collections::BTreeSet::new();
-    for (release, version, named, _) in RELEASES {
+    for (release, version, named, types) in RELEASES {
         let declared: std::collections::BTreeSet<String> =
             std::fs::read_to_string(root.join(format!("fixtures/wire-fields/{release}.txt")))
                 .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"))
@@ -3893,7 +3899,15 @@ fn each_release_is_sent_only_field_names_it_declares() {
         let (granted, named) = release_grant(version, named);
         for (name, response) in &responses {
             let wire = encode_with(granted, named.as_deref(), response).unwrap();
-            let wire_value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
+            let mut wire_value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
+            // An event of a type the release does not know reaches it only
+            // with `opaque_events`, which reads it by its name alone.
+            if let Some(events) = wire_value["outcome"]["events"].as_array_mut() {
+                events.retain(|recorded| {
+                    let kind = recorded["event"]["type"].as_str().unwrap_or_default();
+                    types.lines().any(|known| known == kind)
+                });
+            }
             // An outcome the release has no variant for answers a request it
             // never sends (`fits_with`); `scripts/wire-fields.py` records
             // the variants as `outcome:TYPE`.

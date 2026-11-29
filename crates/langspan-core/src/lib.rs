@@ -1142,6 +1142,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => observation::apply_scan_coverage_observed(state, workspace_id, coverage)?,
         Event::HostNotInstalled { host } => observation::apply_host_not_installed(state, host)?,
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
+        Event::ExampleRecorded { .. }
+        | Event::ExampleShown { .. }
+        | Event::ExampleRetired { .. } => examples::apply_example_event(state, event)?,
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {

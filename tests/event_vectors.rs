@@ -106,6 +106,9 @@ vectors! {
     UncoordinatedDelivered => "uncoordinated-delivered-event-v10.json",
     HostNotInstalled => "host-not-installed-event-v10.json",
     HostCleared => "host-cleared-event-v10.json",
+    ExampleRecorded => "example-recorded-event-v10.json",
+    ExampleShown => "example-shown-event-v10.json",
+    ExampleRetired => "example-retired-event-v10.json",
 }
 
 #[test]

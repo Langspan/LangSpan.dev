@@ -7,6 +7,44 @@
   "conflict_waits": {
     "work": 400
   },
+  "example_offers": {
+    "work": {
+      "example-2": [
+        "bob"
+      ]
+    }
+  },
+  "examples": {
+    "work": [
+      {
+        "added": [
+          {
+            "name": "list_invoices",
+            "path": "src/api/invoices.rs",
+            "signature": "pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"
+          }
+        ],
+        "check_name": "tests",
+        "example_id": "example-2",
+        "files": [
+          "src/api/invoices.rs",
+          "src/api/mod.rs"
+        ],
+        "offered_wall_ms": 1800000120000,
+        "recorded_wall_ms": 1800000000000,
+        "session_id": "alice",
+        "task": "Add the orders endpoint",
+        "used": [
+          {
+            "name": "paginate",
+            "path": "src/api/mod.rs",
+            "signature": "pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"
+          }
+        ],
+        "workspace_id": "work"
+      }
+    ]
+  },
   "first_writes": {
     "alice": 0,
     "bob": 2

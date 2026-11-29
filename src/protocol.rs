@@ -74,6 +74,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("trails", Some(PROTOCOL_VERSION_4)),
     ("versioned_keys", None),
     ("withheld_events", None),
+    ("worked_examples", None),
 ];
 
 const _: () = assert!(CAPABILITIES.len() <= 64, "Capabilities is a 64-bit set");
@@ -406,6 +407,9 @@ fn event_needs(event: &Event) -> Needs {
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
         E::ConflictTableLoaded { .. } => Needs::Capability("composition_table"),
         E::Reserved { .. } => Needs::Capability("reservations"),
+        E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
+            Needs::Capability("worked_examples")
+        }
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
         // Added at version 4 without a new version (roadmap B28 and C9).
