@@ -233,26 +233,49 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
 }
 
 #[test]
-fn the_views_are_live_and_value_with_health_under_the_canvas() {
+fn the_views_are_live_and_value_with_problems_under_the_canvas() {
     let markup = &SHELL[SHELL.find("<body>").unwrap()..SHELL.find("<script>").unwrap()];
     assert!(!markup.contains("id=\"view-files\""), "a Files tab");
     assert!(markup.contains("id=\"view-live\""));
     assert!(markup.contains("id=\"view-value\""));
     assert!(!markup.contains("The Value view arrives with /api/value"));
-    // Coordinator health is a collapsed section of its own, after the
-    // canvas and outside the Files panels the demo shows.
-    let health = markup
-        .find("<details class=\"panel health\" id=\"health-more\"")
-        .expect("a collapsed health section");
-    let tag = &markup[health..health + markup[health..].find('>').unwrap()];
-    assert!(!tag.contains(" open"), "{tag}");
-    assert!(markup.find("id=\"live-view\"").unwrap() < health);
+    // The owner's design pass (issue #730): no subtitle, no workspace and
+    // branch list, no Pause, no footer and no Coordinator health.
+    for gone in [
+        "id=\"context\"",
+        "id=\"live-repo\"",
+        "id=\"live-branch\"",
+        "data-hero-play",
+        "data-status-agents",
+        "<footer",
+        "Coordinator health",
+        "id=\"health-more\"",
+    ] {
+        assert!(!markup.contains(gone), "{gone}");
+    }
+    assert!(markup.contains("<span id=\"live-agents\">0 agents active</span>"));
+    assert!(markup.contains(
+        "<p class=\"live-status\"><span data-status-held>0 writes</span> held in the last 10 min</p>"
+    ));
+    // + and − are drawn, not typed, so they sit centered.
+    for zoom in ["data-cam=\"in\"><svg", "data-cam=\"out\"><svg"] {
+        assert!(markup.contains(zoom), "{zoom}");
+    }
+    // What is not coordinated is a section of its own, hidden until there
+    // is a problem, after the canvas and outside the Files panels the demo
+    // shows.
+    let problems = markup
+        .find("<section class=\"panel uncoordinated\" id=\"uncoordinated\"")
+        .expect("a section for what is not coordinated");
+    let tag = &markup[problems..problems + markup[problems..].find('>').unwrap()];
+    assert!(tag.ends_with(" hidden"), "{tag}");
+    assert!(markup.find("id=\"live-view\"").unwrap() < problems);
     let files = markup.find("<div id=\"files-view\" hidden>").unwrap();
-    let between = &markup[files..health];
+    let between = &markup[files..problems];
     assert_eq!(
         between.matches("<div").count(),
         between.matches("</div>").count(),
-        "health is inside the Files panels"
+        "the section is inside the Files panels"
     );
     let script = &SHELL[SHELL.find("<script>").unwrap()..];
     // An old link to the Files view lands on Live.

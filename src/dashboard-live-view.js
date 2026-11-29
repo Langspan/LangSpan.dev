@@ -316,8 +316,7 @@ var LangSpanLiveView = (function () {
     const isStatic = () => reduce.matches || forcedStatic;
     const canvas = $("[data-canvas]"), world = $("[data-world]"), gutter = $("[data-gutter]");
     const layer = $("[data-cards]"), wireLayer = $("[data-wires]"), labelLayer = $("[data-wire-labels]");
-    const countAgents = $("[data-status-agents]"), countHeld = $("[data-status-held]");
-    const playBtn = $("[data-hero-play]");
+    const countHeld = $("[data-status-held]");
     const pop = $("[data-pop]"), popBody = $("[data-pop-body]");
     const followBtn = $('[data-cam="follow"]');
     $("[data-static]")?.remove();
@@ -558,7 +557,6 @@ var LangSpanLiveView = (function () {
       }
       drawChains(st, viewL, viewR, margin);
       for (const [key, b] of labelPool) if (!wantW.has(key)) { if (b === document.activeElement) continue; b.remove(); labelPool.delete(key); }
-      if (!last || last.status[0] !== st.status[0]) countAgents.textContent = st.status[0] + (st.status[0] === 1 ? " agent" : " agents");
       if (!last || last.status[1] !== st.status[1]) countHeld.textContent = st.status[1] + (st.status[1] === 1 ? " write" : " writes");
       last = st;
       return st;
@@ -595,14 +593,13 @@ var LangSpanLiveView = (function () {
 
     /* The clock. Left alone, a recording loops and live work plays up to the
        newest card and rests there. Any interaction pauses it; it resumes from
-       the current beat after IDLE_MS without interaction, or at once on Play
-       or Follow newest. A visitor's Pause stays paused. */
+       the current beat after IDLE_MS without interaction, or at once on
+       Follow newest. It holds while a card's details are open. */
     const IDLE_MS = 8000;
     // Live work that arrives while the clock is behind plays at most this
     // far back from the newest card.
     const CATCH_UP_S = 3;
-    let elapsed = 0, playing = !isStatic(), held = false, visible = !("IntersectionObserver" in window), lastNow = 0, raf = 0, idle = 0;
-    const sync = () => { playBtn.textContent = playing ? "Pause" : "Play"; playBtn.setAttribute("aria-label", playing ? "Pause the view" : "Play the view"); };
+    let elapsed = 0, playing = !isStatic(), visible = !("IntersectionObserver" in window), lastNow = 0, raf = 0, idle = 0;
     function tick(now) {
       raf = 0;
       if (!playing || !visible || document.hidden) return;
@@ -614,22 +611,23 @@ var LangSpanLiveView = (function () {
       raf = requestAnimationFrame(tick);
     }
     function start() { if (!raf && playing && visible && !document.hidden) { lastNow = 0; raf = requestAnimationFrame(tick); } }
-    function stop() { playing = false; if (raf) cancelAnimationFrame(raf); raf = 0; sync(); }
-    function resume() { clearTimeout(idle); idle = 0; held = false; closePop(); follow(); playing = true; sync(); start(); }
+    function stop() { playing = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
+    function resume() { clearTimeout(idle); idle = 0; closePop(); follow(); playing = true; start(); }
+    // Resume once the view has been left alone for IDLE_MS with no details open.
+    function idleResume() { idle = setTimeout(() => { if (!pop.hidden) idleResume(); else if (!isStatic()) resume(); }, IDLE_MS); }
     function touched() {
-      if (isStatic() || held) return;
+      if (isStatic()) return;
       if (playing) stop();
       clearTimeout(idle);
-      idle = setTimeout(() => { if (!held && !isStatic()) resume(); }, IDLE_MS);
+      idleResume();
     }
-    playBtn.addEventListener("click", () => { if (playing) { held = true; clearTimeout(idle); stop(); } else resume(); });
 
     $("[data-camera]").hidden = false;
     $("[data-camera]").addEventListener("click", (e) => {
       const b = e.target.closest("[data-cam]");
       if (!b) return;
       const kind = b.dataset.cam;
-      if (kind === "follow") { if (cam.mode === "flow") { freeCamera(); touched(); } else { follow(); if (!held && !isStatic()) resume(); } return; }
+      if (kind === "follow") { if (cam.mode === "flow") { freeCamera(); touched(); } else { follow(); if (!isStatic()) resume(); } return; }
       touched();
       if (kind === "in") zoomAt(P.zoom.step);
       else if (kind === "out") zoomAt(1 / P.zoom.step);
@@ -681,7 +679,7 @@ var LangSpanLiveView = (function () {
       else if (e.key === "+" || e.key === "=") { e.preventDefault(); touched(); zoomAt(P.zoom.step); }
       else if (e.key === "-" || e.key === "_") { e.preventDefault(); touched(); zoomAt(1 / P.zoom.step); }
       else if (e.key === "0") { e.preventDefault(); touched(); fit(); }
-      else if (e.key === "l" || e.key === "L") { e.preventDefault(); follow(); if (!held && !isStatic()) resume(); }
+      else if (e.key === "l" || e.key === "L") { e.preventDefault(); follow(); if (!isStatic()) resume(); }
     });
     canvas.addEventListener("focusin", (e) => { if (!pop.contains(e.target)) touched(); });
     const relayout = () => { L = null; layout(); renderAt(elapsed); };
@@ -815,13 +813,13 @@ var LangSpanLiveView = (function () {
     layout();
     elapsed = isStatic() || V.live ? V.T.final_s : 0;
     renderAt(elapsed);
-    sync(); syncFollow(); start();
+    syncFollow(); start();
     return {
       element: root, get timing() { return V.T; }, renderAt, frameState: (t) => V.frameState(t),
       layout: () => L, camera: () => ({ ...cam }), relayout, frameFor: (i) => V.frameFor(L, i), update,
       // For films: keep the flow at a given scale (1 is the default view).
       flowScale: (s) => { cam.mode = "flow"; cam.fs = s; syncFollow(); },
-      clock: () => ({ elapsed, playing, held, visible, running: !!raf, resumeScheduled: !!idle }),
+      clock: () => ({ elapsed, playing, visible, running: !!raf, resumeScheduled: !!idle }),
     };
   }
 
