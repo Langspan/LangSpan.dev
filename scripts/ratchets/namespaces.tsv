@@ -100,6 +100,7 @@ allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output
 allow	integrate	test_output
+allow	integrate	journal
 allow	landing	definitions
 allow	landing	integrate
 allow	landing	rewrite

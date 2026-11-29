@@ -190,6 +190,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before == ["catch-up"],
+        values: &["--remote", "--onto", "--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
         values: &["--onto"],
         ..Flags::NONE

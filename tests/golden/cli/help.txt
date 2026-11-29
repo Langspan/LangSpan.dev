@@ -144,6 +144,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   ship BRANCH --sync [--remote NAME] [--root DIR]
                                  Merge the remote's default branch into its BRANCH in
                                  memory and push the merge, as for ship
+  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
+                                 Bring this checkout's branch up to date with the
+                                 remote's BRANCH (default: the same name) file by file:
+                                 a file nobody edits takes the new version, an edited
+                                 one gets the change merged into its working copy. Any
+                                 conflict with an edit changes nothing (exit 1). The
+                                 sessions editing those files are told
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

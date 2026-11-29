@@ -379,6 +379,18 @@ same: --json --state-dir --root --remote --home
 every other option
   exit 1: {"level":"error","message":"option {option} is not valid for this command"}
 
+## langspan catch-up
+alone: exit 1: {"level":"error","message":"$TMP is not in a Git checkout; run catch-up in the checkout to bring up to date, or name it with --root. Nothing was changed"}
+same: --json --state-dir --remote --onto --home
+--apply
+  exit 1: {"level":"error","message":"catch-up has no dry run and takes no --apply: it changes the checkout when run"}
+--help -h
+  exit 0: the help
+--root
+  exit 1: {"level":"error","message":"$TMP/root is not in a Git checkout; run catch-up in the checkout to bring up to date, or name it with --root. Nothing was changed"}
+every other option
+  exit 1: {"level":"error","message":"option {option} is not valid for this command"}
+
 ## langspan land-queue w --onto main
 alone: exit 1: {"level":"error","message":"coordination unavailable: No such file or directory (os error 2); start `langspan daemon --state-dir <dir>`"}
 same: --json --apply --state-dir --home

@@ -228,6 +228,15 @@ Fixed on `main` since the validation:
   watcher now exits 0 at once unless `CLAUDE_CODE_ENTRYPOINT` is `cli`
   ([ADR 0002](adr/0002-claude-code-adapter.md)). Tested with the real hook
   binary against a real coordinator (`tests/between_steps.rs`); the live
+- Issue #728: `langspan catch-up` brings a shared checkout's branch up to
+  date with its integration branch file by file: files nobody edits take the
+  new version, edited ones get the incoming change merged into their working
+  copy, and any conflict with an edit changes nothing. The sessions whose
+  edits were merged into or hold it back are told through the coordinator.
+  Tested with real Git and a bare remote, and with a real coordinator and the
+  Claude Code hook carrying the message to the edited session's next prompt
+  (`tests/catch_up.rs`). Pending: running it after each `langspan land`, and
+  checkouts whose filters rewrite files.
   headless run (`tests/live/claude_headless.rs`, run by the owner) and a
   benchmark trial of the LangSpan arm are pending.
 
