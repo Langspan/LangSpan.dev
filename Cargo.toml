@@ -62,6 +62,11 @@ path = "tests/live/claude_doctor.rs"
 name = "claude_between_steps"
 path = "tests/live/claude_between_steps.rs"
 
+# Issue #85: a published release, its install script and npm launcher; ignored.
+[[test]]
+name = "release_install"
+path = "tests/live/release_install.rs"
+
 [profile.release]
 lto = "thin"
 strip = true
