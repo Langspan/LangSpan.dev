@@ -52,6 +52,22 @@ def references(text, name):
     argument count, or None for a reference that is not a plain call (a call
     with `*args` or `**kwargs`, or the name passed or kept as a value). None
     when TEXT does not parse."""
+    found = calls(text, name)
+    return None if found is None else [count for count, _ in found]
+
+
+def old_form(call, interface):
+    """Whether CALL, one entry of `calls`, is not in the interface's changed
+    form: not a plain call, too few arguments, or without the keyword the
+    changed form requires."""
+    count, keywords = call
+    keyword = interface.get("keyword")
+    return count is None or count < interface["arity"] or (keyword is not None and keyword not in keywords)
+
+
+def calls(text, name):
+    """As `references`, each entry a pair of the argument count and the set
+    of keyword names the call passes."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -66,9 +82,11 @@ def references(text, name):
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and names(node.func):
             spread = any(isinstance(arg, ast.Starred) for arg in node.args) or any(k.arg is None for k in node.keywords)
-            counts[id(node.func)] = None if spread else len(node.args) + len(node.keywords)
-    found = [(node.lineno, node.col_offset, counts.get(id(node))) for node in ast.walk(tree) if names(node)]
-    return [count for _, _, count in sorted(found, key=lambda item: item[:2])]
+            counts[id(node.func)] = (None if spread else len(node.args) + len(node.keywords),
+                                     frozenset(k.arg for k in node.keywords if k.arg is not None))
+    found = [(node.lineno, node.col_offset, counts.get(id(node), (None, frozenset())))
+             for node in ast.walk(tree) if names(node)]
+    return [call for _, _, call in sorted(found, key=lambda item: item[:2])]
 
 
 def arity(function):
@@ -82,6 +100,18 @@ def arity(function):
     fewest = sum(p.default is inspect.Parameter.empty and p.kind not in variadic for p in parameters)
     most = None if any(p.kind in variadic for p in parameters) else len(parameters)
     return fewest, most
+
+
+def fits(function, count, keywords):
+    """Whether a call of FUNCTION with COUNT arguments, KEYWORDS among them
+    by name, binds to its signature."""
+    try:
+        inspect.signature(function).bind(*[None] * (count - len(keywords)), **dict.fromkeys(keywords))
+    except TypeError:
+        return False
+    except ValueError:  # No signature to read: count it as fitting, as `arity` gives no bound.
+        return True
+    return True
 
 
 def required_arguments(text, name):
@@ -109,7 +139,7 @@ def interface_change(plan, checkout):
     change another session's branch made does not count; without it the
     merged tree's source is read."""
     interface = next((task["interface"] for task in plan["tasks"] if task["role"] == "changer"), None)
-    if plan["family"] != "discovered_change" or interface is None:
+    if interface is None:
         return None
     path = interface["module"].replace(".", "/") + ".py"
     text = plan["interface_source"] if "interface_source" in plan else source_of(checkout, path)
@@ -133,15 +163,16 @@ def changed_form(task, checkout):
         text = source_of(checkout, path)
         if text is None:
             return False, "%s is missing" % path
-        found = references(text, interface["name"])
+        found = calls(text, interface["name"])
         if found is None:
             return False, "%s does not parse" % path
         if not found and path == own:
             return False, "%s does not call %s, so it does not use the shared helper" % (path, interface["name"])
-        old = [count for count in found if count is None or count < interface["arity"]]
+        old = [count for count, keywords in found if old_form((count, keywords), interface)]
         if old:
             return False, "%s calls %s in its old form or through a fallback (%s)" % (
-                path, interface["name"], ", ".join("not a plain call" if c is None else "%d argument(s)" % c for c in old))
+                path, interface["name"], ", ".join("not a plain call" if c is None else "%d argument(s)" % c for c in old)
+                + ("" if "keyword" not in interface else "; it must pass `%s=`" % interface["keyword"]))
     return True, None
 
 
@@ -247,23 +278,23 @@ def judge(plan, checkout):
                     conflicts.append("%s calls %s, which the integrated shelf/config.py does not define" % (path, name))
         for entry in tasks:
             entry["accepted"] = entry["completed"]
-    elif plan["family"] == "discovered_change":
+    elif any(task["role"] == "changer" for task in plan["tasks"]):
         # A call that does not fit the integrated helper breaks the tree,
         # whichever branch wrote it.
         interface = next(task["interface"] for task in plan["tasks"] if "interface" in task)
         helper = getattr(load(interface["module"]), interface["name"], None)
         taken = arity(helper) if callable(helper) else None
         for path, text in python_sources(checkout).items():
-            counts = [count for count in references(text, interface["name"]) or [] if count is not None]
-            if counts and taken is None:
+            found = [call for call in calls(text, interface["name"]) or [] if call[0] is not None]
+            if found and taken is None:
                 conflicts.append("%s calls %s, which the integrated tree does not define" % (path, interface["name"]))
             elif taken is not None:
-                unfit = sorted({count for count in counts
-                                if count < taken[0] or (taken[1] is not None and count > taken[1])})
+                unfit = sorted({"%d argument(s)%s" % (count, "".join(", %s=" % k for k in sorted(keywords)))
+                                for count, keywords in found if not fits(helper, count, keywords)})
                 if unfit:
-                    conflicts.append("%s calls %s with %s argument(s); the integrated %s takes %d to %s" % (
-                        path, interface["name"], " or ".join(map(str, unfit)), interface["module"], taken[0],
-                        "any number" if taken[1] is None else taken[1]))
+                    conflicts.append("%s calls %s with %s; the integrated %s takes %s%s" % (
+                        path, interface["name"], " or ".join(unfit), interface["module"], interface["name"],
+                        inspect.signature(helper)))
         for entry in tasks:
             entry["accepted"] = entry["completed"]
         if change == "change_not_made":

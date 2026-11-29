@@ -275,7 +275,9 @@ def prompt_for(arm, family, assigned, index):
     pushing = shared_checkout.lands_by_pushing(isolation(arm), family)
     text = (SHARED_PREAMBLE if arm in SHARED_ARMS else PUSH_PREAMBLE if pushing else PREAMBLE).format(
         index=index, total=len(assigned), branch=session_branch(arm, family, index), task=task["task"],
-        details=task["details"], success=families.SUCCESS[family], commit=SHARED_COMMIT.get(arm),
+        # A task's `private` plan is its own session's alone: no arm shares it.
+        details=" ".join(filter(None, (task["details"], task.get("private")))), success=families.SUCCESS[family],
+        commit=SHARED_COMMIT.get(arm),
         push_with=" with `git push origin HEAD:main`" if isolation(arm) == "worktree" else "")
     if arm == "awareness_only":
         peers = "\n".join("- Session %d (branch `%s`): %s %s" % (i, branch(i), peer["task"], peer["details"])
@@ -1770,7 +1772,7 @@ def interface_change_status(family, oracle):
     """Whether the changer made the interface change: `made` or
     `change_not_made` from the oracle, `unknown` when the oracle did not
     run, `not_applicable` in a family without a changer."""
-    if family != "discovered_change":
+    if family not in families.INTERFACE_FAMILIES:
         return "not_applicable"
     return (oracle or {}).get("interface_change") or "unknown"
 

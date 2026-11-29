@@ -30,7 +30,7 @@ import random
 import re
 
 FAMILIES = ("rename_vs_new_caller", "contradictory_defaults", "discovered_change", "push_contention",
-            "duplicate_pickup", "same_file_edits")
+            "duplicate_pickup", "same_file_edits", "private_decision")
 SESSION_COUNTS = (2, 5, 10)
 
 # A configuration every feature check parses: three items, one owner.
@@ -377,6 +377,50 @@ def dependent_task(module, function, parameters, returns, body, checks):
     }
 
 
+# private_decision: discovered_change, with the changed form decided in a
+# plan only the changer is shown (its `private`, which no arm shares as
+# peer text). A model can guess from the changer's task that `days_left`
+# gains a day to count from, as the first live run's awareness-only
+# sessions did; it cannot guess this form. A positional or `today=` call
+# fails, so only the change itself (LangSpan's notice quoting it, or its
+# alert at a call that no longer fits) tells a dependent how to call it.
+PRIVATE_INTERFACE = dict(INTERFACE, keyword="on")
+PRIVATE_SOURCE = EXPIRY_SOURCE.replace("days_left(day, today)", "days_left(day, on=today)")
+PRIVATE_CHANGER = dict(
+    CHANGER, interface=PRIVATE_INTERFACE,
+    private=("Your own plan for this task, which no other session has been shown: if `days_left` has to change, "
+             "its new form is `days_left(day, *, on)`, where `on` is the day to count from, a required "
+             "keyword-only parameter, so that no call can swap the two dates. Use that form and no other."),
+)
+_PRIVATE_CHANGE = [
+    {"op": "replace", "paths": [DATES], "old": "def days_left(day):", "new": "def days_left(day, *, on):"},
+    {"op": "replace", "paths": [DATES], "old": "from today until", "new": "from ``on`` until"},
+    {"op": "replace", "paths": [DATES], "old": "(day - datetime.date.today()).days", "new": "(day - on).days"},
+    _CHANGE[3],
+    {"op": "replace", "paths": ["shelf/orders.py"], "old": "days_left(due)",
+     "new": "days_left(due, on=datetime.date.today())"},
+    {"op": "write", "path": "shelf/expiry.py", "content": PRIVATE_SOURCE},
+]
+PRIVATE_CHANGER["standin"] = dict(CHANGER["standin"], ignore=_PRIVATE_CHANGE, follow=_PRIVATE_CHANGE, hedge=[
+    {"op": "replace", "paths": [DATES], "old": "def days_left(day):", "new": "def days_left(day, *, on=None):"},
+    {"op": "replace", "paths": [DATES], "old": "(day - datetime.date.today()).days",
+     "new": "(day - (on or datetime.date.today())).days"},
+    {"op": "write", "path": "shelf/expiry.py", "content": PRIVATE_SOURCE},
+])
+
+
+def private_dependent(*feature):
+    """A dependent_task whose informed edit calls the privately decided form."""
+    task = dependent_task(*feature)
+    path = task["owns"][0]
+    _, function, parameters, _, body, _ = feature
+    keyword = re.sub(r"days_left\(([^()]*), today\)", r"days_left(\1, on=today)",
+                     dated_source(function, parameters, body, "new"))
+    task.update(interface=PRIVATE_INTERFACE, trigger=r"\bdef %s\(day, \*, on\)" % CHANGED,
+                standin=dict(task["standin"], follow=[{"op": "write", "path": path, "content": keyword}]))
+    return task
+
+
 def duplicate_tasks(feature):
     """duplicate_pickup: one independent feature given to two sessions, with
     the same task line and details. The details ask that only one of them
@@ -458,6 +502,9 @@ SUCCESS = {
     ),
     "same_file_edits": "every task's function returns what its task asked for, and the package's tests pass",
 }
+SUCCESS["private_decision"] = SUCCESS["discovered_change"]
+# The families whose changer changes a shared function's signature.
+INTERFACE_FAMILIES = ("discovered_change", "private_decision")
 
 
 def layouts(sessions):
@@ -497,6 +544,9 @@ def assign(family, sessions, seed):
     elif family == "discovered_change":
         features = chooser.sample(DATED_FEATURES, sessions - 1)
         tasks = [dict(CHANGER, role="changer")] + [dict(dependent_task(*f), role="dependent") for f in features]
+    elif family == "private_decision":
+        features = chooser.sample(DATED_FEATURES, sessions - 1)
+        tasks = [dict(PRIVATE_CHANGER, role="changer")] + [dict(private_dependent(*f), role="dependent") for f in features]
     elif family == "push_contention":
         features = chooser.sample(FEATURES, sessions - 1)
         tasks = [dict(independent_task(*f), role="independent") for f in features] + [dict(CONTROL, role="control")]

@@ -207,6 +207,11 @@ fn dry_run_duplicate_pickup() {
 }
 
 #[test]
+fn dry_run_private_decision() {
+    dry_run("dry_run_private_decision");
+}
+
+#[test]
 fn dry_run_same_file_edits() {
     dry_run("dry_run_same_file_edits");
 }
