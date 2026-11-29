@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.17.0](https://github.com/Langspan/LangSpan.dev/compare/v0.16.2...v0.17.0) (2026-11-29)
+
+
+### Features
+
+* index C++ source and headers (.cpp, .hpp and the rest) ([2b840b1](https://github.com/Langspan/LangSpan.dev/commit/2b840b1a01a655d8421328724c44111fee5582ed))
+* index PHP source (.php) ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* langspan conformance run replays the protocol's vectors against any coordinator ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* langspan message --now, answered as pushed or with the reason it was not ([41c30f0](https://github.com/Langspan/LangSpan.dev/commit/41c30f070113765856e7859da142676f7e005c2d))
+* Moments tour and Scoreboard on the dashboard page ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* publish each release to the Homebrew tap ([41c30f0](https://github.com/Langspan/LangSpan.dev/commit/41c30f070113765856e7859da142676f7e005c2d))
+* publish langspan and @langspan/client to npm ([2b840b1](https://github.com/Langspan/LangSpan.dev/commit/2b840b1a01a655d8421328724c44111fee5582ed))
+* push a --now message into the recipient's Claude Code session through its langspan mcp process ([41c30f0](https://github.com/Langspan/LangSpan.dev/commit/41c30f070113765856e7859da142676f7e005c2d))
+* record, list and forget standing decisions ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* tell a session when its issue's area is at the work-in-progress limit ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* **windows:** exec-bit checks through one helper, and the Windows owner-only rule in the threat model ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* **windows:** owner-only state files and directories in the langspan crate through langspan-windows ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* **windows:** process control through job objects in the langspan crate ([2b840b1](https://github.com/Langspan/LangSpan.dev/commit/2b840b1a01a655d8421328724c44111fee5582ed))
+* **windows:** terminate_process ends one of the user's processes, in langspan-windows ([2b840b1](https://github.com/Langspan/LangSpan.dev/commit/2b840b1a01a655d8421328724c44111fee5582ed))
+
+
+### Bug fixes
+
+* a refused push-turn or reservation event leaves the state unchanged ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* keep the push-turn refusal fix within the size ratchet ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* the stand-in ends only once its peers show edits in every mode, so a dry run is never briefed too late ([41c30f0](https://github.com/Langspan/LangSpan.dev/commit/41c30f070113765856e7859da142676f7e005c2d))
+* trunk's owner-only and demo-quote tests on macOS and the new quickstart ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+* untrack the absolute node_modules symlink and date v0.16.0 29 November ([#771](https://github.com/Langspan/LangSpan.dev/issues/771)) ([d71e37c](https://github.com/Langspan/LangSpan.dev/commit/d71e37c6928c9affd2d4f16751e8ccc58337e290))
+
 ## [0.16.2](https://github.com/Langspan/LangSpan.dev/compare/v0.16.1...v0.16.2) (2026-11-29)
 
 
