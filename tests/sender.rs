@@ -65,7 +65,7 @@ impl Fixture {
         }
         let fixture = Self { base, child };
         for session in [ALICE, BOB] {
-            fixture.hook(json!({
+            fixture.host_event(json!({
                 "session_id": session, "transcript_path": "/dev/null",
                 "cwd": fixture.work(), "hook_event_name": "SessionStart",
                 "source": "startup",
@@ -83,7 +83,7 @@ impl Fixture {
     }
 
     /// The reply's additional context, when the hook sent one.
-    fn hook(&self, event: Value) -> Option<String> {
+    fn host_event(&self, event: Value) -> Option<String> {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.state())
@@ -119,7 +119,7 @@ impl Fixture {
     }
 
     fn bash(&self, session: &str, phase: &str, call: &str, command: &str) {
-        self.hook(json!({
+        self.host_event(json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": phase,
             "tool_name": "Bash", "tool_use_id": call,
             "tool_input": {"command": command, "description": "test command"},
@@ -167,7 +167,7 @@ impl Fixture {
     }
 
     fn briefing(&self, session: &str) -> String {
-        self.hook(json!({
+        self.host_event(json!({
             "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
             "hook_event_name": "UserPromptSubmit", "prompt": "continue",
         }))

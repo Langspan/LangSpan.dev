@@ -183,7 +183,7 @@ pub fn runs_commit_mine(command: &str) -> bool {
 
 /// Whether a shell command runs `langspan message`, `handoff` or
 /// `remember`, which take their sender from the running call (issue #64).
-pub fn runs_sender_command(command: &str) -> bool {
+pub(crate) fn runs_sender_command(command: &str) -> bool {
     command.contains("langspan")
         && ["message", "handoff", "remember"]
             .iter()
@@ -201,7 +201,7 @@ pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<Strin
 
 /// The sessions with a `langspan message`, `handoff` or `remember` command
 /// running now in `workspace`, by the same records.
-pub fn sending_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
+pub(crate) fn sending_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
     running_sessions(state_dir, workspace, |record| record.names_sender)
 }
 

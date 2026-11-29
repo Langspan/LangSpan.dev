@@ -1243,19 +1243,7 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<SendMessageArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.forward(
-            args.request_id,
-            Command::SendMessage {
-                workspace_id: args.workspace_id,
-                from: Some(args.session_id),
-                to: args.to,
-                text: args.text,
-                paths: args.paths,
-                remote: args.remote,
-                sender_source: Some("mcp".into()),
-            },
-        )
-        .await
+        self.forward(args.request_id.clone(), args.command()).await
     }
 
     #[tool(
