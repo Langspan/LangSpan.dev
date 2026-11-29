@@ -438,6 +438,7 @@ Session
 SessionActivity
 SessionId
 SessionLiveness
+SessionUsage
 SettledOutcome
 ShownMessage
 Since
