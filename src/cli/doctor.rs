@@ -25,6 +25,16 @@ pub fn doctor(
     home: &UserHome,
     json: bool,
 ) -> Result<u8, crate::Error> {
+    Ok(report(&findings(state_dir, root, home)?, json))
+}
+
+/// What `doctor` found, each as whether it is fine and what it says. Reads
+/// only; `langspan_doctor` returns it over MCP (ADR 0025).
+pub(crate) fn findings(
+    state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    home: &UserHome,
+) -> Result<Vec<(bool, String)>, crate::Error> {
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
     note(
@@ -455,7 +465,17 @@ pub fn doctor(
     for text in gemini_leftovers(home, root) {
         note(false, text);
     }
-    Ok(report(&findings, json))
+    Ok(findings)
+}
+
+/// The `--json` form of `findings`, which `langspan_doctor` returns too.
+pub(crate) fn findings_json(findings: &[(bool, String)]) -> serde_json::Value {
+    let problems = findings.iter().filter(|(ok, _)| !ok).count();
+    let items: Vec<serde_json::Value> = findings
+        .iter()
+        .map(|(ok, text)| serde_json::json!({"ok": ok, "detail": text}))
+        .collect();
+    serde_json::json!({"problems": problems, "findings": items})
 }
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
@@ -463,14 +483,7 @@ pub fn doctor(
 fn report(findings: &[(bool, String)], json: bool) -> u8 {
     let problems = findings.iter().filter(|(ok, _)| !ok).count();
     if json {
-        let items: Vec<serde_json::Value> = findings
-            .iter()
-            .map(|(ok, text)| serde_json::json!({"ok": ok, "detail": text}))
-            .collect();
-        println!(
-            "{}",
-            serde_json::json!({"problems": problems, "findings": items})
-        );
+        println!("{}", findings_json(findings));
     } else {
         for (ok, text) in findings {
             println!("{} {text}", if *ok { "ok" } else { "FIX" });
