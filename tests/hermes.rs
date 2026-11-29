@@ -17,9 +17,8 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -28,7 +27,7 @@ const FIXTURE_ROOT: &str = "/work/demo";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: support::Owned,
 }
 
 #[derive(Debug)]
@@ -75,38 +74,10 @@ impl Fixture {
         git(&root, &["init", "--quiet", "-b", "main"]);
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         git(&root, &["add", "a.txt"]);
-        git(
-            &root,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@example.invalid",
-                "commit",
-                "--quiet",
-                "-m",
-                "init",
-            ],
-        );
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(base.join("state"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        git(&root, &["commit", "--quiet", "-m", "init"]);
         // Owned before anything can panic, so `Drop` stops it.
-        let fixture = Self {
-            base,
-            child: Some(child),
-        };
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
+        let daemon = support::coordinator(&base.join("state"));
+        Self { base, daemon }
     }
     fn root(&self) -> PathBuf {
         self.base.join("work")
@@ -165,10 +136,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -393,9 +360,7 @@ fn an_event_without_a_usable_identity_gets_no_decision() {
 #[test]
 fn with_the_daemon_stopped_a_write_proceeds_and_the_hook_logs_one_line() {
     let mut f = Fixture::new();
-    let mut child = f.child.take().unwrap();
-    child.kill().unwrap();
-    child.wait().unwrap();
+    f.daemon.stop();
     let run = f.hermes("pre-write.json");
     assert!(run.stdout.is_empty(), "no block: {run:?}");
     assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
