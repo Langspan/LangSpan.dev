@@ -240,3 +240,5 @@ export class Client {
     return (await this.send(command, options)).outcome;
   }
 }
+  "place_told",
+  "same_task",
