@@ -2940,10 +2940,9 @@ fn end_logged(state: &mut State, log: &mut Vec<RecordedEvent>, session: &str) {
 fn logged_ready() -> (State, Vec<RecordedEvent>) {
     let mut state = State::default();
     let mut log = Vec::new();
-    for event in [Event::Booted { generation: 1 }] {
-        apply(&mut state, &event).unwrap();
-        log.push(RecordedEvent { seq: 1, event });
-    }
+    let event = Event::Booted { generation: 1 };
+    apply(&mut state, &event).unwrap();
+    log.push(RecordedEvent { seq: 1, event });
     logged(
         &mut state,
         &mut log,
