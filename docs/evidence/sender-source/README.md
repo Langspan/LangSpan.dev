@@ -20,9 +20,11 @@ claude_sender --run-ignored only`
 
 ## Not shown
 
-- **Codex.** Only Claude Code was run; the issue's Codex real-host run is
-  still to do. The Codex, Gemini CLI and Cursor shell events are covered by
-  the constructed-event tests in `tests/sender.rs`.
+- **Codex and Cursor.** Only Claude Code was run on a real host (the owner
+  limits real-host runs to Claude Code). Constructed Codex and Cursor shell
+  events, through the real hook and a real daemon, are in
+  `tests/sender.rs`. Gemini CLI support is removed (ADR 0033), so it has no
+  case.
 - **Permission.** `--allowedTools` named only the one `langspan` binary for
   this throwaway repository; no mode that skips prompts was used.
 - **The reader's line.** That the reader's briefing reads the sender is
