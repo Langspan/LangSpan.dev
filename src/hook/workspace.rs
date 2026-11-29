@@ -64,6 +64,7 @@ pub fn resolve_workspace(
             resolved.code_briefing &= registration.code_briefing;
             resolved.presence &= registration.presence.shown;
             resolved.outline_reads &= registration.outline_reads;
+            resolved.usage &= registration.usage;
             resolved.presence_window_ms = registration.presence.window_ms();
         }
         _ => {

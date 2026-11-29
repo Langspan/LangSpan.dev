@@ -600,6 +600,7 @@ mod tests {
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 outline_reads: false,
+                usage: false,
                 vendor: crate::install::Vendor::Codex,
                 user_level: false,
             }

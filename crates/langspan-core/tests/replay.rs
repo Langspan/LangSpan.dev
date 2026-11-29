@@ -269,6 +269,7 @@ fn covering_line(event: &Event) -> usize {
         Event::ClockAnchored { .. } => 2,
         Event::WriteRefused { .. } => 27,
         Event::WriteWaited { .. } => 26,
+        Event::UsageRecorded { .. } => 124,
         Event::RefusalSettled { .. } => 35,
         Event::PolicySet { .. } => 14,
         Event::WorkspaceRegistered { .. } => 3,

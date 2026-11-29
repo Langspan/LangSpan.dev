@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
+use crate::TokenCounts;
 
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
@@ -69,6 +70,17 @@ pub enum Event {
         holder_session_id: Option<String>,
         waited_ms: u64,
         result: WaitResult,
+        at_ms: u64,
+        generation: u64,
+    },
+    /// One turn's token counts from the session's host transcript (issue
+    /// #92). Changes no state: `langspan usage` reads these from the log.
+    UsageRecorded {
+        session_id: String,
+        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        tokens: TokenCounts,
         at_ms: u64,
         generation: u64,
     },

@@ -1,12 +1,11 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
 use crate::flags::{ParsedOptions, number, parse_options, state_dir};
-use langspan::cli::options::{no_unused_options, outline_reads, presence, switch};
+use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
 use std::{path::PathBuf, process::ExitCode};
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
-    use std::os::unix::fs::OpenOptionsExt;
     // An earlier release's Gemini CLI hook: allowed, nothing coordinated or
     // recorded, whatever its options say (issue #246).
     if input
@@ -131,6 +130,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             presence: presence.shown,
             presence_window_ms: presence.window_ms(),
             outline_reads: outline_reads(&mut options)?,
+            usage: usage(&mut options)?,
         };
         no_unused_options(&options)?;
         if !(1..=60_000).contains(&config.ttl_ms)
@@ -176,29 +176,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             &config.state_dir,
             now + deadline.saturating_duration_since(now) / 2,
         );
-        // Opt-in, for capturing what a real host sends so it can become a
-        // fixture. Off unless the variable names an existing directory; a
-        // failure to write is ignored and never changes the hook's answer.
-        if let (Ok(bytes), Some(dir)) = (&input, std::env::var_os("LANGSPAN_CAPTURE_DIR")) {
-            let dir = PathBuf::from(dir);
-            if dir.is_dir() {
-                use std::io::Write;
-                let name = format!(
-                    "{}-{}-{}.json",
-                    args[1],
-                    std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0)
-                );
-                let _ = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(dir.join(name))
-                    .and_then(|mut file| file.write_all(bytes));
-            }
+        if let Ok(bytes) = &input {
+            capture(bytes, &args[1]);
         }
         let reply = match input {
             Ok(bytes) => match vendor {
@@ -266,5 +245,31 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             );
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Opt-in, for capturing what a real host sends so it can become a
+/// fixture. Off unless `LANGSPAN_CAPTURE_DIR` names an existing directory;
+/// a failure to write is ignored and never changes the hook's answer.
+fn capture(bytes: &[u8], event: &str) {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let Some(dir) = std::env::var_os("LANGSPAN_CAPTURE_DIR").map(PathBuf::from) else {
+        return;
+    };
+    if dir.is_dir() {
+        let name = format!(
+            "{event}-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(dir.join(name))
+            .and_then(|mut file| file.write_all(bytes));
     }
 }

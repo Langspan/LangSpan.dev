@@ -29,6 +29,7 @@ vectors! {
     ClockAnchored => "clock-anchored-event-v10.json",
     WriteRefused => "write-refused-event-v10.json",
     WriteWaited => "write-waited-event-v10.json",
+    UsageRecorded => "usage-recorded-event-v10.json",
     RefusalSettled => "refusal-settled-event-v10.json",
     PolicySet => "policy-set-event-v10.json",
     WorkspaceRegistered => "workspace-registered-event-v10.json",

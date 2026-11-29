@@ -11,8 +11,9 @@ use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
     KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
     Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind, Rewritten,
-    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, ToolIdentity, ToolResult,
-    TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
+    ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, TokenCounts, ToolIdentity,
+    ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck, WrittenLines, is_false, is_one,
+    is_zero_u64,
 };
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -647,6 +648,15 @@ pub enum Command {
     Count {
         days: Vec<u64>,
     },
+    /// Read-only, answered from the event log: the token counts recorded
+    /// per session and model (issue #92), in one workspace or in every one,
+    /// since `from_ms` (wall clock, Unix milliseconds) when given.
+    Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_ms: Option<u64>,
+    },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
     StatusLine {
@@ -703,6 +713,15 @@ pub enum Command {
         changed: Vec<ObservedFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
+    },
+    /// One turn's token counts, read by the hook from its host's transcript
+    /// when usage is on (issue #92), recorded as `UsageRecorded`. `model`
+    /// is the last one the turn named.
+    RecordUsage {
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        tokens: TokenCounts,
     },
     // -----------------------------------------------------------------------
     // The source graph

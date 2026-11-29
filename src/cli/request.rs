@@ -276,6 +276,7 @@ pub(crate) fn request(
                     langspan::store::wall_now_ms(),
                 )?,
             },
+            ["usage", workspace @ ..] if workspace.len() <= 1 => usage(workspace, &mut options)?,
             ["report", workspace] => Command::Report {
                 workspace_id: (*workspace).into(),
                 from_ms: match options.remove("--since") {
@@ -437,6 +438,7 @@ pub(crate) fn request(
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Today { .. }
+                | Command::Usage { .. }
                 | Command::Report { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
@@ -552,6 +554,19 @@ fn sender(
     given: Option<String>,
 ) -> Result<Option<String>, langspan::Error> {
     Ok(langspan::shell::sender::resolve(state_dir, &std::env::current_dir()?, given)?.0)
+}
+
+/// `usage [WORKSPACE] [--since RFC3339]` (issue #92).
+fn usage(
+    workspace: &[&str],
+    options: &mut BTreeMap<String, String>,
+) -> Result<Command, langspan::Error> {
+    let since = options.remove("--since");
+    let from_ms = since.map(|time| langspan::today::parse_rfc3339(&time));
+    Ok(Command::Usage {
+        workspace_id: workspace.first().map(|id| (*id).into()),
+        from_ms: from_ms.transpose()?,
+    })
 }
 
 fn intent_command(

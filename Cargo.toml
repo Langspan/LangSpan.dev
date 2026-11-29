@@ -51,6 +51,11 @@ path = "tests/live/claude_since.rs"
 name = "claude_activity"
 path = "tests/live/claude_activity.rs"
 
+# Issue #92: token counts recorded at each stop on a real host; ignored.
+[[test]]
+name = "claude_usage"
+path = "tests/live/claude_usage.rs"
+
 # Issue #64: the sender of a message from the agent's Bash tool on a real host; ignored.
 [[test]]
 name = "claude_sender"

@@ -54,6 +54,7 @@ mod replay;
 mod report_reader;
 mod retention;
 mod scan;
+mod usage;
 
 pub(crate) use event_reader::{Committed, EventReader};
 use paging::workspace_page;
@@ -261,6 +262,7 @@ impl Store {
         connection.execute_batch(FORGOTTEN_INDEX)?;
         connection.execute_batch(RETRACTED_INDEX)?;
         connection.execute_batch(MOVES_INDEX)?;
+        connection.execute_batch(usage::USAGE_INDEX)?;
 
         if version < 4 {
             // Version 4 adds retention: each record's wall-clock time and the
@@ -527,6 +529,10 @@ impl Store {
                 from_ms,
             } => self.report(workspace_id, *from_ms, wall_now_ms())?,
             Command::Count { days } => self.count(days)?,
+            Command::Usage {
+                workspace_id,
+                from_ms,
+            } => self.usage(workspace_id.as_deref(), *from_ms)?,
             Command::History {
                 workspace_id,
                 name,

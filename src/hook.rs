@@ -24,6 +24,7 @@ mod rename_hold;
 mod search_context;
 mod shell_hooks;
 mod tool_call;
+mod usage;
 mod workspace;
 pub use crate::briefing::BRIEFING_LIMIT;
 use crate::briefing::preview::fits_whole;

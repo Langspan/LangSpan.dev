@@ -236,6 +236,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  What each session did since local midnight (or the
                                  time given), refusals by kind, checks, landings, and
                                  what is still open. Reads only; acknowledges nothing
+  usage [WORKSPACE] [--since RFC3339]
+                                 Tokens per session, host and model, as hooks
+                                 installed with --usage on recorded them at each stop.
+                                 Tokens only; a cost column appears only when
+                                 prices.json in the state directory gives prices,
+                                 and says it is computed from that file
   report WORKSPACE [--since RFC3339]
                                  Per session and per host kind: edits admitted, those
                                  not compared with a read, shell writes seen only
@@ -463,12 +469,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  --outline-reads on (off by default; Claude Code
                                  and Cursor) refuses a session's first whole read
                                  of a large indexed file once, with the file's
-                                 definitions and their lines as the reason
+                                 definitions and their lines as the reason.
+                                 --usage on (off by default; Claude Code) records
+                                 each turn's token counts from the transcript at
+                                 its stop; off, no transcript is opened
   hooks install claude-code|codex|cursor|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N] [--outline-reads on]
-                                 [--skill] [--apply]
+                                 [--usage on] [--skill] [--apply]
   hooks remove claude-code|codex|cursor|antigravity|gemini-cli --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
@@ -483,7 +492,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,cursor,antigravity]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--outline-reads on] [--skill] [--statusline on|off]
+          [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

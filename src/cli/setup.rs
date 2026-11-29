@@ -1,7 +1,7 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, outline_reads, presence, switch};
+use super::options::{no_unused_options, outline_reads, presence, switch, usage};
 use crate::install::detect::UserHome;
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -37,6 +37,7 @@ pub fn hooks(
             code_briefing: switch(options, "--code-briefing")?,
             presence: presence(options)?,
             outline_reads: outline_reads(options)?,
+            usage: usage(options)?,
         })
     } else {
         None
@@ -469,6 +470,7 @@ pub fn user_install(
     let share_prompt = switch(options, "--prompt-summary")?;
     let presence = presence(options)?;
     let outline_reads = outline_reads(options)?;
+    let usage = usage(options)?;
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
@@ -552,6 +554,7 @@ pub fn user_install(
         share_prompt,
         presence,
         outline_reads,
+        usage,
     });
     // Each host's entry: with `--mcp-tools hooked`, the Claude Code and Codex
     // entries list fewer tools while their hooks report (roadmap I11).

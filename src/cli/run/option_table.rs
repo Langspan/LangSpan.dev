@@ -90,6 +90,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "trail w",
     "today",
     "report w",
+    "usage",
     "count",
     "git-trouble w",
     "briefing stats w",
@@ -229,6 +230,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--max-hops", Some("2")),
     ("--mode", Some("between-steps")),
     ("--outline-reads", Some("on")),
+    ("--usage", Some("on")),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its
