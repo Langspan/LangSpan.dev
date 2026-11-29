@@ -336,6 +336,28 @@ record as it marks `commit --mine`'s, and the same missing-record error names
 the state directory. Other worktrees and machines are out of scope. The
 Claude Code run calling it before `commit --mine` is still to be retained.
 
+**4. A commit that removes a live peer's recent lines** (issue #737, added
+29 November 2026). The journal follows uncommitted lines, and `commit --mine`
+forgets a session's entries once they are committed. So a later commit by
+another session that removed those lines went through unremarked: in the
+shared checkout, a patch carrying the reverse of a peer's commit deleted its
+ADR 0055 eight minutes after it landed. Before it commits, `commit --mine` now
+reads the hunks it would take for removed lines that a live peer added. The
+peer's lines come from two places: its journaled writes still kept (a commit
+made outside `commit --mine` leaves them), and its `commit --mine` commits
+among `HEAD`'s last 64 reflog moves, whose message names the session
+(`src/ownership/reverts.rs`). A line counts only with at least four
+characters of text once trimmed, and not when this session's own writes
+added it too. Only a live session counts, as for the guard, so a session
+ID taken from the reflog is reported only when it is one the coordinator
+knows. Such a commit is held once (result `refused`, `reverts` naming the
+file, the lines and the session); run again, it commits. With the
+coordinator unreachable the check does not run, the commit goes ahead, and
+`reverts_unchecked` says why. The guard and the `pre-commit` hook do not
+apply this check yet, and a commit made with `git commit-tree` runs no
+LangSpan code at all. Tests: `tests/commit_revert.rs`, and on Claude Code
+`tests/live/claude_revert_hold.rs` ([evidence](../evidence/revert-hold/README.md)).
+
 ## Never covered
 
 - The hook fallback for Git before 2.36 (running files from the hooks

@@ -82,6 +82,11 @@ path = "tests/live/claude_land_skill.rs"
 name = "claude_skill_general"
 path = "tests/live/claude_skill_general.rs"
 
+# Issue #737: a commit removing a peer's just-committed line is held, naming it; ignored.
+[[test]]
+name = "claude_revert_hold"
+path = "tests/live/claude_revert_hold.rs"
+
 # Issue #88: the agent calls langspan_doctor on a real host; ignored.
 [[test]]
 name = "claude_doctor"
