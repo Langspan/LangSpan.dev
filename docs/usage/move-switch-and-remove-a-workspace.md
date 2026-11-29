@@ -34,7 +34,7 @@ user-level hooks derived from the old root, since new sessions there would
 claim it again; move or delete the old checkout and run the move without
 `--switch`, or register NEW_ROOT with `workspace add`. The ID, notes, pending
 messages, check records, landings, the automatic check and the remote setting
-are kept; an automatic check waiting or running in the old root is cancelled,
+are kept; an automatic check waiting or running in the old root is canceled,
 and the next writes in NEW_ROOT are checked there. File versions sessions read
 under the old root are dropped, so a session's next edit of an existing file
 has an unknown base until it reads it again; the next scan and the source

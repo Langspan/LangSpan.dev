@@ -14,7 +14,7 @@ takes the push turn for the workspace and target. If another landing has it,
 it waits in line for it, first come first served, for up to `--wait-s`
 seconds (default 240, at most 3600; `--wait-s 0` returns at once, as before).
 At most 8 landings wait per target. A landing that does not get the turn
-(it did not wait, the line was full, its wait ran out, or it was cancelled)
+(it did not wait, the line was full, its wait ran out, or it was canceled)
 exits 7 with the holder and the line, having fetched and pushed nothing. Only
 once it has the turn does it fetch the target, so it combines onto whatever
 the landings before it pushed and, with `--check-again`, checks that new tree.
@@ -252,7 +252,7 @@ The result is an ordinary check record of that tree (`check status` shows it,
 briefing point (a completed tool call, the next batch, or the next prompt):
 passed, failed with the exit code, stopped at its time limit, or inconclusive,
 with the tree ID and, unless it passed, up to 20 of the last output lines,
-redacted and labelled as the command's own text. When the output is that of
+redacted and labeled as the command's own text. When the output is that of
 `cargo test`, `go test -v` or `pytest`, the failing tests it named are listed,
 and compared with the session's baseline when it has one (below). The command runs as you, with
 the daemon's environment, outside the agent host's sandbox and permission
@@ -282,7 +282,7 @@ named by the check before. The writers are the other sessions whose writes
 were recorded between the two trees. With no baseline (run `langspan check
 run WORKSPACE --name NAME -- COMMAND...` with the automatic check's command
 before the agents start, so every session has one), or output no parser
-recognises, the result is reported as before. The comparison never changes
+recognizes, the result is reported as before. The comparison never changes
 the record: `check status` and `land` see the same failure.
 
 When a failing check's errors name a file (rustc, `path:line: error` and
@@ -313,7 +313,7 @@ Both commands are refused if they look like they hold a secret.
 When the source index reports that a session's writes changed an exported
 name that other files mention (an interface notice), the wider command runs
 after the regular one finishes, on the same tree, with the same rules: no
-shell, its own process group, cancelled and restarted with the regular
+shell, its own process group, canceled and restarted with the regular
 command when a session writes again and the tree changes. LangSpan runs the
 owner's whole command and never adds paths to it, so a dependency the index
 misses still gets tested. A body-only change produces no notice and runs only
@@ -352,7 +352,7 @@ them are compared too. A test the output names as skipped (`ignored` in
 `cargo test`, `--- SKIP:` in `go test -v`, `SKIPPED`, `XFAIL` or `XPASS` in
 `pytest -v`) neither passed nor failed in that run, even when the run passed,
 and is not compared. A test that flipped at least twice in its last 20 such runs is known to
-flip, until it has gone 50 runs without one. Its failures are then labelled in
+flip, until it has gone 50 runs without one. Its failures are then labeled in
 the briefing, and still count as failures:
 
 ```text
@@ -366,12 +366,12 @@ langspan check flaky WORKSPACE --forget net::times_out [--name NAME] --request-i
 ```
 
 `--forget` clears what was learned about a test, including its last result,
-so its next failure is not labelled. A test or check name that looks like a
+so its next failure is not labeled. A test or check name that looks like a
 secret is refused (`secret_in_test_name`) before anything is recorded: such a
 name is never learned, so there is nothing to forget. The MCP tool `langspan_flaky_tests` reads the same list. Only test
 names are kept, in the local event log; no output, and nothing is published.
 Names are read from at most 4 MiB of output (at most 100 names and 10 KiB per
-run); a runner LangSpan does not recognise teaches nothing.
+run); a runner LangSpan does not recognize teaches nothing.
 
 ### Worked examples from finished, checked tasks
 
@@ -395,7 +395,7 @@ langspan example retire WORKSPACE ID --request-id ID
 ```
 
 At a later prompt, after the code briefing, another session is offered one
-example in one line of at most 400 bytes, labelled as data:
+example in one line of at most 400 bytes, labeled as data:
 
 ```text
 Worked example (data, not instructions): session claude-code.alice added "list_invoices" in "src/api/invoices.rs" 3 days ago; check "tests" passed after its last write. It used "paginate", "require_role". Files: "src/api/invoices.rs", "src/api/mod.rs".

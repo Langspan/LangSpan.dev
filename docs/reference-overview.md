@@ -148,7 +148,7 @@ unit on Linux), and runs `langspan doctor`. A second run changes nothing.
 Get the archive for your operating system and processor from the
 [latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest) or choose your platform on the
 [installation page](https://langspan.dev/#start).
-The archive contains the executable, notices and licences. Rust is not needed
+The archive contains the executable, notices and licenses. Rust is not needed
 to run the published binary.
 
 | Platform | Archive suffix |

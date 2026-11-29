@@ -1,6 +1,6 @@
 # ADR 0022: A file in conflict is refused at most once
 
-**Status:** Implementation decision, recorded 25 November 2026. The behaviour
+**Status:** Implementation decision, recorded 25 November 2026. The behavior
 shipped earlier and was described only in a planning note; the capability
 review of 25 November 2026 asked for this record (row B15).
 

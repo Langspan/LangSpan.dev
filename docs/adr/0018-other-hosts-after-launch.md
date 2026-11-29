@@ -98,7 +98,7 @@ nothing is held or refused through the text.
   any write, naming the lines. Markers are found by line, so a file that
   quotes a marker on a line of its own, even in a code block, is refused
   too. A later version that changes the text must
-  therefore recognise the earlier text before it can replace it.
+  therefore recognize the earlier text before it can replace it.
 - `--file` is a path inside `--root`, through no `..` and no symlinked
   folder; a symlinked file is refused. The installer's guarded writer makes
   the change. Nothing is staged or committed, and no state is kept.

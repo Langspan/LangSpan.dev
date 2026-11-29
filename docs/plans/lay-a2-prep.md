@@ -1,6 +1,6 @@
 # Plan: lay-a2-prep (LAYOUT.md wave 0, step A2)
 
-Refs #300, #372 (preparation only; neither closes). No behaviour change: no
+Refs #300, #372 (preparation only; neither closes). No behavior change: no
 Rust item changes, goldens byte-identical.
 
 ## What I found

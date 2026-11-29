@@ -98,7 +98,7 @@ Sessions are `gemini.<session_id>`, inside the existing ID grammar.
 
 **Answers.** A conflict or stale source is
 `{"decision":"deny","reason":...}`. The reason text is the same one the other
-hosts get, labelled as data, not instructions. Gemini sends it to the model as
+hosts get, labeled as data, not instructions. Gemini sends it to the model as
 the tool's error, and the turn continues. Context is
 `hookSpecificOutput.additionalContext`. Gemini adds it to the prompt on
 `BeforeAgent`, to the session's first turn (or, headless, the prompt) on
@@ -161,7 +161,7 @@ deny.
   their parent's was not checked.
 - **`read_many_files`** names globs, not files, so it is not recorded as a
   read. Its files can still be refused as stale on the next edit.
-- **No liveness.** Gemini runs as `node`, so no host process is recognised.
+- **No liveness.** Gemini runs as `node`, so no host process is recognized.
 - **Project hooks need a trusted folder.** With folder trust on, an untrusted
   folder's `.gemini/settings.json` is not loaded, and headless runs stop. (The
   configuration reference gives `security.folderTrust.enabled` a default of

@@ -11,7 +11,7 @@ Run from the repository root with the pinned Rust toolchain, a C compiler for bu
 - Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`, then code outside tests, which must return an error instead of panicking: `cargo clippy --workspace --lib --bins --locked -- -D warnings -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::unreachable -D clippy::unimplemented`
 - Docs: `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked`
 - Format: `cargo fmt --all` (check: `cargo fmt --all -- --check`)
-- Dependency policy (RustSec advisories, licences, bans, sources; `deny.toml`): `cargo deny --locked check` (install: `cargo install --locked cargo-deny --version 0.22.1`)
+- Dependency policy (RustSec advisories, licenses, bans, sources; `deny.toml`): `cargo deny --locked check` (install: `cargo install --locked cargo-deny --version 0.22.1`)
 - Advisories again, with cargo-audit: `cargo audit --deny warnings $(python3 -I -B scripts/advisory-ignores.py --audit-flags)` (install: `cargo install --locked cargo-audit --version 0.23.0`). `deny.toml` holds the one list of ignored advisories; the script fails when an ignore lacks a reason or a review date, the date has passed, or `.cargo/audit.toml` keeps a list of its own. Both tools fetch the RustSec advisory database from GitHub, and both run on every pull request and every night, so a new advisory against an unchanged lockfile fails the nightly run.
 - Unused dependencies: `cargo machete` (install: `cargo install --locked cargo-machete --version 0.10.1`)
 - CI installs cargo-deny, cargo-machete and cargo-nextest from their upstream release binaries instead, each checked against a pinned SHA-256, and builds cargo-audit at its pinned version: `bash scripts/install-ci-tools.sh DIR` (Linux x86_64 and macOS arm64). A version bump changes the script and the install lines above together (and `nextest-version` in `.config/nextest.toml` for nextest).
@@ -29,7 +29,7 @@ The integration suite uses temporary files, real SQLite, Unix sockets and child 
 - Test first. Write the failing test, watch it fail for the right reason, then make it pass. For a test guarding a critical path, break the guarded code once and confirm the test catches it.
 - One concern per commit and per pull request. Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - Before presenting non-trivial work, review it against this file, STRIDE (if a boundary moved) and the original request. Fix what that finds, then report what was run and what it showed.
-- Done means the full local check passes and the evidence is in the pull request: the commands, their results, and anything skipped and why. A failing test is reported verbatim, never summarised as passing.
+- Done means the full local check passes and the evidence is in the pull request: the commands, their results, and anything skipped and why. A failing test is reported verbatim, never summarized as passing.
 - After a correction from the owner, add the pattern to `docs/lessons.md` so it doesn't repeat.
 
 ## Design
@@ -58,9 +58,9 @@ The [engineering standard](engineering-standard.md) says what each principle mea
 - No telemetry, and no network call that the docs don't name.
 
 ## Dependencies and supply chain
-- Prefer the standard library. A new dependency gets a row in `docs/dependencies.md` (purpose, licence, size, why not hand-written, how it would be replaced) before it is added. It must not make network requests or collect telemetry.
+- Prefer the standard library. A new dependency gets a row in `docs/dependencies.md` (purpose, license, size, why not hand-written, how it would be replaced) before it is added. It must not make network requests or collect telemetry.
 - Pin the toolchain, commit the lockfile, and keep the dependency audit clean.
-- Copied code is listed in `NOTICE` with its licence. Never copy from source whose licence forbids it, such as FSL-licensed code.
+- Copied code is listed in `NOTICE` with its license. Never copy from source whose license forbids it, such as FSL-licensed code.
 - No secret, token or personal path in the repository, logs, fixtures or test output. Once the secret scanner is set up, it runs before every commit; never bypass it with `--no-verify`.
 
 ## Testing
@@ -72,7 +72,7 @@ The [engineering standard](engineering-standard.md) says what each principle mea
 - Benchmarks keep one row per item per run before aggregating, and keep failed and timed-out runs.
 
 ## Evidence
-- Every performance or cost number is measured, with the hardware, version and sample size, or it is labelled **Target**.
+- Every performance or cost number is measured, with the hardware, version and sample size, or it is labeled **Target**.
 - Never invent a number, a citation or a test result. Verify a source before citing it, and say so when one could not be reached.
 
 ## Git

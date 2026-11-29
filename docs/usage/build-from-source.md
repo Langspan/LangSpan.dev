@@ -18,7 +18,7 @@ sh scripts/check.sh
 ```
 
 That script checks formatting, lints, runs the core and real SQLite/socket/CLI/MCP tests,
-builds the release binary, and checks dependencies against `deny.toml`: advisories, licences, bans and sources. The integration
+builds the release binary, and checks dependencies against `deny.toml`: advisories, licenses, bans and sources. The integration
 suite needs permission to bind a Unix socket. The
 [validation record](../IMPLEMENTATION_STATUS.md) distinguishes observed passes,
 blocked runs, and host acceptance. Build and test passes are recorded on Linux

@@ -21,7 +21,7 @@ the only way an agent's commits reach the default branch is `land`, which never
 forces and never pushes on a failed check; the repository opts out with
 `git config langspan.defaultBranchPush direct`.
 
-## Behaviour
+## Behavior
 
 At `PreToolUse` for a shell call, before the commit guard:
 

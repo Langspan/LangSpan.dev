@@ -314,7 +314,7 @@ November 2026, issue #126). Keeping the author of each line a formatter only
 reformats (#141), and crediting a change of tokens to no one, keeps
 attribution right, but the other session's work still changes under it and
 its next edit of the file is refused as stale. Before a shell command, the pre-tool hook
-reads which recognised formatters it runs (`src/shell/formatters.rs`, a
+reads which recognized formatters it runs (`src/shell/formatters.rs`, a
 lenient reader built on the commit guard's lexer) and how far each reaches:
 
 - `cargo fmt` in any form: every `.rs` file of the workspace. Files given
@@ -358,7 +358,7 @@ after the formatter ran: it says whom to tell and how to format only one's
 own files next time. The skill gives the same advice beforehand. A failure
 to reach the daemon for liveness gives no notice and says so in the hook's
 detail. Other formatters (`gofmt`, `black`, `ruff format`) and a formatter run
-by a script or `npm run` are not recognised. Tests: `tests/formatter_notice.rs`
+by a script or `npm run` are not recognized. Tests: `tests/formatter_notice.rs`
 (two sessions' real hooks, a real daemon and Git repository), the unit tests
 of `src/shell/formatters.rs` and `src/formatter.rs`, and
 `the_formatter_commands_the_skill_names_are_read_as_it_says`.

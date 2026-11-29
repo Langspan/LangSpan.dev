@@ -5,10 +5,10 @@
 The shape was built from two sources, both read on 24 November 2026:
 
 1. Cursor's documentation. None of these pages carries a date or a version.
-   - Hooks: <https://cursor.com/docs/agent/hooks>. Event names, the common input fields, per-event input and output fields, `hooks.json`, exit codes, fail-open behaviour.
+   - Hooks: <https://cursor.com/docs/agent/hooks>. Event names, the common input fields, per-event input and output fields, `hooks.json`, exit codes, fail-open behavior.
    - Claude Code hooks loaded by Cursor: <https://cursor.com/docs/reference/third-party-hooks>.
    - MCP: <https://cursor.com/docs/context/mcp> and <https://cursor.com/docs/cli/mcp>.
-2. The installed Cursor CLI, `cursor-agent` 2026.11.22-e9042b2 (Homebrew cask `cursor-cli`). Its bundled JavaScript was read where the documentation is silent. It is not copied here; it is summarised in the ADR.
+2. The installed Cursor CLI, `cursor-agent` 2026.11.22-e9042b2 (Homebrew cask `cursor-cli`). Its bundled JavaScript was read where the documentation is silent. It is not copied here; it is summarized in the ADR.
    - The `tool_input` of each tool. The documentation gives Shell's only. From the CLI: Write is `{file_path, content}`, Delete and Read are `{file_path}`, Shell is `{command, cwd}`.
    - `postToolUseFailure` carries no `cwd`.
    - A `session_id` equal to `conversation_id` is added to every agent event.

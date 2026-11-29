@@ -58,7 +58,7 @@ is included only with `--share-task on`. No file content, no digests, no
 prompt beyond that line, nothing from other repositories.
 
 **Authority.** None crosses machines. A teammate's publication never admits,
-denies, holds or releases anything. It appears in briefings, labelled as
+denies, holds or releases anything. It appears in briefings, labeled as
 another machine's, with any files shared with the asking session's own work.
 Two developers editing the same path in their own clones are never
 serialized; the overlap is reported to both.
@@ -100,10 +100,10 @@ services do not run branch pipelines for them.
 This repository's own rules for contributors forbid force pushes and
 `--no-verify`. The daemon does the equivalent of both to LangSpan's own ref on
 a remote, and only after the owner runs `langspan remote enable`. They are
-product behaviour, not something a contributor runs, but they are the kind of
+product behavior, not something a contributor runs, but they are the kind of
 thing those rules exist to make someone stop and ask about.
 
-| Behaviour | Why it was chosen | The alternative |
+| Behavior | Why it was chosen | The alternative |
 | --- | --- | --- |
 | Each publication replaces the ref's single commit (a forced update of `refs/langspan/peers/<participant>` only); **if the remote refuses forced updates, it falls back to a fast-forward** | Nothing published earlier stays reachable, where the remote allows it | Always fast-forward: works everywhere, but every earlier publication, including task lines later switched off, stays readable in the ref's history |
 | Pushes of that ref skip the owner's pre-push hooks | Those hooks are written for branches and can run a whole test suite; this ref holds one small JSON file and is pushed whenever work changes | Run the hooks: slower, and a failing hook stops publication |
@@ -231,7 +231,7 @@ refs were left on the remote for deletion by hand.
   this.
 - Task lines, like every prompt summary, pass through the hook's redaction of
   likely secrets before they reach the daemon; a secret in a shape it does
-  not recognise is still published if task lines are shared.
+  not recognize is still published if task lines are shared.
 - A teammate's publication rejected as invalid is logged once per distinct
   reason, not per pass.
 - Separate clones on one machine are grouped only if both publish.

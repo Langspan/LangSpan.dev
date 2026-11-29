@@ -10,7 +10,7 @@ Cursor runs hooks for its agent, both in the editor and in the `cursor-agent` CL
 
 All were read on 24 November 2026.
 
-- [Hooks](https://cursor.com/docs/agent/hooks): event list, common and per-event fields, `hooks.json` locations and schema, matchers, exit codes, fail-open behaviour. The page carries no date or version. Its only version string is the example `cursor_version` value `1.7.2`.
+- [Hooks](https://cursor.com/docs/agent/hooks): event list, common and per-event fields, `hooks.json` locations and schema, matchers, exit codes, fail-open behavior. The page carries no date or version. Its only version string is the example `cursor_version` value `1.7.2`.
 - [Third-party hooks](https://cursor.com/docs/reference/third-party-hooks): Cursor also loads the hooks in Claude Code's `.claude/settings.local.json`, `.claude/settings.json` and `~/.claude/settings.json`. This is on by default, under "Include Third-Party Plugins, Skills, and Other Configs".
 - [MCP](https://cursor.com/docs/context/mcp) and [CLI MCP](https://cursor.com/docs/cli/mcp): `.cursor/mcp.json` and `~/.cursor/mcp.json`, the `mcpServers` stdio entry, approval before first use. The CLI uses the same files.
 - The installed CLI: `cursor-agent` **2026.11.22-e9042b2**, Homebrew cask `cursor-cli`. Its bundled JavaScript (`dist-package/9622.index.js` and `index.js`) was read where the documentation is silent. Nothing from it is copied into LangSpan. What it shows:

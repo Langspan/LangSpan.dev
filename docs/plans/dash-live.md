@@ -154,7 +154,7 @@ PR is slice 1 and says "Refs #491".
    every version 2 field from a real `Event` while it still drops message
    text and summaries. Watch it fail on `parent`, then remove the field.
 2. Node, with each test written failing first:
-   - one lane per session with a timed event, labelled from the state row
+   - one lane per session with a timed event, labeled from the state row
      and showing no IDs;
    - reads, edits, commands, holds and saves map to the hero's card kinds;
    - same-file edits within 20 s merge, and ones further apart don't;
