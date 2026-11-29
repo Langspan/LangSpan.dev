@@ -412,7 +412,7 @@ cases! {
     ],
     "observation" => [
         ObserveWorkspaceGit, ObserveBranch, ObserveDisk, ObserveScan, ObserveUncoordinated,
-        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble, GitTrouble,
+        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble, GitTrouble, Collisions,
     ],
     "messages" => [
         SendMessage, AckMessage, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
