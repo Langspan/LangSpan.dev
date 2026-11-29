@@ -132,6 +132,17 @@ told nothing, which is still better than a page it cannot read at all.
 Fields added to an existing event type are gated only where a
 capability names them.
 
+**Field names (issue #412).** `fixtures/wire-fields/<release>.txt` holds every
+field name the release's source declares (written from its tag by
+`scripts/wire-fields.py`, with the `Outcome` types it has). A test encodes
+every response, outcome and event vector for each release's requests and
+fails on a field name the release does not declare, unless
+`fixtures/wire-fields/known-gaps.txt` lists it. That list is the debt: briefing
+fields added in 0.2.0, `same_task` and `place_told` reach releases that
+cannot read them. The test fails on a gap not listed and on a listed one no
+longer sent, so a gate removes its lines. A name declared for another type
+passes, so the lists catch a new name, not a moved one.
+
 **Golden vectors.** The existing `fixtures/*-vN.json` vectors stay
 unchanged as the frozen shapes of versions 3 to 10, and every one of them
 must keep passing. A capability's vectors live in

@@ -3618,6 +3618,140 @@ fn each_release_is_sent_only_the_event_types_it_reads() {
     }
 }
 
+/// Every object key in `value`, at any depth.
+fn keys_of(value: &serde_json::Value, into: &mut std::collections::BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map {
+                into.insert(key.clone());
+                keys_of(inner, into);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|item| keys_of(item, into)),
+        _ => {}
+    }
+}
+
+/// The field names of this build, found the way `scripts/wire-fields.py`
+/// finds a release's: in each source file that derives `Deserialize`, a
+/// name before a `:` at the start of a line, and each serde rename.
+fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            field_names_now(&path, into);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            if !text.contains("Deserialize") {
+                continue;
+            }
+            for line in text.lines() {
+                let line = line.trim_start();
+                let line = line.strip_prefix("pub ").unwrap_or(line);
+                let line = line.strip_prefix("(crate) ").unwrap_or(line);
+                let name: String = line
+                    .chars()
+                    .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+                    .collect();
+                let rest = line[name.len()..].trim_start();
+                if name.starts_with(|c: char| c.is_ascii_lowercase())
+                    && rest.starts_with(':')
+                    && !rest.starts_with("::")
+                {
+                    into.insert(name);
+                }
+                for part in line.split("rename = \"").skip(1) {
+                    into.insert(part.split('"').next().unwrap().to_string());
+                }
+            }
+        }
+    }
+}
+
+/// Issue #412: every response, outcome and event vector, encoded for each
+/// release's requests, holds only field names that release declares
+/// (`fixtures/wire-fields/<release>.txt`, written from its tag by
+/// `scripts/wire-fields.py`). A field added to an existing type without a
+/// capability fails an older client that reads with `deny_unknown_fields`;
+/// here it fails this test, naming the release and the field. A name that
+/// release declares for another type passes, so the lists catch a new name,
+/// not a moved one.
+#[test]
+fn each_release_is_sent_only_field_names_it_declares() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut responses: Vec<(String, Response)> = Vec::new();
+    for entry in std::fs::read_dir(root.join("fixtures")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if name.contains("-outcome-v") || name.contains("-response-v") {
+            let wire = std::fs::read(&path).unwrap();
+            responses.push((name, serde_json::from_slice(&wire).unwrap()));
+        }
+    }
+    responses.push((
+        "every event type".into(),
+        answer(langspan_core::Outcome::Events {
+            events: every_event_type(),
+        }),
+    ));
+    assert!(responses.len() > 100, "{} vectors", responses.len());
+    // An object key that no source file declares is a map key (a path, a
+    // session, a kind), not a field.
+    let mut fields_now = std::collections::BTreeSet::new();
+    field_names_now(&root.join("src"), &mut fields_now);
+    field_names_now(&root.join("crates"), &mut fields_now);
+    let mut checked = 0;
+    let mut gaps = std::collections::BTreeSet::new();
+    for (release, version, named, _) in RELEASES {
+        let declared: std::collections::BTreeSet<String> =
+            std::fs::read_to_string(root.join(format!("fixtures/wire-fields/{release}.txt")))
+                .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"))
+                .lines()
+                .map(str::to_string)
+                // `type` is the serde tag of every outcome and event, not a field.
+                .chain(["type".to_string()])
+                .collect();
+        let (granted, named) = release_grant(version, named);
+        for (name, response) in &responses {
+            let wire = encode_with(granted, named.as_deref(), response).unwrap();
+            let wire_value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
+            // An outcome the release has no variant for answers a request it
+            // never sends (`fits_with`); `scripts/wire-fields.py` records
+            // the variants as `outcome:TYPE`.
+            let kind = wire_value["outcome"]["type"].as_str().unwrap_or_default();
+            if !declared.contains(&format!("outcome:{kind}")) {
+                continue;
+            }
+            checked += 1;
+            let mut sent = std::collections::BTreeSet::new();
+            keys_of(&wire_value, &mut sent);
+            for field in sent
+                .difference(&declared)
+                .filter(|field| fields_now.contains(*field))
+            {
+                gaps.insert(format!("{field} in {name}: {release}"));
+            }
+        }
+    }
+    assert!(checked > 17 * 50, "{checked} encodings checked");
+    let known: std::collections::BTreeSet<String> =
+        include_str!("../fixtures/wire-fields/known-gaps.txt")
+            .lines()
+            .map(str::to_string)
+            .collect();
+    let new: Vec<_> = gaps.difference(&known).collect();
+    assert!(
+        new.is_empty(),
+        "sent to a release that does not declare it: {new:#?}\ngate each with a capability \
+         (ADR 0037); it is not a known gap"
+    );
+    let fixed: Vec<_> = known.difference(&gaps).collect();
+    assert!(
+        fixed.is_empty(),
+        "no longer sent: {fixed:#?}\nremove them from fixtures/wire-fields/known-gaps.txt"
+    );
+}
+
 /// Issue #259: a `changes` page holds only `disk_observed` and
 /// `branch_observed`, so it pages by its limit for every client: a client
 /// granted nothing reads both. A type the store's `changes` returns that
