@@ -2,7 +2,7 @@
 // (`CommandWire` in `crates/langspan-core/src/command.rs`, in its order).
 // The daemon answers these from its source index.
 
-import type { CallSite } from "../values.ts";
+import type { CallSite, PlanUnit } from "../values.ts";
 
 /** Read-only: where `name` is defined. */
 export interface GraphSymbolCommand {
@@ -55,6 +55,13 @@ export interface GraphMapCommand {
   op: "graph_map";
   workspace_id: string;
   depth?: number;
+}
+
+/** Read-only: split planned `units` into groups that can run at once (roadmap B18). */
+export interface PlanWorkCommand {
+  op: "plan_work";
+  workspace_id: string;
+  units: PlanUnit[];
 }
 
 /** Read-only: definitions of each name and the files that mention it. */

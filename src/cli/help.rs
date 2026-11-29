@@ -191,6 +191,12 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   graph map WORKSPACE [--depth D]
                                  Areas at depth D (1 to 3): files, exports and
                                  languages, and the imports and calls between them
+  plan WORKSPACE --units FILE.json
+                                 Split planned work into groups that touch no
+                                 common file and no name one exports and another
+                                 mentions. FILE: a list of {"id", "paths",
+                                 "symbols"}, 1 to 32 units. Read-only; says which
+                                 files a live admission holds
   graph blind-spots WORKSPACE [--limit N]
                                  Files the index cannot answer for: partial, never
                                  parsed cleanly, waiting, too large, left out of the

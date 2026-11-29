@@ -304,6 +304,7 @@ cases! {
     GraphInflight => "graph inflight",
     GraphPath => "graph path",
     GraphMap => "graph map",
+    PlanWork => "plan",
     GraphExported => "graph export",
     GraphImported => "graph import",
     CallBreaks => "check calls",
@@ -731,6 +732,12 @@ fn transcript_of_the_remaining_outcomes() {
     t.case("graph symbol", &["graph", "symbol", "w", "parse"]);
     t.case("graph path", &["graph", "path", "w", "parse", "parse"]);
     t.case("graph map", &["graph", "map", "w"]);
+    let units = t.base.join("units.json");
+    std::fs::write(&units, r#"[{"id":"a","paths":["x.rs"]},{"id":"b"}]"#).unwrap();
+    t.case(
+        "plan",
+        &["plan", "w", "--units", &units.display().to_string()],
+    );
     t.case("graph blind-spots", &["graph", "blind-spots", "w"]);
     t.case("graph inflight", &["graph", "inflight", "w"]);
     // Export, import, automatic checks and publication are owner grants.

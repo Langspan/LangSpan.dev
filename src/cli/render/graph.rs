@@ -576,3 +576,39 @@ pub(super) fn print_graph(
     }
     Ok(())
 }
+
+/// `plan`: each group on a line, why units are joined, and the files other
+/// sessions hold now (roadmap B18).
+pub(super) fn print_plan(
+    groups: &[Vec<String>],
+    edges: &[langspan_core::PlanEdge],
+    live: &[langspan_core::PlanLive],
+    coverage: &langspan_core::GraphCoverage,
+    (by_files_only, truncated): (bool, bool),
+) {
+    for (n, group) in groups.iter().enumerate() {
+        println!("Group {}: {}", n + 1, group.join(", "));
+    }
+    for edge in edges {
+        println!(
+            "{} -> {}: {:?} ({:?})",
+            edge.from, edge.to, edge.name, edge.reason
+        );
+    }
+    for held in live {
+        println!(
+            "{}: {:?} is held by {} now",
+            held.unit, held.path, held.holder
+        );
+    }
+    if by_files_only {
+        println!(
+            "The index has no complete scan of this workspace, so units are joined only by shared files."
+        );
+    } else {
+        print_index_caveat(coverage);
+    }
+    if truncated {
+        println!("Some mentions are left out by a bound; groups may be finer than they should be.");
+    }
+}

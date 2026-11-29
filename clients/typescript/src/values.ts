@@ -354,3 +354,10 @@ export interface ToSymbol {
   name: string;
   files?: string[];
 }
+
+/** One piece of planned work: its files and the names it will change. */
+export interface PlanUnit {
+  id: string;
+  paths?: string[];
+  symbols?: string[];
+}

@@ -18,6 +18,8 @@ import type {
   NameRef,
   OutlineEntry,
   PeerCallers,
+  PlanEdge,
+  PlanLive,
   Rename,
   ScanFailure,
   SymbolPath,
@@ -119,6 +121,21 @@ export interface GraphMapOutcome {
   areas: MapArea[];
   edges: MapEdge[];
   coverage: GraphCoverage;
+  truncated: boolean;
+}
+
+/**
+ * Planned work split into groups that can run at once (roadmap B18).
+ * `by_files_only`: no complete index scan, so units are joined by shared
+ * files alone. `truncated`: a bound cut the mentions read.
+ */
+export interface PlanWorkOutcome {
+  type: "plan_work";
+  groups: string[][];
+  edges: PlanEdge[];
+  live: PlanLive[];
+  coverage: GraphCoverage;
+  by_files_only: boolean;
   truncated: boolean;
 }
 

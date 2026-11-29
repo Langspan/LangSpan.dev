@@ -41,6 +41,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_message_status` | Ask which sessions were given a message, by ID or `"last"`: `delivered` (with `via` and age), `pending` or `ended`; read-only |
 | `langspan_my_changes` | List this session's own uncommitted files and hunks in a shared checkout, as `langspan_commit_mine` would split them; changes nothing |
 | `langspan_path` | Find the shortest chains of calls from one name to another, each step found by import path or by name |
+| `langspan_plan_work` | Split planned work units into groups that can run in parallel, with the reason units are joined and the files other sessions hold now |
 | `langspan_policy` | Read the coordination policy table in effect for a workspace: each case, advisory, wait or refuse, whether it can be set, and a wait's bound |
 | `langspan_recall` | Search a workspace's remembered notes: every query word in a note's text or paths, without case; best first, at most 50 |
 | `langspan_recap` | Summarize one workspace's recorded activity, checks, notes and pending messages |

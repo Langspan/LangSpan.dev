@@ -11,8 +11,8 @@ use crate::{
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge,
     Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
-    PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap, RecordedEvent,
-    RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
+    PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
+    RecordedEvent, RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
     SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
     StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
@@ -588,6 +588,18 @@ pub enum Outcome {
         areas: Vec<MapArea>,
         edges: Vec<MapEdge>,
         coverage: GraphCoverage,
+        truncated: bool,
+    },
+    /// Planned work split into groups (roadmap B18). `by_files_only`: the
+    /// index had no complete scan or was unavailable, so the groups use
+    /// shared files alone. `truncated`: a bound cut the mentions the groups
+    /// were built from.
+    PlanWork {
+        groups: Vec<Vec<String>>,
+        edges: Vec<PlanEdge>,
+        live: Vec<PlanLive>,
+        coverage: GraphCoverage,
+        by_files_only: bool,
         truncated: bool,
     },
     /// The source index was written to a file (roadmap D5).

@@ -14,6 +14,8 @@ mod index_queries;
 #[cfg(unix)]
 mod index_worker;
 #[cfg(unix)]
+mod plan_query;
+#[cfg(unix)]
 mod prepare;
 #[cfg(unix)]
 mod refusals;
@@ -1313,6 +1315,7 @@ mod unix {
             Command::GraphBlindSpots { .. }
                 | Command::GraphPath { .. }
                 | Command::GraphMap { .. }
+                | Command::PlanWork { .. }
                 | Command::GraphSymbol {
                     blind_in_scope: true,
                     ..
@@ -1336,6 +1339,7 @@ mod unix {
             | Outcome::CallBreaks { coverage, .. }
             | Outcome::GraphPath { coverage, .. }
             | Outcome::GraphMap { coverage, .. }
+            | Outcome::PlanWork { coverage, .. }
             | Outcome::GraphBlindSpots { coverage, .. } => vec![coverage],
             Outcome::Dashboard { dashboard } => dashboard
                 .workspaces
@@ -1439,6 +1443,9 @@ mod unix {
                         limit,
                     } => graph_blind_spots(graph, store.state(), workspace_id, *limit)
                         .map_err(|message| (ErrorCode::IndexUnavailable, message)),
+                    Command::PlanWork { .. } => {
+                        super::plan_query::plan_query(graph, store.state(), &command)
+                    }
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
                     Command::Examples { .. } => {
                         super::example_lookup::listed(graph, store.state(), &command)

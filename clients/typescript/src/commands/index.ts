@@ -114,6 +114,7 @@ import type {
   GraphBlindSpotsCommand,
   GraphPathCommand,
   GraphMapCommand,
+  PlanWorkCommand,
   GraphContextCommand,
   GraphInflightCommand,
   GraphExportCommand,
@@ -217,6 +218,7 @@ export const OPS = [
   "observe_uncoordinated",
   "observe_workspace_git",
   "outline_read",
+  "plan_work",
   "policy",
   "recall",
   "recap",
@@ -365,6 +367,7 @@ export type Command =
   | GraphBlindSpotsCommand
   | GraphPathCommand
   | GraphMapCommand
+  | PlanWorkCommand
   | GraphContextCommand
   | GraphInflightCommand
   | GraphExportCommand

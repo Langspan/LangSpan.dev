@@ -113,6 +113,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::GraphBlindSpots { .. }
         | Command::GraphPath { .. }
         | Command::GraphMap { .. }
+        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
         | Command::CheckWrite { .. }

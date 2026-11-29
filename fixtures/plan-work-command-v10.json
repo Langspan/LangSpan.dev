@@ -1,0 +1,1 @@
+{"version":10,"request_id":"plan-work-1","command":{"op":"plan_work","workspace_id":"app","units":[{"id":"net","paths":["src/net.rs"],"symbols":["upload"]},{"id":"ui","paths":["src/ui.rs"],"symbols":[]}]}}

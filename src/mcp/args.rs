@@ -244,6 +244,27 @@ pub(super) struct SymbolPathArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct PlanWorkArgs {
+    pub(super) workspace_id: String,
+    /// The planned units, 1 to 32.
+    pub(super) units: Vec<PlanUnitArg>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PlanUnitArg {
+    /// A name for the unit, unique in the plan.
+    pub(super) id: String,
+    /// Files the unit will change, up to 64.
+    #[serde(default)]
+    pub(super) paths: Vec<String>,
+    /// Names the unit will change in them, up to 64.
+    #[serde(default)]
+    pub(super) symbols: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct MapArgs {
     pub(super) workspace_id: String,
     /// Area depth, 1 to 3 (default 1): an area is a module path's first
