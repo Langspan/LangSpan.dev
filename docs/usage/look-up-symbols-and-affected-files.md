@@ -1,7 +1,7 @@
 # Look up symbols and affected files
 
 The source index finds definitions and name mentions in Rust, Python,
-TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C and Ruby; `langspan doctor`
+TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby and PHP; `langspan doctor`
 lists them. A Java definition is exported when another package can reach it:
 `public` or `protected`, or a member of an interface that is not `private`.
 A C# definition is exported when another assembly can reach it: `public`,
@@ -17,6 +17,12 @@ in its class, it follows `private def`, or `private :name` names it; a
 constant is exported unless `private_constant` names it. Only that text is
 read, not what runs: a method made private by `define_method` or a computed
 argument stays exported. A `Foo::Bar` class is the symbol `Bar`.
+A PHP function, class, interface, trait, enum and top-level constant is
+exported; a method or class constant is exported unless it is `private`
+(`protected` counts, since a subclass in another file reaches it). A property
+and a `define()` constant are not definitions. A `use` names a namespace and is
+not resolved to a file; a `require` or `include` of a literal path, or of
+`__DIR__ . '/path'`, is.
 It updates after complete Git
 scans and can lag changes on disk. Replace `PROJECT` with a registered workspace,
 `upload` with the name to look up, and `src/api.rs` with the file to inspect:
@@ -132,8 +138,8 @@ definition was found:
   `src/store/index.ts` or the `.ts` file a `./store.js` is built from), Python
   modules, Rust `crate::`, `super::` and `self::` paths, and a C
   `#include "..."` from the including file's directory, and a Ruby
-  `require_relative`, are resolved. A Ruby `require` goes through the load
-  path, which is not read.
+  `require_relative`, and a PHP `require` or `include` of a literal path, are
+  resolved. A Ruby `require` goes through the load path, which is not read.
 - `name`: every function, method or type of the name. Go, Java and C# imports
   name packages and namespaces, not files, so their steps are always found
   by name.

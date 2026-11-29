@@ -463,6 +463,7 @@ fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
         Language::C => "c",
         Language::CHeader => "h",
         Language::Ruby => "rb",
+        Language::Php => "php",
     };
     for language in Language::ALL {
         assert_eq!(
@@ -1440,6 +1441,121 @@ fn a_ruby_rewrap_is_not_a_signature_change_and_a_parameter_change_is() {
 #[test]
 fn a_ruby_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
     let graph = extract(Language::Ruby, b"def fine(a)\n  a\nend\ndef half(( {{{\n").unwrap();
+    assert!(graph.partial);
+    assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
+}
+
+const PHP: &str = r#"<?php
+namespace Shop;
+
+use Shop\Cart;
+use Shop\Util\{Money, Tax};
+require_once __DIR__ . '/helpers.php';
+include 'other.php';
+
+const LIMIT = 5;
+
+function helper(int $a, string ...$rest): int { return $a; }
+
+interface Placer { public function cancel(Order $o): void; }
+
+abstract class Orders extends Base implements Placer {
+    public const MAX = 3;
+    private const SECRET = 4;
+    public int $count = 0;
+    public function __construct(private Cart $cart) {}
+    public function place(Cart $cart, ?Coupon $coupon = null): Order { return $this->total($cart); }
+    private function hidden() {}
+    protected static function guarded(): void {}
+}
+
+enum Suit: string { case Hearts = 'H'; }
+"#;
+
+#[test]
+fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+    let graph = extract(Language::Php, PHP.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    assert_eq!(
+        names(&graph),
+        [
+            ("LIMIT", SymbolKind::Constant, true),
+            ("helper", SymbolKind::Function, true),
+            ("Placer", SymbolKind::Interface, true),
+            ("cancel", SymbolKind::Method, true),
+            ("Orders", SymbolKind::Type, true),
+            ("MAX", SymbolKind::Constant, true),
+            ("SECRET", SymbolKind::Constant, false),
+            ("__construct", SymbolKind::Method, true),
+            ("place", SymbolKind::Method, true),
+            ("hidden", SymbolKind::Method, false),
+            ("guarded", SymbolKind::Method, true),
+            // Both on one line: ordered by name.
+            ("Hearts", SymbolKind::Constant, true),
+            ("Suit", SymbolKind::Type, true),
+        ]
+    );
+    let find = |name: &str| graph.symbols.iter().find(|s| s.name == name).unwrap();
+    assert_eq!(
+        find("helper").signature,
+        "function helper(int $a, string ...$rest): int"
+    );
+    assert_eq!(
+        find("place").signature,
+        "public function place(Cart $cart, ?Coupon $coupon = null): Order"
+    );
+    assert_eq!(find("place").line, 20);
+    assert_eq!(
+        find("Orders").signature,
+        "abstract class Orders extends Base implements Placer"
+    );
+    assert_eq!(
+        find("cancel").signature,
+        "public function cancel(Order $o): void"
+    );
+    assert_eq!(find("Suit").signature, "enum Suit: string");
+    let imports: Vec<_> = graph.imports.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(
+        imports,
+        [
+            "Shop\\Cart",
+            "Shop\\Util\\Money",
+            "Shop\\Util\\Tax",
+            "./helpers.php",
+            "./other.php"
+        ]
+    );
+    assert!(refers(&graph, "Base") && refers(&graph, "total"));
+    // A definition's own name and a variable's are not references.
+    assert!(!refers(&graph, "helper") && !refers(&graph, "cart") && !refers(&graph, "a"));
+}
+
+#[test]
+fn a_php_rewrap_is_not_a_signature_change_and_a_type_change_is() {
+    let changed = |before: &str, after: &str| {
+        let before = extract(Language::Php, before.as_bytes()).unwrap();
+        let after = extract(Language::Php, after.as_bytes()).unwrap();
+        diff(&before, &after)
+    };
+    let one_line =
+        "<?php\nclass O { public function place(Cart $cart, int $n): Order { return 1; } }\n";
+    let wrapped = "<?php\nclass O { public function place(\n    Cart $cart,\n    int $n\n): Order { return 2; } }\n";
+    assert_eq!(changed(one_line, wrapped), [], "a rewrap and a new body");
+    let typed =
+        "<?php\nclass O { public function place(Cart $cart, string $n): Order { return 1; } }\n";
+    let changes = changed(one_line, typed);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].name, "place");
+    assert!(matches!(changes[0].change, Change::SignatureChanged { .. }));
+}
+
+#[test]
+fn a_php_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
+    let graph = extract(
+        Language::Php,
+        b"<?php\nfunction fine($a) { return $a; }\nfunction half(( {{{\n",
+    )
+    .unwrap();
     assert!(graph.partial);
     assert!(graph.symbols.iter().any(|symbol| symbol.name == "fine"));
 }
