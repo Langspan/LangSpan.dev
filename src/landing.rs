@@ -9,6 +9,7 @@
 //! Nothing is ever forced and the turn is released on every return.
 
 pub mod gate;
+mod hold;
 
 use crate::{
     client,
@@ -959,15 +960,15 @@ pub fn land(
     if let Some(landed) = replayed(&state) {
         return Ok(landed);
     }
-    // Long enough for one attempt: fetch, combine, a check if one may run,
-    // and the push. The turn is renewed to this before every attempt and
-    // before every push, so a crashed landing blocks the target only this
-    // long and a slow check never outlives its turn.
-    let ttl = GIT_BUDGET * 3
+    // The turn's deadline is short and renewed while this landing lives, so
+    // a crashed landing blocks the target only that long. Renewing stops
+    // after every attempt's fetch, combine, check if one may run, and push.
+    let one = GIT_BUDGET * 3
         + SNAPSHOT_BUDGET * 2
         + check_again.map_or(Duration::ZERO, |check| Duration::from_secs(check.timeout_s))
         + Duration::from_secs(60);
-    let ttl_ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX);
+    let ttl = (hold::ttl(), one * MAX_LANDING_ATTEMPTS as u32);
+    let ttl_ms = u64::try_from(ttl.0.as_millis()).unwrap_or(u64::MAX);
     let waited = Instant::now();
     let turn = match wait_for_turn(
         state_dir,
@@ -983,20 +984,27 @@ pub fn land(
     let waited_ms = u64::try_from(waited.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut attempts = Vec::new();
     // The same request may have landed while this one waited in its place.
-    let result = match read_state(state_dir).map(|state| replayed(&state)) {
-        Ok(Some(landed)) => Ok(landed),
-        Ok(None) => attempt(
-            state_dir,
-            &root,
-            request_id,
-            target,
-            check_again,
-            &turn,
-            ttl_ms,
-            &mut attempts,
-        ),
-        Err(error) => Err(error),
-    }
+    let result = hold::keep(
+        state_dir,
+        request_id,
+        target,
+        &turn,
+        ttl,
+        || match read_state(state_dir).map(|state| replayed(&state)) {
+            Ok(Some(landed)) => Ok(landed),
+            Ok(None) => attempt(
+                state_dir,
+                &root,
+                request_id,
+                target,
+                check_again,
+                &turn,
+                ttl_ms,
+                &mut attempts,
+            ),
+            Err(error) => Err(error),
+        },
+    )
     .map(|mut landed| {
         if let Landed::Landed { waited_ms: w, .. } = &mut landed {
             *w = waited_ms;
