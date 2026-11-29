@@ -216,3 +216,67 @@ fn record_usage_keeps_the_sessions_workspace_and_refuses_unusable_text() {
     let unknown = record(&State::default(), None);
     assert_eq!(unknown, Err("session_not_found".into()));
 }
+
+#[test]
+fn a_recap_shows_each_session_its_own_tokens_and_the_model_it_used_most() {
+    use langspan_core::{Command, apply};
+    let mut state = State::default();
+    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut run = |id: &str, command: Command| {
+        for event in decide(&state.clone(), &command, id, 0).events {
+            apply(&mut state, &event).unwrap();
+        }
+    };
+    run(
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "app".into(),
+            root: "/repos/app".into(),
+        },
+    );
+    for session in ["claude-code.a", "claude-code.quiet"] {
+        run(
+            session,
+            Command::SessionRegister {
+                session_id: session.into(),
+                workspace_id: "app".into(),
+                parent: None,
+                headless: false,
+            },
+        );
+    }
+    let Outcome::Recap { mut recap } = decide(
+        &state,
+        &Command::Recap {
+            workspace_id: "app".into(),
+            tag: None,
+            since: None,
+        },
+        "r",
+        0,
+    )
+    .outcome
+    else {
+        panic!("not a recap")
+    };
+    let (opus, haiku) = (("app", "claude-opus-5-5"), ("app", "claude-haiku-5-5"));
+    let events = [
+        anchored(1, 1),
+        turn_of(2, "claude-code.a", opus, (HOUR, 1), tokens(3, 4)),
+        turn_of(3, "claude-code.a", opus, (2 * HOUR, 1), tokens(5, 6)),
+        turn_of(4, "claude-code.a", haiku, (2 * HOUR, 1), tokens(7, 8)),
+    ];
+    recap.attach_usage(&totals(&events, Some("app"), None));
+    for session in &recap.sessions {
+        match session.session_id.as_str() {
+            "claude-code.a" => {
+                let usage = session.usage.as_ref().expect("usage was recorded");
+                assert_eq!(usage.model.as_deref(), Some(opus.1));
+                assert_eq!((usage.tokens, usage.turns), (tokens(15, 18), 3));
+            }
+            _ => assert!(session.usage.is_none(), "no turn, no usage"),
+        }
+    }
+    let json = serde_json::to_string(&recap).unwrap();
+    assert_eq!(json.matches("\"usage\"").count(), 1, "absent when none");
+}

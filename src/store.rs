@@ -459,6 +459,7 @@ impl Store {
                     // the envelope.
                     Outcome::Recap { mut recap } => {
                         recap.since = self.since(prepared)?;
+                        recap.attach_usage(&self.read_usage(Some(&recap.workspace_id), None)?);
                         recap.shrink_until(|recap| {
                             serde_json::to_vec(recap).is_ok_and(|bytes| bytes.len() <= 48 * 1024)
                         });
