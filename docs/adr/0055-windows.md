@@ -131,7 +131,8 @@ model.
   launcher with slice (e). `install.sh` stays for macOS and Linux.
 - LangSpan's code is `unsafe`-free except for `langspan-windows`. A review of
   `unsafe` reads one crate, and the threat model says so.
-- `cargo deny` doesn't check `windows-sys` until slice (d) adds the target.
+- `cargo deny` checks `windows-sys` and the other Windows-only crates since
+  slice (d) added `x86_64-pc-windows-msvc` to its targets.
 - The pipe name shows the user's SID and a digest of the state directory to
   other local users. Neither is a credential.
 

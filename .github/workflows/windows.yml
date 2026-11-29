@@ -2,13 +2,15 @@ name: Windows
 # The langspan-windows crate's lint and tests on GitHub's hosted Windows
 # runner (ADR 0055, issue #85). The crate is empty on every other platform,
 # so only this job runs its tests; they call the real Win32 functions.
-# Slice (d) of ADR 0055 adds langspan-core, langspan-graph and then the whole
-# workspace here. Not a required check, and no merge_group trigger, so the
-# queue never waits on it.
+# Slice (d) of ADR 0055 runs langspan-core's and langspan-graph's tests here
+# too; the whole workspace follows once the langspan crate builds on Windows.
+# Not a required check, and no merge_group trigger, so the queue never waits
+# on it.
 on:
   pull_request:
     paths:
-      - "crates/langspan-windows/**"
+      - "crates/**"
+      - ".gitattributes"
       - "src/clock.rs"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -27,7 +29,7 @@ jobs:
   crate:
     name: langspan-windows on Windows
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -42,3 +44,5 @@ jobs:
         run: cargo clippy --locked -p langspan-windows --all-targets -- -D warnings
       - name: Test the crate
         run: cargo test --locked -p langspan-windows
+      - name: Test langspan-core and langspan-graph
+        run: cargo test --locked -p langspan-core -p langspan-graph

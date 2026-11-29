@@ -85,6 +85,11 @@ const NOT_AS_WRITTEN: &[(&str, Option<&str>, &str)] = &[
         "Windows only (windows.yml): the crate is empty where the gate runs",
     ),
     (
+        "cargo test --locked -p langspan-core -p langspan-graph",
+        None,
+        "Windows only (windows.yml): the gate's own tests cover both crates on its platform",
+    ),
+    (
         "bash scripts/coverage.sh",
         None,
         "measured every night; a pull request runs it only when the coverage scripts change",
