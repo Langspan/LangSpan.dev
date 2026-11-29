@@ -22,8 +22,8 @@ mod event;
 mod examples;
 mod flaky;
 mod history;
-mod intent_overlaps;
 mod ids;
+mod intent_overlaps;
 mod keys;
 mod lines;
 mod messages;
@@ -99,6 +99,7 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
+pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use keys::Units;
 pub use keys::{
     ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
@@ -134,7 +135,6 @@ pub use report::{
     ReportKnown, ReportQuery, ReportSession, host_kind, known_sessions, open_intents, report,
     session_workspaces,
 };
-pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;

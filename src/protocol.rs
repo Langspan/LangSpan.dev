@@ -564,13 +564,17 @@ fn without_briefing_memory(outcome: &mut Outcome) {
 /// `outcome` without `briefing_outcomes` (issue #43): the `paths` of each
 /// delivery in an event page.
 fn without_briefing_outcomes(outcome: &mut Outcome) {
-    reshape(outcome, |_| {}, |events| {
-        for recorded in events {
-            if let Event::BriefingDelivered { paths, .. } = &mut recorded.event {
-                *paths = Vec::new();
+    reshape(
+        outcome,
+        |_| {},
+        |events| {
+            for recorded in events {
+                if let Event::BriefingDelivered { paths, .. } = &mut recorded.event {
+                    *paths = Vec::new();
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 /// Whether a daemon that granted `granted` reads `command` once reshaped by
