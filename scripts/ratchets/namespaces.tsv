@@ -80,6 +80,7 @@ namespace	today	application
 namespace	briefing_stats	application
 namespace	count	application
 namespace	tokens	application
+namespace	usage	application
 namespace	value	application
 namespace	report	application
 namespace	status_line	application

@@ -1627,3 +1627,19 @@ Coverage aggregation is unfinished; retention is built (below). macOS path,
 transport, sleep/resume and signing behavior, and Windows transport, need their
 own validation. Remote publication requires a separate concrete owner-approved
 data flow and threat-model update.
+
+## Usage from a host transcript (issue #62, first slice)
+
+`usage::read_new` reads the new lines of one Claude Code transcript, a file
+that holds the owner's prompts, the model's output and tool results. Nothing
+calls it yet: no hook, command or event uses it, so no transcript is opened
+by a running LangSpan. The later slices (the owner's `usage on`, the hook's
+read at `Stop`, the `usage_observed` event) each update this section.
+
+| Threat | Treatment |
+| --- | --- |
+| Spoofing | A same-user process can write a transcript and change the counts; they are the owner's own figures, not evidence for anyone else. |
+| Tampering (prompt injection) | Message text is never kept, so it cannot reach a briefing. The model name is kept only if it is at most 100 bytes and does not begin with `<` (the host's own placeholder). |
+| Information disclosure | Lines are parsed past and dropped; the result holds a model name and five counts. A test scans the result for the text of a scrubbed prompt and reply. The file path comes from the host's hook event and is never printed in a success. An unreadable file's error names the path, as other file errors do. |
+| Denial of service | At most 1 MiB per call, ending at the last complete line, so a long transcript is read over later calls. A line over the bound is skipped and counted unread, so the reader always moves forward. A file shorter than the saved offset is read from its start. |
+| Elevation of privilege | Read-only: the file is opened for reading, symbolic links are followed only as the host's own path does, and nothing is written or run. |

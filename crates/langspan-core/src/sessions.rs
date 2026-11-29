@@ -17,10 +17,10 @@ use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion,
     LeaseStatus, MAX_STOPPED_PROMPTS, Outcome, Recipient, State, ToldNotice, TrailFacts,
     activity_mut, current_session, error, is_false, is_zero_u64, known_session, look,
-    normalized_paths, normalized_workspace_links, presence_paths, presence_setting,
-    prompt_target_paths, trail, validate_canonical_paths, validate_failure, validate_id,
-    validate_presence_setting, validate_prompt_summary, validate_request_id,
-    validate_session_liveness, validate_session_registration, validate_summary, validate_workspace,
+    normalized_workspace_links, presence_paths, presence_setting, prompt_target_paths, trail,
+    validate_canonical_paths, validate_failure, validate_id, validate_presence_setting,
+    validate_prompt_summary, validate_request_id, validate_session_liveness,
+    validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
 use crate::{SessionId, WorkspaceId};
@@ -89,6 +89,12 @@ pub struct Intent {
     pub paths: Vec<String>,
     pub summary: String,
     pub generation: u64,
+    /// Contracts the work changes and reads (ADR 0047, issue #716); older
+    /// stored intents have neither.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
 }
 
 /// Immutable identity of one native tool call. The adapter hashes canonical
@@ -356,6 +362,7 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         Command::SessionRegister { session_id, .. }
         | Command::ObserveSessionLiveness { session_id, .. }
         | Command::IntentSet { session_id, .. }
+        | Command::IntentPlan { session_id, .. }
         | Command::IntentEnd { session_id }
         | Command::Admit { session_id, .. }
         | Command::AdmitExpected { session_id, .. }
@@ -1060,36 +1067,6 @@ pub(crate) fn decide_confirm_told(
             session_id: session_id.clone(),
             confirmed: u32::try_from(confirmed).unwrap_or(u32::MAX),
         },
-    })
-}
-
-pub(crate) fn decide_intent_set(
-    state: &State,
-    session_id: &String,
-    paths: &Vec<String>,
-    summary: &String,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    let session = current_session(state, session_id)?;
-    validate_summary(summary)?;
-    let intent = Intent {
-        session_id: session_id.clone(),
-        workspace_id: session.workspace_id.clone(),
-        paths: normalized_paths(paths)?,
-        summary: summary.clone(),
-        generation: state.generation,
-    };
-    let overlaps = crate::intent_overlaps::intent_overlaps(state, session, &intent.paths, now_ms);
-    let events = if state.intents.get(session_id) == Some(&intent) {
-        Vec::new()
-    } else {
-        vec![Event::IntentSet {
-            intent: intent.clone(),
-        }]
-    };
-    Ok(Decision {
-        events,
-        outcome: Outcome::Intent { intent, overlaps },
     })
 }
 

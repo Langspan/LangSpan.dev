@@ -33,6 +33,9 @@ export interface Intent {
   paths: string[];
   summary: string;
   generation: number;
+  /** Contracts the work changes and reads; capability `intent_contracts`. */
+  changes?: string[];
+  reads?: string[];
 }
 
 export type LeaseStatus = "active" | "completed" | "expired" | "invalidated";
@@ -71,13 +74,17 @@ export interface StaleFile {
 }
 
 /** What kind of live work shares a path with a new intent. */
-export type OverlapKind = "intent" | "admission" | "prompt_target";
+export type OverlapKind = "intent" | "admission" | "prompt_target" | "contract";
 
 /** Other running sessions' work that shares a path with a new intent; capability `intent_overlaps`. */
 export interface IntentOverlap {
   session_id: string;
   kind: OverlapKind;
   paths: string[];
+  /** For kind `contract`: contracts the other session changes that this intent changes or reads. */
+  changes?: string[];
+  /** For kind `contract`: contracts the other session only reads that this intent changes. */
+  reads?: string[];
   /** The other session's checkout root, when it is not the caller's. */
   worktree?: string;
 }

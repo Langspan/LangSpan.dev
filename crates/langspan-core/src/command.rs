@@ -149,6 +149,17 @@ pub enum Command {
         paths: Vec<String>,
         summary: String,
     },
+    /// `IntentSet` that also names the contracts the work changes and
+    /// reads (capability `intent_contracts`, ADR 0047, issue #716).
+    IntentPlan {
+        session_id: String,
+        paths: Vec<String>,
+        summary: String,
+        #[serde(default)]
+        changes: Vec<String>,
+        #[serde(default)]
+        reads: Vec<String>,
+    },
     IntentEnd {
         session_id: String,
     },

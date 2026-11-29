@@ -81,6 +81,16 @@ shared with relevant local sessions:
   client without the `intent_overlaps` capability is sent no list. Before
   LangSpan has scanned the checkout, the reply says other worktrees are
   unavailable and lists this checkout's only.
+  An intent can also name contracts it changes and reads: `langspan intent set
+  s1 src/events.rs --changes event-types --reads wire-protocol` (comma-separated
+  keys; MCP `changes` and `reads`). A key has the form of a reservation key (1 to
+  64 bytes of `[a-z0-9._-]`), at most 8 each, and the project chooses them; a key
+  named in both lists counts as a change. Two running sessions' intents conflict
+  on a contract when one changes it and the other changes or reads it; two reads
+  don't. The reply lists each conflict, for example `session alice plans to change
+  contract "event-types"`. Only the reply reports it so far; briefings don't yet
+  (issue #716). A daemon or client without the `intent_contracts` capability is
+  sent no contract fields.
 
 To compare prompts, the hook sends the coordinator a digest of each of the
 prompt's first 32 non-empty lines, after redaction. Digests are kept with the

@@ -1,0 +1,1 @@
+an intent's `changes` and `reads` contracts, the `intent_plan` command, and the `contract` overlaps of an intent outcome (ADR 0047, issue #716)

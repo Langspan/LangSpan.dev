@@ -51,6 +51,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("composition_table", None),
     ("confirmed_briefings", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
+    ("intent_contracts", None),
     ("intent_frames", None),
     ("intent_overlaps", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
@@ -215,6 +216,15 @@ pub fn encode_with(
         && let Outcome::Intent { overlaps, .. } = &mut earlier.outcome
     {
         *overlaps = Default::default();
+    }
+    if !granted.has("intent_contracts")
+        && let Outcome::Intent { intent, overlaps } = &mut earlier.outcome
+    {
+        intent.changes.clear();
+        intent.reads.clear();
+        overlaps
+            .entries
+            .retain(|entry| entry.kind != langspan_core::OverlapKind::Contract);
     }
     if !granted.has("reservations")
         && let Outcome::Briefing { briefing } = &mut earlier.outcome
@@ -594,6 +604,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
         Command::SendMessage { remote, .. } => granted.has("remote_messages") || !remote,
         Command::Reserve { .. } => granted.has("reservations"),
+        Command::IntentPlan { .. } => granted.has("intent_contracts"),
         Command::RecordLanding {
             rebased, adapted, ..
         } => granted.has("landing_rewrites") || (rebased.is_empty() && adapted.is_empty()),

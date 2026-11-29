@@ -251,15 +251,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
                 verified_overlaps,
             })
         }
-        Command::IntentSet {
-            session_id,
-            paths,
-            summary,
-        } => Ok(Command::IntentSet {
-            session_id: session_id.clone(),
-            paths: prepare_paths(state, session_id, paths)?,
-            summary: summary.clone(),
-        }),
+        Command::IntentSet { .. } | Command::IntentPlan { .. } => prepare_intent(state, command),
         Command::Admit { .. } | Command::AdmitExpected { .. } => prepare_admit(state, command),
         Command::AdmitTool {
             session_id,
@@ -763,4 +755,20 @@ mod tests {
         );
         assert_eq!(own_child.unwrap(), ["a.rs"]);
     }
+}
+
+/// An intent with its paths normalized against the session's workspace.
+fn prepare_intent(state: &State, command: &Command) -> Result<Command, crate::Error> {
+    let mut prepared = command.clone();
+    if let Command::IntentSet {
+        session_id, paths, ..
+    }
+    | Command::IntentPlan {
+        session_id, paths, ..
+    } = &mut prepared
+    {
+        let normalized = prepare_paths(state, session_id, paths)?;
+        *paths = normalized;
+    }
+    Ok(prepared)
 }

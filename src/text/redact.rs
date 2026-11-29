@@ -89,7 +89,7 @@ pub fn redact_command(command: &mut Command) {
         Command::SessionPrompt { summary, .. } => {
             *summary = redact_bounded(summary, langspan_core::MAX_PROMPT_SUMMARY_BYTES);
         }
-        Command::IntentSet { summary, .. } => {
+        Command::IntentSet { summary, .. } | Command::IntentPlan { summary, .. } => {
             *summary = redact_bounded(summary, langspan_core::MAX_INTENT_SUMMARY_BYTES);
         }
         Command::Remember { text, .. }
