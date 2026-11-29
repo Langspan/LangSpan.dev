@@ -36,8 +36,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  The Value figures read the history of --onto (default:
                                  origin/HEAD) in the repository at --root (default: here)
                                  --replay DIR adds a Replay view of two benchmark run
-                                 records, one per arm, read from DIR (a driver's
-                                 --output, or a directory of such runs)
+                                 records, one per arm, read from DIR (a benchmark
+                                 output directory, or a directory of such runs)
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,
