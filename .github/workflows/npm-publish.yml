@@ -1,0 +1,126 @@
+name: npm publish
+# Publishes one release's two npm packages: `langspan` (packaging/npm), the
+# CLI launcher staged from the release's SHA256SUMS, and `@langspan/client`
+# (clients/typescript), the protocol client built from the tag. Both carry
+# npm provenance for this run.
+#
+# The release workflow publishes its draft with the workflow's own token,
+# and GitHub starts no workflow for an event that token causes, so a release
+# it publishes doesn't start this one: dispatch it with the release's tag.
+# A release a person publishes starts it.
+#
+# The npm token (NPM_TOKEN, a granular token for the langspan org) reaches
+# only the two publish steps; npm trusted publishing is to replace it
+# (docs/security/threat-model.md#npm-publishing).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The published release to put on npm, such as v0.16.2"
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Publish langspan and @langspan/client
+    if: github.repository == 'Langspan/LangSpan.dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+      attestations: read # gh attestation verify
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # A published release only: the withdraw job marks a failed one as a
+      # prerelease.
+      - name: Check the tag names a published release
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' ||
+            { echo "the tag must look like v1.2.3; got: $TAG" >&2; exit 1; }
+          state=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')
+          [ "$state" = "false false" ] ||
+            { echo "$TAG is a draft or a prerelease (isDraft isPrerelease: $state); publish only a released version" >&2; exit 1; }
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      # The archives the CLI package pins, each checked against SHA256SUMS
+      # and its build attestation from the release workflow.
+      - name: Download and verify the release archives
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh release download "$TAG" --pattern SHA256SUMS --pattern 'langspan-*.tar.gz'
+          grep '\.tar\.gz$' SHA256SUMS | sha256sum --check --strict
+          for archive in langspan-*.tar.gz; do
+            gh attestation verify "$archive" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          done
+          stem="langspan-$TAG-x86_64-unknown-linux-gnu"
+          tar -xzf "$stem.tar.gz" "$stem/langspan"
+          echo "LANGSPAN_BIN=$RUNNER_TEMP/release/$stem/langspan" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      # Both suites run against the release's own Linux binary.
+      - name: Test the CLI package
+        working-directory: packaging/npm
+        run: node --test test/package.test.js
+      - name: Test the client
+        working-directory: clients/typescript
+        env:
+          LANGSPAN_REQUIRE_TOOLS: "1"
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install tsc -p .
+          node --test "test/*.test.ts"
+          node --test "test/package/*.test.ts"
+      - name: Stage the CLI package
+        run: |
+          set -euo pipefail
+          node packaging/npm/stage.js "$RUNNER_TEMP/release/SHA256SUMS" "$RUNNER_TEMP/langspan-npm"
+          staged=$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/langspan-npm/package.json")
+          [ "$staged" = "$VERSION" ] ||
+            { echo "the staged package is $staged, not $VERSION" >&2; exit 1; }
+      # A tag cut before the client was publishable holds it as private
+      # 0.0.0; release-please keeps later tags at the release's version.
+      - name: Set the client's version
+        working-directory: clients/typescript
+        run: |
+          npm pkg delete private
+          npm pkg set "version=$VERSION"
+      # Each step skips a version npm already has, so a rerun after a
+      # partial publish finishes the other package.
+      - name: Publish @langspan/client
+        working-directory: clients/typescript
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if npm view "@langspan/client@$VERSION" version >/dev/null 2>&1; then
+            echo "@langspan/client $VERSION is already on npm"
+          else
+            npm publish --provenance --access public
+          fi
+      - name: Publish langspan
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if npm view "langspan@$VERSION" version >/dev/null 2>&1; then
+            echo "langspan $VERSION is already on npm"
+          else
+            npm publish "$RUNNER_TEMP/langspan-npm" --provenance --access public
+          fi

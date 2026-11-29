@@ -1,10 +1,21 @@
 {
   "name": "langspan",
-  "version": "0.0.0",
+  "version": "0.16.2",
   "private": true,
   "description": "The LangSpan CLI: downloads the release binary for your platform, checks its SHA-256 and runs it.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Langspan/LangSpan.dev",
+  "bugs": "https://github.com/Langspan/LangSpan.dev/issues",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "files": [
+    "bin/langspan.js",
+    "install.js",
+    "SHA256SUMS",
+    "NOTICE"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Langspan/LangSpan.dev.git",
