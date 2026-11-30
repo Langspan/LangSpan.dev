@@ -102,6 +102,11 @@ path = "tests/live/claude_doctor.rs"
 name = "claude_refactor"
 path = "tests/live/claude_refactor.rs"
 
+# Issue #801: a real session is told of an interface change in Java, C# and C; ignored.
+[[test]]
+name = "claude_languages"
+path = "tests/live/claude_languages.rs"
+
 # Issue #282: a between-step notice reaches an idle interactive session; ignored.
 [[test]]
 name = "claude_between_steps"
