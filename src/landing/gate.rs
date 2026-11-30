@@ -9,11 +9,15 @@
 //! in a checkout of its own, a fast-forward push that is never forced, and
 //! another round when the branch moved. The shared checkout is not touched.
 //!
+//! Landings go in batches (`batch`, issue #886): each is recorded, and the
+//! landing that holds the turn gates every recorded one together, splitting
+//! the batch in halves when that fails, so one gate run serves many.
+//!
 //! The gate is read from the integration branch as fetched, never from the
 //! commits being landed, so a commit cannot change the gate it lands under.
 //! Its output goes to a log in the state directory, not to the caller.
 
-use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target, land};
+use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
 use crate::integrate::{
     self, Shape,
     pick::{self, Picked},
@@ -410,7 +414,9 @@ pub fn land_commits(
         }
         return Ok(done(0, held));
     }
-    let (chain, count) = match pick::pick_onto(&root, &base, &picks, deadline)? {
+    // Checked alone first, so a conflict or an empty landing is said at
+    // once instead of after the wait for the turn.
+    let count = match pick::pick_onto(&root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => {
             return Ok(done(
                 0,
@@ -420,7 +426,7 @@ pub fn land_commits(
                 },
             ));
         }
-        Picked::Tip { tip, count } => (tip, count),
+        Picked::Tip { count, .. } => count,
         Picked::Conflict {
             commit,
             paths,
@@ -439,12 +445,67 @@ pub fn land_commits(
             ));
         }
     };
-    let target = Target {
-        workspace_id,
+    let (landing, closed, not_closed) = land_in_batch(
+        state_dir,
+        &root,
+        &workspace_id,
+        &local,
+        &config,
+        Batch {
+            base: &base,
+            commits,
+            issues: &issues,
+            log: &log,
+        },
+        session_id,
+        wait_s,
+        request_id,
+    )?;
+    let count = if matches!(landing, Landed::Busy { .. }) {
+        0
+    } else {
+        count
+    };
+    let mut result = done(count, landing);
+    (result.closed, result.not_closed) = (closed, not_closed);
+    Ok(result)
+}
+
+/// The landing's own inputs to [`land_in_batch`].
+struct Batch<'a> {
+    base: &'a str,
+    commits: &'a [String],
+    issues: &'a [u64],
+    log: &'a Path,
+}
+
+/// Land this landing's commits in a batch (issue #886): recorded first,
+/// then landed by whoever holds the turn next, with every other landing
+/// waiting then. Returns how it ended and the issues closed or not closed.
+#[allow(clippy::too_many_arguments)]
+fn land_in_batch(
+    state_dir: &Path,
+    root: &Path,
+    workspace_id: &str,
+    local: &Config,
+    config: &Config,
+    batch: Batch,
+    session_id: Option<&str>,
+    wait_s: u64,
+    request_id: &str,
+) -> Result<(Landed, Vec<u64>, Vec<u64>), crate::Error> {
+    let Batch {
+        base,
+        commits,
+        issues,
+        log,
+    } = batch;
+    let template = Target {
+        workspace_id: workspace_id.to_owned(),
         remote: local.remote.clone(),
         onto: local.onto.clone(),
         name: "land-gate".into(),
-        branches: vec![chain],
+        branches: Vec::new(),
         shape: Shape {
             rebase: true,
             adapt_renames: false,
@@ -454,25 +515,89 @@ pub fn land_commits(
         argv: config.gate.clone(),
         timeout_s: config.timeout_s,
         symbols: false,
-        log: Some(log.clone()),
+        log: Some(log.to_path_buf()),
     };
-    let landing = land(
+    let key = super::batch::enqueue(state_dir, workspace_id, session_id, commits)?;
+    let read_back = |done: &super::batch::Done| {
+        let (state, _) = crate::client::status_from(state_dir, &["landings"])?;
+        super::batch::read_back(&state, workspace_id, done)
+    };
+    if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
+        return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
+    }
+    let batched = super::land_batched(
         state_dir,
         request_id,
-        &target,
-        true,
-        Some(&check),
+        &Target {
+            branches: vec![base.to_owned()],
+            ..template.clone()
+        },
+        &check,
         session_id,
         wait_s,
-    )?;
-    let mut result = done(count, landing);
-    if let (Landed::Landed { landing, .. }, Some(command)) =
-        (&result.landing, &result.config.close_issue)
-    {
-        (result.closed, result.not_closed) =
-            close_issues(&root, command, &issues, &landing.commit_oid, &log);
+        super::batch::RUNS,
+        |run| {
+            if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
+                return Ok((None, Some(earlier)));
+            }
+            // Oldest first, a batch at a time, until this landing's.
+            let mut settled = Vec::new();
+            for _ in 0..super::batch::BATCHES {
+                let more = super::batch::settle(state_dir, root, &template, request_id, run)?;
+                super::batch::report(state_dir, workspace_id, &more, &key);
+                let found = more.iter().any(|(entry, _)| entry.key == key);
+                let empty = more.is_empty();
+                settled.extend(more);
+                if found || empty {
+                    break;
+                }
+            }
+            Ok((Some(settled), None))
+        },
+    );
+    let (settled, earlier) = match batched {
+        Ok(Ok(answer)) => answer,
+        // Not waiting any longer: canceled, as a single landing is.
+        Ok(Err(busy)) => {
+            super::batch::leave(state_dir, workspace_id, &key);
+            return Ok((busy, Vec::new(), Vec::new()));
+        }
+        Err(e) => {
+            super::batch::leave(state_dir, workspace_id, &key);
+            return Err(e);
+        }
+    };
+    if let Some(earlier) = earlier {
+        return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
     }
-    Ok(result)
+    let settled = settled.unwrap_or_default();
+    let own = settled
+        .iter()
+        .find(|(entry, _)| entry.key == key)
+        .map(|(_, landed)| landed.clone());
+    let landing = own.ok_or(
+        "this landing's record left the batch queue before a batch ran it; nothing of it was pushed by this run: land again",
+    )?;
+    let (mut closed, mut not_closed) = (Vec::new(), Vec::new());
+    // The holder closes what every landing of its batch fixes.
+    if let Some(command) = &config.close_issue {
+        for (entry, landed) in &settled {
+            let Landed::Landed { landing, .. } = landed else {
+                continue;
+            };
+            let fixed = match entry.key == key {
+                true => issues.to_vec(),
+                false => {
+                    issues_fixed(root, &entry.commits, Instant::now() + BUDGET).unwrap_or_default()
+                }
+            };
+            let (shut, open) = close_issues(root, command, &fixed, &landing.commit_oid, log);
+            if entry.key == key {
+                (closed, not_closed) = (shut, open);
+            }
+        }
+    }
+    Ok((landing, closed, not_closed))
 }
 
 #[cfg(test)]

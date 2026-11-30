@@ -270,16 +270,24 @@ pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
         .unwrap();
 }
 
-/// Waits up to 10 s for the coordinator at `state_dir` to answer a status
-/// request. A socket file alone isn't enough: a killed coordinator leaves
-/// one behind.
+/// How long a test waits for a coordinator it started to answer, at most
+/// (issue #887): a guard against a hang, not a margin. On a machine busy
+/// with other builds a start can take far longer than any fixed margin, and
+/// how long it takes is not what any test checks.
+#[allow(dead_code)]
+pub const DAEMON_START_HANG: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Waits for the coordinator at `state_dir` to answer a status request, up
+/// to `DAEMON_START_HANG`. A socket file alone isn't enough: a killed
+/// coordinator leaves one behind. With the process at hand, use
+/// [`daemon_started`], which also fails at once if it exits.
 #[allow(dead_code)]
 #[track_caller]
 pub fn daemon_ready(state_dir: &std::path::Path) {
     let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
     wait_for(
         &format!("the coordinator at {} to answer", state_dir.display()),
-        std::time::Duration::from_secs(10),
+        DAEMON_START_HANG,
         || {
             langspan::client::call(state_dir, &status)
                 .map(drop)
@@ -313,7 +321,7 @@ pub fn git(root: &std::path::Path, args: &[&str]) -> String {
 #[allow(dead_code)]
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
-    let daemon = Owned::spawn(
+    let mut daemon = Owned::spawn(
         std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
@@ -321,8 +329,35 @@ pub fn coordinator(state_dir: &std::path::Path) -> Owned {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null()),
     );
-    daemon_ready(state_dir);
+    daemon_started(state_dir, &mut daemon);
     daemon
+}
+
+/// Waits for the coordinator `daemon` started at `state_dir` to answer a
+/// status request, for as long as its process runs (issue #887): on a
+/// machine busy with other builds its start can take well over any fixed
+/// margin, and how long it takes is not what any test checks. It fails at
+/// once if the process exits, and after `DAEMON_START_HANG` if it never
+/// answers.
+#[allow(dead_code)]
+#[track_caller]
+pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
+    let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
+    wait_for(
+        &format!("the coordinator at {} to answer", state_dir.display()),
+        DAEMON_START_HANG,
+        || {
+            if let Ok(Some(exit)) = daemon.child().try_wait() {
+                panic!(
+                    "the coordinator at {} exited before it answered: {exit}",
+                    state_dir.display()
+                );
+            }
+            langspan::client::call(state_dir, &status)
+                .map(drop)
+                .map_err(|error| error.to_string())
+        },
+    );
 }
 
 /// Runs one `langspan hook VENDOR --state-dir STATE --workspace WORKSPACE

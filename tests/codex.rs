@@ -67,7 +67,7 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
             if self.daemon.as_mut().unwrap().try_wait().unwrap().is_some()
                 || Instant::now() >= deadline

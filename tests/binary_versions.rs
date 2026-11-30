@@ -72,7 +72,7 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while !self.state_dir().join("daemon.sock").exists()
             || langspan::client::status_from(&self.state_dir(), &[]).is_err()
         {

@@ -876,6 +876,21 @@ input). The session ID there is a label, not proof: a same-user process can
 write a reflog entry naming any session, as it can name any commit to
 `land`, and such a commit still lands only through the gate.
 
+**Landings in batches** (issue #886). Each `land COMMIT...` records its
+commits as one file under `STATE_DIR/land-batch/WORKSPACE/` before it waits
+for the turn, and the landing that holds the turn gates and pushes every
+recorded landing's commits together, then writes each one's result beside it.
+The new boundary is that one landing process acts on commits another named.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | A recorded file names a session as a label, as everywhere else; a same-user process can record commits under any session name, as it can already name any commit to `land`. |
+| Tampering | The files are owner-only (`0600` in a `0700` directory), created exclusively and at most 64 KiB, and read without following a link. A file counts only while the process that wrote it (its ID and start time) still runs, so a killed landing is canceled, not landed later. Their commit IDs are checked as commits by Git before they are replayed, and every batch lands only through the gate read from the integration branch, so a recorded file can't change the gate or push anything the gate did not pass on. |
+| Repudiation | Each gate run and landing is an event, as for a single landing; each landing's result is a file kept seven days, and its session is told through the coordinator. |
+| Information disclosure | A result file holds a landing ID or a short reason with file paths; the reason told to a session names paths of its own commits' conflicts only. |
+| Denial of service | A batch carries at most 8 landings and a turn runs at most 4 batches; bisection makes at most 15 gate runs per batch, each bounded by `timeout_s`, and the turn's renewal stops after that many runs' budgets. A landing that breaks the gate is refused alone, so it can't hold the others back. At most 1024 files are read per batch. |
+| Elevation of privilege | None beyond a single landing: the holder pushes with the owner's credentials, never forced, only trees the gate passed on. |
+
 ### Promoting the integration branch
 
 `langspan promote` (issue #727,

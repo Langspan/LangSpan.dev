@@ -18,11 +18,13 @@ mod support;
 use support::{Owned, git};
 
 /// Fails when the tree holds `fail.txt`; waits for `$LAND_HOLD` to exist,
-/// at most 20 s, when that is set.
+/// at most 20 s, when that is set; adds a line to `$LAND_COUNT` per run
+/// when that is set.
 const GATE: &str = r#"#!/bin/sh
 if [ -n "$LAND_HOLD" ]; then
   n=0; while [ ! -e "$LAND_HOLD" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done
 fi
+if [ -n "$LAND_COUNT" ]; then echo "$(ls | tr '\n' ' ')" >> "$LAND_COUNT"; fi
 echo "gate ran on $(cat a.txt)"
 if [ -e fail.txt ]; then echo "error: fail.txt says $(cat fail.txt)"; exit 3; fi
 "#;
@@ -404,6 +406,116 @@ fn two_concurrent_landings_queue_for_the_push_turn_and_both_land() {
     let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
     // `t` wrote the base commit (support::git).
     assert_eq!(log, "Bob\nAlice\nt\n", "linear, in turn order");
+}
+
+/// Landings that queue behind a running gate (issue #886): the first holds
+/// the turn while `n` more queue; then one gate run lands all of them. Each
+/// waiting process reports its own landing. Returns the gate's runs, one
+/// line each listing the tree's files, and each process's output.
+fn batch_of(w: &World, files: &[(&str, &str)]) -> (Vec<String>, Vec<Output>) {
+    let count = w.base.join("count");
+    let hold = w.base.join("hold");
+    let first = w.commit("Alice", "first.txt", "1\n");
+    let mut landings = vec![Owned::spawn(&mut w.command(
+        &["land", &first, "--session", "s0"],
+        &[
+            ("LAND_HOLD", hold.as_path()),
+            ("LAND_COUNT", count.as_path()),
+        ],
+    ))];
+    support::wait_until(
+        "the first landing to hold the turn",
+        Duration::from_secs(20),
+        || !w.queue()["holder"].is_null(),
+    );
+    for (n, (file, text)) in files.iter().enumerate() {
+        let commit = w.commit(&format!("Dev{n}"), file, text);
+        let session = format!("s{}", n + 1);
+        landings.push(Owned::spawn(&mut w.command(
+            &["land", &commit, "--session", &session],
+            &[("LAND_COUNT", count.as_path())],
+        )));
+        support::wait_until(
+            "the landing to wait in line",
+            Duration::from_secs(20),
+            || {
+                w.queue()["waiting"]
+                    .as_array()
+                    .is_some_and(|line| line.len() == n + 1)
+            },
+        );
+    }
+    fs::write(&hold, "").unwrap();
+    let outputs: Vec<Output> = landings.into_iter().map(Owned::wait_with_output).collect();
+    let runs = fs::read_to_string(&count)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    (runs, outputs)
+}
+
+#[test]
+fn landings_that_queue_behind_a_gate_land_together_in_one_gate_run() {
+    let w = World::new();
+    let (runs, outputs) = batch_of(
+        &w,
+        &[
+            ("two.txt", "2\n"),
+            ("three.txt", "3\n"),
+            ("four.txt", "4\n"),
+        ],
+    );
+    for output in &outputs {
+        assert_eq!(output.status.code(), Some(0), "{}", text(output));
+        assert!(text(output).contains("LANDED "), "{}", text(output));
+    }
+    assert_eq!(
+        runs.len(),
+        2,
+        "the first landing's run, then one for the three: {runs:?}"
+    );
+    assert!(
+        ["two.txt", "three.txt", "four.txt"]
+            .iter()
+            .all(|file| runs[1].contains(file)),
+        "the second run gated all three together: {runs:?}"
+    );
+    for file in ["first.txt", "two.txt", "three.txt", "four.txt"] {
+        assert!(w.hub_file(file).is_some(), "{file} landed");
+    }
+    let log = git(&w.hub(), &["log", "--format=%an", "trunk"]);
+    assert_eq!(log, "Dev2\nDev1\nDev0\nAlice\nt\n", "linear, oldest first");
+}
+
+#[test]
+fn a_batch_that_fails_the_gate_is_bisected_and_only_the_breaking_change_is_refused() {
+    let w = World::new();
+    let (runs, outputs) = batch_of(
+        &w,
+        &[
+            ("two.txt", "2\n"),
+            ("fail.txt", "broken\n"),
+            ("four.txt", "4\n"),
+        ],
+    );
+    assert_eq!(outputs[0].status.code(), Some(0), "{}", text(&outputs[0]));
+    assert_eq!(outputs[1].status.code(), Some(0), "{}", text(&outputs[1]));
+    assert_ne!(outputs[2].status.code(), Some(0), "{}", text(&outputs[2]));
+    assert_eq!(outputs[3].status.code(), Some(0), "{}", text(&outputs[3]));
+    assert!(w.hub_file("two.txt").is_some());
+    assert!(w.hub_file("four.txt").is_some());
+    assert_eq!(
+        w.hub_file("fail.txt"),
+        None,
+        "the breaking change did not land"
+    );
+    // The first landing; all three; then halves: two alone, the other two,
+    // fail alone, four alone.
+    assert_eq!(runs.len(), 6, "{runs:?}");
+    assert!(
+        runs.last().unwrap().contains("four.txt") && !runs.last().unwrap().contains("fail.txt")
+    );
 }
 
 /// The test-only push turn deadline (`LANGSPAN_TEST_TURN_TTL_MS`).
