@@ -211,6 +211,17 @@ counts in `totals`:
   from a fixed list of about 40 programming-language extensions
   (documentation, data and images are not counted).
 
+After a coordinator restart, the index still holds the previous run's rows,
+and a file may have changed while the coordinator was down. Until the first
+scan of a workspace since the start has listed its files, coverage reports
+`current_files` as zero and `scan_running: true` (omitted when false, and
+sent under the same `blind_in_scope` request flag, for the same reason), and
+the CLI says the startup scan is still running. The indexer empties
+each workspace's scan summary at start and the next scan rewrites it; no
+summary means no scan yet. Test:
+`an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan`
+(`tests/graph.rs`), which failed before the change.
+
 Lookup answers' `coverage` gains `blind_in_scope`: supported files that are
 partial, not indexed at their scanned content, or not read by the last scan.
 Every query matches names across the whole workspace, so each of those files

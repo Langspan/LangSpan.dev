@@ -465,6 +465,26 @@ fn crlf_committed(
     }
 }
 
+/// A path as Git takes it. On Windows `fs::canonicalize` returns the
+/// verbatim form (`\\?\C:\…`, `\\?\UNC\server\share\…`), which Git for
+/// Windows rewrites to `//?/C:/…` and can't create files under, so a
+/// verbatim drive or UNC path loses its prefix here. Other verbatim forms
+/// have no plain spelling and pass unchanged, as does every path elsewhere.
+pub(crate) fn plain(path: &std::ffi::OsStr) -> std::borrow::Cow<'_, std::ffi::OsStr> {
+    match path.to_str().filter(|_| cfg!(windows)).and_then(unverbatim) {
+        Some(text) => std::borrow::Cow::Owned(text.into()),
+        None => std::borrow::Cow::Borrowed(path),
+    }
+}
+
+fn unverbatim(path: &str) -> Option<String> {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return Some(format!(r"\\{share}"));
+    }
+    let rest = path.strip_prefix(r"\\?\")?;
+    (rest.get(1..3) == Some(r":\")).then(|| rest.to_owned())
+}
+
 /// Exit status, standard output and standard error of one Git process.
 pub type Ran = (std::process::ExitStatus, Vec<u8>, Vec<u8>);
 
@@ -486,11 +506,11 @@ fn run(
     command
         .arg("--no-optional-locks")
         .arg("-C")
-        .arg(cwd)
+        .arg(plain(cwd.as_os_str()))
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
-        .envs(env.iter().copied())
+        .envs(env.iter().map(|(key, value)| (key, plain(value))))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -592,6 +612,24 @@ fn drain(reader: &mut impl Read, bytes: &mut Vec<u8>, limit: usize) -> Result<()
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(GitError::Io(format!("cannot read Git output: {e}"))),
         }
+    }
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::unverbatim;
+
+    #[test]
+    fn a_verbatim_drive_or_share_path_loses_its_prefix_and_others_pass() {
+        assert_eq!(unverbatim(r"\\?\C:\a\b").as_deref(), Some(r"C:\a\b"));
+        assert_eq!(
+            unverbatim(r"\\?\UNC\srv\share\a").as_deref(),
+            Some(r"\\srv\share\a")
+        );
+        assert_eq!(unverbatim(r"\\?\GLOBALROOT\Device\X"), None);
+        assert_eq!(unverbatim(r"\\?\Volume{1}\a"), None);
+        assert_eq!(unverbatim(r"C:\a"), None);
+        assert_eq!(unverbatim("/tmp/a"), None);
     }
 }
 

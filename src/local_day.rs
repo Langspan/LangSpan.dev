@@ -222,7 +222,12 @@ mod tests {
 
     #[test]
     fn the_systems_zone_rules_give_new_york_midnight_on_both_changes() {
-        let tz = Some("America/New_York");
+        // Windows keeps no zone files: there, the same rules as a POSIX `TZ`.
+        let tz = Some(if cfg!(windows) {
+            "EST5EDT,M3.2.0,M11.1.0"
+        } else {
+            "America/New_York"
+        });
         let system = |at| offset_at(at, tz);
         assert_eq!(system(MARCH_8), Some(-300));
         assert_eq!(system(MARCH_8 + 8 * HOUR), Some(-240));

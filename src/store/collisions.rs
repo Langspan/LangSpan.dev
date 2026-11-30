@@ -86,7 +86,7 @@ impl Store {
     }
 
     /// The workspace's list, or the refusal for an unknown workspace.
-    fn collision_list(
+    pub(super) fn collision_list(
         &self,
         workspace_id: &str,
         open_only: bool,
@@ -97,6 +97,13 @@ impl Store {
                 message: "no workspace has this ID; `langspan status` lists them".into(),
             }));
         }
+        let mut list = self.all_collisions(open_only)?;
+        list.items.retain(|item| item.workspace_id == workspace_id);
+        Ok(Ok(list))
+    }
+
+    /// The items of every workspace, from the newest events of the log.
+    pub(super) fn all_collisions(&self, open_only: bool) -> StoreResult<CollisionList> {
         let mut statement = self.connection.prepare_cached(COLLISION_NEWEST)?;
         let mut rows = statement.query([i64::try_from(COLLISION_EVENTS)?])?;
         let mut events = Vec::new();
@@ -118,13 +125,11 @@ impl Store {
                 anchors.push(anchor);
             }
         }
-        let mut list = collisions(&CollisionQuery {
+        Ok(collisions(&CollisionQuery {
             events: &events,
             anchors: &anchors,
             now_ms: wall_now_ms(),
             open_only,
-        });
-        list.items.retain(|item| item.workspace_id == workspace_id);
-        Ok(Ok(list))
+        }))
     }
 }

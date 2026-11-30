@@ -7,6 +7,8 @@
 mod support;
 use support::git;
 
+use langspan::protocol::Request;
+use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -61,6 +63,24 @@ impl Fixture {
             ],
         );
         fixture
+    }
+    /// The open collisions the recap of `work` and the dashboard carry.
+    fn open_items(&self) -> (Vec<langspan_core::Collision>, Vec<langspan_core::Collision>) {
+        let state = self.base.join("state");
+        let ask = |command| langspan::client::call(&state, &Request::new("read", command)).unwrap();
+        let recap = ask(Command::Recap {
+            workspace_id: "work".into(),
+            tag: None,
+            since: None,
+        });
+        let Outcome::Recap { recap } = recap.outcome else {
+            panic!("not a recap: {recap:?}")
+        };
+        let dashboard = ask(Command::Dashboard);
+        let Outcome::Dashboard { dashboard } = dashboard.outcome else {
+            panic!("not a dashboard: {dashboard:?}")
+        };
+        (recap.collisions.items, dashboard.collisions.items)
     }
     /// The checkout as a plain directory: Git reports no working tree, so a
     /// shell command's snapshot is incomplete.
@@ -678,10 +698,20 @@ fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
         json!([claude_session(CAROL), claude_session(ALICE)])
     );
     assert!(items[0]["id"].as_str().unwrap().starts_with("c-"));
+    // The recap and the dashboard carry the same open item (roadmap B19).
+    let (recap, dashboard) = f.open_items();
+    assert_eq!(recap.len(), 1, "{recap:?}");
+    assert_eq!(recap[0].id, items[0]["id"].as_str().unwrap());
+    assert_eq!(dashboard, recap);
     // The refused session reads the file and retries: the item resolves.
     assert_eq!(f.read(CAROL).coverage, "read_recorded");
     assert_eq!(f.edit(CAROL, "alice 3", "carol 3").coverage, "admitted");
     assert_eq!(collisions(true)["items"], json!([]));
+    let (recap, dashboard) = f.open_items();
+    assert!(
+        recap.is_empty() && dashboard.is_empty(),
+        "{recap:?} {dashboard:?}"
+    );
     let all = collisions(false);
     assert_eq!(all["items"][0]["state"], "resolved", "{all}");
 }

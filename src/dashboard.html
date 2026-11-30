@@ -797,6 +797,14 @@ function records(d, refusals) {
       title: 'Landed onto ' + str(l.onto),
       detail: 'commit ' + short(l.commit_oid) + ' · tree ' + short(l.tree_oid) + ' · ' + plural(count(l.inputs), 'branch', 'branches') });
   }
+  // Refusals still to reconcile (roadmap B19), as `langspan collisions` lists them.
+  const collisions = d.collisions && typeof d.collisions === 'object' ? d.collisions : {};
+  for (const c of list(collisions.items)) {
+    push({ kind: 'collision', object: c, icon: 'ban', tone: 't-bad', age: Math.max(0, Date.now() - num(c.at_ms)), paths: strings(c.paths),
+      key: recordKey('collision', [c.id, c.workspace_id]),
+      title: 'Collision to reconcile: ' + str(c.kind).replace(/_/g, ' '),
+      detail: strings(c.sessions).join(' vs ') + ' · ' + strings(c.paths).join(', ') });
+  }
   for (const t of list(d.push_turns)) {
     const waiting = list(t.waiting).length + count(t.more_waiting);
     push({ kind: 'turn', object: t, icon: 'turn', tone: 'muted', age: null, paths: [],
@@ -1061,6 +1069,8 @@ function renderFeed(d) {
   const notes = [];
   const omitted = [['checks', 'checks'], ['landings', 'landings'], ['push_turns', 'push turns'], ['messages', 'messages'], ['notes', 'notes'], ['interface_changes', 'interface notices']]
     .filter(([key]) => count(d['more_' + key])).map(([key, what]) => count(d['more_' + key]) + ' ' + what);
+  const leftOut = d.collisions && count(d.collisions.omitted_open);
+  if (leftOut) omitted.push(leftOut + ' collisions');
   if (omitted.length) notes.push(el('p', null, 'Not shown by the coordinator: ' + omitted.join(', ') + '.'));
   const denials = model.denials;
   if (!denials) notes.push(el('p', 't-warn', 'Refusals could not be read from the store.'));

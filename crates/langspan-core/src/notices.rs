@@ -223,6 +223,10 @@ pub struct GraphCoverage {
     /// strictly and reject a field they do not know.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub blind_in_scope: u32,
+    /// No scan since the coordinator started, so `current_files` is zero.
+    /// Absent when false, and sent only with `blind_in_scope`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scan_running: bool,
 }
 
 /// A file indexed with a syntax error or a bound reached.

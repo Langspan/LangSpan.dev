@@ -121,6 +121,13 @@ pub struct CollisionList {
     pub undated: u32,
 }
 
+impl CollisionList {
+    /// Nothing to reconcile and nothing left out.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.omitted_open == 0 && self.undated == 0
+    }
+}
+
 /// The collisions the log holds. Pure: every time and event is supplied.
 pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
     let anchors: BTreeMap<u64, &ClockAnchor> = query

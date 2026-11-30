@@ -64,6 +64,7 @@ fn coverage() -> GraphCoverage {
         partial_files: 0,
         scanned: true,
         blind_in_scope: 0,
+        scan_running: false,
     }
 }
 

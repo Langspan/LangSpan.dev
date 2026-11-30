@@ -628,7 +628,7 @@ impl Hooks {
                 let mut command = std::process::Command::new("git");
                 command
                     .arg("-C")
-                    .arg(root)
+                    .arg(crate::git::plain(root.as_os_str()))
                     .args(["hook", "run", "--ignore-missing", name, "--"])
                     .args(args);
                 command
@@ -644,7 +644,9 @@ impl Hooks {
                 command
             }
         };
-        command.env("GIT_INDEX_FILE", index).env("GIT_EDITOR", ":");
+        command
+            .env("GIT_INDEX_FILE", crate::git::plain(index.as_os_str()))
+            .env("GIT_EDITOR", ":");
         Ok(run_child(command, &format!("the {name} hook"))?.success())
     }
 }

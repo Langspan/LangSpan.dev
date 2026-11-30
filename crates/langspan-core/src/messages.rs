@@ -487,6 +487,11 @@ pub struct Recap {
     /// Capability `recap_since`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<Since>,
+    /// The workspace's open collisions, newest first, as `langspan
+    /// collisions --open` lists them (roadmap B19). Filled by the store.
+    /// Capability `collisions`.
+    #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
+    pub collisions: CollisionList,
 }
 
 pub const MAX_NOTES: usize = 64;
@@ -944,6 +949,7 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
         scan_failure: state.scan_failures.get(workspace_id).cloned(),
         scan_coverage: state.scan_coverage.get(workspace_id).cloned(),
         since: None,
+        collisions: CollisionList::default(),
     }
 }
 

@@ -2356,6 +2356,7 @@ fn anchored_notes_reach_an_earlier_client_only_while_current_and_without_the_new
         scan_failure: None,
         scan_coverage: None,
         since: None,
+        collisions: Default::default(),
     };
     let response = Response {
         version: PROTOCOL_VERSION,

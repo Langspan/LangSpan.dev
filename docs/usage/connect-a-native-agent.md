@@ -169,7 +169,7 @@ langspan statusline --root /path/to/checkout --json
 | Directory | Without `--root` it takes the directory from the status-line input Claude Code sends on stdin (`workspace.current_dir`, then `cwd`), or else the current directory. |
 | Deadline | It asks the coordinator once with a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
 | Coordinator down or slow | It prints `langspan · coordinator not running` and exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
-| Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
+| Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names; Windows has no zone files, so there it uses the POSIX rule `TZ` gives, or else this year's rules from the system's time-zone settings) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
 | Cap | A day of more than 1024 refusals shows 1024. |
 
 ### A shorter MCP tool list

@@ -20,6 +20,8 @@
 //!   coordinator's owner-only named pipe, the counterpart of `daemon.sock`.
 //! - `fill_random`: the system's random bytes, the counterpart of
 //!   `/dev/urandom`.
+//! - `local_zone`: the system's time zone as a POSIX `TZ` rule, the
+//!   counterpart of `/etc/localtime`.
 //!
 //! (Plain names, not links: on other platforms the crate is empty, so a link
 //! would have no target there.)
@@ -27,8 +29,8 @@
 //! Each `unsafe` block is one documented Win32 call, or one read of memory a
 //! call returned that is bounded by a size the API reported, and has a
 //! `SAFETY` comment. No raw pointer or handle leaves the crate. On other
-//! platforms the crate is empty (only the ACL parsing is built there, for its
-//! tests), and `langspan` depends on it only on Windows.
+//! platforms the crate is empty (only the ACL parsing and the zone rule are built
+//! there, for their tests), and `langspan` depends on it only on Windows.
 
 #[cfg(any(windows, test))]
 mod acl;
@@ -50,6 +52,8 @@ mod probe;
 mod random;
 #[cfg(windows)]
 mod token;
+#[cfg(any(windows, test))]
+mod zone;
 
 #[cfg(windows)]
 pub use clock::interrupt_time_ms;
@@ -69,3 +73,5 @@ pub use pipe_client::{PipeStream, connect_pipe};
 pub use probe::{ProcessSample, sample_process, terminate_process};
 #[cfg(windows)]
 pub use random::fill_random;
+#[cfg(windows)]
+pub use zone::local_zone;

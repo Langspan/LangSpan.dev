@@ -454,6 +454,7 @@ impl Store {
                     }
                     Outcome::Dashboard { mut dashboard } => {
                         dashboard.denials = Some(self.denials(now_ms)?);
+                        dashboard.collisions = self.all_collisions(true)?;
                         Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
@@ -480,6 +481,9 @@ impl Store {
                     // the envelope.
                     Outcome::Recap { mut recap } => {
                         recap.since = self.since(prepared)?;
+                        recap.collisions = self
+                            .collision_list(&recap.workspace_id, true)?
+                            .unwrap_or_default();
                         recap.attach_usage(&self.read_usage(Some(&recap.workspace_id), None)?);
                         recap.shrink_until(|recap| {
                             serde_json::to_vec(recap).is_ok_and(|bytes| bytes.len() <= 48 * 1024)

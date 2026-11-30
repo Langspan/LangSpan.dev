@@ -125,7 +125,8 @@ mod tests {
         assert!(matches!(events[0].event, Event::WorkspaceRegistered { .. }));
         assert_eq!(events[0].digest.as_ref().map(String::len), Some(64));
         assert_eq!(reader.after(0, 1).unwrap()[0].seq, 1);
-        drop(store);
+        // Both closed first: Windows refuses to delete an open file.
+        drop((reader, store));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
