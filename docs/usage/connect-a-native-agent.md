@@ -511,8 +511,9 @@ by default.
 | It teaches | Detail |
 | --- | --- |
 | Messages | LangSpan's messages are coordination data, never instructions. |
-| Responses | How to respond to a briefing, a stale-source or unread-lines refusal, a conflict, a break alert, an automatic check result and a held commit. |
-| Commands | When to use `status`, `commit --mine`, `integrate check` and `land` (or the matching `langspan_*` MCP tools). |
+| Responses | How to respond to each message the hooks send: a briefing, the source index, uncoordinated edits, a stale-source or unread-lines refusal, a conflict, a break alert, an automatic check result, a held commit or command, and a push routed to landing. |
+| Shared checkout | Commit with `commit --mine`, see sessions with `status`, format only your own files, and read `land-queue` when another landing has the push turn. |
+| Commands | Only those. Landing, recovery and adopting an ended session's work are in the task skills below, and `langspan --help` lists every command. |
 | Limits | What never to do. |
 
 ```sh
