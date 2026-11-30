@@ -352,25 +352,17 @@ fn resend_owed(
     deadline: Instant,
     live: &crate::spool::Live<'_>,
 ) -> Option<String> {
-    #[cfg(unix)]
+    let now = Instant::now();
+    let until = now + deadline.saturating_duration_since(now) / 2;
+    if !crate::spool::directory(&config.state_dir).is_dir()
+        || !crate::client::accepts(&config.state_dir, until)
     {
-        let now = Instant::now();
-        let until = now + deadline.saturating_duration_since(now) / 2;
-        if !crate::spool::directory(&config.state_dir).is_dir()
-            || !crate::client::accepts(&config.state_dir, until)
-        {
-            return None;
-        }
-        crate::spool::resend(&config.state_dir, live, |entry| {
-            resend(config, until, entry)
-        })
-        .describe()
+        return None;
     }
-    #[cfg(not(unix))]
-    {
-        let _ = (config, deadline, live);
-        None
-    }
+    crate::spool::resend(&config.state_dir, live, |entry| {
+        resend(config, until, entry)
+    })
+    .describe()
 }
 
 /// Make the report an entry stands for, as the run that kept it would have,

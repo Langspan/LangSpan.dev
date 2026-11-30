@@ -31,7 +31,6 @@ pub(crate) fn admission_of(state_dir: &Path, operation_id: &str, first: &str) ->
 }
 
 /// Mark `operation_id` as admitted after a wait.
-#[cfg(unix)]
 pub(crate) fn mark(state_dir: &Path, operation_id: &str) -> Result<(), String> {
     let dir = state_dir.join(DIR);
     crate::local::private_directory(&dir).map_err(|e| e.to_string())?;
@@ -39,11 +38,6 @@ pub(crate) fn mark(state_dir: &Path, operation_id: &str) -> Result<(), String> {
     crate::local::private_file(&path(state_dir, operation_id), true)
         .map(drop)
         .map_err(|e| e.to_string())
-}
-
-#[cfg(not(unix))]
-pub fn mark(_: &Path, _: &str) -> Result<(), String> {
-    Err("waits are implemented for Unix".into())
 }
 
 const REFUSED_DIR: &str = "waited-refused";
@@ -60,7 +54,6 @@ fn refusal_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 /// call delivered again gets it back instead of the conflict that started the
 /// wait (review follow-up #244). Any other reply is not kept. A failure is
 /// logged; the refusal stands.
-#[cfg(unix)]
 pub(crate) fn keep_refusal(
     state_dir: &Path,
     operation_id: &str,
@@ -94,11 +87,7 @@ pub(crate) fn keep_refusal(
     }
 }
 
-#[cfg(not(unix))]
-pub(crate) fn keep_refusal(_: &Path, _: &str, _: &crate::hosts::port::Reply) {}
-
 /// The refusal a wait for `operation_id` ended in, if one was kept.
-#[cfg(unix)]
 pub(crate) fn kept_refusal(
     state_dir: &Path,
     operation_id: &str,
@@ -119,12 +108,6 @@ pub(crate) fn kept_refusal(
     })
 }
 
-#[cfg(not(unix))]
-pub(crate) fn kept_refusal(_: &Path, _: &str) -> Option<crate::hosts::port::Reply> {
-    None
-}
-
-#[cfg(unix)]
 pub(crate) fn prune(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -142,10 +125,9 @@ pub(crate) fn prune(dir: &Path) {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn a_marked_call_observes_the_admission_asked_for_after_its_wait() {
@@ -154,11 +136,8 @@ mod tests {
         crate::local::private_directory(&state).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), "first");
         mark(&state, "op-1").unwrap();
-        let mode = std::fs::metadata(path(&state, "op-1"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        // Owner-only: mode 0600 on Unix, this user's ACL on Windows.
+        crate::local::private_file(&path(&state, "op-1"), false).unwrap();
         assert_eq!(admission_of(&state, "op-1", "first"), admission_id("first"));
         assert_eq!(
             admission_of(&state, "op-1", "first"),
