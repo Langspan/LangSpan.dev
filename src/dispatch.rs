@@ -128,6 +128,8 @@ pub(crate) struct Input<'a> {
     pub(crate) open: &'a BTreeMap<u64, Issue>,
     /// Issues a commit on the integration branch says it fixes.
     pub(crate) landed: &'a BTreeSet<u64>,
+    /// Issues the owner parked; none starts.
+    pub(crate) parked: &'a BTreeSet<u64>,
     /// The issue each working agent names, `None` for one that names none.
     pub(crate) working: &'a [Option<u64>],
     /// Earlier starts of each issue.
@@ -175,6 +177,9 @@ fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick
     }
     if let Some(label) = HELD_LABELS.iter().find(|label| issue.has(label)) {
         return Err(format!("labeled {label}"));
+    }
+    if input.parked.contains(&n) {
+        return Err("parked".into());
     }
     if working.contains(&Some(n)) {
         return Err("an agent is working on it".into());
@@ -511,6 +516,12 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
     let landed = landed(&setup.root, &branch, deadline)?;
     let queue_text = read_text(&setup.queue, QUEUE_LIMIT)?;
     let queue = parse_queue(&queue_text)?;
+    let parked: BTreeSet<u64> = match &setup.parked {
+        Some(path) => (parse_queue(&read_text(path, QUEUE_LIMIT)?)?.iter())
+            .map(|e| e.issue)
+            .collect(),
+        None => BTreeSet::new(),
+    };
     let records = records(&setup.state_dir)?;
     let mut attempts: BTreeMap<u64, u32> = BTreeMap::new();
     for record in &records {
@@ -522,6 +533,7 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
         queue: &queue,
         open: &open,
         landed: &landed,
+        parked: &parked,
         working: &working,
         attempts: &attempts,
         max: setup.max,
@@ -565,13 +577,7 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
     let free = setup.max.saturating_sub(working.len() + pass.started.len());
     if setup.refill > 0 && free > 2 {
         let mut present: BTreeSet<u64> = queue.iter().map(|entry| entry.issue).collect();
-        if let Some(parked) = &setup.parked {
-            present.extend(
-                parse_queue(&read_text(parked, QUEUE_LIMIT)?)?
-                    .iter()
-                    .map(|e| e.issue),
-            );
-        }
+        present.extend(&parked);
         pass.queued = refill(&open, &present, setup.refill);
         if !dry_run && !pass.queued.is_empty() {
             let mut file = std::fs::OpenOptions::new()
@@ -808,6 +814,7 @@ mod tests {
                 queue: &self.queue,
                 open: &self.open,
                 landed: &self.landed,
+                parked: &BTreeSet::new(),
                 working: &self.working,
                 attempts: &self.attempts,
                 max: self.max,
