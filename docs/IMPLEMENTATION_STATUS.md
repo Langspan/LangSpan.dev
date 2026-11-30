@@ -437,9 +437,14 @@ marketplace has run.
   LangSpan passed 10 of 10 combined builds, and awareness only and worktrees
   alone passed 0 of 20, at about 1.25 to 1.54 times awareness only's tokens.
   It is one family built for that case, and it does not measure rework in
-  real work. The duplicate-pickup
-  and same-file-edit families have seeded tasks and oracles, tested in dry
-  runs only; no live trial has run them.
+  real work. A third matrix ([shared checkout](evidence/k1-shared-checkout/README.md),
+  120 trials, three families at N = 2 and 5) adds one checkout for every
+  session, with and without LangSpan. There the combined build passed in
+  every compared trial of both, so LangSpan made no difference to it, and
+  LangSpan used about 1.45 times the tokens per accepted task. Its holds
+  acted only in `same_file_edits`, 8 times, each write admitted later. The
+  duplicate-pickup family has seeded tasks and an oracle, tested in dry runs
+  only.
 - Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
   slices, (a) to (c) are built in `langspan-windows`: the clock, the
   owner-only file helpers, job objects that end a check's processes

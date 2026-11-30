@@ -23,8 +23,8 @@ shows and doesn't show.
 
 ## What the benchmark shows
 
-The [coordination benchmark](../../benchmarks/coordination/README.md) has two
-runs, both with Claude Code on one Mac.
+The [coordination benchmark](../../benchmarks/coordination/README.md) has three
+runs, all with Claude Code on one Mac.
 
 - The [first run](../evidence/k1-benchmark/README.md) found that knowing peers'
   tasks was enough for its family, and LangSpan cost more tokens.
@@ -32,10 +32,16 @@ runs, both with Claude Code on one Mac.
   only the change itself shows its new form. The combined build passed before
   repair in 5 of 5 LangSpan trials at each of 2 and 5 sessions, and in 0 of 5
   without LangSpan. LangSpan used 28% to 43% more tokens than worktrees alone.
+- The [third run](../evidence/k1-shared-checkout/README.md) put every session
+  in one checkout, the default, with and without LangSpan, on three families
+  at 2 and 5 sessions. The combined build passed in every compared trial of
+  both, so LangSpan made no difference to it there, and it used about 1.45
+  times the tokens per accepted task. Its holds acted only when two sessions
+  edited one file, and each held write was admitted later.
 
-Neither run measures 16 or more agents or other task families. The one-checkout
-default rests on an unpublished run of one benchmark family with 5 agents
-([ADR 0046](../adr/0046-shared-checkout-by-default.md)). A delivered notice
+No run measures more than 5 agents, so the one-checkout default
+([ADR 0046](../adr/0046-shared-checkout-by-default.md)) is measured only up
+to 5. A delivered notice
 shows receipt, not a change in the agent's approach.
 
 ## What a real host has verified
