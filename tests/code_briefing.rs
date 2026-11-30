@@ -608,6 +608,29 @@ fn name_line(context: &str, name: &str) -> String {
 
 const ASK: &str = "make `upload` return the stored size";
 
+/// Issue #945: two prompts from one template, differing only in the issue
+/// number, name `upload`, which four files define. Too common to say what
+/// either task is, it gives no targets, so neither session is told the
+/// other is on its task. A daemon and index test: whether a name is common
+/// is the index's answer.
+#[test]
+fn prompts_from_one_template_naming_a_common_name_are_not_the_same_task() {
+    let w = World::with(&THREE_UPLOADS);
+    w.wait_for_index();
+    for (session, issue) in [("alice", 101), ("bob", 102)] {
+        let ask = format!("Resolve issue #{issue}. Run `upload` before you finish.");
+        let run = w.prompt("claude-code", session, &ask, &[]);
+        let context = run.context.unwrap_or_default();
+        assert!(!context.contains(SAME_TASK), "{context}");
+        assert!(!context.contains("task points at"), "{context}");
+    }
+    let status = w.status();
+    for session in ["claude-code.alice", "claude-code.bob"] {
+        let activity = &status["outcome"]["state"]["activity"][session];
+        assert!(activity["prompt_targets"].is_null(), "{status:#}");
+    }
+}
+
 #[test]
 fn a_definition_in_a_file_the_session_edited_is_listed_first_with_why() {
     let w = World::with(&THREE_UPLOADS);
