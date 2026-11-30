@@ -25,6 +25,15 @@ c-27  conflict  src/cli.rs  claude-code.dave vs claude-code.carol  0s ago
 
 At most 20 open items are shown; the rest are counted.
 
+## See them in the recap and on the dashboard
+
+`langspan recap WORKSPACE` prints the workspace's open collisions after its
+other sections, and its JSON carries them in `collisions` (at most 20 items,
+with `omitted_open` counting the rest). The dashboard's `/api/state` carries
+the open collisions of every workspace the same way, and its Coordination
+evidence list shows each as a "Collision to reconcile" record. All three come
+from the same derivation as `langspan collisions --open`.
+
 ## Resolve one by hand
 
 When you reconciled an item yourself, mark it resolved:

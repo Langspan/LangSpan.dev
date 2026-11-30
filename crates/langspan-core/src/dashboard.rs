@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Applicability, BRIEF_HORIZON_MS, CheckResult, ClockAnchor, Delivery, Event, GraphCoverage,
-    LivenessStatus, QueuedLanding, REMOTE_HORIZON_MS, Recipient, RefusalKind, RefusedRow,
-    SourceOrigin, State, ToolResult, live_lease,
+    Applicability, BRIEF_HORIZON_MS, CheckResult, ClockAnchor, CollisionList, Delivery, Event,
+    GraphCoverage, LivenessStatus, QueuedLanding, REMOTE_HORIZON_MS, Recipient, RefusalKind,
+    RefusedRow, SourceOrigin, State, ToolResult, live_lease,
 };
 
 /// Agent rows in one view, at most.
@@ -359,6 +359,10 @@ pub struct Dashboard {
     /// `MAX_REFUSED`, and only for a client with `refused_roots`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused_roots: Vec<RefusedRow>,
+    /// Open collisions of every workspace, at most `COLLISIONS_OPEN`
+    /// (roadmap B19). Filled by the store, from the log.
+    #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
+    pub collisions: CollisionList,
 }
 
 /// Bytes a string takes encoded as JSON, an upper bound.
@@ -1148,6 +1152,7 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         uninstalled_hosts: state.uninstalled_hosts.keys().cloned().collect(),
         clock_anchor: state.clock_anchor,
         refused_roots: Vec::new(),
+        collisions: CollisionList::default(),
     }
 }
 

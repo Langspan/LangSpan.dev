@@ -95,6 +95,19 @@ pub(crate) fn text(list: &CollisionList, now_ms: u64) -> String {
     out
 }
 
+/// The lines a recap adds for its open items: a count, then the list. None
+/// when there is nothing to reconcile.
+pub(crate) fn recap_lines(list: &CollisionList) -> Vec<String> {
+    if list.items.is_empty() {
+        return Vec::new();
+    }
+    let open = list.items.len() + list.omitted_open as usize;
+    let shown = text(list, crate::store::wall_now_ms());
+    let mut lines = vec![format!("Open collisions to reconcile: {open}.")];
+    lines.extend(shown.lines().map(str::to_owned));
+    lines
+}
+
 /// The list on stdout, aged against the wall clock now.
 pub(crate) fn print(list: &CollisionList) {
     print!("{}", text(list, crate::store::wall_now_ms()));
@@ -142,6 +155,21 @@ mod tests {
             text(&list, 181_000),
             "c-41  unread_lines  src/config.rs  codex.a vs claude-code.b  3m ago\n"
         );
+    }
+
+    #[test]
+    fn a_recap_adds_a_count_and_one_line_per_item_or_nothing() {
+        assert!(recap_lines(&CollisionList::default()).is_empty());
+        let list = CollisionList {
+            items: vec![item(&["a"], CollisionState::Open)],
+            omitted_open: 2,
+            ..CollisionList::default()
+        };
+        let lines = recap_lines(&list);
+        // The count covers the item shown and the two left out.
+        assert!(lines[0].ends_with(": 3."), "{lines:?}");
+        assert!(lines[1].starts_with("c-41  "), "{lines:?}");
+        assert_eq!(lines.len(), 3, "the count, the item and the omitted note");
     }
 
     #[test]
