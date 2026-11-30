@@ -102,7 +102,7 @@ impl Fixture {
             daemon: Some(daemon),
         };
         let socket = fixture.state().join("daemon.sock");
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while std::os::unix::net::UnixStream::connect(&socket).is_err() {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
@@ -1020,7 +1020,7 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::DAEMON_START_HANG;
     while std::os::unix::net::UnixStream::connect(&socket).is_err() {
         assert!(Instant::now() < deadline, "daemon did not become ready");
         std::thread::sleep(Duration::from_millis(10));

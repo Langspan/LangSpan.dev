@@ -23,6 +23,11 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::TokioChildProcess;
 use serde_json::{Value, json};
 
+/// How long a test waits for a coordinator it started, at most: a guard
+/// against a hang, not a margin; on a busy machine a start can take far
+/// longer than any fixed margin, and no test here checks how long (#887).
+const START_HANG: Duration = Duration::from_secs(300);
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -60,7 +65,7 @@ impl World {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + START_HANG;
         // Ready means what a client checks: an owner-only socket that accepts.
         while !langspan::client::accepts(&world.state(), Instant::now() + Duration::from_secs(1)) {
             assert!(Instant::now() < deadline, "daemon did not become ready");

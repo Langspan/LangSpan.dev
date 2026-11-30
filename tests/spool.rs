@@ -87,7 +87,7 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while self.cli(&["status", "--json"]).0 != 0 {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(20));

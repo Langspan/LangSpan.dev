@@ -25,6 +25,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, net::Shutdown};
 
+/// How long a test waits for a coordinator it started, at most: a guard
+/// against a hang, not a margin; on a busy machine a start can take far
+/// longer than any fixed margin, and no test here checks how long (#887).
+const START_HANG: Duration = Duration::from_secs(300);
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// A daemon of its own, on a state directory and a workspace directory of
@@ -60,7 +65,7 @@ impl Daemon {
             .spawn()
             .unwrap();
         let mut daemon = Self { base, child };
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + START_HANG;
         while client::call(&state, &Request::new("ready", Command::Status)).is_err() {
             assert!(daemon.child.try_wait().unwrap().is_none(), "daemon exited");
             assert!(Instant::now() < deadline, "daemon did not become ready");
