@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "family": "same_file_edits",
+  "sessions": 2,
+  "stagger_s": 0,
+  "n": 10,
+  "hardware": "Apple M6, 12 cores, 16 GB, macOS 27.2",
+  "langspan_commit": "1b10da8ea68179cef6184cb8bc5c6b40d8a121a6",
+  "evidence": "docs/evidence/k1-rework",
+  "hosts": [
+    {
+      "host": "claude-code",
+      "agent_cli": [
+        "2.1.332 (Claude Code)"
+      ],
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "arm": "langspan_shared",
+      "n": 10,
+      "trials": {
+        "this_arm": 10,
+        "worktrees": 10
+      },
+      "adapted": 9,
+      "avoided_per_adapted": 0,
+      "repair_tokens_mean": {
+        "this_arm": 0.0,
+        "worktrees": 0.0
+      },
+      "by_outcome": {
+        "adapted": {
+          "refusals": 9,
+          "trials": 9,
+          "repair_tokens": 0
+        },
+        "retried_unchanged": {
+          "refusals": 0,
+          "trials": 0,
+          "repair_tokens": 0
+        },
+        "waited": {
+          "refusals": 0,
+          "trials": 0,
+          "repair_tokens": 0
+        },
+        "abandoned": {
+          "refusals": 0,
+          "trials": 0,
+          "repair_tokens": 0
+        },
+        "unknown_read": {
+          "refusals": 0,
+          "trials": 0,
+          "repair_tokens": 0
+        },
+        "unknown": {
+          "refusals": 0,
+          "trials": 0,
+          "repair_tokens": 0
+        },
+        "pending": {
+          "refusals": 0,
+          "trials": 0,
+          "repair_tokens": 0
+        }
+      }
+    }
+  ]
+}

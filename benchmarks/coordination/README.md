@@ -484,6 +484,24 @@ It does not measure any one refusal's effect, and rework that the repair
 round does not capture, such as a session's own corrective edits, is not in
 it. Every field is `null` when a trial lacks it, never zero.
 
+`rework.py` writes these figures to a benchmark file for
+`langspan today` to read (issue #80):
+
+```sh
+python3 benchmarks/coordination/rework.py OUT --hardware "Apple M6, 16 GB" \
+  --evidence docs/evidence/k1-rework --output benchmarks/coordination/results/rework-v1.json
+```
+
+It reads every trial record under the matrix directories, refuses records
+of more than one family, session count and stagger, or of more than one
+LangSpan commit, and checks its output against `rework.schema.json`. Per
+host whose records include an arm with LangSpan beside `worktrees`, it
+keeps that arm's `rework`: `adapted`, `avoided_per_adapted`, the repair
+tokens per arm and `by_outcome`, with the host's CLI version, models and
+`n`, the lesser of the two arms' compared trials. A host the records did
+not run is not in the file. `test_rework.py` checks that the retained file
+equals what `rework.py` builds from the records it names.
+
 ### Staggered start
 
 With all sessions started at once, a change reaches its peers only after they

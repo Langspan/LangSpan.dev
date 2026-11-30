@@ -275,3 +275,10 @@ fn dry_run_cross_machine_arm() {
 fn holder_wait_comparison() {
     python_suite("test_holder_wait.py", None);
 }
+
+// The rework benchmark file against the retained real Claude Code records
+// it was built from (#847).
+#[test]
+fn rework_file_equals_its_retained_records() {
+    python_suite("test_rework.py", None);
+}

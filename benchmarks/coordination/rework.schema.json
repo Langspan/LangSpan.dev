@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LangSpan rework benchmark file",
+  "description": "Rework tokens per refusal outcome, per host, from one retained K1 run (rework.py). `langspan today` reads avoided_per_adapted, version and n.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "family", "sessions", "stagger_s", "n", "hardware", "langspan_commit", "evidence", "hosts"],
+  "properties": {
+    "version": {"type": "integer", "const": 1},
+    "family": {"type": "string"},
+    "sessions": {"type": "integer", "minimum": 2},
+    "stagger_s": {"type": "number", "minimum": 0},
+    "n": {"type": "integer", "minimum": 1},
+    "hardware": {"type": "string"},
+    "langspan_commit": {"type": "string", "pattern": "[0-9a-f]{7,40}"},
+    "evidence": {"type": "string"},
+    "hosts": {"type": "array", "items": {"$ref": "#/$defs/host"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "tokens": {"type": ["number", "null"], "minimum": 0},
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "agent_cli", "models", "arm", "n", "trials", "adapted", "avoided_per_adapted",
+                   "repair_tokens_mean", "by_outcome"],
+      "properties": {
+        "host": {"type": "string", "pattern": "[a-z][a-z0-9-]{0,31}"},
+        "agent_cli": {"type": "array", "items": {"type": "string"}},
+        "models": {"type": "array", "items": {"type": "string"}},
+        "arm": {"type": "string", "enum": ["langspan", "langspan_shared", "langspan_remote"]},
+        "n": {"type": "integer", "minimum": 1},
+        "trials": {
+          "type": "object", "additionalProperties": false, "required": ["this_arm", "worktrees"],
+          "properties": {"this_arm": {"$ref": "#/$defs/count"}, "worktrees": {"$ref": "#/$defs/count"}}
+        },
+        "adapted": {"$ref": "#/$defs/count"},
+        "avoided_per_adapted": {"type": ["integer", "null"]},
+        "repair_tokens_mean": {
+          "type": "object", "additionalProperties": false, "required": ["this_arm", "worktrees"],
+          "properties": {"this_arm": {"$ref": "#/$defs/tokens"}, "worktrees": {"$ref": "#/$defs/tokens"}}
+        },
+        "by_outcome": {"type": "object"}
+      }
+    }
+  }
+}
