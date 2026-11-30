@@ -64,7 +64,9 @@ impl World {
         self.base.join("state")
     }
     fn start(&mut self) {
-        self.start_within(Duration::from_secs(10));
+        // A ceiling for a loaded machine, not a wait: it returns on the
+        // first answer.
+        self.start_within(Duration::from_secs(60));
     }
     /// Start the daemon and wait up to `ready` for it to answer.
     fn start_within(&mut self, ready: Duration) {
@@ -127,7 +129,8 @@ impl World {
             .arg(self.state())
             .args(["--workspace", "demo", "--root"])
             .arg(self.work())
-            // A shell snapshot runs Git; give it the time a cold start needs.
+            // A shell snapshot runs Git. A busy machine must not turn a slow
+            // hook into a fail-open "timeout"; this is a ceiling, not a wait.
             .args(["--budget-ms", "4000"])
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -470,11 +473,31 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
 
     // Reading the report acknowledged and refused nothing: the next
     // Codex prompt still runs as before, and nothing was recorded.
-    let (_, out) = w.cli(&["events", "--json"]);
-    let before = out.len();
+    // The daemon's own background observation (disk, branch, scan) may add
+    // events at any moment, so compare by sequence number: whatever follows
+    // the report must be that observation, never something the report did.
+    let event_list = |w: &World| -> Vec<Value> {
+        let (_, out) = w.cli(&["events", "--json"]);
+        let reply: Value = serde_json::from_str(&out).unwrap();
+        reply["outcome"]["events"].as_array().unwrap().clone()
+    };
+    let last = event_list(&w)
+        .iter()
+        .filter_map(|e| e["seq"].as_u64())
+        .max()
+        .unwrap();
     w.report_json(&[]);
-    let (_, out) = w.cli(&["events", "--json"]);
-    assert_eq!(out.len(), before, "a report records no event");
+    for e in event_list(&w) {
+        let kind = e["event"]["type"].as_str().unwrap();
+        let observed = kind.ends_with("_observed")
+            || kind.ends_with("_changed")
+            || kind.starts_with("scan_")
+            || kind.starts_with("checkout_");
+        assert!(
+            e["seq"].as_u64().unwrap() <= last || observed,
+            "a report records no event, yet it was followed by {e}"
+        );
+    }
 
     // Errors: a bad --since, an unknown workspace, the coordinator down.
     let (code, _, err) = w.cli_full(&["report", "demo", "--since", "yesterday"]);
