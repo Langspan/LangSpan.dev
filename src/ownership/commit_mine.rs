@@ -542,16 +542,16 @@ pub(super) fn stage(
 
 /// Run a child to completion within `COMMIT_TIMEOUT`, its output on stderr
 /// (stdout is kept for this command's own output).
-#[cfg(unix)]
 fn run_child(
     mut command: std::process::Command,
     what: &str,
 ) -> Result<std::process::ExitStatus, String> {
-    use std::{os::fd::AsFd, process::Stdio};
-    let stdout = std::io::stderr()
-        .as_fd()
-        .try_clone_to_owned()
-        .map_err(|e| format!("cannot pass output on: {e}"))?;
+    use std::process::Stdio;
+    #[cfg(unix)]
+    let stdout = std::os::fd::AsFd::as_fd(&std::io::stderr()).try_clone_to_owned();
+    #[cfg(windows)]
+    let stdout = std::os::windows::io::AsHandle::as_handle(&std::io::stderr()).try_clone_to_owned();
+    let stdout = stdout.map_err(|e| format!("cannot pass output on: {e}"))?;
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
@@ -573,11 +573,6 @@ fn run_child(
             Err(error) => return Err(format!("{what}: {error}")),
         }
     }
-}
-
-#[cfg(not(unix))]
-fn run_child(_: std::process::Command, _: &str) -> Result<std::process::ExitStatus, String> {
-    Err("commit --mine requires Unix".into())
 }
 
 /// How the owner's Git hooks are run: by `git hook run` (Git 2.36 and

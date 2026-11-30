@@ -411,6 +411,33 @@ pub(super) struct RememberArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct DecideArgs {
+    /// Caller-owned retry identity. It becomes the decision's ID.
+    pub(super) request_id: String,
+    pub(super) workspace_id: String,
+    /// The recording session, if it is registered: the decision's author.
+    pub(super) session_id: Option<String>,
+    /// What was decided: one line of 1 to 400 bytes.
+    pub(super) text: String,
+    /// Workspace-relative files the decision holds, 1 to 8.
+    pub(super) paths: Vec<String>,
+    /// Literal lines that must stay, at most 4, each at most 200 bytes.
+    #[serde(default)]
+    pub(super) keep: Vec<String>,
+    /// Literal lines that must not come back, at most 4, each at most 200
+    /// bytes. A decision needs at least one keep or avoid line.
+    #[serde(default)]
+    pub(super) avoid: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DecisionsArgs {
+    pub(super) workspace_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ForgetArgs {
     /// Caller-owned retry identity.
     pub(super) request_id: String,

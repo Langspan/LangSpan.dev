@@ -218,6 +218,7 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_examples"
                 | "langspan_policy"
                 | "langspan_check_write"
+                | "langspan_decisions"
         ) {
             assert!(
                 tool.input_schema["required"]
@@ -1704,6 +1705,108 @@ async fn stdio_retract_message_withdraws_the_callers_newest_message() {
     assert_eq!(message_id, "m-2");
     assert_eq!(withdrawn_unread, &["agent-b"]);
     assert!(told_to_disregard.is_empty());
+    disconnect(client).await;
+}
+
+/// Roadmap B11: `langspan_decide` records under the calling session and
+/// replays a retry, `langspan_decisions` lists it, and invalid input gets the
+/// CLI's own error. A process test: the tool, the daemon and the CLI are
+/// separate processes sharing one store.
+#[tokio::test]
+async fn stdio_decide_records_replays_lists_and_refuses_as_the_cli_does() {
+    let directory = TestDirectory::new();
+    let state_dir = directory.state_dir();
+    let workspace = directory.workspace();
+    let _daemon = Daemon::start(&state_dir).await;
+    let client = connect(&state_dir).await;
+    for (tool, arguments) in [
+        (
+            "langspan_workspace_register",
+            json!({"request_id":"w", "workspace_id":"workspace", "root":workspace}),
+        ),
+        (
+            "langspan_session_register",
+            json!({"request_id":"r", "session_id":"agent-a", "workspace_id":"workspace"}),
+        ),
+    ] {
+        response(call_tool(&client, tool, arguments).await);
+    }
+    let decide = json!({"request_id":"dec-1", "workspace_id":"workspace",
+        "session_id":"agent-a", "text":"The field is upload_id.", "paths":["src/types.ts"],
+        "avoid":["  uploadId: string,"]});
+    let first = response(call_tool(&client, "langspan_decide", decide.clone()).await);
+    let retry = response(call_tool(&client, "langspan_decide", decide).await);
+    let Outcome::Decided { decision } = &first.outcome else {
+        panic!("{first:?}");
+    };
+    assert_eq!(retry.outcome, first.outcome, "a retry replays the decision");
+    assert_eq!(decision.decision.decision_id, "dec-1");
+    assert_eq!(decision.decision.author.as_deref(), Some("agent-a"));
+    assert_eq!(decision.decision.avoid, ["  uploadId: string,"]);
+    let listed = response(
+        call_tool(
+            &client,
+            "langspan_decisions",
+            json!({"workspace_id":"workspace"}),
+        )
+        .await,
+    );
+    assert_eq!(
+        listed.outcome,
+        Outcome::Decisions {
+            decisions: vec![decision.clone()]
+        }
+    );
+
+    let long = "x".repeat(201);
+    for (bad, flags) in [
+        (json!({}), vec![]),
+        (json!({"keep":[long]}), vec!["--keep", long.as_str()]),
+        (
+            json!({"avoid":["a", "b", "c", "d", "e"]}),
+            vec!["--avoid", "a\nb\nc\nd\ne"],
+        ),
+    ] {
+        let mut arguments = json!({"request_id":"bad", "workspace_id":"workspace",
+            "session_id":"agent-a", "text":"t", "paths":["src/types.ts"]});
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        let refused = call_tool(&client, "langspan_decide", arguments).await;
+        assert_eq!(refused.is_error, Some(true), "{bad}");
+        let refused: Response =
+            serde_json::from_value(refused.structured_content.unwrap()).unwrap();
+        let mut args = vec!["decide", "workspace", "t", "src/types.ts"];
+        args.extend(flags);
+        args.extend(["--session", "agent-a", "--request-id", "bad-cli", "--json"]);
+        let (code, out) = cli(&state_dir, &args);
+        assert_ne!(code, Some(0), "{out}");
+        let by_cli: Response = serde_json::from_str(&out).expect("the CLI's JSON response");
+        assert!(
+            matches!(&refused.outcome, Outcome::Error { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(refused.outcome, by_cli.outcome, "{bad}");
+    }
+
+    response(
+        call_tool(
+            &client,
+            "langspan_forget",
+            json!({"request_id":"f", "workspace_id":"workspace", "note_id":"dec-1"}),
+        )
+        .await,
+    );
+    let listed = response(
+        call_tool(
+            &client,
+            "langspan_decisions",
+            json!({"workspace_id":"workspace"}),
+        )
+        .await,
+    );
+    assert_eq!(listed.outcome, Outcome::Decisions { decisions: vec![] });
     disconnect(client).await;
 }
 

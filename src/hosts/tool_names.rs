@@ -17,6 +17,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_collisions",
     "langspan_commit_mine",
     "langspan_complete",
+    "langspan_decide",
+    "langspan_decisions",
     "langspan_doctor",
     "langspan_events",
     "langspan_examples",

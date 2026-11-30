@@ -249,22 +249,23 @@ enum Written {
     Changed(Option<Vec<u8>>),
 }
 
-#[cfg(unix)]
+/// Replaces `path` with `bytes` by renaming an owner-only temporary file
+/// over it. On Unix the file keeps its mode (0600 when new); on Windows it
+/// ends owner-only, since nothing carries the old file's ACL over.
 fn write_bytes(
     path: &Path,
     from: Option<&[u8]>,
     bytes: &[u8],
     before_rename: &mut dyn FnMut(),
 ) -> Result<Written, crate::Error> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
     let parent = path.parent().ok_or("settings path has no parent")?;
+    #[cfg(unix)]
     let mode = settings_metadata(path)?
         .map(|metadata| metadata.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)?;
+    crate::local::private_directories(parent)?;
     let temporary = parent.join(format!(
         ".{}.langspan-{}",
         path.file_name()
@@ -273,15 +274,14 @@ fn write_bytes(
         std::process::id()
     ));
     // Creation errors must not enter cleanup: the preexisting entry is not ours.
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)?;
+    let mut file = crate::local::new_private_file(&temporary)?;
     let result = (|| -> Result<Written, crate::Error> {
         file.write_all(bytes)?;
+        #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
+        // Closed before the rename: Windows can refuse to rename an open file.
+        drop(file);
         before_rename();
         let now = read_bytes(path)?;
         if now.as_deref() != from {
@@ -294,16 +294,6 @@ fn write_bytes(
         let _ = fs::remove_file(&temporary);
     }
     result
-}
-
-#[cfg(not(unix))]
-fn write_bytes(
-    _path: &Path,
-    _from: Option<&[u8]>,
-    _bytes: &[u8],
-    _before_rename: &mut dyn FnMut(),
-) -> Result<Written, crate::Error> {
-    Err("hook installation is implemented for Unix in this slice".into())
 }
 
 /// The project file in `dir` (canonical) holding a LangSpan hook for

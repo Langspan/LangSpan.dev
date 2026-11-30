@@ -53,7 +53,8 @@ pub(crate) fn valid_host_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
-/// Map a host path to a workspace-relative key. The daemon repeats the
+/// Map a host path to a workspace-relative key, `/`-separated on every
+/// platform. The daemon repeats the
 /// canonical checks; this only decides whether the path is inside the root.
 pub(crate) fn file_key(root: &Path, cwd: Option<&str>, file_path: &str) -> Result<String, String> {
     if file_path.is_empty() || file_path.len() > 4096 || file_path.contains('\0') {
@@ -103,6 +104,6 @@ pub(crate) fn file_key(root: &Path, cwd: Option<&str>, file_path: &str) -> Resul
     relative
         .to_str()
         .filter(|key| !key.is_empty())
-        .map(str::to_owned)
+        .map(|key| key.replace(std::path::MAIN_SEPARATOR, "/"))
         .ok_or_else(|| "file_path is not a UTF-8 file inside the root".into())
 }

@@ -1,0 +1,495 @@
+{
+  "note": "Paired runs of base (trunk 62c698b1) against l3 (base plus the three cuts of c5cdc31a), 29 to 30 Nov 2026. Builds alternate per sample; order lists which build is first.",
+  "run_a": {
+    "order": [
+      "l3",
+      "base"
+    ],
+    "machine": "arm64",
+    "system": "Darwin 27.2.0",
+    "files": 20000,
+    "dirty": 300,
+    "peers": 20,
+    "builds": [
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 40,
+            "p50_ms": 2.76,
+            "p99_ms": 36.91,
+            "mean_ms": 3.67,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 40,
+            "p50_ms": 362.06,
+            "p99_ms": 1368.23,
+            "mean_ms": 450.22,
+            "timeouts": 0
+          },
+          "read": {
+            "n": 40,
+            "p50_ms": 216.5,
+            "p99_ms": 740.85,
+            "mean_ms": 240.28,
+            "timeouts": 0
+          },
+          "write_check": {
+            "n": 40,
+            "p50_ms": 178.52,
+            "p99_ms": 764.2,
+            "mean_ms": 198.44,
+            "timeouts": 0
+          },
+          "write_done": {
+            "n": 40,
+            "p50_ms": 191.51,
+            "p99_ms": 1251.3,
+            "mean_ms": 267.33,
+            "timeouts": 0
+          },
+          "status": {
+            "n": 40,
+            "p50_ms": 3.51,
+            "p99_ms": 27.54,
+            "mean_ms": 4.16,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 40,
+            "p50_ms": 40.25,
+            "p99_ms": 129.76,
+            "mean_ms": 44.69,
+            "timeouts": 0
+          }
+        }
+      },
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 40,
+            "p50_ms": 2.93,
+            "p99_ms": 4.54,
+            "mean_ms": 3.07,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 40,
+            "p50_ms": 325.38,
+            "p99_ms": 1004.68,
+            "mean_ms": 387.38,
+            "timeouts": 0
+          },
+          "read": {
+            "n": 40,
+            "p50_ms": 250.6,
+            "p99_ms": 952.23,
+            "mean_ms": 287.41,
+            "timeouts": 0
+          },
+          "write_check": {
+            "n": 40,
+            "p50_ms": 174.85,
+            "p99_ms": 930.67,
+            "mean_ms": 224.77,
+            "timeouts": 0
+          },
+          "write_done": {
+            "n": 40,
+            "p50_ms": 258.42,
+            "p99_ms": 718.67,
+            "mean_ms": 260.3,
+            "timeouts": 0
+          },
+          "status": {
+            "n": 40,
+            "p50_ms": 3.36,
+            "p99_ms": 89.0,
+            "mean_ms": 8.01,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 40,
+            "p50_ms": 59.85,
+            "p99_ms": 344.85,
+            "mean_ms": 74.32,
+            "timeouts": 0
+          }
+        }
+      }
+    ]
+  },
+  "run_b": {
+    "order": [
+      "base",
+      "l3"
+    ],
+    "machine": "arm64",
+    "system": "Darwin 27.2.0",
+    "files": 20000,
+    "dirty": 300,
+    "peers": 20,
+    "builds": [
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 60,
+            "p50_ms": 2.93,
+            "p99_ms": 4.51,
+            "mean_ms": 3.97,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 60,
+            "p50_ms": 383.87,
+            "p99_ms": 1504.09,
+            "mean_ms": 476.96,
+            "timeouts": 3
+          },
+          "read": {
+            "n": 60,
+            "p50_ms": 255.17,
+            "p99_ms": 3498.31,
+            "mean_ms": 468.89,
+            "timeouts": 2
+          },
+          "write_check": {
+            "n": 60,
+            "p50_ms": 199.83,
+            "p99_ms": 1011.48,
+            "mean_ms": 317.56,
+            "timeouts": 1
+          },
+          "write_done": {
+            "n": 60,
+            "p50_ms": 218.06,
+            "p99_ms": 2787.54,
+            "mean_ms": 471.57,
+            "timeouts": 1
+          },
+          "status": {
+            "n": 60,
+            "p50_ms": 3.43,
+            "p99_ms": 36.06,
+            "mean_ms": 5.25,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 60,
+            "p50_ms": 60.35,
+            "p99_ms": 171.79,
+            "mean_ms": 69.87,
+            "timeouts": 0
+          }
+        }
+      },
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 60,
+            "p50_ms": 2.8,
+            "p99_ms": 4.54,
+            "mean_ms": 2.93,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 60,
+            "p50_ms": 361.96,
+            "p99_ms": 1504.86,
+            "mean_ms": 501.12,
+            "timeouts": 5
+          },
+          "read": {
+            "n": 60,
+            "p50_ms": 264.73,
+            "p99_ms": 3555.26,
+            "mean_ms": 527.54,
+            "timeouts": 4
+          },
+          "write_check": {
+            "n": 60,
+            "p50_ms": 224.74,
+            "p99_ms": 2517.46,
+            "mean_ms": 404.45,
+            "timeouts": 6
+          },
+          "write_done": {
+            "n": 60,
+            "p50_ms": 239.41,
+            "p99_ms": 4727.06,
+            "mean_ms": 604.22,
+            "timeouts": 4
+          },
+          "status": {
+            "n": 60,
+            "p50_ms": 3.63,
+            "p99_ms": 219.32,
+            "mean_ms": 11.23,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 60,
+            "p50_ms": 41.11,
+            "p99_ms": 305.63,
+            "mean_ms": 79.24,
+            "timeouts": 0
+          }
+        }
+      }
+    ]
+  },
+  "run_c": {
+    "order": [
+      "base",
+      "l3"
+    ],
+    "machine": "arm64",
+    "system": "Darwin 27.2.0",
+    "files": 20000,
+    "dirty": 300,
+    "peers": 20,
+    "builds": [
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 40,
+            "p50_ms": 4.89,
+            "p99_ms": 33.09,
+            "mean_ms": 5.95,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 40,
+            "p50_ms": 158.87,
+            "p99_ms": 1507.48,
+            "mean_ms": 293.53,
+            "timeouts": 1
+          },
+          "read": {
+            "n": 40,
+            "p50_ms": 43.57,
+            "p99_ms": 3125.75,
+            "mean_ms": 250.94,
+            "timeouts": 2
+          },
+          "write_check": {
+            "n": 40,
+            "p50_ms": 44.93,
+            "p99_ms": 1204.44,
+            "mean_ms": 137.65,
+            "timeouts": 0
+          },
+          "write_done": {
+            "n": 40,
+            "p50_ms": 77.19,
+            "p99_ms": 657.14,
+            "mean_ms": 142.03,
+            "timeouts": 0
+          },
+          "status": {
+            "n": 40,
+            "p50_ms": 6.25,
+            "p99_ms": 124.17,
+            "mean_ms": 12.81,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 40,
+            "p50_ms": 107.66,
+            "p99_ms": 346.08,
+            "mean_ms": 121.17,
+            "timeouts": 0
+          }
+        }
+      },
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 40,
+            "p50_ms": 4.71,
+            "p99_ms": 26.11,
+            "mean_ms": 5.39,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 40,
+            "p50_ms": 108.67,
+            "p99_ms": 1506.41,
+            "mean_ms": 296.56,
+            "timeouts": 2
+          },
+          "read": {
+            "n": 40,
+            "p50_ms": 37.06,
+            "p99_ms": 3636.1,
+            "mean_ms": 194.15,
+            "timeouts": 1
+          },
+          "write_check": {
+            "n": 40,
+            "p50_ms": 35.16,
+            "p99_ms": 1596.86,
+            "mean_ms": 122.54,
+            "timeouts": 1
+          },
+          "write_done": {
+            "n": 40,
+            "p50_ms": 46.88,
+            "p99_ms": 1236.94,
+            "mean_ms": 120.68,
+            "timeouts": 0
+          },
+          "status": {
+            "n": 40,
+            "p50_ms": 6.91,
+            "p99_ms": 18.39,
+            "mean_ms": 7.59,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 40,
+            "p50_ms": 119.41,
+            "p99_ms": 480.22,
+            "mean_ms": 131.75,
+            "timeouts": 0
+          }
+        }
+      }
+    ]
+  },
+  "run_d": {
+    "order": [
+      "l3",
+      "base"
+    ],
+    "machine": "arm64",
+    "system": "Darwin 27.2.0",
+    "files": 20000,
+    "dirty": 300,
+    "peers": 20,
+    "builds": [
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 40,
+            "p50_ms": 5.11,
+            "p99_ms": 661.61,
+            "mean_ms": 46.36,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 40,
+            "p50_ms": 350.81,
+            "p99_ms": 2278.05,
+            "mean_ms": 707.07,
+            "timeouts": 12
+          },
+          "read": {
+            "n": 40,
+            "p50_ms": 62.79,
+            "p99_ms": 8199.62,
+            "mean_ms": 1443.75,
+            "timeouts": 10
+          },
+          "write_check": {
+            "n": 40,
+            "p50_ms": 80.04,
+            "p99_ms": 9274.29,
+            "mean_ms": 944.32,
+            "timeouts": 9
+          },
+          "write_done": {
+            "n": 40,
+            "p50_ms": 128.22,
+            "p99_ms": 10412.52,
+            "mean_ms": 1037.94,
+            "timeouts": 5
+          },
+          "status": {
+            "n": 40,
+            "p50_ms": 7.8,
+            "p99_ms": 1914.67,
+            "mean_ms": 179.71,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 40,
+            "p50_ms": 86.16,
+            "p99_ms": 597.57,
+            "mean_ms": 148.8,
+            "timeouts": 0
+          }
+        }
+      },
+      {
+        "langspan": "langspan",
+        "version": "langspan 0.22.0",
+        "paths": {
+          "process_floor": {
+            "n": 40,
+            "p50_ms": 5.35,
+            "p99_ms": 471.08,
+            "mean_ms": 20.82,
+            "timeouts": 0
+          },
+          "prompt": {
+            "n": 40,
+            "p50_ms": 486.93,
+            "p99_ms": 3000.72,
+            "mean_ms": 832.71,
+            "timeouts": 14
+          },
+          "read": {
+            "n": 40,
+            "p50_ms": 182.75,
+            "p99_ms": 47896.55,
+            "mean_ms": 2658.58,
+            "timeouts": 10
+          },
+          "write_check": {
+            "n": 40,
+            "p50_ms": 122.09,
+            "p99_ms": 6433.12,
+            "mean_ms": 865.51,
+            "timeouts": 10
+          },
+          "write_done": {
+            "n": 40,
+            "p50_ms": 143.73,
+            "p99_ms": 15944.61,
+            "mean_ms": 1685.82,
+            "timeouts": 7
+          },
+          "status": {
+            "n": 40,
+            "p50_ms": 13.43,
+            "p99_ms": 4435.78,
+            "mean_ms": 228.18,
+            "timeouts": 0
+          },
+          "status_mine": {
+            "n": 40,
+            "p50_ms": 147.56,
+            "p99_ms": 3254.58,
+            "mean_ms": 617.58,
+            "timeouts": 0
+          }
+        }
+      }
+    ]
+  }
+}

@@ -186,7 +186,7 @@ fn hold(held: &[(&RecordedDecision, Reversal)], now_ms: u64) -> Reply {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     //! In-process: the reply text and the marks in a temporary directory.
     //! No daemon, Git or socket.
@@ -305,12 +305,8 @@ mod tests {
         assert!(!held_once::unheld(&dir, &key, "op-2"), "a retry");
         assert!(held_once::unheld(&dir, &mark_key("s1", &keep), "op-2"));
         assert!(held_once::unheld(&dir, &mark_key("s2", &avoid), "op-2"));
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(held_once::mark_path(&dir, &key))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        crate::local::private_file(&held_once::mark_path(&dir, &key), false)
+            .expect("the mark is owner-only");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

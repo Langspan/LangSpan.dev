@@ -1,0 +1,1 @@
+Record a standing decision about named files: `keep` lines that must stay, `avoid` lines that must not come back; a write that reverses one is held once

@@ -913,6 +913,20 @@ report puts it in a condition of its own. Turns per session are not measured
 yet; **Estimate:** 10 to 30 turns per session, and as many for a repair
 session.
 
+## Scoring a long backlog run
+
+`backlog.py ORIGIN.git` scores a long run from the integration remote's
+`main` alone, so plain Git and the LangSpan flow compare on one footing: each
+commit that reached `main`, its landing time from the remote's reflog, and
+whether the tests pass on that commit's tree. It reports commits verified,
+breakages (a commit that reached `main` with the tests failing, even if a
+later commit repaired it) and verified commits per hour between the first and
+last landing. Rework tokens come from the sessions' transcripts
+([rework.py](rework.py)). The 8 to 10 agent, hours-long live run
+([#879](https://github.com/Langspan/LangSpan.dev/issues/879)) is not done:
+the backlog and the driver that feeds it to sessions are still to build, and
+a live run needs the owner's approval.
+
 ## Refuse against wait on a current holder
 
 `holder_wait.py` compares the two conflict policies of
