@@ -55,7 +55,7 @@ langspan doctor
 
 Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
 
-The [quickstart](docs/quickstart.md) shows the demo's output, then walks you through two agents in one checkout.
+Once LangSpan is installed, `langspan demo` runs the same demo. The [quickstart](docs/quickstart.md) shows its output, then walks you through two agents in one checkout.
 
 ## The problem
 
