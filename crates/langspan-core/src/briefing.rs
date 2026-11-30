@@ -169,7 +169,7 @@ pub struct Briefing {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchanged: u32,
     /// Told something earlier in this host session: no fixed text (#871).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub delta: bool,
     /// Files this session read that a peer in the same checkout has since
     /// reported editing. Detection after the fact, from reported edits only.
