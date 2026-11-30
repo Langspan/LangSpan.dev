@@ -5,12 +5,10 @@
 //! an IDE or a script. It never unstages, stashes or rewrites anything, and
 //! any failure to decide lets the commit through with one line saying so.
 
-use super::attribution::{Reading, file_owners, is_live, lines_of};
-use super::commit::{diff, live_at};
+use super::commit::{Held, diff, live_at, live_lines};
 use super::commit_mine::{checkout_paths, git_in};
 use crate::journal;
 use std::{
-    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -217,43 +215,7 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
     let Some(live) = live_at(state_dir, top, deadline)? else {
         return Ok(Verdict::Pass(None));
     };
-    let claims = journal::by_file(&entries);
-    // Session -> path -> where.
-    let mut found: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
-    let mut evidence = Vec::new();
-    for file in &mut files {
-        let owners = file_owners(
-            COMMITTER,
-            top,
-            file,
-            &claims,
-            &entries,
-            &crate::file_state::file_state,
-            Reading {
-                deadline,
-                made: None,
-                named: None,
-            },
-        );
-        for (index, sessions) in owners.foreign.iter().enumerate() {
-            let where_ = match file.hunks.get(index) {
-                Some(hunk) if !owners.whole && !file.created && !file.deleted => lines_of(hunk),
-                _ => "the whole file".into(),
-            };
-            for session in sessions.iter().filter(|s| is_live(&live, s)) {
-                found
-                    .entry(session.clone())
-                    .or_default()
-                    .entry(file.path.clone())
-                    .or_default()
-                    .insert(where_.clone());
-                evidence.push(format!("{session}\0{}\0{where_}", file.path));
-                if let Some(hunk) = file.hunks.get(index) {
-                    evidence.extend(hunk.added.iter().chain(&hunk.removed).cloned());
-                }
-            }
-        }
-    }
+    let (found, evidence) = live_lines(COMMITTER, top, &mut files, &entries, &live, deadline);
     if found.is_empty() {
         return Ok(Verdict::Pass(None));
     }
@@ -266,7 +228,7 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
 }
 
 /// What the committer sees, at most `MESSAGE_BYTES`.
-fn message(found: &BTreeMap<String, BTreeMap<String, BTreeSet<String>>>) -> String {
+fn message(found: &Held) -> String {
     let mut named = Vec::new();
     let mut first_path = String::new();
     for (session, paths) in found {
