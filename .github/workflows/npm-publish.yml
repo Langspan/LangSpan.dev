@@ -10,9 +10,13 @@ name: npm publish
 # event alone would never start this one. A release a person publishes starts
 # it, and a dispatch with a release's tag publishes that release again.
 #
-# The npm token (NPM_TOKEN, a granular token for the langspan org) reaches
-# only the publish steps and the placeholder cleanup; npm trusted publishing
-# is to replace it (docs/security/threat-model.md#npm-publishing).
+# npm trusted publishing: no npm token. npm 11.5.1 or later exchanges this
+# job's GitHub OIDC token for a short-lived publish credential. Both packages
+# trust release.yml, the workflow that calls this one, so only that call can
+# publish. A run started here by a dispatch or a release event is not a
+# trusted caller and npm refuses its publish; to publish that way, the owner
+# first adds npm-publish.yml as a trusted publisher of both packages on
+# npmjs.com (docs/security/threat-model.md#npm-publishing).
 on:
   release:
     types: [published]
@@ -22,19 +26,12 @@ on:
         description: "The published release to put on npm, such as v0.16.2"
         required: true
         type: string
-    secrets:
-      NPM_TOKEN:
-        required: true
   workflow_dispatch:
     inputs:
       tag:
         description: "The published release to put on npm, such as v0.16.2"
         required: true
         type: string
-      remove-placeholder:
-        description: "Remove npm's 0.0.0-stage placeholder (deprecate it if npm refuses) and point latest at this tag"
-        type: boolean
-        default: false
 permissions: {}
 concurrency:
   group: npm-publish
@@ -47,7 +44,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
       attestations: read # gh attestation verify
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
@@ -90,6 +87,9 @@ jobs:
           node-version: "22.18"
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
+      # Node 22's npm 10 can't publish through OIDC; 11.5.1 is the first that can.
+      - name: Install npm 11.5.1
+        run: npm install -g npm@11.5.1 --ignore-scripts --no-audit --no-fund
       # Both suites run against the release's own Linux binary.
       - name: Test the CLI package
         working-directory: packaging/npm
@@ -126,8 +126,6 @@ jobs:
       # partial publish finishes the other package.
       - name: Publish @langspan/client
         working-directory: clients/typescript
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if npm view "@langspan/client@$VERSION" version >/dev/null 2>&1; then
             echo "@langspan/client $VERSION is already on npm"
@@ -135,32 +133,9 @@ jobs:
             npm publish --provenance --access public
           fi
       - name: Publish langspan
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if npm view "langspan@$VERSION" version >/dev/null 2>&1; then
             echo "langspan $VERSION is already on npm"
           else
             npm publish "$RUNNER_TEMP/langspan-npm" --provenance --access public
           fi
-      # npm put a 0.0.0-stage placeholder ahead of each package's first
-      # release. A dispatch with remove-placeholder unpublishes it, which npm
-      # allows within 72 hours when nothing depends on it, deprecates it when
-      # npm refuses, and points latest at this tag's version.
-      - name: Remove the 0.0.0-stage placeholder
-        if: inputs.remove-placeholder
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          for package in langspan @langspan/client; do
-            if ! npm view "$package@0.0.0-stage" version >/dev/null 2>&1; then
-              echo "$package has no 0.0.0-stage on npm"
-            elif ! npm unpublish "$package@0.0.0-stage"; then
-              echo "npm refused to unpublish $package@0.0.0-stage; deprecating it instead"
-              npm deprecate "$package@0.0.0-stage" "Broken placeholder; install $VERSION or later"
-            fi
-            npm dist-tag add "$package@$VERSION" latest
-            npm dist-tag ls "$package" | grep -Fqx "latest: $VERSION" ||
-              { echo "$package's latest is not $VERSION after npm dist-tag add; run this again" >&2; exit 1; }
-          done
