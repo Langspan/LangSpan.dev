@@ -207,6 +207,15 @@ def landing_command(reason):
         "-- TEST_COMMAND", "-- " + TEST_COMMAND)
 
 
+def lands(block):
+    """Whether a transcript BLOCK is a Bash call that runs `git push` or
+    `langspan land --apply`, a compound command's too."""
+    tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+    command = tool_input.get("command")
+    return block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str) \
+        and (runs_git_push(command) or runs_land(command))
+
+
 def push_counts(events):
     """Push attempts and rejections in a transcript's EVENTS: every Bash
     call whose command runs `git push`, a compound command's too, and each
@@ -218,10 +227,7 @@ def push_counts(events):
     pushes, counts, rejected = {}, {"attempts": 0, "rejections": 0, "retries": 0, "landed": 0}, False
     for event in events:
         for block in blocks(event):
-            tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
-            command = tool_input.get("command")
-            if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str) \
-                    and (runs_git_push(command) or runs_land(command)):
+            if lands(block):
                 counts["attempts"] += 1
                 counts["retries"] += rejected
                 pushes[block.get("id")] = rejected

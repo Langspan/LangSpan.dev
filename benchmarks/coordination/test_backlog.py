@@ -127,6 +127,12 @@ class BacklogDryRun(unittest.TestCase):
                 score = found["backlog"]["score"]
                 self.assertTrue(score["landed"] and all(row["commits"] for row in score["landed"]), score)
                 self.assertEqual(found["repair"]["status"], "not_run")
+                self.assertEqual([row["session"] for row in found["backlog"]["rework"]], list(range(1, 9)))
+                figures = driver.summarize([found])[0]["backlog"]
+                self.assertEqual((figures["verified_commits"], figures["breakages"], figures["verified_per_hour"]),
+                                 (score["verified_commits"], score["breakages"], [score["verified_per_hour"]]))
+                self.assertEqual(figures["rework_episodes"],
+                                 sum(row["episodes"] for row in found["backlog"]["rework"]))
 
 
 class BacklogScore(unittest.TestCase):
@@ -186,6 +192,39 @@ class BacklogScore(unittest.TestCase):
         self.assertEqual([(row["head"], row["commits"]) for row in result["landed"]],
                          [(peer, [peer]), (merge, [own])])
         self.assertEqual((result["verified_commits"], result["breakages"]), (2, 0))
+
+
+class BacklogRework(unittest.TestCase):
+    """One real Claude Code session's pushes against a real bare remote,
+    recorded with `claude -p` and reduced to the fields the reader uses,
+    then replayed with no model call. What is verified is where each rework
+    episode starts and ends in the transcript."""
+
+    def setUp(self):
+        recording = json.loads((HERE / "testdata" / "backlog-rework" / "claude-pushes.json").read_text())
+        self.events, self.landed = recording["transcript"], recording["landed"]
+        # Each model call's usage, in order: 0 a rejected push; 1, 2 fetch and
+        # merge; 3 a push that broke main; 4 the fix; 5 a verified push; 6, 7 a
+        # peer's push and a new commit; 8 a rejected push; 9 the last reply.
+        self.calls = list({e["message"]["id"]: e["message"]["usage"]
+                           for e in self.events if e["type"] == "assistant"}.values())
+        self.assertEqual(len(self.calls), 10)
+
+    def tokens(self, *calls):
+        return {name: sum(self.calls[i][key] for i in calls) for name, key in driver.TOKEN_FIELDS.items()}
+
+    def test_an_episode_runs_from_a_rejected_push_past_a_broken_landing_to_the_next_verified_one(self):
+        self.assertEqual(driver.rework_episodes(self.events, self.landed),
+                         {"episodes": 2, "unmatched": 0, "tokens": self.tokens(1, 2, 3, 4, 5, 9)})
+
+    def test_an_episode_no_verified_landing_closes_counts_to_the_session_end(self):
+        landed = [dict(row, verified=False) for row in self.landed]
+        self.assertEqual(driver.rework_episodes(self.events, landed),
+                         {"episodes": 1, "unmatched": 0, "tokens": self.tokens(*range(1, 10))})
+
+    def test_a_landing_whose_head_no_row_names_neither_opens_nor_closes_one(self):
+        self.assertEqual(driver.rework_episodes(self.events, []),
+                         {"episodes": 1, "unmatched": 2, "tokens": self.tokens(*range(1, 10))})
 
 
 if __name__ == "__main__":
