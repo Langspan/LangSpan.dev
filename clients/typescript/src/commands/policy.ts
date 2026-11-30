@@ -1,4 +1,4 @@
-// Commands: refusals, the conflict policy and waits (`CommandWire` in
+// Commands: refusals, the conflict policy and waits (`Command` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
 import type {
@@ -63,6 +63,6 @@ export interface RecordWaitCommand {
 export interface RecordUsageCommand {
   op: "record_usage";
   session_id: string;
-  model?: string | null;
+  model?: string;
   tokens: TokenCounts;
 }

@@ -1,6 +1,6 @@
 // The client's types against the Rust source they are written from, so a
 // change to the coordinator's wire shapes fails here until the client
-// follows: every command of `CommandWire`, every `Outcome`, the structured
+// follows: every command `Command` decodes, every `Outcome`, the structured
 // values both carry, the error codes, the capabilities and the frame limit.
 // The rule for each field is `wireField` in test/source.ts. This reads files
 // only; it starts no coordinator.
@@ -54,9 +54,9 @@ function assertSameVariants(what: string, rust: Map<string, Shape>, ts: Map<stri
 const COMMAND_FILES = ["sessions", "admission", "remote", "checks", "notes", "scans", "reads", "policy", "graph", "turns"];
 const OUTCOME_FILES = ["sessions", "admission", "log", "checks", "notes", "graph"];
 
-test("every command is typed field by field as CommandWire decodes it", () => {
-  const wire = rustEnum(sources, /^pub\(super\) enum CommandWire \{$/);
-  assert.ok(wire, "CommandWire not found in crates/langspan-core/src");
+test("every command is typed field by field as Command decodes it", () => {
+  const wire = rustEnum(sources, /^pub enum Command \{$/);
+  assert.ok(wire, "Command not found in crates/langspan-core/src");
   assertSameVariants("command", wire.variants, byTag(files(dir("commands"), COMMAND_FILES), "op"));
   assert.deepEqual([...OPS], [...wire.variants.keys()].sort());
 });

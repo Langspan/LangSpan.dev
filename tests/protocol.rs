@@ -51,6 +51,19 @@ fn typed_contract_rejects_unknown_fields() {
         )
         .is_err()
     );
+    // Every field-less command is as strict as `status`.
+    assert!(
+        serde_json::from_str::<Request>(
+            r#"{"version":1,"request_id":"r","command":{"op":"dashboard","all":true}}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<Request>(
+            r#"{"version":1,"request_id":"r","command":{"op":"dashboard"}}"#
+        )
+        .is_ok()
+    );
 }
 
 #[test]

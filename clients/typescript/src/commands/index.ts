@@ -1,4 +1,4 @@
-// Every command a coordinator answers with one answer, as `CommandWire` in
+// Every command a coordinator answers with one answer, as `Command` in
 // `crates/langspan-core/src/command.rs` decodes it. test/rust-source.test.ts
 // checks each one, field by field, against that enum.
 
