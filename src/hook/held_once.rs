@@ -64,7 +64,6 @@ pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
 }
 
 /// Mark each of `keys` as held by `operation_id`.
-#[cfg(unix)]
 pub(super) fn mark(dir: &Path, keys: &[String], operation_id: &str) -> Result<(), String> {
     use std::io::Write;
     crate::local::private_directory(dir).map_err(|e| e.to_string())?;
@@ -77,9 +76,4 @@ pub(super) fn mark(dir: &Path, keys: &[String], operation_id: &str) -> Result<()
             .map_err(|e| e.to_string())?;
     }
     Ok(())
-}
-
-#[cfg(not(unix))]
-pub(super) fn mark(_: &Path, _: &[String], _: &str) -> Result<(), String> {
-    Err("holds are implemented for Unix".into())
 }

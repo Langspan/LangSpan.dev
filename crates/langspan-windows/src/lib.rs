@@ -18,6 +18,8 @@
 //!   creation time; `terminate_process` ends one of the user's processes.
 //! - `pipe_name`, `PipeListener`, `connect_pipe` and `PipeStream`: the
 //!   coordinator's owner-only named pipe, the counterpart of `daemon.sock`.
+//! - `fill_random`: the system's random bytes, the counterpart of
+//!   `/dev/urandom`.
 //!
 //! (Plain names, not links: on other platforms the crate is empty, so a link
 //! would have no target there.)
@@ -45,6 +47,8 @@ mod pipe_client;
 #[cfg(windows)]
 mod probe;
 #[cfg(windows)]
+mod random;
+#[cfg(windows)]
 mod token;
 
 #[cfg(windows)]
@@ -63,3 +67,5 @@ pub use pipe::{PipeListener, pipe_name};
 pub use pipe_client::{PipeStream, connect_pipe};
 #[cfg(windows)]
 pub use probe::{ProcessSample, sample_process, terminate_process};
+#[cfg(windows)]
+pub use random::fill_random;
