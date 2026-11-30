@@ -65,6 +65,15 @@ including the current version for them.**
 - A release pull request is red from each time release-please rewrites it
   until the push lands, usually the length of one release build and
   demonstration. Merge it once its checks pass, as before.
+- The Linux check is the gate, so nothing may merge the release pull request
+  past it. 0.21.0 showed the cost: an automatic merge with the admin bypass
+  took [#850](https://github.com/Langspan/LangSpan.dev/pull/850) 56 seconds
+  after it opened, when only the fast checks had passed and Linux was still
+  running. The fixtures were pushed six minutes later to the deleted branch,
+  which the push recreated, and `main` stayed red until the fallback pull
+  request (#857) merged. `release-pr-fixtures-push` now reads the branch
+  before pushing: a moved branch gets nothing, and a missing one fails the
+  job, so a release merged without its fixtures shows as a failed run.
 - The release workflow's concurrency group holds while the fixtures build,
   so a push to `main` in that time, including a release merge, waits for it.
 - Golden stores come from the release pull request's head, not the tag. When
