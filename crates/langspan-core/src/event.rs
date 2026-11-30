@@ -332,8 +332,9 @@ pub enum Event {
         notice_ids: Vec<String>,
     },
     /// These interface notices were placed in the session's context, by a
-    /// briefing or between its steps (issue #214). Each is told once
-    /// between steps, and one told there is left out of later briefings.
+    /// briefing, between its steps (issue #214) or by holding a write
+    /// (issue #881). Each is told once between steps or by a hold, and one
+    /// told there is left out of later briefings.
     InterfaceNoticesTold {
         session_id: String,
         notice_ids: Vec<String>,

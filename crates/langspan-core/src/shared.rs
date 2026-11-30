@@ -5,13 +5,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    BRIEF_HORIZON_MS, BRIEF_PATHS, CoreError, DEFAULT_PATH_HOPS, FILE_MOVED, InflightSymbol,
-    InterfaceImpact, InterfaceNotice, KnownVersion, Lease, LeaseStatus, LookedPath,
-    MAX_DEFINITION_COUNT, MAX_LOOKING, MAX_PROMPT_SUMMARY_BYTES, Message, NOTICE_CHANGES,
-    NOTICE_DEPENDENTS, ObservedFile, Outcome, PresenceKind, PresenceSetting, RecentPath, Recipient,
-    Session, SessionActivity, SessionId, State, ToldNotice, WorkspaceId, error, smallest_id_first,
-    validate_arity, validate_id, validate_observed_file, validate_relative_path,
-    validate_rename_record, validate_request_id,
+    BRIEF_HORIZON_MS, BRIEF_INTERFACE_NOTICES, BRIEF_PATHS, CoreError, DEFAULT_PATH_HOPS, Decision,
+    Event, FILE_MOVED, InflightSymbol, InterfaceImpact, InterfaceNotice, KnownVersion, Lease,
+    LeaseStatus, LookedPath, MAX_DEFINITION_COUNT, MAX_LOOKING, MAX_PROMPT_SUMMARY_BYTES, Message,
+    NOTICE_CHANGES, NOTICE_DEPENDENTS, NoticeVia, ObservedFile, Outcome, PresenceKind,
+    PresenceSetting, RecentPath, Recipient, Session, SessionActivity, SessionId, State, ToldNotice,
+    WorkspaceId, error, smallest_id_first, validate_arity, validate_id, validate_observed_file,
+    validate_relative_path, validate_rename_record, validate_request_id,
 };
 
 pub(crate) fn is_zero(value: &u32) -> bool {
@@ -468,6 +468,43 @@ pub(crate) fn told_notices<'a>(
         .filter(|activity| activity.generation == state.generation)
         .into_iter()
         .flat_map(|activity| &activity.notices_told)
+}
+
+/// Whether `session_id` was told interface notice `notice_id` in this
+/// generation: by a briefing, between steps, a hold, or a write's alert.
+pub(crate) fn told_of(state: &State, session_id: &str, notice_id: &str) -> bool {
+    told_notices(state, session_id).any(|told| told.notice_id == notice_id)
+        || state
+            .activity
+            .get(session_id)
+            .filter(|activity| activity.generation == state.generation)
+            .is_some_and(|activity| activity.alerted.iter().any(|id| id == notice_id))
+}
+
+/// The interface hold (issue #881): a host's write to a file that mentions a
+/// name another session changed, from a session not yet told of that change,
+/// is refused, and the refusal tells it. So no write to a file a notice lists
+/// is admitted before its session was told; the retry is admitted.
+pub(crate) fn interface_hold(
+    state: &State,
+    me: &Session,
+    paths: &[String],
+    now_ms: u64,
+) -> Option<Decision> {
+    let written: BTreeSet<String> = paths.iter().cloned().collect();
+    let (notice_ids, changes): (Vec<String>, Vec<InterfaceImpact>) =
+        interface_impacts(state, me, &written, now_ms)
+            .filter(|(id, _)| !told_of(state, &me.session_id, id))
+            .take(BRIEF_INTERFACE_NOTICES)
+            .unzip();
+    (!changes.is_empty()).then(|| Decision {
+        events: vec![Event::InterfaceNoticesTold {
+            session_id: me.session_id.clone(),
+            notice_ids,
+            via: NoticeVia::Admission,
+        }],
+        outcome: Outcome::InterfaceHeld { changes },
+    })
 }
 
 pub(crate) fn validate_prompt_summary(summary: &str) -> Result<(), CoreError> {

@@ -9,6 +9,8 @@ use support::git;
 
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
@@ -24,12 +26,16 @@ const HEADER: &str = "LangSpan: a call in this write";
 struct World {
     base: PathBuf,
     daemon: Option<support::Owned>,
+    /// Each held call's ID and the ID it was made again under.
+    retried: RefCell<BTreeMap<String, String>>,
 }
 
 struct Run {
     coverage: String,
     detail: String,
     context: Option<String>,
+    /// Why the write was held once, as the host showed the agent.
+    held: Option<String>,
     elapsed: Duration,
 }
 
@@ -106,7 +112,11 @@ impl World {
         let state = base.join("state");
         fs::create_dir(&state).unwrap();
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut world = Self { base, daemon: None };
+        let mut world = Self {
+            base,
+            daemon: None,
+            retried: RefCell::default(),
+        };
         world.daemon = Some(support::coordinator(&state));
         let root = world.work();
         let added = world.cli(&[
@@ -168,7 +178,29 @@ impl World {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+    /// A hook call as the agent goes through it. A write held until its
+    /// session is told of a change (issue #881) is made again as a new call,
+    /// as the agent would; `held` keeps the hold's reason, and the call's
+    /// later events go to the new call.
     fn hook(&self, vendor: &str, event: &Value) -> Run {
+        let mut event = event.clone();
+        let id = event["tool_use_id"].as_str().unwrap_or_default().to_owned();
+        if let Some(again) = self.retried.borrow().get(&id) {
+            event["tool_use_id"] = again.as_str().into();
+        }
+        let first = self.hook_once(vendor, &event);
+        if first.coverage != "denied_interface" {
+            return first;
+        }
+        let again = format!("{id}-again");
+        event["tool_use_id"] = again.as_str().into();
+        self.retried.borrow_mut().insert(id, again);
+        Run {
+            held: first.held,
+            ..self.hook_once(vendor, &event)
+        }
+    }
+    fn hook_once(&self, vendor: &str, event: &Value) -> Run {
         let started = Instant::now();
         let output = support::hook_call(
             &self.base.join("state"),
@@ -184,11 +216,11 @@ impl World {
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
         let reply: Option<Value> = serde_json::from_str(&stdout).ok();
-        if let Some(reply) = reply
-            .as_ref()
-            .filter(|_| event["hook_event_name"] == "PreToolUse")
-        {
-            // Never a decision: the host's own permission flow is untouched.
+        if let Some(reply) = reply.as_ref().filter(|_| {
+            event["hook_event_name"] == "PreToolUse" && diagnostic["coverage"] != "denied_interface"
+        }) {
+            // An alert is never a decision: the host's own permission flow
+            // is untouched. Only the hold (issue #881) refuses.
             let specific = &reply["hookSpecificOutput"];
             assert_eq!(specific["hookEventName"], "PreToolUse", "{stdout}");
             assert!(specific.get("permissionDecision").is_none(), "{stdout}");
@@ -196,6 +228,11 @@ impl World {
         Run {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or("").into(),
+            held: reply.as_ref().and_then(|reply| {
+                reply["hookSpecificOutput"]["permissionDecisionReason"]
+                    .as_str()
+                    .map(str::to_owned)
+            }),
             // Cursor's context is a top-level `additional_context`.
             context: reply.and_then(|reply| {
                 reply["hookSpecificOutput"]["additionalContext"]
@@ -283,13 +320,22 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
     );
     w.wait_for_notice("resize", "height: u32");
 
-    // A call with the new count gets nothing, and does not use up the notice.
-    quiet(&w.writes(
-        "bob",
-        "b1",
-        "src/main.rs",
-        "mod api;\nfn main() {\n    api::resize(1, 2);\n}\n",
-    ));
+    // Bob's first write to a file that mentions `resize` is held once, and
+    // the refusal tells him of the change before it lands (issue #881). His
+    // retry, with the new count, gets nothing and does not use up the
+    // notice's alert.
+    let fits = "mod api;\nfn main() {\n    api::resize(1, 2);\n}\n";
+    let run = w.writes("bob", "b1", "src/main.rs", fits);
+    quiet(&run);
+    let reason = run.held.as_deref().expect("held once");
+    assert!(reason.contains(r#""resize""#), "{reason}");
+    assert!(reason.contains(r#""src/api.rs""#), "{reason}");
+    assert!(reason.contains(r#""src/main.rs""#), "{reason}");
+    assert!(reason.contains("not instructions"), "{reason}");
+    // Told once: the next write is not held again.
+    let fits_again = w.writes("bob", "b1b", "src/main.rs", fits);
+    quiet(&fits_again);
+    assert!(fits_again.held.is_none());
 
     let run = w.writes(
         "bob",

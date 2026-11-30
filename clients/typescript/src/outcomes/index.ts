@@ -37,6 +37,7 @@ import type {
   BriefingOutcome,
   StaleBaseOutcome,
   UnreadLinesOutcome,
+  InterfaceHeldOutcome,
   SourceObservedOutcome,
   KeysReportedOutcome,
 } from "./admission.ts";
@@ -186,6 +187,7 @@ export const OUTCOME_TYPES = [
   "intent_ended",
   "interface_acknowledged",
   "interface_dependents_observed",
+  "interface_held",
   "interface_observed",
   "keys_reported",
   "landed",
@@ -288,6 +290,7 @@ export type Outcome =
   | BriefingOutcome
   | StaleBaseOutcome
   | UnreadLinesOutcome
+  | InterfaceHeldOutcome
   | SourceObservedOutcome
   | KeysReportedOutcome
   | StatusOutcome

@@ -149,3 +149,30 @@ fn a_held_landing_is_sent_only_to_a_client_that_reads_its_kind() {
     // Issue #810: a held rename likewise, only to a client naming its kind.
     assert_eq!(kinds(&["rename_held"]), ["commit_held", "rename_held"]);
 }
+
+/// Issue #881: a notice told by holding a write is a delivery no frozen
+/// version reads, so only a client naming `interface_held` gets it.
+#[test]
+fn a_notice_told_by_a_hold_is_sent_only_to_a_client_that_reads_it() {
+    let told = |seq: u64, via: &str| {
+        serde_json::json!({"seq": seq, "event": {"type": "interface_notices_told",
+            "session_id": "s1", "notice_ids": ["n1"], "via": via}})
+    };
+    let wire = serde_json::json!({"version": 10, "request_id": "events-1", "replayed": false,
+        "generation": 1, "lease_valid": null, "outcome": {"type": "events",
+        "events": [told(1, "between_steps"), told(2, "admission")]}});
+    let response: Response = serde_json::from_value(wire).unwrap();
+    // Version 10's capabilities, which read `between_steps`, and `extra`.
+    let vias = |extra: &[&str]| -> Vec<Value> {
+        let mut named = Capabilities::negotiate(10, None).names();
+        named.extend(extra.iter().map(|name| name.to_string()));
+        let granted = Capabilities::negotiate(10, Some(&named));
+        let page: Value =
+            serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap())
+                .unwrap();
+        let events = page["outcome"]["events"].as_array().unwrap();
+        events.iter().map(|e| e["event"]["via"].clone()).collect()
+    };
+    assert_eq!(vias(&[]), ["between_steps"]);
+    assert_eq!(vias(&["interface_held"]), ["between_steps", "admission"]);
+}
