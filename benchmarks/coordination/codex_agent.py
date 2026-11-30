@@ -13,15 +13,34 @@ is named, so it is named, or `git commit` would fail. Nothing else is
 writable, the temporary folder included, so no folder carries anything from
 one session to another, and network access stays off, as the profile names
 none.
+
+A LangSpan-arm session (issue #924) also runs the hooks the driver wrote,
+and nothing else. Codex loads the sign-in folder's `hooks.json` even with
+`--ignore-user-config`, but its trust record is in the `config.toml` that
+option leaves out, so those hooks stay untrusted and never run. The command
+line trusts the session's project and exactly the hooks in the driver's
+HOOKS file, by the hash Codex computes for each (`trust`); a hook changed
+after that no longer matches and does not run. The flag
+`--dangerously-bypass-hook-trust` is never used: it runs the sign-in
+folder's hooks, and not the project's. LangSpan's skill text is the
+session's developer instructions, and its `langspan` commands reach the
+run's coordinator through its socket, the one network endpoint the profile
+allows. Codex's managed proxy enforces that, with no domain allowed;
+without it, a network section opens the whole network.
 """
 
+import hashlib
 import json
+import os
 from pathlib import Path
+import re
 import shlex
 
 HOME_ENV = "LANGSPAN_BENCH_CODEX_HOME"
 BIN_ENV = "LANGSPAN_BENCH_CODEX"
 PROFILE = "benchmark"
+# Where `langspan hooks install codex` writes a checkout's hooks.
+HOOKS = Path(".codex", "hooks.json")
 # What a session may produce. Anything else, an MCP call or a web search
 # say, stops it.
 ITEMS = ("agent_message", "reasoning", "command_execution", "file_change", "todo_list", "error")
@@ -29,21 +48,58 @@ FORBIDDEN_FLAGS = ("--dangerously-bypass-approvals-and-sandbox", "--dangerously-
                    "--approve-for-me", "--add-dir", "--trust", "--full-auto")
 
 
-def argv(executable, prompt, checkout, denied=(), writable=(), model=None):
-    """The exact Codex command line for one session working in CHECKOUT."""
+def argv(executable, prompt, checkout, denied=(), writable=(), model=None, skill=None, hooks=None, socket=None):
+    """The exact Codex command line for one session working in CHECKOUT.
+    With SKILL, LangSpan's skill text, it is a LangSpan-arm session: it runs
+    the hooks in the file HOOKS and may reach the coordinator's SOCKET.
+    HOOKS is the checkout's own, or for a linked worktree its main
+    checkout's, the only project hooks Codex runs there."""
     checkout = Path(checkout)
     paths = {":root": "read", str(checkout): "write", str(checkout / ".git"): "write",
              **{str(path): "write" for path in writable}, **{str(path): "deny" for path in denied}}
     filesystem = ", ".join("%s = %s" % (json.dumps(path), json.dumps(mode)) for path, mode in paths.items())
     command = [executable, "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
-               "--disable", "hooks", "--disable", "memories", "-c", 'approval_policy="never"',
+               "--disable", "memories", "-c", 'approval_policy="never"',
                "-c", 'web_search="disabled"', "-c", 'default_permissions="%s"' % PROFILE,
                "-c", "permissions.%s.filesystem={%s}" % (PROFILE, filesystem), "-C", str(checkout)]
+    if skill is None:
+        command += ["--disable", "hooks"]
+    else:
+        # Codex keys trust to resolved paths, as `hooks install` prints.
+        hooks = Path(os.path.realpath(hooks))
+        projects = {os.path.realpath(checkout), str(hooks.parent.parent)}
+        network = ('enabled=true, mode="limited", domains={}, allow_local_binding=false, unix_sockets={%s="allow"}'
+                   % json.dumps(os.path.realpath(socket)))
+        command += ["--enable", "network_proxy", "-c", "permissions.%s.network={%s}" % (PROFILE, network),
+                    "-c", "projects={%s}" % ", ".join('%s={trust_level="trusted"}' % json.dumps(root)
+                                                      for root in sorted(projects)),
+                    "-c", trust(hooks), "-c", "developer_instructions=" + json.dumps(skill, ensure_ascii=False)]
     if model:
         command += ["--model", model]
     command += ["--", prompt]
     assert not set(command) & set(FORBIDDEN_FLAGS)
     return command
+
+
+def trust(hooks):
+    """The `-c` setting that trusts each hook in the file HOOKS, under the
+    key and hash Codex 0.172 gives it (`hook_hash` in codex-rs/hooks/src/
+    engine/discovery.rs): the SHA-256 of its event, matcher and handler as
+    sorted, compact UTF-8 JSON. Only a hook as written then is trusted."""
+    entries = []
+    for event, groups in json.loads(hooks.read_text(encoding="utf-8"))["hooks"].items():
+        name = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+        for group_index, group in enumerate(groups):
+            for hook_index, hook in enumerate(group["hooks"]):
+                handler = {"type": hook["type"], "command": hook["command"], "timeout": hook["timeout"],
+                           "async": hook.get("async", False)}
+                identity = {"event_name": name, "hooks": [handler],
+                            **({"matcher": group["matcher"]} if "matcher" in group else {})}
+                text = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                digest = hashlib.sha256(text.encode()).hexdigest()
+                key = "%s:%s:%d:%d" % (hooks, name, group_index, hook_index)
+                entries.append('%s={trusted_hash="sha256:%s"}' % (json.dumps(key), digest))
+    return "hooks.state={%s}" % ", ".join(entries)
 
 
 def unexpected(event):
@@ -64,7 +120,10 @@ def stream_json(events):
     for event in events:
         kind, item = event.get("type"), event.get("item")
         item = item if kind == "item.completed" and isinstance(item, dict) else {}
-        if item.get("type") == "agent_message":
+        if kind == "thread.started":
+            # The thread is the session LangSpan's hooks name `codex.<id>`.
+            found.append({"type": "system", "subtype": "init", "session_id": event.get("thread_id")})
+        elif item.get("type") == "agent_message":
             answer = item.get("text")
         elif item.get("type") == "command_execution":
             call = {"type": "tool_use", "id": item.get("id"), "name": "Bash",

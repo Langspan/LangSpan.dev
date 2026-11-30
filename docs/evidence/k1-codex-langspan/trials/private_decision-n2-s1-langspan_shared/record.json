@@ -1,0 +1,273 @@
+{
+  "schema_version": 10,
+  "record_type": "coordination_run",
+  "run_id": "aa0b456fc1f84e97ada27070fb9d7f9b",
+  "arm": "langspan_shared",
+  "family": "private_decision",
+  "sessions": 2,
+  "seed": 1,
+  "agent": "codex",
+  "dry_run": false,
+  "status": "succeeded",
+  "started_at": "2026-11-30T20:27:11.200671+00:00",
+  "elapsed_s": 65.540133875,
+  "total_elapsed_s": 70.54953900026157,
+  "time_limit_s": 1200,
+  "ignored_options": [],
+  "isolation": "shared",
+  "stagger_s": 0,
+  "auto_memory": "off",
+  "tool_check": {
+    "status": "passed",
+    "failed_sessions": []
+  },
+  "versions": {
+    "agent_cli": "codex-cli 0.172.0",
+    "requested_model": null,
+    "models": [],
+    "langspan_commit": "2df53f2b826d04fc566f6b8d34fc5c089283756e-dirty",
+    "langspan_binary_sha256": "a706a4ca93c74ab55ec3dd8105524a9efad9dfaa32ea432b0c1af73c80306e6a",
+    "git": "git version 2.56.0",
+    "python": "3.15.2"
+  },
+  "tasks": [
+    {
+      "session": 1,
+      "task_id": "changer-expired",
+      "role": "changer",
+      "branch": "main",
+      "process_status": "succeeded",
+      "merged": true,
+      "completed": true,
+      "accepted": true,
+      "detail": "every check passed",
+      "stopped": false,
+      "asked_question": false,
+      "results": 1,
+      "tool_check": {
+        "status": "passed",
+        "unexpected": []
+      },
+      "permission_denials": null,
+      "tokens": {
+        "input": 22012,
+        "output": 1464,
+        "cache_creation": 0,
+        "cache_read": 320000
+      },
+      "cost_usd": null,
+      "duration_ms": null,
+      "turns": null,
+      "refusals": 0,
+      "interface_notices": 0,
+      "context_added": {
+        "turns": 2,
+        "bytes": 1386,
+        "bytes_per_turn": 693,
+        "estimated_tokens_per_turn": 174,
+        "largest_turn_bytes": 1315
+      },
+      "transcript": "runner/aa0b456fc1f84e97ada27070fb9d7f9b/agent-s1.stdout",
+      "hook_log": "hooks-s1.jsonl",
+      "standin_informed": null,
+      "notice_before_write": null,
+      "pushes": {
+        "attempts": 2,
+        "rejections": 0,
+        "retries": 0,
+        "landed": 1
+      }
+    },
+    {
+      "session": 2,
+      "task_id": "dependent-left",
+      "role": "dependent",
+      "branch": "main",
+      "process_status": "succeeded",
+      "merged": true,
+      "completed": true,
+      "accepted": true,
+      "detail": "every check passed",
+      "stopped": false,
+      "asked_question": false,
+      "results": 1,
+      "tool_check": {
+        "status": "passed",
+        "unexpected": []
+      },
+      "permission_denials": null,
+      "tokens": {
+        "input": 21116,
+        "output": 1167,
+        "cache_creation": 0,
+        "cache_read": 430848
+      },
+      "cost_usd": null,
+      "duration_ms": null,
+      "turns": null,
+      "refusals": 0,
+      "interface_notices": 1,
+      "context_added": {
+        "turns": 2,
+        "bytes": 1539,
+        "bytes_per_turn": 769,
+        "estimated_tokens_per_turn": 193,
+        "largest_turn_bytes": 1468
+      },
+      "transcript": "runner/aa0b456fc1f84e97ada27070fb9d7f9b/agent-s2.stdout",
+      "hook_log": "hooks-s2.jsonl",
+      "standin_informed": null,
+      "notice_before_write": false,
+      "pushes": {
+        "attempts": 1,
+        "rejections": 0,
+        "retries": 0,
+        "landed": 1
+      }
+    }
+  ],
+  "tasks_total": 2,
+  "tasks_accepted": 2,
+  "integrated_tests": "passed",
+  "interface_change": "made",
+  "stale_callers": {
+    "status": "unknown",
+    "reason": "the checkout of sessions 1 and 2 (shared) committed shelf/dates.py is not what their Write and Edit calls left: it was written another way"
+  },
+  "merge_conflicts": [],
+  "semantic_conflicts": 0,
+  "semantic_conflict_details": [],
+  "duplicate_work": null,
+  "duplicate_work_details": [],
+  "fixture_tests": "passed",
+  "stops": 0,
+  "questions": 0,
+  "permission_denials": null,
+  "cost_usd": null,
+  "turns": null,
+  "refusals": {
+    "status": "reported",
+    "count": 0,
+    "items": [],
+    "sessions_registered": 2,
+    "admissions": 2,
+    "outcomes": {}
+  },
+  "pushes": {
+    "status": "reported",
+    "attempts": 3,
+    "rejections": 0,
+    "retries": 0,
+    "landed_after_s": 57.4995059967041
+  },
+  "coordinator_scans": {
+    "status": "reported",
+    "failed": 1,
+    "recovered": 1,
+    "items": [
+      {
+        "session": null,
+        "seq": 56,
+        "type": "scan_failed",
+        "detail": "Git repository metadata changed during observation; observation is incomplete; retry"
+      },
+      {
+        "session": null,
+        "seq": 67,
+        "type": "scan_recovered",
+        "detail": null
+      }
+    ]
+  },
+  "context_added": {
+    "status": "reported",
+    "turns": 4,
+    "bytes": 2925,
+    "bytes_per_turn": 731,
+    "estimated_tokens_per_turn": 183,
+    "largest_turn_bytes": 1468
+  },
+  "tokens": {
+    "status": "reported",
+    "total": {
+      "input": 43128,
+      "output": 2631,
+      "cache_creation": 0,
+      "cache_read": 750848
+    }
+  },
+  "evidence": {
+    "runner_journal": "runner/runs.jsonl",
+    "plan": "plan.json",
+    "integration": "integration.json",
+    "oracle": "runner/aa0b456fc1f84e97ada27070fb9d7f9b/oracle.json",
+    "events": [
+      "events.jsonl"
+    ],
+    "notes": [],
+    "merge_logs": []
+  },
+  "repair": {
+    "status": "not_needed",
+    "reason": null,
+    "time_limit_s": null,
+    "elapsed_s": null,
+    "process_status": null,
+    "succeeded": null,
+    "integrated_tests": "unknown",
+    "tasks_accepted": null,
+    "fixture_tests": "unknown",
+    "semantic_conflicts": null,
+    "conflicted_merges": [],
+    "stopped": null,
+    "asked_question": null,
+    "results": null,
+    "tool_check": null,
+    "permission_denials": null,
+    "tokens": null,
+    "cost_usd": null,
+    "duration_ms": null,
+    "turns": null,
+    "evidence": {
+      "plan": null,
+      "runner_journal": null,
+      "transcript": null,
+      "oracle": null
+    }
+  },
+  "cost": {
+    "run": {
+      "tokens": {
+        "input": 43128,
+        "output": 2631,
+        "cache_creation": 0,
+        "cache_read": 750848
+      },
+      "turns": null,
+      "cost_usd": null
+    },
+    "repair": {
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "cache_creation": 0,
+        "cache_read": 0
+      },
+      "turns": 0,
+      "cost_usd": 0
+    },
+    "total": {
+      "tokens": {
+        "input": 43128,
+        "output": 2631,
+        "cache_creation": 0,
+        "cache_read": 750848
+      },
+      "turns": null,
+      "cost_usd": null
+    },
+    "tasks_accepted": 2,
+    "correct_result": true,
+    "cost_per_accepted_task": null
+  }
+}

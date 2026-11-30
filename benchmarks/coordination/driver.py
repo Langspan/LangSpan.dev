@@ -104,6 +104,9 @@ BACKGROUND_MARGIN_SECONDS = 60
 # How long hook-log waits for a killed hook's output before it gives up on
 # a child that still holds its pipes.
 HOOK_LOG_DRAIN_SECONDS = 2
+# The files a Codex apply_patch names (src/codex.rs), as hook-log keeps them.
+PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$", re.MULTILINE)
+MAX_PATCH_FILES = 64
 MAX_CONFIG_BYTES = 32 * 1024 * 1024
 MAX_NOTES = 100
 MAX_NOTE_BYTES = 1024 * 1024
@@ -358,8 +361,8 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
                          "pushing" % arm)
     if agent not in AGENTS:
         raise ValueError("--agent must be one of " + ", ".join(AGENTS))
-    if agent == "codex" and arm in LANGSPAN_ARMS:
-        raise ValueError("--agent codex does not run the LangSpan arms yet (issue #924)")
+    if agent == "codex" and arm in REMOTE_ARMS:
+        raise ValueError("--agent codex does not run the %s arm" % arm)
     if agent == "codex" and arm == interface_arms.BROADCAST:
         raise ValueError("--agent codex does not run --arm broadcast yet: Codex lacks mid-turn notice delivery")
     if standin_mode is not None and standin_mode not in STANDIN_MODES:
@@ -482,15 +485,52 @@ def agent_count(plan):
 def session_argv(plan, index, prompt, skill=None):
     """Session INDEX's command line for PLAN's real agent, denied the other
     sessions' checkouts and the run's repositories. A Codex session that
-    lands by pushing may write to the run's remote."""
+    lands by pushing may write to the run's remote; in the LangSpan arms it
+    may reach the coordinator."""
     work = Path(plan["work"])
     denied = peer_paths(work, agent_count(plan), index, plan["arm"])
     if plan["agent"] == "codex":
+        checkout = hooks_root = checkout_of(plan["arm"], work, index)
         writable = [work / "origin.git"] if lands_by_pushing(plan) else []
-        return codex_agent.argv(agent_binary("codex"), prompt, checkout_of(plan["arm"], work, index), denied,
-                                writable, plan.get("model"))
+        if isolation(plan["arm"]) == "worktree":
+            git_writable, git_denied = worktree_git_paths(work, plan["sessions"], index)
+            denied = [path for path in denied if path != work / "shared"] + git_denied
+            writable += git_writable
+            # Codex runs a linked worktree's hooks from its main checkout.
+            hooks_root = work / "shared"
+        hooks = socket = None
+        if plan["arm"] in LANGSPAN_ARMS:
+            hooks, socket = hooks_root / codex_agent.HOOKS, Path(plan["state_dir"]) / "daemon.sock"
+            writable.append(session_temp(work, index))
+            denied += [session_temp(work, other) for other in range(1, plan["sessions"] + 1) if other != index]
+        return codex_agent.argv(agent_binary("codex"), prompt, checkout, denied, writable, plan.get("model"), skill,
+                                hooks, socket)
     return claude_argv(agent_binary("claude"), prompt, plan["arm"], plan.get("model"), denied,
                        push=lands_by_pushing(plan), land=land_tools(plan), skill=skill)
+
+
+def session_temp(work, index):
+    """A LangSpan-arm Codex session's own temporary folder, its TMPDIR, where
+    `langspan land` makes its temporary checkout. The session's profile
+    writes it and denies it to every other session."""
+    return Path(work) / ("tmp-s%d" % index)
+
+
+def worktree_git_paths(work, sessions, index):
+    """What a Codex session in a worktree of WORK/shared must write there and
+    must not read, as two lists. Git commits through `shared/.git` and the
+    worktree's own folder, which Codex keeps read-only unless named, and
+    `shared` itself stays readable, as Git needs it. The other sessions'
+    branches, their reflogs and worktree folders, and the stash every
+    worktree shares are denied, as PEER_GIT_RULES refuse them to Claude
+    Code."""
+    git_dir = Path(work) / "shared" / ".git"
+    denied = [git_dir / "refs" / "stash", git_dir / "logs" / "refs" / "stash"]
+    for other in range(1, sessions + 1):
+        if other != index:
+            denied += [git_dir / "worktrees" / ("s%d" % other), git_dir / "refs" / "heads" / branch(other),
+                       git_dir / "logs" / "refs" / "heads" / branch(other)]
+    return [git_dir, git_dir / "worktrees" / ("s%d" % index)], denied
 
 
 def repair_argv(executable, prompt, plan):
@@ -605,6 +645,8 @@ def session_env(plan, environ, config_dir=None, index=None):
         env[MEMORY_ENV] = "1"
     elif plan["agent"] == "codex":
         env["CODEX_HOME"] = config_dir
+        if plan["arm"] in LANGSPAN_ARMS:
+            env["TMPDIR"] = str(session_temp(plan["work"], index))
     return env
 
 
@@ -658,11 +700,12 @@ def checkout_of(arm, work, index):
 
 
 def exclude_claude(checkout):
-    """Keep `.claude/` (LangSpan's hooks and skill) out of every branch."""
+    """Keep `.claude/` and `.codex/` (LangSpan's hooks and skill) out of
+    every branch."""
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=checkout).stdout.strip())
     (common / "info").mkdir(exist_ok=True)
     with open(common / "info" / "exclude", "a", encoding="utf-8") as exclude:
-        exclude.write(".claude/\n")
+        exclude.write(".claude/\n.codex/\n")
 
 
 def prepare_fixture(work, sessions, arm, family=None, items=()):
@@ -744,8 +787,8 @@ def langspan_cli(langspan, state_dir, *args, timeout=30, env=None):
     return done.stdout
 
 
-def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None, variant=DEFAULT_VARIANT):
-    """LangSpan's project hooks in one checkout, for WORKSPACE (session
+def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None, variant=DEFAULT_VARIANT, agent="claude"):
+    """LangSpan's project hooks for AGENT in one checkout, for WORKSPACE (session
     INDEX's own by default), each run through `hook-log`,
     which passes everything through unchanged (or compacts notices when
     VARIANT enables compact notices) and keeps what the hook said
@@ -754,9 +797,10 @@ def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None, v
     between-step watcher) is wrapped with `--background` and a bound past
     its entry's own `timeout`, so the wrapper never refuses a prompt for it
     (issue #288)."""
-    langspan_cli(langspan, state_dir, "hooks", "install", "claude-code", "--workspace",
+    host, path = (("codex", clone / codex_agent.HOOKS) if agent == "codex"
+                  else ("claude-code", clone / ".claude" / "settings.local.json"))
+    langspan_cli(langspan, state_dir, "hooks", "install", host, "--workspace",
                  workspace or workspace_id(index), "--root", str(clone), "--apply")
-    path = clone / ".claude" / "settings.local.json"
     settings = json.loads(path.read_text(encoding="utf-8"))
     wrapper = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "hook-log"]
     compact = variants.uses_compact_notice(variant)
@@ -774,6 +818,20 @@ def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None, v
                 prefix = [*wrapper, *options, str(hook_log)]
                 hook["command"] = " ".join(shlex.quote(part) for part in prefix) + " " + shlex.quote(hook["command"])
     path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
+def install_main_hooks(langspan, state_dir, work, checkouts, hook_log, variant=DEFAULT_VARIANT):
+    """Codex's hooks for the worktrees CHECKOUTS of WORK/shared. Codex runs a
+    linked worktree's project hooks from its main checkout only, so there
+    they are installed once, run through `hook-log` to HOOK_LOG. Each
+    worktree's own install, as LangSpan writes it, is never run: it tells
+    LangSpan's hook which workspace a session there is in
+    (src/hook/workspace.rs)."""
+    install_hooks(langspan, state_dir, None, Path(work) / "shared", hook_log, workspace=SHARED_WORKSPACE,
+                  variant=variant, agent="codex")
+    for index, checkout in enumerate(checkouts, 1):
+        langspan_cli(langspan, state_dir, "hooks", "install", "codex", "--workspace", workspace_id(index),
+                     "--root", str(checkout), "--apply")
 
 
 def install_skill(langspan, state_dir, clones, work, variant=DEFAULT_VARIANT):
@@ -967,6 +1025,9 @@ def session_main(plan_path, index):
     if plan["agent"] == "standin":
         argv = [sys.executable, "-I", "-B", str(HERE / "standin_agent.py"), str(plan_path), str(index),
                 plan["standin_mode"]]
+    elif plan["agent"] == "codex":
+        argv = [*plan["agent_commands"][index - 1][:-1], interface_arms.session_prompt(plan, index)]
+        argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
     else:
         skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] in LANGSPAN_ARMS else None
         prompt = interface_arms.session_prompt(plan, index)
@@ -1176,11 +1237,16 @@ def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False, comp
         call = {}
     tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     file_path = tool_input.get("file_path")
+    # Codex's apply_patch names its files in the patch, relative to the cwd.
+    patch, cwd, patched = tool_input.get("command"), call.get("cwd"), None
+    if call.get("tool_name") == "apply_patch" and isinstance(patch, str) and isinstance(cwd, str):
+        names = PATCH_FILE.findall(patch)[:MAX_PATCH_FILES]
+        patched = [os.path.join(cwd, added or moved)[:4096] for added, moved in names]
     line = json.dumps({
         "at": at, "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
         "event": call.get("hook_event_name"), "tool": call.get("tool_name"),
         "tool_use_id": call.get("tool_use_id"), "session_id": call.get("session_id"),
-        "file_path": file_path[:4096] if isinstance(file_path, str) else None,
+        "file_path": file_path[:4096] if isinstance(file_path, str) else None, "patch_files": patched,
         "exit_code": code, "stdout": stdout[:HOOK_LOG_STDOUT].decode("utf-8", "replace"),
         "stdout_truncated": len(stdout) > HOOK_LOG_STDOUT,
         # LangSpan's hook logs its coverage and why it said nothing here (#262).
@@ -1903,7 +1969,8 @@ def told_text(entry):
 def notice_before_write(task, hook_log):
     """For a task that expects an interface notice (its `notice`), whether
     LangSpan's hooks placed one in the session's context (`told_text`)
-    before its first Write, Edit or MultiEdit of a file the task owns, in
+    before its first Write, Edit, MultiEdit or Codex apply_patch of a file
+    the task owns, in
     the order the hook log records them; a background hook's line is
     written when it ends, which is when it told. A notice given by that
     write's own hook (a break alert, read with the write's result) is not
@@ -1920,9 +1987,13 @@ def notice_before_write(task, hook_log):
             continue
         if isinstance(entry, dict):
             entries.append(entry)
-    first = next((position for position, entry in enumerate(entries)
-                  if entry.get("event") == "PreToolUse" and entry.get("tool") in WRITE_TOOLS
-                  and str(entry.get("file_path") or "").endswith(owned)), None)
+    def writes(entry):
+        if entry.get("event") != "PreToolUse":
+            return False
+        if entry.get("tool") == "apply_patch":
+            return any(str(path).endswith(owned) for path in entry.get("patch_files") or [])
+        return entry.get("tool") in WRITE_TOOLS and str(entry.get("file_path") or "").endswith(owned)
+    first = next((position for position, entry in enumerate(entries) if writes(entry)), None)
     if first is None:
         return None
     return any(re.search(task["notice"], told_text(entry)) for entry in entries[:first])
@@ -2830,27 +2901,29 @@ def run(args):
         plan["state_dir"] = str(next(iter(states.values())))
         if remote:
             plan["state_dirs"] = {name: str(path) for name, path in states.items()}
-    if args.agent != "standin":
-        # The exact command each session runs, with its prompt from `prompts`
-        # and, in the LangSpan arm, the skill its checkout holds.
-        plan["agent_commands"] = [
-            session_argv(plan, index, "<prompts[%d]>" % (index - 1), skill_placeholder(plan["arm"]))
-            for index in range(1, agent_count(plan) + 1)]
     coordinator_state = outcomes = None
     try:
         repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"],
                                                 plan.get("backlog", ()))
         plan.update(repo=str(repo), base=base)
-        shared_log = output / "hooks-trunk.jsonl" if isolation(plan["arm"]) == "shared" else None
+        # Codex runs a worktree's hooks from its main checkout (install_main_hooks).
+        main_hooks = plan["agent"] == "codex" and isolation(plan["arm"]) == "worktree"
+        shared_log = (output / "hooks-trunk.jsonl" if isolation(plan["arm"]) == "shared"
+                      else output / "hooks-shared.jsonl" if main_hooks else None)
         state = next(iter(states.values()), None)
-        if langspan and shared_log:
+        if langspan and main_hooks:
+            install_main_hooks(langspan, state, work, checkouts, shared_log, variant=plan["variant"])
+        elif langspan and shared_log:
             # One checkout, one workspace: every session's hooks are the same.
             install_hooks(langspan, state, None, checkouts[0], shared_log, workspace=SHARED_WORKSPACE,
-                          variant=plan["variant"])
+                          variant=plan["variant"], agent=plan["agent"])
         elif langspan:
             for index, checkout in enumerate(checkouts, 1):
                 install_hooks(langspan, states[two_machines.machine(index) if remote else None], index, checkout,
-                              output / ("hooks-s%d.jsonl" % index), variant=plan["variant"])
+                              output / ("hooks-s%d.jsonl" % index), variant=plan["variant"], agent=plan["agent"])
+        if langspan and plan["agent"] == "codex":
+            for index in range(1, plan["sessions"] + 1):
+                session_temp(work, index).mkdir(mode=0o700)
         if langspan:
             install_skill(langspan, state, sorted(set(checkouts)), work, variant=plan["variant"])
             for name, path in states.items():
@@ -2866,6 +2939,13 @@ def run(args):
                 two_machines.enable(langspan_cli, langspan, states[name], workspace_id(index), checkouts[index - 1],
                                     name)
             two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES])
+        if args.agent != "standin":
+            # Capture the driver's own hooks and skill before any session can edit the shared checkout.
+            plan["agent_commands"] = [
+                session_argv(plan, index, "<prompts[%d]>" % (index - 1),
+                             skill_text(checkouts[index - 1]) if args.agent == "codex" and langspan
+                             else skill_placeholder(plan["arm"]))
+                for index in range(1, agent_count(plan) + 1)]
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         if plan["arm"] == interface_arms.BROADCAST:
             interface_arms.install_broadcast_hooks(plan["plan_path"], checkouts, Path(__file__).resolve())

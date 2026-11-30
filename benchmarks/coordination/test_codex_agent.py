@@ -1,13 +1,14 @@
-"""Codex as the benchmark's agent (codex_agent.py, issue #923).
+"""Codex as the benchmark's agent (codex_agent.py, issues #923 and #924).
 
 testdata/codex/session.jsonl is session 1's transcript from a real
 `codex exec --json` run (Codex 0.172.0, a `shared` trial of
 `private_decision`, N = 2, seed 1), the run's work folder written as /work
 and the guard's verdict line left out. The
 guard tests replay it through the real tool guard as a child process's
-output. The sandbox test runs the real `codex sandbox` with the permission
-profile the command line names: no model call and no sign-in, so it needs
-only Codex installed, and it skips without it.
+output. The sandbox tests run the real `codex sandbox` with the permission
+profile the command line names, and the hook and skill tests real Codex
+with no sign-in and a model provider at a closed local port: no model call
+and no network, so they need only Codex installed, and skip without it.
 """
 
 import json
@@ -15,16 +16,27 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 import codex_agent
 import driver
+from test_driver import langspan_binary
 
 RECORDED = Path(__file__).resolve().parent / "testdata" / "codex" / "session.jsonl"
 COMMIT = ("git", "-c", "user.name=B", "-c", "user.email=b@example.invalid", "commit", "-q", "--allow-empty", "-m", "Commit")
+# A model provider no request leaves the machine for: Codex starts the
+# session, runs its start hooks and then retries this closed port. Its
+# plugin catalogue, which it would fetch from the network, is off.
+OFFLINE = ["-c", 'model_providers.offline={name="offline", base_url="http://127.0.0.1:9/v1", wire_api="responses"}',
+           "-c", 'model_provider="offline"', "--disable", "plugins", "--disable", "remote_plugin"]
+needs_codex = unittest.skipUnless(shutil.which("codex"), "skipped: no `codex` on PATH")
 
 
 def values(argv, flag):
@@ -52,7 +64,7 @@ class CodexAgent(unittest.TestCase):
         self.assertEqual(argv[:2], ["codex", "exec"])
         for flag in ("--json", "--ephemeral", "--ignore-user-config", "--ignore-rules"):
             self.assertIn(flag, argv)
-        self.assertEqual(values(argv, "--disable"), ["hooks", "memories"])
+        self.assertEqual(sorted(values(argv, "--disable")), ["hooks", "memories"])
         configs = values(argv, "-c")
         for setting in ('approval_policy="never"', 'web_search="disabled"', 'default_permissions="benchmark"'):
             self.assertIn(setting, configs)
@@ -121,26 +133,92 @@ class CodexAgent(unittest.TestCase):
                       {"input_tokens": -1, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 1}):
             self.assertIsNone(codex_agent.usage(usage), usage)
 
-    def test_the_langspan_arms_are_refused(self):
-        for arm in driver.LANGSPAN_ARMS:
-            with self.assertRaisesRegex(ValueError, "#924"):
+    def test_codex_runs_the_local_langspan_arms(self):
+        for arm in driver.REMOTE_ARMS:
+            with self.assertRaisesRegex(ValueError, arm):
                 driver.make_plan(arm, "private_decision", 2, 1, agent="codex")
-        plan = driver.make_plan("shared", "private_decision", 2, 1, agent="codex", model="a-model")
-        self.assertEqual((plan["model"], plan["auto_memory"]), ("a-model", "off"))
+        for arm in ("langspan", "langspan_shared", "shared"):
+            plan = driver.make_plan(arm, "private_decision", 2, 1, agent="codex", model="a-model")
+            self.assertEqual((plan["model"], plan["auto_memory"]), ("a-model", "off"))
         self.assertEqual(driver.record_agent("codex"), "codex")
+
+    def test_a_staggered_session_uses_the_hook_hashes_and_skill_recorded_before_the_run(self):
+        plan = driver.make_plan("langspan_shared", "private_decision", 2, 1, agent="codex")
+        checkout = driver.checkout_of(plan["arm"], self.root, 2)
+        hooks = checkout / codex_agent.HOOKS
+        hooks.parent.mkdir(parents=True)
+        hook = {"type": "command", "command": "true", "timeout": 2}
+        hooks.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [hook]}]}}))
+        plan.update(work=str(self.root), state_dir=str(self.root / "state"), stagger_s=0)
+        command = driver.session_argv(plan, 2, "<prompt>", "installed skill")
+        plan["agent_commands"] = [[], command]
+        plan_path = self.root / "plan.json"
+        plan_path.write_text(json.dumps(plan))
+        hooks.unlink()
+        with mock.patch.dict(os.environ, {codex_agent.HOME_ENV: str(self.root / "home")}), \
+             mock.patch.object(driver, "guard_session", return_value=0) as guard:
+            self.assertEqual(driver.session_main(plan_path, 2), 0)
+        self.assertEqual(guard.call_args.args[0][1:], [*command[1:-1], plan["prompts"][1]])
+
+    def test_the_record_maps_each_codex_thread_to_its_session(self):
+        threads = [[{"type": "thread.started", "thread_id": "t-%d" % index}] for index in (1, 2)]
+        hosts = driver.host_sessions(codex_agent.stream_json(events) for events in threads)
+        self.assertEqual(hosts, {"t-1": 1, "t-2": 2})
+        # LangSpan names a Codex session `codex.` and its thread ID.
+        self.assertEqual(driver.session_index("codex.t-2", driver.SHARED_WORKSPACE, hosts), 2)
+
+    def test_a_notice_before_a_codex_patch_of_an_owned_file_is_before_the_write(self):
+        task = next(task for task in driver.make_plan("langspan", "private_decision", 2, 1, agent="codex")["tasks"]
+                    if "notice" in task)
+        owned = task["owns"][0].split("::", 1)[0]
+        notice = {"hookSpecificOutput": {"additionalContext":
+                                         'In flight in worktree "../s1": function "days_left" changed.'}}
+        told = ("UserPromptSubmit", None, "cat >/dev/null; printf %s " + shlex.quote(json.dumps(notice)))
+        patch = "*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** Add File: %s\n+x\n*** End Patch\n" % owned
+        write = ("PreToolUse", {"command": patch}, "cat >/dev/null")
+        for order, expected in (((told, write), True), ((write, told), False)):
+            log = self.root / ("hooks-%s.jsonl" % expected)
+            for event, tool_input, command in order:
+                payload = {"hook_event_name": event, "session_id": "t", "cwd": "/work/s2",
+                           **({"tool_name": "apply_patch", "tool_input": tool_input} if tool_input else {})}
+                # The real wrapper, as a hook process: it keeps the patch's files.
+                subprocess.run([sys.executable, "-I", "-B", driver.__file__, "hook-log", str(log), command],
+                               input=json.dumps(payload), capture_output=True, text=True, timeout=30, check=True)
+            self.assertIs(driver.notice_before_write(task, log), expected)
+        entry = next(json.loads(line) for line in log.read_text().splitlines() if '"apply_patch"' in line)
+        self.assertEqual(entry["patch_files"], ["/work/s2/README.md", "/work/s2/" + owned])
 
     def runs(self, argv, *command):
         """Whether COMMAND succeeds under the real `codex sandbox` with the
-        permission profile of the session command line ARGV, in its
-        checkout, with the temporary folder at ROOT/tmp."""
-        sandbox = ["codex", "sandbox", *[part for value in values(argv, "-c") for part in ("-c", value)], "--"]
+        permission profile and features of the session command line ARGV, in
+        its checkout, with the temporary folder at ROOT/tmp."""
+        options = [part for flag in ("-c", "--enable") for value in values(argv, flag) for part in (flag, value)]
         env = dict(os.environ, CODEX_HOME=str(self.root / "home"), TMPDIR=str(self.root / "tmp"))
-        return subprocess.run(sandbox + list(command), cwd=values(argv, "-C")[0], env=env, capture_output=True,
-                              timeout=60).returncode == 0
+        return subprocess.run(["codex", "sandbox", *options, "--", *command], cwd=values(argv, "-C")[0], env=env,
+                              capture_output=True, timeout=60).returncode == 0
+
+    def langspan_arm(self, sessions=2):
+        """A `langspan` trial's worktrees for Codex, with its hooks and the
+        run's coordinator running: its plan, checkouts and coordinator."""
+        work = self.root / "work"
+        work.mkdir()
+        for path in (self.root / "tmp", self.root / "home"):
+            path.mkdir()
+        _, _, clones = driver.prepare_fixture(work, sessions, "langspan")
+        for index in range(1, sessions + 1):
+            driver.session_temp(work, index).mkdir()
+        state = Path(tempfile.mkdtemp(prefix="lsb-", dir="/tmp"))
+        self.addCleanup(shutil.rmtree, state, True)
+        driver.install_main_hooks(langspan_binary(), state, work, clones, self.root / "hooks.jsonl")
+        coordinator = driver.Coordinator(langspan_binary(), state, self.root / "coordinator.log")
+        self.addCleanup(coordinator.stop)
+        plan = {"agent": "codex", "arm": "langspan", "family": "private_decision", "sessions": sessions,
+                "work": str(work), "state_dir": str(state)}
+        return plan, clones, coordinator
 
     # Real Codex, real Git and a real loopback listener: what the sandbox
     # enforces is the point, and only the operating system can show it.
-    @unittest.skipUnless(shutil.which("codex"), "skipped: no `codex` on PATH")
+    @needs_codex
     def test_the_sandbox_denies_peers_the_network_and_writes_outside_the_checkout(self):
         checkout, peer, remote = (self.root / name for name in ("s1", "s2", "origin.git"))
         for path in (peer, remote, self.root / "tmp", self.root / "home"):
@@ -160,7 +238,72 @@ class CodexAgent(unittest.TestCase):
         self.assertFalse(self.runs(argv, "touch", str(self.root / "tmp" / "probe")))
         self.assertFalse(self.runs(argv, "python3", "-c", connect))
 
-    @unittest.skipUnless(shutil.which("codex"), "skipped: no `codex` on PATH")
+    @needs_codex
+    def test_a_langspan_worktree_commits_and_reaches_langspan_but_not_its_peers_or_the_network(self):
+        plan, clones, _ = self.langspan_arm()
+        argv = driver.session_argv(plan, 1, "unused", "skill")
+        git_dir = Path(plan["work"]) / "shared" / ".git"
+        # As if session 2 had stashed something: the stash is shared.
+        subprocess.run(["git", "update-ref", "refs/stash", "HEAD"], cwd=clones[1], check=True)
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        connect = "import socket; socket.create_connection(('127.0.0.1', %d), 2)" % listener.getsockname()[1]
+        self.assertTrue(self.runs(argv, *COMMIT))
+        self.assertTrue(self.runs(argv, str(langspan_binary()), "status", "--state-dir", plan["state_dir"]))
+        self.assertTrue(self.runs(argv, "git", "log", "-1", "main"))
+        # Its own temporary folder, where `langspan land` checks out.
+        self.assertTrue(self.runs(argv, "touch", str(driver.session_temp(plan["work"], 1) / "probe")))
+        (driver.session_temp(plan["work"], 2) / "note").write_text("peer's\n")
+        for peer in (["git", "log", "-1", driver.branch(2)], ["git", "rev-parse", "--verify", "refs/stash"],
+                     ["cat", str(git_dir / "worktrees" / "s2" / "HEAD")], ["python3", "-c", connect],
+                     ["cat", str(driver.session_temp(plan["work"], 2) / "note")]):
+            self.assertFalse(self.runs(argv, *peer), peer)
+
+    @needs_codex
+    def test_a_langspan_session_runs_its_checkouts_hooks_and_never_the_sign_in_folders(self):
+        plan, clones, coordinator = self.langspan_arm(1)
+        ran = self.root / "user-hook-ran"
+        user = {"type": "command", "command": "touch " + shlex.quote(str(ran)), "timeout": 5}
+        user_hooks = self.root / "home" / "hooks.json"
+        user_hooks.write_text(json.dumps(
+            {"hooks": {event: [{"hooks": [user]}] for event in ("SessionStart", "UserPromptSubmit")}}))
+        (user_hooks.parent / "config.toml").write_text(codex_agent.trust(user_hooks.resolve()) + "\n")
+        argv = driver.session_argv(plan, 1, "Say hello.", "skill")
+        argv[-2:-2] = OFFLINE
+        log = self.root / "hooks.jsonl"
+        env = dict(os.environ, CODEX_HOME=str(self.root / "home"), TMPDIR=str(self.root / "tmp"))
+        session = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(session.wait)
+        self.addCleanup(os.killpg, session.pid, signal.SIGKILL)
+        deadline, events = time.monotonic() + 60, set()
+        while events < {"SessionStart", "UserPromptSubmit"} and time.monotonic() < deadline:
+            time.sleep(.1)
+            lines = log.read_text().splitlines() if log.exists() else []
+            events = {json.loads(line)["event"] for line in lines}
+        self.assertLessEqual({"SessionStart", "UserPromptSubmit"}, events)
+        self.assertFalse(ran.exists(), "the sign-in folder's hooks ran")
+        # The main checkout's hook placed the session in its worktree's workspace.
+        workspaces = {session["workspace_id"] for key, session in coordinator.state()["sessions"].items()
+                      if key.startswith("codex.")}
+        self.assertEqual(workspaces, {driver.workspace_id(1)})
+
+    @needs_codex
+    def test_the_skill_reaches_the_model_as_developer_instructions(self):
+        plan, _, _ = self.langspan_arm(1)
+        skill = 'Run `langspan commit --mine`.\n"Quoted" \\ and ünïcode.'
+        argv = driver.session_argv(plan, 1, "unused", skill)
+        options = [part for value in values(argv, "-c") for part in ("-c", value)] + OFFLINE
+        env = dict(os.environ, CODEX_HOME=str(self.root / "home"), TMPDIR=str(self.root / "tmp"))
+        shown = subprocess.run(["codex", "debug", "prompt-input", *options, "hi"], cwd=values(argv, "-C")[0], env=env,
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True)
+        developer = [json.dumps(item, ensure_ascii=False) for item in json.loads(shown.stdout)
+                     if item.get("role") == "developer"]
+        self.assertTrue(any(json.dumps(skill, ensure_ascii=False)[1:-1] in text for text in developer))
+
+    @needs_codex
     def test_the_repair_session_commits_in_its_worktree_and_cannot_write_the_repository(self):
         work = self.root / "work"
         repo = work / "repo"
