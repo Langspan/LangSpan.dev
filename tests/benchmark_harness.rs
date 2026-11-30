@@ -271,6 +271,22 @@ fn dry_run_cross_machine_arm() {
     dry_run_suite("test_two_machines.py", "TwoMachinesDryRun");
 }
 
+// The backlog family's queue, claims and oracle, and its scorer (#879).
+#[test]
+fn backlog_family() {
+    python_suite("test_backlog.py", Some("BacklogFamily"));
+}
+
+#[test]
+fn backlog_score() {
+    python_suite("test_backlog.py", Some("BacklogScore"));
+}
+
+#[test]
+fn dry_run_backlog() {
+    dry_run_suite("test_backlog.py", "BacklogDryRun");
+}
+
 #[test]
 fn holder_wait_comparison() {
     python_suite("test_holder_wait.py", None);

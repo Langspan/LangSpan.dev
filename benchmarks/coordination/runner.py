@@ -33,6 +33,8 @@ COVERAGE_STATES = (
 PHASES = (("versions", "version"), ("setup", "setup"), ("agents", "agent"), ("checks", "check"))
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_EVIDENCE_BYTES = 256 * 1024
+# A backlog session works for up to 4 hours (issue #879).
+MAX_COMMAND_SECONDS = 4 * 3600
 TERM_GRACE_SECONDS = .2
 DRAIN_GRACE_SECONDS = .5
 
@@ -129,7 +131,7 @@ def load_manifest(path):
                         raise ValueError("cwd does not exist: " + str(cwd))
                     command["cwd"] = str(cwd)
                     command.setdefault("timeout_seconds", 600)
-                    positive_number(command["timeout_seconds"], 3600, "timeout_seconds")
+                    positive_number(command["timeout_seconds"], MAX_COMMAND_SECONDS, "timeout_seconds")
                     command.setdefault("max_output_bytes", 4 * 1024 * 1024)
                     if type(command["max_output_bytes"]) is not int or not 1 <= command["max_output_bytes"] <= 64 * 1024 * 1024:
                         raise ValueError("max_output_bytes must be 1..67108864 per output stream")

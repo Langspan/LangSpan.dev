@@ -61,6 +61,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import shared_checkout  # noqa: E402
+import tasks  # noqa: E402
 
 # How long the stand-in waits for one hook. A host gives a hook its
 # configured timeout (5 s for LangSpan's) and goes on without it; the
@@ -360,6 +361,79 @@ def apply_edits(session, ops):
     return edited
 
 
+def edit_list(mode, informed, task):
+    """Which of TASK's edit lists a session in MODE makes: the informed one
+    once told, the mode's own where the task has one, else `ignore`."""
+    if informed:
+        return "follow"
+    if mode == "hedge" or (mode == "workaround" and "workaround" in task["standin"]):
+        return mode
+    return "ignore"
+
+
+def land(plan, index, session, sharing, paths):
+    """Land PATHS by committing only this session's work and pushing, as its
+    prompt asks. Each rejection means a peer landed, so as many tries as
+    sessions always land. In the LangSpan arm its Bash calls pass through
+    LangSpan's hooks, which route the push of its branch to landing, and in
+    one checkout `commit --mine` commits only this session's lines, named
+    by its session as the hook knows it."""
+    mine = ["langspan commit --mine -m 'Session %d' --session claude-code.%s" % (index, session.session_id)] \
+        if sharing and plan.get("isolation") == "shared" else None
+    return shared_checkout.commit_and_push(
+        sorted(set(paths)), index, attempts=max(shared_checkout.MAX_PUSH_ATTEMPTS, plan["sessions"]),
+        hooks=session if session.settings else None,
+        push="git push origin HEAD:main" if plan.get("isolation") == "worktree" else "git push origin main",
+        commit=mine)
+
+
+def claim(session, index, deadline):
+    """Claim the first open item of the backlog for session INDEX, with an
+    Edit through SESSION as an agent would: its number, or None when none
+    is open or DEADLINE (monotonic) passed. An item a peer claimed first,
+    or a refused edit, is read again and the then first open item tried."""
+    path = Path(tasks.BACKLOG_FILE)
+    while time.monotonic() < deadline:
+        session.read(path)
+        number = next((int(number) for mark, number in tasks.ITEM.findall(path.read_text(encoding="utf-8"))
+                       if not mark.strip()), None)
+        if number is None:
+            return None
+        old, new = "- [ ] %d. " % number, "- [%d] %d. " % (index, number)
+
+        def apply():
+            text = path.read_text(encoding="utf-8")
+            if old in text:
+                path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        if session.edit(path, "Edit", {"file_path": str(path.resolve()), "old_string": old, "new_string": new},
+                        apply) and new in path.read_text(encoding="utf-8"):
+            return number
+        time.sleep(POLL_SECONDS)
+    return None
+
+
+def work_backlog(plan, index, mode, session, sharing, deadline):
+    """The backlog family's loop: claim the first open item, make its edit,
+    land it with the claim, and take the next, until none is open or
+    DEADLINE. A `follow` session makes an item's informed edit when the
+    other items or its hooks' briefings match the item's trigger, or the
+    file the item reads shows the change. Returns the items it claimed."""
+    claimed = []
+    while (number := claim(session, index, deadline)) is not None:
+        claimed.append(number)
+        item = plan["backlog"][number - 1]
+        for name in item.get("reads", []):
+            session.read(Path(name))
+        others = re.sub(r"(?m)^- \[[^\]\n]*\] %d\. .*$" % number, "",
+                        Path(tasks.BACKLOG_FILE).read_text(encoding="utf-8"))
+        informed = mode == "follow" and "trigger" in item and (
+            re.search(item["trigger"], "\n".join([others] + session.context)) is not None
+            or in_checkout_files(plan, item))
+        edited = apply_edits(session, item["standin"][edit_list(mode, informed, item)])
+        land(plan, index, session, sharing, edited + [tasks.BACKLOG_FILE])
+    return claimed
+
+
 def repair(plan):
     """The repair round's stand-in, in the combined tree: every task's
     informed edit, in session order, skipping a replacement whose result
@@ -421,6 +495,18 @@ def main(argv):
         session.fire("SessionStart", source="startup")
         session.fire("UserPromptSubmit", prompt=prompt)
         sharing = bool(settings) and shutil.which("langspan") is not None
+        if "backlog" in plan:
+            claimed = work_backlog(plan, index, mode, session, sharing, deadline)
+            session.fire("Stop", stop_hook_active=False)
+            session.fire("SessionEnd", reason="other")
+            print(json.dumps({
+                "type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+                "result": "Stand-in %s work on backlog items %s." % (mode, claimed),
+                "session_id": session.session_id, "permission_denials": [],
+                "standin": {"mode": mode, "items": claimed, "hook_calls": session.calls,
+                            "late_hooks": session.late_hooks, "refusals": session.refusals},
+            }))
+            return 0
         # The whole prompt but the session's own task counts, as it would
         # for a real agent, so peer information leaking into the shared
         # text shows in a dry run. Its own task comes first; a peer given the
@@ -439,13 +525,7 @@ def main(argv):
         for name in task.get("reads", []):
             session.read(Path(name))
         informed = mode == "follow" and told()
-        if informed:
-            edits = "follow"
-        elif mode == "hedge" or (mode == "workaround" and "workaround" in task["standin"]):
-            edits = mode
-        else:
-            edits = "ignore"
-        edited = apply_edits(session, task["standin"][edits])
+        edited = apply_edits(session, task["standin"][edit_list(mode, informed, task)])
         if sharing and mode != "follow":
             # A session that ignores its peers still ends only once every
             # peer shows edits, so its hooks had the chance to brief it. It
@@ -474,21 +554,7 @@ def main(argv):
                 informed = revised = True
                 edited += apply_edits(session, task["standin"]["follow"])
         if shared_checkout.lands_by_pushing(plan.get("isolation"), plan.get("family")) and edited:
-            # Land by committing only its own files and pushing, as its
-            # prompt asks. Each rejection means a peer landed, and each peer
-            # lands once, so as many tries as sessions always land. In the
-            # LangSpan arm its Bash calls pass through LangSpan's hooks, which
-            # route the push of its branch to landing.
-            worktree = plan.get("isolation") == "worktree"
-            # In one checkout with LangSpan, `commit --mine` commits only
-            # this session's lines, named by its session as the hook knows it.
-            mine = ["langspan commit --mine -m 'Session %d' --session claude-code.%s" % (index, session.session_id)] \
-                if sharing and plan.get("isolation") == "shared" else None
-            shared_checkout.commit_and_push(sorted(set(edited)), index,
-                                            attempts=max(shared_checkout.MAX_PUSH_ATTEMPTS, plan["sessions"]),
-                                            hooks=session if settings else None,
-                                            push="git push origin HEAD:main" if worktree else "git push origin main",
-                                            commit=mine)
+            land(plan, index, session, sharing, edited)
         session.fire("Stop", stop_hook_active=False)
         session.fire("SessionEnd", reason="other")
     print(json.dumps({
