@@ -97,11 +97,11 @@ only. The official Rust SDK handles initialization and stdio transport.
 Three tools act as you. Deny any of them in your host's permission settings if
 agents should not do this.
 
-| Tool | What it does as you |
-| --- | --- |
-| `langspan_integrate_check` | Runs the given command in a temporary checkout, inside the `langspan mcp` process rather than the daemon; its output goes to that process's standard error. |
-| `langspan_land` with `apply` | Pushes as you. |
-| `langspan_commit_mine` | Commits as you, running your Git hooks. |
+- `langspan_integrate_check` runs the given command in a temporary checkout,
+  inside the `langspan mcp` process rather than the daemon; its output goes to
+  that process's standard error.
+- `langspan_land` with `apply` pushes as you.
+- `langspan_commit_mine` commits as you, running your Git hooks.
 
 ## Example calls
 
