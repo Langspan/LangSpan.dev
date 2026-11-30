@@ -93,7 +93,7 @@ fn bounded(words: &[String]) -> bool {
 
 /// Add the issues `message` says it fixes (`Fixes #12`, in any case) to
 /// `issues`. Only digits are taken from the message, which is data.
-pub(super) fn fixed_issues(message: &str, issues: &mut std::collections::BTreeSet<u64>) {
+pub(crate) fn fixed_issues(message: &str, issues: &mut std::collections::BTreeSet<u64>) {
     let words: Vec<&str> = message.split_whitespace().collect();
     for pair in words.windows(2) {
         let [keyword, number] = pair else { continue };
@@ -271,7 +271,7 @@ fn close_issues(
 }
 
 /// The configuration as committed at `revision`.
-pub(super) fn read(root: &Path, revision: &str, deadline: Instant) -> Result<Config, crate::Error> {
+pub(crate) fn read(root: &Path, revision: &str, deadline: Instant) -> Result<Config, crate::Error> {
     let spec = format!("{revision}:{CONFIG_PATH}");
     let (status, bytes) = crate::git::run_with_env(
         root,

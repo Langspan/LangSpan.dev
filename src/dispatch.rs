@@ -1,0 +1,1030 @@
+//! `langspan dispatch` (issue #883, [ADR 0059](../docs/adr/0059-dispatch-agents-from-an-issue-queue.md)):
+//! keep up to N agents working through an ordered queue of GitHub issues in
+//! one checkout.
+//!
+//! Each pass reads the open issues through the person's own `gh`, the
+//! integration branch's `Fixes #N` commits and the coordinator's live
+//! headless sessions, chooses what to start (`choose`, pure), and starts
+//! each pick as wake starts its host: the host found on `PATH`, a fixed
+//! command line with no permission-skipping flag, in a process group of its
+//! own. Every start is appended to `dispatch/started.jsonl` in the state
+//! directory, with the prompt it was given and its output log beside it.
+//! GitHub text is data: of an issue only its number and label names are
+//! kept, and its title is matched against fixed words and dropped.
+
+// layer: application
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write as _,
+    path::{Path, PathBuf},
+    process::{Child, Stdio},
+    time::{Duration, Instant},
+};
+
+use langspan_core::{LivenessStatus, ProcessIdentity};
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, local};
+
+/// The directory in the state directory that holds the records.
+const DIR: &str = "dispatch";
+const RECORDS: &str = "started.jsonl";
+const LOCK: &str = "loop.lock";
+const RECORDS_LIMIT: u64 = 8 << 20;
+const QUEUE_LIMIT: u64 = 1 << 20;
+const PROMPT_LIMIT: u64 = 256 << 10;
+const SETTINGS_LIMIT: u64 = 1 << 20;
+/// A line of the prompt template that starts the part given only on a retry.
+pub(crate) const RETRY_MARKER: &str = "<!-- retry -->";
+/// Words in a title that make an untyped issue an enabler (tests, CI,
+/// refactoring), matched whole and without case.
+const ENABLER_WORDS: [&str; 8] = [
+    "test", "tests", "ci", "refactor", "flaky", "lint", "ratchet", "helpers",
+];
+/// Labels that keep an issue from being started or queued.
+const HELD_LABELS: [&str; 2] = ["blocked", "needs-owner"];
+/// The bound on every Git and `gh` call of one pass.
+const PASS_LIMIT: Duration = Duration::from_secs(120);
+/// The highest number of issues the queue may list.
+const MAX_QUEUE: usize = 2000;
+/// How many integration-branch commits are read for `Fixes #N`.
+const LANDED_COMMITS: &str = "-300";
+
+/// One line of the queue file: an issue and the issues it waits for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub(crate) issue: u64,
+    pub(crate) needs: Vec<u64>,
+}
+
+/// The class of work an issue is, as the work-mix policy names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Class {
+    Feature,
+    Bug,
+    Enabler,
+}
+
+/// What a pass keeps of an open issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Issue {
+    pub(crate) labels: Vec<String>,
+    pub(crate) class: Class,
+    pub(crate) epic: bool,
+}
+
+impl Issue {
+    /// From GitHub's label names and title; the title is not kept.
+    pub(crate) fn new(labels: Vec<String>, title: &str) -> Self {
+        let has = |name: &str| labels.iter().any(|label| label == name);
+        let words: Vec<String> = title
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let class = if has("bug") || has("type: bug") {
+            Class::Bug
+        } else if has("type: enabler") {
+            Class::Enabler
+        } else if has("type: story") {
+            Class::Feature
+        } else if words.iter().any(|w| ENABLER_WORDS.contains(&w.as_str())) {
+            Class::Enabler
+        } else {
+            Class::Feature
+        };
+        let epic = has("type: epic") || words.iter().any(|w| w == "epic");
+        Self {
+            labels,
+            class,
+            epic,
+        }
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.labels.iter().any(|label| label == name)
+    }
+
+    fn area(&self) -> Option<&str> {
+        let label = self.labels.iter().find(|l| l.starts_with("area:"))?;
+        Some(label.as_str())
+    }
+}
+
+/// The two models a pass chooses between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Models {
+    pub model: String,
+    pub strong: String,
+}
+
+/// What `choose` decides from.
+pub(crate) struct Input<'a> {
+    pub(crate) queue: &'a [Entry],
+    pub(crate) open: &'a BTreeMap<u64, Issue>,
+    /// Issues a commit on the integration branch says it fixes.
+    pub(crate) landed: &'a BTreeSet<u64>,
+    /// The issue each working agent names, `None` for one that names none.
+    pub(crate) working: &'a [Option<u64>],
+    /// Earlier starts of each issue.
+    pub(crate) attempts: &'a BTreeMap<u64, u32>,
+    pub(crate) max: usize,
+    /// Feature, bug and enabler shares in percent.
+    pub(crate) mix: [u64; 3],
+    pub(crate) per_area: Option<u64>,
+    pub(crate) models: &'a Models,
+}
+
+/// An agent to start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Pick {
+    pub issue: u64,
+    pub attempt: u32,
+    pub model: String,
+    pub effort: &'static str,
+}
+
+/// For each queued issue looked at, in queue order, the agent to start or
+/// why none starts. Looking stops once every slot is taken.
+pub(crate) fn choose(input: &Input) -> Vec<(u64, Result<Pick, String>)> {
+    let mut working: Vec<Option<u64>> = input.working.to_vec();
+    let mut verdicts = Vec::new();
+    for entry in input.queue {
+        if working.len() >= input.max {
+            break;
+        }
+        let verdict = verdict(input, &working, entry);
+        if let Ok(pick) = &verdict {
+            working.push(Some(pick.issue));
+        }
+        verdicts.push((entry.issue, verdict));
+    }
+    verdicts
+}
+
+fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick, String> {
+    let n = entry.issue;
+    let issue = input.open.get(&n).ok_or("not open")?;
+    if issue.epic {
+        return Err("an epic: queue its tasks instead".into());
+    }
+    if let Some(label) = HELD_LABELS.iter().find(|label| issue.has(label)) {
+        return Err(format!("labeled {label}"));
+    }
+    if working.contains(&Some(n)) {
+        return Err("an agent is working on it".into());
+    }
+    let attempts = input.attempts.get(&n).copied().unwrap_or(0);
+    if attempts > 0 && input.landed.contains(&n) {
+        return Err("landed; waits for the issue to close".into());
+    }
+    if let Some(need) = (entry.needs.iter())
+        .find(|need| input.open.contains_key(need) && !input.landed.contains(need))
+    {
+        return Err(format!("waits for #{need}"));
+    }
+    let others = |same: &dyn Fn(&Issue) -> bool| {
+        (working.iter().flatten())
+            .filter(|w| input.open.get(w).is_some_and(same))
+            .count() as u64
+    };
+    if let (Some(area), Some(limit)) = (issue.area(), input.per_area)
+        && others(&|other| other.area() == Some(area)) >= limit
+    {
+        return Err(format!("{area} has {limit} agent(s) working, its limit"));
+    }
+    let [_, bugs, enablers] = input.mix;
+    let share = match issue.class {
+        Class::Feature => None,
+        Class::Bug => Some(bugs),
+        Class::Enabler => Some(enablers),
+    };
+    if let Some(share) = share {
+        let cap = (input.max as u64 * share / 100).max(1);
+        if others(&|other| other.class == issue.class) >= cap {
+            return Err(format!(
+                "{cap} agent(s) of its class already work, its share"
+            ));
+        }
+    }
+    let strong = attempts > 0
+        || issue.has("security")
+        || (issue.has("size: L") && issue.class != Class::Bug)
+        || (issue.has("P1") && issue.class == Class::Bug);
+    let labeled = (issue.labels.iter()).find_map(|l| l.strip_prefix("model: "));
+    let model = match labeled {
+        Some(model) if attempts == 0 => model.to_owned(),
+        _ if strong => input.models.strong.clone(),
+        _ => input.models.model.clone(),
+    };
+    let effort = if model == input.models.strong {
+        "high"
+    } else {
+        "medium"
+    };
+    Ok(Pick {
+        issue: n,
+        attempt: attempts + 1,
+        model,
+        effort,
+    })
+}
+
+/// The queue file: one issue a line, `ISSUE [NEEDS]`, where NEEDS is `-` or
+/// issue numbers separated by commas; `#` starts a comment line.
+pub(crate) fn parse_queue(text: &str) -> Result<Vec<Entry>, Error> {
+    let number = |word: &str, line: usize| -> Result<u64, Error> {
+        (word.parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("queue line {line}: {word:?} is not an issue number").into())
+    };
+    let mut entries: Vec<Entry> = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let mut words = line.split_whitespace();
+        let Some(first) = words.next().filter(|word| !word.starts_with('#')) else {
+            continue;
+        };
+        let issue = number(first, index + 1)?;
+        let needs = match words.next() {
+            None | Some("-") => Vec::new(),
+            Some(list) => (list.split(','))
+                .map(|word| number(word, index + 1))
+                .collect::<Result<_, _>>()?,
+        };
+        if !entries.iter().any(|entry| entry.issue == issue) {
+            entries.push(Entry { issue, needs });
+        }
+    }
+    if entries.len() > MAX_QUEUE {
+        return Err(format!(
+            "the queue lists {} issues; at most {MAX_QUEUE}",
+            entries.len()
+        )
+        .into());
+    }
+    Ok(entries)
+}
+
+/// The prompt for `pick` from `template`: `{issue}`, `{repo}`, `{attempt}`
+/// and `{log}` (the last attempt's output log) filled in, and the text from
+/// a `RETRY_MARKER` line on given only on a retry.
+pub(crate) fn render(template: &str, pick: &Pick, repo: &str, log: &str) -> String {
+    let mut text = String::new();
+    for line in template.split_inclusive('\n') {
+        if line.trim_end() == RETRY_MARKER {
+            if pick.attempt == 1 {
+                break;
+            }
+            continue;
+        }
+        text.push_str(line);
+    }
+    text.replace("{issue}", &pick.issue.to_string())
+        .replace("{repo}", repo)
+        .replace("{attempt}", &pick.attempt.to_string())
+        .replace("{log}", log)
+}
+
+/// Up to `count` open issues not in `present`, highest priority first by
+/// their labels, then oldest first. Epics and held issues are left out.
+pub(crate) fn refill(
+    open: &BTreeMap<u64, Issue>,
+    present: &BTreeSet<u64>,
+    count: usize,
+) -> Vec<u64> {
+    let score = |issue: &Issue| {
+        [
+            ("P1", 40),
+            ("P2", 20),
+            ("moscow: must", 30),
+            ("moscow: should", 15),
+            ("roadmap", 10),
+            ("bug", 8),
+        ]
+        .iter()
+        .filter(|(label, _)| issue.has(label))
+        .map(|(_, points)| points)
+        .sum::<u32>()
+    };
+    let mut ranked: Vec<(u32, u64)> = (open.iter())
+        .filter(|(n, issue)| {
+            !present.contains(n) && !issue.epic && !HELD_LABELS.iter().any(|l| issue.has(l))
+        })
+        .map(|(n, issue)| (score(issue), *n))
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    ranked.into_iter().take(count).map(|(_, n)| n).collect()
+}
+
+/// One start, as `started.jsonl` keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Started {
+    pub issue: u64,
+    pub attempt: u32,
+    pub model: String,
+    /// The host process; `None` for an attempt recorded without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<ProcessIdentity>,
+    pub at_ms: u64,
+    pub log: String,
+}
+
+/// Every start recorded in `state_dir`, oldest first.
+pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
+    let path = state_dir.join(DIR).join(RECORDS);
+    let Some(bytes) = local::read_private(&path, RECORDS_LIMIT)? else {
+        return Ok(Vec::new());
+    };
+    (String::from_utf8_lossy(&bytes).lines())
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            serde_json::from_str(line).map_err(|e| {
+                format!("{}: a line is not a start record: {e}", path.display()).into()
+            })
+        })
+        .collect()
+}
+
+fn append(state_dir: &Path, started: &Started) -> Result<(), Error> {
+    let dir = state_dir.join(DIR);
+    local::private_directory(&dir)?;
+    let mut file = local::private_file(&dir.join(RECORDS), true)?;
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))?;
+    let mut line = serde_json::to_vec(started)?;
+    line.push(b'\n');
+    file.write_all(&line)?;
+    Ok(())
+}
+
+/// The records whose host process still runs, or whose state could not be
+/// read, which counts as running.
+pub fn running(records: &[Started]) -> Vec<&Started> {
+    let live: Vec<&Started> = records.iter().filter(|r| r.process.is_some()).collect();
+    let processes: Vec<ProcessIdentity> = live.iter().filter_map(|r| r.process.clone()).collect();
+    let statuses = crate::process::probe_all(&processes);
+    (live.into_iter().zip(statuses))
+        .filter(|(_, status)| *status != LivenessStatus::Exited)
+        .map(|(record, _)| record)
+        .collect()
+}
+
+/// The loop's lock in `state_dir`, held until the file is dropped: a second
+/// loop would start every agent twice.
+pub fn lock(state_dir: &Path) -> Result<std::fs::File, Error> {
+    use std::io::{Read as _, Seek as _};
+    let dir = state_dir.join(DIR);
+    local::private_directory(&dir)?;
+    let mut file = local::private_file(&dir.join(LOCK), true)?;
+    if file.try_lock().is_err() {
+        let mut holder = String::new();
+        let _ = file.take(32).read_to_string(&mut holder);
+        return Err(format!(
+            "another dispatch loop runs for this state directory (process {}); stop it first",
+            holder.trim()
+        )
+        .into());
+    }
+    file.set_len(0)?;
+    file.rewind()?;
+    write!(file, "{}", std::process::id())?;
+    Ok(file)
+}
+
+/// The process holding the loop's lock in `state_dir`, if one does.
+pub fn loop_holder(state_dir: &Path) -> Option<u32> {
+    let path = state_dir.join(DIR).join(LOCK);
+    let file = local::private_file(&path, false).ok()?;
+    if file.try_lock().is_ok() {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// Where a dispatcher runs and what it starts.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    pub root: PathBuf,
+    pub state_dir: PathBuf,
+    /// The host program, an absolute path.
+    pub host: PathBuf,
+    pub queue: PathBuf,
+    pub parked: Option<PathBuf>,
+    /// The prompt template files, joined in order.
+    pub prompts: Vec<PathBuf>,
+    /// A Claude Code settings file given to every agent with `--settings`.
+    pub host_settings: Option<PathBuf>,
+    pub models: Models,
+    pub max: usize,
+    /// Issues to add to the queue when slots stay free; 0 adds none.
+    pub refill: usize,
+}
+
+/// What one pass did, or with `dry_run` would do.
+#[derive(Debug, Default, Serialize)]
+pub struct Pass {
+    pub repository: String,
+    pub onto: String,
+    pub working: usize,
+    pub verdicts: Vec<Verdict>,
+    pub started: Vec<Started>,
+    pub queued: Vec<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Verdict {
+    pub issue: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<Pick>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
+}
+
+/// Refuse to start agents whose settings skip permission prompts: the
+/// checkout's project and local Claude Code settings, which a dispatched
+/// agent loads, and the settings file given to it.
+pub fn check_settings(setup: &Setup) -> Result<(), Error> {
+    let claude = setup.root.join(".claude");
+    let files = [
+        claude.join("settings.json"),
+        claude.join("settings.local.json"),
+    ];
+    for path in files.iter().chain(setup.host_settings.as_ref()) {
+        let bytes = match std::fs::metadata(path) {
+            Ok(meta) if meta.len() > SETTINGS_LIMIT => {
+                return Err(format!("{} exceeds {SETTINGS_LIMIT} bytes", path.display()).into());
+            }
+            Ok(_) => std::fs::read(path)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if Some(path) == setup.host_settings.as_ref() {
+                    return Err(format!("{}: {error}", path.display()).into());
+                }
+                continue;
+            }
+            Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+        };
+        let value: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
+        if value.pointer("/permissions/defaultMode") == Some(&"bypassPermissions".into()) {
+            return Err(format!(
+                "{} sets permissions.defaultMode to bypassPermissions; dispatch never starts an agent that skips permission prompts. Remove it, or start agents another way",
+                path.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// One pass: read, choose, and unless `dry_run`, start the picks and
+/// refill the queue. The started hosts are returned for the caller to reap.
+pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
+    let deadline = Instant::now() + PASS_LIMIT;
+    let config = crate::landing::gate::read(&setup.root, "HEAD", deadline)?;
+    let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
+    let fetched = crate::git::run_with_env(
+        &setup.root,
+        &["fetch", "-q", remote, onto],
+        &[],
+        deadline,
+        4096,
+    );
+    if !fetched.is_ok_and(|(status, _)| status.success()) {
+        return Err(format!(
+            "git fetch {remote} {onto} failed in {}; check the remote",
+            setup.root.display()
+        )
+        .into());
+    }
+    let branch = format!("{remote}/{onto}");
+    let policy = crate::value::policy::read(&setup.root, &branch, deadline)?
+        .unwrap_or(crate::value::policy::NONE_DECLARED);
+    let repository = repository(&setup.root, remote, deadline)?;
+    let open = open_issues(&repository, deadline)?;
+    let landed = landed(&setup.root, &branch, deadline)?;
+    let queue_text = read_text(&setup.queue, QUEUE_LIMIT)?;
+    let queue = parse_queue(&queue_text)?;
+    let records = records(&setup.state_dir)?;
+    let mut attempts: BTreeMap<u64, u32> = BTreeMap::new();
+    for record in &records {
+        let count = attempts.entry(record.issue).or_default();
+        *count = (*count).max(record.attempt);
+    }
+    let working = working(setup, &records)?;
+    let input = Input {
+        queue: &queue,
+        open: &open,
+        landed: &landed,
+        working: &working,
+        attempts: &attempts,
+        max: setup.max,
+        mix: policy.mix,
+        per_area: policy.per_area,
+        models: &setup.models,
+    };
+    let chosen = choose(&input);
+    let mut pass = Pass {
+        repository: repository.clone(),
+        onto: branch,
+        working: working.len(),
+        ..Pass::default()
+    };
+    let mut children = Vec::new();
+    for (issue, verdict) in chosen {
+        match verdict {
+            Ok(pick) => {
+                if !dry_run {
+                    let last = records.iter().rev().find(|r| r.issue == issue);
+                    let (started, child) = start(setup, &pick, &repository, last)?;
+                    pass.started.push(started);
+                    children.push(child);
+                }
+                pass.verdicts.push(Verdict {
+                    issue,
+                    start: Some(pick),
+                    skipped: None,
+                });
+            }
+            Err(why) => pass.verdicts.push(Verdict {
+                issue,
+                start: None,
+                skipped: Some(why),
+            }),
+        }
+    }
+    let free = setup.max.saturating_sub(working.len() + pass.started.len());
+    if setup.refill > 0 && free > 2 {
+        let mut present: BTreeSet<u64> = queue.iter().map(|entry| entry.issue).collect();
+        if let Some(parked) = &setup.parked {
+            present.extend(
+                parse_queue(&read_text(parked, QUEUE_LIMIT)?)?
+                    .iter()
+                    .map(|e| e.issue),
+            );
+        }
+        pass.queued = refill(&open, &present, setup.refill);
+        if !dry_run && !pass.queued.is_empty() {
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&setup.queue)?;
+            let lines: String = pass.queued.iter().map(|n| format!("{n} -\n")).collect();
+            let separator = if queue_text.is_empty() || queue_text.ends_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            file.write_all(format!("{separator}{lines}").as_bytes())?;
+        }
+    }
+    Ok((pass, children))
+}
+
+fn read_text(path: &Path, limit: u64) -> Result<String, Error> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if meta.len() > limit {
+        return Err(format!("{} exceeds {limit} bytes", path.display()).into());
+    }
+    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()).into())
+}
+
+/// `OWNER/NAME` of the GitHub repository `remote` names.
+fn repository(root: &Path, remote: &str, deadline: Instant) -> Result<String, Error> {
+    let key = format!("remote.{remote}.url");
+    let url = crate::git::output(root, &["config", "--get", &key], deadline, 4096)
+        .map_err(|e| format!("{root:?} has no remote {remote}: {e}"))?;
+    crate::value::gh::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
+        format!("the remote {remote} is not a GitHub repository; dispatch reads its issues").into()
+    })
+}
+
+#[derive(Deserialize)]
+struct GhIssue {
+    number: u64,
+    title: String,
+    labels: Vec<GhLabel>,
+    pull_request: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct GhLabel {
+    name: String,
+}
+
+/// The open issues, through `gh api`, a page of 100 at a time, at most 1,000.
+fn open_issues(repository: &str, deadline: Instant) -> Result<BTreeMap<u64, Issue>, Error> {
+    let path = std::env::var_os("PATH");
+    let gh = crate::value::gh::find(path.as_deref())
+        .ok_or("gh is not on PATH; dispatch reads the open issues with the person's own gh")?;
+    let mut open = BTreeMap::new();
+    for page in 1..=10 {
+        let endpoint = format!("repos/{repository}/issues?state=open&per_page=100&page={page}");
+        let args = ["api", "--method", "GET", &endpoint];
+        let (code, out) = crate::value::gh::run(&gh, &args, deadline, true)?;
+        if code != Some(0) {
+            return Err(
+                format!("gh api {endpoint} failed; check that gh auth status passes").into(),
+            );
+        }
+        let items: Vec<GhIssue> = serde_json::from_slice(&out)
+            .map_err(|e| format!("gh api {endpoint} answered something other than issues: {e}"))?;
+        let count = items.len();
+        for item in items.into_iter().filter(|item| item.pull_request.is_none()) {
+            let labels = item.labels.into_iter().map(|label| label.name).collect();
+            open.insert(item.number, Issue::new(labels, &item.title));
+        }
+        if count < 100 {
+            break;
+        }
+    }
+    Ok(open)
+}
+
+/// The issues the newest commits of `branch` say they fix.
+fn landed(root: &Path, branch: &str, deadline: Instant) -> Result<BTreeSet<u64>, Error> {
+    let args = ["log", LANDED_COMMITS, "--format=%B%x00", branch, "--"];
+    let out = crate::git::output(root, &args, deadline, 16 << 20)
+        .map_err(|e| format!("cannot read {branch}'s commits: {e}"))?;
+    let mut issues = BTreeSet::new();
+    for message in String::from_utf8_lossy(&out).split('\0') {
+        crate::landing::gate::fixed_issues(message, &mut issues);
+    }
+    Ok(issues)
+}
+
+/// The issue each agent working in the checkout names: the live hosts this
+/// dispatcher started, and the coordinator's live headless sessions there,
+/// each process once. A coordinator that cannot be asked fails the pass.
+fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error> {
+    let mut by_pid: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+    for record in running(records) {
+        if let Some(process) = &record.process {
+            by_pid.insert(process.pid, Some(record.issue));
+        }
+    }
+    let parts = ["workspaces", "sessions", "session_liveness", "activity"];
+    let (state, _) = crate::client::status_from(&setup.state_dir, &parts)
+        .map_err(|e| format!("cannot count the agents working: coordinator: {e}"))?;
+    let root = std::fs::canonicalize(&setup.root)?;
+    let here: BTreeSet<&str> = (state.workspaces.values())
+        .filter(|w| std::fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
+        .map(|w| w.workspace_id.as_str())
+        .collect();
+    let mut sessions = Vec::new();
+    for session in state.sessions.values() {
+        if !session.headless || !here.contains(session.workspace_id.as_str()) {
+            continue;
+        }
+        let Some(liveness) = state.session_liveness.get(&session.session_id) else {
+            continue;
+        };
+        let summary = state
+            .activity
+            .get(&session.session_id)
+            .and_then(|a| a.summary.as_deref());
+        sessions.push((
+            liveness.process.clone(),
+            summary.and_then(crate::issue_areas::issue_named),
+        ));
+    }
+    let processes: Vec<ProcessIdentity> = sessions.iter().map(|(p, _)| p.clone()).collect();
+    let statuses = crate::process::probe_all(&processes);
+    for ((process, issue), status) in sessions.into_iter().zip(statuses) {
+        if status != LivenessStatus::Exited {
+            let named = by_pid.entry(process.pid).or_insert(None);
+            *named = named.or(issue);
+        }
+    }
+    Ok(by_pid.into_values().collect())
+}
+
+/// Start the host for `pick` in the checkout, with the rendered prompt on
+/// its standard input and its output to a log, and record it.
+fn start(
+    setup: &Setup,
+    pick: &Pick,
+    repository: &str,
+    last: Option<&Started>,
+) -> Result<(Started, Child), Error> {
+    let mut template = String::new();
+    for path in &setup.prompts {
+        if !template.is_empty() && !template.ends_with("\n\n") {
+            template.push('\n');
+        }
+        template.push_str(&read_text(path, PROMPT_LIMIT)?);
+    }
+    let previous = last.map_or("", |record| record.log.as_str());
+    let prompt = render(&template, pick, repository, previous);
+    let dir = setup.state_dir.join(DIR);
+    local::private_directory(&dir)?;
+    let at_ms = crate::clock::now_ms();
+    let name = format!("{}-{}-{at_ms}", pick.issue, pick.attempt);
+    let prompt_path = dir.join(format!("{name}.prompt"));
+    let log_path = dir.join(format!("{name}.log"));
+    local::new_private_file(&prompt_path)
+        .and_then(|mut file| file.write_all(prompt.as_bytes()))
+        .map_err(|e| format!("{}: {e}", prompt_path.display()))?;
+    let log =
+        local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
+    let mut command = std::process::Command::new(&setup.host);
+    command
+        .args(["-p", "--model", &pick.model, "--effort", pick.effort])
+        .args(["--setting-sources", "project,local"]);
+    if let Some(settings) = &setup.host_settings {
+        command.arg("--settings").arg(settings);
+    }
+    command
+        .current_dir(&setup.root)
+        .stdin(std::fs::File::open(&prompt_path)?)
+        .stdout(log.try_clone()?)
+        .stderr(Stdio::from(log));
+    let (child, _group) = crate::process::group::spawn(&mut command)
+        .map_err(|e| format!("cannot start {}: {e}", setup.host.display()))?;
+    let started = Started {
+        issue: pick.issue,
+        attempt: pick.attempt,
+        model: pick.model.clone(),
+        process: crate::process::identify(child.id()).ok(),
+        at_ms,
+        log: log_path.to_string_lossy().into_owned(),
+    };
+    append(&setup.state_dir, &started)?;
+    Ok((started, child))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn issue(labels: &[&str], title: &str) -> Issue {
+        Issue::new(labels.iter().map(|l| (*l).to_owned()).collect(), title)
+    }
+
+    fn models() -> Models {
+        Models {
+            model: "sonnet".into(),
+            strong: "opus".into(),
+        }
+    }
+
+    struct World {
+        queue: Vec<Entry>,
+        open: BTreeMap<u64, Issue>,
+        landed: BTreeSet<u64>,
+        working: Vec<Option<u64>>,
+        attempts: BTreeMap<u64, u32>,
+        max: usize,
+        per_area: Option<u64>,
+        models: Models,
+    }
+
+    impl World {
+        fn new(open: &[(u64, Issue)]) -> Self {
+            Self {
+                queue: open
+                    .iter()
+                    .map(|(n, _)| Entry {
+                        issue: *n,
+                        needs: Vec::new(),
+                    })
+                    .collect(),
+                open: open.iter().cloned().collect(),
+                landed: BTreeSet::new(),
+                working: Vec::new(),
+                attempts: BTreeMap::new(),
+                max: 10,
+                per_area: None,
+                models: models(),
+            }
+        }
+
+        fn choose(&self) -> Vec<(u64, Result<Pick, String>)> {
+            choose(&Input {
+                queue: &self.queue,
+                open: &self.open,
+                landed: &self.landed,
+                working: &self.working,
+                attempts: &self.attempts,
+                max: self.max,
+                mix: [70, 20, 10],
+                per_area: self.per_area,
+                models: &self.models,
+            })
+        }
+
+        fn started(&self) -> Vec<u64> {
+            (self.choose().into_iter())
+                .filter_map(|(n, verdict)| verdict.ok().map(|_| n))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn an_issue_is_classed_by_its_labels_then_its_title() {
+        assert_eq!(issue(&["bug"], "Add a test").class, Class::Bug);
+        assert_eq!(issue(&["type: enabler"], "Add x").class, Class::Enabler);
+        assert_eq!(issue(&["type: story"], "Flaky tests").class, Class::Feature);
+        assert_eq!(issue(&[], "CI: cache the build").class, Class::Enabler);
+        assert_eq!(
+            issue(&[], "Testing grounds").class,
+            Class::Feature,
+            "whole words only"
+        );
+        assert!(issue(&[], "Epic: landing").epic);
+        assert!(issue(&["type: epic"], "Landing").epic);
+        assert!(!issue(&[], "Epicycles").epic);
+    }
+
+    #[test]
+    fn slots_order_and_holds_decide_what_starts() {
+        let mut world = World::new(&[
+            (1, issue(&[], "one")),
+            (2, issue(&["blocked"], "two")),
+            (3, issue(&[], "Epic: three")),
+            (4, issue(&[], "four")),
+            (5, issue(&[], "five")),
+        ]);
+        world.queue.insert(
+            0,
+            Entry {
+                issue: 9,
+                needs: Vec::new(),
+            },
+        );
+        world.working = vec![Some(4), None];
+        world.max = 4;
+        let verdicts = world.choose();
+        let skipped: Vec<(u64, String)> = (verdicts.iter())
+            .filter_map(|(n, v)| v.as_ref().err().map(|why| (*n, why.clone())))
+            .collect();
+        assert_eq!(world.started(), [1, 5], "two free slots, in queue order");
+        let why = |n: u64| {
+            skipped
+                .iter()
+                .find(|(m, _)| *m == n)
+                .map(|(_, why)| why.as_str())
+        };
+        assert_eq!(why(9), Some("not open"), "a closed or unknown issue");
+        assert_eq!(why(2), Some("labeled blocked"));
+        assert!(why(3).is_some_and(|w| w.contains("epic")));
+        assert_eq!(why(4), Some("an agent is working on it"));
+        world.max = 2;
+        assert!(
+            world.choose().is_empty(),
+            "no free slot, nothing is looked at"
+        );
+    }
+
+    #[test]
+    fn an_issue_waits_for_open_needs_unless_they_landed() {
+        let mut world = World::new(&[(1, issue(&[], "one")), (2, issue(&[], "two"))]);
+        world.queue = vec![
+            Entry {
+                issue: 2,
+                needs: vec![1, 7],
+            },
+            Entry {
+                issue: 1,
+                needs: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            world.choose()[0].1,
+            Err("waits for #1".into()),
+            "7 is closed"
+        );
+        world.landed.insert(1);
+        assert_eq!(world.started(), [2, 1]);
+    }
+
+    #[test]
+    fn areas_and_the_work_mix_cap_what_runs_together() {
+        let mut world = World::new(&[
+            (1, issue(&["area: A"], "one")),
+            (2, issue(&["area: A"], "two")),
+            (3, issue(&["bug"], "three")),
+            (4, issue(&["bug"], "four")),
+            (5, issue(&["bug"], "five")),
+            (6, issue(&[], "Lint the docs")),
+            (7, issue(&[], "Ratchet the size")),
+            (8, issue(&[], "eight")),
+        ]);
+        assert_eq!(
+            world.started(),
+            [1, 2, 3, 4, 6, 8],
+            "10 slots: 2 bugs, 1 enabler"
+        );
+        world.per_area = Some(1);
+        assert_eq!(world.started(), [1, 3, 4, 6, 8]);
+        world.max = 4;
+        assert_eq!(
+            world.started(),
+            [1, 3, 6, 8],
+            "4 slots: still 1 bug and 1 enabler"
+        );
+    }
+
+    #[test]
+    fn a_retry_gets_the_strong_model_and_a_landed_one_waits() {
+        let mut world = World::new(&[
+            (1, issue(&[], "one")),
+            (2, issue(&["model: haiku"], "two")),
+            (3, issue(&["security"], "three")),
+            (4, issue(&["bug", "P1"], "four")),
+            (5, issue(&["size: L"], "five")),
+            (6, issue(&["model: haiku"], "six")),
+            (7, issue(&[], "seven")),
+        ]);
+        world.attempts = BTreeMap::from([(6, 1), (7, 2)]);
+        world.landed.insert(7);
+        let picks: Vec<(u64, String, &str, u32)> = (world.choose().into_iter())
+            .filter_map(|(_, v)| v.ok().map(|p| (p.issue, p.model, p.effort, p.attempt)))
+            .collect();
+        let want = [
+            (1, "sonnet", "medium", 1),
+            (2, "haiku", "medium", 1),
+            (3, "opus", "high", 1),
+            (4, "opus", "high", 1),
+            (5, "opus", "high", 1),
+            (6, "opus", "high", 2),
+        ];
+        let want: Vec<(u64, String, &str, u32)> = want
+            .iter()
+            .map(|(n, m, e, a)| (*n, (*m).to_owned(), *e, *a))
+            .collect();
+        assert_eq!(picks, want);
+        let seven = world
+            .choose()
+            .into_iter()
+            .find(|(n, _)| *n == 7)
+            .map(|(_, v)| v);
+        assert_eq!(
+            seven,
+            Some(Err("landed; waits for the issue to close".into()))
+        );
+    }
+
+    #[test]
+    fn the_queue_file_lists_issues_and_their_needs() {
+        let text = "# a comment\n826 -\n829\n882 881,880\n\n826 -\n";
+        let entries = parse_queue(text).unwrap();
+        let want = [(826, vec![]), (829, vec![]), (882, vec![881, 880])];
+        let got: Vec<(u64, Vec<u64>)> = entries.into_iter().map(|e| (e.issue, e.needs)).collect();
+        assert_eq!(
+            got,
+            want.map(|(n, needs)| (n, needs)),
+            "a repeat is kept once"
+        );
+        for bad in ["x -", "1 2,y", "0"] {
+            let error = parse_queue(bad).unwrap_err().to_string();
+            assert!(error.starts_with("queue line 1:"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_retry_part_of_the_template_is_given_only_on_a_retry() {
+        let template =
+            "Resolve #{issue} in {repo}.\n<!-- retry -->\nAttempt {attempt}; read {log}.\n";
+        let pick = |attempt| Pick {
+            issue: 7,
+            attempt,
+            model: "m".into(),
+            effort: "medium",
+        };
+        assert_eq!(
+            render(template, &pick(1), "o/r", ""),
+            "Resolve #7 in o/r.\n"
+        );
+        let ours = include_str!("../.langspan/dispatch.md");
+        let (first, retry) = (
+            render(ours, &pick(1), "o/r", ""),
+            render(ours, &pick(2), "o/r", "/l"),
+        );
+        assert!(first.starts_with("Resolve issue #7 in o/r") && !first.contains("session 2"));
+        assert!(retry.starts_with(&first) && retry.contains("session 2") && retry.contains("(/l)"));
+        assert!(
+            !retry.contains('{') && !retry.contains(RETRY_MARKER),
+            "{retry}"
+        );
+        assert_eq!(
+            render(template, &pick(2), "o/r", "/s/7-1.log"),
+            "Resolve #7 in o/r.\nAttempt 2; read /s/7-1.log.\n"
+        );
+    }
+
+    #[test]
+    fn refill_takes_the_highest_ranked_issues_not_queued_or_held() {
+        let open: BTreeMap<u64, Issue> = [
+            (1, issue(&["roadmap"], "one")),
+            (2, issue(&["P1", "bug"], "two")),
+            (3, issue(&["P1", "needs-owner"], "three")),
+            (4, issue(&["moscow: must"], "Epic: four")),
+            (5, issue(&["roadmap"], "five")),
+            (6, issue(&["P2"], "six")),
+        ]
+        .into_iter()
+        .collect();
+        let present = BTreeSet::from([6]);
+        assert_eq!(refill(&open, &present, 2), [2, 1]);
+        assert_eq!(refill(&open, &present, 9), [2, 1, 5]);
+    }
+}

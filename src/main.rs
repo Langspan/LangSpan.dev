@@ -1,5 +1,7 @@
 #[path = "cli/check.rs"]
 mod check;
+#[path = "cli/dispatch.rs"]
+mod dispatch;
 #[path = "cli/flags.rs"]
 mod flags;
 #[path = "cli/help.rs"]
