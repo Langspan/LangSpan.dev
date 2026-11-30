@@ -104,7 +104,7 @@ impl World {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while self.cli(&["status"]).0 != 0 {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
@@ -3366,7 +3366,7 @@ impl Second {
             state,
             daemon: Some(daemon.spawn().unwrap()),
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while second.cli(&["status"]).0 != 0 {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));

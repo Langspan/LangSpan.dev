@@ -7,6 +7,11 @@ use std::{
     process::{Command, Output},
 };
 
+/// How long a test waits for a coordinator it started, at most: a guard
+/// against a hang, not a margin; on a busy machine a start can take far
+/// longer than any fixed margin, and no test here checks how long (#887).
+const START_HANG: std::time::Duration = std::time::Duration::from_secs(300);
+
 const BEGIN: &str = "<!-- langspan:begin -->";
 const END: &str = "<!-- langspan:end -->";
 
@@ -426,7 +431,7 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + START_HANG;
     while std::os::unix::net::UnixStream::connect(state.join("daemon.sock")).is_err() {
         assert!(Instant::now() < deadline, "daemon did not become ready");
         std::thread::sleep(Duration::from_millis(10));
@@ -562,7 +567,7 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + START_HANG;
     while std::os::unix::net::UnixStream::connect(state.join("daemon.sock")).is_err() {
         assert!(Instant::now() < deadline, "daemon did not become ready");
         std::thread::sleep(Duration::from_millis(10));

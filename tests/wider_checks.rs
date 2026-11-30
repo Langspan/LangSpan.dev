@@ -125,7 +125,7 @@ impl Fixture {
             base,
             daemon: Some(daemon),
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while client::call(&fixture.state_dir(), &status()).is_err() {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));

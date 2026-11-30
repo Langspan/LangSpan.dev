@@ -106,7 +106,7 @@ impl Fixture {
             base,
             daemon: Some(daemon),
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while client::call(&fixture.state_dir(), &status()).is_err() {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
@@ -1409,7 +1409,7 @@ fn a_check_run_across_a_written_and_restored_file_is_not_compared_with_the_next(
     };
     let (code, stdout, stderr) = std::thread::scope(|scope| {
         let first = scope.spawn(run);
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while fs::read_to_string(&log).map_or(0, |log| log.lines().count()) < 1 {
             assert!(Instant::now() < deadline, "the first run did not start");
             std::thread::sleep(Duration::from_millis(20));

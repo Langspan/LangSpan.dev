@@ -58,7 +58,7 @@ impl Transcript {
         transcript.git(&["init", "-q", "-b", "main"]);
         transcript.git(&["add", "."]);
         transcript.git(&["commit", "-q", "-m", "start"]);
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while transcript.run(&["status"]).0 != Some(0) {
             assert!(Instant::now() < deadline, "the coordinator did not start");
             std::thread::sleep(Duration::from_millis(10));

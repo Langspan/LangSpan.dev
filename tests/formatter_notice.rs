@@ -83,7 +83,7 @@ impl Fixture {
             calls: AtomicU64::new(0),
         };
         let socket = fixture.state().join("daemon.sock");
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while std::os::unix::net::UnixStream::connect(&socket).is_err() {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
