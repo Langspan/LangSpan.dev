@@ -90,6 +90,16 @@ const NOT_AS_WRITTEN: &[(&str, Option<&str>, &str)] = &[
         "Windows only (windows.yml): the gate's test run builds every crate of the workspace on its platform",
     ),
     (
+        "cargo build --locked --workspace",
+        None,
+        "Windows only (windows.yml): the gate's test run builds every crate of the workspace on its platform",
+    ),
+    (
+        "cargo test --locked -p langspan --test windows_coordinator",
+        None,
+        "Windows only (windows.yml): the test is #![cfg(windows)], empty where the gate runs",
+    ),
+    (
         "bash scripts/coverage.sh",
         None,
         "measured every night; a pull request runs it only when the coverage scripts change",
