@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.28.0](https://github.com/Langspan/LangSpan.dev/compare/v0.27.0...v0.28.0) (2026-11-30)
+
+
+### Features
+
+* **bench:** a Codex driver agent for the arms without LangSpan ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+* **bench:** every dependent told before its first write in the K1 rerun ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+* catch-up --upstream-wins settles a conflict with the branch's own commits ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+* hold a write that calls a changed name its session was not told of ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+* langspan promote opens from a snapshot branch, with a conventional title ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+
+
+### Bug fixes
+
+* the landing gate can keep its build output between landings ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+* the landing gate lints the workflows with actionlint ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+* **windows:** commit --mine hands git apply its patch path without the verbatim prefix ([d73124f](https://github.com/Langspan/LangSpan.dev/commit/d73124f1825eb039c7460a36324144800ba9d232))
+
 ## [0.27.0](https://github.com/Langspan/LangSpan.dev/compare/v0.26.0...v0.27.0) (2026-11-30)
 
 
