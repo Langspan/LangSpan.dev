@@ -482,7 +482,11 @@ pub enum AttemptResult {
     NotReady {},
     /// The check ran on this attempt's tree and did not pass.
     CheckFailed {},
-    NotCombinable {},
+    /// `paths`: the files that conflicted (`collisions.rs` bounds them).
+    NotCombinable {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
+    },
     NothingToLand {},
     /// Git or the coordinator failed; nothing was pushed in this attempt.
     Error {},
@@ -677,6 +681,14 @@ fn validate_attempts(attempts: &[LandingAttempt]) -> Result<(), CoreError> {
             "A turn records at most 3 landing attempts",
         ));
     }
+    attempts
+        .iter()
+        .try_for_each(|attempt| match &attempt.result {
+            AttemptResult::NotCombinable { paths } => {
+                crate::validate::validate_conflict_paths(paths)
+            }
+            _ => Ok(()),
+        })?;
     attempts
         .iter()
         .flat_map(|attempt| [&attempt.target_oid, &attempt.commit_oid])

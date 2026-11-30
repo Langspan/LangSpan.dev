@@ -1402,8 +1402,8 @@ mod tests {
             serde_json::json!({"version": 2, "next": 48, "events": [
                 {"seq": 41, "type": "session_prompted", "session_id": "s1", "at_ms": 5,
                  "paths": [], "more_paths": 0},
-                {"seq": 42, "type": "message_sent", "workspace_id": "work", "at_ms": 6,
-                 "paths": ["a.rs"], "more_paths": 0},
+                {"seq": 42, "type": "message_sent", "session_id": "s1", "workspace_id": "work",
+                 "at_ms": 6, "paths": ["a.rs"], "more_paths": 0, "message_id": "m1"},
                 {"seq": 43, "type": "remote_published", "workspace_id": "work",
                  "paths": [], "more_paths": 0},
                 {"seq": 44, "type": "intent_set", "session_id": "s1", "workspace_id": "work",
@@ -1425,6 +1425,53 @@ mod tests {
             serde_json::to_value(feed_page(46, &[])).unwrap(),
             serde_json::json!({"version": 2, "next": 46, "events": []})
         );
+    }
+
+    /// The Live view pairs a message's "Sent" and "Got" cards (issue #794):
+    /// a sent row names its sender, not the session it was sent to, and both
+    /// rows carry the message ID; an acknowledgement says how it arrived.
+    /// The text stays out.
+    #[test]
+    fn a_message_row_names_its_sender_and_its_id_but_never_its_text() {
+        use langspan_core::RecordedEvent;
+        let events = [
+            serde_json::json!({"type": "message_sent", "at_ms": 6, "message": {
+                "message_id": "m1", "workspace_id": "work", "from": "s1",
+                "to": {"kind": "session", "session_id": "s2"}, "text": "SECRET-MESSAGE",
+                "paths": ["a.rs"]}}),
+            serde_json::json!({"type": "message_acknowledged", "workspace_id": "work",
+                "message_id": "m1", "session_id": "s2", "via": "briefing", "at_ms": 9}),
+            serde_json::json!({"type": "message_sent", "message": {"message_id": "m2",
+                "workspace_id": "work", "from": null, "to": {"kind": "everyone"},
+                "text": "SECRET-OWNER", "paths": []}}),
+        ];
+        let recorded: Vec<RecordedEvent> = (events.into_iter().zip(1..))
+            .map(|(event, seq)| RecordedEvent {
+                seq,
+                event: serde_json::from_value(event).unwrap(),
+            })
+            .collect();
+        let page = serde_json::to_value(feed_page(0, &recorded)).unwrap();
+        let rows = &page["events"];
+        assert_eq!(
+            (&rows[0]["session_id"], &rows[0]["message_id"]),
+            (&serde_json::json!("s1"), &serde_json::json!("m1"))
+        );
+        assert_eq!(
+            (
+                &rows[1]["session_id"],
+                &rows[1]["message_id"],
+                &rows[1]["via"]
+            ),
+            (
+                &serde_json::json!("s2"),
+                &serde_json::json!("m1"),
+                &serde_json::json!("briefing")
+            )
+        );
+        // The owner's message has no sending session.
+        assert_eq!(rows[2].get("session_id"), None);
+        assert!(!page.to_string().contains("SECRET"), "{page}");
     }
 
     #[test]

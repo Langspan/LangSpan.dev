@@ -57,12 +57,14 @@ A hook carries a message at these moments:
 A session that is thinking, or waiting for its owner, hears the message at
 the next of these moments. In a real run, a message about `src/login.rs` sent
 by one Claude Code session reached the other at its next prompt, in a
-briefing. The dashboard's Moments view shows that briefing as a *Briefed*
-scene; the Live view doesn't draw messages yet.
+briefing. The Live view draws it as a *Sent a message* card in the sender's
+lane, a *Got a message* card in the receiver's lane, and a *Message* wire
+between them:
 
-![The Moments view from a real run: the scene Briefed, with the receiving session and the event it came from, above a scoreboard that counts two briefings delivered and one write held.](../assets/dashboard/live/message-delivered.png)
+![The Live view from a real run: two Claude Code sessions, one lane each. The lower lane shows a Read, an Edited card for src/session.rs and a Sent a message card addressed to the upper lane; the upper lane shows a Read of two files and a Got a message card, with its next prompt, joined to the sent card by a Message wire.](../assets/dashboard/live/message-delivered.png)
 
-*The briefing that carried the message ([how it was captured](../evidence/live-view-scenes/README.md)).* Pushing a message into an open session is
+*A message reaching the other session at its next prompt ([how it was captured](../evidence/live-view-scenes/README.md)).* The card says when the message was
+placed in the session's context, not that the agent acted on it. Pushing a message into an open session is
 [decided but not built](../adr/0048-push-a-message-into-an-open-session.md).
 
 ## A message, start to finish

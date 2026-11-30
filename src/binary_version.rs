@@ -262,6 +262,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)] // Unix only: a FIFO, and a symbolic link, which needs a privilege on Windows.
     #[test]
     fn a_device_or_a_directory_is_refused_and_a_symlink_to_a_file_is_followed() {
         // Endless zeros: refused, never read for a gigabyte.

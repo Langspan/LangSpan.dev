@@ -434,7 +434,7 @@ pub fn today(state: &State, query: &TodayQuery<'_>) -> Today {
                         | AttemptResult::Refused {}
                         | AttemptResult::NotReady {}
                         | AttemptResult::CheckFailed {} => &mut landings.refused,
-                        AttemptResult::NotCombinable {} => &mut landings.not_combinable,
+                        AttemptResult::NotCombinable { .. } => &mut landings.not_combinable,
                         AttemptResult::NothingToLand {}
                         | AttemptResult::Error {}
                         | AttemptResult::PushUnknown {} => &mut landings.other,

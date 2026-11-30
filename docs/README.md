@@ -125,7 +125,8 @@ session's work.
 
 - [Coordination benchmark](../benchmarks/coordination/README.md): the harness
   and how to run it. Each run's results are in `docs/evidence/`, such as the
-  [K1 private-decision run](evidence/k1-private-decision/README.md).
+  [K1 private-decision run](evidence/k1-private-decision/README.md) and the
+  [K1 shared-checkout run](evidence/k1-shared-checkout/README.md).
 - [Evidence](evidence/): one folder per recorded run, with what it shows and
   what it doesn't. A real host run is labeled as one; a run with hand-written
   hook events says so.

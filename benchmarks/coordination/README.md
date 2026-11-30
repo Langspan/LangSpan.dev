@@ -140,8 +140,9 @@ session later admitted to a path it was refused, as after re-reading the
 file) are columns of the results document for every arm with LangSpan, and
 `not applicable` for the others.
 
-No live-model pilot of either shared arm has run; it needs the owner's
-approval, as in #513.
+The first live run of both shared arms, beside `worktrees` and `langspan` on
+three families at N = 2 and 5, is in
+[the shared-checkout evidence](../../docs/evidence/k1-shared-checkout/README.md).
 
 ### Two participants sharing a Git remote (`langspan_remote`)
 

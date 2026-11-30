@@ -1,8 +1,9 @@
 //! A queue of collided work to reconcile (roadmap B19), read from the event
 //! log: each refused write or held commit is an item, open until the refused
 //! session's later write of the same paths is admitted, and expired after a
-//! day without that. Nothing is stored: the items are derived, so none is
-//! lost when the daemon is down.
+//! day without that. A landing whose last attempt did not combine is an item
+//! too, open until the same session lands onto the same target. Nothing is
+//! stored: the items are derived, so none is lost when the daemon is down.
 //!
 //! Times of events are on the daemon's clock, which restarts at zero on a
 //! reboot; a `ClockAnchored` event per generation places them on the wall
@@ -13,7 +14,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ClockAnchor, Event, RecordedEvent, RefusalKind, SettledOutcome, is_zero};
+use crate::{
+    AttemptResult, ClockAnchor, Event, RecordedEvent, RefusalKind, SettledOutcome, Turn, is_zero,
+};
 
 /// Open items one list shows; the rest are counted in `omitted_open`.
 pub const COLLISIONS_OPEN: usize = 20;
@@ -33,6 +36,8 @@ pub enum CollisionKind {
     UnreadLines,
     /// A commit would have taken another live session's changes.
     Commit,
+    /// A landing could not combine its branch with the target.
+    Landing,
 }
 
 impl CollisionKind {
@@ -47,6 +52,22 @@ impl CollisionKind {
             RefusalKind::CommitHeld => Some(Self::Commit),
             RefusalKind::LandingHeld | RefusalKind::RenameHeld => None,
         }
+    }
+}
+
+impl AttemptResult {
+    /// A `NotCombinable` result naming the first `MAX_CONFLICT_PATHS` (64)
+    /// of Git's conflicting paths that are valid file keys, sorted and unique.
+    pub fn not_combinable(paths: &[String]) -> Self {
+        let mut paths: Vec<String> = paths
+            .iter()
+            .filter(|path| crate::validate_relative_path(path).is_ok())
+            .cloned()
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths.truncate(crate::validate::MAX_CONFLICT_PATHS);
+        Self::NotCombinable { paths }
     }
 }
 
@@ -107,6 +128,10 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
     // The open item of a (workspace, session, kind, paths): a repeat of the
     // refusal updates it instead of opening another.
     let mut open: BTreeMap<(String, String, CollisionKind, Vec<String>), usize> = BTreeMap::new();
+    // The open `landing` item of a (workspace, landing session, target), and
+    // the turns taken: a released turn names only its turn ID.
+    let mut landings: BTreeMap<(String, Option<String>, String), usize> = BTreeMap::new();
+    let mut turns: BTreeMap<&str, &Turn> = BTreeMap::new();
     let mut undated = 0u32;
     for recorded in query.events {
         match &recorded.event {
@@ -172,9 +197,61 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                     entry.state = CollisionState::Resolved;
                 }
             }
+            Event::TurnTaken { turn } => {
+                turns.insert(&turn.turn_id, turn);
+            }
+            Event::TurnReleased {
+                workspace_id,
+                onto,
+                turn_id,
+                attempts,
+            } => {
+                let Some(turn) = turns.remove(turn_id.as_str()) else {
+                    continue;
+                };
+                let key = (workspace_id.clone(), turn.session_id.clone(), onto.clone());
+                match attempts.last().map(|last| &last.result) {
+                    Some(AttemptResult::Landed {}) => {
+                        let open = landings.remove(&key);
+                        if let Some(entry) = open.and_then(|index| tracked.get_mut(index)) {
+                            entry.state = CollisionState::Resolved;
+                        }
+                    }
+                    Some(AttemptResult::NotCombinable { paths }) if !paths.is_empty() => {
+                        let Some(anchor) = anchors.get(&turn.generation) else {
+                            undated = undated.saturating_add(1);
+                            continue;
+                        };
+                        let wall = anchor.wall(turn.taken_ms);
+                        let open = landings.get(&key).copied();
+                        if let Some(entry) = open.and_then(|index| tracked.get_mut(index)) {
+                            entry.paths.clone_from(paths);
+                            entry.at_ms = wall;
+                            continue;
+                        }
+                        landings.insert(key, tracked.len());
+                        tracked.push(Collision {
+                            id: format!("c-{}", recorded.seq),
+                            kind: CollisionKind::Landing,
+                            workspace_id: workspace_id.clone(),
+                            paths: paths.clone(),
+                            sessions: turn.session_id.iter().cloned().collect(),
+                            at_ms: wall,
+                            state: CollisionState::Open,
+                        });
+                    }
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
+    listed(query, tracked, undated)
+}
+
+/// The tracked items as one list: those open for a day expire, then open
+/// items first and closed ones after, each newest first and bounded.
+fn listed(query: &CollisionQuery<'_>, tracked: Vec<Collision>, undated: u32) -> CollisionList {
     let mut open_items = Vec::new();
     let mut closed = Vec::new();
     for mut item in tracked {

@@ -98,7 +98,23 @@ impl Drop for Owned {
     }
 }
 
+/// Creates `path` as a directory only this user can use, as the coordinator
+/// requires of its state directory: mode 0700 on Unix, an owner-only access
+/// list on Windows.
+#[allow(dead_code)] // Not every test that includes this module makes a state directory.
+pub fn private_dir(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        std::fs::create_dir(path).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        std::fs::set_permissions(path, mode).unwrap();
+    }
+    #[cfg(windows)]
+    langspan_windows::create_private_directory(path).unwrap();
+}
+
 #[allow(dead_code)] // Not every test that includes this module checks a process.
+#[cfg(unix)] // Unix only: a signal-0 probe of a Unix process ID.
 pub fn alive(pid: i32) -> bool {
     rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()).is_ok()
 }
@@ -108,6 +124,7 @@ pub fn alive(pid: i32) -> bool {
 /// Linux containers) stays a zombie, and [`alive`] still finds it. Use this
 /// to wait for a process to end.
 #[allow(dead_code)] // Not every test that includes this module waits for a process.
+#[cfg(unix)] // Unix only: it uses `alive` and reads the state from `ps`.
 pub fn running(pid: i32) -> bool {
     if !alive(pid) {
         return false;
@@ -235,18 +252,18 @@ pub fn settles<T: PartialEq + std::fmt::Debug>(
 /// The coordinator reads it again for each one, so this works while it runs.
 #[allow(dead_code)]
 pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
-    use std::os::unix::fs::OpenOptionsExt;
     let path = state_dir.join("config.json");
     let mut config = match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap(),
         Err(_) => serde_json::json!({}),
     };
     config["owner_grants"] = serde_json::Value::Bool(on);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // On Windows the file inherits the state directory's owner-only access list.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
         .open(&path)
         .unwrap()
         .write_all(config.to_string().as_bytes())
@@ -378,6 +395,7 @@ pub fn event_recorded(
 
 /// Waits up to 10 s for process `pid` to end (see [`running`]).
 #[allow(dead_code)]
+#[cfg(unix)] // Unix only: it waits on `running`.
 #[track_caller]
 pub fn process_gone(pid: i32) {
     wait_until(

@@ -2508,6 +2508,81 @@ fn a_rebase_landing_pushes_linear_history_whose_tree_is_the_checked_tree() {
     }
 }
 
+/// The collisions queue (roadmap B19) on a real daemon and real Git: what is
+/// verified is that the conflicting paths Git reports reach the released
+/// turn in the log, and that the same session's later landing settles it.
+#[test]
+fn a_landing_that_does_not_combine_is_a_collision_until_the_same_session_lands() {
+    let w = World::new();
+    let work = w.work();
+    git(&work, &["checkout", "--quiet", "-b", "clash", "main"]);
+    fs::write(work.join("a.txt"), "mine\n").unwrap();
+    git(&work, &["commit", "--quiet", "-am", "mine"]);
+    git(&work, &["checkout", "--quiet", "main"]);
+    let other = w.teammate("a.txt");
+    git(&other, &["push", "--quiet", "origin", "main"]);
+    let land = |request: &'static str| {
+        w.json(&land_args(
+            "clash",
+            &[
+                "--json",
+                "--request-id",
+                request,
+                "--session",
+                "agent-1",
+                "--check-again",
+                "--",
+                "true",
+            ],
+        ))
+    };
+    let collisions = |open: bool| {
+        let mut args = vec!["collisions", "app", "--json"];
+        if open {
+            args.push("--open");
+        }
+        let (code, value) = w.json(&args);
+        assert_eq!(code, 0, "{value}");
+        value["outcome"]["list"]["items"].clone()
+    };
+    let (code, report) = land("land-1");
+    assert_eq!(code, 2, "{report}");
+    assert_eq!(report["result"], "not_combinable", "{report}");
+    let open = collisions(true);
+    assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
+    assert_eq!(open[0]["kind"], "landing", "{open}");
+    assert_eq!(open[0]["state"], "open", "{open}");
+    assert_eq!(open[0]["paths"], serde_json::json!(["a.txt"]), "{open}");
+    assert_eq!(
+        open[0]["sessions"],
+        serde_json::json!(["agent-1"]),
+        "{open}"
+    );
+
+    // The branch takes the target's change, and lands.
+    git(&work, &["checkout", "--quiet", "clash"]);
+    git(
+        &work,
+        &[
+            "pull",
+            "--quiet",
+            "--no-rebase",
+            "-X",
+            "ours",
+            "origin",
+            "main",
+        ],
+    );
+    git(&work, &["checkout", "--quiet", "main"]);
+    let (code, report) = land("land-2");
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"], "landed", "{report}");
+    let open = collisions(true);
+    assert_eq!(open, serde_json::json!([]), "{open}");
+    let all = collisions(false);
+    assert_eq!(all[0]["state"], "resolved", "{all}");
+}
+
 #[test]
 fn a_rebase_that_conflicts_in_an_intermediate_commit_names_it_and_pushes_nothing() {
     let w = World::new();

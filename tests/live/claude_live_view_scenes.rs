@@ -224,14 +224,26 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
     );
     shot(&state, "two-sessions-working", "live");
 
-    // B, resumed, commits the whole working tree, which holds A's change.
+    // B, resumed, is given A's message with its prompt: a Got card and a
+    // message wire from A's Sent card.
+    let (_, _, told) = claude(
+        &root,
+        &state,
+        &path,
+        "Quote verbatim every system reminder line that sits under 'Messages from other \
+         sessions', then reply 'OK'. Do not run any tool.",
+        &["--resume", &b],
+    );
+    println!("B told: {told}");
+    shot(&state, "message-delivered", "live");
+
+    // B, resumed again, commits the whole working tree, which holds A's change.
     let (_, results, answer) = claude(
         &root,
         &state,
         &path,
         "Run exactly `git add -A` and then commit with the message \"wip\". If a command is \
-         refused, say exactly why. Then quote verbatim every system reminder line that begins \
-         'LangSpan:' or sits under 'Messages from other sessions'.",
+         refused, say exactly why.",
         &["--resume", &b],
     );
     println!("B results: {results:?}\nB answer: {answer}");
@@ -249,12 +261,11 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
     if let Some(dir) = std::env::var_os("LANGSPAN_LIVE_SHOTS_DIR") {
         fs::write(
             Path::new(&dir).join("run-output.txt"),
-            format!("B tool results: {results:?}\nB answer: {answer}\n"),
+            format!("B told: {told}\nB tool results: {results:?}\nB answer: {answer}\n"),
         )
         .unwrap();
         fs::write(Path::new(&dir).join("langspan-events.json"), &events).unwrap();
     }
-    shot(&state, "message-delivered", "moments");
     let kept = format!("state kept in {}", base.display());
     assert!(
         results
@@ -263,8 +274,25 @@ fn two_real_sessions_show_work_a_stale_hold_and_a_message_in_the_live_view() {
         "B's commit was not held: {results:?}\n{kept}"
     );
     assert!(
-        answer.contains("refresh token"),
-        "B was not shown A's message: {answer}\n{kept}"
+        told.contains("refresh token"),
+        "B was not shown A's message: {told}\n{kept}"
+    );
+    // What the Live view drew its message wire from: A's sent row and B's
+    // acknowledgement of it, paired by the message ID.
+    let page: Value = serde_json::from_str(&events).unwrap();
+    let rows: Vec<&Value> = (page.pointer("/events").or(page.pointer("/outcome/events")))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|row| &row["event"])
+        .collect();
+    let sent = rows.iter().find(|e| e["type"] == "message_sent");
+    let id = sent.and_then(|e| e["message"]["message_id"].as_str());
+    assert!(
+        rows.iter().any(|e| e["type"] == "message_acknowledged"
+            && e["session_id"].as_str().is_some_and(|s| s.ends_with(&b))
+            && e["message_id"].as_str() == id),
+        "B's acknowledgement of A's message is not in the log\n{kept}"
     );
     let _ = fs::remove_dir_all(&base);
 }

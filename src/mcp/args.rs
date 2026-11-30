@@ -599,6 +599,15 @@ pub(super) struct DoctorArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct CollisionsArgs {
+    pub(super) workspace_id: String,
+    /// Leave out the collisions that resolved or expired.
+    #[serde(default)]
+    pub(super) open_only: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FlakyTestsArgs {
     pub(super) workspace_id: String,
     /// Only this check's tests; every check's when left out.

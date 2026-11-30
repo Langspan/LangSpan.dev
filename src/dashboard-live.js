@@ -31,6 +31,15 @@ var LangSpanLive = (function () {
     landing_held: "the integration branch is red; only its fix lands",
   };
 
+  // How a message reached the session, from its acknowledgement's `via`.
+  const VIA = {
+    briefing: "with its next prompt",
+    mid_turn: "after a tool call",
+    mcp_brief: "when it asked LangSpan",
+    ack: "marked seen",
+    push: "pushed while it worked",
+  };
+
   const localTime = (ms) => new Date(ms).toTimeString().slice(0, 8);
 
   // A row's daemon time as wall-clock text, from the clock anchor of its
@@ -49,6 +58,10 @@ var LangSpanLive = (function () {
   function kindOf(e) {
     if (e.at_ms == null || !e.session_id) return null;
     if (e.type === "write_refused") return "held";
+    // A message from a session, and its arrival in another (issue #794);
+    // an owner's message has no sending session, so no card.
+    if (e.type === "message_sent") return e.message_id ? "sent" : null;
+    if (e.type === "message_acknowledged") return e.message_id ? "got" : null;
     if (e.type === "source_observed" && e.origin === "read") return e.paths.length ? "read" : null;
     if (e.type === "operation_observed" && e.result === "succeeded") {
       if (!EDIT_TOOLS.has(e.tool)) return "command";
@@ -130,6 +143,14 @@ var LangSpanLive = (function () {
       rows.push(["File", all]);
       if (t0 !== null) rows.push(["Time", t0]);
       rows.push(["Why", why]);
+    } else if (c.kind === "sent") {
+      // `sub` and the "To" row are the receiving lanes', named in model.
+      out.verb = "Sent a message";
+      if (first.paths.length) rows.push(["About", all]);
+      if (t0 !== null) rows.push(["Time", t0]);
+    } else if (c.kind === "got") {
+      Object.assign(out, { verb: "Got a message", sub: VIA[first.via] || "delivered" });
+      if (t0 !== null) rows.push(["Time", t0]);
     } else {
       Object.assign(out, { verb: c.reread ? "Saved after re-reading" : "Saved on retry", code: path });
       rows.push(["File", all]);
@@ -204,6 +225,12 @@ var LangSpanLive = (function () {
     const wires = [];
     runs.forEach((r, i) => {
       const e = r.steps[0];
+      if (r.kind === "got") {
+        // From the card that sent it, when that is in view.
+        const from = runs.findIndex((x) => x.kind === "sent" && x.steps[0].message_id === e.message_id && x.steps[0].seq < e.seq);
+        if (from >= 0) wires.push({ kind: "message", label: "Message", from: cards[from].id, to: cards[i].id, seq: [runs[from].steps[0].seq, e.seq] });
+        return;
+      }
       if (r.kind !== "held" || !lane.has(e.peer_session_id)) return;
       const peer = lane.get(e.peer_session_id);
       const changed = (x) => x.lane === peer && ["edit", "saved", "command"].includes(x.kind) && x.steps.some((s) => s.seq < e.seq && s.paths.some((p) => e.paths.includes(p)));
@@ -220,6 +247,12 @@ var LangSpanLive = (function () {
       const n = (seen.get(l.label) || 0) + 1;
       seen.set(l.label, n);
       if (n > 1) Object.assign(l, { label: l.label + " (" + n + ")", short: l.short + " (" + n + ")" });
+    }
+    // A sent card names the lanes its message reached so far.
+    for (const c of cards.filter((x) => x.kind === "sent")) {
+      const to = [...new Set(wires.filter((w) => w.from === c.id).map((w) => cards.find((x) => x.id === w.to).lane))];
+      c.sub = to.length ? "to " + to.map((l) => lanes[l].short).join(", ") : "not received yet";
+      if (to.length) c.rows.unshift(["To", to.map((l) => lanes[l].label).join(", ")]);
     }
     return {
       lanes,
@@ -267,7 +300,7 @@ var LangSpanLive = (function () {
         const idle = Math.max(0, Math.min(1, (first - prev.end) / (P.connector.idle_after_s * 1000)));
         t = round(Math.max(prev.at, stopEnd) + P.gap_min_s + (P.gap_max_s - P.gap_min_s) * idle);
       }
-      const stop = { held: P.stop_held_s, saved: P.stop_saved_s }[c.kind];
+      const stop = { held: P.stop_held_s, saved: P.stop_saved_s, got: P.stop_message_s }[c.kind];
       if (stop) {
         stopEnd = round(t + stop);
         stops.push([t, stopEnd, c.kind]);
@@ -288,6 +321,8 @@ var LangSpanLive = (function () {
     const byId = new Map(cards.map((c) => [c.id, c]));
     const wires = m.wires.map((w) => {
       const a = byId.get(w.to).at;
+      // A message's wire draws as the hero's does: soon, quickly, no emphasis.
+      if (w.kind === "message") return { ...w, at: round(a + P.message_delay_s), ms: P.message_draw_ms, stop: [a, round(a + P.stop_message_s)] };
       const wat = round(a + P.wire_delay_s);
       return { ...w, at: wat, ms: P.wire_draw_ms, stop: [a, round(a + P.stop_held_s)], emphasis_at: round(wat + P.wire_draw_ms / 1000 + P.emphasis_gap_s) };
     });

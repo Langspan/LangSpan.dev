@@ -243,6 +243,7 @@ error: could not compile `langspan` (bin) due to 1 previous error
         );
     }
 
+    #[cfg(unix)] // Unix only: Windows needs a privilege to make a symbolic link.
     #[test]
     fn only_regular_files_inside_the_root_are_kept() {
         let root = workspace(&["in.rs"]);
