@@ -94,6 +94,9 @@ mod unix {
         /// Owner-grant commands are carried out only while this is on
         /// (issue #335, ADR 0039). Read again for each one, never at start.
         pub(super) owner_grants: bool,
+        /// `langspan dispatch run` starts agents only while this is on
+        /// (issue #883, ADR 0059). The dispatcher reads it before each pass.
+        pub(super) dispatch: bool,
         /// The opt-in loopback WebSocket (issue #653): off unless set.
         websocket: Option<super::websocket::Settings>,
     }
@@ -117,6 +120,7 @@ mod unix {
                 outline_min_lines: OUTLINE_MIN_LINES,
                 outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
+                dispatch: false,
                 websocket: None,
             }
         }
@@ -1584,3 +1588,9 @@ mod unix {
 }
 
 pub use unix::run;
+
+/// Whether the owner's `config.json` in `state_dir` turns dispatch on
+/// (issue #883). A file that cannot be read or breaks a limit is an error.
+pub fn dispatch_granted(state_dir: &std::path::Path) -> Result<bool, crate::Error> {
+    unix::Config::read(state_dir).map(|config| config.dispatch)
+}

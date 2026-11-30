@@ -6,12 +6,12 @@ use langspan_core::{WAKE_DEFAULTS, WAKE_HOSTS, WakeSetting};
 use std::{collections::BTreeMap, path::PathBuf};
 
 /// The program each wake host is started as.
-fn program(host: &str) -> Option<&'static str> {
+pub(crate) fn program(host: &str) -> Option<&'static str> {
     (host == langspan_core::CLAUDE_CODE_HOST).then_some("claude")
 }
 
 /// The first regular, executable `name` on `PATH`.
-fn on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(name))

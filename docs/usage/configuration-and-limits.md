@@ -43,6 +43,7 @@ read again at use. A value out of range stops the start.*
 | `notify_kind_interval_ms`, `notify_handoff_after_ms` | 1000–86400000 | For [desktop notices](desktop-notices.md#desktop-notices). `notify_handoff_after_ms` is read when the coordinator starts. |
 | `notify_hourly_limit` | 1–60 | For desktop notices. |
 | `notify`, `notify_sound` | on or off | Read again at each notice, as are the two notice limits. |
+| `dispatch` | on or off, off by default | Lets `langspan dispatch run` start agents ([dispatch](dispatch-agents.md)); read before each pass. |
 
 An older build refuses to start with a `config.json` that has keys it does not
 know:
@@ -52,6 +53,7 @@ know:
 | Notices | The notice keys. |
 | C3 | `recent_window_ms`. |
 | A11 | `outline_min_lines` or `outline_min_bytes`. |
+| Issue #883 | `dispatch`. |
 
 ## Message and request limits
 
@@ -288,7 +290,9 @@ messages pending: none
 Without `--at` it rebuilds the newest event. `--json` gives the same parts in
 full (`at`, `session`, `workspace_id`, `peers`, `admissions`, `intents`,
 `notes`, `messages`). Events a compaction removed cannot be replayed: the
-command says from which event it can rebuild. Replay folds what the log says;
+command says from which event it can rebuild.
+
+Replay folds what the log says;
 run `events verify` to check the log itself first. Peers' text is cleaned and
 cut, and is data to read, not instructions.
 

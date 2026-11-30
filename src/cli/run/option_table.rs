@@ -47,6 +47,8 @@ pub(crate) const COMMANDS: &[&str] = &[
     "land w --onto main --name n b",
     "ship feat c1",
     "catch-up",
+    "dispatch run --queue q",
+    "dispatch status",
     "promote",
     "land-queue w --onto main",
     "land-cancel w --onto main --request-id r1",
@@ -231,6 +233,16 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--mode", Some("between-steps")),
     ("--outline-reads", Some("on")),
     ("--usage", Some("on")),
+    ("--queue", Some("ROOT/queue")),
+    ("--max", Some("2")),
+    ("--parked", Some("ROOT/parked")),
+    ("--prompt", Some("ROOT/prompt.md")),
+    ("--host-settings", Some("ROOT/agents.json")),
+    ("--model", Some("sonnet")),
+    ("--strong-model", Some("opus")),
+    ("--refill", Some("5")),
+    ("--every-s", Some("60")),
+    ("--once", None),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its

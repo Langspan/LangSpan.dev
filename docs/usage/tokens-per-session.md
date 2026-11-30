@@ -62,6 +62,7 @@ A subagent's turns are read from its own transcript and recorded as its own
 session. Prompts, replies and tool output are passed over line by line. The
 counts go to the coordinator as one `usage_recorded` event per turn. Nothing
 reaches an agent, and the stop's answer is the same with usage on or off.
+
 Only Claude Code's transcripts are read.
 
 | Case | Result |

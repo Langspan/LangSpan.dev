@@ -88,6 +88,7 @@ coordinator, and only a genuinely different directory is reported.
 
 Install chooses hosts once, when it runs. A host installed afterwards has no
 LangSpan hooks, so its edits are neither checked nor shown to other sessions.
+
 `langspan hosts [--home DIR] [--json]` lists each host LangSpan knows. It only
 reads. Antigravity is listed but never proposed: install it by naming it, as
 above.
@@ -192,7 +193,9 @@ server in; see [the MCP section](mcp.md#mcp).
 
 User-level installation has been tested with a temporary home and real daemon,
 Git and hook executable. It has not been observed in a native Claude Code or
-Codex session. Claude's user-scope MCP key remains inferred from its
+Codex session.
+
+Claude's user-scope MCP key remains inferred from its
 documentation; `doctor` inspecting the entry does not prove the host loaded it.
 A real Claude session listing `langspan` in `/mcp` remains an acceptance check.
 [ADR 0010](../adr/0010-user-level-install.md) records the host configuration
@@ -325,6 +328,7 @@ A permission refusal or cancellation may produce no supported post callback.
 Its admission then ends when the reply does: `Stop` (and Claude Code's
 `StopFailure`) completes every admission the session's own tool calls still
 hold, and `SubagentStop` does the same for that subagent and ends its session.
+
 An admission requested by hand is left alone. A turn the owner interrupts sends
 no `Stop`, so its admissions expire normally. A stop hook never prints
 anything, because output there would keep the agent working.
@@ -377,6 +381,7 @@ Linked worktrees, subagents and mixed-host runs are not yet observed.
 
 An empty `mcp_config.json`, which Antigravity leaves at both levels, is taken as
 an empty configuration. Antigravity's App, CLI and IDE all read these files.
+
 Its `hooks.json` maps hook names to definitions, so LangSpan's entries are the
 definition named `langspan`, beside your own. Each installed command names its
 event with `--event`. Each has a 5-second timeout:
@@ -490,7 +495,9 @@ them.
 
 Until you remove them, LangSpan's leftover Gemini CLI hooks do nothing: the
 hook prints `{}`, so Gemini CLI's own approval decides, and it records nothing
-and starts no coordinator. At session start it prints one line on stderr that
+and starts no coordinator.
+
+At session start it prints one line on stderr that
 says how to remove the hook. This compatibility path is kept for one release.
 `hooks install gemini-cli` and `install --hosts gemini-cli` are refused.
 [ADR 0033](../adr/0033-gemini-cli-adapter.md) records the removal.

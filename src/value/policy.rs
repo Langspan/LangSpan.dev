@@ -27,6 +27,11 @@ const DEFAULT: Mix = Mix {
     bug: 20,
     enabler: 10,
 };
+/// The policy of a repository that declares none.
+pub(crate) const NONE_DECLARED: Policy = Policy {
+    mix: [DEFAULT.feature, DEFAULT.bug, DEFAULT.enabler],
+    per_area: None,
+};
 
 /// The most sessions a policy may allow in one area.
 const MAX_PER_AREA: u64 = 64;
@@ -56,11 +61,11 @@ struct Mix {
 
 /// What a policy aims for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Policy {
+pub(crate) struct Policy {
     /// The shares, in the order of `CLASSES`, adding up to 100.
-    pub(super) mix: [u64; 3],
+    pub(crate) mix: [u64; 3],
     /// The most sessions working in one area at once, when limited.
-    pub(super) per_area: Option<u64>,
+    pub(crate) per_area: Option<u64>,
 }
 
 /// The class of an issue of type `kind`, one of `github::TYPES`: a story is
@@ -138,7 +143,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Policy, Error> {
 
 /// The policy as committed on `branch` in `root`, or `None` when the branch
 /// has no policy file.
-pub(super) fn read(root: &Path, branch: &str, deadline: Instant) -> Result<Option<Policy>, Error> {
+pub(crate) fn read(root: &Path, branch: &str, deadline: Instant) -> Result<Option<Policy>, Error> {
     blob(root, branch, PATH, LIMIT, deadline)?
         .map(|bytes| parse(&bytes))
         .transpose()

@@ -117,6 +117,8 @@ return.
 | `langspan check status WORKSPACE` | Which recorded results apply to the tree as it is now. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check auto WORKSPACE` | Runs a check after each session's batch of writes, when turned on. | [Automatic checks](../usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes) |
 | `langspan wake enable WORKSPACE --host claude-code` | Starts Claude Code headless, in a Git worktree of its own, for an owner message nobody has taken. Off until enabled; an owner grant. | [Wake an agent](../usage/wake-an-agent.md) |
+| `langspan dispatch run --queue FILE --max N` | Keeps up to N Claude Code agents working through a queue of GitHub issues in this checkout, on their own sign-in. Off until `"dispatch": true` is in `config.json`. | [Dispatch agents](../usage/dispatch-agents.md) |
+| `langspan dispatch status` | Whether dispatch is on, its loop, and the agents it started that still run. | [Dispatch agents](../usage/dispatch-agents.md) |
 | `langspan wake disable WORKSPACE` | Turns wake off. | [Wake an agent](../usage/wake-an-agent.md) |
 | `langspan check flaky WORKSPACE` | Tests that flipped on unchanged code. | [Tests that flip on unchanged code](../usage/checks-and-landing.md#tests-that-flip-on-unchanged-code) |
 

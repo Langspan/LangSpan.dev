@@ -92,6 +92,7 @@ pub mod briefing_stats;
 mod collisions;
 pub mod count;
 pub mod dashboard;
+pub mod dispatch;
 pub mod git_trouble;
 pub mod notify;
 mod report;
