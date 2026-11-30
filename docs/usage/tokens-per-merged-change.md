@@ -1,8 +1,16 @@
 # Tokens per merged change
 
+**For:** teams that want to watch the token overhead of their whole process
+over time.
+**Covers:** `langspan tokens`, its options and `--json` fields, how each
+figure is computed and what it can't tell you.
+**Before you start:** Claude Code transcripts on this machine, and a local
+repository with the branch changes merge onto. No coordinator is needed.
+
+## Show tokens per merged change
+
 `tokens` shows how many Claude Code tokens each merged change took, day by
-local day. It's a way to watch the token overhead of the whole process over
-time. It doesn't measure what LangSpan adds or saves: the
+local day. It doesn't measure what LangSpan adds or saves: the
 [coordination benchmark](../../benchmarks/coordination/README.md) is the
 controlled measurement.
 
@@ -22,50 +30,71 @@ Confounders:
 
 The figures in this example are illustrative, not a measurement.
 
-`--onto BRANCH` names the branch changes merge onto, in the repository at
-`--root` (default: the current directory). `--days N` sets how many local
-days to show, ending today: 14 by default, at most 90. It needs no
-coordinator and changes nothing.
+| Option | Effect |
+| --- | --- |
+| `--onto BRANCH` | The branch changes merge onto. |
+| `--root DIR` | The repository; the current directory by default. |
+| `--days N` | How many local days to show, ending today: 14 by default, at most 90. |
+| `--json` | The fields below. |
+
+`tokens` changes nothing.
 
 ## The method
+
+```mermaid
+flowchart LR
+    Tx["Claude Code transcripts<br/>under projects"] -->|"usage per message ID, once"| Days["Tokens by local day"]
+    Git["First-parent commits<br/>of --onto"] -->|"committer time"| Merged["Merged changes by local day"]
+    Days -->|"divided by"| Per["Tokens per change"]
+    Merged -->|"into"| Per
+```
+
+*Figure 1. `tokens` sums transcript usage by local day, counts the merged
+changes on the same days, and divides one by the other.*
 
 The same transcripts, history and time zone always give the same answer,
 whatever order the files are read in.
 
-- **Tokens** are the `usage` of every `assistant` line in the `.jsonl`
-  transcripts under `projects` in the Claude Code folder: `CLAUDE_CONFIG_DIR`
-  when it's set, else `~/.claude`. Claude Code writes one line per content
-  block, each repeating its message's usage, and a resumed session copies
-  earlier lines into its new file, so each message ID is counted once. Each
-  count takes its largest value across those copies, and the message falls on
-  the day of its earliest time.
-- **Total** is input, cache writes, cache reads and output.
-  **Uncached input** is input and cache writes: what wasn't served from the
-  cache. **Output** is output tokens. No dollar amounts are shown.
-- **A merged change** is a first-parent commit of `--onto`, on the local day
-  of its committer time. Every first-parent commit is visited, so one whose
-  date is older than its parent's doesn't hide the commits before it.
-- **A process change** is a merged change that touches an `AGENTS.md`, a
-  `CLAUDE.md` or a file under `.claude/`, including renaming one away. The
-  day shows those paths.
-- **Per change** is the day's tokens divided by its merged changes, rounded
-  down. A day without a merged change shows its tokens and no per-change
-  figure.
-- Days are local, in the system's time zone (`TZ` is honored).
+| Term | Definition |
+| --- | --- |
+| Tokens | The `usage` of every `assistant` line in the `.jsonl` transcripts under `projects` in the Claude Code folder: `CLAUDE_CONFIG_DIR` when it's set, else `~/.claude`. |
+| Total | Input, cache writes, cache reads and output. |
+| Uncached input | Input and cache writes: what wasn't served from the cache. |
+| Output | Output tokens. No dollar amounts are shown. |
+| A merged change | A first-parent commit of `--onto`, on the local day of its committer time. Every first-parent commit is visited, so one whose date is older than its parent's doesn't hide the commits before it. |
+| A process change | A merged change that touches an `AGENTS.md`, a `CLAUDE.md` or a file under `.claude/`, including renaming one away. The day shows those paths. |
+| Per change | The day's tokens divided by its merged changes, rounded down. A day without a merged change shows its tokens and no per-change figure. |
+| Days | Local, in the system's time zone (`TZ` is honored). |
+
+Claude Code writes one line per content block, each repeating its message's
+usage. A resumed session copies earlier lines into its new file. So each
+message ID is counted once: each count takes its largest value across those
+copies, and the message falls on the day of its earliest time.
+
+### What is read
 
 Only the message ID, time and the four usage counts are kept from each line.
-Prompts, code, tool output and credentials are not stored or printed. Only
-files changed during the window (and the day before it) are read. Links
-aren't followed, the walk goes four directories deep, and a line over 4 MiB
-is skipped. Lines with a usage that can't be read (one still being written,
-say) are counted and shown, not guessed. More than 20,000 transcripts changed
-in the window is an error: ask for fewer days.
+Prompts, code, tool output and credentials are not stored or printed.
 
-`--json` prints `onto`, `transcripts` (the folder read), `files`, `messages`,
-`unread_lines`, `days` and `confounders`. Each day has `day` (`YYYY-MM-DD`),
-`merged`, `tokens` and `per_change` (each with `total`, `uncached_input` and
-`output`; `per_change` is `null` without a merged change), and
-`process_changes`.
+| Bound | Detail |
+| --- | --- |
+| Files | Only files changed during the window, and the day before it. |
+| Links | Not followed. |
+| Depth | The walk goes four directories deep. |
+| Line size | A line over 4 MiB is skipped. |
+| Unreadable usage | A line whose usage can't be read (one still being written, say) is counted and shown, not guessed. |
+| Transcripts | More than 20,000 changed in the window is an error: ask for fewer days. |
+
+## JSON fields
+
+| Field | Meaning |
+| --- | --- |
+| `onto` | The branch. |
+| `transcripts` | The folder read. |
+| `files`, `messages` | How many were read. |
+| `unread_lines` | Lines whose usage couldn't be read. |
+| `days` | One entry per day: `day` (`YYYY-MM-DD`), `merged`, `tokens`, `per_change` and `process_changes`. `tokens` and `per_change` each have `total`, `uncached_input` and `output`; `per_change` is `null` without a merged change. |
+| `confounders` | The confounders printed with the answer. |
 
 ## What it can't tell you
 
@@ -75,6 +104,18 @@ The folder holds every Claude Code session on this machine, including work on
 other repositories and work that never merged, and nothing from other hosts.
 A change counts the same whatever its size.
 
-When the Claude Code folder has no `projects`, `tokens` exits 1 and says to
-set `CLAUDE_CONFIG_DIR`. When the branch can't be read it exits 1 and says to
-check `--onto` and `--root`.
+| Error | What to do |
+| --- | --- |
+| The Claude Code folder has no `projects` (exit status 1) | Set `CLAUDE_CONFIG_DIR`. |
+| The branch can't be read (exit status 1) | Check `--onto` and `--root`. |
+
+## Check that it worked
+
+Run `langspan tokens --onto main --days 1`. It prints today's line and the
+number of messages and transcripts it read.
+
+## Next steps
+
+- [Tokens per session](tokens-per-session.md)
+- [Person-touches per merged change](person-touches-per-merged-change.md)
+- [Deliver value first](value-first-delivery.md)
