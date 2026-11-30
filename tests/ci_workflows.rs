@@ -1757,6 +1757,22 @@ fn the_release_pull_request_carries_its_own_fixtures() {
         commit.contains("does not write"),
         "the patch's paths are not checked"
     );
+    // 0.21.0 (#850): the push recreated a merged pull request's deleted
+    // branch and reported success. The branch is read first: a missing one
+    // fails the job, a moved one gets nothing.
+    let read = commit
+        .find("before=$(git ls-remote")
+        .expect("the release branch is not read before the push");
+    assert!(read < commit.find("git push").unwrap(), "{commit}");
+    assert!(
+        commit.contains("if [ -z \"$before\" ]; then")
+            && commit.contains("::error::The release branch is gone"),
+        "{commit}"
+    );
+    assert!(
+        commit.contains("if [ \"$before\" != \"$HEAD_SHA\" ]; then"),
+        "{commit}"
+    );
     assert!(job(&release, "release-fixtures").contains("bash scripts/release-fixtures.sh --check"));
     assert!(
         job(&release, "release-fixtures-pr")

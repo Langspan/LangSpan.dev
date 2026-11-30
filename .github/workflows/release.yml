@@ -175,8 +175,10 @@ jobs:
   # pushes it to the release branch, as the release app so the pull
   # request's checks run again. Nothing from the checkout runs here, and the
   # patch may touch only the paths the script writes. When release-please
-  # rewrote the branch meanwhile, the push is refused and nothing is lost:
+  # rewrote the branch meanwhile, nothing is pushed and nothing is lost:
   # that rewrite started a run that builds the fixtures of the new head.
+  # When the branch is gone, its pull request merged without the fixtures,
+  # and the job fails instead of recreating the branch.
   release-pr-fixtures-push:
     name: Push the fixtures to the release pull request
     needs: [release-please, release-pr-fixtures]
@@ -223,6 +225,18 @@ jobs:
           git -c user.name="$SLUG[bot]" -c user.email="$SLUG[bot]@users.noreply.github.com" \
             commit -q -m "test: golden stores and frozen event-type list of v$VERSION (ADR 0058)"
           remote="https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git"
+          # 0.21.0 (#850): the pull request merged before its fixtures were
+          # built, its branch was deleted, and a plain push recreated the
+          # branch and reported success. Read the branch first.
+          before=$(git ls-remote "$remote" "refs/heads/$BRANCH" | cut -f1)
+          if [ -z "$before" ]; then
+            echo "::error::The release branch is gone: its pull request merged before its fixtures were pushed (ADR 0058). Merge a release pull request only after its Linux check passes. release-fixtures-pr adds this release's fixtures after publishing."
+            exit 1
+          fi
+          if [ "$before" != "$HEAD_SHA" ]; then
+            echo "The release branch moved from $HEAD_SHA to $before while the fixtures were built; the run that moved it builds them again."
+            exit 0
+          fi
           if git push "$remote" "HEAD:refs/heads/$BRANCH"; then
             exit 0
           fi
