@@ -1,0 +1,1 @@
+List a workspace's standing decisions, newest first, with author and time

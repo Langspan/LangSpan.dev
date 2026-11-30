@@ -47,11 +47,13 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_collisions` | Read the refusals nobody has reconciled yet: kind, paths, both sessions and whether each is open, resolved or expired |
 | `langspan_commit_mine` | Commit only this session's own uncommitted changes in a shared checkout, with the owner's identity and hooks |
 | `langspan_complete` | Complete a currently valid held admission |
+| `langspan_decide` | Record a standing decision about named files: `keep` lines that must stay, `avoid` lines that must not come back; a write that reverses one is held once |
+| `langspan_decisions` | List a workspace's standing decisions, newest first, with author and time |
 | `langspan_doctor` | Read the same findings as `langspan doctor --json`: coordinator state, hooks per host, missing events, publication; changes nothing, so a fix stays the person's own command |
 | `langspan_events` | Read an ordered page of persisted events |
 | `langspan_examples` | Read the worked examples finished, checked tasks left: task, files, the definitions added and the helpers they called, and whether each is still fresh |
 | `langspan_flaky_tests` | Read which tests are known to flip on unchanged code, with runs, flips and the age of the last flip |
-| `langspan_forget` | Remove a remembered note by ID |
+| `langspan_forget` | Remove a remembered note or a standing decision by ID |
 | `langspan_handoff` | Leave a message for the next other session to take up |
 | `langspan_history` | A definition's recorded interface changes, newest first, with the last reported editor, its task line, nearby notes and messages, and changes back to an earlier signature; at most 50 |
 | `langspan_impact` | Find a file's exports and files mentioning those names; with `depth` 2 or 3, those files level by level |
