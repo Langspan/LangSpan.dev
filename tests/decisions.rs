@@ -244,6 +244,11 @@ fn an_edit_that_adds_an_avoided_line_is_held_once_quoting_the_decision() {
     assert_eq!(decisions[0]["author"], format!("claude-code.{ALICE}"));
     assert_eq!(decisions[0]["text"], TEXT);
     assert!(decisions[0]["recorded_ms"].as_u64().is_some(), "{listed}");
+    // People see an age, not the boot-relative count `recorded_ms` holds.
+    let (code, out) = f.cli(&["decisions", "work"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("s ago)"), "{out}");
+    assert!(!out.contains(" ms)"), "{out}");
 }
 
 #[test]
