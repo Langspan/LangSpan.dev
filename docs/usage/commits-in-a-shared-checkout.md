@@ -438,7 +438,9 @@ its lines for that session, even before that session's adoption credits them
 
 The reason shown is a message the ended session sent the adopter (addressed to
 it, or a handoff it took) or a `Task:` line both share. Neither is required, so
-the person or agent decides. The adopting session is found as for `commit
+the person or agent decides.
+
+The adopting session is found as for `commit
 --mine`. The MCP tool `langspan_adopt` does the same. `recap` names the
 transfer under both sessions, as do `status` and the dashboard.
 

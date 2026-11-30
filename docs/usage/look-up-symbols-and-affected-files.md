@@ -356,7 +356,9 @@ notice.
 
 When an indexed export disappears or its signature changes, relevant sessions
 receive an interface notice at their next prompt. The notice names files they
-work on or have read that mention the changed name. Notices stay within one
+work on or have read that mention the changed name.
+
+Notices stay within one
 physical workspace. Body-only changes produce no notice. A first indexing
 produces no change notice.
 
@@ -437,7 +439,9 @@ recorded as one private entry of kind `file`, named by its file name.
 `truncated: true` with a `next_seq` says more is recorded than one answer
 holds: more entries than `--limit`, an answer over 28 KiB, or a log with more
 than 20,000 events of the kinds a history reads before that point. Ask again
-with `--before NEXT_SEQ` (MCP: `before_seq`). Only changes the index observed
+with `--before NEXT_SEQ` (MCP: `before_seq`).
+
+Only changes the index observed
 are known: body-only changes, changes before LangSpan watched the repository,
 and commit messages are not part of it. A history is a read: it records and
 delivers nothing. MCP: `langspan_history`, whose result puts a label first
@@ -763,7 +767,9 @@ Dry run: nothing was changed. Add --apply --session ID to write it as that sessi
 The diff has no context lines (`git apply --unidiff-zero` reads it). The
 working tree is searched with `git grep` for whole-word mentions of either
 name, in tracked and untracked files that Git does not ignore, so uncommitted
-work counts. In a file of an indexed language, each identifier written as the
+work counts.
+
+In a file of an indexed language, each identifier written as the
 old name is changed: the definition's own name and every reference, matched by
 name. Nothing resolves scopes or types. A mention in a comment or a string, or
 in a file of any other kind, is listed and left as it is.

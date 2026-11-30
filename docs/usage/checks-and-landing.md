@@ -673,7 +673,9 @@ langspan example retire WORKSPACE ID --request-id ID
 The following output comes from langspan 0.16.2 in a temporary repository.
 Session `claude-code.erin` had the prompt "Add the invoices endpoint" and wrote
 `src/invoices.rs` through the hook. The hook events were written by hand in
-Claude Code's shape, not sent by a live host. `check run demo --name tests` then
+Claude Code's shape, not sent by a live host.
+
+`check run demo --name tests` then
 passed. [Host evidence](../evidence/worked-examples/README.md) records the same
 flow in Claude Code.
 
