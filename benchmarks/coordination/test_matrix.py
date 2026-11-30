@@ -428,5 +428,64 @@ class MatrixDryRun(unittest.TestCase):
         self.assertNotIn("$", text)
 
 
+def with_rework(arm, seed, outcomes, spent):
+    """RECORD with its refusals settled as OUTCOMES (H9 counts, or None when
+    not read) and SPENT input tokens in its repair round."""
+    found = record(arm, seed, repair="ran" if spent else "not_needed", repair_succeeded=True if spent else None)
+    found["refusals"] = {"status": "reported" if arm != "worktrees" else "not_applicable", "count": 0, "items": [],
+                         "sessions_registered": 2, "admissions": 2, "outcomes": outcomes}
+    found["cost"]["repair"]["tokens"] = {"input": spent, "cache_read": 0, "cache_creation": 0, "output": 0}
+    return found
+
+
+class ReworkPerOutcome(unittest.TestCase):
+    """The summary's rework per refusal outcome (issue #846), from recorded
+    trials: pure functions over records, no coordinator."""
+
+    def groups(self, records):
+        return {group["arm"]: group for group in driver.summarize(records)}
+
+    def test_rework_avoided_counts_only_adapted_refusals_against_the_paired_worktrees_arm(self):
+        groups = self.groups([
+            with_rework("worktrees", 1, None, 4000), with_rework("worktrees", 2, None, 4000),
+            with_rework("langspan", 1, {"adapted": 2}, 0),
+            with_rework("langspan", 2, {"adapted": 1, "abandoned": 1, "retried_unchanged": 1}, 1000)])
+        rework = groups["langspan"]["rework"]
+        self.assertEqual(rework["repair_tokens_mean"], {"this_arm": 500.0, "worktrees": 4000.0})
+        self.assertEqual(rework["trials"], {"this_arm": 2, "worktrees": 2})
+        # (4000 - 500) x 2 trials / 3 adapted refusals; the abandoned and
+        # retried_unchanged ones add nothing to it.
+        self.assertEqual((rework["adapted"], rework["avoided_per_adapted"]), (3, 2333))
+        self.assertEqual(rework["by_outcome"]["adapted"], {"refusals": 3, "trials": 2, "repair_tokens": 1000})
+        self.assertEqual(rework["by_outcome"]["abandoned"], {"refusals": 1, "trials": 1, "repair_tokens": 1000})
+        self.assertEqual(rework["by_outcome"]["waited"], {"refusals": 0, "trials": 0, "repair_tokens": 0})
+        self.assertEqual(groups["langspan"]["refusal_outcomes"],
+                         {**dict.fromkeys(driver.H9_OUTCOMES, 0), "adapted": 3, "abandoned": 1,
+                          "retried_unchanged": 1})
+        self.assertIsNone(groups["worktrees"]["rework"])
+        self.assertIsNone(groups["worktrees"]["refusal_outcomes"])
+
+    def test_no_estimate_without_an_adapted_refusal_or_a_worktrees_pair(self):
+        unadapted = self.groups([with_rework("worktrees", 1, None, 4000),
+                                 with_rework("langspan", 1, {"abandoned": 2, "retried_unchanged": 1}, 0)])
+        self.assertEqual(unadapted["langspan"]["rework"]["adapted"], 0)
+        self.assertIsNone(unadapted["langspan"]["rework"]["avoided_per_adapted"])
+        unpaired = self.groups([with_rework("langspan", 1, {"adapted": 2}, 0)])["langspan"]["rework"]
+        self.assertEqual((unpaired["trials"]["worktrees"], unpaired["repair_tokens_mean"]["worktrees"]), (0, None))
+        self.assertIsNone(unpaired["avoided_per_adapted"])
+        unreported = with_rework("worktrees", 1, None, 4000)
+        unreported["cost"]["repair"]["tokens"] = None
+        unknown = self.groups([unreported, with_rework("langspan", 1, {"adapted": 2}, 0)])["langspan"]["rework"]
+        self.assertIsNone(unknown["avoided_per_adapted"])
+
+    def test_a_trial_without_its_outcomes_leaves_them_unknown_never_zero(self):
+        older = record("langspan", 2)  # written before outcomes were recorded: no refusals.outcomes
+        for missing in (older, with_rework("langspan", 3, None, 0)):
+            with self.subTest(record=missing.get("refusals")):
+                group = self.groups([with_rework("langspan", 1, {"adapted": 1}, 0), missing])["langspan"]
+                self.assertIsNone(group["refusal_outcomes"])
+                self.assertIsNone(group["rework"])
+
+
 if __name__ == "__main__":
     unittest.main()
