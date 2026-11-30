@@ -8,7 +8,11 @@
 //! fetches and combines again, at most `MAX_LANDING_ATTEMPTS` times in all.
 //! Nothing is ever forced and the turn is released on every return.
 
+mod batch;
 mod deferred;
+mod turn;
+use turn::with_turn;
+pub(crate) use turn::{Run, land_batched};
 pub mod gate;
 mod hold;
 mod line;
@@ -979,84 +983,41 @@ pub fn land(
     if let Some(landed) = replayed(&state) {
         return Ok(landed);
     }
-    // The turn's deadline is short and renewed while this landing lives, so
-    // a crashed landing blocks the target only that long. Renewing stops
-    // after every attempt's fetch, combine, check if one may run, and push.
-    let one = GIT_BUDGET * 3
-        + SNAPSHOT_BUDGET * 2
-        + check_again.map_or(Duration::ZERO, |check| Duration::from_secs(check.timeout_s))
-        + Duration::from_secs(60);
-    let ttl = (hold::ttl(), one * MAX_LANDING_ATTEMPTS as u32);
-    let ttl_ms = u64::try_from(ttl.0.as_millis()).unwrap_or(u64::MAX);
-    let waited = Instant::now();
-    let turn = match wait_for_turn(
+    let turned = with_turn(
         state_dir,
         request_id,
         target,
+        check_again,
         session_id,
-        ttl_ms,
-        Duration::from_secs(wait_s),
-    )? {
-        Ok(turn) => turn,
-        Err(busy) => return Ok(*busy),
-    };
-    let waited_ms = u64::try_from(waited.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let mut attempts = Vec::new();
-    // The same request may have landed while this one waited in its place.
-    let result = hold::keep(
-        state_dir,
-        request_id,
-        target,
-        &turn,
-        ttl,
-        || match read_state(state_dir).map(|state| replayed(&state)) {
-            Ok(Some(landed)) => Ok(landed),
-            Ok(None) => attempt(
-                state_dir,
-                &root,
-                request_id,
-                target,
-                check_again,
-                &turn,
-                ttl_ms,
-                &mut attempts,
-            ),
-            Err(error) => Err(error),
+        wait_s,
+        1,
+        |root, turn, ttl_ms, attempts| {
+            // The same request may have landed while this one waited in its place.
+            match read_state(state_dir).map(|state| replayed(&state)) {
+                Ok(Some(landed)) => Ok(landed),
+                Ok(None) => attempt(
+                    state_dir,
+                    root,
+                    request_id,
+                    target,
+                    check_again,
+                    turn,
+                    ttl_ms,
+                    attempts,
+                ),
+                Err(error) => Err(error),
+            }
         },
-    )
-    .map(|mut landed| {
-        if let Landed::Landed { waited_ms: w, .. } = &mut landed {
-            *w = waited_ms;
-        }
-        landed
-    });
-    if result.is_err() && attempts.len() < MAX_LANDING_ATTEMPTS {
-        attempts.push(LandingAttempt {
-            target_oid: None,
-            commit_oid: None,
-            result: AttemptResult::Error {},
-        });
+    )?;
+    match turned {
+        Err(busy) => Ok(busy),
+        Ok((result, waited_ms)) => result.map(|mut landed| {
+            if let Landed::Landed { waited_ms: w, .. } = &mut landed {
+                *w = waited_ms;
+            }
+            landed
+        }),
     }
-    // Released on every return. If this fails, the turn's deadline ends it.
-    if let Err(error) = ask(
-        state_dir,
-        step_id(request_id, "release", &[]),
-        Command::ReleaseTurn {
-            workspace_id: target.workspace_id.clone(),
-            onto: target.onto.clone(),
-            turn_id: turn.turn_id.clone(),
-            attempts,
-        },
-    ) {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "warn",
-                "message": format!("could not release the push turn; it ends at its deadline: {error}"),
-            })
-        );
-    }
-    result
 }
 
 /// Take the push turn, waiting in line for it for at most `wait` (zero: not

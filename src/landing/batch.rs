@@ -1,0 +1,447 @@
+//! Landings in batches (issue #886, ADR 0054): one gate run for every
+//! landing that waits for the push turn, instead of one run each.
+//!
+//! A gate as thorough as CI's full lane takes most of an hour, and the push
+//! turn lets one landing run it at a time, so landings one by one cap a
+//! repository at a few dozen a day. Instead, each `land COMMIT...` first
+//! records its commits here, one small file per landing, and then waits for
+//! the turn. Whoever holds the turn lands everything recorded: the commits of
+//! every waiting landing, oldest first, cherry-picked onto the newest tip and
+//! gated once. When that run fails, the batch is split in halves and each
+//! half is tried on its own (bisection), so a change that breaks the gate or
+//! conflicts is found and refused alone while the rest land.
+//!
+//! Each landing's result is written next to its file, and its session is told
+//! through the coordinator. A landing whose process still waits reads that
+//! result when it gets the turn, without running anything. A batch carries
+//! only landings whose process still waits: one killed, or that stopped
+//! waiting, is canceled as a single landing is. Only the turn holder
+//! reads or removes waiting files, and a file is created exclusively, so no
+//! two writers share one; the same session landing the same commits twice is
+//! one landing. Commit IDs are checked as commits before they are recorded,
+//! and the files are owner-only, like the rest of the state directory.
+
+use super::{Landed, Run, Target};
+use crate::integrate::pick::{self, Picked};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const DIRECTORY: &str = "land-batch";
+const DONE: &str = "done";
+/// The most landings one batch carries; the rest wait for the next. A batch
+/// of `MAX_BATCH` makes at most `RUNS` gate runs when bisected to the end.
+pub(super) const MAX_BATCH: usize = 8;
+/// Batches one turn runs at most, to reach the landing that holds it.
+pub(super) const BATCHES: u32 = 4;
+pub(super) const RUNS: u32 = (2 * MAX_BATCH as u32 - 1) * BATCHES;
+const MAX_FILE: u64 = 64 * 1024;
+const MAX_FILES: usize = 1024;
+/// Results kept this long for a landing to read back.
+const KEPT_DONE: Duration = Duration::from_secs(7 * 24 * 3600);
+/// Picking a batch's commits, before each run.
+const PICK_BUDGET: Duration = Duration::from_secs(120);
+
+/// One landing that waits for a batch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Entry {
+    #[serde(skip)]
+    pub key: String,
+    pub session: Option<String>,
+    pub commits: Vec<String>,
+    pub queued_ms: u64,
+    /// The landing process that waits for it. A batch carries only the
+    /// landings whose process still waits: one killed or stopped is
+    /// canceled, as a single landing is.
+    pub process: Option<langspan_core::ProcessIdentity>,
+}
+
+/// How a landing ended in a batch another landing ran.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Done {
+    /// The landing record that carried it, when it landed.
+    pub landing_id: Option<String>,
+    /// Why it did not land, for a person.
+    pub failed: Option<String>,
+}
+
+fn directory(state_dir: &Path, workspace_id: &str) -> PathBuf {
+    state_dir.join(DIRECTORY).join(workspace_id)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn private_dir(path: &Path) -> Result<(), crate::Error> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    Ok(builder.create(path)?)
+}
+
+/// Write `bytes` to a new file at `path`, owner-only; `false` when it exists.
+fn create(path: &Path, bytes: &[u8]) -> Result<bool, crate::Error> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    match options.open(path) {
+        Ok(mut file) => {
+            file.write_all(bytes)?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return None;
+    }
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+/// Record a landing of `commits` by `session` for the next batch, once.
+/// Returns its key.
+pub(super) fn enqueue(
+    state_dir: &Path,
+    workspace_id: &str,
+    session: Option<&str>,
+    commits: &[String],
+) -> Result<String, crate::Error> {
+    let directory = directory(state_dir, workspace_id);
+    private_dir(&directory)?;
+    let mut fields = vec![session.unwrap_or("")];
+    fields.extend(commits.iter().map(String::as_str));
+    let key = crate::ids::wire_id("batched-landing", &fields);
+    let entry = Entry {
+        key: key.clone(),
+        session: session.map(str::to_owned),
+        commits: commits.to_vec(),
+        queued_ms: now_ms(),
+        process: crate::process::identify(std::process::id()).ok(),
+    };
+    // An earlier run of the same landing that landed is read back, not
+    // queued again (`done` answers first); one that was refused is tried
+    // again.
+    let landed_before = match done(state_dir, workspace_id, &key) {
+        Some(Done {
+            landing_id: Some(_),
+            ..
+        }) => true,
+        Some(_) => {
+            let _ = fs::remove_file(done_path(state_dir, workspace_id, &key));
+            false
+        }
+        None => false,
+    };
+    if !landed_before {
+        create(
+            &directory.join(format!("{key}.json")),
+            &serde_json::to_vec(&entry)?,
+        )?;
+    }
+    Ok(key)
+}
+
+fn done_path(state_dir: &Path, workspace_id: &str, key: &str) -> PathBuf {
+    directory(state_dir, workspace_id)
+        .join(DONE)
+        .join(format!("{key}.json"))
+}
+
+/// The result of the landing `key`, once a batch ran it.
+pub(super) fn done(state_dir: &Path, workspace_id: &str, key: &str) -> Option<Done> {
+    read_small(&done_path(state_dir, workspace_id, key))
+}
+
+/// Up to `MAX_BATCH` waiting landings, oldest first. A file that can't be
+/// read as one is left alone.
+fn waiting(state_dir: &Path, workspace_id: &str) -> Vec<Entry> {
+    let Ok(read) = fs::read_dir(directory(state_dir, workspace_id)) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<Entry> = read
+        .filter_map(Result::ok)
+        .take(MAX_FILES)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter_map(|path| {
+            let key = path.file_stem()?.to_str()?.to_owned();
+            let entry: Entry = read_small(&path)?;
+            if !waits(&entry) {
+                let _ = fs::remove_file(&path);
+                return None;
+            }
+            Some(Entry { key, ..entry })
+        })
+        .collect();
+    entries.sort_by(|a, b| (a.queued_ms, &a.key).cmp(&(b.queued_ms, &b.key)));
+    entries.truncate(MAX_BATCH);
+    entries
+}
+
+/// Whether the process that recorded `entry` still runs. Where processes
+/// can't be told apart, it is taken to.
+fn waits(entry: &Entry) -> bool {
+    entry.process.as_ref().is_none_or(|process| {
+        crate::process::identify(process.pid).is_ok_and(|now| &now == process)
+    })
+}
+
+/// Take the landing `key` out of the queue unrun, as when its process stops
+/// waiting.
+pub(super) fn leave(state_dir: &Path, workspace_id: &str, key: &str) {
+    let _ = fs::remove_file(directory(state_dir, workspace_id).join(format!("{key}.json")));
+}
+
+/// Write the result of `entry` and take it out of the queue.
+fn finish(state_dir: &Path, workspace_id: &str, entry: &Entry, result: &Done) {
+    let directory = directory(state_dir, workspace_id);
+    let written = private_dir(&directory.join(DONE)).and_then(|()| {
+        let path = done_path(state_dir, workspace_id, &entry.key);
+        let _ = fs::remove_file(&path);
+        create(&path, &serde_json::to_vec(result)?).map(|_| ())
+    });
+    if let Err(e) = written {
+        eprintln!(
+            "{}",
+            serde_json::json!({"level": "warn", "message":
+                format!("could not record how batched landing {} ended: {e}", entry.key)})
+        );
+    }
+    let _ = fs::remove_file(directory.join(format!("{}.json", entry.key)));
+}
+
+/// Remove results older than `KEPT_DONE`.
+fn prune(state_dir: &Path, workspace_id: &str) {
+    let Ok(read) = fs::read_dir(directory(state_dir, workspace_id).join(DONE)) else {
+        return;
+    };
+    for path in read
+        .filter_map(Result::ok)
+        .take(MAX_FILES)
+        .map(|e| e.path())
+    {
+        let old = fs::symlink_metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > KEPT_DONE);
+        if old {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// What one gate run, or a refusal before it, gave a set of landings.
+type Settled = Vec<(Entry, Landed)>;
+
+/// Land the waiting landings while the push turn is held, through `run`.
+/// Every one ends with a result: landed, or refused with the reason, after
+/// bisection. `request_id` is the holder's; each run gets its own from it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn settle(
+    state_dir: &Path,
+    root: &Path,
+    template: &Target,
+    request_id: &str,
+    run: &mut Run,
+) -> Result<Settled, crate::Error> {
+    let entries = waiting(state_dir, &template.workspace_id);
+    let mut runs = 0u32;
+    let mut settled = Vec::new();
+    try_together(
+        root,
+        template,
+        request_id,
+        entries,
+        run,
+        &mut runs,
+        &mut settled,
+    )?;
+    prune(state_dir, &template.workspace_id);
+    Ok(settled)
+}
+
+/// Land `entries` in one gate run; when that is refused for something one
+/// of them may cause, try each half on its own.
+fn try_together(
+    root: &Path,
+    template: &Target,
+    request_id: &str,
+    entries: Vec<Entry>,
+    run: &mut Run,
+    runs: &mut u32,
+    settled: &mut Settled,
+) -> Result<(), crate::Error> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let deadline = Instant::now() + PICK_BUDGET;
+    let mut picks = Vec::new();
+    for entry in &entries {
+        match pick::picks(root, &entry.commits, deadline) {
+            Ok(more) => picks.extend(more),
+            // A landing whose commits this checkout can't read fails alone.
+            Err(_) if entries.len() > 1 => {
+                return split(root, template, request_id, entries, run, runs, settled);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let base = crate::integrate::remote_tip(root, &template.remote, &template.onto, deadline)?;
+    let landed = match pick::pick_onto(root, &base, &picks, deadline)? {
+        Picked::Tip { tip, .. } if tip == base => Landed::NothingToLand {
+            target_oid: base,
+            attempts: Vec::new(),
+        },
+        Picked::Tip { tip, .. } => {
+            *runs += 1;
+            let target = Target {
+                branches: vec![tip],
+                ..template.clone()
+            };
+            run(&target, &format!("{request_id}-batch-{runs}"))?
+        }
+        Picked::Conflict {
+            commit,
+            paths,
+            files,
+        } => Landed::NotCombinable {
+            target_oid: base,
+            branch: commit.clone(),
+            commit: Some(commit),
+            paths,
+            conflicts: files,
+            attempts: Vec::new(),
+        },
+    };
+    let one_of_them = matches!(
+        landed,
+        Landed::CheckFailed { .. } | Landed::NotCombinable { .. } | Landed::NotRebased { .. }
+    );
+    if one_of_them && entries.len() > 1 {
+        return split(root, template, request_id, entries, run, runs, settled);
+    }
+    settled.extend(entries.into_iter().map(|entry| (entry, landed.clone())));
+    Ok(())
+}
+
+fn split(
+    root: &Path,
+    template: &Target,
+    request_id: &str,
+    mut entries: Vec<Entry>,
+    run: &mut Run,
+    runs: &mut u32,
+    settled: &mut Settled,
+) -> Result<(), crate::Error> {
+    let second = entries.split_off(entries.len() / 2);
+    try_together(root, template, request_id, entries, run, runs, settled)?;
+    try_together(root, template, request_id, second, run, runs, settled)
+}
+
+/// Record how each settled landing ended and tell its session, except
+/// `own`, which the caller reports itself.
+pub(super) fn report(state_dir: &Path, workspace_id: &str, settled: &Settled, own: &str) {
+    for (entry, landed) in settled {
+        let result = match landed {
+            Landed::Landed { landing, .. } => Done {
+                landing_id: Some(landing.landing_id.clone()),
+                failed: None,
+            },
+            other => Done {
+                landing_id: None,
+                failed: Some(failure(other)),
+            },
+        };
+        finish(state_dir, workspace_id, entry, &result);
+        if entry.key == own {
+            continue;
+        }
+        if let Some(session) = &entry.session {
+            let text = match (&result.landing_id, landed) {
+                (Some(_), Landed::Landed { landing, .. }) => format!(
+                    "Your landing of {} commit(s) landed in a batch as {} on {}; the gate passed on exactly that tree.",
+                    entry.commits.len(),
+                    landing.commit_oid,
+                    landing.onto
+                ),
+                _ => format!(
+                    "Your landing of {} commit(s) did not land: {}",
+                    entry.commits.len(),
+                    result.failed.as_deref().unwrap_or("")
+                ),
+            };
+            super::deferred::tell(state_dir, workspace_id, session, text, &entry.key);
+        }
+    }
+}
+
+/// Why `landed` is not a landing, for a person.
+fn failure(landed: &Landed) -> String {
+    match landed {
+        Landed::CheckFailed { combined, .. } => format!(
+            "the gate failed on it alone on top of the branch (tree {}); land it again to see the gate's output, fix it, commit with --mine and land again.",
+            combined.tree
+        ),
+        Landed::NotCombinable { paths, .. } => format!(
+            "it conflicts with the branch in {}; edit those files so it fits, commit with --mine and land again.",
+            paths.join(", ")
+        ),
+        Landed::NothingToLand { .. } => {
+            "the branch already has every change in it; nothing was pushed.".into()
+        }
+        other => format!(
+            "it ended as {}; land it again.",
+            serde_json::to_value(other)
+                .ok()
+                .and_then(|v| v.get("result")?.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "an unexpected result".into())
+        ),
+    }
+}
+
+/// The result for a landing a batch run by another landing settled:
+/// `Landed::Landed` read back from the coordinator, or why it did not land.
+pub(super) fn read_back(
+    state: &langspan_core::State,
+    workspace_id: &str,
+    done: &Done,
+) -> Result<Landed, crate::Error> {
+    match (&done.landing_id, &done.failed) {
+        (Some(id), _) => state
+            .landings
+            .get(workspace_id)
+            .and_then(|landings| landings.iter().find(|l| &l.landing_id == id))
+            .map(|landing| Landed::Landed {
+                landing: landing.clone(),
+                attempts: Vec::new(),
+                renames: Vec::new(),
+                notes: Default::default(),
+                waited_ms: 0,
+                replayed: true,
+                unfinished_push: None,
+            })
+            .ok_or_else(|| {
+                format!("a batch landed these commits as landing {id}, which the coordinator no longer lists; check the branch with `git log`").into()
+            }),
+        (None, failed) => Err(format!(
+            "Not landed in the batch another landing ran: {}",
+            failed.as_deref().unwrap_or("no reason was recorded")
+        )
+        .into()),
+    }
+}

@@ -214,3 +214,16 @@ The hold is read before the turn is taken, so a verdict recorded while a
 landing waits in line applies to the next landing. It holds landings
 through this coordinator only: on another machine, `land` doesn't know the
 verdict until that machine's own `promote` records one.
+
+## Batches
+
+Issue #886, 30 November 2026. On this repository the gate is CI's full lane,
+about 13 minutes of build and 45 of tests, and one landing at a time capped
+nine agents at about 20 landings a day. Landings are now recorded before
+they wait for the turn, and the turn's holder gates all recorded landings in
+one run, splitting a failing batch in halves until the landing that breaks
+it is found. That keeps the gate as thorough as it was and keeps a breaking
+change from holding back the rest. The cost is a gate run per half when a
+batch fails, at most 15 for a batch of 8; a merge queue that tests batches
+speculatively in parallel would be faster, and needs more than one machine's
+worth of builds.

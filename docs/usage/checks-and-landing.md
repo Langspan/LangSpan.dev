@@ -245,6 +245,33 @@ pushes without force, combining again when the branch moved.
 Your checkout, index and branches are not changed, so other sessions'
 uncommitted work in a shared checkout stays as it is.
 
+### Landings in batches
+
+A gate as thorough as CI's full lane can take most of an hour, and one
+landing runs it at a time. So landings go in batches: each `land` records
+its commits, then waits for the push turn, and the landing that gets the
+turn gates every recorded landing together, oldest first, in one run.
+
+```mermaid
+flowchart LR
+    Queue["Landings that waited<br/>during the last gate run"] -->|"one run"| Gate{"Gate passes on<br/>all of them?"}
+    Gate -->|"yes"| Push["Push all; each<br/>landing says LANDED"]
+    Gate -->|"no"| Halves["Try each half<br/>on its own"]
+    Halves --> Gate
+    Halves -->|"one landing left<br/>that fails"| Refuse["Refuse only it;<br/>its session is told"]
+```
+
+*Figure 3. A failing batch is split in halves until the landing that breaks
+it is found; the rest land.*
+
+| Part | Behavior |
+| --- | --- |
+| Batch | Up to 8 landings, oldest first. A turn runs batches until the holder's own landing is in one, at most 4. |
+| Bisection | A batch the gate fails, or one whose commits conflict, is split in halves and each half is tried on top of what landed, down to one landing. That one is refused as it would be alone. |
+| Each landing | A process still waiting reads its result when it gets the turn and prints it, `LANDED` included, without a run of its own. A batch carries only landings whose process still waits: one that stopped waiting (exit 7), was killed or was canceled leaves it, as a single landing does. A session whose landing another one ran is also told how it ended. Landing the same commits again reads back a landing that happened, or tries again after one that was refused. |
+| Issues | The landing that runs the batch runs `close_issue` for every landing in it. |
+| Records | One file per landing under `STATE_DIR/land-batch/WORKSPACE/`, owner-only; results are kept seven days. |
+
 | Result | Output | Exit |
 | --- | --- | --- |
 | The gate fails | Its last 40 lines first, then the outcome; nothing is pushed. | 1 |
@@ -285,7 +312,7 @@ flowchart LR
     Promote -->|"a check failed"| Red["Tells the coordinator:<br/>stop the line"]
 ```
 
-*Figure 3. `promote` keeps one pull request from the integration branch to the
+*Figure 4. `promote` keeps one pull request from the integration branch to the
 default branch up to date, merges it only when every check on the pinned head
 passed, and reports a red head to the coordinator.*
 
@@ -349,7 +376,7 @@ flowchart LR
     Green["promote: every check<br/>passed on a later head"] -->|"lifts the hold,<br/>runs the queue in order"| Queue["Each through the gate;<br/>session told how it ended"]
 ```
 
-*Figure 4. A red integration branch holds every landing that doesn't name the
+*Figure 5. A red integration branch holds every landing that doesn't name the
 failure it fixes; a green promotion lifts the hold and lands the queue in
 order.*
 
@@ -384,7 +411,7 @@ flowchart LR
     Push -->|"cannot be checked"| Refused["Refused, naming the word"]
 ```
 
-*Figure 5. The hook dry-runs an agent's push; a push that would change the
+*Figure 6. The hook dry-runs an agent's push; a push that would change the
 default branch is refused with the landing command, and a push it cannot check
 is refused too.*
 
@@ -454,7 +481,7 @@ flowchart LR
     Run -->|"check record"| Told["Sessions told once at<br/>their next briefing point"]
 ```
 
-*Figure 6. After a session's writes, the daemon waits for the workspace's
+*Figure 7. After a session's writes, the daemon waits for the workspace's
 sessions to pause, checks the exact working tree, restarts on a newer tree,
 and tells the sessions the result once.*
 
@@ -553,7 +580,7 @@ flowchart LR
     Wider -->|"passed: kept,<br/>failed: broke"| Told["Changer and sessions on<br/>mentioning files told"]
 ```
 
-*Figure 7. When a session's writes change an exported name other files
+*Figure 8. When a session's writes change an exported name other files
 mention, the wider command runs after the regular one, and its result is told
 to the changer and to sessions on the mentioning files.*
 
@@ -671,7 +698,7 @@ flowchart LR
     Offer -->|"no"| None["Not offered"]
 ```
 
-*Figure 8. A passing check after a session's last write keeps its task as a
+*Figure 9. A passing check after a session's last write keeps its task as a
 worked example, which a later session's prompt is offered once when the code
 briefing finds one of its names nearby.*
 

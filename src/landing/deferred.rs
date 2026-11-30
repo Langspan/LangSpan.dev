@@ -234,7 +234,7 @@ fn told(entry: &Waiting, outcome: &Result<gate::GatedLanding, crate::Error>) -> 
     }
 }
 
-fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
+pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("queued-landing-told", &[id]),
         Command::SendMessage {
