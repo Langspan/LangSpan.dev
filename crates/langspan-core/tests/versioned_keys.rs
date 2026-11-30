@@ -113,6 +113,7 @@ fn admit_with(
         regions,
         overwrites: Vec::new(),
         keys,
+        called: Vec::new(),
     }
 }
 

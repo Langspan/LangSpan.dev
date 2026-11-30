@@ -291,7 +291,8 @@ merged back), bring the shared checkout's branch up to date without
 disturbing the edits sessions have in progress:
 
 ```sh
-langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--json]
+langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
+                  [--upstream-wins] [--json]
 ```
 
 In this run of langspan 0.16.0, a teammate had pushed a new file and a line
@@ -343,7 +344,8 @@ integration branch changed, and a reset would drop the edit.
 
 Any of these changes nothing at all and is listed (exit 1):
 
-- the branch's own commits conflict with the incoming ones;
+- the branch's own commits conflict with the incoming ones (without
+  `--upstream-wins`, below);
 - the incoming change conflicts with an uncommitted edit, deletes an edited
   file or changes a deleted one;
 - it adds a file that is untracked here with other content;
@@ -357,6 +359,21 @@ The sessions whose edits were merged into, or whose edits hold the round back,
 get a message from the owner through the coordinator, naming the files and
 what to do. They are found from the
 [line journal](../adr/0026-commit-guard-and-commit-mine.md).
+
+### Settle a conflict with the branch's own commits
+
+In a checkout many agents share, nobody may run `git merge`, so a round
+that waits on the branch's own commits would wait for ever. With
+`--upstream-wins`, where the branch's own commits conflict with the incoming
+ones, in content or as a change against a deletion, the incoming side wins.
+Use it when those commits reach the integration branch through
+`langspan land`, which carries them as they landed. A conflict of another
+kind, such as a rename against a rename, still waits.
+
+A conflict with an uncommitted edit always waits, and the session is told.
+Keeping either side's whole hunk would undo the other side's lines in the
+working tree while the branch holds them, and the checkout would no longer
+build.
 
 ### JSON
 

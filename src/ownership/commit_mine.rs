@@ -517,7 +517,7 @@ pub(super) fn stage(
                 "--cached",
                 "--unidiff-zero",
                 "--whitespace=nowarn",
-                &patch_file.to_string_lossy(),
+                &crate::git::plain(patch_file.as_os_str()).to_string_lossy(),
             ],
             index,
             deadline,

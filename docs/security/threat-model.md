@@ -907,7 +907,21 @@ their loop runs the command; the dashboard's `gh` stays read-only.
 | Repudiation | GitHub records the pull request, its edits and the merge under the owner's sign-in; LangSpan records nothing. |
 | Information disclosure | The body carries commit IDs and subjects that are already on the pushed integration branch, and issue numbers. `gh`'s standard error is never read and its sign-in never opened. |
 | Denial of service | Fetches and every `gh` call share 120 s; each call is killed with its process group after 20 s and read up to 8 MiB. Standard input is closed and prompts are off. An unchanged title and body are not edited again. |
-| Elevation of privilege | Nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
+| Elevation of privilege | Without `snapshot`, nothing is pushed: the default branch changes only by GitHub's merge, under that branch's own rules (required reviews, checks, a merge queue). `gh` acts with whatever scopes the owner signed in with. |
+
+**Snapshot branches** (issue #877). With `"snapshot": true` in `land.json`,
+`promote` pushes one branch, `promote/` and the first 12 digits of the
+integration branch's head, with the owner's Git credentials, and opens the
+pull request from it; it closes a failed one with its branch through `gh`.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The branch name is built from a commit ID Git gave, never from repository text. Any open pull request into the default branch from a `promote/` branch counts as the snapshot; a person or tool that opens one there is trusted as the owner's. |
+| Tampering | The push is a plain `git push` of a commit to a new ref, never forced, never to the default or integration branch; a refused push opens nothing. The commit is one the integration branch already holds. |
+| Repudiation | Git and GitHub record the push, the pull request and the close under the owner's sign-in. |
+| Information disclosure | The branch carries only commits already on the pushed integration branch. |
+| Denial of service | At most one snapshot is open; a new one is pushed only when none is open or the open one failed. Spent branches are deleted with their merge or close. |
+| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The default branch still changes only by GitHub's merge under its rules. |
 
 ## Automatic checks after a session's writes
 

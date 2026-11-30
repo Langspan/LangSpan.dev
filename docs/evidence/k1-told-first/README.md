@@ -74,7 +74,8 @@ first write to a listed file after the change.
 [#917](https://github.com/Langspan/LangSpan.dev/issues/917) closes this gap.
 It holds, before admission, a write whose own content calls a changed name of
 a change the session was not told of, whether or not the call fits and
-whether or not the file is listed yet. #897 stays open for a rerun after it.
+whether or not the file is listed yet. [The rerun after
+it](../k1-told-first-calls/README.md) counts 25 of 25 told first.
 
 ## Repair, relay and cost
 

@@ -94,8 +94,21 @@ attempts.
 
 `langspan promote` opens or updates the one pull request from the integration
 branch to the default branch, using your signed-in `gh`. With `--merge`, it
-asks GitHub to merge once every check on that commit has passed. `promote`
-never pushes. The default branch's own rules, such as reviews, still apply.
+asks GitHub to merge once every check on that commit has passed. The default
+branch's own rules, such as reviews, still apply.
+
+On a busy integration branch, each landing would restart the pull request's
+checks, and a long CI run might never finish on one head. With `"snapshot":
+true` in `land.json`, the pull request comes from `promote/COMMIT` instead: a
+new branch at one head, pushed once and never forced, so its checks run to
+the end while landings go on. A failed snapshot is closed and the newest head
+gets the next one. Otherwise `promote` pushes nothing.
+
+The pull request's title is a [Conventional Commits](https://www.conventionalcommits.org/)
+message (`feat: land 12 change(s) from trunk`), so release tools that read
+the squash commit see a release-worthy type. With `"commit_override": true`,
+the body ends with a `BEGIN_COMMIT_OVERRIDE` block listing each landed
+conventional subject, which release-please reads instead of the title.
 
 ## Stop the line
 

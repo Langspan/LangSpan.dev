@@ -10,7 +10,8 @@ launches, bounds and records them), runs one repair round when the combined
 result fails, then writes a schema-valid run record.
 A refused check still writes a record. ``--agent standin`` (the default)
 runs the dry-run stand-in, which makes no model call; ``--agent claude``
-starts real Claude Code sessions and is for an operator to start by hand.
+and ``--agent codex`` start real Claude Code or Codex sessions and are for
+an operator to start by hand.
 """
 
 import argparse
@@ -33,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import backlog  # noqa: E402
+import codex_agent  # noqa: E402
 import runner  # noqa: E402
 import shared_checkout  # noqa: E402
 import stale_callers as stale  # noqa: E402
@@ -52,7 +54,7 @@ OTHER_ARMS = SHARED_ARMS + REMOTE_ARMS
 LANGSPAN_ARMS = ("langspan", "langspan_shared") + REMOTE_ARMS
 # The workspace of the one checkout every session of a shared arm uses.
 SHARED_WORKSPACE = "bench-trunk"
-AGENTS = ("standin", "claude")
+AGENTS = ("standin", "claude", "codex")
 STANDIN_MODES = ("follow", "ignore", "hedge", "workaround")
 SCHEMA_VERSION = 10
 # The record versions the summary and the results document read: a version
@@ -99,6 +101,9 @@ MAX_NOTE_BYTES = 1024 * 1024
 CLAUDE_CONFIG_ENV = "LANGSPAN_BENCH_CLAUDE_CONFIG_DIR"
 CLAUDE_BIN_ENV = "LANGSPAN_BENCH_CLAUDE"
 CLAUDE_MODEL_ENV = "LANGSPAN_BENCH_MODEL"
+# Where each real agent's sign-in folder and executable are named.
+HOME_ENVS = {"claude": CLAUDE_CONFIG_ENV, "codex": codex_agent.HOME_ENV}
+BIN_ENVS = {"claude": CLAUDE_BIN_ENV, "codex": codex_agent.BIN_ENV}
 FORBIDDEN_CLAUDE_FLAGS = ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
                           "--permission-prompt-tool", "--add-dir")
 
@@ -335,7 +340,9 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         raise ValueError("--arm %s does not run push_contention: its sessions land by integration, not by "
                          "pushing" % arm)
     if agent not in AGENTS:
-        raise ValueError("--agent must be standin or claude")
+        raise ValueError("--agent must be one of " + ", ".join(AGENTS))
+    if agent == "codex" and arm in LANGSPAN_ARMS:
+        raise ValueError("--agent codex does not run the LangSpan arms yet (issue #924)")
     if standin_mode is not None and standin_mode not in STANDIN_MODES:
         raise ValueError("--standin-mode must be one of " + ", ".join(STANDIN_MODES))
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
@@ -345,7 +352,7 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
     ignored = []
     if langspan_given and arm not in LANGSPAN_ARMS:
         ignored.append("--langspan")
-    if agent == "claude" and standin_mode is not None:
+    if agent != "standin" and standin_mode is not None:
         ignored.append("--standin-mode")
     if agent == "standin" and model:
         ignored.append(CLAUDE_MODEL_ENV)
@@ -363,10 +370,10 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
     plan = {
         "schema_version": SCHEMA_VERSION, "arm": arm, "family": family, "sessions": sessions, "seed": seed,
         "agent": agent, "standin_mode": (standin_mode or "follow") if agent == "standin" else None,
-        "model": model if agent == "claude" else None, "time_limit_s": time_limit,
+        "model": model if agent != "standin" else None, "time_limit_s": time_limit,
         "repair_time_limit_s": repair_time_limit,
         "ignored_options": ignored, "isolation": isolation(arm), "stagger_s": stagger,
-        "auto_memory": "off" if agent == "claude" else "not_applicable",
+        "auto_memory": "off" if agent != "standin" else "not_applicable",
         "allowed_tools": list(session_tools(arm)),
         "success": families.SUCCESS[family],
         "config_users": list(families.CONFIG_USERS),
@@ -414,11 +421,50 @@ def repair_denied_paths(work, sessions, arm=None):
     return peer_paths(work, sessions, None, arm)
 
 
+def agent_binary(agent):
+    """The executable of AGENT, a real one: its BIN_ENVS variable's, or the
+    agent's own name on PATH."""
+    return os.environ.get(BIN_ENVS[agent], agent)
+
+
+def agent_home(agent):
+    """AGENT's configuration directory, named by its HOME_ENVS variable, or
+    None for the stand-in. Exits naming the variable when a real agent's is
+    not set."""
+    name = HOME_ENVS.get(agent)
+    home = os.environ.get(name) if name else None
+    if name and not home:
+        raise SystemExit("set %s to the %s configuration directory to use" % (name, agent))
+    return home
+
+
+def session_argv(plan, index, prompt, skill=None):
+    """Session INDEX's command line for PLAN's real agent, denied the other
+    sessions' checkouts and the run's repositories. A Codex session that
+    lands by pushing may write to the run's remote."""
+    work = Path(plan["work"])
+    denied = peer_paths(work, plan["sessions"], index, plan["arm"])
+    if plan["agent"] == "codex":
+        writable = [work / "origin.git"] if lands_by_pushing(plan) else []
+        return codex_agent.argv(agent_binary("codex"), prompt, checkout_of(plan["arm"], work, index), denied,
+                                writable, plan.get("model"))
+    return claude_argv(agent_binary("claude"), prompt, plan["arm"], plan.get("model"), denied,
+                       push=lands_by_pushing(plan), land=land_tools(plan), skill=skill)
+
+
 def repair_argv(executable, prompt, plan):
-    """The repair session's Claude Code command line: a session of
-    REPAIR_ARM, denied everything under the run but the repair tree."""
-    return claude_argv(executable, prompt, REPAIR_ARM, plan.get("model"),
-                       repair_denied_paths(plan["work"], plan["sessions"], plan.get("arm")))
+    """The repair session's command line: a session of REPAIR_ARM, denied
+    everything under the run but the repair tree."""
+    denied = repair_denied_paths(plan["work"], plan["sessions"], plan.get("arm"))
+    if plan["agent"] == "codex":
+        # The repair tree is a worktree of WORK/repo (prepare_repair), so
+        # Git must read that repository and write its `.git`, and Codex keeps
+        # the worktree's own folder there read-only unless it is named.
+        repo = Path(plan["work"]) / "repo"
+        return codex_agent.argv(executable, prompt, plan["checkout"], [path for path in denied if path != repo],
+                                [repo / ".git", repo / ".git" / "worktrees" / Path(plan["checkout"]).name],
+                                plan.get("model"))
+    return claude_argv(executable, prompt, REPAIR_ARM, plan.get("model"), denied)
 
 
 def land_tools(plan):
@@ -504,8 +550,8 @@ def shared_memory(arm, work, argvs, envs):
 
 def session_env(plan, environ, config_dir=None, index=None):
     """The environment of session INDEX: the LangSpan arm's own coordinator
-    (in the cross-machine arm, its participant's), and for Claude Code its
-    configuration with auto memory off."""
+    (in the cross-machine arm, its participant's), for Claude Code its
+    configuration with auto memory off, and for Codex its sign-in folder."""
     env = dict(environ)
     if plan["arm"] in LANGSPAN_ARMS and plan.get("langspan"):
         # The session's own `langspan` commands must reach the coordinator
@@ -516,6 +562,8 @@ def session_env(plan, environ, config_dir=None, index=None):
     if plan["agent"] == "claude":
         env["CLAUDE_CONFIG_DIR"] = config_dir
         env[MEMORY_ENV] = "1"
+    elif plan["agent"] == "codex":
+        env["CODEX_HOME"] = config_dir
     return env
 
 
@@ -852,11 +900,7 @@ def session_main(plan_path, index):
     """Run session INDEX's agent (the runner's agent command) through the
     tool guard."""
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
-    config_dir = os.environ.get(CLAUDE_CONFIG_ENV)
-    if plan["agent"] == "claude" and not config_dir:
-        print("set %s to the Claude Code configuration directory to use" % CLAUDE_CONFIG_ENV, file=sys.stderr)
-        return 2
-    env = session_env(plan, os.environ, config_dir, index)
+    env = session_env(plan, os.environ, agent_home(plan["agent"]), index)
     # Under --stagger, a session whose task does not change the interface
     # starts after the others have had that long to change it.
     time.sleep(start_delay(plan, index))
@@ -865,9 +909,7 @@ def session_main(plan_path, index):
                 plan["standin_mode"]]
     else:
         skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] in LANGSPAN_ARMS else None
-        argv = claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), plan["prompts"][index - 1], plan["arm"],
-                           plan.get("model"), peer_paths(plan["work"], plan["sessions"], index, plan["arm"]),
-                           push=lands_by_pushing(plan), land=land_tools(plan), skill=skill)
+        argv = session_argv(plan, index, plan["prompts"][index - 1], skill)
         argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
     return guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer,
                          hooks=plan["arm"] in LANGSPAN_ARMS)
@@ -878,10 +920,11 @@ def unexpected_tools(event, allowed, hooks=False):
     an MCP server, a skill, a command or a plugin not built into the host
     in a tool list (`system`/`init`, which a host can send again later), a
     hook run, unless HOOKS (the LangSpan arms' project hooks), or a call to
-    an unlisted tool."""
+    an unlisted tool. In a Codex transcript, an item kind outside
+    codex_agent.ITEMS."""
     if not isinstance(event, dict):
         return []
-    found = []
+    found = codex_agent.unexpected(event)
     if event.get("type") == "system" and event.get("subtype") == "init":
         tools = event.get("tools")
         found += [str(tool) for tool in (tools if isinstance(tools, list) else [])
@@ -911,7 +954,8 @@ def guard_session(argv, env, allowed, sink, stop_seconds=GUARD_STOP_SECONDS, hoo
     """Run one agent session, passing its stream-json transcript to SINK
     line by line, and stop it at the first event that offers or calls a
     tool outside ALLOWED, or runs a hook unless HOOKS. The preflight is the first event's tool list,
-    which the host reports before the model's first turn. The verdict is
+    which the host reports before the model's first turn; Codex lists no
+    tools, so its `thread.started` stands for it. The verdict is
     the transcript's last line (TOOL_CHECK_TYPE); a stopped session, or
     one that never lists its tools, exits TOOL_CHECK_EXIT, so the runner
     marks the trial failed. After each line that carries tool results it
@@ -937,7 +981,8 @@ def guard_session(argv, env, allowed, sink, stop_seconds=GUARD_STOP_SECONDS, hoo
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "system" and event.get("subtype") == "init":
+        if isinstance(event, dict) and (event.get("type") == "thread.started"
+                                        or event.get("type") == "system" and event.get("subtype") == "init"):
             listed = True
         clock = stale.clock_line(event, time.monotonic_ns())
         if clock:
@@ -1296,15 +1341,11 @@ def repair_session_main(plan_path):
     """Run the repair session (the repair round's agent command) through the
     tool guard, with REPAIR_ARM's tools in every arm."""
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
-    config_dir = os.environ.get(CLAUDE_CONFIG_ENV)
-    if plan["agent"] == "claude" and not config_dir:
-        print("set %s to the Claude Code configuration directory to use" % CLAUDE_CONFIG_ENV, file=sys.stderr)
-        return 2
-    env = session_env({"arm": REPAIR_ARM, "agent": plan["agent"]}, os.environ, config_dir)
+    env = session_env({"arm": REPAIR_ARM, "agent": plan["agent"]}, os.environ, agent_home(plan["agent"]))
     if plan["agent"] == "standin":
         argv = [sys.executable, "-I", "-B", str(HERE / "standin_agent.py"), str(plan_path), "0", "repair"]
     else:
-        argv = repair_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), plan["prompt"], plan)
+        argv = repair_argv(agent_binary(plan["agent"]), plan["prompt"], plan)
         argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
     return guard_session(argv, env, session_tools(REPAIR_ARM), sys.stdout.buffer)
 
@@ -1355,7 +1396,7 @@ def repair_manifest(plan, repair_plan_path, checkout):
     python = sys.executable
     driver = str(Path(__file__).resolve())
     agent_version = ([python, "-I", "-B", "-c", "print('standin-agent')"] if plan["agent"] == "standin"
-                     else [os.environ.get(CLAUDE_BIN_ENV, "claude"), "--version"])
+                     else [agent_binary(plan["agent"]), "--version"])
     repo = plan["repo"]
     return {
         "schema_version": 1, "benchmark_id": "coordination-k1-repair",
@@ -1399,8 +1440,8 @@ def run_repair(plan, run_dir):
     }
     repair_plan_path = directory / "plan.json"
     repair_plan_path.write_text(json.dumps(repair_plan, indent=2) + "\n", encoding="utf-8")
-    if plan["agent"] == "claude":
-        repair_plan["agent_command"] = repair_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "<prompt>", repair_plan)
+    if plan["agent"] != "standin":
+        repair_plan["agent_command"] = repair_argv(agent_binary(plan["agent"]), "<prompt>", repair_plan)
         repair_plan_path.write_text(json.dumps(repair_plan, indent=2) + "\n", encoding="utf-8")
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps(repair_manifest(plan, repair_plan_path, checkout), indent=2) + "\n",
@@ -1417,7 +1458,8 @@ def run_repair(plan, run_dir):
 
 def transcript_events(text):
     """Every JSON object of a stream-json transcript, in order (or the
-    single object of a json one)."""
+    single object of a json one). A Codex transcript, which starts a
+    thread, is read as stream-json (codex_agent.stream_json)."""
     events = []
     for line in text.splitlines():
         try:
@@ -1432,6 +1474,8 @@ def transcript_events(text):
         except ValueError:
             return []
         events = [value] if isinstance(value, dict) else []
+    if any(event.get("type") == "thread.started" for event in events):
+        return codex_agent.stream_json(events)
     return events
 
 
@@ -2013,7 +2057,7 @@ def push_section(tasks, pushing, times=(), started_at=None):
 
 def record_agent(agent):
     """The record's name for AGENT, one of AGENTS."""
-    return "standin" if agent == "standin" else "claude-code"
+    return "claude-code" if agent == "claude" else agent
 
 
 def build_record(plan, final, runner_dir, run_dir, events, started_at, total_elapsed, error=None, status=None,
@@ -2441,7 +2485,7 @@ def manifest_for(plan, clones, repo):
     python = sys.executable
     driver = str(Path(__file__).resolve())
     agent_version = ([python, "-I", "-B", "-c", "print('standin-agent')"] if plan["agent"] == "standin"
-                     else [os.environ.get(CLAUDE_BIN_ENV, "claude"), "--version"])
+                     else [agent_binary(plan["agent"]), "--version"])
     return {
         "schema_version": 1, "benchmark_id": "coordination-k1",
         "items": [{
@@ -2480,11 +2524,12 @@ def refuse_shared_memory(plan, argvs, envs):
 def preflight(args, plan):
     """What must hold before anything is prepared. Returns the langspan
     binary for the LangSpan arm; raises Refused with the reason."""
+    name = HOME_ENVS.get(args.agent)
+    config_dir = os.environ.get(name) if name else None
+    if name and not (config_dir and Path(config_dir).is_dir()):
+        raise Refused("--agent %s needs %s set to an existing %s configuration directory"
+                      % (args.agent, name, args.agent))
     if args.agent == "claude":
-        config_dir = os.environ.get(CLAUDE_CONFIG_ENV)
-        if not config_dir or not Path(config_dir).is_dir():
-            raise Refused("--agent claude needs %s set to an existing Claude Code configuration directory"
-                          % CLAUDE_CONFIG_ENV)
         work = Path(plan["work"])
         refuse_shared_memory(plan, [
             claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "", plan["arm"], plan["model"],
@@ -2537,14 +2582,11 @@ def run(args):
         plan["state_dir"] = str(next(iter(states.values())))
         if remote:
             plan["state_dirs"] = {name: str(path) for name, path in states.items()}
-    if args.agent == "claude":
+    if args.agent != "standin":
         # The exact command each session runs, with its prompt from `prompts`
         # and, in the LangSpan arm, the skill its checkout holds.
         plan["agent_commands"] = [
-            claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "<prompts[%d]>" % (index - 1), plan["arm"],
-                        plan["model"], peer_paths(work, plan["sessions"], index, plan["arm"]),
-                        push=lands_by_pushing(plan),
-                        land=land_tools(plan), skill=skill_placeholder(plan["arm"]))
+            session_argv(plan, index, "<prompts[%d]>" % (index - 1), skill_placeholder(plan["arm"]))
             for index in range(1, plan["sessions"] + 1)]
     coordinator_state = outcomes = None
     try:

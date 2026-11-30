@@ -1,0 +1,1 @@
+`admit_tool`'s `called`: the names a tool write calls, so a write calling a name another session's interface notice changed is held once, as a write to a listed file is, before any scan lists the file (issue #917)

@@ -217,6 +217,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["catch-up"],
+        switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root"],
         ..Flags::NONE
     },

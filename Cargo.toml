@@ -97,6 +97,11 @@ path = "tests/live/claude_revert_hold.rs"
 name = "claude_decision_hold"
 path = "tests/live/claude_decision_hold.rs"
 
+# Issue #917: a new file calling a peer's changed function is held once, then written; ignored.
+[[test]]
+name = "claude_interface_calls"
+path = "tests/live/claude_interface_calls.rs"
+
 # Issue #24: a heredoc rewrite from an old read is refused once, then admitted; ignored.
 [[test]]
 name = "claude_heredoc"

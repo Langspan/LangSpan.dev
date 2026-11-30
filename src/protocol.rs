@@ -59,6 +59,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("intent_contracts", None),
     ("intent_frames", None),
     ("intent_overlaps", None),
+    ("interface_calls", None),
     ("interface_held", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_held", None),
@@ -858,8 +859,16 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
         Command::SendMessage { sender_source, .. } if !granted.has("sender_source") => {
             *sender_source = None;
         }
-        // Decided per file, as ADR 0043 keeps a request without keys.
-        Command::AdmitTool { keys, .. } if !granted.has("versioned_keys") => keys.clear(),
+        Command::AdmitTool { keys, called, .. } => {
+            // Decided per file, as ADR 0043 keeps a request without keys.
+            if !granted.has("versioned_keys") {
+                keys.clear();
+            }
+            // Held for listed files only, as before issue #917.
+            if !granted.has("interface_calls") {
+                called.clear();
+            }
+        }
         _ => {}
     }
 }

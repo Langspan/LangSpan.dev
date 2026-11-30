@@ -14,6 +14,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// How long a test waits for a coordinator it started, at most: a guard
+/// against a hang, not a margin; on a busy machine a start can take far
+/// longer than any fixed margin, and no test here checks how long (#887).
+const START_HANG: Duration = Duration::from_secs(300);
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Scratch(PathBuf);
@@ -256,7 +261,7 @@ fn daemon(state: &Path) -> Daemon {
         .spawn()
         .unwrap();
     let daemon = Daemon(child);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + START_HANG;
     while UnixStream::connect(state.join("daemon.sock")).is_err() {
         assert!(Instant::now() < deadline, "daemon did not become ready");
         std::thread::sleep(Duration::from_millis(10));

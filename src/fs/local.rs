@@ -140,16 +140,31 @@ pub(crate) fn replace_private(
     name: &str,
     bytes: &[u8],
 ) -> Result<(), crate::Error> {
-    use std::io::Write;
     private_directory(directory)?;
-    let temporary = directory.join(format!(".{name}.{}.tmp", std::process::id()));
-    let written = (|| -> Result<(), crate::Error> {
-        let mut file = new_private_file(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, directory.join(name))?;
-        Ok(())
-    })();
+    Ok(replace_file(&directory.join(name), bytes, true)?)
+}
+
+/// Replaces `path` whole with `bytes`, owner-only, through a new file beside
+/// it and a rename, so a reader never sees half of it. The new file's name is
+/// `.NAME.tmp-PID`: a listing that matches an extension or skips dot files
+/// never sees it. `sync` puts the bytes on disk before the rename.
+#[cfg(any(unix, windows))]
+pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
+    use std::io::Write;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let temporary = path.with_file_name(format!(
+        ".{}.tmp-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&temporary);
+    // Closed before the rename, which Windows needs to replace a file.
+    let written = new_private_file(&temporary)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            if sync { file.sync_all() } else { Ok(()) }
+        })
+        .and_then(|()| fs::rename(&temporary, path));
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }

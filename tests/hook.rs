@@ -73,7 +73,7 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + support::DAEMON_START_HANG;
         while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
@@ -377,6 +377,7 @@ fn a_matching_independently_committed_admission_is_completed_by_the_post_event()
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: Vec::new(),
+            called: Vec::new(),
         },
     );
     assert!(matches!(committed.outcome, Outcome::Admitted { .. }));

@@ -312,7 +312,8 @@ impl Session<'_> {
             let alert = match self.attach(ids) {
                 Ok(()) => {
                     let contents = [(key.clone(), body)];
-                    self.break_alert(ids, std::slice::from_ref(&key), &[], &contents)
+                    let calls = self.written_calls(std::slice::from_ref(&key), &[], &contents);
+                    self.break_alert(ids, calls)
                 }
                 Err(failure) => Some((
                     None,

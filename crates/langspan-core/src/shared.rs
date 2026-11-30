@@ -396,11 +396,13 @@ pub(crate) fn concerned_paths(state: &State, me: &Session, now_ms: u64) -> BTree
 /// `concerned` (the files `me` works on or has read), within the briefing
 /// horizon and not of `me`'s own making: each notice's ID and what a
 /// briefing shows of it. One rule for the briefing and for between-step
-/// delivery (issue #214).
+/// delivery (issue #214). A notice that changed one of the `called` names
+/// touches all of `concerned`, listed or not (issue #917).
 pub(crate) fn interface_impacts<'a>(
     state: &'a State,
     me: &'a Session,
     concerned: &'a BTreeSet<String>,
+    called: &'a [String],
     now_ms: u64,
 ) -> impl Iterator<Item = (String, InterfaceImpact)> + 'a {
     // A change made in another worktree of the repository reaches this
@@ -435,12 +437,17 @@ pub(crate) fn interface_impacts<'a>(
                     .map(|file| &file.path)
                     .collect()
             };
-            let affected: Vec<String> = here
+            let mut affected: Vec<String> = here
                 .into_iter()
                 .filter(|path| concerned.contains(*path))
                 .take(BRIEF_PATHS)
                 .cloned()
                 .collect();
+            // A write calling a changed name depends on it before any scan
+            // has listed its file.
+            if affected.is_empty() && notice.changes.iter().any(|c| called.contains(&c.name)) {
+                affected = concerned.iter().take(BRIEF_PATHS).cloned().collect();
+            }
             (!affected.is_empty()).then(|| {
                 (
                     notice.notice_id.clone(),
@@ -482,18 +489,20 @@ pub(crate) fn told_of(state: &State, session_id: &str, notice_id: &str) -> bool 
 }
 
 /// The interface hold (issue #881): a host's write to a file that mentions a
-/// name another session changed, from a session not yet told of that change,
-/// is refused, and the refusal tells it. So no write to a file a notice lists
-/// is admitted before its session was told; the retry is admitted.
+/// name another session changed, or whose text calls that name (`called`,
+/// issue #917), from a session not yet told of that change, is refused, and
+/// the refusal tells it. So no such write is admitted before its session was
+/// told; the retry is admitted.
 pub(crate) fn interface_hold(
     state: &State,
     me: &Session,
     paths: &[String],
+    called: &[String],
     now_ms: u64,
 ) -> Option<Decision> {
     let written: BTreeSet<String> = paths.iter().cloned().collect();
     let (notice_ids, changes): (Vec<String>, Vec<InterfaceImpact>) =
-        interface_impacts(state, me, &written, now_ms)
+        interface_impacts(state, me, &written, called, now_ms)
             .filter(|(id, _)| !told_of(state, &me.session_id, id))
             .take(BRIEF_INTERFACE_NOTICES)
             .unzip();

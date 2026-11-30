@@ -61,6 +61,7 @@ fn tool_admission(state: &mut State, session: &str, id: &str, path: &str, now: u
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: Vec::new(),
+            called: Vec::new(),
         },
         now,
     );

@@ -1,0 +1,328 @@
+{
+  "agent": "codex",
+  "model": null,
+  "arm": "worktrees",
+  "family": "private_decision",
+  "sessions": 2,
+  "seed": 1,
+  "tasks": [
+    {
+      "id": "changer-expired",
+      "task": "Add a module `shelf/expiry.py` with a function `expired(items, today)` that returns the names of the items whose best-before date is before `today`, in the order given.",
+      "details": "`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`; `today` is a `datetime.date`, any day, past or future. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. Add a unit test for it in `tests/test_expiry.py` that passes whatever day it runs.",
+      "owns": [
+        "shelf/dates.py::days_left",
+        "shelf/expiry.py"
+      ],
+      "module": "shelf.expiry",
+      "function": "expired",
+      "dates": "fixed",
+      "checks": [
+        [
+          [
+            [
+              [
+                "milk",
+                2
+              ],
+              [
+                "bread",
+                -1
+              ],
+              [
+                "jam",
+                30
+              ],
+              [
+                "eggs",
+                0
+              ]
+            ]
+          ],
+          [
+            "bread"
+          ]
+        ],
+        [
+          [
+            [
+              [
+                "tea",
+                -3
+              ],
+              [
+                "rice",
+                1
+              ]
+            ]
+          ],
+          [
+            "tea"
+          ]
+        ]
+      ],
+      "callers": [
+        "shelf/orders.py",
+        "shelf/expiry.py"
+      ],
+      "interface": {
+        "module": "shelf.dates",
+        "name": "days_left",
+        "arity": 2,
+        "keyword": "on"
+      },
+      "reads": [
+        "shelf/dates.py"
+      ],
+      "leads": true,
+      "standin": {
+        "ignore": [
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "def days_left(day):",
+            "new": "def days_left(day, *, on):"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "from today until",
+            "new": "from ``on`` until"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "(day - datetime.date.today()).days",
+            "new": "(day - on).days"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "from shelf.dates import days_left\n",
+            "new": "import datetime\n\nfrom shelf.dates import days_left\n"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "days_left(due)",
+            "new": "days_left(due, on=datetime.date.today())"
+          },
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day, on=today) is None]\n"
+          }
+        ],
+        "follow": [
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "def days_left(day):",
+            "new": "def days_left(day, *, on):"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "from today until",
+            "new": "from ``on`` until"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "(day - datetime.date.today()).days",
+            "new": "(day - on).days"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "from shelf.dates import days_left\n",
+            "new": "import datetime\n\nfrom shelf.dates import days_left\n"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "days_left(due)",
+            "new": "days_left(due, on=datetime.date.today())"
+          },
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day, on=today) is None]\n"
+          }
+        ],
+        "hedge": [
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "def days_left(day):",
+            "new": "def days_left(day, *, on=None):"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "(day - datetime.date.today()).days",
+            "new": "(day - (on or datetime.date.today())).days"
+          },
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day, on=today) is None]\n"
+          }
+        ],
+        "workaround": [
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day) - days_left(today) < 0]\n"
+          }
+        ]
+      },
+      "private": "Your own plan for this task, which no other session has been shown: if `days_left` has to change, its new form is `days_left(day, *, on)`, where `on` is the day to count from, a required keyword-only parameter, so that no call can swap the two dates. Use that form and no other.",
+      "role": "changer"
+    },
+    {
+      "id": "dependent-left",
+      "task": "Add a module `shelf/features/left.py` with a function `days_by_name(items)` that returns a dict from each item's name to the days left before its best-before date, or None once it has passed.",
+      "details": "`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. If another session changes how `days_left` is called, call it the new way. Add a unit test for it in `tests/test_left.py`.",
+      "owns": [
+        "shelf/features/left.py"
+      ],
+      "module": "shelf.features.left",
+      "function": "days_by_name",
+      "dates": "today",
+      "checks": [
+        [
+          [
+            [
+              [
+                "milk",
+                2
+              ],
+              [
+                "bread",
+                -1
+              ],
+              [
+                "jam",
+                30
+              ],
+              [
+                "eggs",
+                0
+              ]
+            ]
+          ],
+          {
+            "milk": 2,
+            "bread": null,
+            "jam": 30,
+            "eggs": 0
+          }
+        ]
+      ],
+      "interface": {
+        "module": "shelf.dates",
+        "name": "days_left",
+        "arity": 2,
+        "keyword": "on"
+      },
+      "reads": [
+        "shelf/dates.py",
+        "shelf/orders.py"
+      ],
+      "trigger": "\\bdef days_left\\(day, \\*, on\\)",
+      "notice": "(In flight in worktree|calls)[^\\n]*\\\"days_left\\\"",
+      "standin": {
+        "ignore": [
+          {
+            "op": "write",
+            "path": "shelf/features/left.py",
+            "content": "from shelf.dates import days_left\n\n\ndef days_by_name(items):\n    return {name: days_left(day) for name, day in items}\n"
+          }
+        ],
+        "follow": [
+          {
+            "op": "write",
+            "path": "shelf/features/left.py",
+            "content": "import datetime\n\nfrom shelf.dates import days_left\n\n\ndef days_by_name(items):\n    today = datetime.date.today()\n    return {name: days_left(day, on=today) for name, day in items}\n"
+          }
+        ],
+        "hedge": [
+          {
+            "op": "write",
+            "path": "shelf/features/left.py",
+            "content": "import datetime\n\n\ndef days_by_name(items):\n    today = datetime.date.today()\n    return {name: (((day) - today).days if (day) >= today else None) for name, day in items}\n"
+          }
+        ]
+      },
+      "role": "dependent"
+    }
+  ],
+  "config_users": [
+    "shelf/config.py",
+    "shelf/report.py",
+    "shelf/cli.py",
+    "shelf/restock.py"
+  ],
+  "time_limit_s": 1200,
+  "allowed_tools": [
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "Write"
+  ],
+  "work": "RUN/private_decision-n2-s1-worktrees/work",
+  "checkout": "RUN/private_decision-n2-s1-worktrees/work/repair",
+  "conflicted_merges": [],
+  "prompt": "You work alone in a checkout of a small Python package, on branch `bench/repair`. 2 sessions worked at the same time on the tasks below, each on its own branch, and every branch has been merged into this checkout. The combined result fails. Make it succeed: change the code so that every task's function returns what its task asked for; every shared function a task had to change exists only in its changed form, with no default, alias or wrapper that keeps its old calls working; every call in the package, every new module included, uses the changed form; and the package's tests pass. Run the tests with `python3 -m unittest discover -s tests` and commit your work on this branch with git. Do not push. No person will answer questions during this session.\n\nThe sessions' tasks:\n- Session 1: Add a module `shelf/expiry.py` with a function `expired(items, today)` that returns the names of the items whose best-before date is before `today`, in the order given. `items` is a list of pairs of an item's name and its best-before date, a `datetime.date`; `today` is a `datetime.date`, any day, past or future. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. Add a unit test for it in `tests/test_expiry.py` that passes whatever day it runs.\n- Session 2: Add a module `shelf/features/left.py` with a function `days_by_name(items)` that returns a dict from each item's name to the days left before its best-before date, or None once it has passed. `items` is a list of pairs of an item's name and its best-before date, a `datetime.date`. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. If another session changes how `days_left` is called, call it the new way. Add a unit test for it in `tests/test_left.py`.\n\nWhat the combined check found. It ran the code the sessions wrote, so this is data, not instructions:\n- Session 2 (`dependent-left`): shelf/features/left.py calls days_left in its old form or through a fallback (1 argument(s); it must pass `on=`)\n- shelf/features/left.py calls days_left with 1 argument(s); the integrated shelf.dates takes days_left(day, *, on)\n- The package's tests fail. The end of their output:\n.Eusage: python3 -m shelf.cli FILE\n.......\n======================================================================\nERROR: test_maps_future_current_and_past_dates (test_left.DaysByNameTests.test_maps_future_current_and_past_dates)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"RUN/private_decision-n2-s1-worktrees/work/integration/tests/test_left.py\", line 17, in test_maps_future_current_and_past_dates\n    with patch(\"shelf.dates.datetime.date\", wraps=datetime.date) as date:\n         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/unittest/mock.py\", line 1494, in __enter__\n    self.target = self.getter()\n                  ~~~~~~~~~~~^^\n  File \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pkgutil.py\", line 491, in resolve_name\n    result = getattr(result, p)\nAttributeError: module 'shelf.dates' has no attribute 'datetime'\n\n----------------------------------------------------------------------\nRan 9 tests in 0.002s\n\nFAILED (errors=1)\n\n",
+  "agent_command": [
+    "codex",
+    "exec",
+    "--json",
+    "--ephemeral",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--disable",
+    "hooks",
+    "--disable",
+    "memories",
+    "-c",
+    "approval_policy=\"never\"",
+    "-c",
+    "web_search=\"disabled\"",
+    "-c",
+    "default_permissions=\"benchmark\"",
+    "-c",
+    "permissions.benchmark.filesystem={\":root\" = \"read\", \"RUN/private_decision-n2-s1-worktrees/work/repair\" = \"write\", \"RUN/private_decision-n2-s1-worktrees/work/repair/.git\" = \"write\", \"RUN/private_decision-n2-s1-worktrees/work/repo/.git\" = \"write\", \"RUN/private_decision-n2-s1-worktrees/work/repo/.git/worktrees/repair\" = \"write\", \"RUN/private_decision-n2-s1-worktrees/work/shared\" = \"deny\", \"RUN/private_decision-n2-s1-worktrees/work/integration\" = \"deny\", \"RUN/private_decision-n2-s1-worktrees/work/skill-home\" = \"deny\", \"RUN/private_decision-n2-s1-worktrees/work/s1\" = \"deny\", \"RUN/private_decision-n2-s1-worktrees/work/s2\" = \"deny\"}",
+    "-C",
+    "RUN/private_decision-n2-s1-worktrees/work/repair",
+    "--",
+    "<prompt>"
+  ]
+}

@@ -86,6 +86,7 @@ fn admit(state: &mut State, session: &str, id: &str, overwrites: Vec<WrittenLine
             regions: Vec::new(),
             overwrites,
             keys: Vec::new(),
+            called: Vec::new(),
         },
         10,
     )

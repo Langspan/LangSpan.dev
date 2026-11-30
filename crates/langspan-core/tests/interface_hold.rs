@@ -1,14 +1,15 @@
 //! The interface hold (issue #881): no host write to a file that an
-//! interface notice lists is admitted from a session not yet told of that
-//! notice. The refusal tells it, so the retry is admitted.
+//! interface notice lists, or whose text calls a name the notice changed
+//! (issue #917), is admitted from a session not yet told of that notice.
+//! The refusal tells it, so the retry is admitted.
 //!
-//! The property runs generated sequences of interface changes, writes and
-//! between-step asks by three sessions over four files. It checks the
-//! invariant against the event stream alone: each admitted write to a file
-//! that another session's notice lists comes after an `interface_notices_told`
-//! or `interface_alerted` of that notice to the writer. It also checks that a
-//! hold names only notices that list a written file and were not told
-//! before. A failing case is saved under
+//! The property runs generated sequences of interface changes to two names,
+//! writes calling some of them and between-step asks by three sessions over
+//! four files. It checks the invariant against the event stream alone: each
+//! admitted write to a file that another session's notice lists, or calling
+//! a name it changed, comes after an `interface_notices_told` or
+//! `interface_alerted` of that notice to the writer. It also checks that a
+//! hold names only such notices, not told before. A failing case is saved under
 //! `proptest-regressions/interface_hold.txt`.
 
 use langspan_core::{
@@ -21,6 +22,7 @@ use std::collections::BTreeSet;
 
 const SESSIONS: [&str; 3] = ["s0", "s1", "s2"];
 const FILES: [&str; 4] = ["src/a.rs", "src/b.rs", "src/c.rs", "src/d.rs"];
+const NAMES: [&str; 2] = ["save", "load"];
 
 fn decided(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
     let decision = decide(state, &command, id, now);
@@ -58,8 +60,14 @@ fn ready() -> State {
     state
 }
 
-/// `by` edits `path`, changing `save`, which `dependents` mention.
-fn change(state: &mut State, id: &str, by: &str, path: &str, dependents: Vec<String>, now: u64) {
+/// `by` edits `path`, changing `name`, which `dependents` mention.
+fn change(
+    state: &mut State,
+    id: &str,
+    (by, path, name): (&str, &str, &str),
+    dependents: Vec<String>,
+    now: u64,
+) {
     observed(state, &format!("e-{id}"), by, vec![path.into()], None, now);
     let (outcome, _) = decided(
         state,
@@ -68,11 +76,11 @@ fn change(state: &mut State, id: &str, by: &str, path: &str, dependents: Vec<Str
             workspace_id: "main".into(),
             path: path.into(),
             changes: vec![InterfaceChange {
-                name: "save".into(),
+                name: name.into(),
                 kind: "function".into(),
                 change: "signature_changed".into(),
-                before: Some("fn save(x: &Item)".into()),
-                after: Some("fn save(x: &Item, sync: bool)".into()),
+                before: Some(format!("fn {name}(x: &Item)")),
+                after: Some(format!("fn {name}(x: &Item, sync: bool)")),
                 after_name: None,
                 before_name: None,
                 evidence: None,
@@ -116,12 +124,12 @@ fn observed(
     assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
 }
 
-/// A host's edit of `paths` by `by`, asking admission.
+/// A host's edit of `paths` by `by`, whose text calls `called`, asking
+/// admission.
 fn write(
     state: &mut State,
     id: &str,
-    by: &str,
-    paths: &[String],
+    (by, paths, called): (&str, &[String], &[String]),
     now: u64,
 ) -> (Outcome, Vec<Event>) {
     decided(
@@ -141,6 +149,7 @@ fn write(
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: Vec::new(),
+            called: called.to_vec(),
         },
         now,
     )
@@ -148,7 +157,7 @@ fn write(
 
 fn admitted(state: &mut State, id: &str, by: &str, path: &str, now: u64) -> bool {
     matches!(
-        write(state, id, by, &[path.into()], now).0,
+        write(state, id, (by, &[path.into()], &[]), now).0,
         Outcome::Admitted { .. }
     )
 }
@@ -161,8 +170,7 @@ fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
     change(
         &mut state,
         "n1",
-        "s0",
-        "src/a.rs",
+        ("s0", "src/a.rs", "save"),
         vec!["src/b.rs".into()],
         20,
     );
@@ -171,7 +179,7 @@ fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
     assert!(admitted(&mut state, "own", "s0", "src/b.rs", 40));
 
     let paths = ["src/b.rs".to_owned(), "src/c.rs".to_owned()];
-    let (held, events) = write(&mut state, "held", "s1", &paths, 50);
+    let (held, events) = write(&mut state, "held", ("s1", &paths, &[]), 50);
     let Outcome::InterfaceHeld { changes } = held else {
         panic!("{held:?}");
     };
@@ -195,12 +203,70 @@ fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
     assert!(!admitted(&mut state, "third", "s2", "src/b.rs", 70));
 }
 
+#[test]
+fn a_write_calling_a_changed_name_is_held_before_any_scan_lists_its_file() {
+    let mut state = ready();
+    // No scan has found a dependent yet.
+    change(&mut state, "n1", ("s0", "src/a.rs", "save"), Vec::new(), 10);
+    let paths = ["src/c.rs".to_owned()];
+    let calls = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    // A call to an unchanged name, and the changer's own call.
+    let (outcome, _) = write(&mut state, "load", ("s1", &paths, &calls(&["load"])), 20);
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+    let (outcome, _) = write(&mut state, "own", ("s0", &paths, &calls(&["save"])), 30);
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+
+    let (held, events) = write(
+        &mut state,
+        "held",
+        ("s1", &paths, &calls(&["load", "save"])),
+        40,
+    );
+    let Outcome::InterfaceHeld { changes } = held else {
+        panic!("{held:?}");
+    };
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].changes[0].name, "save");
+    assert_eq!(changes[0].affected, ["src/c.rs"]);
+    assert!(
+        matches!(
+            events.as_slice(),
+            [Event::InterfaceNoticesTold { notice_ids, via: NoticeVia::Admission, .. }]
+                if notice_ids == &["n1"]
+        ),
+        "{events:?}"
+    );
+    assert!(!state.leases.contains_key("held"));
+    let (outcome, _) = write(&mut state, "retry", ("s1", &paths, &calls(&["save"])), 50);
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+
+    // The names are bounded as a write check's calls are.
+    for called in [
+        vec![String::new()],
+        vec!["f".to_owned(); 65],
+        vec!["a\nb".to_owned()],
+    ] {
+        let (outcome, _) = write(&mut state, "bad", ("s2", &paths, &called), 60);
+        assert!(
+            matches!(&outcome, Outcome::Error { code, .. } if code == "invalid_called"),
+            "{outcome:?}"
+        );
+    }
+}
+
 #[derive(Debug, Clone)]
 enum Step {
-    /// `by` changes `save` in `path`; the notice lists the files in `mask`.
-    Change { by: usize, path: usize, mask: u8 },
-    /// `by` writes the files in `mask` (at least one), then reports the edit.
-    Write { by: usize, mask: u8 },
+    /// `by` changes `NAMES[name]` in `path`; the notice lists the files in
+    /// `mask`.
+    Change {
+        by: usize,
+        path: usize,
+        name: usize,
+        mask: u8,
+    },
+    /// `by` writes the files in `mask` (at least one), calling the names in
+    /// `calls`, then reports the edit.
+    Write { by: usize, mask: u8, calls: u8 },
     /// A between-step ask for `by`.
     Between { by: usize },
 }
@@ -216,9 +282,9 @@ fn files(mask: u8) -> Vec<String> {
 
 fn steps() -> impl Strategy<Value = Vec<Step>> {
     let step = prop_oneof![
-        1 => (0..3usize, 0..4usize, 0..16u8)
-            .prop_map(|(by, path, mask)| Step::Change { by, path, mask }),
-        3 => (0..3usize, 1..16u8).prop_map(|(by, mask)| Step::Write { by, mask }),
+        1 => (0..3usize, 0..4usize, 0..2usize, 0..16u8)
+            .prop_map(|(by, path, name, mask)| Step::Change { by, path, name, mask }),
+        3 => (0..3usize, 1..16u8, 0..4u8).prop_map(|(by, mask, calls)| Step::Write { by, mask, calls }),
         1 => (0..3usize).prop_map(|by| Step::Between { by }),
     ];
     prop::collection::vec(step, 1..40)
@@ -232,12 +298,16 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
         let now = 100 + 10 * i as u64;
         let id = format!("c{i}");
         let events = match step {
-            Step::Change { by, path, mask } => {
+            Step::Change {
+                by,
+                path,
+                name,
+                mask,
+            } => {
                 change(
                     &mut state,
                     &id,
-                    SESSIONS[*by],
-                    FILES[*path],
+                    (SESSIONS[*by], FILES[*path], NAMES[*name]),
                     files(*mask),
                     now,
                 );
@@ -251,21 +321,31 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                 };
                 decided(&mut state, &id, between, now).1
             }
-            Step::Write { by, mask } => {
+            Step::Write { by, mask, calls } => {
                 let me = SESSIONS[*by];
                 let paths = files(*mask);
-                // Other sessions' notices that list a written file, as
-                // stored: the invariant's input, not its answer.
+                let called: Vec<String> = NAMES
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| calls & (1 << i) != 0)
+                    .map(|(_, name)| (*name).to_owned())
+                    .collect();
+                // Other sessions' notices that list a written file or
+                // changed a called name, as stored: the invariant's input,
+                // not its answer.
                 let listing: Vec<String> = state
                     .interface_notices()
                     .values()
                     .flatten()
                     .filter(|n| n.by_session.as_deref() != Some(me))
-                    .filter(|n| n.dependents.iter().any(|d| paths.contains(d)))
+                    .filter(|n| {
+                        n.dependents.iter().any(|d| paths.contains(d))
+                            || n.changes.iter().any(|c| called.contains(&c.name))
+                    })
                     .map(|n| n.notice_id.clone())
                     .collect();
                 let was_told = |notice: &String| told.contains(&(me.to_owned(), notice.clone()));
-                let (outcome, events) = write(&mut state, &id, me, &paths, now);
+                let (outcome, events) = write(&mut state, &id, (me, &paths, &called), now);
                 match outcome {
                     Outcome::Admitted { lease } => {
                         if let Some(untold) = listing.iter().find(|n| !was_told(n)) {
@@ -293,7 +373,7 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                         for notice in notice_ids {
                             prop_assert!(
                                 listing.contains(notice),
-                                "held for {notice}, listing none of {paths:?}"
+                                "held for {notice}, listing none of {paths:?} nor {called:?}"
                             );
                             prop_assert!(!was_told(notice), "held again for {notice}, told before");
                         }
@@ -335,7 +415,7 @@ proptest! {
     })]
 
     #[test]
-    fn no_write_to_a_listed_file_is_admitted_before_its_session_is_told(steps in steps()) {
+    fn no_write_to_a_listed_file_or_calling_a_changed_name_is_admitted_untold(steps in steps()) {
         check(&steps)?;
     }
 }

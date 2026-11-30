@@ -7,9 +7,11 @@
 mod support;
 use support::git;
 
+use langspan::{client, protocol::Request};
+use langspan_core::{Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     fs,
     os::unix::fs::PermissionsExt,
@@ -28,6 +30,8 @@ struct World {
     daemon: Option<support::Owned>,
     /// Each held call's ID and the ID it was made again under.
     retried: RefCell<BTreeMap<String, String>>,
+    /// Where the hooks run: the workspace and its directory under `base`.
+    checkout: Cell<(&'static str, &'static str)>,
 }
 
 struct Run {
@@ -116,6 +120,7 @@ impl World {
             base,
             daemon: None,
             retried: RefCell::default(),
+            checkout: Cell::new(("app", "work")),
         };
         world.daemon = Some(support::coordinator(&state));
         let root = world.work();
@@ -131,7 +136,17 @@ impl World {
         world
     }
     fn work(&self) -> PathBuf {
-        self.base.join("work")
+        self.base.join(self.checkout.get().1)
+    }
+    fn state(&self) -> State {
+        let request = Request::new("read", Command::Status);
+        match client::call(&self.base.join("state"), &request)
+            .unwrap()
+            .outcome
+        {
+            Outcome::Status { state, .. } => state,
+            other => panic!("{other:?}"),
+        }
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -205,7 +220,7 @@ impl World {
         let output = support::hook_call(
             &self.base.join("state"),
             vendor,
-            "app",
+            self.checkout.get().0,
             &self.work(),
             &[],
             event,
@@ -392,6 +407,74 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("interface_alerted"), "{events}");
     assert!(!events.contains("let w = 3"), "{events}");
+}
+
+/// Issue #917: a dependent in another worktree writes a call to a peer's
+/// changed function in a file no scan has listed. Its first write is held
+/// with the change and takes no admission; the retry goes through, with the
+/// alert when the call breaks. Real Git worktrees: the observer must learn
+/// that both checkouts are one repository.
+#[test]
+fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lists_it() {
+    let w = World::new(true);
+    let tree = w.base.join("tree");
+    let at = tree.to_str().unwrap();
+    git(
+        &w.work(),
+        &["worktree", "add", "--quiet", "-b", "feature", at],
+    );
+    let added = w.cli(&["workspace", "add", "tree", at, "--request-id", "ws-tree"]);
+    assert_eq!(added.0, 0, "{}", added.1);
+    w.wait_for_index();
+    let deadline = Instant::now() + WAIT;
+    while w.state().workspace_git.len() < 2 {
+        assert!(Instant::now() < deadline, "repositories were not observed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    w.rewrites(
+        "alice",
+        "a1",
+        "src/api.rs",
+        "pub fn resize(width: u32, height: u32) -> u32 {\n    width * height\n}\n",
+    );
+    w.wait_for_notice("resize", "height: u32");
+
+    // A new file in the worktree: no scan can have listed it.
+    w.checkout.set(("tree", "tree"));
+    let broken = "pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n";
+    let fits = "pub fn zoom() -> u32 {\n    crate::api::resize(2, 3)\n}\n";
+    let run = w.writes("bob", "b1", "src/zoom.rs", broken);
+    let reason = run.held.as_deref().expect("held once");
+    for part in [r#""resize""#, r#""src/api.rs""#, r#""src/zoom.rs""#] {
+        assert!(reason.contains(part), "{reason}");
+    }
+    alert(&run);
+    let run = w.writes("carol", "c1", "src/zoom.rs", fits);
+    assert!(
+        run.held
+            .as_deref()
+            .is_some_and(|r| r.contains(r#""resize""#))
+    );
+    quiet(&run);
+    // Told once: the next write is not held again.
+    let run = w.writes("carol", "c2", "src/zoom.rs", fits);
+    assert!(run.held.is_none());
+    quiet(&run);
+
+    // Each held attempt took no admission: Bob was granted only his
+    // retry's, Carol her retry's and her next write's.
+    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let events: Value = serde_json::from_str(&events).unwrap();
+    let granted = |session: &str| {
+        let id = format!("claude-code.{session}");
+        let events = events["outcome"]["events"].as_array().unwrap();
+        events
+            .iter()
+            .map(|recorded| &recorded["event"])
+            .filter(|e| e["type"] == "lease_granted" && e["lease"]["session_id"] == id.as_str())
+            .count()
+    };
+    assert_eq!((granted("bob"), granted("carol")), (1, 2));
 }
 
 #[test]
