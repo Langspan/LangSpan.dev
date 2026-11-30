@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.25.0](https://github.com/Langspan/LangSpan.dev/compare/v0.24.0...v0.25.0) (2026-11-30)
+
+
+### Features
+
+* **bench:** score a long backlog run from the integration remote: verified commits per hour and breakages that reached main ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* land 9 change(s) from trunk ([#910](https://github.com/Langspan/LangSpan.dev/issues/910)) ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* **mcp:** record and list standing decisions with langspan_decide and langspan_decisions ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* **windows:** Git, shell observation and commit --mine run on Windows ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* **windows:** hooks install, hold marks are kept and the access token draws randomness on Windows ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+
+
+### Bug fixes
+
+* a newer notice for a file keeps the dependents of the one it replaces ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* langspan decisions shows each decision's age, not a boot-clock count ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* **windows:** file keys are /-separated on every platform ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+* **windows:** file keys are /-separated on every platform ([71815ad](https://github.com/Langspan/LangSpan.dev/commit/71815adc8aac0fe50c4711b65ce82915ee4961cc))
+
 ## [0.24.0](https://github.com/Langspan/LangSpan.dev/compare/v0.23.0...v0.24.0) (2026-11-30)
 
 
