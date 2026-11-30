@@ -63,6 +63,8 @@ struct File {
     timeout_s: Option<u64>,
     close_issue: Option<Vec<String>>,
     max_batch: Option<usize>,
+    snapshot: Option<bool>,
+    commit_override: Option<bool>,
 }
 
 /// A repository's landing gate.
@@ -80,6 +82,15 @@ pub struct Config {
     pub close_issue: Option<Vec<String>>,
     /// `promote` warns when a promotion carries more landings than this.
     pub max_batch: usize,
+    /// `promote` opens its pull request from a snapshot branch of the
+    /// integration branch's head, `promote/<commit>`, instead of from the
+    /// branch itself, so landings that arrive meanwhile don't restart its
+    /// checks (issue #877).
+    pub snapshot: bool,
+    /// `promote` ends the pull request's body with a commit override that
+    /// lists each landed conventional commit, for release tools that read
+    /// the squash commit's message (release-please).
+    pub commit_override: bool,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -170,6 +181,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         timeout_s,
         close_issue: file.close_issue,
         max_batch,
+        snapshot: file.snapshot.unwrap_or(false),
+        commit_override: file.commit_override.unwrap_or(false),
     })
 }
 
@@ -620,6 +633,8 @@ mod tests {
                 timeout_s: DEFAULT_TIMEOUT_S,
                 close_issue: None,
                 max_batch: DEFAULT_MAX_BATCH,
+                snapshot: false,
+                commit_override: false,
             }
         );
         let config = parse(

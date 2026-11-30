@@ -202,7 +202,142 @@ struct Open {
     body: String,
     head_ref_oid: String,
     #[serde(default)]
+    head_ref_name: String,
+    #[serde(default)]
     status_check_rollup: Vec<Check>,
+}
+
+/// The prefix of the snapshot branches `promote` opens its pull requests
+/// from.
+const SNAPSHOT: &str = "promote/";
+
+/// The snapshot branch for `head`.
+fn snapshot_branch(head: &str) -> String {
+    format!("{SNAPSHOT}{}", head.get(..12).unwrap_or(head))
+}
+
+/// Ask GitHub to squash-merge pull request `number` at `head` only; a
+/// snapshot branch is spent once merged and is deleted with it.
+fn merge_pull(
+    gh: &Path,
+    repository: &str,
+    number: &str,
+    head: &str,
+    snapshot: bool,
+    deadline: Instant,
+) -> Result<(), crate::Error> {
+    let mut args = vec![
+        "pr",
+        "merge",
+        number,
+        "-R",
+        repository,
+        "--squash",
+        "--match-head-commit",
+        head,
+    ];
+    if snapshot {
+        args.push("--delete-branch");
+    }
+    call(gh, &args, deadline).map(drop)
+}
+
+/// A pull request's place and text.
+struct Pull<'a> {
+    gh: &'a Path,
+    repository: &'a str,
+    into: &'a str,
+    title: &'a str,
+    body: &'a str,
+}
+
+/// Open the pull request from `branch`, first pushing `head` to it when
+/// `push`: a new snapshot branch, never forced, since it names one commit.
+/// Returns its URL.
+fn open_pull(
+    root: &Path,
+    remote: &str,
+    pull: &Pull,
+    branch: &str,
+    head: &str,
+    push: bool,
+    deadline: Instant,
+) -> Result<String, crate::Error> {
+    if push && !integrate::push(root, remote, branch, head, deadline)? {
+        return Err(format!("git push of {branch} was refused; nothing was opened").into());
+    }
+    let args = [
+        "pr",
+        "create",
+        "-R",
+        pull.repository,
+        "--head",
+        branch,
+        "--base",
+        pull.into,
+        "--title",
+        pull.title,
+        "--body",
+        pull.body,
+    ];
+    let url = String::from_utf8_lossy(&call(pull.gh, &args, deadline)?)
+        .trim()
+        .to_owned();
+    Ok(shown(&url))
+}
+
+/// With `snapshot`, the pull request comes from `promote/<commit>`, a branch
+/// of one head of the integration branch, so landings that arrive meanwhile
+/// don't restart its checks. One open snapshot is kept until its checks end;
+/// a failed one is recorded, closed and replaced by the newest head, `tip`.
+/// Returns the head to promote, its branch, and whether that branch is yet
+/// to be pushed.
+#[allow(clippy::too_many_arguments)]
+fn snapshot(
+    state_dir: &Path,
+    root: &Path,
+    gh: &Path,
+    repository: &str,
+    into: &str,
+    tip: &str,
+    dry_run: bool,
+    deadline: Instant,
+) -> Result<(String, String, bool), crate::Error> {
+    Ok(match open_snapshot(gh, repository, into, deadline)? {
+        Some(open) if open.head_ref_oid != tip && not_passed(&open.status_check_rollup).1 => {
+            let _ = record_line(state_dir, root, &open.head_ref_oid, true, deadline);
+            if !dry_run {
+                let number = open.number.to_string();
+                let args = ["pr", "close", &number, "-R", repository, "--delete-branch"];
+                call(gh, &args, deadline)?;
+            }
+            (tip.to_owned(), snapshot_branch(tip), true)
+        }
+        Some(open) => (open.head_ref_oid, open.head_ref_name, false),
+        None => (tip.to_owned(), snapshot_branch(tip), true),
+    })
+}
+
+/// The open pull request into `into` from a snapshot branch, if there is
+/// one; the newest when there are several.
+fn open_snapshot(
+    gh: &Path,
+    repository: &str,
+    into: &str,
+    deadline: Instant,
+) -> Result<Option<Open>, crate::Error> {
+    let fields = "number,url,title,body,headRefOid,headRefName,statusCheckRollup";
+    let args = [
+        "pr", "list", "-R", repository, "--base", into, "--state", "open", "--json", fields, "-L",
+        "50",
+    ];
+    let open: Vec<Open> = serde_json::from_slice(&call(gh, &args, deadline)?).map_err(|e| {
+        format!("gh pr list gave an answer that is not a list of pull requests: {e}")
+    })?;
+    Ok(open
+        .into_iter()
+        .filter(|open| open.head_ref_name.starts_with(SNAPSHOT))
+        .max_by_key(|open| open.number))
 }
 
 #[derive(Debug, Deserialize)]
@@ -255,6 +390,7 @@ fn shown(text: &str) -> String {
 /// The title and body for `changes` commits (`(short ID, message)`), of
 /// `total`. Commit subjects are repository text: they are indented as a
 /// code block, so none renders as markdown or mentions anyone.
+#[allow(clippy::too_many_arguments)]
 fn text(
     onto: &str,
     into: &str,
@@ -263,8 +399,9 @@ fn text(
     total: usize,
     fixes: &[u64],
     batch: &Batch,
+    commit_override: bool,
 ) -> (String, String) {
-    let title = format!("Landed on {onto}: {total} change(s)");
+    let title = format!("{}: land {total} change(s) from {onto}", kind(changes));
     let from = match since {
         Some(head) => format!(
             "the last promotion merged {}",
@@ -293,7 +430,61 @@ fn text(
         body.push_str(&format!("Fixes #{issue}\n"));
     }
     body.push_str("\nKept current by `langspan promote`; `promote --merge` merges it only once every check on its head commit has passed.\n");
+    if commit_override {
+        body.push_str(&override_block(changes));
+    }
     (title, body)
+}
+
+/// A Conventional Commits type for the squash commit: `feat` when a change
+/// is a feature, else `fix` when one is a fix, else `chore`. Release tools
+/// such as release-please read only conventional messages, so a promotion
+/// titled otherwise would release nothing (issue #877).
+fn kind(changes: &[(String, String)]) -> &'static str {
+    let types: Vec<&str> = changes
+        .iter()
+        .filter_map(|(_, message)| conventional(message.lines().next().unwrap_or_default()))
+        .collect();
+    if types.contains(&"feat") {
+        "feat"
+    } else if types.contains(&"fix") {
+        "fix"
+    } else {
+        "chore"
+    }
+}
+
+/// The type of a conventional subject (`type(scope)!: text`), if it is one.
+fn conventional(subject: &str) -> Option<&str> {
+    let (head, text) = subject.split_once(": ")?;
+    let head = head.strip_suffix('!').unwrap_or(head);
+    let kind = head.split_once('(').map_or(
+        head,
+        |(kind, scope)| {
+            if scope.ends_with(')') { kind } else { "" }
+        },
+    );
+    let valid =
+        !kind.is_empty() && kind.chars().all(|c| c.is_ascii_lowercase()) && !text.trim().is_empty();
+    valid.then_some(kind)
+}
+
+/// release-please's commit override: each landed conventional subject on a
+/// line of its own, so the squash commit releases every change, not only
+/// its title. Subjects are repository text made fit for one line; a line
+/// that isn't conventional is left out, as release-please would skip it.
+fn override_block(changes: &[(String, String)]) -> String {
+    let mut block = String::from("\nBEGIN_COMMIT_OVERRIDE\n");
+    for (_, message) in changes.iter().take(MAX_LISTED) {
+        let subject = shown(message.lines().next().unwrap_or_default());
+        // A line with an `@` is left out: GitHub would read it as a mention.
+        if conventional(&subject).is_some() && !subject.contains('@') {
+            block.push_str(&subject);
+            block.push('\n');
+        }
+    }
+    block.push_str("END_COMMIT_OVERRIDE\n");
+    block
 }
 
 /// `gh` with `args`, its standard output, or what failed and what to do.
@@ -430,16 +621,29 @@ pub fn promote(
     })?;
     let gh = gh::find(std::env::var_os("PATH").as_deref())
         .ok_or("promote needs the GitHub CLI, gh, on PATH and signed in (`gh auth login`); nothing was opened or merged")?;
-    let head = integrate::remote_tip(root, remote, onto, deadline)?;
+    let tip = integrate::remote_tip(root, remote, onto, deadline)?;
     let main = integrate::remote_tip(root, remote, &into, deadline)?;
+    let (head, branch, pushed) = match config.snapshot {
+        false => (tip.clone(), onto.to_owned(), false),
+        true => snapshot(
+            state_dir,
+            root,
+            &gh,
+            &repository,
+            &into,
+            &tip,
+            dry_run,
+            deadline,
+        )?,
+    };
     // Merged: every recent one into the default branch, from any branch.
-    // Open: only the one from the integration branch.
+    // Open: only the one from `branch`.
     let list = |state: &str, fields: &str| {
         let mut args = vec!["pr", "list", "-R", &repository, "--base", &into];
         args.extend(["--state", state, "--json", fields]);
         match state {
             "merged" => args.extend(["-L", MERGED_READ]),
-            _ => args.extend(["--head", onto, "-L", "1"]),
+            _ => args.extend(["--head", &branch, "-L", "1"]),
         }
         call(&gh, &args, deadline)
     };
@@ -473,34 +677,32 @@ pub fn promote(
         total,
         &fixes,
         &batch,
+        config.commit_override,
     );
     if dry_run {
         return Ok(done(Promoted::DryRun { title, body }));
     }
-    let open: Vec<Open> = serde_json::from_slice(&list(
-        "open",
-        "number,url,title,body,headRefOid,statusCheckRollup",
-    )?)
-    .map_err(|e| format!("gh pr list gave an answer that is not a list of pull requests: {e}"))?;
+    // A snapshot branch about to be pushed has no pull request yet.
+    let open: Vec<Open> = match pushed {
+        true => Vec::new(),
+        false => serde_json::from_slice(&list(
+            "open",
+            "number,url,title,body,headRefOid,statusCheckRollup",
+        )?)
+        .map_err(|e| {
+            format!("gh pr list gave an answer that is not a list of pull requests: {e}")
+        })?,
+    };
     let Some(open) = open.into_iter().next() else {
-        let args = [
-            "pr",
-            "create",
-            "-R",
-            &repository,
-            "--head",
-            onto,
-            "--base",
-            &into,
-            "--title",
-            &title,
-            "--body",
-            &body,
-        ];
-        let url = String::from_utf8_lossy(&call(&gh, &args, deadline)?)
-            .trim()
-            .to_owned();
-        return Ok(done(Promoted::Opened { url: shown(&url) }));
+        let pull = Pull {
+            gh: &gh,
+            repository: &repository,
+            into: &into,
+            title: &title,
+            body: &body,
+        };
+        let url = open_pull(root, remote, &pull, &branch, &head, pushed, deadline)?;
+        return Ok(done(Promoted::Opened { url }));
     };
     let url = shown(&open.url);
     let number = open.number.to_string();
@@ -543,17 +745,7 @@ pub fn promote(
             Ok(done(Promoted::ChecksPending { url, checks: names }))
         }
         _ => {
-            let args = [
-                "pr",
-                "merge",
-                &number,
-                "-R",
-                &repository,
-                "--squash",
-                "--match-head-commit",
-                &head,
-            ];
-            call(&gh, &args, deadline)?;
+            merge_pull(&gh, &repository, &number, &head, config.snapshot, deadline)?;
             Ok(done(Promoted::MergeRequested { url, checks }))
         }
     }
@@ -565,6 +757,25 @@ mod tests {
 
     fn checks(json: &str) -> Vec<Check> {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn the_title_takes_the_strongest_conventional_type_of_what_landed() {
+        let of = |subjects: &[&str]| {
+            let changes: Vec<(String, String)> = subjects
+                .iter()
+                .map(|s| ("abc".to_owned(), (*s).to_owned()))
+                .collect();
+            kind(&changes)
+        };
+        assert_eq!(of(&["docs: a", "fix(cli): b", "test: c"]), "fix");
+        assert_eq!(of(&["fix: a", "feat(land)!: b"]), "feat");
+        assert_eq!(
+            of(&["docs: a", "Merge main into trunk", "Feat: no"]),
+            "chore"
+        );
+        assert_eq!(conventional("feat(scope: broken"), None);
+        assert_eq!(conventional("ci: c"), Some("ci"));
     }
 
     #[test]
@@ -611,8 +822,18 @@ mod tests {
             2,
             &[12],
             &Batch::new(2, None, 20, 0),
+            true,
         );
-        assert_eq!(title, "Landed on trunk: 2 change(s)");
+        assert_eq!(title, "feat: land 2 change(s) from trunk");
+        let block: Vec<&str> = body
+            .lines()
+            .skip_while(|line| *line != "BEGIN_COMMIT_OVERRIDE")
+            .collect();
+        assert_eq!(
+            block,
+            ["BEGIN_COMMIT_OVERRIDE", "fix: b", "END_COMMIT_OVERRIDE"],
+            "the conventional subjects, the one with an @ left out"
+        );
         assert!(
             body.contains("since the last promotion merged 0123456789ab"),
             "{body}"
@@ -631,7 +852,7 @@ mod tests {
             .map(|n| (format!("c{n}"), "s".into()))
             .collect();
         let batch = Batch::new(many.len(), None, 20, 0);
-        let (_, body) = text("trunk", "main", None, &many, many.len(), &[], &batch);
+        let (_, body) = text("trunk", "main", None, &many, many.len(), &[], &batch, false);
         assert_eq!(
             body.lines().filter(|l| l.starts_with("    ")).count(),
             MAX_LISTED + 1

@@ -333,7 +333,15 @@ nothing when the default branch already has every change.
 | `--dry-run` | Prints the title and body and changes nothing. | |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
-`promote` never pushes. See
+`land.json` can change two things:
+
+| Key | Effect |
+| --- | --- |
+| `"snapshot": true` | The pull request comes from `promote/COMMIT`, a new branch at the integration branch's head, pushed once and never forced, so landings that arrive meanwhile don't restart its checks. An open snapshot is kept until its checks end, even when the branch moved on; a failed one is closed with its branch and replaced by a snapshot of the newest head. `--merge` deletes the branch once merged. Without it, `promote` pushes nothing. |
+| `"commit_override": true` | The body ends with a `BEGIN_COMMIT_OVERRIDE` block that lists each landed conventional subject, one per line, for release-please. A subject that isn't conventional, or holds an `@`, is left out. |
+
+The title is always conventional: `feat: land N change(s) from BRANCH`,
+`fix:` when nothing landed is a feature, else `chore:`. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#promotion).
 
 `promote` works only with a `github.com` remote. With any other remote,
