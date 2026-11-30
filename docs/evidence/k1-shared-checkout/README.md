@@ -161,6 +161,48 @@ merge in any arm.
 - The `shared` arm's sessions push straight to `main`; nothing runs the
   tests first. Its combined build still passed, here.
 
+## Where the extra context goes (#844)
+
+Measured afterwards from the same records, with no new run.
+`context_split.py` (see the [benchmark README](../../../benchmarks/coordination/README.md#where-the-extra-context-goes-in-one-checkout))
+wrote [context-extract.json](context-extract.json), which holds only token
+counts and byte sizes. [context-split.md](context-split.md) is generated
+from it, unedited:
+
+```sh
+python3 benchmarks/coordination/context_split.py extract OUT/n2 OUT/n5 \
+  --output docs/evidence/k1-shared-checkout/context-extract.json
+python3 benchmarks/coordination/context_split.py report docs/evidence/k1-shared-checkout/context-extract.json \
+  --output docs/evidence/k1-shared-checkout/context-split.md
+```
+
+The counts here are input-side tokens of the sessions only: input, cache
+read and cache write, without output tokens or the repair session. They equal
+each record's own run totals for all 60 trials. They are therefore lower than
+the summary's tokens per accepted task, which count every kind.
+
+- **The skill is the largest part: about half of the extra.** It costs
+  2,561 tokens on every call, 40,002 per accepted task, which is 47.7% of the
+  83,852 extra input-side tokens per task. That figure is the intercept of
+  the first call's difference fitted over the 105 session pairs. Each pair is
+  the same trial and session in both arms. The fit is the skill plus 0.338
+  tokens per byte of the hook text the first call held. No pair is further
+  than 39 tokens from it.
+- **The briefings are about a quarter.** Lines about each peer session cost
+  13.1%. The briefings' fixed header and footer lines, repeated in every
+  briefing, cost 8.2%. The source index costs 3.5%, and interface and edit
+  notices 1.5%. Hold reasons, which a session reads as a refused call's
+  result, cost 2.8%.
+- **The remainder is 22.6%.** It holds what the parts don't explain. Most of
+  it is the 168 extra calls: `langspan_shared` sessions made 1,640 calls
+  against `shared`'s 1,472.
+- **Sessions ran few of the commands the skill describes.** Over 105
+  sessions they ran `langspan commit` 265 times, `langspan status` 40 times,
+  and `land-queue` and `brief` twice each.
+
+Each text's cost assumes it stays in context for every later call. No
+session here compacted its context, which would shorten that.
+
 ## Records
 
 The run records, transcripts, hook logs and coordinator event logs stay local
