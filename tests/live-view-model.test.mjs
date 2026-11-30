@@ -248,6 +248,42 @@ test("every card and wire field is one the hero's renderer reads", () => {
   for (const c of m.cards) for (const k of Object.keys(c)) assert.ok(CARD.has(k), k);
   for (const w of m.wires) for (const k of Object.keys(w)) assert.ok(WIRE.has(k), k);
   assert.ok(m.cards.every((c) => ["edit", "read", "command", "held", "saved"].includes(c.kind)));
+  seq = 0;
+  const talk = model(STATE, [anchor(), sent(A, 2000, "m1"), got(B, 3000, "m1")]);
+  for (const c of talk.cards) for (const k of Object.keys(c)) assert.ok(CARD.has(k), k);
+  for (const w of talk.wires) for (const k of Object.keys(w)) assert.ok(WIRE.has(k), k);
+});
+
+const sent = (id, at, message_id, paths = [F]) => row({ type: "message_sent", session_id: id, workspace_id: "app", at_ms: at, paths, message_id });
+const got = (id, at, message_id, via = "briefing") => row({ type: "message_acknowledged", session_id: id, workspace_id: "app", at_ms: at, message_id, via });
+
+test("a message is a Sent card in its sender's lane, a Got card in each lane it reached, and a wire between", () => {
+  seq = 0;
+  const events = [anchor(), op(A, 2000), sent(A, 2500, "m1"), op(B, 2800, "b.ts"), got(B, 3000, "m1"),
+    got(B, 4000, "m9", "mid_turn"), // its sending isn't in view
+    sent(A, 5000, "m2", [])]; // not received yet
+  const m = model(STATE, events);
+  assert.deepEqual(m.cards.map((c) => [c.lane, c.kind, c.verb, c.sub]), [
+    [0, "edit", "Edited", undefined],
+    [0, "sent", "Sent a message", "to billing (2)"],
+    [1, "edit", "Edited", undefined],
+    [1, "got", "Got a message", "with its next prompt"],
+    [1, "got", "Got a message", "after a tool call"],
+    [0, "sent", "Sent a message", "not received yet"],
+  ]);
+  assert.deepEqual(m.cards[1].rows, [["To", "feat/billing (2)"], ["About", F], ["Time", "08:00:01"]]);
+  assert.deepEqual(m.wires, [{ kind: "message", label: "Message", from: "c1", to: "c3", seq: [3, 5] }]);
+  // Neither is a hold, and an owner's message (no sender, no ID) is no card.
+  assert.equal(m.status.held, 0);
+  seq = 0;
+  assert.deepEqual(model(STATE, [anchor(), row({ type: "message_sent", workspace_id: "app", at_ms: 2000, paths: [] })]).cards, []);
+  // Played as the hero plays one: a short stop at the arrival, the wire soon after.
+  const P = hero.pacing;
+  const p = paced(events);
+  const arrival = p.cards[3].at;
+  assert.ok(p.stops_s.some((s) => s[0] === arrival && s[2] === "got"));
+  assert.deepEqual(p.wires[0], { ...m.wires[0], at: Math.round((arrival + P.message_delay_s) * 1000) / 1000, ms: P.message_draw_ms,
+    stop: [arrival, Math.round((arrival + P.stop_message_s) * 1000) / 1000] });
 });
 
 test("the model of the golden events page equals fixtures/live-view-model.json", () => {

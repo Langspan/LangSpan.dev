@@ -103,7 +103,7 @@ the shell hook holds it once and names that session. The Live view draws
 that hold, from a run of two real Claude Code sessions, as a red *Write held*
 card with a *Held* wire to the other session's edit:
 
-![The Live view from a real run: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs; the upper lane shows a read and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
+![The Live view from a real run: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs and a sent message; the upper lane shows a read, the message it got and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
 
 *The Live view after the second session's `git add -A` was held ([how it was captured](../evidence/live-view-scenes/README.md)).*
 
