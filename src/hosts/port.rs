@@ -87,6 +87,12 @@ impl Reply {
             detail: detail.into(),
         }
     }
+
+    /// This reply with the milliseconds since `started` after its detail.
+    pub(crate) fn timed(self, started: std::time::Instant) -> Self {
+        let detail = format!("{} ({} ms)", self.detail, started.elapsed().as_millis());
+        Self { detail, ..self }
+    }
 }
 
 /// Logical identities for one host tool call, encoded for the request-ID grammar.

@@ -22,7 +22,7 @@
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
-use crate::input::MAX_EVENT_BYTES;
+use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -160,27 +160,17 @@ pub fn run(input: impl Read, config: &Config, event: &str) -> Reply {
 /// Handle one event, named by the installed command's `--event`.
 pub fn run_until(input: impl Read, config: &Config, event: &str, deadline: Instant) -> Reply {
     let started = Instant::now();
-    let reply = answer(event, handle(input, config, event, deadline));
-    Reply {
-        detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-        ..reply
-    }
+    answer(event, handle(input, config, event, deadline)).timed(started)
 }
 
 fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant) -> Reply {
     if Instant::now() >= deadline {
         return Reply::none("timeout", "hook deadline elapsed before parsing");
     }
-    let mut bytes = Vec::new();
-    if let Err(error) = input.take(MAX_EVENT_BYTES + 1).read_to_end(&mut bytes) {
-        return Reply::none(
-            "unknown",
-            format!("could not read Antigravity event: {error}"),
-        );
-    }
-    if bytes.len() as u64 > MAX_EVENT_BYTES {
-        return Reply::none("unsupported", "Antigravity event exceeds 8 MiB");
-    }
+    let bytes = match read_event(input, "Antigravity") {
+        Ok(bytes) => bytes,
+        Err(reply) => return reply,
+    };
     let event: HostEvent = match serde_json::from_slice(&bytes) {
         Ok(event) => event,
         Err(_) => return Reply::none("unknown", "malformed Antigravity hook JSON"),

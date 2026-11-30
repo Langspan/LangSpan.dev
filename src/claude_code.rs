@@ -53,13 +53,10 @@ pub fn run(input: impl Read, config: &Config) -> Reply {
 }
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     let started = Instant::now();
-    let mut bytes = Vec::new();
-    if let Err(error) = input.take(MAX_EVENT_BYTES + 1).read_to_end(&mut bytes) {
-        return Reply::none("unknown", format!("could not read host event: {error}"));
-    }
-    if bytes.len() as u64 > MAX_EVENT_BYTES {
-        return Reply::none("unsupported", "host event exceeds 8 MiB");
-    }
+    let bytes = match crate::input::read_event(input, "host") {
+        Ok(bytes) => bytes,
+        Err(reply) => return reply,
+    };
     if from_cursor(&bytes) {
         return Reply::none(
             "unsupported",
@@ -92,11 +89,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     let phase = match (event.tool_name.as_deref(), phase) {
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => Phase::Read,
         (Some(READ_TOOL), Phase::Pre) => {
-            let reply = pre_read(event, config, deadline);
-            return Reply {
-                detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-                ..reply
-            };
+            return pre_read(event, config, deadline).timed(started);
         }
         (Some(READ_TOOL), _) => {
             return Reply::none("unsupported", "only a completed Read is recorded");
@@ -156,7 +149,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
         Ok(key) => key,
         Err(error) => return Reply::none("unsupported", error),
     };
-    let reply = crate::hook::execute(
+    crate::hook::execute(
         crate::hook::Operation {
             source: SOURCE.into(),
             host_session,
@@ -179,11 +172,8 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
         },
         &config,
         deadline,
-    );
-    Reply {
-        detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-        ..reply
-    }
+    )
+    .timed(started)
 }
 
 /// A completed `Grep`: what it searched is recorded as presence.
@@ -215,7 +205,7 @@ fn grep(
         Ok(identity) => identity,
         Err(reply) => return reply,
     };
-    let reply = crate::hook::search(
+    crate::hook::search(
         SOURCE,
         &host_session,
         parent.as_deref(),
@@ -224,11 +214,8 @@ fn grep(
         event.cwd.as_deref(),
         config,
         deadline,
-    );
-    Reply {
-        detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-        ..reply
-    }
+    )
+    .timed(started)
 }
 
 /// A `Read` about to run: with `--outline-reads on`, a whole read of a
@@ -414,11 +401,7 @@ fn shell(
         true,
     );
     let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
-    let reply = crate::hook::execute_shell(operation, &config, deadline, result);
-    Reply {
-        detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-        ..reply
-    }
+    crate::hook::execute_shell(operation, &config, deadline, result).timed(started)
 }
 
 /// A finished `Bash` call's result, as Claude Code 2.1.332 sends it: a
