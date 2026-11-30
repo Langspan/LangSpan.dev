@@ -435,7 +435,7 @@ marketplace has run.
   real work. The duplicate-pickup
   and same-file-edit families have seeded tasks and oracles, tested in dry
   runs only; no live trial has run them.
-- Windows transport is not available. Of [ADR 0055](adr/0055-windows.md)'s
+- Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
   slices, (a) to (c) are built in `langspan-windows`: the clock, the
   owner-only file helpers, job objects that end a check's processes
   together, a process probe that knows a process by its ID and creation
@@ -450,10 +450,16 @@ marketplace has run.
   helpers (issue #757). Its process control uses the job objects and the
   probe (issue #758): every check, notifier and helper it starts runs in a
   process group on Unix or a job on Windows, through `src/process/group.rs`,
-  and the on-demand coordinator starts with no console. A cross-target
-  `cargo check` shows no error from file modes or process control, but the
-  crate still doesn't build on Windows: IPC and the transcript's file
-  identity remain.
+  and the on-demand coordinator starts with no console. The coordinator
+  serves its named pipe and clients connect to it there (issue #759), and
+  file identity reads a volume serial number and file index. The whole
+  workspace builds on `windows-2025`, where `tests/windows_coordinator.rs`
+  starts a real coordinator, is answered through the pipe, finds a second
+  coordinator refused and a stopped one unavailable (run 46325362925, 29
+  November 2026: 2 of 2, with the `langspan-windows` crate's 29). The
+  `langspan` crate's other tests don't build on Windows yet, no run with a
+  second user account is retained, and pushing a message into a session
+  (`mcp --accept-push`) isn't built for Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
