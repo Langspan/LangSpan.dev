@@ -68,7 +68,11 @@ def told_first(events):
 def trial(directory):
     """One trial's row: each session's role and its told_first result."""
     record = json.loads((directory / "record.json").read_text(encoding="utf-8"))
-    events = [json.loads(line) for line in (directory / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    log = directory / "events.jsonl"
+    if not log.exists():
+        # Its setup failed before a coordinator ran: listed, with no sessions.
+        return {"trial": directory.name, "status": record["status"], "sessions": []}
+    events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     first, held = told_first(events)
     workspaces = {}
     for item in events:
