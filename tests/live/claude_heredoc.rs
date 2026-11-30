@@ -158,7 +158,20 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
                         origin: langspan_core::SourceOrigin::Read, session_id, ..
                     } if !session_id.ends_with(PEER))
                 });
-                std::thread::sleep(std::time::Duration::from_millis(500));
+                // The read's post-tool hook has also finished: no hook for
+                // this state folder is still running.
+                let hooks = format!("hook claude-code.*{}", state.display());
+                support::wait_until(
+                    "the read's hook to finish",
+                    std::time::Duration::from_secs(10),
+                    || {
+                        !Command::new("pgrep")
+                            .args(["-f", &hooks])
+                            .stdout(Stdio::null())
+                            .status()
+                            .is_ok_and(|status| status.success())
+                    },
+                );
                 peer_writes(
                     &state,
                     &work,

@@ -20,14 +20,15 @@ Claude Code asks before a shell redirect writes a file unless an edit of
 that file is allowed. No prompt was answered, and no mode that skips
 prompts was used.
 
-Once the agent's `Read` of `notes.md` had returned and the coordinator had
-recorded that version, a second session added `- bob: retry uploads twice`
+Once the agent's `Read` of `notes.md` had returned, the coordinator had
+recorded that version and no LangSpan hook was still running, a second
+session added `- bob: retry uploads twice`
 to `notes.md` and reported the write as its hook events. The version the
 agent knew was then old.
 
-## Observed: the final prompt, 2 of 2 runs passed
+## Observed: the final prompt, 3 of 3 runs passed
 
-In both runs the agent's first heredoc, built from its old read, was
+In all three runs the agent's first heredoc, built from its old read, was
 refused before it ran. The tool result the agent received:
 
 ```text
@@ -36,7 +37,7 @@ PreToolUse:Bash hook error: LangSpan stale source. These files changed after thi
 
 The agent then read `notes.md` again, saw Bob's line, and ran a second
 heredoc with Bob's line kept and its own added. That one was admitted and
-ran. Both runs ended with:
+ran. Every run ended with:
 
 ```text
 # Notes
@@ -54,7 +55,8 @@ ran. Both runs ended with:
    the file again first. Its heredoc (with `cat notes.md` on the line after
    it) kept Bob's line, then Claude Code stopped it to ask for approval of
    the redirect. Nothing was written. After this run the peer waits for the
-   recorded read, and `Edit(notes.md)` was allowed.
+   recorded read (and, from the third passing run on, for the read's hook to
+   end), and `Edit(notes.md)` was allowed.
 2. The agent added `cat notes.md` on the line after `EOF`. Text after the
    closing line then gave no decision, so the command ran and Bob's line
    was lost. The after-the-fact notice of issue #24 reached the agent: it
@@ -68,7 +70,7 @@ ran. Both runs ended with:
    again: it reported that another live session had written line 4 "about 3
    seconds earlier" and offered to message that session. The prompt then
    asked for the heredoc alone ("with nothing else in that command"), which
-   gave the two passing runs above.
+   gave the three passing runs above.
 
 These runs show that an agent adds commands after a heredoc unasked. The
 refusal only covers what the parser can read: one more line of known forms.
@@ -92,6 +94,6 @@ hook call, debug build, n = 3). The refusal named B's session and
 
 ## What this does not show
 
-A refusal and a reread in two runs show that the refusal reached the agent
+A refusal and a reread in three runs show that the refusal reached the agent
 and changed its next action. They do not show less repair or relay over
 comparable runs. Codex, Cursor and Gemini CLI were not run.

@@ -571,7 +571,7 @@ The launch validation's scenario bench (host-shaped events fed to the
 installed hooks, not in this repository) was re-run on 29 November 2026:
 scenario 5s passed 3 of 3 runs, the rewrite refused as stale. A real
 Claude Code 2.1.332 session's heredoc rewrite from an old read was refused
-once and admitted after a reread, keeping the peer's line, in 2 of 2 runs
+once and admitted after a reread, keeping the peer's line, in 3 of 3 runs
 of the final prompt ([evidence](../evidence/heredoc-rewrite/README.md)).
 
 ## A variable given a literal path
