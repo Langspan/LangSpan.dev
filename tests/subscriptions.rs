@@ -186,10 +186,16 @@ fn a_subscriber_that_stops_reading_past_the_io_timeout_is_closed() {
     coordinator.session("alice", "app");
     coordinator.session("bob", "app");
     let (mut client, _) = subscribe_bob(&coordinator, Transport::Socket, None);
-    let sent: Vec<u64> = (0..200)
-        .map(|n| coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"))
-        .collect();
-    let mut delivered = Vec::new();
+    let mut sent = vec![coordinator.edit("e-first", "alice", "src/a.rs")];
+    let first = client.frame();
+    let mut delivered = vec![first["seq"].as_u64().unwrap()];
+    // Past what this kernel's buffer holds, so a write waits; a fixed 200
+    // fitted in Linux's buffer and the connection stayed open. The margin
+    // stays far below the 256-frame queue, so no resync comes first.
+    let edits = socket_buffer_frames(first.to_string().len() + 1) + 64;
+    for n in 0..edits {
+        sent.push(coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"));
+    }
     while let Some(frame) = client.next() {
         assert_eq!(frame["type"], "event", "{frame}");
         delivered.push(frame["seq"].as_u64().unwrap());
