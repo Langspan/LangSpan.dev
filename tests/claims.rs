@@ -1,8 +1,9 @@
-//! The README's figures are held to the retained evidence by
-//! `scripts/claims.py` (issue #885). The script is the subject, so these
+//! The README states figures only in the block `scripts/gen-docs.py`
+//! renders from `docs/claims.json` (issue #885; that rendering is tested in
+//! `scripts/gen-docs/`). `scripts/claims.py` is the subject here, so these
 //! tests run it as a child process on copies of the real files: a figure
-//! with no claim, a changed record and a claim whose report command the
-//! record doesn't give must each fail it.
+//! outside that block and a claim whose report command the record doesn't
+//! give must each fail it.
 
 use std::fs;
 use std::path::Path;
@@ -15,9 +16,7 @@ const FILES: &[&str] = &[
     "README.md",
     "docs/claims.json",
     "docs/evidence/k1-private-decision/README.md",
-    "docs/evidence/k1-private-decision/results.md",
     "docs/evidence/k1-shared-checkout-n10/README.md",
-    "docs/evidence/k1-shared-checkout-n10/results.md",
 ];
 
 /// Copies the files the script reads into a temporary root, lets `edit`
@@ -63,39 +62,24 @@ fn fails_after(file: &str, from: &str, to: &str, named: &str) {
 }
 
 #[test]
-fn the_readmes_figures_are_reproduced_from_the_evidence() {
+fn the_real_readme_and_records_pass() {
     let (code, stderr) = run(|_, text| text);
     assert_eq!((code, stderr.as_str()), (0, ""));
 }
 
 #[test]
-fn a_figure_with_no_claim_fails() {
+fn a_figure_outside_the_generated_block_fails() {
     fails_after(
         "README.md",
-        "1.28 to 1.43 times",
-        "2 to 3 times",
-        "2 to 3 times",
+        "## How it works",
+        "It passed 3 of 4 trials, 2 to 3 times faster.\n\n## How it works",
+        "3 of 4",
     );
-    fails_after("README.md", "30 trials", "40 trials", "40 trials");
-}
-
-#[test]
-fn a_pass_count_the_record_no_longer_shows_fails() {
     fails_after(
-        "docs/evidence/k1-private-decision/results.md",
-        "| worktrees | 5 | none | 0 of 5",
-        "| worktrees | 5 | none | 1 of 5",
-        "k1-baselines-fail",
-    );
-}
-
-#[test]
-fn a_token_ratio_the_record_no_longer_shows_fails() {
-    fails_after(
-        "docs/evidence/k1-shared-checkout-n10/results.md",
-        "| 327102 |",
-        "| 182492 |",
-        "k1-one-checkout",
+        "README.md",
+        "<!-- end generated -->",
+        "<!-- end generated -->\n\nIt used 40 trials.",
+        "40 trials",
     );
 }
 

@@ -209,6 +209,7 @@ Edit the source, never the region between the `<!-- generated` and
 | `docs/adr/0037-protocol-capabilities.md` | the capability table | `docs/tables/capabilities/<name>.txt`, with the "since" version from `CAPABILITIES` in `src/protocol.rs` |
 | `docs/roadmap.md` | the A to J index | the open `roadmap` issues: area label, title and `**Index.**` paragraph |
 | `docs/usage/retries-and-recovery.md` | the event types each served release reads | `fixtures/event-types/<release>.txt`, in version order |
+| `README.md` | the benchmark result | `docs/tables/readme-result.txt`, each `{name}` recomputed from its benchmark record as `docs/claims.json` says |
 
 A pull request that adds an MCP tool or a capability adds its `.txt` entry
 and runs `python3 scripts/gen-docs.py`; `tests/tool_count_in_docs.rs` fails

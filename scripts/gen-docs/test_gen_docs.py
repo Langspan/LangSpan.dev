@@ -29,6 +29,38 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
 ];
 """
 
+# A benchmark record as `matrix.py report` writes it, cut to the columns read.
+RECORD = """\
+# Results
+
+## Conditions
+
+Text.
+
+| Family | N | Arm | Trials | Combined build passed | Tokens, total |
+|---|---|---|---|---|---|
+| pd | 2 | langspan | 5 | 5 of 5 (0.566 to 1.000) | 10 / 20 |
+| pd | 2 | clones | 5 | 0 of 5 (0.000 to 0.434) | 20 |
+| pd | 5 | langspan | 5 | 5 of 5 (0.566 to 1.000) | 80 |
+| pd | 5 | clones | 5 | 0 of 5 (0.000 to 0.434) | 40 |
+
+## Next
+"""
+
+CLAIMS = [
+    {
+        "id": "k1",
+        "evidence": "docs/k1/results.md",
+        "reproduce": "matrix.py report",
+        "family": "pd",
+        "values": {
+            "passed": {"passed": "langspan", "n": [2, 5]},
+            "ratio": {"ratio": "langspan", "over": "clones", "column": "Tokens, total", "n": [2, 5]},
+            "trials": {"trials": "all"},
+        },
+    }
+]
+
 
 class Workspace:
     """A temporary repository root with the two tables' source entries."""
@@ -49,6 +81,10 @@ class Workspace:
         self.write("fixtures/event-types/0.2.0.txt", "booted\nlanded\n")
         self.write("fixtures/event-types/0.10.0.txt", "booted\nscan_failed\n")
         self.write(gen_docs.RELEASES_DOC, f"# Retries\n\n{marked}\nAfter.\n")
+        self.write("docs/k1/results.md", RECORD)
+        self.write(gen_docs.CLAIMS, json.dumps(CLAIMS))
+        self.write(gen_docs.RESULT, "Passed {passed}, at {ratio} times the tokens, in {trials} trials.\n")
+        self.write(gen_docs.README, f"# LangSpan\n\n{marked}\nAfter.\n")
 
     def path(self, relative):
         return os.path.join(self.root, relative)
@@ -190,6 +226,56 @@ class Tables(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("docs/usage/mcp.md", report)
         self.assertIn(END, report)
+
+
+class Claims(unittest.TestCase):
+    """Issue #885: the README's figures are rendered from the claims, each
+    recomputed from its benchmark record."""
+
+    SENTENCE = "Passed 5 of 5, at 1.50 to 2.00 times the tokens, in 20 trials."
+
+    def test_fills_the_readme_from_the_record(self):
+        ws = Workspace(self)
+        code, report = ws.run()
+        self.assertEqual(code, 0, report)
+        self.assertIn(f"\n\n{self.SENTENCE}\n\n{END}\n\nAfter.\n", ws.read(gen_docs.README))
+
+    def test_a_changed_record_changes_the_sentence(self):
+        ws = Workspace(self)
+        ws.run()
+        ws.write("docs/k1/results.md", RECORD.replace("| 80 |", "| 60 |"))
+        self.assertEqual(ws.run("--check")[0], 1)
+        ws.run()
+        self.assertIn("at 1.50 times the tokens", ws.read(gen_docs.README))
+
+    def test_a_figure_edited_by_hand_fails_the_check(self):
+        ws = Workspace(self)
+        ws.run()
+        ws.write(gen_docs.README, ws.read(gen_docs.README).replace("5 of 5", "4 of 5"))
+        code, report = ws.run("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(gen_docs.README, report)
+
+    def test_one_figure_for_differing_pass_counts_fails_naming_the_claim(self):
+        ws = Workspace(self)
+        ws.write("docs/k1/results.md", RECORD.replace("| 5 | langspan | 5 | 5 of 5", "| 5 | langspan | 5 | 4 of 5"))
+        code, report = ws.run("--check")
+        self.assertEqual(code, 2)
+        self.assertIn("k1: langspan passed 4 of 5 and 5 of 5", report)
+
+    def test_a_name_no_claim_defines_fails(self):
+        ws = Workspace(self)
+        ws.write(gen_docs.RESULT, "Passed {pased}.\n")
+        code, report = ws.run("--check")
+        self.assertEqual(code, 2)
+        self.assertIn("{pased}", report)
+
+    def test_a_row_the_record_lacks_fails_naming_the_claim(self):
+        ws = Workspace(self)
+        ws.write("docs/k1/results.md", RECORD.replace("| pd | 2 | clones", "| pd | 3 | clones"))
+        code, report = ws.run("--check")
+        self.assertEqual(code, 2)
+        self.assertIn("k1: docs/k1/results.md has no ('pd', 2, 'clones')", report)
 
 
 class TwoPullRequests(unittest.TestCase):
