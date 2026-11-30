@@ -1,5 +1,6 @@
 //! Remote publication and retention.
 
+use crate::hook::grouped;
 use crate::today::utc;
 use langspan_core::SentPublication;
 
@@ -33,19 +34,6 @@ pub(super) fn print_remote_sent(sent: &[SentPublication], more: &bool, since_ms:
     if *more {
         println!("Older publications were left out; ask for fewer with --limit.");
     }
-}
-
-/// `value` with a comma between each group of three digits.
-fn grouped(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// `bytes` in the largest binary unit that keeps a whole number.
@@ -88,12 +76,7 @@ pub(super) fn print_compaction(report: &langspan_core::CompactionReport) {
 #[cfg(test)]
 mod time_tests {
     #[test]
-    fn counts_and_sizes_read_as_people_write_them() {
-        assert_eq!(super::grouped(0), "0");
-        assert_eq!(super::grouped(999), "999");
-        assert_eq!(super::grouped(1000), "1,000");
-        assert_eq!(super::grouped(812_440), "812,440");
-        assert_eq!(super::grouped(61_204_000), "61,204,000");
+    fn sizes_read_as_people_write_them() {
         assert_eq!(super::sized(1023), "1023 bytes");
         assert_eq!(super::sized(2048), "2 KiB");
         assert_eq!(super::sized(410 * 1_048_576 + 5), "410 MiB");

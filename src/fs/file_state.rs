@@ -14,6 +14,13 @@ pub(crate) fn file_state(root: &Path, key: &str) -> Option<langspan_core::FileSt
 /// A workspace file's bytes, `Some(None)` when it does not exist, or `None`
 /// when it cannot be read within the version bounds.
 pub(crate) fn file_content(root: &Path, key: &str) -> Option<Option<Vec<u8>>> {
+    read_within(root, key, MAX_VERSION_BYTES)
+}
+
+/// A workspace file's bytes when it is a regular file of at most `limit`
+/// bytes, `Some(None)` when it does not exist, `None` otherwise. A symbolic
+/// link at the path itself is not read.
+pub(crate) fn read_within(root: &Path, key: &str, limit: u64) -> Option<Option<Vec<u8>>> {
     use std::io::Read;
     let path = root.join(key);
     let metadata = match fs::symlink_metadata(&path) {
@@ -21,19 +28,16 @@ pub(crate) fn file_content(root: &Path, key: &str) -> Option<Option<Vec<u8>>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(None),
         Err(_) => return None,
     };
-    if !metadata.is_file() || metadata.len() > MAX_VERSION_BYTES {
+    if !metadata.is_file() || metadata.len() > limit {
         return None;
     }
     let mut bytes = Vec::new();
     fs::File::open(&path)
         .ok()?
-        .take(MAX_VERSION_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() as u64 > MAX_VERSION_BYTES {
-        return None;
-    }
-    Some(Some(bytes))
+    (bytes.len() as u64 <= limit).then_some(Some(bytes))
 }
 
 pub(crate) fn version_of(bytes: Option<&[u8]>) -> langspan_core::FileState {

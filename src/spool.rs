@@ -190,7 +190,6 @@ fn read_entry(path: &Path) -> Option<(Entry, u64)> {
 }
 
 fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
-    use std::io::Write;
     let bytes = serde_json::to_vec(entry).map_err(|e| format!("spool entry: {e}"))?;
     if bytes.len() as u64 > MAX_ENTRY_BYTES {
         return Err(format!(
@@ -198,23 +197,7 @@ fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
             bytes.len()
         ));
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = fs::remove_file(&temporary);
-    let mut file =
-        crate::local::private_file(&temporary, true).map_err(|e| format!("spool entry: {e}"))?;
-    // Closed before the rename, which Windows needs to replace the entry.
-    let written = file
-        .write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| {
-            drop(file);
-            fs::rename(&temporary, path)
-        });
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(format!("spool entry: {error}"));
-    }
-    Ok(())
+    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("spool entry: {e}"))
 }
 
 /// Every entry that reads back, oldest first. A file that does not (another
