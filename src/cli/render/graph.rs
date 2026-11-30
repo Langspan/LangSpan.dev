@@ -46,6 +46,16 @@ fn print_impact_levels(
     }
 }
 
+/// What follows a coverage line while the coordinator's first scan since it
+/// started has not checked the files, so the line claims none as current.
+pub(super) fn scan_note(coverage: &GraphCoverage) -> &'static str {
+    if coverage.scan_running {
+        " The startup scan is still running; ask again once it has finished."
+    } else {
+        ""
+    }
+}
+
 /// The closing line of a `graph path` or `graph map` answer when the index
 /// cannot vouch for it: no complete scan, or files it cannot read in full.
 fn print_index_caveat(coverage: &langspan_core::GraphCoverage) {
@@ -53,8 +63,10 @@ fn print_index_caveat(coverage: &langspan_core::GraphCoverage) {
         println!("Nothing is indexed for this workspace yet; an empty answer means nothing.");
     } else if coverage.blind_in_scope > 0 || coverage.current_files < coverage.indexable_files {
         println!(
-            "Index: {} of {} supported files at their current content; `langspan graph blind-spots` names the rest.",
-            coverage.current_files, coverage.indexable_files
+            "Index: {} of {} supported files at their current content; `langspan graph blind-spots` names the rest.{}",
+            coverage.current_files,
+            coverage.indexable_files,
+            scan_note(coverage)
         );
     }
 }
@@ -230,7 +242,10 @@ pub(super) fn print_blind_spots(
                 .join(", ")
         );
     }
-    if coverage.blind_in_scope == 0 && spots.unsupported_languages.is_empty() {
+    if coverage.blind_in_scope == 0
+        && !coverage.scan_running
+        && spots.unsupported_languages.is_empty()
+    {
         println!("The index reads every supported file at its current content.");
     }
     if truncated {
@@ -553,7 +568,7 @@ pub(super) fn print_graph(
         println!("Nothing is indexed for this workspace yet; an empty answer means nothing.");
     } else {
         println!(
-            "{}. Index: {} of {} supported files at their current content{}.",
+            "{}. Index: {} of {} supported files at their current content{}.{}",
             if levels.is_some() {
                 "Found by name, not resolved; each level adds false positives"
             } else {
@@ -565,7 +580,8 @@ pub(super) fn print_graph(
                 format!(", {} only partly parsed", coverage.partial_files)
             } else {
                 String::new()
-            }
+            },
+            scan_note(coverage)
         );
         if coverage.blind_in_scope > 0 {
             println!(

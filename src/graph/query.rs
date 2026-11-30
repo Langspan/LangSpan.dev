@@ -190,9 +190,12 @@ impl Index {
             )
             .optional()?;
         let (too_large, unscanned) = unread.unwrap_or_default();
+        // `Index::open` clears the summaries, so none means no scan yet.
+        let scan_running = unread.is_none();
         Ok(GraphCoverage {
             indexable_files: indexable,
-            current_files: current,
+            current_files: if scan_running { 0 } else { current },
+            scan_running,
             partial_files: partial,
             // A complete scan with no supported file is still a scan.
             scanned: indexable > 0 || unread.is_some(),

@@ -458,6 +458,47 @@ mod review_regressions {
         }
     }
 
+    /// A restarted coordinator holds the previous run's index, which the
+    /// disk may have outgrown: until its first scan, no file is counted as
+    /// current and the scan is named as still running.
+    #[test]
+    fn a_restarted_index_claims_no_current_file_until_its_first_scan() {
+        let (dir, mut index) = setup("restart");
+        let path = dir.0.join("graph.sqlite3");
+        pass(&dir, &mut index, &[("src/api.rs", "pub fn upload() {}\n")]);
+        let coverage = |index: &Index| {
+            index
+                .with_coverage(&of(&dir.0), |index| index.symbol("w", "upload", 10))
+                .unwrap()
+        };
+        let (_, running) = coverage(&index);
+        assert_eq!((running.current_files, running.scan_running), (1, false));
+        drop(index);
+        let reader = Index::open_reader(&path).unwrap();
+        let mut index = Index::open(&path).unwrap();
+        // The file changed while the coordinator was down.
+        let (found, coverage_before) = coverage(&index);
+        assert_eq!(found[0].signature, "pub fn upload()", "the old row stays");
+        assert_eq!(coverage_before.indexable_files, 1);
+        assert_eq!(
+            (coverage_before.current_files, coverage_before.scan_running),
+            (0, true)
+        );
+        // The reader the request path uses sees the same.
+        let (_, seen) = reader
+            .with_coverage(&of(&dir.0), |index| index.symbol("w", "upload", 10))
+            .unwrap();
+        assert!(seen.scan_running, "{seen:?}");
+        pass(
+            &dir,
+            &mut index,
+            &[("src/api.rs", "pub fn upload(x: u8) {}\n")],
+        );
+        let (found, after) = coverage(&index);
+        assert_eq!(found[0].signature, "pub fn upload(x: u8)");
+        assert_eq!((after.current_files, after.scan_running), (1, false));
+    }
+
     const BROKEN: (&str, &str) = ("src/broken.rs", "pub fn half( {{{\n");
 
     #[test]
