@@ -320,6 +320,21 @@ def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True)
         time.sleep(POLL_SECONDS)
 
 
+def in_checkout_files(plan, task):
+    """In one checkout, whether a file the task reads now shows the change
+    its trigger names, as a real session reads a changed signature from the
+    file. Other setups learn of it only through what their arm tells."""
+    if plan.get("isolation") != "shared":
+        return False
+    for name in task.get("reads", []):
+        try:
+            if re.search(task["trigger"], Path(name).read_text(encoding="utf-8")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def apply_edits(session, ops):
     """Make each edit of OPS through SESSION; return the paths edited."""
     edited = []
@@ -415,7 +430,8 @@ def main(argv):
         def told():
             information = "\n".join(
                 [shared] + session.context + [peer["task"] for peer in heard.values() if peer["task"]])
-            return "trigger" in task and re.search(task["trigger"], information) is not None
+            return "trigger" in task and (re.search(task["trigger"], information) is not None
+                                          or in_checkout_files(plan, task))
 
         # Only a task that depends on its peers' work waits to hear of it.
         if mode == "follow" and sharing and "trigger" in task:
@@ -445,7 +461,11 @@ def main(argv):
             else:
                 # A peer that shows edits has finished waiting for this one.
                 # A notice the task expects arrives with a later briefing.
+                # In one checkout no notice comes: the change is in the
+                # checkout's own file, which the session reads (issue #845).
                 notice = task.get("notice")
+                if plan.get("isolation") == "shared":
+                    notice = None
                 wait_for(session, "edited", plan["sessions"] - 1, lambda peer: peer["edited"], deadline,
                          lambda: not notice or any(re.search(notice, text) for text in session.context))
             if not informed and told():

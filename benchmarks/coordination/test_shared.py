@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -551,6 +552,35 @@ class LangSpanTrunkDryRun(Trial):
                              if block.get("type") == "tool_use" and block.get("name") == "Bash"]
                     self.assertTrue(any(call.startswith("langspan commit --mine") for call in calls), calls)
                     self.assertFalse(any(call.startswith("git commit") for call in calls), calls)
+
+    def test_dry_run_langspan_shared_arm_reads_the_changed_signature_instead_of_waiting_for_a_notice(self):
+        # Real coordinator and hooks (the wait is on what LangSpan sends, so
+        # a process run is the thing verified). In one checkout no interface
+        # notice comes, so a stand-in that waits for one runs to 30 seconds
+        # before its 600-second limit (issue #845). Reading the changed file
+        # ends it in the sessions' own work; the bound sits far below 570.
+        for family in ("discovered_change", "private_decision"):
+            with self.subTest(family=family):
+                started = time.monotonic()
+                found = self.run_shared(2, family, "langspan_shared")
+                self.assertLess(time.monotonic() - started, 300)
+                self.assertEqual(found["status"], "succeeded")
+
+
+class StandinChangedFile(unittest.TestCase):
+    def test_a_shared_checkout_shows_the_change_in_the_file_the_task_reads(self):
+        # Pure: a temporary file, no coordinator.
+        import standin_agent
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / "dates.py"
+            task = {"reads": [str(file)], "trigger": r"\bdef days_left\(day, \*, on\)"}
+            file.write_text("def days_left(day):\n")
+            shared_plan, apart = {"isolation": "shared"}, {"isolation": "worktree"}
+            self.assertFalse(standin_agent.in_checkout_files(shared_plan, task))
+            file.write_text("def days_left(day, *, on):\n")
+            self.assertTrue(standin_agent.in_checkout_files(shared_plan, task))
+            self.assertFalse(standin_agent.in_checkout_files(apart, task))
+            self.assertFalse(standin_agent.in_checkout_files(shared_plan, dict(task, reads=["missing.py"])))
 
 
 if __name__ == "__main__":
