@@ -50,6 +50,17 @@ step "architecture ratchets" python3 -I -B scripts/ratchets.py --check .
 # Before the TypeScript step, whose node_modules the content check would scan.
 step "content check" python3 -I -B scripts/content-check.py .
 step "workflow audit" zizmor --offline .
+# GitHub rejects a workflow that doesn't parse and runs none of its jobs, so
+# its required checks never report (30 November 2026: a step's `if: !(...)`
+# read as a YAML tag). actionlint checks the hand-written workflows' syntax
+# and expressions; the generated `.lock.yml` ones use keys it doesn't know
+# yet, and shellcheck's advice is left to review.
+workflow_lint() (
+  files=$(ls .github/workflows/*.yml | grep -v '\.lock\.yml$')
+  # shellcheck disable=SC2086 # workflow file names have no spaces
+  actionlint -shellcheck= $files
+)
+step "workflow lint" workflow_lint
 # CI's own check, its full lane: format, dependency policy, advisories,
 # unused dependencies, both clippy passes over the workspace, the docs,
 # every test of the workspace under nextest's default profile with HOME at a
