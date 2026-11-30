@@ -85,7 +85,7 @@ flowchart LR
 
 *Figure 1. The combined build before repair, at each of 2 and 5 sessions. The LangSpan arm used worktrees of one repository, not one shared checkout. LangSpan used 1.25 to 1.54 times the tokens of clones with task descriptions, and 1.28 to 1.43 times those of separate clones. Claude Code, one Mac, 30 trials: [evidence](docs/evidence/k1-private-decision/README.md).*
 
-One shared checkout, LangSpan's default, shows no such gain yet, because there every session already edits the same files. On the same task, at 10 sessions the build passed in 5 of 5 with LangSpan and in 5 of 5 without it, and LangSpan used 1.79 times the tokens per accepted task ([evidence](docs/evidence/k1-shared-checkout-n10/README.md)).
+One shared checkout, LangSpan's default, shows no such gain yet, because there every session already edits the same files. On the same task, at 10 sessions the combined build passed before repair in 5 of 5 with LangSpan and in 5 of 5 without it, and LangSpan used 1.79 times the tokens per accepted task, repair included ([evidence](docs/evidence/k1-shared-checkout-n10/README.md)).
 
 <!-- end generated -->
 
