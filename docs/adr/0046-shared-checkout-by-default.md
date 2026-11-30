@@ -68,6 +68,9 @@ measured three more families at 2 and 5 agents, 5 seeds each. One checkout
 passed every compared combined build, with or without LangSpan, and needed
 no repair; worktrees alone failed every trial of the two families with a
 changed signature. This doesn't meet the condition for revisiting below.
+The [run at 10 agents](../evidence/k1-shared-checkout-n10/README.md) (5 seeds)
+failed one of 15 `shared` combined builds and none of 15 with LangSpan; it is
+also below 16 agents.
 
 ## Decision
 
