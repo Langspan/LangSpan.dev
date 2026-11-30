@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.24.0](https://github.com/Langspan/LangSpan.dev/compare/v0.23.0...v0.24.0) (2026-11-30)
+
+
+### Features
+
+* a session in another worktree is briefed of an interface change once it reads a listed dependent ([227f735](https://github.com/Langspan/LangSpan.dev/commit/227f735723afe4b62e0a5715444abe7aa117d363))
+* hold a write to a file a changed interface lists until its session is told ([227f735](https://github.com/Langspan/LangSpan.dev/commit/227f735723afe4b62e0a5715444abe7aa117d363))
+* land 10 change(s) from trunk ([#900](https://github.com/Langspan/LangSpan.dev/issues/900)) ([227f735](https://github.com/Langspan/LangSpan.dev/commit/227f735723afe4b62e0a5715444abe7aa117d363))
+
+
+### Bug fixes
+
+* skip another tool's version in the status-page release-marker check ([227f735](https://github.com/Langspan/LangSpan.dev/commit/227f735723afe4b62e0a5715444abe7aa117d363))
+
 ## [0.23.0](https://github.com/Langspan/LangSpan.dev/compare/v0.22.0...v0.23.0) (2026-11-30)
 
 
