@@ -479,10 +479,15 @@ marketplace has run.
   workspace builds on `windows-2025`, where `tests/windows_coordinator.rs`
   starts a real coordinator, is answered through the pipe, finds a second
   coordinator refused and a stopped one unavailable (run 46325362925, 29
-  November 2026: 2 of 2, with the `langspan-windows` crate's 29). The
-  `langspan` crate's other tests don't build on Windows yet, no run with a
-  second user account is retained, and pushing a message into a session
-  (`mcp --accept-push`) isn't built for Windows.
+  November 2026: 2 of 2, with the `langspan-windows` crate's 29). Every
+  test target builds there too. The line journal, the observation spool
+  and wait marks keep their files on Windows (7a7a57da): in run
+  46348292745 on 29 November 2026 their tests pass, and 2,720 of the
+  workspace's tests pass while 111 still fail. Most of those failures are
+  in the Git observer (issue #867), and in hook installation, time zones
+  and path forms (issue #868). No run with a second user account is
+  retained, and pushing a message into a session (`mcp --accept-push`)
+  isn't built for Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
