@@ -24,6 +24,7 @@ mod reads;
 mod rename_hold;
 mod search_context;
 mod shell_hooks;
+mod shell_overwrite;
 mod tool_call;
 mod usage;
 mod wip_limit;

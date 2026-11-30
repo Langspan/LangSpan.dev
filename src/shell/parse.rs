@@ -86,10 +86,23 @@ fn variable(chars: &mut Peekable<Chars<'_>>, close: Option<char>) -> Option<Stri
 pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
     // `cat > PATH` with one heredoc writes PATH alone; its body is skipped,
     // never read as shell (issue #24).
-    if let Some((target, body, quoted)) = cat_heredoc(command)
+    if let Some((target, body, quoted, after)) = cat_heredoc(command)
         && (quoted || !body.contains(['$', '`', '\\']))
     {
-        return Ok(vec![target]);
+        // A line after the closing one runs next, as after `;`, so it is
+        // read by the same rules: `EOF` then `cat notes.md`, say.
+        let mut targets = if after.trim().is_empty() {
+            Vec::new()
+        } else {
+            write_targets(after)?
+        };
+        targets.push(target);
+        targets.sort();
+        targets.dedup();
+        if targets.len() > MAX_TARGETS {
+            return Err("command names more than 64 write targets");
+        }
+        return Ok(targets);
     }
     if command.len() > MAX_COMMAND_BYTES {
         return Err("command longer than the parsed limit");
@@ -756,14 +769,15 @@ fn literal_path(path: &str) -> Result<String, &'static str> {
 /// delimiter, a second heredoc or command, or text after the closing line.
 /// The path is as written, not yet resolved.
 pub fn heredoc_write(command: &str) -> Option<(String, String)> {
-    let (target, body, quoted) = cat_heredoc(command)?;
-    quoted.then_some((target, body))
+    let (target, body, quoted, after) = cat_heredoc(command)?;
+    (quoted && after.is_empty()).then_some((target, body))
 }
 
-/// `heredoc_write`'s form with the delimiter quoted or not: the target, the
-/// body as written, and whether the delimiter was quoted. An unquoted
-/// delimiter is a bare word of letters, digits and `_`.
-fn cat_heredoc(command: &str) -> Option<(String, String, bool)> {
+/// `heredoc_write`'s form with the delimiter quoted or not, and with any text
+/// after the closing line: the target, the body as written, whether the
+/// delimiter was quoted, and that text. An unquoted delimiter is a bare word
+/// of letters, digits and `_`.
+fn cat_heredoc(command: &str) -> Option<(String, String, bool, &str)> {
     if command.len() > langspan_graph::MAX_SOURCE_BYTES + MAX_COMMAND_BYTES {
         return None;
     }
@@ -810,18 +824,20 @@ fn cat_heredoc(command: &str) -> Option<(String, String, bool)> {
         return None;
     }
     let target = literal_path(target).ok()?;
-    let mut lines = rest.split('\n');
+    let mut remaining = Some(rest);
     let mut body = String::new();
     loop {
-        let line = lines.next()?;
+        let text = remaining?;
+        let (line, after) = match text.split_once('\n') {
+            Some((line, after)) => (line, Some(after)),
+            None => (text, None),
+        };
+        remaining = after;
         if line == delimiter {
             break;
         }
         body.push_str(line);
         body.push('\n');
     }
-    match (lines.next(), lines.next()) {
-        (None, _) | (Some(""), None) => Some((target, body, quoted)),
-        _ => None,
-    }
+    Some((target, body, quoted, remaining.unwrap_or_default()))
 }

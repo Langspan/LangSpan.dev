@@ -321,6 +321,8 @@ impl Session<'_> {
                 "no workspace snapshot from before this command; nothing recorded",
             );
         };
+        // Lines of other live sessions the command replaced (issue #24).
+        let mut replaced = None;
         let (run, kept) = match record.finished_ms {
             // Compared before, but the daemon did not record it: record it now.
             Some(_) if record.pending => (record, Ok(())),
@@ -434,6 +436,23 @@ impl Session<'_> {
                                 // Now this session's, so this command's change.
                                 noted.extend(reformats.whole.iter().cloned());
                                 partial = reformats.partial;
+                                // Not another session's own edit, nor a
+                                // file the command only reformatted.
+                                let paths: Vec<String> = changed
+                                    .iter()
+                                    .filter(|path| {
+                                        !run.edited_elsewhere.contains(path)
+                                            && !reformats.whole.contains(path)
+                                    })
+                                    .cloned()
+                                    .collect();
+                                replaced = Some(super::shell_overwrite::replaced_lines(
+                                    self.config,
+                                    &ids.session_id,
+                                    before,
+                                    &paths,
+                                    self.deadline,
+                                ));
                             }
                             run.contested.sort();
                             run.contested.dedup();
@@ -483,7 +502,28 @@ impl Session<'_> {
             }
         };
         let reply = match self.publish_shell(ids, operation, &run) {
-            Ok(reply) => reply,
+            Ok(mut reply) => {
+                match replaced {
+                    Some(Ok(found)) => {
+                        let note = format!(
+                            "{} file(s) with another live session's recent lines replaced",
+                            found
+                                .iter()
+                                .map(|written| &written.path)
+                                .collect::<std::collections::BTreeSet<_>>()
+                                .len()
+                        );
+                        let context = super::shell_overwrite::notice(&found);
+                        super::admit::add_alert(&mut reply, "PostToolUse", (context, note));
+                    }
+                    Some(Err(error)) => {
+                        reply.detail =
+                            format!("{}; replaced lines not checked: {error}", reply.detail)
+                    }
+                    None => {}
+                }
+                reply
+            }
             Err(failure) => {
                 let mut reply = failure_reply(failure);
                 reply.detail = match kept {
