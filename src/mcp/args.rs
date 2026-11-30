@@ -635,6 +635,18 @@ pub(super) struct CollisionsArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct CollisionResolveArgs {
+    /// Caller-owned retry identity; a retry appends nothing.
+    pub(super) request_id: String,
+    pub(super) workspace_id: String,
+    /// The collision's `id`, as `langspan_collisions` lists it.
+    pub(super) collision_id: String,
+    /// The session resolving it, recorded as the resolver.
+    pub(super) session_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FlakyTestsArgs {
     pub(super) workspace_id: String,
     /// Only this check's tests; every check's when left out.

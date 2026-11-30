@@ -294,6 +294,7 @@ cases! {
     Today => "today",
     GitTrouble => "git trouble request",
     Collisions => "collisions request",
+    CollisionResolved => "collision resolve",
     Report => "report",
     Count => "count request",
     Usage => "usage",
@@ -1077,6 +1078,20 @@ fn transcript_of_the_remaining_outcomes() {
         "collisions request",
         "read",
         json!({"op": "collisions", "workspace_id": "w2", "open_only": true}),
+    );
+    // The commit held for `s2` in `w` is an open item; resolve it by hand.
+    let open = t.request(
+        "collisions of w",
+        "read",
+        json!({"op": "collisions", "workspace_id": "w", "open_only": true}),
+    );
+    let id = open["list"]["items"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no open collision in w: {open}"))
+        .to_owned();
+    t.case(
+        "collision resolve",
+        &["collision", "resolve", "w", &id, "--request-id", "r-c1"],
     );
     t.request(
         "count request",

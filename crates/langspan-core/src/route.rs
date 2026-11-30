@@ -54,6 +54,7 @@ impl Command {
             | Command::Today { .. }
             | Command::GitTrouble { .. }
             | Command::Collisions { .. }
+            | Command::CollisionResolve { .. }
             | Command::Report { .. }
             | Command::Count { .. }
             | Command::Usage { .. }

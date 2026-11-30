@@ -53,6 +53,16 @@ export interface CollisionsCommand {
   open_only?: boolean;
 }
 
+/** Mark one open collision resolved by hand; capability `collision_resolve`. */
+export interface CollisionResolveCommand {
+  op: "collision_resolve";
+  workspace_id: string;
+  /** The `id` a collisions list gave. */
+  collision_id: string;
+  /** The resolving session; absent for the owner's terminal. */
+  session_id?: string;
+}
+
 /** Read-only: the Git trouble seen in one workspace's agents' shells; capability `git_trouble`. */
 export interface GitTroubleCommand {
   op: "git_trouble";

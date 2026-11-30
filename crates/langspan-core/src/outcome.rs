@@ -20,6 +20,7 @@ use crate::{
     WrittenLines, is_false, is_zero,
 };
 
+use crate::Collision;
 use crate::CollisionList;
 use crate::ListedExample;
 use crate::LiveTrouble;
@@ -514,6 +515,11 @@ pub enum Outcome {
     Collisions {
         workspace_id: String,
         list: CollisionList,
+    },
+    /// One collision, marked resolved by hand, or already closed (nothing
+    /// was recorded then).
+    CollisionResolved {
+        collision: Collision,
     },
     Report {
         report: Report,

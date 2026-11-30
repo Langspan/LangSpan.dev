@@ -104,6 +104,7 @@ vectors! {
     Forgotten => "forgotten-event-v10.json",
     Decided => "decided-event-v10.json",
     DecisionForgotten => "decision-forgotten-event-v10.json",
+    CollisionResolved => "collision-resolved-event-v10.json",
     NoteAnchorChanged => "note-anchor-changed-event-v10.json",
     MessageSent => "message-sent-event-v10.json",
     MessageAcknowledged => "message-acknowledged-event-v10.json",

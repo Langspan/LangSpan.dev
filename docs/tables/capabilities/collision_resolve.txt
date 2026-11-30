@@ -1,0 +1,1 @@
+the `collision_resolve` command, which marks an open collision resolved by hand, its `collision_resolved` outcome, and the `collision_resolved` event; `collisions` items carry `resolved_by` (roadmap B19)

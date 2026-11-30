@@ -1,0 +1,1 @@
+Mark one open collision resolved after reconciling it by hand, recording your session as the resolver

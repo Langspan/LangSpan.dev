@@ -73,6 +73,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "usage",
     "count",
     "collisions w",
+    "collision resolve w c-1 --request-id r1",
     "git-trouble w",
     "briefing stats w",
     "tokens --onto main",

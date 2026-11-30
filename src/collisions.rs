@@ -100,6 +100,21 @@ pub(crate) fn print(list: &CollisionList) {
     print!("{}", text(list, crate::store::wall_now_ms()));
 }
 
+/// What a resolution did: the item as it now stands.
+pub(crate) fn print_resolved(item: &Collision) {
+    let id = clean(&item.id, 24);
+    match (item.state, &item.resolved_by) {
+        (CollisionState::Resolved, Some(session)) => {
+            println!("Collision {id} resolved by {}.", clean(session, 64));
+        }
+        (CollisionState::Resolved, None) => println!("Collision {id} resolved."),
+        (closed, _) => println!(
+            "Collision {id} is already {}; nothing recorded.",
+            state(closed)
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +128,7 @@ mod tests {
             sessions: vec!["codex.a".into(), "claude-code.b".into()],
             at_ms: 1_000,
             state,
+            resolved_by: None,
         }
     }
 

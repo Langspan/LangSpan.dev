@@ -686,6 +686,88 @@ fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
     assert_eq!(all["items"][0]["state"], "resolved", "{all}");
 }
 
+/// `langspan collision resolve` through the real CLI and daemon: the open
+/// item is marked resolved with the resolver recorded, a retry of the same
+/// request appends nothing, and an unlisted ID is refused with the hint.
+/// Read from and written to the event log, so this needs the process and
+/// the store, not just the core.
+#[test]
+fn collision_resolve_marks_an_open_item_resolved_once_and_refuses_an_unknown_id() {
+    let f = Fixture::new();
+    let cli = |args: &[&str]| -> (Option<i32>, Value) {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(args)
+            .arg("--json")
+            .arg("--state-dir")
+            .arg(f.base.join("state"))
+            .output()
+            .unwrap();
+        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code(), answer["outcome"].clone())
+    };
+    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    assert_eq!(
+        f.edit(CAROL, "alice 3", "carol 3").coverage,
+        "denied_unread"
+    );
+    let (_, list) = cli(&["collisions", "work", "--open"]);
+    let id = list["list"]["items"][0]["id"].as_str().unwrap().to_owned();
+    let resolver = claude_session(ALICE);
+    let resolve = || {
+        cli(&[
+            "collision",
+            "resolve",
+            "work",
+            &id,
+            "--request-id",
+            "resolve-1",
+            "--session",
+            &resolver,
+        ])
+    };
+    let (code, resolved) = resolve();
+    assert_eq!(code, Some(0), "{resolved}");
+    assert_eq!(resolved["type"], "collision_resolved");
+    assert_eq!(resolved["collision"]["state"], "resolved");
+    assert_eq!(resolved["collision"]["resolved_by"], json!(resolver));
+    let (_, open) = cli(&["collisions", "work", "--open"]);
+    assert_eq!(open["list"]["items"], json!([]));
+    let (_, all) = cli(&["collisions", "work"]);
+    assert_eq!(all["list"]["items"][0]["state"], "resolved", "{all}");
+    assert_eq!(all["list"]["items"][0]["resolved_by"], json!(resolver));
+    // The retry answers the same and records nothing more.
+    let (code, again) = resolve();
+    assert_eq!(code, Some(0), "{again}");
+    assert_eq!(again, resolved);
+    let (_, events) = cli(&["events", "--limit", "1000"]);
+    let recorded = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|recorded| recorded["event"]["type"] == "collision_resolved")
+        .count();
+    assert_eq!(recorded, 1, "{events}");
+    // An ID the list does not hold is refused, naming the command to run.
+    let (code, unknown) = cli(&[
+        "collision",
+        "resolve",
+        "work",
+        "c-0",
+        "--request-id",
+        "resolve-2",
+    ]);
+    assert_ne!(code, Some(0), "{unknown}");
+    assert_eq!(unknown["code"], "unknown_collision");
+    assert!(
+        unknown["message"]
+            .as_str()
+            .unwrap()
+            .contains("langspan collisions work"),
+        "{unknown}"
+    );
+}
+
 /// `langspan_collisions` over the real MCP stdio adapter and daemon: the
 /// open item a hook refusal made is the one the CLI lists. Needs the
 /// adapter process, the daemon and the store, not just the core.
@@ -717,5 +799,26 @@ async fn the_mcp_collisions_tool_lists_the_open_item_a_refusal_made() {
     assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
     assert_eq!(list["items"][0]["kind"], "unread_lines");
     assert_eq!(list["items"][0]["state"], "open");
+    let cli = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["collisions", "work", "--open", "--json", "--state-dir"])
+        .arg(f.base.join("state"))
+        .output()
+        .unwrap();
+    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(*list, cli["outcome"]["list"], "the same list as the CLI");
+    let id = list["items"][0]["id"].clone();
+    let arguments = json!({"request_id": "mcp-resolve-1", "workspace_id": "work",
+        "collision_id": id, "session_id": "claude-code.resolver"});
+    let request = CallToolRequestParams::new("langspan_collision_resolve")
+        .with_arguments(arguments.as_object().unwrap().clone());
+    let resolved = client.call_tool(request).await.unwrap();
+    assert_eq!(resolved.is_error, Some(false), "{resolved:?}");
+    let collision = &resolved.structured_content.unwrap()["outcome"]["collision"];
+    assert_eq!(collision["state"], "resolved", "{collision}");
+    assert_eq!(collision["resolved_by"], "claude-code.resolver");
+    let answer = ask(true).await.unwrap();
+    let list = &answer.structured_content.unwrap()["outcome"]["list"];
+    assert_eq!(list["items"], json!([]), "{list}");
     client.cancel().await.unwrap();
 }
