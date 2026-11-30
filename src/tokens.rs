@@ -25,6 +25,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) use crate::usage::Usage;
 use crate::{Error, git, today, zone::Zone};
 
 pub const DEFAULT_DAYS: i64 = 14;
@@ -44,56 +45,6 @@ pub(crate) const CONFOUNDERS: [&str; 4] = [
     "The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone; the coordination benchmark is the controlled measurement.",
     "Other hosts' sessions and deleted transcripts are not counted.",
 ];
-
-/// One message's usage counts, as Claude Code records them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub(crate) struct Usage {
-    input_tokens: u64,
-    cache_creation_input_tokens: u64,
-    pub(crate) cache_read_input_tokens: u64,
-    pub(crate) output_tokens: u64,
-}
-
-impl Usage {
-    /// Input not served from the cache: fresh input and cache writes.
-    pub(crate) fn uncached_input(&self) -> u64 {
-        self.input_tokens
-            .saturating_add(self.cache_creation_input_tokens)
-    }
-
-    pub(crate) fn total(&self) -> u64 {
-        self.uncached_input()
-            .saturating_add(self.cache_read_input_tokens)
-            .saturating_add(self.output_tokens)
-    }
-
-    pub(crate) fn plus(self, other: &Self) -> Self {
-        Self {
-            input_tokens: self.input_tokens.saturating_add(other.input_tokens),
-            cache_creation_input_tokens: self
-                .cache_creation_input_tokens
-                .saturating_add(other.cache_creation_input_tokens),
-            cache_read_input_tokens: self
-                .cache_read_input_tokens
-                .saturating_add(other.cache_read_input_tokens),
-            output_tokens: self.output_tokens.saturating_add(other.output_tokens),
-        }
-    }
-
-    fn max(self, other: Self) -> Self {
-        Self {
-            input_tokens: self.input_tokens.max(other.input_tokens),
-            cache_creation_input_tokens: self
-                .cache_creation_input_tokens
-                .max(other.cache_creation_input_tokens),
-            cache_read_input_tokens: self
-                .cache_read_input_tokens
-                .max(other.cache_read_input_tokens),
-            output_tokens: self.output_tokens.max(other.output_tokens),
-        }
-    }
-}
 
 #[derive(Deserialize)]
 struct Line {
