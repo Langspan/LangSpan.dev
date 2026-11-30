@@ -128,6 +128,11 @@ fn stale_callers() {
 }
 
 #[test]
+fn told_first() {
+    python_suite("test_told_first.py", None);
+}
+
+#[test]
 fn driver_planning_oracle_and_refusals() {
     python_suite("test_driver.py", Some("DriverUnitTests"));
 }
