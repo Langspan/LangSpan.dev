@@ -292,6 +292,7 @@ fn admit(state: &mut State, write: KeyedWrite) -> Outcome {
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: vec![write],
+            called: Vec::new(),
         },
     )
 }

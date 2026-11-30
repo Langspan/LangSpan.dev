@@ -612,7 +612,7 @@ fn brief(
     let concerned = concerned_paths(state, me, now_ms);
     // A notice told between steps (#214) or by a hold (#881) is not told again.
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
-        interface_impacts(state, me, &concerned, now_ms)
+        interface_impacts(state, me, &concerned, &[], now_ms)
             .filter(|(id, _)| {
                 !told_notices(state, session_id)
                     .any(|told| told.notice_id == *id && told.via != NoticeVia::Briefing)

@@ -927,16 +927,16 @@ pub fn validate_calls(calls: &[CallSite]) -> Result<(), CoreError> {
     }
     for call in calls {
         validate_relative_path(&call.path).map_err(|_| invalid())?;
-        if !(1..=2_000_000).contains(&call.line)
-            || call.name.is_empty()
-            || call.name.len() > 128
-            || call.name.chars().any(char::is_control)
-            || call.args > MAX_ARITY
+        if !(1..=2_000_000).contains(&call.line) || !call_name(&call.name) || call.args > MAX_ARITY
         {
             return Err(invalid());
         }
     }
     Ok(())
+}
+
+pub(crate) fn call_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
 }
 
 /// Where a notice of another worktree stands against the asking session's
@@ -1335,7 +1335,7 @@ pub(crate) fn decide_between_steps(
         && stops.is_none_or(|stops| stops == now_stops);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) = if open {
         let concerned = concerned_paths(state, me, now_ms);
-        interface_impacts(state, me, &concerned, now_ms)
+        interface_impacts(state, me, &concerned, &[], now_ms)
             .filter(|(id, _)| !told_of(state, session_id, id))
             .take(BRIEF_INTERFACE_NOTICES)
             .unzip()

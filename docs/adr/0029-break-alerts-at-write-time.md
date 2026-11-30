@@ -334,6 +334,18 @@ Any failure is a note in the diagnostic, never a decision.
   write goes through. With no callers, or when the check fails, the write goes
   on to admission
   ([ADR 0042's amendment](0042-semantic-layer.md)).
+- Issue #917 adds `called` to `admit_tool`, behind the `interface_calls`
+  capability ([ADR 0037](0037-protocol-capabilities.md)): the distinct names
+  the write's calls use, found once before admission and checked for breaks
+  after it. A write calling a name that another session's interface notice
+  changed, from a session not yet told of that notice, is held once as a
+  write to a listed file is (ADR 0008, issue #881), whether the call fits or
+  not and whether or not a scan has listed the file yet. The hold, not the
+  alert, is the decision: the alert stays advisory. Name matching applies, so
+  a call to a different function of the same name is held once too. A
+  quoted heredoc's calls are checked for breaks but not sent with an
+  admission, and a write whose calls could not be found within the budget is
+  held for listed files only.
 - Not observed on a host: the alert reaching a real Codex or Cursor model, or a model changing its call because of it. A Claude Code
   alert reaching the model has been seen once and is not yet in the
   repository's evidence.

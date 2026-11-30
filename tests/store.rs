@@ -102,6 +102,7 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
         regions: Vec::new(),
         overwrites: Vec::new(),
         keys: Vec::new(),
+        called: Vec::new(),
     };
     assert!(matches!(
         execute(&mut store, "tool-admit", command.clone(), 1),

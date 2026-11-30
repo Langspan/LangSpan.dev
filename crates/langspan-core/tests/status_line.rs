@@ -138,6 +138,7 @@ fn admit_with(
             overwrites: Vec::new(),
             keys: Vec::new(),
             ttl_ms: 30_000,
+            called: Vec::new(),
         },
         now,
     )
@@ -233,6 +234,7 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             overwrites: Vec::new(),
             keys: Vec::new(),
             ttl_ms: 30_000,
+            called: Vec::new(),
         },
         "a-alice",
         now + 1,
@@ -286,6 +288,7 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             overwrites: Vec::new(),
             keys: Vec::new(),
             ttl_ms: 30_000,
+            called: Vec::new(),
         },
         now + 4,
     ) {
@@ -351,6 +354,7 @@ fn a_stale_refusal_is_recorded_once_and_its_retry_is_admitted_without_one() {
                 overwrites: Vec::new(),
                 keys: Vec::new(),
                 ttl_ms: 30_000,
+                called: Vec::new(),
             },
             "stale",
             30,

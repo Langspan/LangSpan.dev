@@ -340,8 +340,11 @@ The reference coordinator also holds, before step 3, a tool write to a file
 that another session's interface notice lists, when the session was not yet
 told of that notice. It answers `interface_held` with the notices'
 `changes` and logs `interface_notices_told` with `via` `admission`, so the
-retry is admitted (capability `interface_held`, issue #881). This too is
-outside protocol 1.
+retry is admitted (capability `interface_held`, issue #881). A request's
+optional `called`, the names its written text calls (at most 64, each 1 to
+128 bytes without control characters), holds a write the same way when a
+notice changed one of them, whether or not it lists the file (capability
+`interface_calls`, issue #917). This too is outside protocol 1.
 
 After a refusal, the session's next admitted tool write logs
 `refusal_settled` (see [The log](#the-log)).

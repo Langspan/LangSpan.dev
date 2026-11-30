@@ -200,6 +200,7 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
         overwrites: Vec::new(),
         keys: Vec::new(),
         ttl_ms: 30_000,
+        called: Vec::new(),
     };
     // Yesterday: bob holds the file and alice is refused.
     log.run("hold-1", hold.clone(), at(MIDNIGHT - 2 * 60_000));

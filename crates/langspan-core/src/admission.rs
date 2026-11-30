@@ -712,10 +712,12 @@ type AdmissionInputs<'a> = (
     &'a [PathRegions],
     &'a [WrittenLines],
     &'a [crate::KeyedWrite],
+    &'a [String],
 );
 
 /// What an admission command carries beyond its paths: the tool call, the
-/// files as the adapter saw them, regions, others' lines and keys.
+/// files as the adapter saw them, regions, others' lines, keys and the
+/// names the write calls.
 fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError> {
     match command {
         Command::AdmitTool {
@@ -724,20 +726,24 @@ fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError>
             regions,
             overwrites,
             keys,
+            called,
             ..
         } => {
             validate_tool_identity(operation)?;
+            validate_called(called)?;
             Ok((
                 Some(operation.clone()),
                 Some(normalized_files(base)?),
                 regions,
                 overwrites,
                 keys,
+                called,
             ))
         }
         Command::AdmitExpected { base, .. } => Ok((
             None,
             Some(normalized_files(base)?),
+            Default::default(),
             Default::default(),
             Default::default(),
             Default::default(),
@@ -748,8 +754,21 @@ fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError>
             Default::default(),
             Default::default(),
             Default::default(),
+            Default::default(),
         )),
     }
+}
+
+/// The names an admission says its write calls: at most `MAX_CALL_SITES`,
+/// each bounded as a call's name is.
+fn validate_called(names: &[String]) -> Result<(), CoreError> {
+    if names.len() > crate::MAX_CALL_SITES || !names.iter().all(|name| crate::call_name(name)) {
+        return Err(error(
+            "invalid_called",
+            "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
+        ));
+    }
+    Ok(())
 }
 
 /// The versions an agent says it read (`AdmitExpected`), which must be of
@@ -783,7 +802,7 @@ pub(crate) fn decide_admit(
     let Some((session_id, paths, ttl_ms)) = admission_request(command) else {
         return Err(error("invalid_command", "Not an admission request"));
     };
-    let (operation, base, regions, overwrites, keys) = admission_inputs(command)?;
+    let (operation, base, regions, overwrites, keys, called) = admission_inputs(command)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let expected = expected_versions(command, &paths)?;
@@ -941,7 +960,7 @@ pub(crate) fn decide_admit(
         base_unknown.extend(check.unknown.iter().cloned());
         base_unknown.sort();
     }
-    if tool_call && let Some(held) = interface_hold(state, session, &paths, now_ms) {
+    if tool_call && let Some(held) = interface_hold(state, session, &paths, called, now_ms) {
         return Ok(held);
     }
     let lease = Lease {

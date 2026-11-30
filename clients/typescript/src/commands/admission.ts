@@ -78,6 +78,8 @@ export interface AdmitToolCommand {
   overwrites?: WrittenLines[];
   /** Per-key bases and kinds of change; capability `versioned_keys`. */
   keys?: KeyedWrite[];
+  /** The names the written text calls; capability `interface_calls`. */
+  called?: string[];
 }
 
 export interface ObserveSourceCommand {
