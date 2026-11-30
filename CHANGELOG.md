@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.23.0](https://github.com/Langspan/LangSpan.dev/compare/v0.22.0...v0.23.0) (2026-11-30)
+
+
+### Features
+
+* **bench:** split the shared-checkout context cost into skill and briefing parts ([f538372](https://github.com/Langspan/LangSpan.dev/commit/f538372382b15d14c3d2f6dac2886a57d40673ad))
+* hold once a write that reverses a standing decision ([f538372](https://github.com/Langspan/LangSpan.dev/commit/f538372382b15d14c3d2f6dac2886a57d40673ad))
+* land 9 change(s) from trunk ([#873](https://github.com/Langspan/LangSpan.dev/issues/873)) ([f538372](https://github.com/Langspan/LangSpan.dev/commit/f538372382b15d14c3d2f6dac2886a57d40673ad))
+
+
+### Bug fixes
+
+* the decision hold logs nothing in a workspace without decisions ([f538372](https://github.com/Langspan/LangSpan.dev/commit/f538372382b15d14c3d2f6dac2886a57d40673ad))
+
 ## [0.22.0](https://github.com/Langspan/LangSpan.dev/compare/v0.21.0...v0.22.0) (2026-11-30)
 
 
