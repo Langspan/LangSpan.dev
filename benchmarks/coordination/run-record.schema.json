@@ -43,7 +43,7 @@
       }
     },
     "seed": {"type": "integer", "minimum": 0},
-    "agent": {"enum": ["standin", "claude-code"]},
+    "agent": {"enum": ["standin", "claude-code", "codex"]},
     "dry_run": {"type": "boolean"},
     "standin_mode": {"enum": ["follow", "ignore", "hedge", "workaround"]},
     "status": {"enum": ["succeeded", "failed", "timed_out", "setup_failed", "interrupted", "refused"]},

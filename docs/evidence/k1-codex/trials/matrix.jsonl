@@ -1,0 +1,2 @@
+{"family": "private_decision", "sessions": 2, "seed": 1, "arm": "worktrees", "arm_order": 1, "agent": "codex", "outcome": "ran", "exit_code": 0, "started_at": "2026-11-30T14:06:23Z", "elapsed_s": 108.154, "trial": "private_decision-n2-s1-worktrees"}
+{"family": "private_decision", "sessions": 2, "seed": 1, "arm": "shared", "arm_order": 2, "agent": "codex", "outcome": "ran", "exit_code": 0, "started_at": "2026-11-30T14:08:11Z", "elapsed_s": 68.65, "trial": "private_decision-n2-s1-shared"}
