@@ -63,6 +63,12 @@ repeated measurement.
 - any benchmark family other than push contention;
 - quality and review effort, compared between the two setups.
 
+Since then, the [shared-checkout run](../evidence/k1-shared-checkout/README.md)
+measured three more families at 2 and 5 agents, 5 seeds each. One checkout
+passed every compared combined build, with or without LangSpan, and needed
+no repair; worktrees alone failed every trial of the two families with a
+changed signature. This doesn't meet the condition for revisiting below.
+
 ## Decision
 
 **Many agents in one checkout is LangSpan's default way of working.** The
