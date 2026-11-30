@@ -17,13 +17,27 @@ LangSpan lets several coding agents work in one checkout of a repository at the 
 
 ## Quickstart
 
-You need macOS or Linux, Git, and Claude Code, Codex or Cursor. Close Claude Code first, then install the latest release:
+You need macOS or Linux, Git, and Claude Code, Codex or Cursor. Close Claude Code first, then install the latest release with Homebrew:
+
+```shell
+brew install langspan/tap/langspan
+```
+
+Or install it with npm (Node.js 18 or later):
+
+```shell
+npm install -g langspan
+```
+
+To try LangSpan before you install it, run `npx langspan demo`: two example sessions edit one file, and LangSpan refuses the conflicting edit. It needs no agent configuration.
+
+Without Homebrew or npm, use the install script. It checks the download against the release's `SHA256SUMS` and installs `langspan` in `~/.local/bin`, without root:
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-The script checks the download against the release's `SHA256SUMS` and installs `langspan` in `~/.local/bin`, without root. To read it first, or to install by hand, see the [install guide](docs/install.md).
+To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
 
 Connect your agent hosts and start the coordinator:
 
@@ -41,7 +55,7 @@ langspan doctor
 
 Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
 
-To see a refused edit before you open an agent, run `langspan demo`. The [quickstart](docs/quickstart.md) shows its output, then walks you through two agents in one checkout.
+The [quickstart](docs/quickstart.md) shows the demo's output, then walks you through two agents in one checkout.
 
 ## The problem
 
@@ -125,7 +139,7 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 
 - [Documentation index](docs/README.md): every page, by what you want to do
 - [Quickstart](docs/quickstart.md): five minutes from install to two coordinated agents
-- [Install and verify](docs/install.md): the script, npm, the Claude Code plugin, by hand, and removal
+- [Install and verify](docs/install.md): Homebrew, npm, the script, the Claude Code plugin, by hand, and removal
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
