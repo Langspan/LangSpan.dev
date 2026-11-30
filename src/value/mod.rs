@@ -15,6 +15,7 @@ mod github;
 mod history;
 mod log;
 mod policy;
+mod queue;
 mod ranking;
 mod windows;
 mod wip;
@@ -25,6 +26,7 @@ use serde_json::{Map, Value, json};
 
 use crate::tokens;
 pub(crate) use log::Log;
+pub(crate) use queue::{Queue, RanLanding};
 use windows::Span;
 
 /// The answer's shape; a breaking change raises it.
@@ -130,11 +132,13 @@ pub(crate) struct Read {
     github: gh::State,
     /// The command that turns GitHub data on.
     command: String,
+    /// The landings queued while the line was red (issue #814).
+    queue: Queue,
 }
 
 /// Read the branch's history, the transcripts and GitHub for the answer at
-/// `now_ms`.
-pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
+/// `now_ms`, beside the landing queue the caller read.
+pub(crate) fn read(sources: &Sources, now_ms: u64, queue: Queue) -> Read {
     let since = windows::first(now_ms);
     let onto = (sources.onto.clone()).map_or_else(|| origin_head(&sources.root), Ok);
     let landed = history::landing_branch(&sources.root);
@@ -181,6 +185,7 @@ pub(crate) fn read(sources: &Sources, now_ms: u64) -> Read {
         transcripts,
         github,
         command: gh::command(&sources.root),
+        queue,
     }
 }
 
@@ -339,6 +344,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
         "tokens": tokens,
         "github": github(read, now_ms),
         "wip": wip,
+        "queue": queue::section(&read.queue, now_ms),
         "confounders": confounders,
     })
 }
@@ -461,6 +467,16 @@ mod tests {
                 truncated: false,
             },
             command: gh::command(Path::new("/repo")),
+            queue: Queue {
+                directory: "/state/land-queue".into(),
+                waiting: vec![(2, NOW - H)],
+                ran: vec![RanLanding {
+                    commits: 1,
+                    queued_ms: NOW - 3 * H,
+                    ran_ms: NOW - 2 * H,
+                    result: "landed".into(),
+                }],
+            },
         }
     }
 
@@ -520,6 +536,10 @@ mod tests {
         assert_eq!(page["delivery"]["policy"]["per_area"], 1);
         let wip = &page["wip"];
         assert_eq!((&wip["state"], &wip["working"]), (&json!("ok"), &json!(0)));
+        // The landing queue, waiting and ran (issue #814).
+        let queue = &page["queue"];
+        assert_eq!(queue["longest_waiting_ms"], H);
+        assert_eq!(queue["last_24h"]["wait_max_ms"], H);
     }
 
     /// Each GitHub state other than on says what to do, with the command

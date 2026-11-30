@@ -316,6 +316,23 @@ function valueWip(w) {
   return [el('p', 'vv-chart-sub vv-wip', lead),
     valueMore('wip', 'Work in progress by area', valueTable(['Area', 'Sessions', 'Issues'], rows, 'Sessions working now by area'))];
 }
+// The landing queue (issue #814): what waits for the integration branch to
+// turn green and how long, and how the queued landings that ran ended.
+function valueQueue(q) {
+  if (!q.ok) return [];
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const took = (ms) => valueHours(ms / 3600000).join(' ');
+  const d = q.day;
+  const lead = 'Landing queue: ' + plural(q.waiting.length, 'landing waits', 'landings wait') + ' for the integration branch to turn green'
+    + (q.longest === null ? '. ' : ', the longest for ' + took(q.longest) + '. ')
+    + 'In the last 24 hours ' + plural(d.ran, 'queued landing ran', 'queued landings ran') + ' and ' + d.landed + ' landed'
+    + (d.median === null ? '.' : ', after a median wait of ' + took(d.median) + ' (longest ' + took(d.max) + ').');
+  const when = (ms) => (ms === null ? '–' : valueWhen(ms));
+  const rows = [...q.waiting.map((w) => [when(w.queued), 'Waiting', took(w.waited) + ' so far', String(w.commits), '–']),
+    ...q.ran.map((r) => [when(r.queued), when(r.ran), took(r.waited), String(r.commits), r.result || '–'])];
+  return [el('p', 'vv-chart-sub vv-queue', lead),
+    rows.length ? valueMore('queue', 'Queued landings', valueTable(['Queued', 'Ran', 'Waited', 'Commits', 'Result'], rows, 'Landings queued while the integration branch was red, waiting first')) : null];
+}
 function valueMethod(m) {
   const source = (s) => (s.ok ? str(s.source) : 'Not read: ' + s.why);
   return [facts([['Released', 'A change is released by the first tag on the release branch that contains it. Lead time runs from its landing to then.'],
@@ -354,7 +371,7 @@ function renderValue() {
   const regions = { val: [], dora: [], mix: [], backlog: [], work: [] };
   if (m) {
     byId('value-scope').textContent = (valueView.failure ? 'Not refreshed: ' + valueView.failure + ' Showing the last ' : 'Last ') + m.days + ' days, measured ' + measured + '.';
-    Object.assign(regions, { val: valueDelivered(m), dora: valueDora(m), mix: valueMix(m), backlog: valueBacklog(m), work: valueWork(m),
+    Object.assign(regions, { val: valueDelivered(m), dora: valueDora(m), mix: valueMix(m), backlog: valueBacklog(m), work: valueWork(m).concat(valueQueue(m.queue)),
       method: valueMethod(m), steps: valueSteps(m) });
   } else {
     byId('value-scope').textContent = 'No value data.';

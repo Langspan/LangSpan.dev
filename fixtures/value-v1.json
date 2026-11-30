@@ -3928,6 +3928,39 @@
       "unclassified": 0
     }
   },
+  "queue": {
+    "source": "the landing queue in /state/land-queue",
+    "state": "ok",
+    "waiting": [
+      {
+        "commits": 2,
+        "queued_ms": 1795635000000,
+        "waited_ms": 3600000
+      }
+    ],
+    "longest_waiting_ms": 3600000,
+    "last_24h": {
+      "ran": 1,
+      "landed": 1,
+      "wait_median_ms": 3600000,
+      "wait_max_ms": 3600000
+    },
+    "previous_24h": {
+      "ran": 0,
+      "landed": 0,
+      "wait_median_ms": null,
+      "wait_max_ms": null
+    },
+    "ran": [
+      {
+        "commits": 1,
+        "queued_ms": 1795627800000,
+        "ran_ms": 1795631400000,
+        "waited_ms": 3600000,
+        "result": "landed"
+      }
+    ]
+  },
   "confounders": [
     "A session's work in progress is the earliest issue number in its latest prompt. A session whose prompt names none, or names another issue than the one it works on, is counted as its prompt says. Sessions of every workspace the coordinator serves are counted, so a number from another repository's session is looked up among this repository's issues.",
     "A change that landed before the oldest window is not read, so a change waiting longer for a release shows as waiting since then at most, and a promotion before then is not counted.",
