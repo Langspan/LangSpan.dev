@@ -56,15 +56,13 @@ impl Session<'_> {
             )
         };
         let attached = self.attach(ids);
-        // A write that renames a name other worktrees' uncommitted files
-        // use is held once, before it takes an admission (issue #213).
-        let rename_note = match (&attached, break_check) {
-            (Ok(()), BreakCheck::Now) => self.rename_hold(ids, &keys, edits, contents),
-            _ => None,
+        let hold_notes = match &attached {
+            Ok(()) => match self.holds(ids, &keys, (edits, contents), break_check) {
+                Ok(held) => return held,
+                Err(notes) => notes,
+            },
+            Err(_) => Vec::new(),
         };
-        if let Some(Ok(held)) = rename_note {
-            return held;
-        }
         // A call a wait refused, delivered again: the same refusal (#244).
         if let Some(kept) = crate::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
@@ -208,7 +206,7 @@ impl Session<'_> {
                 self.record_wait(ids, operation, &keys, &wait, result, Vec::new());
             }
         }
-        if let Some(Err(note)) = rename_note {
+        for note in hold_notes {
             reply.detail.push_str(&format!("; {note}"));
         }
         reply
