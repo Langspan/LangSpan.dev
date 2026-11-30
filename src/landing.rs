@@ -1088,7 +1088,26 @@ fn wait_for_turn(
             wait_ms,
             joined,
         };
-        match take(Some(queueing), fresh_id(request_id, "wait", &[]))? {
+        let answer = match take(Some(queueing), fresh_id(request_id, "wait", &[])) {
+            Ok(answer) => answer,
+            // A coordinator busy with a loaded machine can miss one poll's
+            // I/O deadline (30 November 2026, load 52: a landing waiting in
+            // line gave up and lost its place). The line keeps a landing that
+            // stops asking for a while, so ask again while the wait lasts.
+            Err(error) if Instant::now() < deadline => {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({
+                        "level": "warn",
+                        "message": format!("asking for the push turn failed; asking again: {error}"),
+                    })
+                );
+                std::thread::sleep(WAIT_POLL.min(deadline - Instant::now()));
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        match answer {
             Outcome::Turn { turn } => return Ok(Ok(turn)),
             Outcome::TurnWaiting {
                 position,
