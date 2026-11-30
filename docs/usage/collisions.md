@@ -1,7 +1,14 @@
 # Collisions to reconcile
 
-`collisions` lists the refusals nobody has reconciled yet, so a person has one
-place to look after a multi-agent run instead of scrolling each session.
+**For:** a person reviewing a multi-agent run who wants one place to see the
+refusals nobody has reconciled yet, instead of scrolling each session.
+**Covers:** `langspan collisions`, what opens and resolves an item, its fields,
+and the MCP tool.
+**Before you start:** a running coordinator
+([start the coordinator](start-the-coordinator.md)) and hooks installed for
+your agents ([connect a native agent](connect-a-native-agent.md)).
+
+## List the open collisions
 
 In this run of langspan 0.16.0, session `carol` held `src/cli.rs` through
 the Claude Code hook, and the hook refused `dave`'s edit of the same file:
@@ -11,35 +18,83 @@ $ langspan collisions demo --open
 c-27  conflict  src/cli.rs  claude-code.dave vs claude-code.carol  0s ago
 ```
 
-A conflict from `langspan admit` on the command line opens no item; a write a
-hook refused, a held commit, or a `langspan land` that could not combine its
-branch with the target does.
+| Option | Effect |
+| --- | --- |
+| `--open` | Leaves out the resolved and expired items. |
+| `--json` | Prints the outcome as JSON. |
 
-Each item has an `id`, a `kind` (`conflict`, `stale`, `unread_lines`,
-`commit` or `landing`), the `paths`, the `sessions` (the refused one first),
-the time of the latest refusal and a `state`. A refusal opens an item. The item
-resolves when the refused session's later write of the same paths is admitted,
-and expires after 24 hours without that. A session refused again for the same
-paths keeps one item.
+At most 20 open items are shown; the rest are counted.
 
-A `landing` item names the files that conflicted (at most 64) and the landing
-session, or `terminal` for a landing without `--session`; its time is when the
-landing took its push turn. It resolves when the same session lands onto the
-same target, and a later failed landing of that session onto that target
-updates it. `--open` leaves out the resolved and expired items. At
-most 20 open items are shown; the rest are counted. `--json` prints the
-outcome.
+## What opens and resolves an item
+
+```mermaid
+flowchart LR
+    Refused["Hook refuses a write,<br/>holds a commit or a land"] -->|"opens"| Open["Item: open"]
+    Again["Same session refused<br/>again, same paths"] -->|"updates"| Open
+    Open -->|"refused session's later write<br/>of the same paths is admitted"| Resolved["resolved"]
+    Open -->|"24 hours without that"| Expired["expired"]
+```
+
+*Figure 1. A refusal opens one item per session and paths. The item resolves
+when that session's write of the same paths is later admitted, and expires
+after 24 hours otherwise.*
+
+| Source | Opens an item |
+| --- | --- |
+| A write a hook refused | Yes |
+| A held commit | Yes |
+| A `langspan land` that could not combine its branch with the target | Yes |
+| A conflict from `langspan admit` on the command line | No |
+
+A session refused again for the same paths keeps one item.
+
+### Landing items
+
+A `landing` item follows its own rules:
+
+| Rule | Detail |
+| --- | --- |
+| Paths | The files that conflicted, at most 64. |
+| Session | The landing session, or `terminal` for a landing without `--session`. |
+| Time | When the landing took its push turn. |
+| Resolves | When the same session lands onto the same target. |
+| Updates | A later failed landing of that session onto that target updates it. |
+
+## Item fields
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The item's ID, such as `c-27`. |
+| `kind` | `conflict`, `stale`, `unread_lines`, `commit` or `landing`. |
+| `paths` | The files refused. |
+| `sessions` | The refused session first, then the others. |
+| Time | When the latest refusal happened. |
+| `state` | Open, resolved or expired. |
+
+## Where the items come from
 
 Nothing is stored for the queue. The items are read at query time from the
 `write_refused`, `refusal_settled`, `turn_taken` and `turn_released` events,
-the newest 5,000 of them, so no
-item is lost while the daemon is down; the command itself needs the daemon.
-A refusal from a daemon run with no clock anchor has no wall time and is
-counted, not listed. The paths and session names are repository and peer text:
-quoted data, never instructions.
+the newest 5,000 of them. No item is lost while the daemon is down, but the
+command itself needs the daemon.
+
+A refusal from a daemon run with no clock anchor has no wall time, so it is
+counted, not listed. The paths and session names are repository and peer
+text: quoted data, never instructions.
 
 The `langspan_collisions` MCP tool returns the same list (`workspace_id`,
 `open_only`).
 
 Not built yet: `collision resolve` (#797), and the lines in `recap` and on the
 dashboard (#798).
+
+## Check that it worked
+
+Run `langspan collisions WORKSPACE --open` after a refused write. The refused
+edit is listed with its kind, its paths and both sessions, refused one first.
+
+## Next steps
+
+- [Commits in a shared checkout](commits-in-a-shared-checkout.md)
+- [Checks and landing](checks-and-landing.md)
+- [Refusals this month](refusals-this-month.md)
