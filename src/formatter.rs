@@ -266,7 +266,9 @@ fn keys(root: &Path, start: &Path, reach: &Reach) -> Option<Vec<String>> {
             .filter_map(|path| {
                 let joined = normalize(&start.join(path));
                 let relative = joined.strip_prefix(root).ok()?;
-                relative.to_str().map(str::to_owned)
+                relative
+                    .to_str()
+                    .map(|key| key.replace(std::path::MAIN_SEPARATOR, "/"))
             })
             .collect(),
     )
