@@ -454,6 +454,36 @@ tasks accepted before any repair, and `elapsed_s` lists each trial's time.
 It reads version 8, 9 and 10 records; a version 8 record has no push counts,
 and a version 9 record has no retries or time to all landed (unknown).
 
+### Rework per refusal outcome
+
+Before it stops a trial's coordinator, the driver asks it how it settled
+each refusal (`langspan report WORKSPACE --json` for every registered
+workspace, summed over hosts; the outcomes are defined in
+[the coordination report](../../docs/usage/the-coordination-report.md#what-a-session-did-after-a-refusal)).
+The counts are the record's `refusals.outcomes`. The field is `null` outside
+an arm with LangSpan, and when the report could not be read or counted only
+part of its events. A record written before the field existed lacks it,
+and the summary reads that as unknown.
+
+`summarize` gives each group `refusal_outcomes`, the sum, and for an arm
+with LangSpan `rework`, beside the `worktrees` group of the same agent,
+family, session count and stagger:
+
+- `repair_tokens_mean`: each arm's repair-round tokens per compared trial,
+  every kind (input, output, cache creation, cache read) summed;
+- `adapted`: the refusals settled `adapted`;
+- `avoided_per_adapted`: the worktrees mean minus this arm's, times this
+  arm's trials, over its adapted refusals, in whole tokens. It is `null`
+  when nothing was adapted, when no `worktrees` trial ran, or when a figure
+  is missing. Refusals settled any other way add nothing to it;
+- `by_outcome`: per outcome, its refusals, the trials holding one and those
+  trials' summed repair tokens.
+
+The figure is a difference of group means from one repair round per trial.
+It does not measure any one refusal's effect, and rework that the repair
+round does not capture, such as a session's own corrective edits, is not in
+it. Every field is `null` when a trial lacks it, never zero.
+
 ### Staggered start
 
 With all sessions started at once, a change reaches its peers only after they

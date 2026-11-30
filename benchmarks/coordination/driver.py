@@ -774,6 +774,26 @@ class Coordinator:
             after = records[-1]["seq"]
         raise RuntimeError("the event log has more than %d pages" % MAX_EVENT_PAGES)
 
+    def refusal_outcomes(self, events):
+        """How this coordinator settled each refusal (H9), counted per
+        outcome over every workspace registered in EVENTS and every host,
+        from `langspan report --json`; None when a report counts only part
+        of its events (truncated or partial)."""
+        counts = {}
+        workspaces = {((r.get("event") or {}).get("workspace") or {}).get("workspace_id") for r in events
+                      if (r.get("event") or {}).get("type") == "workspace_registered"}
+        for workspace in sorted(w for w in workspaces if isinstance(w, str)):
+            page = json.loads(langspan_cli(self.langspan, self.state_dir, "report", workspace, "--json"))
+            report = ((page.get("outcome") or {}).get("report")) if isinstance(page, dict) else None
+            if not isinstance(report, dict):
+                raise ValueError("a report without its counts: %s" % json.dumps(page)[:500])
+            if report.get("truncated") or report.get("partial"):
+                return None
+            for host in report.get("hosts") or []:
+                for outcome, count in ((host.get("counts") or {}).get("refusal_outcomes") or {}).items():
+                    counts[outcome] = counts.get(outcome, 0) + count
+        return counts
+
     def state(self):
         """The coordinator's sessions and their activity, by session ID,
         from every page of `status --all`: unlike `status`, it keeps a
@@ -1969,11 +1989,12 @@ def record_agent(agent):
 
 
 def build_record(plan, final, runner_dir, run_dir, events, started_at, total_elapsed, error=None, status=None,
-                 repair=None, coordinator_state=None):
+                 repair=None, coordinator_state=None, refusal_outcomes=None):
     """EVENTS is the coordinator's event log (LangSpan arm), or None when
     none was read; COORDINATOR_STATE likewise its sessions and activity
-    (Coordinator.state). REPAIR is the repair round's result (see
-    repair_section)."""
+    (Coordinator.state), and REFUSAL_OUTCOMES its refusals counted per H9
+    outcome (Coordinator.refusal_outcomes). REPAIR is the repair round's
+    result (see repair_section)."""
     output = Path(plan["output"])
     commands = {(c["phase"], c["id"]): c for c in final["commands"]} if final else {}
     oracle_path = run_dir / "oracle.json" if run_dir else None
@@ -2083,6 +2104,7 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
                                        for r in events) if events is not None else None,
             "admissions": sum(r.get("event", {}).get("type") == "lease_granted"
                               for r in events) if events is not None else None,
+            "outcomes": refusal_outcomes if plan["arm"] in LANGSPAN_ARMS else None,
         },
         "pushes": push_section(tasks, pushing, shared_checkout.landing_times(work / "origin.git"),
                                final and final.get("started_at")),
@@ -2191,6 +2213,61 @@ def held_writes(record):
     return refusals["count"], sum(item.get("followed_by") == "admitted_later" for item in refusals["items"])
 
 
+# How the coordinator settles a refusal (H9; docs/usage/the-coordination-report.md).
+H9_OUTCOMES = ("adapted", "retried_unchanged", "waited", "abandoned", "unknown_read", "unknown", "pending")
+
+
+def recorded_outcomes(record):
+    """A trial's refusals counted per H9 outcome; None outside an arm with
+    LangSpan, when the report was not read, or in a record written before
+    the outcomes were recorded."""
+    found = (record.get("refusals") or {}).get("outcomes")
+    return found if isinstance(found, dict) else None
+
+
+def repair_tokens(record):
+    """The repair round's tokens, every kind summed: zero when no repair
+    was needed, None when a figure was not reported."""
+    tokens = record["cost"]["repair"]["tokens"]
+    return None if tokens is None or None in tokens.values() else sum(tokens.values())
+
+
+def mean(found):
+    return None if not found or None in found else round(sum(found) / len(found), 1)
+
+
+def rework(trials, worktrees):
+    """Rework per refusal outcome for an arm with LangSpan: the compared
+    TRIALS of one group, beside the worktrees arm's compared trials of the
+    same agent, family, session count and stagger (WORKTREES, empty when
+    none ran). Each arm's mean repair tokens per trial; per outcome, the
+    refusals, the trials holding one and those trials' repair tokens; and
+    avoided_per_adapted, the difference of the means times this arm's trials
+    over its adapted refusals. A refusal settled any other way adds nothing
+    to it. None when a trial lacks its outcomes; a figure is None when a
+    trial lacks it, or nothing was adapted, never zero. The figure is a
+    group mean, not each refusal's effect."""
+    outcomes = [recorded_outcomes(r) for r in trials]
+    if not trials or None in outcomes:
+        return None
+    tokens = [repair_tokens(r) for r in trials]
+    by_outcome = {}
+    for name in H9_OUTCOMES:
+        holding = [spent for found, spent in zip(outcomes, tokens) if found.get(name, 0) > 0]
+        by_outcome[name] = {"refusals": sum(found.get(name, 0) for found in outcomes), "trials": len(holding),
+                            "repair_tokens": None if None in holding else sum(holding)}
+    ours, theirs = mean(tokens), mean([repair_tokens(r) for r in worktrees])
+    adapted = by_outcome["adapted"]["refusals"]
+    return {
+        "repair_tokens_mean": {"this_arm": ours, "worktrees": theirs},
+        "trials": {"this_arm": len(trials), "worktrees": len(worktrees)},
+        "adapted": adapted,
+        "avoided_per_adapted": None if ours is None or theirs is None or not adapted
+        else round((theirs - ours) * len(trials) / adapted),
+        "by_outcome": by_outcome,
+    }
+
+
 # What the results document counts per trial and per condition (issue #172):
 # conflicts the oracle found in the combined tree, merges Git refused,
 # duplicate work, and a person's interventions as stops and questions.
@@ -2219,16 +2296,20 @@ def summarize(records):
     and those saved after a hold (held_writes) are None unless every counted
     trial has the event log. Each count in COUNTED (counts) is its sum and
     the trials with at least one, None unless every counted trial measured
-    it. Trials group by agent,
+    it. The refusals per H9 outcome (refusal_outcomes) are summed, None
+    unless every counted trial has them; an arm with LangSpan also gives its
+    rework per outcome against the worktrees arm (rework). Trials group by agent,
     family, session count and stagger, so staggered trials stay apart."""
     groups = {}
     for record in records:
         groups.setdefault(tuple(record[key] for key in SUMMARY_KEY), []).append(record)
+    compared_in = {key: [r for r in trials if excluded_as(r) is None] for key, trials in groups.items()}
     summary = []
     for key in sorted(groups, key=lambda key: tuple(str(part) for part in key)):
         trials = groups[key]
         kinds = [excluded_as(r) for r in trials]
-        compared = [r for r, kind in zip(trials, kinds) if kind is None]
+        compared = compared_in[key]
+        outcomes = [recorded_outcomes(r) for r in compared]
         figures = {part: None for part in ("run", "repair", "total")}
         if compared:
             for part in figures:
@@ -2280,6 +2361,10 @@ def summarize(records):
             if pushed and all("landed_after_s" in p for p in pushes) else None,
             "writes_held": sum(count for count, _ in held) if held else None,
             "saved_after_hold": sum(saved for _, saved in held) if held else None,
+            "refusal_outcomes": None if not outcomes or None in outcomes else
+            {name: sum(found.get(name, 0) for found in outcomes) for name in H9_OUTCOMES},
+            "rework": rework(compared, compared_in.get(key[:-1] + ("worktrees",), []))
+            if key[-1] in LANGSPAN_ARMS else None,
             # Tasks accepted before any repair, where tasks_accepted is after it.
             "tasks_accepted_by_run": None if not by_run or None in by_run else sum(by_run),
             "elapsed_s": [r.get("elapsed_s") for r in compared],
@@ -2430,7 +2515,7 @@ def run(args):
                         push=lands_by_pushing(plan),
                         land=land_tools(plan), skill=skill_placeholder(plan["arm"]))
             for index in range(1, plan["sessions"] + 1)]
-    coordinator_state = None
+    coordinator_state = outcomes = None
     try:
         repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"])
         plan.update(repo=str(repo), base=base)
@@ -2490,6 +2575,14 @@ def run(args):
         if coordinators:
             events = [record for part in logs.values() for record in part]
             plan["event_logs"] = ["events-%s.jsonl" % name if name else "events.jsonl" for name in logs]
+            try:
+                parts = [coordinator.refusal_outcomes(logs[name]) for name, coordinator in coordinators.items()]
+                if None not in parts:
+                    outcomes = {key: sum(part.get(key, 0) for part in parts) for part in parts for key in part}
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as failure:
+                # The record reports the outcomes as unknown; the trial goes on.
+                print(json.dumps({"warning": "cannot read the coordinator's report: %s: %s"
+                                             % (type(failure).__name__, failure)}), file=sys.stderr)
         if remote:
             plan["remote_exchange"] = two_machines.exchange(logs)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, StopIteration) as failure:
@@ -2503,7 +2596,7 @@ def run(args):
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     plan["run_id"] = final["run_id"] if final else os.urandom(16).hex()
     record = build_record(plan, final, runner_dir, run_dir, events, started_at, time.monotonic() - started, error,
-                          coordinator_state=coordinator_state)
+                          coordinator_state=coordinator_state, refusal_outcomes=outcomes)
     # The repair round starts only after every session and the oracle have
     # finished, and the coordinator has stopped.
     decision, reason = repair_decision(record)
@@ -2516,7 +2609,7 @@ def run(args):
                       % (type(failure).__name__, failure)}
             error = error or "repair: " + repair["reason"]
     record = build_record(plan, final, runner_dir, run_dir, events, started_at, time.monotonic() - started, error,
-                          repair=repair, coordinator_state=coordinator_state)
+                          repair=repair, coordinator_state=coordinator_state, refusal_outcomes=outcomes)
     validate(record, load_schema())
     (output / "record.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return record
