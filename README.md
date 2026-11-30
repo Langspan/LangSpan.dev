@@ -83,6 +83,8 @@ flowchart LR
 
 *Figure 1. The combined build before repair, at each of 2 and 5 sessions. The LangSpan arm used worktrees of one repository, not one shared checkout. LangSpan used 1.25 to 1.54 times the tokens of clones with task descriptions, and 1.28 to 1.43 times those of separate clones. Claude Code, one Mac, 30 trials: [evidence](docs/evidence/k1-private-decision/README.md).*
 
+One shared checkout, LangSpan's default, shows no such gain yet, because there every session already edits the same files. On the same task, at 10 sessions the build passed in 5 of 5 with LangSpan and in 5 of 5 without it, and LangSpan used 1.79 times the tokens per accepted task ([evidence](docs/evidence/k1-shared-checkout-n10/README.md)).
+
 ## How it works
 
 One Rust executable runs the hooks, a local coordinator, the CLI and a stdio MCP server. No account or hosted service is needed, and nothing leaves your machine unless you turn on [sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md).
@@ -131,7 +133,7 @@ Each host has a page: [Claude Code](docs/hosts/claude-code.md), [Codex](docs/hos
 
 ## Limits
 
-Coordination covers edits that go through the hooks; a write outside them can bypass it. The benchmark has two runs, both with Claude Code on one Mac, and none with 16 or more agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
+Coordination covers edits that go through the hooks; a write outside them can bypass it. Every benchmark run so far used Claude Code on one Mac, and none had 16 or more agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
 
 One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
