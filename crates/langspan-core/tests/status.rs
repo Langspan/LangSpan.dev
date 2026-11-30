@@ -449,3 +449,41 @@ fn a_cursor_this_coordinator_did_not_give_is_refused() {
         assert_eq!(error.code, "invalid_cursor");
     }
 }
+
+/// Issue #888: on the dogfood store the live view alone was 64 KB of scan
+/// failures, which nothing left out, so `status` could not answer.
+#[test]
+fn scan_failures_past_a_frame_are_left_out_and_restored_on_request() {
+    let mut state = base();
+    session(&mut state, "a", Some(NOW));
+    for index in 0..300 {
+        let record = serde_json::json!({
+            "kind": "scan_failure",
+            "key": format!("worktree-{index:03}"),
+            "failure": {
+                "workspace_id": format!("worktree-{index:03}"),
+                "detail": "x".repeat(200),
+                "at_ms": NOW,
+                "generation": 2,
+            },
+        });
+        serde_json::from_value::<StatusRecord>(record)
+            .unwrap()
+            .apply(&mut state)
+            .unwrap();
+    }
+    let (mut view, mut summary) = status_view(&state, NOW);
+    assert!(
+        size(&view, &summary) > 48 * 1024,
+        "the fixture must start too large"
+    );
+    shrink_status(&mut view, &mut summary, |state, summary| {
+        size(state, summary) <= 48 * 1024
+    });
+    assert!(size(&view, &summary) <= 48 * 1024);
+    assert!(summary.omitted.iter().any(|name| name == "scan_failures"));
+    assert!(view.scan_failures().is_empty());
+
+    langspan_core::restore_status(&mut view, &mut summary, &state, &["scan_failures"]);
+    assert_eq!(view.scan_failures().len(), 300);
+}
