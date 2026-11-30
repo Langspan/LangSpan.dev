@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.21.0](https://github.com/Langspan/LangSpan.dev/compare/v0.20.0...v0.21.0) (2026-11-30)
+
+
+### Features
+
+* a landing held while the line is red is queued and runs when a promotion passes ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* chained_events gives each event on a page and in a subscription frame its link in the chain ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* index Swift source (.swift) ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* land 7 change(s) from trunk ([#833](https://github.com/Langspan/LangSpan.dev/issues/833)) ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* serve a held rename's names in /api/events and classify the Rename held scene ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* **windows:** a file's identity and link count through langspan-windows ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* **windows:** the coordinator and its clients over the named pipe ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+
+
+### Bug fixes
+
+* EventLink lives beside Request and Response in the TypeScript client ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* EventLink lives beside Request and Response in the TypeScript client ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* LangSpan's own clients do not name chained_events, so their event pages stay full ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* the landing gate test knows windows.yml's workspace build and named-pipe test ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+* the TypeScript client types a page entry's chain fields as EventLink, beside RecordedEvent ([c54973c](https://github.com/Langspan/LangSpan.dev/commit/c54973c9e4ab1e858a88e8e36b12812466e3be77))
+
 ## [0.20.0](https://github.com/Langspan/LangSpan.dev/compare/v0.19.0...v0.20.0) (2026-11-29)
 
 
