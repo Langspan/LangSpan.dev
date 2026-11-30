@@ -470,7 +470,9 @@ marketplace has run.
   LangSpan used about 1.45 times the tokens per accepted task. Its holds
   acted only in `same_file_edits`, 8 times, each write admitted later. The
   duplicate-pickup family has seeded tasks and an oracle, tested in dry runs
-  only.
+  only. Every matrix so far ran Claude Code. The driver also runs Codex in
+  the arms without LangSpan ([Codex check](evidence/k1-codex/README.md), 2
+  trials); Codex in the LangSpan arms and a comparison on Codex are open.
 - Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
   slices, (a) to (c) are built in `langspan-windows`: the clock, the
   owner-only file helpers, job objects that end a check's processes

@@ -9,7 +9,7 @@ from the same agent is kept, not repeated, so an interrupted matrix resumes;
 a directory without one, or with another agent's record, is reported and
 left as it is. A timeout or a signal stops the driver and its sessions.
 ``--plan-only`` prints the trials and the session counts and runs nothing. ``--agent standin`` (the
-default) makes no model call; ``--agent claude`` passes through to the
+default) makes no model call; ``--agent claude`` or ``codex`` passes through to the
 driver, which keeps its own sign-in folder and permission checks.
 
 ``report`` reads the records under one or more matrix directories and

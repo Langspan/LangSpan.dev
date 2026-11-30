@@ -309,3 +309,10 @@ fn rework_file_equals_its_retained_records() {
 fn context_split_parts_and_retained_extract() {
     python_suite("test_context_split.py", None);
 }
+
+// Codex as the agent (#923): its command line, a recorded Codex session
+// through the tool guard and the record, and its sandbox under real Codex.
+#[test]
+fn codex_agent() {
+    python_suite("test_codex_agent.py", None);
+}

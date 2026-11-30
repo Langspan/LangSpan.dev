@@ -743,6 +743,37 @@ model turn.
    arm records `--langspan` in `ignored_options` instead of using it.
 3. Keep every record, refused, failed and timed-out ones included.
 
+### Codex (operator-started)
+
+`--agent codex` runs Codex in the arms without LangSpan (`worktrees`,
+`awareness_only`, `shared`); the LangSpan arms wait on
+[#924](https://github.com/Langspan/LangSpan.dev/issues/924). Set
+`LANGSPAN_BENCH_CODEX_HOME` to a signed-in Codex folder (optionally
+`LANGSPAN_BENCH_CODEX` to the executable and `LANGSPAN_BENCH_MODEL` to a
+model). Each session is `codex exec --json --ephemeral --ignore-user-config
+--ignore-rules --disable hooks --disable memories` with approvals `never`, web
+search off and a permission profile, built by `codex_agent.argv`:
+
+- Nothing in the folder but the sign-in loads: not its `config.toml`, rules
+  or hooks. A folder with LangSpan's user-level hooks serves, as for Claude
+  Code: a probe on Codex 0.172.0 with such a folder registered no session
+  with the operator's coordinator.
+- A call the profile refuses fails; no prompt is ever approved. The profile
+  reads the disk but other sessions' checkouts and the run's other
+  repositories, and writes the session's checkout, its `.git` and, for a
+  session that lands by pushing, `origin.git`. Network access, the
+  temporary folder and every other path are refused.
+  `test_codex_agent.py` checks this under the real `codex sandbox`.
+- Codex lists no tools at its start, so the tool guard fails a session that
+  never starts a thread, or that produces anything but messages, reasoning,
+  commands, file changes, to-do lists and errors (an MCP call or a web
+  search, say).
+- The record reads Codex's JSONL as it reads Claude Code's stream-json: each
+  command is a Bash call, so pushes are counted, and each turn's usage gives
+  the tokens (Codex's cached input is the cache reads). Codex reports no
+  turn count, duration, cost or refused call, so `turns`, `duration_ms`,
+  `cost_usd` and `permission_denials` are `null`.
+
 **Cost.** One trial starts N sessions, each bounded by `--time-limit` seconds
 (default 1,200, at most 3,600), and a trial whose combined result fails one
 repair session more, bounded by `--repair-time-limit`. The three families
