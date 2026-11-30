@@ -604,7 +604,7 @@ fn already_credited(entries: &[Entry], entry: &Entry) -> bool {
 /// A file's content before a shell command, from its snapshot: the version
 /// kept for it, or, for a file the snapshot does not list, its `HEAD`
 /// content. `None` when that content is not known.
-fn shell_before(
+pub(crate) fn shell_before(
     state_dir: &Path,
     root: &Path,
     snapshot: &crate::shell::Snapshot,

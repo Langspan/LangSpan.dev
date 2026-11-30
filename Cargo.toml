@@ -92,6 +92,11 @@ path = "tests/live/claude_skill_general.rs"
 name = "claude_revert_hold"
 path = "tests/live/claude_revert_hold.rs"
 
+# Issue #24: a heredoc rewrite from an old read is refused once, then admitted; ignored.
+[[test]]
+name = "claude_heredoc"
+path = "tests/live/claude_heredoc.rs"
+
 # Issue #88: the agent calls langspan_doctor on a real host; ignored.
 [[test]]
 name = "claude_doctor"

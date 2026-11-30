@@ -140,7 +140,8 @@ repository; the results were:
   combined tree and done once the check passed on exactly that tree; briefings between live sessions in a linked
   worktree.
 - Scenario bench, LangSpan only: 13 of 14 scenarios pass (9 of 14 at
-  `4e7d013`). The one fail is the heredoc rewrite (scenario 5s). The bench
+  `4e7d013`). The one fail is the heredoc rewrite (scenario 5s), which
+  passed 3 of 3 runs when re-run after issue #24 on 29 November. The bench
   feeds host-shaped events to the installed binary and is not a live host. In that harness's
   user-level install, PreToolUse p50 was 18.8 to 19.0 ms, against 3 to 5 ms
   for the project-level hook on the same machine; the cause was not
@@ -401,10 +402,22 @@ marketplace has run.
   path under ADR 0001) are the owner's decision, pending.
 - **A heredoc that rewrites a file** (`cat > path <<'EOF'`) from an old read
   is now refused once as stale before it runs (issue #24), tested with the
-  real hook, daemon and Git; the launch validation's scenario bench, which
-  failed it, was not re-run, and no real host has run one yet. Other
-  heredocs, scripts, loops and variables still get no decision
+  real hook, daemon and Git, and one line after the closing line is read by
+  the same rules. The launch validation's scenario bench passed it in 3 of 3
+  runs (scenario 5s, constructed events). A real Claude Code 2.1.332
+  session's heredoc rewrite from an old read was refused once and admitted
+  after a reread, keeping the peer's line, in 2 of 2 runs of the final
+  prompt; in 2 earlier runs the agent added commands after the heredoc,
+  one of which (`git status`) still gives no decision
+  ([evidence](evidence/heredoc-rewrite/README.md)). Other heredocs and
+  scripts still get no decision
   ([ADR 0011](adr/0011-shell-writes.md#a-heredoc-that-rewrites-a-file)).
+- **After a script, the lines it replaced**: when a shell command removed
+  or replaced lines another live session wrote in the last 30 minutes, its
+  tool result names the session, file and lines once, at most 1,200 bytes,
+  as coordination data; nothing is undone (issue #24). Tested with the real
+  hook, daemon, Git and `/bin/sh`, and seen by a real Claude Code session
+  ([ADR 0011](adr/0011-shell-writes.md#after-a-script-the-lines-it-replaced)).
 - **A `for` loop over literal words** (`for f in a.txt b.txt; do …; done`)
   is admitted as each pass's literal form before it runs (issue #24),
   tested with the real hook, daemon and `/bin/sh`; a glob or any unknown
