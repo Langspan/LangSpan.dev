@@ -1602,7 +1602,7 @@ Each job of `release.yml` and what its token may write:
 | `release-fixtures-pr` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `git apply` of that patch, refused if it touches a path other than the release's stores, frozen list or `docs/*.md`; a push to `release-fixtures/vX.Y.Z` and a pull request, ready for review. Nothing from the checkout runs. |
 | `verify-published` | Nothing (`contents: read`, `attestations: read`). | The published install script and binary, downloaded from the release. |
 | `homebrew-tap` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); after every `verify-published` job passed, the release GitHub App's token for `Langspan/homebrew-tap` only, with `contents: write`. | `scripts/homebrew-formula.sh` from the tag, through a sparse checkout, on the release's `SHA256SUMS` once each archive matched it and passed `gh attestation verify`; then `gh api` writes `Formula/langspan.rb` on the tap's `main`. Nothing from the tap is cloned or run. |
-| `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, to give npm provenance. The repository secret `NPM_TOKEN` reaches only the workflow's npm steps. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of both packages ([npm publishing](#npm-publishing)). |
+| `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of both packages ([npm publishing](#npm-publishing)). |
 | `withdraw` | `contents: write` and `issues: write`, to edit release flags and open an issue. | `gh release` and `gh issue`; no checkout. |
 
 | Threat | Control | Residual risk |
@@ -1670,21 +1670,23 @@ publishes a release or dispatches it with a tag. It checks out the tag, checks
 each archive against `SHA256SUMS` and its attestation from the release
 workflow, runs both packages' tests against the release's Linux binary, stages
 the CLI package, fails unless both packages' versions equal the tag's, and
-publishes both with npm provenance. A dispatch with `remove-placeholder` also
-unpublishes or deprecates npm's `0.0.0-stage` placeholder and points `latest`
-at the tag's version. The registry credential is the repository secret
-`NPM_TOKEN`, a granular token for the `langspan` org that expires after 30
-days. The release workflow passes it to the called workflow by name, not with
-`secrets: inherit`.
+publishes both with npm provenance. It publishes through npm trusted
+publishing (issue #826): npm 11.5.1, installed in the job, exchanges the job's
+GitHub OIDC token for a short-lived credential, and no long-lived npm token is
+stored or passed. Both packages trust `release.yml` in this repository, with
+no environment, so only the release workflow's call can publish. A dispatch
+or release-event run of `npm-publish.yml` is not a trusted caller and npm
+refuses its publish; for those to publish, the owner adds `npm-publish.yml`
+as a trusted publisher of both packages on npmjs.com first.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: a package published from elsewhere | Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until trusted publishing replaces the token, whoever holds the token can publish without provenance; a consumer who doesn't check provenance can't tell. |
-| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published. The token reaches only the publish and placeholder steps, after the checkout, dependency install, tests and version check. | `npm ci` and the client's build run code from `typescript` in the job that later holds the token, checked only against the lockfile's integrity hashes. |
+| **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
+| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published, and both publishes come after the version check. | `npm ci` and the client's build run code from `typescript` in the job that holds `id-token: write`, checked only against the lockfile's integrity hashes; such code could request an OIDC token and publish. |
 | **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
-| **Information disclosure**: the token leaks | It is referenced only as `secrets.NPM_TOKEN` in three steps' environment and in the release workflow's call; GitHub masks it in logs, and the checkout keeps no Git credential. | A compromised step in that job could read it; it is scoped to one org's packages and expires. |
-| **Denial of service** | A rerun skips a version npm already has, so a partial publish can be finished. The job stops after 30 minutes. | An expired token fails the publish until the owner replaces it. |
-| **Elevation of privilege** | `contents: read`, `attestations: read` and `id-token: write`, the last only to sign provenance. | The next step is npm trusted publishing (OIDC from this workflow), which removes the long-lived token. |
+| **Information disclosure**: a credential leaks | No npm token is in either workflow. The OIDC credential is short-lived and minted per publish; the checkout keeps no Git credential. | A compromised step could use the credential during the job. |
+| **Denial of service** | A rerun skips a version npm already has, so a partial publish can be finished. The job stops after 30 minutes. | A changed workflow file name or repository breaks the trust until the owner updates it on npmjs.com. |
+| **Elevation of privilege** | `contents: read`, `attestations: read` and `id-token: write`, the last only for trusted publishing and provenance. | None beyond the job's own steps. |
 
 ## The Claude Code plugin
 
