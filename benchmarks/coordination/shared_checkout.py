@@ -92,15 +92,21 @@ def prepare(work, repo, names=("trunk",)):
     return [work / name for name in names]
 
 
-def landing_times(origin):
-    """When each push updated `main` in the bare remote ORIGIN, in whole
-    seconds since the epoch, from its reflog; none when it has no reflog."""
+def landings(origin):
+    """Each push that updated `main` in the bare remote ORIGIN, oldest first,
+    from its reflog: `main` before and after, and when, in whole seconds
+    since the epoch. None when it has no reflog."""
     try:
         lines = (origin / "logs" / "refs" / "heads" / "main").read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return []
-    found = [re.search(r"> (\d+) [+-]\d{4}\t", line) for line in lines]
-    return [int(match.group(1)) for match in found if match]
+    found = [re.match(r"(\w+) (\w+) .*> (\d+) [+-]\d{4}\t", line) for line in lines]
+    return [(match.group(1), match.group(2), int(match.group(3))) for match in found if match]
+
+
+def landing_times(origin):
+    """When each push updated `main` in the bare remote ORIGIN."""
+    return [at for _, _, at in landings(origin)]
 
 
 def blocks(event):

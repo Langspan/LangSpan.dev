@@ -1,14 +1,17 @@
 """Score a long run on one backlog (issue #879) from the integration remote.
 
-Whatever arm produced the run, the bare remote's `main` is the record: every
-commit that reached it, when (its reflog), and whether the tests passed on
-that commit. This is the same for plain Git and LangSpan, so the two compare
-on one footing.
+Whatever arm produced the run, the bare remote's `main` is the record: each
+push that updated it (its reflog), the commits that push brought, and whether
+the tests passed where it left `main`. This is the same for plain Git and
+LangSpan, so the two compare on one footing.
 
     python3 backlog.py ORIGIN.git [--test "python3 -m unittest discover -s tests"]
 
-A commit is verified when the tests pass on its tree, and a breakage when
-they fail there: it reached `main` broken, even if a later commit repaired it.
+A landing is verified when the tests pass on the tree it left `main` at, and
+a breakage when they fail there: `main` was broken, even if a later landing
+repaired it. Its commits are every non-merge commit it brought, so a merge
+whose first parent is the pusher's own commit still counts the pusher's
+work and not the peers' it merged.
 """
 
 import argparse
@@ -22,12 +25,6 @@ import shared_checkout as shared
 
 TEST_COMMAND = shared.TEST_COMMAND
 TEST_SECONDS = 600
-
-
-def commits(origin):
-    """The commits `main` gained, oldest first, without the starting one."""
-    out = shared.git(origin, "rev-list", "--first-parent", "--reverse", "main").stdout.split()
-    return out[1:]
 
 
 def passes(origin, sha, command, seconds):
@@ -45,17 +42,18 @@ def passes(origin, sha, command, seconds):
 
 
 def score(origin, command=TEST_COMMAND, seconds=TEST_SECONDS):
-    """Per commit that reached `main`: its time and whether the tests passed;
-    and the totals, with changes shipped per hour over the span between the
-    first and last landing (none for fewer than two landings)."""
+    """Per landing on `main`: where it left `main`, when, the commits it
+    brought and whether the tests passed there; and the totals, with the
+    verified landings' commits per hour over the span between the first and
+    last landing (none for fewer than two landings)."""
     origin = Path(origin)
-    shas = commits(origin)
-    times = shared.landing_times(origin)[-len(shas):] if shas else []
-    rows = [{"commit": sha, "at": at, "verified": passes(origin, sha, command, seconds)}
-            for sha, at in zip(shas, times)]
-    verified = sum(row["verified"] for row in rows)
+    rows = [{"head": new, "at": at,
+             "commits": shared.git(origin, "rev-list", "--no-merges", "--reverse", old + ".." + new).stdout.split(),
+             "verified": passes(origin, new, command, seconds)}
+            for old, new, at in shared.landings(origin)]
+    verified = sum(len(row["commits"]) for row in rows if row["verified"])
     span = rows[-1]["at"] - rows[0]["at"] if len(rows) > 1 else 0
-    return {"landed": rows, "verified": verified, "breakages": len(rows) - verified,
+    return {"landed": rows, "verified_commits": verified, "breakages": sum(not row["verified"] for row in rows),
             "verified_per_hour": verified * 3600 / span if span else None}
 
 
