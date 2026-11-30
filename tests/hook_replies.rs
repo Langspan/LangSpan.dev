@@ -78,12 +78,9 @@ impl Fixture {
             .arg(fixture.state())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        fixture.daemon = Some(support::Owned::spawn(&mut daemon));
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !fixture.state().join("daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "the daemon did not start");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let mut daemon = support::Owned::spawn(&mut daemon);
+        support::daemon_started(&fixture.state(), &mut daemon);
+        fixture.daemon = Some(daemon);
         fixture.peer();
         // The daemon observes git in the background; the fixed state has
         // the branch recorded, so a reply does not depend on that timing.

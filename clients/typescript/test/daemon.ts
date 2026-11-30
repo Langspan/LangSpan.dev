@@ -37,7 +37,10 @@ export async function startCoordinator(): Promise<Coordinator> {
     await rm(root, { recursive: true, force: true });
   };
   const client = connect(stateDir);
-  const deadline = Date.now() + 10_000;
+  // As long as the process runs (issue #887): on a busy machine a start can
+  // take far longer than any fixed margin, and no test here checks how long.
+  // Five minutes only guards against a coordinator that never answers.
+  const deadline = Date.now() + 300_000;
   for (;;) {
     try {
       await client.request({ op: "status" });

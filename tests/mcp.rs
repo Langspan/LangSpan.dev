@@ -18,6 +18,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Instant, sleep, timeout};
 
+/// How long a test waits for a coordinator it started, at most: a guard
+/// against a hang, not a margin; on a busy machine a start can take far
+/// longer than any fixed margin, and no test here checks how long (#887).
+const START_HANG: Duration = Duration::from_secs(300);
+
 const DEADLINE: Duration = Duration::from_secs(10);
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -72,7 +77,7 @@ impl Daemon {
             .spawn()
             .expect("start real LangSpan daemon");
         let mut daemon = Self(child);
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + START_HANG;
         while !state_dir.join("daemon.sock").exists() {
             assert!(
                 daemon.0.try_wait().expect("check daemon process").is_none(),
