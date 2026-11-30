@@ -357,17 +357,9 @@ fn when_a_peer_changes_something_the_next_turn_names_only_that_change() {
     for told in [r#""a.txt""#, r#""b.txt""#, r#""src/c.rs""#, BOB_LINE] {
         assert!(!context.contains(told), "{told} repeated: {context}");
     }
-    // One line points at the full view instead (its shell command came with
-    // the full view, issue #674).
-    assert!(context.contains("langspan_brief shows all"), "{context}");
-    assert_eq!(
-        context
-            .lines()
-            .filter(|line| line.contains("langspan_brief"))
-            .count(),
-        1,
-        "{context}"
-    );
+    // Nor a count of what it left out and a pointer at the full view: the
+    // skill names `langspan_brief` once (issue #871).
+    assert!(!context.contains("langspan_brief"), "{context}");
 
     // The full view is there on request, every peer's work in it.
     let session = format!("claude-code.{ALICE}");

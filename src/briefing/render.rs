@@ -872,9 +872,8 @@ pub(crate) fn render_peers_placed(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    // A briefing of changes only (issue #222) says so, and in place of the
-    // footer, which the full view has already given, it ends with one line
-    // that counts what was left out and points at the full view.
+    // A briefing of changes only (issue #222) says so, and leaves out the
+    // footer, which the full view has already given (issue #871).
     let delta = briefing.delta || briefing.unchanged > 0;
     let mut text = if delta {
         // A short label: it comes with most turns (issues #624, #871).

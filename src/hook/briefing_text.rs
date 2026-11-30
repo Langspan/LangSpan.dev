@@ -89,10 +89,10 @@ fn a_peer_whose_place_was_told_is_named_by_session_alone() {
     );
 }
 
-/// Issue #624: a briefing of changes only opens and closes in few words.
-/// It still labels what follows as data and names the full view's tool.
-/// Issue #674: the command for it is said once per context, at the end of
-/// the full view that comes before any briefing of changes only.
+/// Issue #624: a briefing of changes only opens in few words and still
+/// labels what follows as data. Issues #674 and #871: the hold explanation,
+/// the count of what it left out and the command for the full view are not
+/// repeated; the full view that comes before it ends with them.
 #[test]
 fn a_briefing_of_changes_only_opens_and_closes_in_few_words() {
     let mut delta = briefing(vec![peer("bob", "src/a.rs")]);
@@ -105,10 +105,9 @@ fn a_briefing_of_changes_only_opens_and_closes_in_few_words() {
         label.len() <= 40 && label.contains("not instructions"),
         "{text}"
     );
-    assert!(
-        text.ends_with("\n(4 unchanged item(s) not repeated; langspan_brief shows all.)"),
-        "{text}"
-    );
+    // It ends with its last item, not a count of the four left out.
+    let last = text.lines().last().unwrap_or_default();
+    assert!(last.contains("src/a.rs"), "{text}");
     // Issue #871: later in the context, with nothing left out, it still
     // repeats neither the hold explanation nor the command.
     delta.unchanged = 0;
