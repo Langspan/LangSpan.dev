@@ -72,7 +72,12 @@ env:
   # archived tests in parallel shards (the `shard` lane, jobs linux-tests
   # and macos-tests); the required checks Linux and macOS pass only when the
   # build and every shard passed (scripts/ci-shard-results.sh).
-  LANGSPAN_CHECK_LANE: ${{ github.event_name == 'pull_request' && 'fast' || 'build' }}
+  # A pull request from this repository's `promote/` snapshot branch
+  # (`langspan promote` with "snapshot" in .langspan/land.json, issue #877)
+  # takes trunk to main: it runs the full lane, as a merge-queue commit does,
+  # so main's required checks are the full lane's. A fork's branch of that
+  # name is an ordinary pull request.
+  LANGSPAN_CHECK_LANE: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 'fast' || 'build' }}
   # tests/auto_checks.rs runs real cargo, go and pytest checks. Without a
   # runner a test skips locally and says so; here it fails instead, so a
   # green run means they ran (the steps below install Go and pytest).
@@ -83,8 +88,8 @@ env:
   # flaky test doesn't eject a healthy pull request. A test that passed
   # only on retry is named in the job summary, and on main in an issue
   # (flaky-report).
-  NEXTEST_PROFILE: ${{ github.event_name == 'pull_request' && 'ci-fast' || 'ci' }}
-  NEXTEST_RETRIES: ${{ github.event_name == 'pull_request' && '0' || '2' }}
+  NEXTEST_PROFILE: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 'ci-fast' || 'ci' }}
+  NEXTEST_RETRIES: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && '0' || '2' }}
   # The build cache: the crates registry, the compiled dependencies in
   # target/ (main prunes the workspace's own crates before saving) and the
   # cargo-nextest binary. Each job restores it; only main saves it
@@ -108,7 +113,7 @@ env:
 # request cancels its older run; every commit on main keeps its own result.
 concurrency:
   group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
 # The names of the jobs linux-result and macos-result, `Linux` and `macOS`,
 # are the check names a ruleset requires: keep them stable. The build and
 # shard jobs report under names of their own (`Linux build`, `Linux tests
@@ -134,7 +139,7 @@ jobs:
   linux:
     name: Linux build
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 6 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}
     permissions:
       contents: read
     outputs:
@@ -235,10 +240,10 @@ jobs:
         run: sh scripts/check.sh
       # The fast lane ran its tests here; the full lane's run in the shards.
       - name: Name the tests that passed only on retry
-        if: always() && steps.changes.outputs.code == 'true' && github.event_name == 'pull_request'
+        if: always() && steps.changes.outputs.code == 'true' && (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         run: python3 -I -B scripts/flaky-tests.py "target/nextest/$NEXTEST_PROFILE/junit.xml"
       - name: Keep the JUnit report
-        if: always() && steps.changes.outputs.code == 'true' && github.event_name == 'pull_request'
+        if: always() && steps.changes.outputs.code == 'true' && (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-linux
@@ -249,10 +254,10 @@ jobs:
       # shards: they test exactly what this job built, and build nothing.
       # Already compressed, so stored as is, and kept a day.
       - name: Put the test runner beside the test archive
-        if: steps.changes.outputs.code == 'true' && github.event_name != 'pull_request'
+        if: steps.changes.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         run: cp "$HOME/.cache/langspan-ci-tools/cargo-nextest" "$RUNNER_TEMP/cargo-nextest"
       - name: Keep the test archive for the shards
-        if: steps.changes.outputs.code == 'true' && github.event_name != 'pull_request'
+        if: steps.changes.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tests-linux
@@ -295,7 +300,7 @@ jobs:
   linux-lint:
     name: Linux lint
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 6 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}
     permissions:
       contents: read
     steps:
@@ -365,7 +370,7 @@ jobs:
   linux-tests:
     name: Linux tests ${{ matrix.shard }}
     needs: [linux]
-    if: needs.linux.outputs.code == 'true' && github.event_name != 'pull_request'
+    if: needs.linux.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -486,25 +491,25 @@ jobs:
   # tests as Linux does, and macos-tests runs them in shards.
   macos:
     name: macOS build
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 6 || github.event_name == 'merge_group' && 15 || 30 }}
+    runs-on: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}
     permissions:
       contents: read
     outputs:
       code: ${{ steps.changes.outputs.code }}
     steps:
       - name: Pass a pull request at once
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         run: |
           line="Pull request: the full macOS run happens in the merge queue, on the commit that would merge."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
-      - if: github.event_name != 'pull_request'
+      - if: !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
-      - if: github.event_name != 'pull_request'
+      - if: !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         name: Decide what the change touches
         id: changes
         env:
@@ -592,7 +597,7 @@ jobs:
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
     needs: [macos]
-    if: needs.macos.outputs.code == 'true' && github.event_name != 'pull_request'
+    if: needs.macos.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 15
     permissions:
