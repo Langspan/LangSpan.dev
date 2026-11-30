@@ -14,13 +14,16 @@ pub(super) fn print_decisions(decisions: &[RecordedDecision]) {
     if decisions.is_empty() {
         println!("No standing decisions.");
     }
+    // `recorded_ms` counts from boot: shown as an age, never as a time.
+    let now = crate::clock::now_ms();
     for held in decisions {
         let decision = &held.decision;
         println!(
-            "{} (session {}, at {} ms): {:?} in {}",
+            "{} (session {}, {}): {:?} in {}",
             decision.decision_id,
             decision.author.as_deref().unwrap_or("owner"),
-            held.recorded_ms,
+            now.checked_sub(held.recorded_ms)
+                .map_or_else(|| "age unknown".into(), super::ago),
             decision.text,
             decision.paths.join(", ")
         );
