@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.20.0](https://github.com/Langspan/LangSpan.dev/compare/v0.19.0...v0.20.0) (2026-11-29)
+
+
+### Features
+
+* land 23 change(s) from trunk ([#827](https://github.com/Langspan/LangSpan.dev/issues/827)) ([1541da2](https://github.com/Langspan/LangSpan.dev/commit/1541da2f9c357283473e3274f136dde4c22882f3))
+* record a held rename as a rename_held refusal with its old and new names ([1541da2](https://github.com/Langspan/LangSpan.dev/commit/1541da2f9c357283473e3274f136dde4c22882f3))
+* the benchmark results document gives tokens per accepted task and time to a correct result ([1541da2](https://github.com/Langspan/LangSpan.dev/commit/1541da2f9c357283473e3274f136dde4c22882f3))
+
+
+### Bug fixes
+
+* a start or prompt hook counts its turn before its slow steps, so a loaded dry run measures every turn it can ([1541da2](https://github.com/Langspan/LangSpan.dev/commit/1541da2f9c357283473e3274f136dde4c22882f3))
+* add the 0.19.0 release fixtures (golden stores, event-type and wire-field lists, RELEASES row) ([1541da2](https://github.com/Langspan/LangSpan.dev/commit/1541da2f9c357283473e3274f136dde4c22882f3))
+
 ## [0.19.0](https://github.com/Langspan/LangSpan.dev/compare/v0.18.2...v0.19.0) (2026-11-29)
 
 
