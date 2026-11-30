@@ -92,6 +92,10 @@ pub struct Collision {
     /// the Unix epoch.
     pub at_ms: u64,
     pub state: CollisionState,
+    /// The session that marked it resolved by hand; absent when the owner's
+    /// terminal did, and for an item a later write resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -174,6 +178,7 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                     sessions,
                     at_ms: wall,
                     state: CollisionState::Open,
+                    resolved_by: None,
                 });
             }
             Event::RefusalSettled {
@@ -195,6 +200,24 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                 );
                 if let Some(entry) = open.remove(&key).and_then(|index| tracked.get_mut(index)) {
                     entry.state = CollisionState::Resolved;
+                }
+            }
+            Event::CollisionResolved {
+                workspace_id,
+                collision_id,
+                session_id,
+            } => {
+                let found = tracked.iter().position(|item| {
+                    item.id == *collision_id && item.workspace_id == *workspace_id
+                });
+                if let Some(index) = found {
+                    if let Some(entry) = tracked.get_mut(index) {
+                        entry.state = CollisionState::Resolved;
+                        entry.resolved_by.clone_from(session_id);
+                    }
+                    // A later refusal of the same work opens a new item.
+                    open.retain(|_, open_index| *open_index != index);
+                    landings.retain(|_, open_index| *open_index != index);
                 }
             }
             Event::TurnTaken { turn } => {
@@ -238,6 +261,7 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                             sessions: turn.session_id.iter().cloned().collect(),
                             at_ms: wall,
                             state: CollisionState::Open,
+                            resolved_by: None,
                         });
                     }
                     _ => {}

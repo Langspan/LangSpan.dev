@@ -307,3 +307,43 @@ fn conflicting_paths_are_valid_file_keys_sorted_unique_and_bounded() {
     assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(paths.iter().all(|path| path.starts_with('f')));
 }
+
+#[test]
+fn a_resolution_by_hand_closes_the_item_and_a_new_refusal_opens_another() {
+    let mut log = Log::new();
+    log.refused(
+        "claude",
+        Some("codex"),
+        RefusalKind::Conflict,
+        "src/a.rs",
+        1_000,
+    );
+    let id = collisions_id(&log);
+    log.push(Event::CollisionResolved {
+        workspace_id: "work".into(),
+        collision_id: id.clone(),
+        session_id: Some("codex".into()),
+    });
+    let list = log.list(WALL_ZERO + 2_000, false);
+    assert_eq!(list.items.len(), 1);
+    assert_eq!(list.items[0].state, CollisionState::Resolved);
+    assert_eq!(list.items[0].resolved_by.as_deref(), Some("codex"));
+    // The same refusal again is a new item, not an update of the closed one.
+    log.refused(
+        "claude",
+        Some("codex"),
+        RefusalKind::Conflict,
+        "src/a.rs",
+        3_000,
+    );
+    let list = log.list(WALL_ZERO + 4_000, false);
+    assert_eq!(list.items.len(), 2);
+    assert_eq!(list.items[0].state, CollisionState::Open);
+    assert_ne!(list.items[0].id, id);
+    assert_eq!(list.items[1].resolved_by.as_deref(), Some("codex"));
+}
+
+/// The ID of the log's only item.
+fn collisions_id(log: &Log) -> String {
+    log.list(WALL_ZERO + 2_000, false).items[0].id.clone()
+}

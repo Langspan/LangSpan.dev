@@ -726,6 +726,15 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         open_only: bool,
     },
+    /// Mark one open collision of the workspace resolved by hand, naming
+    /// the resolving session (none for the owner's terminal). Answered from
+    /// the event log (capability `collision_resolve`).
+    CollisionResolve {
+        workspace_id: String,
+        collision_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
     /// Read-only, answered from the event log: the coordination report of
     /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
     /// session and per host kind.

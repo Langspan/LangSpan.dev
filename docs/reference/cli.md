@@ -166,6 +166,7 @@ return.
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |
 | `langspan count` | Refusals in one month. | [Refusals this month](../usage/refusals-this-month.md) |
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
+| `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 | `langspan git-trouble WORKSPACE` | Git trouble per week, before and after LangSpan. | [Git trouble](../usage/git-trouble.md) |
 | `langspan usage` | Tokens per session, host and model, from hooks installed with `--usage on`. | [Tokens per session](../usage/tokens-per-session.md) |
 | `langspan tokens --onto BRANCH` | Tokens per merged change. | [Tokens per merged change](../usage/tokens-per-merged-change.md) |

@@ -309,6 +309,10 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  until the refused session's retry is admitted, expired
                                  after 24 hours. --open leaves out the closed ones.
                                  Reads only
+  collision resolve WORKSPACE ID --request-id ID [--session SESSION]
+                                 Mark an open collision resolved by hand, naming
+                                 the session that did it (none from your own
+                                 terminal). One already closed is left as it is
   git-trouble WORKSPACE [--weeks N]
                                  Per ISO week (default 26, at most 104) of the
                                  checkout's history: commits, reverts and merges

@@ -570,6 +570,14 @@ pub enum Event {
         decision: crate::StandingDecision,
         at: Stamp,
     },
+    /// An open collision was marked resolved by hand (roadmap B19), by
+    /// `session_id`, or by the owner's terminal when absent.
+    CollisionResolved {
+        workspace_id: String,
+        collision_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
     /// A standing decision was forgotten by its ID.
     DecisionForgotten {
         workspace_id: String,

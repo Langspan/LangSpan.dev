@@ -550,6 +550,11 @@ impl Store {
                 workspace_id,
                 open_only,
             } => self.collisions(workspace_id, *open_only)?,
+            Command::CollisionResolve {
+                workspace_id,
+                collision_id,
+                session_id,
+            } => self.collision_resolve(workspace_id, collision_id, session_id.as_deref())?,
             Command::Report {
                 workspace_id,
                 from_ms,

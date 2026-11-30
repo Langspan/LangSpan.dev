@@ -1,0 +1,1 @@
+{"version":10,"request_id":"collision-resolve-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"collision_resolved","collision":{"id":"c-41","kind":"unread_lines","workspace_id":"app","paths":["src/config.rs"],"sessions":["codex.a","claude-code.b"],"at_ms":1803859200000,"state":"resolved","resolved_by":"codex.a"}}}
