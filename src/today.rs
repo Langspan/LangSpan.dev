@@ -478,7 +478,12 @@ mod tests {
         // clocks back at 06:00 UTC and forward at 07:00 UTC.
         const NOVEMBER_1: u64 = 1_793_491_200_000;
         const MARCH_8: u64 = 1_772_928_000_000;
-        let tz = Some("America/New_York");
+        // Windows keeps no zone files: there, the same rules as a POSIX `TZ`.
+        let tz = Some(if cfg!(windows) {
+            "EST5EDT,M3.2.0,M11.1.0"
+        } else {
+            "America/New_York"
+        });
         for (now, midnight) in [
             // Noon EST: the day began at 00:00 EDT, 04:00 UTC, not 05:00.
             (NOVEMBER_1 + 17 * HOUR, NOVEMBER_1 + 4 * HOUR),
