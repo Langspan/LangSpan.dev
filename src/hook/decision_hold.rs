@@ -32,8 +32,10 @@ pub(super) const DECISION_REASON_BYTES: usize = 1200;
 
 impl Session<'_> {
     /// The decision hold: `None` when the write leaves no file text it can
-    /// compare. `Ok` is the hold; `Err` a note for the diagnostic, and the
-    /// write goes on to admission.
+    /// compare or the workspace has no standing decision, so a write in a
+    /// workspace without decisions logs nothing about them. `Ok` is the
+    /// hold; `Err` a note for the diagnostic, and the write goes on to
+    /// admission.
     pub(super) fn decision_hold(
         &self,
         ids: &Identities,
@@ -75,6 +77,7 @@ impl Session<'_> {
             start_by,
         );
         let decisions = match asked.map(|response| response.outcome) {
+            Ok(Outcome::Decisions { decisions }) if decisions.is_empty() => return None,
             Ok(Outcome::Decisions { decisions }) => decisions,
             Ok(other) => {
                 return Some(Err(format!("decision check: unexpected outcome {other:?}")));
