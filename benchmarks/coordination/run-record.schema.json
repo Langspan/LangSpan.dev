@@ -18,8 +18,30 @@
     "record_type": {"const": "coordination_run"},
     "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
     "arm": {"enum": ["worktrees", "awareness_only", "langspan", "shared", "langspan_shared", "langspan_remote"]},
-    "family": {"enum": ["rename_vs_new_caller", "contradictory_defaults", "discovered_change", "push_contention", "duplicate_pickup", "same_file_edits", "private_decision"]},
-    "sessions": {"enum": [2, 5, 10]},
+    "family": {"enum": ["rename_vs_new_caller", "contradictory_defaults", "discovered_change", "push_contention", "duplicate_pickup", "same_file_edits", "private_decision", "backlog"]},
+    "sessions": {"enum": [2, 5, 8, 10]},
+    "backlog": {
+      "description": "The backlog family: the oracle's verdict on every item of BACKLOG.md in queue order, with the sessions whose number its brackets hold in what origin main ended with, and backlog.py's score of origin main's landings (null when it could not be scored). Each session's own row then has no verdict, and tasks_total and tasks_accepted count items.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "score"],
+      "properties": {
+        "items": {"type": "array", "items": {
+          "type": "object",
+          "required": ["item", "task_id", "sessions", "completed", "accepted", "detail"],
+          "properties": {
+            "item": {"type": "integer", "minimum": 1},
+            "task_id": {"type": "string"},
+            "sessions": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+            "completed": {"type": ["boolean", "null"]},
+            "accepted": {"type": ["boolean", "null"]},
+            "detail": {"type": ["string", "null"]}
+          }
+        }},
+        "score": {"type": ["object", "null"],
+                  "required": ["landed", "verified_commits", "breakages", "verified_per_hour"]}
+      }
+    },
     "seed": {"type": "integer", "minimum": 0},
     "agent": {"enum": ["standin", "claude-code"]},
     "dry_run": {"type": "boolean"},
@@ -77,7 +99,7 @@
         "properties": {
           "session": {"type": "integer", "minimum": 1},
           "task_id": {"type": "string"},
-          "role": {"enum": ["rename", "new_caller", "contradiction", "control", "changer", "dependent", "independent", "duplicate", "same_file"]},
+          "role": {"enum": ["rename", "new_caller", "contradiction", "control", "changer", "dependent", "independent", "duplicate", "same_file", "backlog"]},
           "branch": {"type": "string"},
           "process_status": {"type": ["string", "null"]},
           "merged": {"type": "boolean"},

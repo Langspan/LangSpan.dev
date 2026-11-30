@@ -1600,8 +1600,8 @@ class RepairAndSummary(Temporary):
         self.assertNotIn("conflict markers", driver.repair_prompt(plan, verdict, []))
 
     def test_whether_a_trial_gets_a_repair_round(self):
-        base = {"status": "succeeded", "integrated_tests": "failed", "interface_change": "made",
-                "tool_check": {"status": "passed", "failed_sessions": []}}
+        base = {"status": "succeeded", "family": "discovered_change", "integrated_tests": "failed",
+                "interface_change": "made", "tool_check": {"status": "passed", "failed_sessions": []}}
         self.assertEqual(driver.repair_decision(base), ("needed", None))
         self.assertEqual(driver.repair_decision(dict(base, integrated_tests="passed")), ("not_needed", None))
         self.assertEqual(driver.repair_decision(dict(base, status="timed_out")), ("needed", None))
@@ -1609,7 +1609,8 @@ class RepairAndSummary(Temporary):
                             (dict(base, integrated_tests="unknown"), "did not run"),
                             (dict(base, status="refused", integrated_tests="unknown"), "refused"),
                             (dict(base, status="interrupted"), "interrupted"),
-                            (dict(base, tool_check={"status": "failed", "failed_sessions": [1]}), "tool check")):
+                            (dict(base, tool_check={"status": "failed", "failed_sessions": [1]}), "tool check"),
+                            (dict(base, family="backlog", interface_change="not_applicable"), "backlog")):
             status, reason = driver.repair_decision(change)
             self.assertEqual(status, "not_run")
             self.assertIn(why, reason)

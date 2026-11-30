@@ -105,7 +105,7 @@
         "timeout_seconds": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "maximum": 3600,
+          "maximum": 14400,
           "default": 600
         },
         "max_output_bytes": {
@@ -145,7 +145,7 @@
         "timeout_seconds": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "maximum": 3600,
+          "maximum": 14400,
           "default": 600
         },
         "max_output_bytes": {

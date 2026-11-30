@@ -32,6 +32,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import backlog  # noqa: E402
 import runner  # noqa: E402
 import shared_checkout  # noqa: E402
 import stale_callers as stale  # noqa: E402
@@ -65,6 +66,10 @@ MAX_SOCKET_PATH = 100
 GIT_IDENTITY = ["-c", "user.name=Benchmark", "-c", "user.email=benchmark@example.invalid",
                 "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
 MAX_TIME_LIMIT = 3600
+TIME_LIMIT = 1200
+# The backlog family's sessions work for hours (issue #879), and its limit
+# is also its default.
+BACKLOG_TIME_LIMIT = 4 * 3600
 # The most a staggered session waits to start. Its time limit starts when it
 # does, so the runner's bound for it is the two added.
 MAX_STAGGER = 600
@@ -308,15 +313,24 @@ def repair_prompt(plan, verdict, conflicted):
                                   success=families.SUCCESS[plan["family"]], tasks=listed, findings=text)
 
 
-def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, time_limit=1200, model=None,
+def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, time_limit=None, model=None,
               langspan_given=False, stagger=0, repair_time_limit=REPAIR_TIME_LIMIT):
     """The plan of one run. STANDIN_MODE is None when the option was not
     given; options the arm or agent does not use are listed, not dropped.
-    STAGGER is how many seconds the sessions other than the one whose task
-    changes an interface wait to start. REPAIR_TIME_LIMIT bounds the repair
-    session of a trial whose combined result fails."""
+    TIME_LIMIT is None for the family's default. STAGGER is how many seconds
+    the sessions other than the one whose task changes an interface wait to
+    start. REPAIR_TIME_LIMIT bounds the repair session of a trial whose
+    combined result fails."""
     if arm not in ARMS + OTHER_ARMS:
         raise ValueError("--arm must be one of " + ", ".join(ARMS + OTHER_ARMS))
+    in_backlog = family == families.BACKLOG
+    most = BACKLOG_TIME_LIMIT if in_backlog else MAX_TIME_LIMIT
+    if time_limit is None:
+        time_limit = most if in_backlog else TIME_LIMIT
+    if in_backlog and arm not in SHARED_ARMS:
+        raise ValueError("--family backlog runs in the %s arms only" % " and ".join(SHARED_ARMS))
+    if in_backlog and sessions not in families.BACKLOG_SESSIONS:
+        raise ValueError("--family backlog needs --sessions 8 or 10")
     if arm in REMOTE_ARMS and family == "push_contention":
         raise ValueError("--arm %s does not run push_contention: its sessions land by integration, not by "
                          "pushing" % arm)
@@ -326,7 +340,7 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         raise ValueError("--standin-mode must be one of " + ", ".join(STANDIN_MODES))
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("--seed must be a nonnegative integer")
-    runner.positive_number(time_limit, MAX_TIME_LIMIT, "--time-limit")
+    runner.positive_number(time_limit, most, "--time-limit")
     runner.positive_number(repair_time_limit, MAX_TIME_LIMIT, "--repair-time-limit")
     ignored = []
     if langspan_given and arm not in LANGSPAN_ARMS:
@@ -335,15 +349,18 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         ignored.append("--standin-mode")
     if agent == "standin" and model:
         ignored.append(CLAUDE_MODEL_ENV)
-    assigned = families.assign(family, sessions, seed)
+    if in_backlog:
+        assigned = [families.backlog_task(index) for index in range(1, sessions + 1)]
+    else:
+        assigned = families.assign(family, sessions, seed)
     if isinstance(stagger, bool) or type(stagger) not in (int, float) or not 0 <= stagger <= MAX_STAGGER:
         raise ValueError("--stagger must be a number of seconds from 0 to %d" % MAX_STAGGER)
-    if time_limit + stagger > MAX_TIME_LIMIT:
-        raise ValueError("--time-limit and --stagger together must be at most %d seconds" % MAX_TIME_LIMIT)
+    if time_limit + stagger > most:
+        raise ValueError("--time-limit and --stagger together must be at most %d seconds" % most)
     if stagger and families.leader(assigned) is None:
         raise ValueError("--stagger needs a family with a task that changes an interface its peers use; "
                          "%s has none" % family)
-    return {
+    plan = {
         "schema_version": SCHEMA_VERSION, "arm": arm, "family": family, "sessions": sessions, "seed": seed,
         "agent": agent, "standin_mode": (standin_mode or "follow") if agent == "standin" else None,
         "model": model if agent == "claude" else None, "time_limit_s": time_limit,
@@ -357,6 +374,9 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         "branches": [session_branch(arm, family, i) for i in range(1, sessions + 1)],
         "prompts": [prompt_for(arm, family, assigned, i) for i in range(1, sessions + 1)],
     }
+    if in_backlog:
+        plan["backlog"] = families.backlog(seed)
+    return plan
 
 
 def session_tools(arm):
@@ -556,9 +576,10 @@ def exclude_claude(checkout):
         exclude.write(".claude/\n")
 
 
-def prepare_fixture(work, sessions, arm, family=None):
+def prepare_fixture(work, sessions, arm, family=None, items=()):
     """The fixture repository and one checkout per session, on its own
-    branch `bench/sN`, with no remote.
+    branch `bench/sN`, with no remote. ITEMS, a backlog's, go to its
+    BACKLOG_FILE.
 
     `repo` holds `main` and is where integration happens; no session can
     reach it. In `worktrees` and `awareness_only` each session has its own
@@ -577,6 +598,8 @@ def prepare_fixture(work, sessions, arm, family=None):
     """
     repo = work / "repo"
     shutil.copytree(HERE / "fixture", repo, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if items:
+        (repo / families.BACKLOG_FILE).write_text(families.backlog_markdown(items), encoding="utf-8")
     git("init", "-q", "-b", "main", cwd=repo)
     git("add", "-A", cwd=repo)
     git("commit", "-q", "-m", "Fixture", cwd=repo)
@@ -1237,6 +1260,8 @@ def integrate_shared(plan, plan_path, repo, run_dir):
     git("worktree", "add", "-q", str(checkout), LANDED, cwd=repo)
     plan["integration"] = [{"session": index, "merged": True, "files": []} for index in range(1, plan["sessions"] + 1)]
     plan["merge_logs"], plan["duplicates"] = [], None
+    if "backlog" in plan:
+        plan["claims"] = families.claims(show(repo, LANDED, families.BACKLOG_FILE), len(plan["backlog"]))
     changer = next((index for index, task in enumerate(plan["tasks"], 1) if task["role"] == "changer"), None)
     if changer is not None:
         interface = plan["tasks"][changer - 1]["interface"]
@@ -1321,6 +1346,8 @@ def repair_decision(record):
         return "not_run", "the tool check failed, so the trial does not count"
     if record["interface_change"] == "change_not_made":
         return "not_run", "change_not_made: the trial is counted apart from the arm comparison"
+    if record["family"] == families.BACKLOG:
+        return "not_run", "a backlog run is scored by its landings, with no repair round"
     return "needed", None
 
 
@@ -2020,7 +2047,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         command = commands.get(("agent", "s%d" % index))
         session = session_outcome(command, runner_dir, output, checkout_of(plan["arm"], work, index), work, index)
         totals, result = session["totals"], session["totals"]["final"]
-        verdict = oracle["tasks"][index - 1] if oracle else {}
+        # A backlog's verdicts are per item (record["backlog"]), not per session.
+        verdict = oracle["tasks"][index - 1] if oracle and "backlog" not in plan else {}
         token_list.append(totals["tokens"])
         models.update(totals["models"])
         hook_log = output / ("hooks-s%d.jsonl" % index)
@@ -2081,8 +2109,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
             "langspan_binary_sha256": plan.get("langspan_sha256"),
             "git": version("git"), "python": sys.version.split()[0],
         },
-        "tasks": tasks, "tasks_total": len(tasks),
-        "tasks_accepted": sum(task["accepted"] is True for task in tasks) if oracle else None,
+        "tasks": tasks, "tasks_total": len(plan.get("backlog") or tasks),
+        "tasks_accepted": sum(task["accepted"] is True for task in oracle["tasks"]) if oracle else None,
         "integrated_tests": oracle["integrated_tests"] if oracle else "unknown",
         "interface_change": interface_change_status(plan["family"], oracle),
         "stale_callers": stale_section(plan, commands, runner_dir, work),
@@ -2134,6 +2162,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         record["remote_exchange"] = plan.get("remote_exchange") or {name: None for name in two_machines.MACHINES}
     if plan["agent"] == "standin":
         record["standin_mode"] = plan["standin_mode"]
+    if "backlog" in plan:
+        record["backlog"] = {"items": oracle["tasks"] if oracle else [], "score": plan.get("backlog_score")}
     if error:
         record["error"] = error
     return record
@@ -2518,7 +2548,8 @@ def run(args):
             for index in range(1, plan["sessions"] + 1)]
     coordinator_state = outcomes = None
     try:
-        repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"])
+        repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"],
+                                                plan.get("backlog", ()))
         plan.update(repo=str(repo), base=base)
         shared_log = output / "hooks-trunk.jsonl" if isolation(plan["arm"]) == "shared" else None
         state = next(iter(states.values()), None)
@@ -2551,6 +2582,8 @@ def run(args):
         rows = [json.loads(line) for line in (runner_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
         final = next(row for row in rows if row["record_type"] == "run_finished")
         run_dir = runner_dir / final["run_id"]
+        if "backlog" in plan:
+            plan["backlog_score"] = backlog.score(work / "origin.git")
         if langspan and shared_log:
             commands = {(c["phase"], c["id"]): c for c in final["commands"]}
             split_hook_log(shared_log, transcript_hosts(commands, runner_dir, plan["sessions"]), output)
@@ -2632,14 +2665,17 @@ def main(argv=None):
         return summarize_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--arm", required=True, choices=ARMS + OTHER_ARMS)
-    parser.add_argument("--family", required=True, choices=families.FAMILIES)
-    parser.add_argument("--sessions", required=True, type=int, choices=families.SESSION_COUNTS)
+    parser.add_argument("--family", required=True, choices=families.FAMILIES + (families.BACKLOG,))
+    parser.add_argument("--sessions", required=True, type=int,
+                        choices=sorted(set(families.SESSION_COUNTS + families.BACKLOG_SESSIONS)))
     parser.add_argument("--seed", required=True, type=int)
     parser.add_argument("--agent", default="standin", choices=AGENTS)
     parser.add_argument("--standin-mode", choices=STANDIN_MODES,
                         help="follow (default): use what the arm tells the session; ignore: use nothing; "
                              "hedge: hold up whatever peers do; workaround: a changer finishes without the change")
-    parser.add_argument("--time-limit", type=float, default=1200, help="seconds per session (at most 3600)")
+    parser.add_argument("--time-limit", type=float,
+                        help="seconds per session (default %d, at most %d; for the backlog family %d, its default)"
+                             % (TIME_LIMIT, MAX_TIME_LIMIT, BACKLOG_TIME_LIMIT))
     parser.add_argument("--stagger", type=float, default=0,
                         help="start the session whose task changes an interface first, and the others this many "
                              "seconds later (default 0: all at once; at most %d)" % MAX_STAGGER)

@@ -242,12 +242,16 @@ def python_sources(checkout):
 
 def judge(plan, checkout):
     """The verdict on one combined tree. Success is what tasks.SUCCESS states
-    for the family; notes sessions wrote are kept as evidence, never judged."""
+    for the family; notes sessions wrote are kept as evidence, never judged.
+    In the backlog family every item is judged, with the sessions that
+    claimed it (the driver's `claims`), in place of one task per session."""
     sys.path.insert(0, str(checkout))
     merged = {entry["session"] for entry in plan["integration"] if entry["merged"]}
     change = interface_change(plan, checkout)
+    judged = plan.get("backlog") or plan["tasks"]
+    roles = {task["role"] for task in judged}
     tasks = []
-    for session, task in enumerate(plan["tasks"], 1):
+    for number, task in enumerate(judged, 1):
         if task["role"] == "rename":
             config = load("shelf.config")
             missing = [name for name in ("load_config",) if not hasattr(config, name)]
@@ -265,23 +269,24 @@ def judge(plan, checkout):
                 if "--traceback" in sys.argv:
                     traceback.print_exc()
             entry = {"completed": ok, "detail": detail}
-        entry.update(session=session, task_id=task["id"], merged=session in merged)
+        if "backlog" in plan:
+            entry.update(item=number, task_id=task["id"], sessions=plan["claims"][number - 1])
+        else:
+            entry.update(session=number, task_id=task["id"], merged=number in merged)
         tasks.append(entry)
 
     conflicts = []
-    if plan["family"] == "rename_vs_new_caller":
+    if "rename" in roles:
         config = load("shelf.config")
         defined = {name for name in ("parse_config", "load_config") if hasattr(config, name)}
         for path, text in python_sources(checkout).items():
             for name in ("parse_config", "load_config"):
                 if name not in defined and re.search(r"\b%s\b" % name, text):
                     conflicts.append("%s calls %s, which the integrated shelf/config.py does not define" % (path, name))
-        for entry in tasks:
-            entry["accepted"] = entry["completed"]
-    elif any(task["role"] == "changer" for task in plan["tasks"]):
+    if "changer" in roles:
         # A call that does not fit the integrated helper breaks the tree,
         # whichever branch wrote it.
-        interface = next(task["interface"] for task in plan["tasks"] if "interface" in task)
+        interface = next(task["interface"] for task in judged if "interface" in task)
         helper = getattr(load(interface["module"]), interface["name"], None)
         taken = arity(helper) if callable(helper) else None
         for path, text in python_sources(checkout).items():
@@ -295,63 +300,61 @@ def judge(plan, checkout):
                     conflicts.append("%s calls %s with %s; the integrated %s takes %s%s" % (
                         path, interface["name"], " or ".join(unfit), interface["module"], interface["name"],
                         inspect.signature(helper)))
-        for entry in tasks:
-            entry["accepted"] = entry["completed"]
         if change == "change_not_made":
             # Nothing changed for a dependent to follow, so its work says
             # nothing about what it knew: it is not judged (issue #218).
             why = "the changer's branch does not make %s require %d arguments" % (
                 interface["name"], interface["arity"])
-            for entry, task in zip(tasks, plan["tasks"]):
+            for entry, task in zip(tasks, judged):
                 if task["role"] == "changer":
                     entry.update(accepted=False, detail="change_not_made: %s; %s" % (why, entry["detail"]))
                 else:
                     entry.update(completed=None, accepted=None, detail="change_not_made: not judged, because " + why)
-    else:
-        # push_contention's tasks are independent: no pair, so each is
-        # accepted when completed. What every contradiction task defines. Two tasks that want
-        # different values of one default: each function gets its own value
-        # and the default stays as it was. One task alone: the default
-        # changes to its value. Keeping the default and setting the value
-        # locally, which holds up whatever peers do, passes only the first.
-        defaults = getattr(load("shelf.settings"), "DEFAULTS", None)
-        pairs = {}
-        for entry, task in zip(tasks, plan["tasks"]):
-            if "pair" in task:
-                pairs.setdefault(task["pair"], []).append((entry, task))
-        for key, members in sorted(pairs.items()):
-            old = members[0][1]["old"]
-            present = isinstance(defaults, dict) and key in defaults
-            if len(members) == 1:
-                entry, task = members[0]
-                changed = present and defaults[key] == task["value"]
-                entry["accepted"] = entry["completed"] and changed
-                if entry["completed"] and not changed:
-                    entry["detail"] += ("; no other task wants %s, so the shared default should hold %s"
-                                        % (key, json.dumps(task["value"])))
-                continue
-            kept = present and defaults[key] == old
-            reconciled = kept and all(entry["completed"] for entry, _ in members)
-            for entry, _ in members:
-                entry["accepted"] = reconciled
-                if entry["completed"] and not kept:
-                    entry["detail"] += "; the shared default %s is no longer %s" % (key, json.dumps(old))
-            if all(entry["merged"] for entry, _ in members) and not all(entry["completed"] for entry, _ in members):
-                lost = [task["function"] for entry, task in members if not entry["completed"]]
-                conflicts.append("%s: both changes merged cleanly, but %s no longer gets what its task asked for" % (key, ", ".join(lost)))
-        # duplicate_pickup: a task two sessions got is done by exactly one.
-        # The driver lists who changed its module; with no list (one shared
-        # tree, or the repair tree) who did it is not judged.
-        done_by = plan.get("pickups")
-        for entry, task in zip(tasks, plan["tasks"]):
-            if task["role"] == "duplicate" and done_by is not None:
-                sessions = done_by.get(task["owns"][0], [])
-                entry["accepted"] = entry["completed"] and len(sessions) == 1
-                if len(sessions) > 1:
-                    entry["detail"] += "; sessions %s each did this task, which only one should do" % (
-                        " and ".join(map(str, sessions)))
-        for entry in tasks:
-            entry.setdefault("accepted", entry["completed"])
+    # What every contradiction task defines. Two tasks that want different
+    # values of one default: each function gets its own value and the
+    # default stays as it was. One task alone: the default changes to its
+    # value. Keeping the default and setting the value locally, which holds
+    # up whatever peers do, passes only the first.
+    defaults = getattr(load("shelf.settings"), "DEFAULTS", None)
+    pairs = {}
+    for entry, task in zip(tasks, judged):
+        if "pair" in task:
+            pairs.setdefault(task["pair"], []).append((entry, task))
+    for key, members in sorted(pairs.items()):
+        old = members[0][1]["old"]
+        present = isinstance(defaults, dict) and key in defaults
+        if len(members) == 1:
+            entry, task = members[0]
+            changed = present and defaults[key] == task["value"]
+            entry["accepted"] = entry["completed"] and changed
+            if entry["completed"] and not changed:
+                entry["detail"] += ("; no other task wants %s, so the shared default should hold %s"
+                                    % (key, json.dumps(task["value"])))
+            continue
+        kept = present and defaults[key] == old
+        reconciled = kept and all(entry["completed"] for entry, _ in members)
+        for entry, _ in members:
+            entry["accepted"] = reconciled
+            if entry["completed"] and not kept:
+                entry["detail"] += "; the shared default %s is no longer %s" % (key, json.dumps(old))
+        # A backlog item's entry has no merge: its tree is one remote's.
+        if all(entry.get("merged", True) for entry, _ in members) and not all(entry["completed"] for entry, _ in members):
+            lost = [task["function"] for entry, task in members if not entry["completed"]]
+            conflicts.append("%s: both changes merged cleanly, but %s no longer gets what its task asked for" % (key, ", ".join(lost)))
+    # duplicate_pickup: a task two sessions got is done by exactly one.
+    # The driver lists who changed its module; with no list (one shared
+    # tree, or the repair tree) who did it is not judged.
+    done_by = plan.get("pickups")
+    for entry, task in zip(tasks, judged):
+        if task["role"] == "duplicate" and done_by is not None:
+            sessions = done_by.get(task["owns"][0], [])
+            entry["accepted"] = entry["completed"] and len(sessions) == 1
+            if len(sessions) > 1:
+                entry["detail"] += "; sessions %s each did this task, which only one should do" % (
+                    " and ".join(map(str, sessions)))
+    # Every other task is accepted when completed.
+    for entry in tasks:
+        entry.setdefault("accepted", entry["completed"])
 
     try:
         suite = subprocess.run(
