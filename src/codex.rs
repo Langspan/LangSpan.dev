@@ -804,7 +804,7 @@ mod tests {
             "add",
             "--quiet",
             "--detach",
-            linked.to_str().unwrap(),
+            crate::git::plain(linked.as_os_str()).to_str().unwrap(),
         ]);
         // Cover both sibling worktrees and the common nested .worktrees layout.
         let install = f.0.join("main-anchor");
@@ -813,7 +813,7 @@ mod tests {
             "add",
             "--quiet",
             "--detach",
-            install.to_str().unwrap(),
+            crate::git::plain(install.as_os_str()).to_str().unwrap(),
         ]);
         let mut event = f.event(false);
         event["cwd"] = serde_json::json!(linked);
