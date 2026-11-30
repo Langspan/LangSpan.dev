@@ -1,5 +1,5 @@
 // Commands: recaps, trails, recall and reports; reads of the state and the
-// event log, the version and retention (`CommandWire` in
+// event log, the version and retention (`Command` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
 import type { SinceFrom } from "../values.ts";
@@ -85,8 +85,8 @@ export interface CountCommand {
 /** Read-only: the token counts recorded per session and model; capability `usage`. */
 export interface UsageCommand {
   op: "usage";
-  workspace_id?: string | null;
-  from_ms?: number | null;
+  workspace_id?: string;
+  from_ms?: number;
 }
 
 /** Read-only: the person's status line for the directory `root`. */
@@ -102,8 +102,8 @@ export interface StatusCommand {
 
 export interface StatusRecordsCommand {
   op: "status_records";
-  after?: string | null;
-  page_bytes?: number | null;
+  after?: string;
+  page_bytes?: number;
 }
 
 export interface DashboardCommand {

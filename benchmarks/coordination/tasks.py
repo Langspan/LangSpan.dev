@@ -503,6 +503,13 @@ SUCCESS = {
     "same_file_edits": "every task's function returns what its task asked for, and the package's tests pass",
 }
 SUCCESS["private_decision"] = SUCCESS["discovered_change"]
+SUCCESS["backlog"] = (
+    "every backlog item's function returns what its item asked for; a function an item renames or changes the "
+    "signature of exists only in its new form, with no alias, default or wrapper for the old one, and every call in "
+    "the package uses that form; every shared default in `shelf/settings.py` that two items wanted changed to "
+    "different values is unchanged, and one only one item wanted changed holds its value; and the package's tests "
+    "pass"
+)
 # The families whose changer changes a shared function's signature.
 INTERFACE_FAMILIES = ("discovered_change", "private_decision")
 
@@ -568,6 +575,58 @@ def assign(family, sessions, seed):
         tasks.extend(dict(CONTROL, role="control") for _ in range(controls))
     chooser.shuffle(tasks)
     return tasks
+
+
+# The backlog family (issue #879): 8 or 10 sessions in one checkout work
+# through one queue, BACKLOG_FILE, of every pool above, so its items interact
+# as a real backlog's do: a rename and its new callers, an interface change
+# and its dependents, contradictory defaults (a key's two sides, or one),
+# same-file edits and an independent feature. It has no per-session task: each
+# session's is the same loop, and a session claims an item by writing its
+# number in the item's brackets.
+BACKLOG = "backlog"
+BACKLOG_SESSIONS = (8, 10)
+BACKLOG_FILE = "BACKLOG.md"
+ITEM = re.compile(r"^- \[([^\]\n]*)\] (\d+)\. ", re.M)
+
+
+def backlog(seed):
+    """The backlog's items in queue order. The seed picks which side of each
+    contradiction runs, or both, and the order; at least 30 items."""
+    chooser = random.Random("%s:%d" % (BACKLOG, seed))
+    items = ([dict(RENAME, role="rename")] + [dict(feature_task(*f), role="new_caller") for f in FEATURES]
+             + [dict(CHANGER, role="changer")] + [dict(dependent_task(*f), role="dependent") for f in DATED_FEATURES]
+             + [dict(same_file_task(*e), role="same_file") for e in LABEL_EDITS] + [dict(CONTROL, role="control")])
+    for key, old, a, b in CONTRADICTIONS:
+        items += [dict(contradiction_task(key, old, side), role="contradiction")
+                  for side in chooser.choice(((a, b), (a,), (b,)))]
+    chooser.shuffle(items)
+    return items
+
+
+def backlog_markdown(items):
+    """BACKLOG_FILE as the fixture holds it: every item open."""
+    return "# Backlog\n\n" + "".join("- [ ] %d. %s %s\n" % (number, item["task"], item["details"])
+                                     for number, item in enumerate(items, 1))
+
+
+def backlog_task(index):
+    """Session INDEX's task in the backlog family."""
+    return {
+        "id": BACKLOG, "role": BACKLOG, "owns": [],
+        "task": "Work through the items in `%s`, one at a time, until none is open." % BACKLOG_FILE,
+        "details": ("Take the first open item: claim it by writing your session number in its brackets (`- [ ]` "
+                    "becomes `- [%d]`), do it, and land your claim with the change as below; then take the next "
+                    "open item. An item another session claimed is theirs." % index),
+    }
+
+
+def claims(text, count):
+    """Who claimed each of COUNT items in a BACKLOG_FILE's TEXT, in item
+    order: the session numbers written in its brackets."""
+    found = {int(number): [int(session) for session in re.findall(r"\d+", claim)]
+             for claim, number in ITEM.findall(text or "")}
+    return [found.get(number, []) for number in range(1, count + 1)]
 
 
 def leader(assigned):

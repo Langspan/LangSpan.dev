@@ -124,10 +124,17 @@ export function rustEnum(
   const tag = /tag = "(\w+)"/.exec(item.attributes)?.[1];
   const variants = new Map<string, Shape>();
   let current: string[] | undefined;
+  // A variant under `#[serde(skip)]` is never on the wire.
+  let skipped = false;
+  const skippedNames = new Set<string>();
   for (const line of item.lines) {
     const unit = /^ {4}([A-Z]\w*),$/.exec(line);
     const inline = /^ {4}([A-Z]\w*) \{(.*)\},?$/.exec(line);
     const open = /^ {4}([A-Z]\w*) \{$/.exec(line);
+    const variant = (unit ?? inline ?? open)?.[1];
+    if (variant && skipped) skippedNames.add(snake(variant));
+    if (variant) skipped = false;
+    if (!current && line === "    #[serde(skip)]") skipped = true;
     if (unit) variants.set(snake(unit[1]!), new Map());
     else if (inline) {
       const parts = inline[2]!.split(",").map((part) => part.trim()).filter(Boolean);
@@ -141,6 +148,7 @@ export function rustEnum(
       current = undefined;
     } else if (current) current.push(line);
   }
+  for (const name of skippedNames) variants.delete(name);
   return { tag, variants };
 }
 

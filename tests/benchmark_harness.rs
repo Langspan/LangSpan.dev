@@ -128,6 +128,11 @@ fn stale_callers() {
 }
 
 #[test]
+fn told_first() {
+    python_suite("test_told_first.py", None);
+}
+
+#[test]
 fn driver_planning_oracle_and_refusals() {
     python_suite("test_driver.py", Some("DriverUnitTests"));
 }
@@ -269,6 +274,22 @@ fn two_machines_split_and_exchange() {
 #[test]
 fn dry_run_cross_machine_arm() {
     dry_run_suite("test_two_machines.py", "TwoMachinesDryRun");
+}
+
+// The backlog family's queue, claims and oracle, and its scorer (#879).
+#[test]
+fn backlog_family() {
+    python_suite("test_backlog.py", Some("BacklogFamily"));
+}
+
+#[test]
+fn backlog_score() {
+    python_suite("test_backlog.py", Some("BacklogScore"));
+}
+
+#[test]
+fn dry_run_backlog() {
+    dry_run_suite("test_backlog.py", "BacklogDryRun");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-// Commands: workspaces and sessions (`CommandWire` in
+// Commands: workspaces and sessions (`Command` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
 import type { LivenessStatus, ProcessIdentity, U64 } from "../values.ts";
@@ -13,7 +13,7 @@ export interface WorkspaceRegisterCommand {
 /** Read-only: one page of the registered workspaces, after the ID `after`. */
 export interface WorkspaceListCommand {
   op: "workspace_list";
-  after?: string | null;
+  after?: string;
 }
 
 /** Rebind the workspace to `root`. An owner command. */

@@ -297,6 +297,52 @@ pub(super) fn live_at(
     }
 }
 
+/// Live sessions' lines a commit would take: session -> path -> where.
+pub(super) type Held = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
+
+/// The lines of live sessions other than `me` that `files` would take, and
+/// the evidence a held-once fingerprint names.
+pub(super) fn live_lines(
+    me: &str,
+    root: &Path,
+    files: &mut [FileDiff],
+    entries: &[Entry],
+    live: &BTreeSet<String>,
+    deadline: Instant,
+) -> (Held, Vec<String>) {
+    let claims = journal::by_file(entries);
+    let mut found = Held::new();
+    let mut evidence = Vec::new();
+    for file in files {
+        let reading = Reading {
+            deadline,
+            made: None,
+            named: None,
+        };
+        let state = &crate::file_state::file_state;
+        let owners = file_owners(me, root, file, &claims, entries, state, reading);
+        for (index, sessions) in owners.foreign.iter().enumerate() {
+            let where_ = match file.hunks.get(index) {
+                Some(hunk) if !owners.whole && !file.created && !file.deleted => lines_of(hunk),
+                _ => "the whole file".into(),
+            };
+            for session in sessions.iter().filter(|s| is_live(live, s)) {
+                found
+                    .entry(session.clone())
+                    .or_default()
+                    .entry(file.path.clone())
+                    .or_default()
+                    .insert(where_.clone());
+                evidence.push(format!("{session}\0{}\0{where_}", file.path));
+                if let Some(hunk) = file.hunks.get(index) {
+                    evidence.extend(hunk.added.iter().chain(&hunk.removed).cloned());
+                }
+            }
+        }
+    }
+    (found, evidence)
+}
+
 /// The commit guard, from the Bash pre-tool hook.
 pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant) -> Guarded {
     let steps = match crate::shell::git_steps(&call.command) {
@@ -339,43 +385,7 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
             "no live session's uncommitted lines are journaled in what it would take".into(),
         );
     }
-    let claims = journal::by_file(&entries);
-    // Session -> path -> where.
-    let mut found: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
-    let mut evidence = Vec::new();
-    for file in &mut files {
-        let owners = file_owners(
-            me,
-            &config.root,
-            file,
-            &claims,
-            &entries,
-            &crate::file_state::file_state,
-            Reading {
-                deadline: until,
-                made: None,
-                named: None,
-            },
-        );
-        for (index, sessions) in owners.foreign.iter().enumerate() {
-            let where_ = match file.hunks.get(index) {
-                Some(hunk) if !owners.whole && !file.created && !file.deleted => lines_of(hunk),
-                _ => "the whole file".into(),
-            };
-            for session in sessions.iter().filter(|s| is_live(&live, s)) {
-                found
-                    .entry(session.clone())
-                    .or_default()
-                    .entry(file.path.clone())
-                    .or_default()
-                    .insert(where_.clone());
-                evidence.push(format!("{session}\0{}\0{where_}", file.path));
-                if let Some(hunk) = file.hunks.get(index) {
-                    evidence.extend(hunk.added.iter().chain(&hunk.removed).cloned());
-                }
-            }
-        }
-    }
+    let (found, evidence) = live_lines(me, &config.root, &mut files, &entries, &live, until);
     if found.is_empty() {
         return passed("only this session's or unattributed lines would be taken".into());
     }
@@ -401,7 +411,7 @@ fn record_held(
     config: &Config,
     me: &str,
     fingerprint: &str,
-    found: &BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
+    found: &Held,
     deadline: Instant,
 ) -> Result<(), String> {
     let paths: BTreeSet<String> = found
@@ -433,11 +443,7 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-fn held_reply(
-    config: &Config,
-    me: &str,
-    found: &BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
-) -> Reply {
+fn held_reply(config: &Config, me: &str, found: &Held) -> Reply {
     let mut theirs = String::new();
     for (session, paths) in found.iter().take(NAMED) {
         let named: Vec<String> = paths

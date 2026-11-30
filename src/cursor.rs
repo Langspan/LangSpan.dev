@@ -16,7 +16,7 @@
 use crate::hook::{self, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
-use crate::input::MAX_EVENT_BYTES;
+use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -107,22 +107,15 @@ pub fn run(input: impl Read, config: &Config) -> Reply {
 
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     let started = Instant::now();
-    let mut bytes = Vec::new();
-    if let Err(error) = input.take(MAX_EVENT_BYTES + 1).read_to_end(&mut bytes) {
-        return Reply::none("unknown", format!("could not read Cursor event: {error}"));
-    }
-    if bytes.len() as u64 > MAX_EVENT_BYTES {
-        return Reply::none("unsupported", "Cursor event exceeds 8 MiB");
-    }
+    let bytes = match read_event(input, "Cursor") {
+        Ok(bytes) => bytes,
+        Err(reply) => return reply,
+    };
     let event: HostEvent = match serde_json::from_slice(&bytes) {
         Ok(event) => event,
         Err(_) => return Reply::none("unknown", "malformed Cursor hook JSON"),
     };
-    let reply = translate(dispatch(event, config, deadline));
-    Reply {
-        detail: format!("{} ({} ms)", reply.detail, started.elapsed().as_millis()),
-        ..reply
-    }
+    translate(dispatch(event, config, deadline)).timed(started)
 }
 
 /// The workspace and session of a call: in a user-level install, under the

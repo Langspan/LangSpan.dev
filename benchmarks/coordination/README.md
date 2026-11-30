@@ -921,14 +921,42 @@ push that updated `main` (the remote's reflog), when, the non-merge commits
 it brought, and whether the tests pass where it left `main`. It reports
 verified commits (those of landings whose tests passed), breakages (landings
 that left `main` failing, even if a later one repaired it) and verified
-commits per hour between the first and last landing. The 8 to 10 agent,
-hours-long live run ([#879](https://github.com/Langspan/LangSpan.dev/issues/879))
-is not done: the backlog family
-([#913](https://github.com/Langspan/LangSpan.dev/issues/913)), rework tokens
-per session ([#914](https://github.com/Langspan/LangSpan.dev/issues/914)) and
-the retained live runs, which need the owner's approval
-([#915](https://github.com/Langspan/LangSpan.dev/issues/915)), are still to
-do.
+commits per hour between the first and last landing.
+
+The `backlog` family produces such a run. It takes 8 or 10 sessions in the
+`shared` or `langspan_shared` arm:
+
+```sh
+python3 driver.py --arm langspan_shared --family backlog --sessions 8 --seed 1 --run --output OUT
+```
+
+The fixture gets a `BACKLOG.md` with every task pool in one queue, in an order
+the seed picks:
+
+- the rename and its new callers;
+- the `days_left` change and its dependents;
+- each contradictory default, both sides or one (the seed picks);
+- the four same-file label edits;
+- the control task.
+
+That is 30 to 35 items. Every session gets the same prompt: claim the first
+open item by writing its session number in the item's brackets, do it, land
+the claim with the change, and take the next. This goes on until no item is
+open or its time runs out. The time limit defaults to 4 hours (14,400 s, the
+most allowed).
+
+The oracle judges every item in what `origin main` ended with. The record's
+`backlog` section lists each item's verdict and the sessions whose numbers
+its brackets hold, plus `backlog.py`'s score. A backlog run has no repair
+round. The stand-in runs the same loop through the real hooks.
+
+The hours-long live run
+([#879](https://github.com/Langspan/LangSpan.dev/issues/879)) still needs:
+
+- rework tokens per session
+  ([#914](https://github.com/Langspan/LangSpan.dev/issues/914));
+- the retained live runs, which need the owner's approval
+  ([#915](https://github.com/Langspan/LangSpan.dev/issues/915)).
 
 ## Refuse against wait on a current holder
 
@@ -1055,7 +1083,7 @@ arms. A fixed cwd does not create a fresh checkout or clean a dirty one.
 
 Each command requires `id`, `argv`, and `cwd`. Relative working directories are
 resolved against the manifest directory. Optional `timeout_seconds` defaults to
-600 and must be positive and at most 3600. `max_output_bytes` defaults to 4 MiB
+600 and must be positive and at most 14400 (4 hours, for a backlog session). `max_output_bytes` defaults to 4 MiB
 per stream and is bounded to 64 MiB. The manifest is limited to 1 MiB; argument
 vectors to 64 KiB. Unknown keys and command strings in place of arrays are refused.
 
