@@ -1,0 +1,115 @@
+# ADR 0059: Dispatch agents from an issue queue
+
+**Status:** Implementation decision, 30 November 2026
+([issue #883](https://github.com/Langspan/LangSpan.dev/issues/883), part of
+[issue #877](https://github.com/Langspan/LangSpan.dev/issues/877)). Builds on
+[ADR 0049](0049-wake-an-agent-for-an-untaken-message.md) (starting Claude
+Code unattended), [ADR 0054](0054-landing-gate-declared-in-the-repository.md)
+(the integration branch and `Fixes #N`) and the work-mix policy of issue
+#741.
+
+## Context
+
+LangSpan's own backlog is worked by up to ten Claude Code sessions in one
+shared checkout. Until 30 November 2026 a hand-written loop chose and
+started them: a shell script, a Python model picker and a backlog refill
+script, about 150 lines outside the product. The owner's rule is "we use
+what we ship", and the loop kept failing in ways the product already
+handles: duplicate copies of it ran at once, it counted agents by matching
+process arguments, and its prompt was hard-coded in shell.
+
+What the loop does is small and stable: work through an ordered queue of
+GitHub issues, skip what is blocked, parked, already worked on or waiting
+for another issue, hold one agent per area and a 70/20/10 share of
+features, bugs and enablers, choose a model per issue, retry an issue that
+is still open on a stronger model with a diagnosis first, and refill the
+queue when it runs dry.
+
+## Decision
+
+**`langspan dispatch run --queue FILE --max N` keeps up to N agents
+working through the queue in the checkout. `langspan dispatch status`
+shows what it started.**
+
+- **Choosing is a pure function** (`choose` in `src/dispatch.rs`), tested
+  without I/O. It reads the queue in order and starts an issue only when
+  it is open, not an epic, not labeled `blocked` or `needs-owner`, nobody
+  works on it, every issue it needs is closed or fixed on the integration
+  branch, its `area:` label is under the work-mix policy's `per_area`, and
+  for a bug or an enabler, fewer agents of its class work than its share of
+  N (at least 1). Features have no cap. A retry of an issue that a commit
+  on the integration branch already fixes waits for the issue to close.
+- **The inputs are what the product already reads.** The integration
+  branch and remote come from `.langspan/land.json`, the shares and the
+  area limit from `.langspan/work-mix.json` on that branch, open issues
+  from `gh api` through the person's own `gh`, and `Fixes #N` from that
+  branch's newest 300 commits with the landing gate's parser. Agents
+  working now are the live hosts this dispatcher started and the
+  coordinator's live headless sessions in the workspace, each process
+  once, with the issue its prompt names. So an agent started by hand
+  or by another loop holds its slot and its issue, and a coordinator that
+  cannot be asked fails the pass, which starts nothing.
+- **The model** is the issue's `model: NAME` label on a first attempt;
+  otherwise the strong model (`--strong-model`, `opus` by default) for a
+  retry, a `security` issue, a `size: L` feature or a
+  `P1` bug, and the default (`--model`, `sonnet`) for the rest. The strong
+  model runs at effort `high`, any other at `medium`.
+- **Starting an agent is wake's path.** The host is Claude Code, found on
+  `PATH` as `wake enable` finds it. The command line is fixed: `-p`,
+  `--model`, `--effort` and `--setting-sources project,local`, plus
+  `--settings FILE` when the owner names one with `--host-settings`. No
+  trust, bypass or permission-skipping flag is ever passed, and
+  `dispatch` refuses to start when the checkout's project or local
+  settings, or that file, set `permissions.defaultMode` to
+  `bypassPermissions`. The host runs in the checkout, in a process group of
+  its own, with the prompt on its standard input and its output in a log
+  in the state directory.
+- **The agents' own sign-in.** `dispatch run` refuses to start agents
+  unless `CLAUDE_CONFIG_DIR` names an absolute folder other than
+  `~/.claude`. Only the variable is read; LangSpan never reads what the
+  folder holds.
+- **Off by default, behind the owner's switch.** Agents start only while
+  `"dispatch": true` is in the state directory's `config.json`, the file
+  that holds `owner_grants`. It is read before each pass, so setting it
+  back to `false` stops new starts without stopping the agents that run.
+  `--dry-run` says what one pass would start and needs neither the switch
+  nor the sign-in.
+- **The prompt is a template in the repository**,
+  `.langspan/dispatch.md` by default, or the files `--prompt` names, joined.
+  `{issue}`, `{repo}`, `{attempt}` and `{log}` (the last attempt's output
+  log) are filled in, and the text after a `<!-- retry -->` line is given
+  only on a retry. Issue text never enters the prompt; the agent reads the
+  issue itself.
+- **One loop per state directory.** The loop holds a lock in
+  `dispatch/loop.lock`; a second one is refused and names the first.
+- **Records.** Each start is a line of `dispatch/started.jsonl`: the
+  issue, the attempt, the model, the host's process identity, the time and
+  the log. The number of attempts comes from it, and there is no cap. The
+  prompt given is kept beside the log.
+- **Refill.** With `--refill N`, a pass that leaves more than 2 slots free
+  appends up to N open issues to the queue file, highest first by their
+  priority labels (`P1`, `P2`, `moscow: must`, `moscow: should`,
+  `roadmap`, `bug`), then oldest first. Issues in the queue or in the
+  `--parked` file, epics and held issues are left out.
+
+## Consequences
+
+- The dispatcher's rules are the product's, tested with real Git, a real
+  coordinator and the real binary (`tests/dispatch.rs`) and in process
+  (`src/dispatch.rs`).
+- The old loop's title rules are gone: the model is chosen from labels
+  only, and refill skips only epics and held issues. An issue that should
+  never be started goes in the parked file or gets `blocked`.
+- Agents run in the checkout itself, not in a worktree of their own as a
+  woken agent does: dispatch is for a shared checkout, where LangSpan's
+  hooks coordinate the agents' writes. The host's settings bound what each
+  agent may do, as for wake.
+- `--setting-sources project,local` keeps the person's own Claude Code
+  settings out of a dispatched agent: install LangSpan's hooks in the
+  checkout (`langspan hooks install claude-code`), not only for the user.
+
+## Revisit when
+
+- A second host can be started headless with a real-host capture.
+- Areas or classes need more than one agent each in practice: the
+  work-mix policy's `per_area` already sets that.

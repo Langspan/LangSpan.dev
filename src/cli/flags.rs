@@ -199,6 +199,23 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before == ["dispatch", "run"],
+        switches: &["--once", "--dry-run"],
+        values: &[
+            "--queue",
+            "--max",
+            "--parked",
+            "--prompt",
+            "--host-settings",
+            "--model",
+            "--strong-model",
+            "--refill",
+            "--every-s",
+            "--root",
+        ],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["catch-up"],
         values: &["--remote", "--onto", "--root"],
         ..Flags::NONE

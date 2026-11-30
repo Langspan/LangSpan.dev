@@ -184,6 +184,18 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  fixes. --merge asks GitHub to merge it at that head
                                  only once every check on it passed (exit 7 while one
                                  runs, 1 if one failed). Never pushes
+  dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
+       [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
+       [--every-s N] [--once | --dry-run] [--root DIR]
+                                 Keep up to N agents (1) working through the queue's
+                                 GitHub issues in this checkout: a pass every N s
+                                 (120). Each pick starts `claude -p` here on the
+                                 agents' own sign-in (CLAUDE_CONFIG_DIR), with the
+                                 prompt from the template (.langspan/dispatch.md).
+                                 Off by default: "dispatch": true in config.json.
+                                 --dry-run says what one pass would start
+  dispatch status                Whether dispatch is on, its loop, and the agents it
+                                 started that still run
   land-queue WORKSPACE --onto BRANCH
                                  Who holds BRANCH's push turn and who waits for it
   land-cancel WORKSPACE --onto BRANCH --request-id ID

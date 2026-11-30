@@ -102,6 +102,7 @@ namespace	between_steps	application
 namespace	spool	application
 namespace	wait	application
 namespace	refactor	application
+namespace	dispatch	application
 allow	auto_check	integrate
 allow	auto_check	landing
 allow	auto_check	test_output
@@ -129,6 +130,9 @@ allow	value	issue_areas
 allow	refactor	hook
 allow	refactor	landing
 allow	refactor	rewrite
+allow	dispatch	issue_areas
+allow	dispatch	landing
+allow	dispatch	value
 
 # interface
 namespace	daemon	interface

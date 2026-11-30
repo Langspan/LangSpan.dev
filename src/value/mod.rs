@@ -14,7 +14,7 @@ pub(crate) mod gh;
 mod github;
 mod history;
 mod log;
-mod policy;
+pub(crate) mod policy;
 mod queue;
 mod ranking;
 mod windows;
