@@ -1,5 +1,5 @@
 // Commands: scans, checkouts, uncoordinated changes and hosts
-// (`CommandWire` in `crates/langspan-core/src/command.rs`, in its order).
+// (`Command` in `crates/langspan-core/src/command.rs`, in its order).
 // Most are sent by the daemon's own scan and hooks.
 
 import type { ObservedFile, ScanCoverage } from "../values.ts";

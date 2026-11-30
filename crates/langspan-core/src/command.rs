@@ -1,7 +1,7 @@
-//! A request to the core: one `Command` per request, and `CommandWire`, its
-//! strict decoding. Each is one flat enum, because the wire and the stored
-//! receipts depend on their serde shape; the banners group their variants
-//! by domain, in their order.
+//! A request to the core: one `Command` per request. It is one flat enum,
+//! because the wire and the stored receipts depend on its serde shape; the
+//! banners group its variants by domain. Prepared adapter inputs are skipped
+//! both ways, so they never cross the wire.
 
 use std::collections::BTreeSet;
 
@@ -14,8 +14,9 @@ use crate::{
     ObservedFile, PathRegions, PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity,
     Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings,
     TestResults, ToSymbol, TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing,
-    WaitResult, WiderCheck, WrittenLines, is_false, is_one, is_zero_u64,
+    WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
+use crate::{GitTroubleKind, GitVerb};
 use crate::{WakeSetting, WakeStep};
 // For the link in `RecordCheck`'s documentation only.
 #[cfg(doc)]
@@ -51,7 +52,7 @@ impl Command {
     }
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     // -----------------------------------------------------------------------
@@ -61,9 +62,9 @@ pub enum Command {
         workspace_id: String,
         root: String,
     },
-    /// Prepared adapter input only. It is absent from CommandWire and cannot be
+    /// Prepared adapter input only. It cannot be decoded from the wire or
     /// serialized as a receipt: only the original WorkspaceRegister is stored.
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     WorkspaceRegisterVerified {
         workspace_id: String,
         root: String,
@@ -88,7 +89,7 @@ pub enum Command {
     },
     /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
     /// receipt stores the original `WorkspaceMove`.
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     WorkspaceMoveVerified {
         workspace_id: String,
         root: String,
@@ -1064,8 +1065,8 @@ pub enum Command {
     /// kind and verb only: no command text or output.
     RecordGitTrouble {
         session_id: String,
-        kind: crate::GitTroubleKind,
-        verb: crate::GitVerb,
+        kind: GitTroubleKind,
+        verb: GitVerb,
     },
     // -----------------------------------------------------------------------
     // Prompts, presence and a session's turns
@@ -1194,7 +1195,7 @@ pub enum Command {
     /// source index found other worktrees have in flight that the session's
     /// workspace mentions (roadmap C7), and `inflight_partial` that the
     /// index had not finished a first scan of a worktree it reads.
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     BriefPrepared {
         session_id: String,
         max_peers: u32,
@@ -1222,7 +1223,7 @@ pub enum Command {
     /// Prepared adapter input only: the receipt stores the original
     /// `Remember`. `index` is what the daemon's source index holds of
     /// `symbol`, absent without a complete scan.
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     RememberPrepared {
         workspace_id: String,
         author: Option<String>,
@@ -1234,7 +1235,7 @@ pub enum Command {
     },
     /// Prepared adapter input only: `ObserveNoteAnchors` with one snapshot
     /// of the index. The daemon sends none without a complete scan.
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     NoteAnchorsPrepared {
         workspace_id: String,
         index: AnchorIndex,
@@ -1243,7 +1244,7 @@ pub enum Command {
     /// `RecordCheck`, held in `check`. `examples` is what the daemon's index
     /// found for the sessions a passing check may leave a worked example of
     /// (roadmap C11), and `wall_ms` the daemon's wall clock for their age.
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     RecordCheckPrepared {
         check: Box<Command>,
         examples: Vec<crate::ExampleFound>,
@@ -1254,6 +1255,7 @@ pub enum Command {
     // -----------------------------------------------------------------------
     /// Read-only: the bounded view of what matters now. Closed admissions
     /// are counted, not listed; the answer always fits one frame.
+    #[serde(deserialize_with = "no_fields")]
     Status,
     /// Read-only: one page of every state record, history included, after
     /// the cursor `after` (from the start when absent). Answered by the
@@ -1269,10 +1271,12 @@ pub enum Command {
     },
     /// Read-only: a bounded view of every session on every machine heard
     /// from, with what is held, what overlaps, evidence and health.
+    #[serde(deserialize_with = "no_fields")]
     Dashboard,
     /// Read-only: the version the running coordinator was built as and its
     /// process ID, for `doctor` (roadmap I5). Answered by the daemon, never
     /// recorded. A daemon from before it answers with an error.
+    #[serde(deserialize_with = "no_fields")]
     Version,
     Events {
         after: u64,
@@ -1294,10 +1298,11 @@ pub enum Command {
     },
 }
 
-mod wire;
-
-impl<'de> Deserialize<'de> for Command {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        wire::CommandWire::deserialize(deserializer)
-    }
+/// Decodes a field-less command strictly: serde's internally tagged unit
+/// variants would otherwise ignore extra fields.
+fn no_fields<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct NoFields {}
+    NoFields::deserialize(deserializer).map(|NoFields {}| ())
 }

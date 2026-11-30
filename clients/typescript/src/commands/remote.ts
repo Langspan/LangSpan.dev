@@ -1,4 +1,4 @@
-// Commands: remote publication (`CommandWire` in
+// Commands: remote publication (`Command` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
 import type { Publication } from "../values.ts";

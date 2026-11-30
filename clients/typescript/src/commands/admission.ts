@@ -1,5 +1,5 @@
 // Commands: intents, admissions and source versions; completions and
-// observed operations, files, branches and Git state (`CommandWire` in
+// observed operations, files, branches and Git state (`Command` in
 // `crates/langspan-core/src/command.rs`, in its order).
 
 import type {
