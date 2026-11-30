@@ -356,17 +356,32 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     assert!(!log.contains("feat: c two"), "{log}");
 
     // Each session is told once per landing of its own: s2 its conflict,
-    // s1 its two landings.
+    // s1 its two landings. A feed row names a message's sender (#794), so
+    // each recipient is read from the message itself.
     let events = w.live("/api/events?limit=1000");
+    let recipients: Vec<Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["type"] == "message_sent")
+        .map(|row| {
+            let shown = w.request(
+                "show",
+                json!({"op": "show_message", "workspace_id": "app",
+                    "message_id": row["message_id"]}),
+            );
+            shown["outcome"]["message"]["to"].clone()
+        })
+        .collect();
     let told = |session: &str| {
-        events["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|row| row["type"] == "message_sent" && row["session_id"] == session)
-            .count()
+        let to = json!({"kind": "session", "session_id": session});
+        recipients.iter().filter(|r| **r == to).count()
     };
-    assert_eq!((told("s1"), told("s2")), (2, 1), "{events}");
+    assert_eq!(
+        (told("s1"), told("s2"), recipients.len()),
+        (2, 1, 3),
+        "{recipients:?}"
+    );
     // The queue is empty: another green promotion lands and tells nothing.
     let trunk = w.hub_trunk();
     assert_eq!(w.promotion(&red, "SUCCESS").0, 0);
