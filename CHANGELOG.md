@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.26.0](https://github.com/Langspan/LangSpan.dev/compare/v0.25.0...v0.26.0) (2026-11-30)
+
+
+### Features
+
+* hold every README figure to its benchmark record ([06f6c04](https://github.com/Langspan/LangSpan.dev/commit/06f6c040b7d7e2e4175c6f03502e5b6e84379cd3))
+* hold the README figures to the retained evidence ([06f6c04](https://github.com/Langspan/LangSpan.dev/commit/06f6c040b7d7e2e4175c6f03502e5b6e84379cd3))
+* land 12 change(s) from trunk ([#916](https://github.com/Langspan/LangSpan.dev/issues/916)) ([f6ba33c](https://github.com/Langspan/LangSpan.dev/commit/f6ba33ce17d701ae420c59d3ae1ed3eecd0b87ca))
+* land 3 change(s) from trunk ([#919](https://github.com/Langspan/LangSpan.dev/issues/919)) ([06f6c04](https://github.com/Langspan/LangSpan.dev/commit/06f6c040b7d7e2e4175c6f03502e5b6e84379cd3))
+* langspan collision resolve marks an open collision resolved, naming who did ([5b757b1](https://github.com/Langspan/LangSpan.dev/commit/5b757b18eb48210da7f998aa885e35bf0d523635))
+* langspan land gates every waiting landing in one run, bisecting a failure ([06f6c04](https://github.com/Langspan/LangSpan.dev/commit/06f6c040b7d7e2e4175c6f03502e5b6e84379cd3))
+
+
+### Bug fixes
+
+* **bench:** score a backlog run per push, counting every commit a push landed ([f6ba33c](https://github.com/Langspan/LangSpan.dev/commit/f6ba33ce17d701ae420c59d3ae1ed3eecd0b87ca))
+
 ## [0.25.0](https://github.com/Langspan/LangSpan.dev/compare/v0.24.0...v0.25.0) (2026-11-30)
 
 
