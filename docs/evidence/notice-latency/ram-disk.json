@@ -1,0 +1,36 @@
+{
+  "machine": "arm64",
+  "system": "Darwin 27.2.0",
+  "cpus": 12,
+  "load_average": [
+    4.26,
+    4.96,
+    6.01
+  ],
+  "version": "langspan 0.23.0",
+  "samples": 1000,
+  "target_p99_ms": 50,
+  "steps": {
+    "observe": {
+      "p50_ms": 0.17,
+      "p99_ms": 0.46,
+      "max_ms": 0.75
+    },
+    "admit": {
+      "p50_ms": 0.18,
+      "p99_ms": 0.53,
+      "max_ms": 0.79
+    },
+    "notice_to_hold": {
+      "p50_ms": 0.36,
+      "p99_ms": 0.89,
+      "max_ms": 1.55
+    },
+    "status": {
+      "p50_ms": 0.13,
+      "p99_ms": 0.24,
+      "max_ms": 0.51
+    }
+  },
+  "met": true
+}
