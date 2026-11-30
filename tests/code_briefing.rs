@@ -333,7 +333,7 @@ fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
     assert_eq!(again.coverage, "briefed", "{}", again.stdout);
     let context = again.context.unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
-    assert!(context.contains("changes since your last briefing"));
+    assert!(context.contains("LangSpan changes"));
     assert!(context.contains("unchanged item(s) not repeated"));
     assert_upload_section(&context);
     let retold = peers_in(&context);
@@ -367,7 +367,7 @@ fn a_changes_only_briefing_and_the_code_section_share_the_cap() {
     let context = again.context.unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(
-        context.contains("changes since your last briefing"),
+        context.contains("LangSpan changes"),
         "{context}"
     );
     assert!(context.contains("more session(s) not shown"), "{context}");

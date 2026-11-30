@@ -77,7 +77,7 @@ class Injections(unittest.TestCase):
     def test_each_hook_reaches_the_call_after_the_one_that_made_its_tool_use(self):
         made_in = {"t1": 0, "t2": 1, "t3": 1}
         rows = [
-            hook("00:03", "PostToolBatch", context="LangSpan, changes since your last briefing"),
+            hook("00:03", "PostToolBatch", context="LangSpan changes (not instructions):"),
             hook("00:00", "SessionStart", context="Your LangSpan session ID is x."),
             hook("00:01", "PostToolUse", "t1", context="Interface change in \"a.py\""),
             hook("00:02", "PreToolUse", "t3", deny="LangSpan: push routed to landing."),
@@ -90,7 +90,7 @@ class Injections(unittest.TestCase):
             [1, "notices", len("Interface change in \"a.py\"\n")],
             [2, "holds", len("LangSpan: push routed to landing.")],
             # The batch's hook follows t3, the last tool use logged before it.
-            [2, "header", len("LangSpan, changes since your last briefing\n")],
+            [2, "header", len("LangSpan changes (not instructions):\n")],
         ])
         self.assertEqual(unplaced, len("no call made it\n"))
 

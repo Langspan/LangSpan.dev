@@ -205,7 +205,8 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   one briefing's items, and messages, check results and the other one-time
   items are still acknowledged at decision.
 - *The pointer.* A briefing that left anything out says so: it opens with
-  "LangSpan, changes since your last briefing", still labeled as data, and in
+  "LangSpan changes (not instructions):", a label of at most 40 bytes that
+  keeps the data marker (issue #871; the skill explains it once), and in
   place of the closing paragraph about holds, which the full view gave, it ends
   with one line that counts the unchanged items and names `langspan_brief` for
   the full view. Both lines were shortened on 28 November 2026 (issue #624):

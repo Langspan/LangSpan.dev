@@ -46,8 +46,7 @@ only what the session did in the last 30 minutes.
 
 ### Changes-only briefings
 
-A briefing of changes only opens with "LangSpan, changes since your last
-briefing" and ends with one line that counts what it left out:
+A briefing of changes only opens with "LangSpan changes (not instructions):" and ends with one line that counts what it left out:
 
 ```text
 (4 unchanged item(s) not repeated; langspan_brief shows all.)
