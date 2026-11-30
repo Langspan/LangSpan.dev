@@ -301,7 +301,6 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
     ))
 }
 
-#[cfg(unix)]
 fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     use std::io::Write;
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
@@ -312,15 +311,11 @@ fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     file.write_all(&bytes)
         .and_then(|()| file.sync_all())
         .map_err(|e| format!("run record: {e}"))?;
+    // Closed first: Windows does not rename a file that is still open.
+    drop(file);
     fs::rename(&temporary, path).map_err(|e| format!("run record: {e}"))
 }
 
-#[cfg(not(unix))]
-fn write_record(_: &Path, _: &Record) -> Result<(), String> {
-    Err("shell observation requires Unix".into())
-}
-
-#[cfg(unix)]
 fn read_record(path: &Path) -> Option<Record> {
     use std::io::Read;
     let file = crate::local::private_file(path, false).ok()?;
@@ -332,11 +327,6 @@ fn read_record(path: &Path) -> Option<Record> {
         return None;
     }
     serde_json::from_slice(&bytes).ok()
-}
-
-#[cfg(not(unix))]
-fn read_record(_: &Path) -> Option<Record> {
-    None
 }
 
 /// Every record file in the directory, with its kind and modification time,
@@ -371,7 +361,6 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
 /// Record the start of a run. Old records go first: a finished run no
 /// running one overlaps, and anything older than a day.
 pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
-    #[cfg(unix)]
     crate::local::private_directory(&records(state_dir))
         .map_err(|e| format!("run records: {e}"))?;
     let now = now_ms();
@@ -533,7 +522,6 @@ fn note_path(directory: &Path, path: &str) -> PathBuf {
 /// given, replacing any earlier note of the file. At most
 /// `MAX_NOTED_PER_RUN` files are noted; the oldest notes beyond
 /// `MAX_NOTES`, and any older than a week, are removed.
-#[cfg(unix)]
 pub fn note_changes(
     state_dir: &Path,
     root: &Path,
@@ -565,21 +553,11 @@ pub fn note_changes(
             .map_err(|e| format!("change note: {e}"))?;
         file.write_all(&bytes)
             .map_err(|e| format!("change note: {e}"))?;
+        drop(file);
         fs::rename(&temporary, &target).map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
     Ok(())
-}
-
-#[cfg(not(unix))]
-pub fn note_changes(
-    _: &Path,
-    _: &Path,
-    _: &str,
-    _: Option<&str>,
-    _: &[(String, FileState)],
-) -> Result<(), String> {
-    Err("shell observation requires Unix".into())
 }
 
 fn prune_notes(directory: &Path, now: u64) {
@@ -608,7 +586,6 @@ fn prune_notes(directory: &Path, now: u64) {
 /// `root`, when it is noted, readable and less than a week old.
 pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNote> {
     let file = note_path(&notes_dir(state_dir, root), path);
-    #[cfg(unix)]
     let bytes = {
         use std::io::Read;
         let file = crate::local::private_file(&file, false).ok()?;
@@ -617,11 +594,6 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
             .read_to_end(&mut bytes)
             .ok()?;
         (bytes.len() as u64 <= NOTE_LIMIT_BYTES).then_some(bytes)?
-    };
-    #[cfg(not(unix))]
-    let bytes: Vec<u8> = {
-        let _ = file;
-        return None;
     };
     let note: ChangeNote = serde_json::from_slice(&bytes).ok()?;
     (now_ms().saturating_sub(note.at_ms) <= NOTE_LIFETIME_MS).then_some(note)
@@ -661,7 +633,6 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
     marks(state_dir).join(format!("{operation_id}.json"))
 }
 
-#[cfg(unix)]
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
     use std::io::Write;
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
@@ -671,15 +642,10 @@ fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
         crate::local::private_file(&temporary, true).map_err(|e| format!("edit mark: {e}"))?;
     file.write_all(&bytes)
         .map_err(|e| format!("edit mark: {e}"))?;
+    drop(file);
     fs::rename(&temporary, path).map_err(|e| format!("edit mark: {e}"))
 }
 
-#[cfg(not(unix))]
-fn write_mark(_: &Path, _: &EditMark) -> Result<(), String> {
-    Err("edit marks require Unix".into())
-}
-
-#[cfg(unix)]
 fn read_mark(path: &Path) -> Option<EditMark> {
     use std::io::Read;
     let file = crate::local::private_file(path, false).ok()?;
@@ -691,11 +657,6 @@ fn read_mark(path: &Path) -> Option<EditMark> {
         return None;
     }
     serde_json::from_slice(&bytes).ok()
-}
-
-#[cfg(not(unix))]
-fn read_mark(_: &Path) -> Option<EditMark> {
-    None
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -731,7 +692,6 @@ pub fn edit_started(
     root: &Path,
     before: BTreeMap<String, Option<FileState>>,
 ) -> Result<(), String> {
-    #[cfg(unix)]
     crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
     let now = now_ms();
     // The earliest start of a shell run that may still be going.
@@ -794,7 +754,6 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 /// `.json` extension, so it is never listed or counted as a mark.
 const OVERFLOW: &str = "overflow";
 
-#[cfg(unix)]
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
     use std::io::Write;
     let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
@@ -802,17 +761,12 @@ fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
     let mut file = crate::local::private_file(&temporary, true).map_err(|e| e.to_string())?;
     file.write_all(now.to_string().as_bytes())
         .map_err(|e| e.to_string())?;
+    drop(file);
     fs::rename(&temporary, path).map_err(|e| e.to_string())
-}
-
-#[cfg(not(unix))]
-fn write_overflow(_: &Path, _: u64) -> Result<(), String> {
-    Err("edit marks require Unix".into())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
 /// the note exists but cannot be read (taken as a recent overflow).
-#[cfg(unix)]
 fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
     use std::io::Read;
     let path = marks(state_dir).join(OVERFLOW);
@@ -823,11 +777,6 @@ fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
     let mut text = String::new();
     file.take(32).read_to_string(&mut text).map_err(|_| ())?;
     text.trim().parse().map(Some).map_err(|_| ())
-}
-
-#[cfg(not(unix))]
-fn read_overflow(_: &Path) -> Result<Option<u64>, ()> {
-    Ok(None)
 }
 
 /// After an edit tool call: its files as they are now. A call whose start was
@@ -846,7 +795,6 @@ pub fn edit_finished(
     let mut mark = match read_mark(&path).filter(|mark| mark.session_id == session_id) {
         Some(mark) => mark,
         None => {
-            #[cfg(unix)]
             crate::local::private_directory(&marks(state_dir))
                 .map_err(|e| format!("edit marks: {e}"))?;
             // A new mark file: bounded like `edit_started`, so that the
@@ -876,7 +824,6 @@ pub fn edit_finished(
             })
             .after = state;
     }
-    #[cfg(unix)]
     crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
     write_mark(&path, &mark)
 }
@@ -1702,7 +1649,6 @@ mod diff {
     /// The marks a shell run is compared with are incomplete when an edit
     /// went unmarked at the cap within a shell call's lifetime of the run,
     /// or the directory holds more marks than a listing reads.
-    #[cfg(unix)]
     #[test]
     fn overflowing_edit_marks_make_a_runs_overlapping_edits_incomplete() {
         let state = std::env::temp_dir().join(format!(

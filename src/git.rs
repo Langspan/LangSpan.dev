@@ -478,129 +478,109 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
-    #[cfg(not(unix))]
-    {
-        let _ = (cwd, args, env, deadline, limit);
-        Err(GitError::Unavailable(
-            "Git observer currently requires Unix".into(),
-        ))
+    let io = |e: &dyn std::fmt::Display| GitError::Io(e.to_string());
+    if Instant::now() >= deadline {
+        return Err(GitError::TimedOut);
     }
-    #[cfg(unix)]
-    {
-        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-        use std::os::unix::process::CommandExt;
-        let io = |e: &dyn std::fmt::Display| GitError::Io(e.to_string());
-        if Instant::now() >= deadline {
-            return Err(GitError::TimedOut);
-        }
-        // Its own process group, so a credential helper, SSH or remote
-        // helper it started is stopped with it.
-        let mut child = Command::new("git")
-            .arg("--no-optional-locks")
-            .arg("-C")
-            .arg(cwd)
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_NO_LAZY_FETCH", "1")
-            .envs(env.iter().copied())
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
-            .map_err(|e| {
-                GitError::Unavailable(format!("cannot start read-only Git operation: {e}"))
-            })?;
-        let group = rustix::process::Pid::from_child(&child);
-        let result = (|| {
-            let mut stdout = child
-                .stdout
-                .take()
-                .ok_or_else(|| io(&"Git stdout pipe missing"))?;
-            let mut stderr = child
-                .stderr
-                .take()
-                .ok_or_else(|| io(&"Git stderr pipe missing"))?;
-            fcntl_setfl(
-                &stdout,
-                fcntl_getfl(&stdout).map_err(|e| io(&e))? | OFlags::NONBLOCK,
-            )
-            .map_err(|e| io(&e))?;
-            fcntl_setfl(
-                &stderr,
-                fcntl_getfl(&stderr).map_err(|e| io(&e))? | OFlags::NONBLOCK,
-            )
-            .map_err(|e| io(&e))?;
+    let mut command = Command::new("git");
+    command
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Its own process group (a job on Windows), so a credential helper, SSH
+    // or remote helper it started is stopped with it.
+    let (mut child, group) = crate::process::group::spawn(&mut command)
+        .map_err(|e| GitError::Unavailable(format!("cannot start read-only Git operation: {e}")))?;
+    let result = (|| {
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| io(&"Git stdout pipe missing"))?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| io(&"Git stderr pipe missing"))?;
+        // One blocking reader per pipe, on every platform, so neither pipe
+        // fills while the other is read and the deadline is kept here. A
+        // reader ends when the group is killed and its pipe closes.
+        let (sender, received) = std::sync::mpsc::channel();
+        let errors_sender = sender.clone();
+        std::thread::spawn(move || {
             let mut bytes = Vec::new();
+            let read = drain(&mut stdout, &mut bytes, limit).map(|()| bytes);
+            let _ = sender.send((true, read));
+        });
+        std::thread::spawn(move || {
             let mut errors = Vec::new();
-            let mut stdout_done = false;
-            let mut stderr_done = false;
-            loop {
-                if Instant::now() >= deadline {
+            let read = drain_tail(&mut stderr, &mut errors, 8192).map(|()| errors);
+            let _ = errors_sender.send((false, read));
+        });
+        let (mut bytes, mut errors) = (Vec::new(), Vec::new());
+        for _ in 0..2 {
+            match received.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok((true, read)) => bytes = read?,
+                Ok((false, read)) => errors = read?,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     return Err(GitError::TimedOut);
                 }
-                drain(&mut stdout, &mut bytes, limit, &mut stdout_done)?;
-                drain_tail(&mut stderr, &mut errors, 8192, &mut stderr_done)?;
-                if let Some(status) = child.try_wait().map_err(|e| io(&e))?
-                    && stdout_done
-                    && stderr_done
-                {
-                    return Ok((status, bytes, errors));
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io(&"a Git output reader stopped before its pipe closed"));
                 }
-                std::thread::sleep(Duration::from_millis(1));
             }
-        })();
-        // Only on failure: after a normal exit the group may hold a helper
-        // meant to outlive it, such as `git credential-cache--daemon`.
-        if result.is_err() {
-            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-            let _ = child.kill();
         }
-        let _ = child.wait();
-        result
+        loop {
+            if let Some(status) = child.try_wait().map_err(|e| io(&e))? {
+                return Ok((status, bytes, errors));
+            }
+            if Instant::now() >= deadline {
+                return Err(GitError::TimedOut);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    })();
+    // Only on failure: after a normal exit the group may hold a helper meant
+    // to outlive it, such as `git credential-cache--daemon`. (A Windows job
+    // ends its processes when `group` is dropped below; Git for Windows has
+    // no credential cache daemon.)
+    if result.is_err() {
+        let _ = group.kill();
+        let _ = child.kill();
     }
+    let _ = child.wait();
+    result
 }
 
 /// As `drain`, keeping only the last `limit` bytes instead of failing.
-fn drain_tail(
-    reader: &mut impl Read,
-    bytes: &mut Vec<u8>,
-    limit: usize,
-    done: &mut bool,
-) -> Result<(), GitError> {
+fn drain_tail(reader: &mut impl Read, bytes: &mut Vec<u8>, limit: usize) -> Result<(), GitError> {
     let mut buffer = [0_u8; 8192];
     loop {
         match reader.read(&mut buffer) {
-            Ok(0) => {
-                *done = true;
-                return Ok(());
-            }
+            Ok(0) => return Ok(()),
             Ok(n) => {
                 bytes.extend_from_slice(&buffer[..n]);
                 if bytes.len() > limit {
                     bytes.drain(..bytes.len() - limit);
                 }
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(GitError::Io(format!("cannot read Git output: {e}"))),
         }
     }
 }
 
-fn drain(
-    reader: &mut impl Read,
-    bytes: &mut Vec<u8>,
-    limit: usize,
-    done: &mut bool,
-) -> Result<(), GitError> {
+/// Reads `reader` to its end, failing once it gives more than `limit` bytes.
+fn drain(reader: &mut impl Read, bytes: &mut Vec<u8>, limit: usize) -> Result<(), GitError> {
     let mut buffer = [0_u8; 8192];
     loop {
         match reader.read(&mut buffer) {
-            Ok(0) => {
-                *done = true;
-                return Ok(());
-            }
+            Ok(0) => return Ok(()),
             Ok(n) => {
                 if bytes.len() + n > limit {
                     return Err(corrupt(
@@ -609,10 +589,54 @@ fn drain(
                 }
                 bytes.extend_from_slice(&buffer[..n]);
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(GitError::Io(format!("cannot read Git output: {e}"))),
         }
+    }
+}
+
+/// Process tests on every platform: what they check is how a real Git child's
+/// pipes and deadline are handled, which only the operating system shows.
+#[cfg(test)]
+mod run_tests {
+    use super::{GitError, run};
+    use std::{
+        path::Path,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn output_over_its_bound_fails_without_waiting_for_the_deadline() {
+        let started = Instant::now();
+        let deadline = started + Duration::from_secs(60);
+        let error = run(Path::new("."), &["version"], &[], deadline, 4).unwrap_err();
+        assert!(matches!(error, GitError::Corrupt(_)), "{error:?}");
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    /// Both pipes fill at once: neither blocks the other, and standard
+    /// error keeps only its last 8 KiB.
+    #[test]
+    fn a_full_error_pipe_does_not_hold_up_the_output() {
+        let alias = "alias.noisy=!yes error | head -c 200000 >&2; echo done";
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let (status, bytes, errors) =
+            run(Path::new("."), &["-c", alias, "noisy"], &[], deadline, 64).unwrap();
+        assert!(status.success(), "{status:?}");
+        assert_eq!(bytes, b"done\n");
+        assert_eq!(errors.len(), 8192);
+    }
+
+    /// The wrong outcome waits 30 seconds for the child; the limit stays far
+    /// from it.
+    #[test]
+    fn a_child_that_outlives_its_deadline_is_stopped() {
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(500);
+        let alias = "alias.hang=!sleep 30";
+        let error = run(Path::new("."), &["-c", alias, "hang"], &[], deadline, 64).unwrap_err();
+        assert_eq!(error, GitError::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }
 
