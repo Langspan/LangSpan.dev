@@ -5,7 +5,8 @@
 //! depends on a `date` program's arguments.
 //!
 //! `TZ` is resolved as the C library resolves it: unset is
-//! `/etc/localtime` (UTC when that file does not exist), empty is UTC, a
+//! `/etc/localtime` (UTC when that file does not exist; on Windows, this
+//! year's rules from the system's time-zone settings), empty is UTC, a
 //! leading `:` is dropped, an absolute path is that file, and a relative
 //! name is a file under `TZDIR` or the usual zone directories. A name that
 //! names no file is read as a POSIX rule. Unlike the C library, a value
@@ -54,11 +55,7 @@ impl Zone {
             }
         };
         let Some(tz) = tz else {
-            return match read_bounded(Path::new("/etc/localtime")) {
-                Ok(bytes) => parse_tzif(&bytes),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Self::utc()),
-                Err(_) => None,
-            };
+            return Self::system();
         };
         if tz.is_empty() {
             return Some(Self::utc());
@@ -78,12 +75,32 @@ impl Zone {
         if file_only {
             return None;
         }
-        let rule = parse_rule(tz)?;
-        Some(Self {
+        parse_rule(tz).map(Self::ruled)
+    }
+
+    /// The system's zone: `/etc/localtime`, UTC when that file does not
+    /// exist.
+    #[cfg(not(windows))]
+    fn system() -> Option<Self> {
+        match read_bounded(Path::new("/etc/localtime")) {
+            Ok(bytes) => parse_tzif(&bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Self::utc()),
+            Err(_) => None,
+        }
+    }
+
+    /// The system's zone: this year's rules from Windows' time-zone settings.
+    #[cfg(windows)]
+    fn system() -> Option<Self> {
+        parse_rule(&langspan_windows::local_zone()?).map(Self::ruled)
+    }
+
+    fn ruled(rule: Rule) -> Self {
+        Self {
             transitions: Vec::new(),
             initial: rule.std_offset,
             rule: Some(rule),
-        })
+        }
     }
 
     fn utc() -> Self {
@@ -491,6 +508,8 @@ mod tests {
             "EST5EDT,M3.2.0,M11.1.0",
             "EST5EDT,M3.2.0/2,M11.1.0/2:00",
             "EST5EDT",
+            // What `langspan_windows::local_zone` makes of Eastern Standard Time.
+            "<STD>5:00<DST>4:00,M3.2.0/2:00:00,M11.1.0/2:00:00",
         ] {
             let new_york = rule(text);
             assert_eq!(
@@ -623,7 +642,15 @@ mod tests {
         assert_eq!(parse_tzif(&huge), None);
     }
 
+    /// `/etc/localtime`, or on Windows its time-zone settings.
     #[test]
+    fn the_systems_own_zone_is_read() {
+        assert!(Zone::system().is_some());
+    }
+
+    /// Unix only: Windows keeps no zone files to look a name up in.
+    #[test]
+    #[cfg(not(windows))]
     fn the_systems_new_york_file_agrees_with_its_rules() {
         let Some(zone) = Zone::load(Some("America/New_York")) else {
             // The fast suite runs where zone files are installed; say so.
