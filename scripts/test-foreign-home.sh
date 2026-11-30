@@ -98,5 +98,30 @@ foreign() {
     -u CLAUDE_PROJECT_DIR \
     HOME="$home" "$@"
 }
-if [ "$stage" != archive ]; then foreign cargo nextest run "$@"; fi
-if [ "$stage" != shard ]; then foreign cargo test --doc --workspace --locked; fi
+# In a landing's gate, LANGSPAN_GATE_FAILURES is set (issue #877): a run
+# whose only failures are tests names them there and exits 86 once the doc
+# tests pass, so the gate can go on and `langspan land` can compare them
+# with its base's. LANGSPAN_GATE_ONLY, on the base, runs no doc tests.
+failures=${LANGSPAN_GATE_FAILURES:-}
+named=
+if [ "$stage" != archive ] && [ -n "$failures" ]; then
+  out=$(mktemp "${TMPDIR:-/tmp}/langspan-nextest.XXXXXX")
+  { foreign cargo nextest run "$@" 2>&1 && echo 0 >"$out.status" || echo $? >"$out.status"; } |
+    tee "$out"
+  status=$(cat "$out.status")
+  if [ "$status" != 0 ]; then
+    sh scripts/gate-tests.sh names "$out" >"$failures"
+    if [ ! -s "$failures" ]; then
+      rm -f "$out" "$out.status"
+      exit "$status"
+    fi
+    named=yes
+  fi
+  rm -f "$out" "$out.status"
+elif [ "$stage" != archive ]; then
+  foreign cargo nextest run "$@"
+fi
+if [ "$stage" != shard ] && [ -z "${LANGSPAN_GATE_ONLY:-}" ]; then
+  foreign cargo test --doc --workspace --locked
+fi
+if [ -n "$named" ]; then exit 86; fi

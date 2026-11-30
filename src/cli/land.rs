@@ -69,6 +69,7 @@ pub(crate) fn integrate(
         timeout_s,
         symbols,
         log: None,
+        baseline: false,
     };
     let Some(apply) = landing else {
         if check_again {

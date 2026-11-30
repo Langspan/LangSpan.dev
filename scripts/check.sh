@@ -163,18 +163,26 @@ fi
 # (issue #108). The build lane only builds the suite into its archive here,
 # and runs the doc tests. The fast lane builds only the test targets its
 # filter can select (scripts/ci-fast-targets.sh).
+# Exit 86: only tests failed, each named in LANGSPAN_GATE_FAILURES (a
+# landing's gate, scripts/land-gate.sh). The rest still runs, and the check
+# ends with 86 when nothing else failed.
+tests=0
 if [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
   targets=$(sh scripts/ci-fast-targets.sh)
   # shellcheck disable=SC2086 # one argument per line, none with a space
-  sh scripts/test-foreign-home.sh $targets
+  sh scripts/test-foreign-home.sh $targets || tests=$?
 else
-  sh scripts/test-foreign-home.sh
+  sh scripts/test-foreign-home.sh || tests=$?
 fi
+case $tests in
+  0 | 86) ;;
+  *) exit "$tests" ;;
+esac
 if [ "$lane" = fast ]; then
   leftovers
   echo "check.sh: fast lane done; the other tests and the demonstration run in the merge queue"
-  exit 0
+  exit "$tests"
 fi
 # The integration tests run the langspan binary, so the test build has just
 # built target/debug/langspan. No separate `cargo build`: its features
@@ -187,5 +195,10 @@ LANGSPAN=$target/debug/langspan bash scripts/demo-two-developers.sh
 if [ "${LANGSPAN_CHECK_RELEASE:-true}" != false ]; then
   cargo build --workspace --release --locked
   LANGSPAN=$target/release/langspan bash scripts/demo-two-developers.sh
+fi
+# Only named tests failed: the gate reads them from LANGSPAN_GATE_FAILURES.
+if [ "$tests" = 86 ]; then
+  leftovers
+  exit 86
 fi
 leftovers

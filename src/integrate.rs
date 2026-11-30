@@ -1200,12 +1200,14 @@ pub fn run_command_reading(
 }
 
 /// As [`run_command`], with its combined output written to `log` instead
-/// of standard error, for `land COMMIT...` (issue #725).
+/// of standard error, for `land COMMIT...` (issue #725), and `env` added to
+/// its environment.
 pub(crate) fn run_command_logged(
     dir: &Path,
     argv: &[String],
     limit: Duration,
     log: &fs::File,
+    env: &[(&str, &Path)],
 ) -> Result<(Ran, u64), crate::Error> {
     let (program, args) = argv.split_first().ok_or("give a command after --")?;
     let sink = || {
@@ -1216,6 +1218,7 @@ pub(crate) fn run_command_logged(
     let (mut child, group) = crate::process::group::spawn(
         Command::new(program)
             .args(args)
+            .envs(env.iter().copied())
             .current_dir(dir)
             .stdin(Stdio::null())
             .stdout(sink()?)

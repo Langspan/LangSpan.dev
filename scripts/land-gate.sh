@@ -14,7 +14,17 @@
 # LANGSPAN_GATE_TARGET_DIR names a target for the gate alone, apart from the
 # one sessions build in; landings on a branch take turns, so one at a time
 # uses it.
+#
+# A failure trunk already has doesn't refuse a landing (issue #877):
+# `langspan land` sets LANGSPAN_GATE_FAILURES, and when the only failures
+# are tests, they are named there, the other steps still run, and the gate
+# fails with them named. Any other failure empties the file, so it is
+# refused as before. With LANGSPAN_GATE_ONLY, on the base, only the tests
+# that file names run.
 set -eu
+failures=${LANGSPAN_GATE_FAILURES:-}
+if [ -n "$failures" ]; then : >"$failures"; fi
+named=
 if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   CARGO_TARGET_DIR=$LANGSPAN_GATE_TARGET_DIR
   export CARGO_TARGET_DIR
@@ -27,10 +37,26 @@ step() {
   echo "land-gate: $name"
   "$@" || {
     status=$?
+    if [ "$status" = 86 ] && [ -n "$failures" ] && [ -s "$failures" ]; then
+      echo "land-gate: $name failed only on the tests named in $failures; the other steps go on"
+      named=yes
+      return 0
+    fi
     echo "land-gate: $name failed (exit $status)"
+    if [ -n "$failures" ]; then : >"$failures"; fi
     exit "$status"
   }
 }
+
+# The base, asked which of a landing's failed tests it fails too.
+if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
+  filter=$(sh scripts/gate-tests.sh filter "$LANGSPAN_GATE_ONLY")
+  step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
+    sh scripts/test-foreign-home.sh --no-tests=pass -E "$filter"
+  if [ -n "$named" ]; then exit 1; fi
+  echo "land-gate: passed"
+  exit 0
+fi
 
 # typescript-client.yml's steps. Chained with &&: `set -e` does not apply
 # inside the `||` that step uses.
@@ -73,4 +99,8 @@ step "CI's check, full lane" env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=tr
   LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default \
   NEXTEST_RETRIES=2 sh scripts/check.sh
 step "TypeScript client" typescript
+if [ -n "$named" ]; then
+  echo "land-gate: failed on the tests named in $failures alone"
+  exit 1
+fi
 echo "land-gate: passed"

@@ -891,6 +891,21 @@ The new boundary is that one landing process acts on commits another named.
 | Denial of service | A batch carries at most 8 landings and a turn runs at most 4 batches; bisection makes at most 15 gate runs per batch, each bounded by `timeout_s`, and the turn's renewal stops after that many runs' budgets. A landing that breaks the gate is refused alone, so it can't hold the others back. At most 1024 files are read per batch. |
 | Elevation of privilege | None beyond a single landing: the holder pushes with the owner's credentials, never forced, only trees the gate passed on. |
 
+**A failure the base already has** (issue #877). `land` sets
+`LANGSPAN_GATE_FAILURES` to an owner-only file beside the gate's log, and a
+gate that fails only on tests names them there. When the base commit fails
+each named test too, the landing's check is recorded as passed. The new
+input is that file, written by the gate, and a second gate run on the base.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The names are the gate's word, as its exit code is. A gate that names a failure it didn't have, or a test the base also fails for another reason, lets the landing through; the gate is read from the integration branch, so a landing can't change what it names. |
+| Tampering | The file is truncated before each run and read whole only after the gate exits, at most 1,000 names of 512 bytes each without control characters; anything over is an unnamed failure, which is refused as before. The names are compared as strings and never run. On the base, they are written to `LANGSPAN_GATE_ONLY` for the gate to read as data; this repository's gate accepts only a binary ID and a test name of `[A-Za-z0-9_.:/-]` before building a nextest filter from them. |
+| Repudiation | The check record's command says how many failures the base has too and on which commit; the gate's log lists their names. |
+| Information disclosure | The names and the base's result are kept under `STATE_DIR/land-gate-base/`, owner-only, the newest 64 base commits. |
+| Denial of service | One more gate run per base commit and set of names, bounded by `timeout_s`, under the same turn; what the base fails is kept, so the next landing on it runs nothing more. A run that doesn't finish says nothing and is not kept. |
+| Elevation of privilege | None: the base run is the integration branch's own gate on its own commit, in a temporary checkout. |
+
 ### Promoting the integration branch
 
 `langspan promote` (issue #727,

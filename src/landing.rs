@@ -8,6 +8,7 @@
 //! fetches and combines again, at most `MAX_LANDING_ATTEMPTS` times in all.
 //! Nothing is ever forced and the turn is released on every return.
 
+mod baseline;
 mod batch;
 mod deferred;
 mod turn;
@@ -86,6 +87,8 @@ pub struct Check {
     /// Where the command's output goes instead of standard error, replaced
     /// on each run (`land COMMIT...`).
     pub log: Option<PathBuf>,
+    /// Failing only tests the base fails too passes (`baseline`; needs `log`).
+    pub baseline: bool,
 }
 
 // One result per operation, returned once: its size does not matter.
@@ -691,6 +694,8 @@ fn run_check(
             crate::definitions::budget(),
         ))
     });
+    // Where a landing's gate names the failures it had, if it can.
+    let failures = baseline::failures_file(check)?;
     // The checkout must hold exactly the combined tree before the command
     // runs and still hold it after; otherwise the result is about some other
     // code. What differed is read while the checkout still exists.
@@ -700,12 +705,20 @@ fn run_check(
                 integrate::working_tree(dir, Instant::now() + SNAPSHOT_BUDGET).map(|(_, tree)| tree)
             };
             let before = snapshot()?;
-            let (ran, duration_ms) = match &check.log {
-                None => integrate::run_command(dir, &check.argv, limit)?,
-                Some(path) => crate::fs::local::private_file(path, true)
-                    .and_then(|log| Ok(log.set_len(0).map(|()| log)?))
-                    .and_then(|log| integrate::run_command_logged(dir, &check.argv, limit, &log))
-                    .map_err(|e| e.to_string())?,
+            let (ran, duration_ms) = match (&check.log, &failures) {
+                (None, _) => integrate::run_command(dir, &check.argv, limit)?,
+                (Some(path), failures) => {
+                    let env: Vec<(&str, &Path)> = failures
+                        .iter()
+                        .map(|failures| (baseline::FAILURES, failures.as_path()))
+                        .collect();
+                    crate::fs::local::private_file(path, true)
+                        .and_then(|log| Ok(log.set_len(0).map(|()| log)?))
+                        .and_then(|log| {
+                            integrate::run_command_logged(dir, &check.argv, limit, &log, &env)
+                        })
+                        .map_err(|e| e.to_string())?
+                }
             };
             let after = snapshot()?;
             let held = before == merged.tree && after == merged.tree;
@@ -733,10 +746,25 @@ fn run_check(
             };
             Ok((ran, duration_ms, held, inconclusive))
         })?;
+    let mut command = command_line(&check.argv);
     let result = match ran {
         _ if !held => CheckResult::Inconclusive {},
         Ran::Exited(0) => CheckResult::Passed {},
-        Ran::Exited(exit_code) => CheckResult::Failed { exit_code },
+        Ran::Exited(exit_code) => {
+            match baseline::excused(state_dir, root, merged, check, &failures)? {
+                Some(count) => {
+                    command = format!(
+                        "{command} # failed only on {count} test(s) the base {} fails too",
+                        merged
+                            .inputs
+                            .first()
+                            .map_or("", |base| baseline::short(base))
+                    );
+                    CheckResult::Passed {}
+                }
+                None => CheckResult::Failed { exit_code },
+            }
+        }
         Ran::Unfinished => CheckResult::Inconclusive {},
     };
     let Outcome::CheckRecorded { check: record } = ask(
@@ -745,7 +773,7 @@ fn run_check(
         Command::RecordCheck {
             workspace_id: target.workspace_id.clone(),
             name: target.name.clone(),
-            command: command_line(&check.argv),
+            command,
             tree_oid: merged.tree.clone(),
             head_oid: Some(merged.commit.clone()),
             inputs: merged.inputs.clone(),
