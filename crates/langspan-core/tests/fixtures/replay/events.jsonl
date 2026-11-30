@@ -137,3 +137,4 @@
 {"type":"message_sent","message":{"message_id":"wake-1-done","workspace_id":"quiet","from":"woken","to":{"kind":"next_session"},"text":"Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"","paths":[],"sender_source":"wake"},"at_ms":60150,"generation":2}
 {"type":"wake_failed","workspace_id":"quiet","ended":{"wake_id":"wake-2","message_id":"m-quiet-2","host":"claude-code","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"},"at":{"at_ms":60200,"generation":2}}}
 {"type":"wake_disabled","workspace_id":"quiet"}
+{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}

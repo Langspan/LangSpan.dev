@@ -269,6 +269,11 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 open_only: options.remove("--open").is_some(),
             },
+            ["collision", "resolve", workspace, id] => Command::CollisionResolve {
+                workspace_id: (*workspace).into(),
+                collision_id: (*id).into(),
+                session_id: sender(&state_dir, options.remove("--session"))?,
+            },
             ["trail", workspace] => Command::Trails {
                 workspace_id: (*workspace).into(),
                 limit: Some(

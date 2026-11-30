@@ -979,6 +979,7 @@ fn decide_checked(
         | Command::Today { .. }
         | Command::GitTrouble { .. }
         | Command::Collisions { .. }
+        | Command::CollisionResolve { .. }
         | Command::Report { .. }
         | Command::Count { .. }
         | Command::Usage { .. }
@@ -1032,6 +1033,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             decisions::forget_decision(state, workspace_id, decision_id);
         }
+        // Read back from the log by the collision list; no state holds it.
+        Event::CollisionResolved { .. } => {}
         Event::NoteAnchorChanged {
             workspace_id,
             note_id,

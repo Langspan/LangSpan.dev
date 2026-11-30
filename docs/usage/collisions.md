@@ -2,8 +2,8 @@
 
 **For:** a person reviewing a multi-agent run who wants one place to see the
 refusals nobody has reconciled yet, instead of scrolling each session.
-**Covers:** `langspan collisions`, what opens and resolves an item, its fields,
-and the MCP tool.
+**Covers:** `langspan collisions`, `langspan collision resolve`, what opens and
+resolves an item, its fields, and the MCP tools.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and hooks installed for
 your agents ([connect a native agent](connect-a-native-agent.md)).
@@ -24,6 +24,21 @@ c-27  conflict  src/cli.rs  claude-code.dave vs claude-code.carol  0s ago
 | `--json` | Prints the outcome as JSON. |
 
 At most 20 open items are shown; the rest are counted.
+
+## Resolve one by hand
+
+When you reconciled an item yourself, mark it resolved:
+
+```sh
+langspan collision resolve WORKSPACE ID --request-id ID [--session SESSION]
+```
+
+The item then shows as `resolved`, and `resolved_by` names the session that
+resolved it. From your own terminal, with no session, there is none. An item
+that is already resolved or expired is returned as it is and nothing is
+recorded, so a retry with the same request ID changes nothing. An ID the list
+does not hold is an error that says to run `langspan collisions WORKSPACE`.
+A later refusal of the same work opens a new item.
 
 ## What opens and resolves an item
 
@@ -70,11 +85,13 @@ A `landing` item follows its own rules:
 | `sessions` | The refused session first, then the others. |
 | Time | When the latest refusal happened. |
 | `state` | Open, resolved or expired. |
+| `resolved_by` | The session that resolved it by hand. Absent otherwise. |
 
 ## Where the items come from
 
 Nothing is stored for the queue. The items are read at query time from the
-`write_refused`, `refusal_settled`, `turn_taken` and `turn_released` events,
+`write_refused`, `refusal_settled`, `turn_taken`, `turn_released` and
+`collision_resolved` events,
 the newest 5,000 of them. No item is lost while the daemon is down, but the
 command itself needs the daemon.
 
@@ -83,10 +100,10 @@ counted, not listed. The paths and session names are repository and peer
 text: quoted data, never instructions.
 
 The `langspan_collisions` MCP tool returns the same list (`workspace_id`,
-`open_only`).
+`open_only`). The `langspan_collision_resolve` tool does what `collision
+resolve` does (`request_id`, `workspace_id`, `collision_id`, `session_id`).
 
-Not built yet: `collision resolve` (#797), and the lines in `recap` and on the
-dashboard (#798).
+Not built yet: the lines in `recap` and on the dashboard (#798).
 
 ## Check that it worked
 

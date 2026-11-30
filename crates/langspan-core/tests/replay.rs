@@ -342,6 +342,7 @@ fn covering_line(event: &Event) -> usize {
         Event::Forgotten { .. } => 58,
         Event::Decided { .. } => 125,
         Event::DecisionForgotten { .. } => 127,
+        Event::CollisionResolved { .. } => 140,
         Event::NoteAnchorChanged { .. } => 56,
         Event::MessageSent { .. } => 49,
         Event::MessageAcknowledged { .. } => 50,

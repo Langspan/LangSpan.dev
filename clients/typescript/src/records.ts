@@ -222,6 +222,8 @@ export interface Collision {
   /** Wall time (Unix milliseconds) of the latest refusal of the item. */
   at_ms: number;
   state: CollisionState;
+  /** The session that marked it resolved by hand; absent for the owner's terminal and for a later write's resolution. */
+  resolved_by?: string;
 }
 
 /** Open items first, then the closed ones, each newest first. */

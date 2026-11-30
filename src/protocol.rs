@@ -50,6 +50,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("briefing_outcomes", None),
     ("build_errors", None),
     ("chained_events", None),
+    ("collision_resolve", None),
     ("collisions", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
@@ -512,6 +513,7 @@ fn event_needs(event: &Event) -> Needs {
         E::NoteAnchorChanged { .. } => Needs::Capability("anchored_notes"),
         E::GitTroubleObserved { .. } => Needs::Capability("git_trouble"),
         E::Decided { .. } | E::DecisionForgotten { .. } => Needs::Capability("standing_decisions"),
+        E::CollisionResolved { .. } => Needs::Capability("collision_resolve"),
         E::ReadOutlined { .. } => Needs::Capability("outline_reads"),
         E::MessageAcknowledged {
             via: Some(langspan_core::Delivery::Push),
@@ -797,6 +799,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
         Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
         Command::Collisions { .. } => granted.has("collisions"),
+        Command::CollisionResolve { .. } => granted.has("collision_resolve"),
         Command::WakeEnable { .. }
         | Command::WakeDisable { .. }
         | Command::ObserveWake { .. }

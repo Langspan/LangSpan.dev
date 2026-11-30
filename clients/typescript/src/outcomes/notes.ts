@@ -6,6 +6,7 @@ import type {
   Conflict,
   History,
   InterfaceNotice,
+  Collision,
   CollisionList,
   LiveTrouble,
   Message,
@@ -139,6 +140,12 @@ export interface CollisionsOutcome {
   type: "collisions";
   workspace_id: string;
   list: CollisionList;
+}
+
+/** The collision as it now stands; one already closed is returned as it is and nothing is recorded. */
+export interface CollisionResolvedOutcome {
+  type: "collision_resolved";
+  collision: Collision;
 }
 
 export interface GitTroubleOutcome {

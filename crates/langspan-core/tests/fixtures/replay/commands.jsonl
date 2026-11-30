@@ -159,3 +159,4 @@
 {"id":"wake-1-finished","at_ms":60150,"command":{"op":"observe_wake","workspace_id":"quiet","wake_id":"wake-1","step":{"step":"finished","result":"exited","exit_code":0}}}
 {"id":"wake-2-failed","at_ms":60200,"command":{"op":"observe_wake","workspace_id":"quiet","wake_id":"wake-2","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"}}}
 {"id":"wake-off","at_ms":60300,"command":{"op":"wake_disable","workspace_id":"quiet"}}
+{"event":{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}}
