@@ -403,21 +403,40 @@ pub(crate) fn interface_impacts<'a>(
     concerned: &'a BTreeSet<String>,
     now_ms: u64,
 ) -> impl Iterator<Item = (String, InterfaceImpact)> + 'a {
-    state
+    // A change made in another worktree of the repository reaches this
+    // session through the files of its worktree that the notice lists as
+    // `elsewhere`, so it is told once it reads or edits one, before it
+    // writes a caller (issue #881).
+    let own = state.interface_notices.get(&me.workspace_id);
+    let others = state
         .interface_notices
-        .get(&me.workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
         .iter()
+        .filter(|(workspace_id, _)| {
+            **workspace_id != me.workspace_id
+                && related_workspace(state, &me.workspace_id, workspace_id)
+        })
+        .map(|(_, notices)| notices);
+    own.into_iter()
+        .chain(others)
+        .flatten()
         .filter(move |notice| {
             notice.generation == state.generation
                 && now_ms.saturating_sub(notice.at_ms) <= BRIEF_HORIZON_MS
                 && notice.by_session.as_deref() != Some(me.session_id.as_str())
         })
         .filter_map(move |notice| {
-            let affected: Vec<String> = notice
-                .dependents
-                .iter()
+            let here: Vec<&String> = if notice.workspace_id == me.workspace_id {
+                notice.dependents.iter().collect()
+            } else {
+                notice
+                    .elsewhere
+                    .iter()
+                    .filter(|file| file.workspace_id == me.workspace_id)
+                    .map(|file| &file.path)
+                    .collect()
+            };
+            let affected: Vec<String> = here
+                .into_iter()
                 .filter(|path| concerned.contains(*path))
                 .take(BRIEF_PATHS)
                 .cloned()
