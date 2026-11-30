@@ -4,81 +4,78 @@
     python3 -I -B scripts/claims.py [ROOT]
 
 docs/claims.json lists each claim: the phrases the README states, the
-evidence record and the figures to recompute from it. This exits 1 when
+benchmark record (the results.md `matrix.py report` wrote), the report
+command that wrote it, and the figures to recompute from the record's
+Conditions table. This exits 1 when
 
 - a phrase is missing from the README,
+- the record's own README doesn't give the claim's report command,
 - a recomputed figure differs from the claim, or
-- the README states a figure ("N of M", "X to Y times") outside every claim.
+- the README states a figure ("N of M", "X times", "X to Y times",
+  "N trials", "N sessions") that no claim covers.
 
-A K1 evidence record lists each trial as a row of results.md and each arm as a
-row of the evidence README's summary table; both are read here, so a figure
-changes only when its record does. Standard library only. Exit 0 held, 1 not,
-2 a claim or record that can't be read.
+Standard library only. Exit 0 held, 1 not, 2 a claim or record that can't
+be read.
 """
 import json
 import os
 import re
 import sys
 
-FIGURE = re.compile(r"\b\d+ of \d+\b|\b\d+(?:\.\d+)? to \d+(?:\.\d+)? times\b")
-TRIAL = re.compile(r"^\| \w+-n(\d+)-s\d+-(\w+) \|")
-SUMMARY = re.compile(r"^\| (\d+) \| `(\w+)` \|")
-TOKENS_COLUMN = 8
+FIGURE = re.compile(
+    r"\b\d+ of \d+\b|\b\d+(?:\.\d+)?(?: to \d+(?:\.\d+)?)? times\b|\b\d+ (?:trials|sessions)\b"
+)
 
 
-def passes(text):
-    """(sessions, arm) -> (passed, trials) from the per-trial rows of results.md."""
-    counts = {}
-    for line in text.splitlines():
-        m = TRIAL.match(line)
-        if m:
-            passed, total = counts.get((int(m[1]), m[2]), (0, 0))
-            built = line.split("|")[4].strip() == "passed"
-            counts[(int(m[1]), m[2])] = (passed + built, total + 1)
-    return counts
+def conditions(text):
+    """(family, N, arm) -> {column: cell} from the record's Conditions table."""
+    table = text.split("\n## Conditions\n", 1)[1].split("\n## ", 1)[0]
+    lines = [line.strip().strip("|").split("|") for line in table.splitlines() if line.startswith("|")]
+    head = [c.strip() for c in lines[0]]
+    rows = (dict(zip(head, (c.strip() for c in cells))) for cells in lines[2:])
+    return {(r["Family"], int(r["N"]), r["Arm"]): r for r in rows}
 
 
-def tokens(text):
-    """(sessions, arm) -> tokens per trial from the evidence README's summary table."""
-    per_trial = {}
-    for line in text.splitlines():
-        m = SUMMARY.match(line)
-        if m:
-            per_trial[(int(m[1]), m[2])] = int(line.split("|")[TOKENS_COLUMN].replace(",", ""))
-    return per_trial
+def tokens(cell):
+    """One count, or "input / cache read / cache write / output" summed."""
+    return sum(int(n) for n in cell.split(" / "))
 
 
-def check_passes(claim, text):
-    counts = passes(text)
-    for want in claim["passed"]:
-        got = counts.get((want["sessions"], want["arm"]))
-        if got != (want["passed"], want["of"]):
-            yield f'{claim["id"]}: {want["arm"]} at {want["sessions"]} sessions is {got}, not {want["passed"]} of {want["of"]}'
-
-
-def check_ratios(claim, text):
-    per_trial = tokens(text)
-    for want in claim["ratios"]:
-        ratios = [per_trial[(n, "langspan")] / per_trial[(n, want["over"])] for n in (2, 5)]
-        got = (round(min(ratios), 2), round(max(ratios), 2))
+def check(claim, rows):
+    name, family = claim["id"], claim["family"]
+    for want in claim.get("passed", ()):
+        got = rows[(family, want["n"], want["arm"])]["Combined build passed"].split(" (")[0]
+        if got != want["value"]:
+            yield f'{name}: {want["arm"]} at N = {want["n"]} passed {got}, not {want["value"]}'
+    for want in claim.get("ratios", ()):
+        column = want["column"]
+        got = [tokens(rows[(family, n, want["arm"])][column]) / tokens(rows[(family, n, want["over"])][column])
+               for n in want["n"]]
+        got = (round(min(got), 2), round(max(got), 2))
         if got != (want["low"], want["high"]):
-            yield f'{claim["id"]}: tokens over {want["over"]} are {got[0]} to {got[1]} times, not {want["low"]} to {want["high"]}'
+            yield f'{name}: {column} of {want["arm"]} over {want["over"]} is {got[0]} to {got[1]} times, not {want["low"]} to {want["high"]}'
+    if "trials" in claim:
+        got = sum(int(r["Trials"]) for r in rows.values())
+        if got != claim["trials"]:
+            yield f'{name}: the record has {got} trials, not {claim["trials"]}'
+
+
+def read(root, path):
+    with open(os.path.join(root, path), encoding="utf-8") as f:
+        return f.read()
 
 
 def problems(root):
-    with open(os.path.join(root, "docs/claims.json"), encoding="utf-8") as f:
-        claims = json.load(f)
-    with open(os.path.join(root, "README.md"), encoding="utf-8") as f:
-        readme = f.read()
+    claims = json.loads(read(root, "docs/claims.json"))
+    readme = read(root, "README.md")
     for claim in claims:
-        with open(os.path.join(root, claim["evidence"]), encoding="utf-8") as f:
-            evidence = f.read()
         for phrase in claim["text"]:
             if phrase not in readme:
                 yield f'{claim["id"]}: README does not say "{phrase}"'
             readme = readme.replace(phrase, " ")
-        yield from check_passes(claim, evidence) if "passed" in claim else ()
-        yield from check_ratios(claim, evidence) if "ratios" in claim else ()
+        if claim["reproduce"] not in read(root, os.path.join(os.path.dirname(claim["evidence"]), "README.md")):
+            yield f'{claim["id"]}: the record\'s README does not give "{claim["reproduce"]}"'
+        yield from check(claim, conditions(read(root, claim["evidence"])))
     for line in readme.splitlines():
         if "img.shields.io" not in line:
             for figure in FIGURE.findall(line):
@@ -89,8 +86,9 @@ def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     try:
         found = list(problems(root))
-    except (OSError, KeyError, ValueError) as e:
-        print(f"claims: cannot read a claim or its record: {e}", file=sys.stderr)
+    except (OSError, KeyError, IndexError, ValueError) as e:
+        print(f"claims: cannot read a claim or its record ({type(e).__name__}: {e}); "
+              "fix docs/claims.json or restore the record", file=sys.stderr)
         return 2
     for p in found:
         print(f"claims: {p}", file=sys.stderr)

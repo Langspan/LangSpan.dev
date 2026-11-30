@@ -1,31 +1,52 @@
 [
   {
     "id": "k1-langspan-passes",
-    "text": ["passed before repair in 5 of 5 trials with LangSpan, at 2 sessions and again at 5", "\"5 of 5 pass\""],
+    "text": ["passed before repair in 5 of 5 trials with LangSpan, at 2 sessions and again at 5", "\"5 of 5 pass\"", "at each of 2 and 5 sessions"],
     "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "family": "private_decision",
     "passed": [
-      {"arm": "langspan", "sessions": 2, "passed": 5, "of": 5},
-      {"arm": "langspan", "sessions": 5, "passed": 5, "of": 5}
+      {"arm": "langspan", "n": 2, "value": "5 of 5"},
+      {"arm": "langspan", "n": 5, "value": "5 of 5"}
     ]
   },
   {
     "id": "k1-baselines-fail",
     "text": ["the build passed in 0 of 5, and also in 0 of 5 when each session was given its peers' task descriptions", "\"0 of 5 pass\""],
     "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "family": "private_decision",
     "passed": [
-      {"arm": "worktrees", "sessions": 2, "passed": 0, "of": 5},
-      {"arm": "worktrees", "sessions": 5, "passed": 0, "of": 5},
-      {"arm": "awareness_only", "sessions": 2, "passed": 0, "of": 5},
-      {"arm": "awareness_only", "sessions": 5, "passed": 0, "of": 5}
+      {"arm": "worktrees", "n": 2, "value": "0 of 5"},
+      {"arm": "worktrees", "n": 5, "value": "0 of 5"},
+      {"arm": "awareness_only", "n": 2, "value": "0 of 5"},
+      {"arm": "awareness_only", "n": 5, "value": "0 of 5"}
     ]
   },
   {
     "id": "k1-token-cost",
-    "text": ["1.25 to 1.54 times the tokens of clones with task descriptions", "1.28 to 1.43 times those of separate clones"],
-    "evidence": "docs/evidence/k1-private-decision/README.md",
+    "text": ["1.25 to 1.54 times the tokens of clones with task descriptions", "1.28 to 1.43 times those of separate clones", "Claude Code, one Mac, 30 trials"],
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "family": "private_decision",
     "ratios": [
-      {"over": "awareness_only", "low": 1.25, "high": 1.54},
-      {"over": "worktrees", "low": 1.28, "high": 1.43}
+      {"arm": "langspan", "over": "awareness_only", "column": "Tokens, total", "n": [2, 5], "low": 1.25, "high": 1.54},
+      {"arm": "langspan", "over": "worktrees", "column": "Tokens, total", "n": [2, 5], "low": 1.28, "high": 1.43}
+    ],
+    "trials": 30
+  },
+  {
+    "id": "k1-one-checkout",
+    "text": ["at 10 sessions the build passed in 5 of 5 with LangSpan and in 5 of 5 without it, and LangSpan used 1.79 times the tokens per accepted task"],
+    "evidence": "docs/evidence/k1-shared-checkout-n10/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT --output results.md",
+    "family": "private_decision",
+    "passed": [
+      {"arm": "langspan_shared", "n": 10, "value": "5 of 5"},
+      {"arm": "shared", "n": 10, "value": "5 of 5"}
+    ],
+    "ratios": [
+      {"arm": "langspan_shared", "over": "shared", "column": "Tokens per accepted task", "n": [10], "low": 1.79, "high": 1.79}
     ]
   }
 ]

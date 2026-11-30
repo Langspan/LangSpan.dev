@@ -1,7 +1,8 @@
 //! The README's figures are held to the retained evidence by
 //! `scripts/claims.py` (issue #885). The script is the subject, so these
-//! tests run it as a child process on copies of the real files: a changed
-//! figure, a figure with no claim and a changed record must each fail it.
+//! tests run it as a child process on copies of the real files: a figure
+//! with no claim, a changed record and a claim whose report command the
+//! record doesn't give must each fail it.
 
 use std::fs;
 use std::path::Path;
@@ -15,6 +16,8 @@ const FILES: &[&str] = &[
     "docs/claims.json",
     "docs/evidence/k1-private-decision/README.md",
     "docs/evidence/k1-private-decision/results.md",
+    "docs/evidence/k1-shared-checkout-n10/README.md",
+    "docs/evidence/k1-shared-checkout-n10/results.md",
 ];
 
 /// Copies the files the script reads into a temporary root, lets `edit`
@@ -45,6 +48,20 @@ fn run(edit: impl Fn(&str, String) -> String) -> (i32, String) {
     )
 }
 
+/// Runs the script with `from` replaced by `to` once in `file`, and
+/// asserts that it fails naming `named`.
+fn fails_after(file: &str, from: &str, to: &str, named: &str) {
+    let (code, stderr) = run(|f, text| {
+        if f != file {
+            return text;
+        }
+        assert!(text.contains(from), "{file} has no {from:?}");
+        text.replacen(from, to, 1)
+    });
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains(named), "{stderr}");
+}
+
 #[test]
 fn the_readmes_figures_are_reproduced_from_the_evidence() {
     let (code, stderr) = run(|_, text| text);
@@ -53,22 +70,41 @@ fn the_readmes_figures_are_reproduced_from_the_evidence() {
 
 #[test]
 fn a_figure_with_no_claim_fails() {
-    let (code, stderr) = run(|file, text| match file {
-        "README.md" => text.replace("1.28 to 1.43 times", "2 to 3 times"),
-        _ => text,
-    });
-    assert_eq!(code, 1);
-    assert!(stderr.contains("2 to 3 times"), "{stderr}");
+    fails_after(
+        "README.md",
+        "1.28 to 1.43 times",
+        "2 to 3 times",
+        "2 to 3 times",
+    );
+    fails_after("README.md", "30 trials", "40 trials", "40 trials");
 }
 
 #[test]
-fn a_claim_the_evidence_no_longer_supports_fails() {
-    let (code, stderr) = run(|file, text| match file {
-        "docs/evidence/k1-private-decision/results.md" => {
-            text.replacen("| failed |", "| passed |", 1)
-        }
-        _ => text,
-    });
-    assert_eq!(code, 1);
-    assert!(stderr.contains("k1-baselines-fail"), "{stderr}");
+fn a_pass_count_the_record_no_longer_shows_fails() {
+    fails_after(
+        "docs/evidence/k1-private-decision/results.md",
+        "| worktrees | 5 | none | 0 of 5",
+        "| worktrees | 5 | none | 1 of 5",
+        "k1-baselines-fail",
+    );
+}
+
+#[test]
+fn a_token_ratio_the_record_no_longer_shows_fails() {
+    fails_after(
+        "docs/evidence/k1-shared-checkout-n10/results.md",
+        "| 327102 |",
+        "| 182492 |",
+        "k1-one-checkout",
+    );
+}
+
+#[test]
+fn a_claim_whose_record_does_not_give_its_report_command_fails() {
+    fails_after(
+        "docs/evidence/k1-shared-checkout-n10/README.md",
+        "matrix.py report OUT --output results.md",
+        "matrix.py report --output results.md",
+        "k1-one-checkout",
+    );
 }
