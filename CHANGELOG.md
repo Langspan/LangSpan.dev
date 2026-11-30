@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.27.0](https://github.com/Langspan/LangSpan.dev/compare/v0.26.0...v0.27.0) (2026-11-30)
+
+
+### Features
+
+* **bench:** a backlog family, 8 or 10 sessions drawing from one queue in one checkout ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+* **bench:** count dependents told before their first write after a change ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+* **bench:** measure interface notice latency to a dependent's hold ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+* graph answers after a restart do not claim current content until the startup scan has run ([9e4c4b7](https://github.com/Langspan/LangSpan.dev/commit/9e4c4b792f4442d0f322a830bd3b47acac109f2f))
+* land 1 change(s) from trunk ([#922](https://github.com/Langspan/LangSpan.dev/issues/922)) ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+* land 12 change(s) from trunk ([#937](https://github.com/Langspan/LangSpan.dev/issues/937)) ([6fd18c9](https://github.com/Langspan/LangSpan.dev/commit/6fd18c916973e9cd41012435abb45676a69de7cf))
+* land 5 change(s) from trunk ([#939](https://github.com/Langspan/LangSpan.dev/issues/939)) ([9e4c4b7](https://github.com/Langspan/LangSpan.dev/commit/9e4c4b792f4442d0f322a830bd3b47acac109f2f))
+* land 7 change(s) from trunk ([#927](https://github.com/Langspan/LangSpan.dev/issues/927)) ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+* langspan dispatch keeps N agents working through a queue of issues ([6fd18c9](https://github.com/Langspan/LangSpan.dev/commit/6fd18c916973e9cd41012435abb45676a69de7cf))
+* open collisions in the recap and on the dashboard ([9e4c4b7](https://github.com/Langspan/LangSpan.dev/commit/9e4c4b792f4442d0f322a830bd3b47acac109f2f))
+* render the README's benchmark figures from the claims file ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+
+
+### Bug fixes
+
+* size the io-timeout subscriber test by the kernel's socket buffer ([1613c33](https://github.com/Langspan/LangSpan.dev/commit/1613c33350276107ef3d15c481205cf2e1405bff))
+* **windows:** no verbatim \\?\ path reaches Git ([9e4c4b7](https://github.com/Langspan/LangSpan.dev/commit/9e4c4b792f4442d0f322a830bd3b47acac109f2f))
+* **windows:** the local time zone comes from the system's settings on Windows ([9e4c4b7](https://github.com/Langspan/LangSpan.dev/commit/9e4c4b792f4442d0f322a830bd3b47acac109f2f))
+
 ## [0.26.0](https://github.com/Langspan/LangSpan.dev/compare/v0.25.0...v0.26.0) (2026-11-30)
 
 
