@@ -785,6 +785,15 @@ is not held: there was nothing to tell. A notice lists files by a name
 match, not a checked use, so the hold can stop a write to a file that only
 mentions the name; it is refused once.
 
+A bounded model check of admission and notices (issue #895) found that a
+newer notice for a file dropped the older one, so a dependent that only the
+older change listed was never held: two changes to one file and a write were
+enough. A newer notice now replaces only the same session's older notice for
+the file, and while that one is within the briefing horizon it carries the
+names only the older one changed and every file it listed. Another session's
+notice for the file stays beside it. A session told of the older notice is
+held once more for the newer one, which also says what changed since.
+
 **Export and import (added later, roadmap D5).** `langspan graph export
 WORKSPACE --out FILE` writes what the index holds for the workspace's
 current registration as JSON Lines; `langspan graph import WORKSPACE --in
