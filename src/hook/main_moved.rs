@@ -178,6 +178,11 @@ fn section(
             }
         }
     }
+    // A Git read stopped at the deadline reads as no answer: a moved symbol
+    // as removed. Tell nothing now; it is all told at a later prompt.
+    if Instant::now() >= deadline {
+        return None;
+    }
     render(&clean(&name, NAME_LIMIT), found, room)
 }
 

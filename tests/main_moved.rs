@@ -8,9 +8,12 @@ mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
-use support::{coordinator, git, hook_call, private_dir};
+use support::{coordinator, git, private_dir};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const LIB: &str = "pub struct State {\n    pub a: u32,\n}\n\npub fn helper() -> u32 {\n    1\n}\n";
@@ -61,17 +64,36 @@ impl Fixture {
     fn work(&self) -> PathBuf {
         self.base.join("work")
     }
-    /// `event` through `support::hook_call`: the hook's diagnostic and the
-    /// context it added.
+    /// `event` through a real hook process with `bin` first on its PATH, so a
+    /// test can put a `git` there: the hook's diagnostic and the context it
+    /// added. The budget is the largest the hook allows, so a loaded runner
+    /// does not decide what the hook says.
     fn send(&self, event: Value) -> Value {
-        let output = hook_call(
-            &self.base.join("state"),
-            "claude-code",
-            "work",
-            &self.work(),
-            &[],
-            &event,
-        );
+        let path = std::env::var("PATH").unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+            .env(
+                "PATH",
+                format!("{}:{path}", self.base.join("bin").display()),
+            )
+            .args(["hook", "claude-code", "--budget-ms", "4000", "--state-dir"])
+            .arg(self.base.join("state"))
+            .args(["--workspace", "work", "--root"])
+            .arg(self.work())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = event.to_string();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -119,6 +141,19 @@ impl Fixture {
             .as_str()
             .unwrap_or("")
             .to_owned()
+    }
+    /// The first of up to five prompts' text that says `main` moved, or the
+    /// last one's: a prompt whose Git reads run out of time on a loaded
+    /// runner tells nothing and leaves it to the next.
+    fn told(&self) -> String {
+        let mut text = String::new();
+        for _ in 0..5 {
+            text = self.prompt();
+            if text.contains("moved under your work") {
+                break;
+            }
+        }
+        text
     }
     /// A commit on `main`, as a merge there leaves it.
     fn on_main(&self, files: &[(&str, Option<&str>)], message: &str) {
@@ -238,7 +273,7 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         "move State into state.rs",
     );
     let commit = short_head(&f.base.join("main-tree"));
-    let told = f.prompt();
+    let told = f.told();
     assert!(
         told.contains(&format!(
             "`main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `main` before you go on or land:\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit {commit})"
@@ -255,7 +290,7 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         )],
         "narrow",
     );
-    let told = f.prompt();
+    let told = f.told();
     assert!(
         told.contains("\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit "),
         "{told}"
@@ -272,6 +307,44 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         "widen",
     );
     assert!(!f.prompt().contains("moved under your work"));
+}
+
+/// A Git read the hook had to stop at its deadline is no answer. A `git`
+/// first on the hook's PATH never finishes reading the file `State` moved
+/// to, so the move cannot be read: it is not told as a removal, and the
+/// next prompt, with Git answering, tells the move. A process test: what is
+/// verified is the hook's handling of a Git child it stopped.
+#[test]
+fn a_move_git_did_not_read_in_time_is_told_later_not_as_a_removal() {
+    let f = Fixture::new("stall");
+    f.write(
+        "src/lib.rs",
+        &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
+    );
+    f.on_main(
+        &[
+            ("src/lib.rs", Some("pub fn helper() -> u32 {\n    1\n}\n")),
+            (
+                "src/state.rs",
+                Some("pub struct State {\n    pub a: u32,\n}\n"),
+            ),
+        ],
+        "move State into state.rs",
+    );
+    let bin = f.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let stall = "#!/bin/sh\ncase \"$*\" in *cat-file*:src/state.rs) exec sleep 60 ;; esac\n\
+                 PATH=${PATH#*:} exec git \"$@\"\n";
+    fs::write(bin.join("git"), stall).unwrap();
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
+    let told = f.prompt();
+    assert!(!told.contains("moved under your work"), "{told}");
+    fs::remove_dir_all(&bin).unwrap();
+    let told = f.told();
+    assert!(
+        told.contains("\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit "),
+        "{told}"
+    );
 }
 
 #[test]
@@ -309,7 +382,7 @@ fn work_the_session_committed_with_commit_mine_is_still_its_work() {
         )],
         "widen a",
     );
-    let told = f.prompt();
+    let told = f.told();
     assert!(
         told.contains("\n- `State` changed in `src/lib.rs` (commit "),
         "{told}"
@@ -330,14 +403,14 @@ fn a_file_main_renamed_is_told_again_when_main_changes_it_there() {
         "rename",
     );
     let moved = "\n- `src/lib.rs` moved to `src/moved.rs` (commit ";
-    let told = f.prompt();
+    let told = f.told();
     assert!(told.contains(moved), "{told}");
     assert!(!f.prompt().contains("moved under your work"));
     f.on_main(
         &[("src/moved.rs", Some(&LIB.replace("    1\n", "    2\n")))],
         "change moved",
     );
-    let told = f.prompt();
+    let told = f.told();
     assert!(told.contains(moved), "{told}");
 }
 
@@ -349,7 +422,7 @@ fn a_file_the_session_and_main_both_added_is_told() {
         &[("src/new.rs", Some("pub fn theirs() {}\n"))],
         "add new.rs",
     );
-    let told = f.prompt();
+    let told = f.told();
     assert!(told.contains("\n- `src/new.rs` changed (commit "), "{told}");
 }
 
