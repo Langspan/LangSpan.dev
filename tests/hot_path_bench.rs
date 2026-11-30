@@ -67,3 +67,50 @@ fn every_timed_path_reaches_the_coordinator() {
         );
     }
 }
+
+/// The notice latency benchmark (issue #896): a real coordinator on its
+/// Unix socket, because the time to cross it is what is measured. The script
+/// fails unless every sample's write comes back held by the change.
+#[test]
+fn every_notice_latency_sample_ends_in_the_hold() {
+    let base = std::path::PathBuf::from(format!("/tmp/nl{}", std::process::id()));
+    assert!(
+        std::fs::create_dir_all(&base).is_ok(),
+        "create {}",
+        base.display()
+    );
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/benchmarks/hot-path/notice_latency.py"
+    );
+    let out = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            script,
+            "--langspan",
+            env!("CARGO_BIN_EXE_langspan"),
+        ])
+        .arg("--base")
+        .arg(&base)
+        .args(["--samples", "3"])
+        .output();
+    let _ = std::fs::remove_dir_all(&base);
+    let Ok(out) = out else {
+        panic!("python3 3.9 or later is required on PATH")
+    };
+    assert!(
+        out.status.success(),
+        "bench failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    assert_eq!(report["samples"], 3, "{report}");
+    assert!(
+        report["steps"]["notice_to_hold"]["p50_ms"]
+            .as_f64()
+            .unwrap_or(0.0)
+            > 0.0,
+        "{report}"
+    );
+}
