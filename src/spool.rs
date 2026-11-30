@@ -174,7 +174,6 @@ pub(crate) struct Kept {
     pub entry: Entry,
 }
 
-#[cfg(unix)]
 fn read_entry(path: &Path) -> Option<(Entry, u64)> {
     use std::io::Read;
     let file = crate::local::private_file(path, false).ok()?;
@@ -190,7 +189,6 @@ fn read_entry(path: &Path) -> Option<(Entry, u64)> {
     named.then_some((entry, bytes.len() as u64))
 }
 
-#[cfg(unix)]
 fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
     use std::io::Write;
     let bytes = serde_json::to_vec(entry).map_err(|e| format!("spool entry: {e}"))?;
@@ -204,10 +202,14 @@ fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
     let _ = fs::remove_file(&temporary);
     let mut file =
         crate::local::private_file(&temporary, true).map_err(|e| format!("spool entry: {e}"))?;
+    // Closed before the rename, which Windows needs to replace the entry.
     let written = file
         .write_all(&bytes)
         .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&temporary, path));
+        .and_then(|()| {
+            drop(file);
+            fs::rename(&temporary, path)
+        });
     if let Err(error) = written {
         let _ = fs::remove_file(&temporary);
         return Err(format!("spool entry: {error}"));
@@ -219,7 +221,6 @@ fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
 /// format, over its bound, not owner-only, misnamed) is removed: it can never
 /// be sent. Temporary files older than a minute are left-overs of a run that
 /// died between writing and renaming.
-#[cfg(unix)]
 pub(crate) fn entries(state_dir: &Path) -> Vec<Kept> {
     let Ok(listing) = fs::read_dir(directory(state_dir)) else {
         return Vec::new();
@@ -260,7 +261,6 @@ pub(crate) fn entries(state_dir: &Path) -> Vec<Kept> {
 /// ID stays as it is, tries and all: a report is owed once however often it
 /// failed. Older reports it supersedes and expired ones are dropped, then the
 /// oldest until the bounds hold.
-#[cfg(unix)]
 pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
     if !valid_name(&entry.request_id) {
         return Err("spool entry request ID is outside the file-name grammar".into());
@@ -299,16 +299,6 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
         total -= kept.bytes;
     }
     write_entry(&path, entry)
-}
-
-#[cfg(not(unix))]
-pub fn keep(_: &Path, _: &Entry) -> Result<(), String> {
-    Err("the observation spool requires Unix".into())
-}
-
-#[cfg(not(unix))]
-pub fn entries(_: &Path) -> Vec<Kept> {
-    Vec::new()
 }
 
 /// How one resend went.
@@ -366,7 +356,6 @@ pub(crate) struct Live<'a> {
 /// What `live`, the report this run makes right after, makes again or
 /// supersedes is dropped unsent. The caller checks that the daemon is
 /// reachable first, so a daemon that is plainly down spends no tries.
-#[cfg(unix)]
 pub(crate) fn resend(
     state_dir: &Path,
     live: &Live<'_>,
@@ -434,21 +423,14 @@ pub(crate) fn resend(
     pass
 }
 
-#[cfg(not(unix))]
-pub fn resend(_: &Path, _: Option<(&str, Superseding<'_>)>, _: impl FnMut(&Entry) -> Sent) -> Pass {
-    Pass::default()
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-spool-unit-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::local::private_directory(&dir).unwrap();
         dir
     }
 
@@ -499,13 +481,8 @@ mod tests {
         let kept = entries(&state);
         assert_eq!(kept.len(), MAX_ENTRIES);
         assert_eq!(kept[0].entry.request_id, "e0010", "the oldest went first");
-        let mode = fs::metadata(directory(&state))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o700);
-        let mode = fs::metadata(&kept[0].path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        crate::local::check_private_directory(&directory(&state)).unwrap();
+        crate::local::private_file(&kept[0].path, false).unwrap();
 
         // Large entries: the byte bound holds before the count does.
         let state = scratch("bytes");
