@@ -62,6 +62,64 @@ pub(crate) fn inflight_key(item: &InflightSymbol) -> String {
     ))
 }
 
+/// The events of a briefing delivering the in-flight lines `keys` to
+/// `session_id`, none when there is none: their delivery, and the telling of
+/// the interface notices of this generation whose every change those lines
+/// show by its new name and signature. Such a line tells what the notice
+/// tells, so the hold does not tell it again (issue #917). Notices told
+/// before are left out; at most `BRIEF_INTERFACE_NOTICES`.
+pub(crate) fn in_flight_delivered(
+    state: &State,
+    session_id: &SessionId,
+    keys: Vec<String>,
+) -> Vec<Event> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let shown = |notice: &InterfaceNotice, change: &crate::InterfaceChange| {
+        change.after.as_ref().is_some_and(|after| {
+            keys.contains(&inflight_key(&InflightSymbol {
+                workspace_id: notice.workspace_id.clone(),
+                path: notice.path.clone(),
+                name: change
+                    .after_name
+                    .clone()
+                    .unwrap_or_else(|| change.name.clone()),
+                kind: change.kind.clone(),
+                signature: after.clone(),
+                mentioned_in: Vec::new(),
+                renamed_from: None,
+            }))
+        })
+    };
+    let notice_ids: Vec<String> = state
+        .interface_notices
+        .values()
+        .flatten()
+        .filter(|notice| {
+            notice.generation == state.generation
+                && !notice.changes.is_empty()
+                && notice.changes.iter().all(|change| shown(notice, change))
+                && !told_notices(state, session_id.as_str())
+                    .any(|told| told.notice_id == notice.notice_id)
+        })
+        .map(|notice| notice.notice_id.clone())
+        .take(BRIEF_INTERFACE_NOTICES)
+        .collect();
+    let mut events = vec![Event::InflightDelivered {
+        session_id: session_id.as_str().to_owned(),
+        keys,
+    }];
+    if !notice_ids.is_empty() {
+        events.push(Event::InterfaceNoticesTold {
+            session_id: session_id.as_str().to_owned(),
+            notice_ids,
+            via: NoticeVia::Briefing,
+        });
+    }
+    events
+}
+
 /// Whether `session_id` is still owed `message`. A handoff is owed to any
 /// other session until one takes it; `handoffs` is false mid-turn.
 pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bool {

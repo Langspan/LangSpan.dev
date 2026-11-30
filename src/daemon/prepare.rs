@@ -260,6 +260,39 @@ fn registered_binding(
     })
 }
 
+/// The names of a write's `called` that admission may hold it for (issue
+/// #917): those of a change its break check would alert to, by the same
+/// rule (`call_candidates`) and Git's standing of other worktrees' changes.
+/// So a change merged into the writer's checkout, or an ended session's
+/// uncommitted change, holds no write, as it alerts to none (issue #217).
+/// Only names are compared, so each call is a placeholder. Every name is
+/// kept when the rule cannot be applied, and the write is held as before.
+fn prepare_called(state: &State, session_id: &str, called: &[String]) -> Vec<String> {
+    let calls: Vec<langspan_core::CallSite> = called
+        .iter()
+        .map(|name| langspan_core::CallSite {
+            path: "called".into(),
+            line: 1,
+            name: name.clone(),
+            args: 0,
+            member: false,
+        })
+        .collect();
+    let now = now_ms();
+    let candidates =
+        super::index_queries::standings(state, session_id, &calls, now).and_then(|standings| {
+            langspan_core::call_candidates(state, session_id, &calls, &standings, now)
+        });
+    match candidates {
+        Ok(candidates) => called
+            .iter()
+            .filter(|name| candidates.values().any(|names| names.contains(*name)))
+            .cloned()
+            .collect(),
+        Err(_) => called.to_vec(),
+    }
+}
+
 pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate::Error> {
     match command {
         Command::WorkspaceRegister { workspace_id, root } => {
@@ -306,7 +339,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             regions: prepare_regions(state, session_id, regions)?,
             overwrites: prepare_overwrites(state, session_id, overwrites)?,
             keys: prepare_writes(state, session_id, keys)?,
-            called: called.clone(),
+            called: prepare_called(state, session_id, called),
         }),
         Command::ReportKeys { session_id, keys } => Ok(Command::ReportKeys {
             session_id: session_id.clone(),

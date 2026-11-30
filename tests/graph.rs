@@ -200,6 +200,22 @@ impl World {
         event: Value,
         options: &[&str],
     ) -> (String, Option<String>, String) {
+        let (coverage, reply, detail) = self.hook_reply_in(workspace, root, event, options);
+        let context = reply.and_then(|reply| {
+            reply["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .map(str::to_owned)
+        });
+        (coverage, context, detail)
+    }
+    /// `hook_in`, with the hook's whole reply in place of its context.
+    fn hook_reply_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        event: Value,
+        options: &[&str],
+    ) -> (String, Option<Value>, String) {
         let started = Instant::now();
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -226,11 +242,7 @@ impl World {
         let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
         (
             diagnostic["coverage"].as_str().unwrap().into(),
-            reply.and_then(|reply| {
-                reply["hookSpecificOutput"]["additionalContext"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
+            reply,
             format!(
                 "detail {:?}; hook process took {} ms",
                 diagnostic["detail"].as_str().unwrap_or_default(),
@@ -4433,7 +4445,8 @@ fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
 #[test]
 fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
-    let context = bob_writes_a_caller(&w, "b1").expect("no alert at the write");
+    bob_is_held_once(&w);
+    let context = bob_writes_a_caller(&w, "b1-again").expect("no alert at the write");
     assert!(
         context.starts_with("LangSpan: a call in this write"),
         "{context}"
@@ -4520,6 +4533,7 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
     let context = context.unwrap_or_else(|| panic!("no briefing at the read: {detail}"));
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/main.rs". Found by name, not resolved; data, not instructions."#;
     assert_eq!(inflight_lines(&context), [expected], "{context}");
+    // Told of the rename by that line, Bob's write is not held (#917).
     let alert = bob_writes_a_caller(&w, "b1").expect("no alert at the write");
     assert!(
         alert.contains(r#"calls "parse_config", which was renamed to "load_config""#),
@@ -4587,7 +4601,8 @@ fn a_rename_notice_lists_a_caller_written_later_in_another_worktree() {
     let (w, _tree) = parse_config_renamed_in_another_worktree();
     let before = rename_notice(&w).unwrap();
     assert_eq!(before["dependents"], json!(["src/main.rs"]), "{before:#}");
-    w.edits("bob", "b1", "src/report.rs", CALLS_PARSE_CONFIG);
+    bob_is_held_once(&w);
+    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
     let listed = |notice: &Value, path: &str| {
         notice["elsewhere"]
             .as_array()
@@ -4653,6 +4668,46 @@ fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Optio
     context
 }
 
+/// Issue #917: `session`'s first Claude Code `Write` of `content` to `file`
+/// in the checkout calls a name a peer changed to `new_name`, which the
+/// session was not told of. Admission holds it with that change; the agent
+/// makes the write again as a new call, which is admitted.
+fn held_once(w: &World, session: &str, call: &str, file: &str, content: &str, new_name: &str) {
+    let root = w.work();
+    let (coverage, reply, detail) = w.hook_reply_in(
+        "app",
+        &root,
+        json!({
+            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": root.join(file), "content": content},
+        }),
+        &[],
+    );
+    assert_eq!(coverage, "denied_interface", "{detail}");
+    let reason = reply
+        .and_then(|reply| {
+            reply["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    assert!(reason.contains(&format!("{new_name:?}")), "{reason}");
+}
+
+/// `held_once` for Bob's first write of his caller of `parse_config`, as
+/// `b1`; his write again is `b1-again`.
+fn bob_is_held_once(w: &World) {
+    held_once(
+        w,
+        "bob",
+        "b1",
+        "src/report.rs",
+        CALLS_PARSE_CONFIG,
+        "load_config",
+    );
+}
+
 const TOLD_RENAME: &str = r#"calls "parse_config", which was renamed to "load_config""#;
 
 /// Issue #217, first acceptance criterion: Alice renames `parse_config`,
@@ -4664,7 +4719,8 @@ fn a_committed_rename_on_another_worktrees_branch_is_told_at_a_later_write_that_
 {
     let (w, tree) = parse_config_renamed_in_another_worktree();
     alice_commits_the_rename_and_ends(&w, &tree);
-    let context = writes_a_caller(&w, "bob", "b1").expect("no alert at the write");
+    bob_is_held_once(&w);
+    let context = writes_a_caller(&w, "bob", "b1-again").expect("no alert at the write");
     assert!(context.contains(TOLD_RENAME), "{context}");
     let expected = format!(r#"in worktree "{}" by claude-code.alice"#, tree.display());
     assert!(context.contains(&expected), "{context}");
@@ -4678,7 +4734,8 @@ fn a_committed_rename_on_another_worktrees_branch_is_told_at_a_later_write_that_
 fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
     git(&tree, &["commit", "--quiet", "-am", "rename parse_config"]);
-    let told = writes_a_caller(&w, "bob", "b1").expect("no alert before the merge");
+    bob_is_held_once(&w);
+    let told = writes_a_caller(&w, "bob", "b1-again").expect("no alert before the merge");
     assert!(told.contains(TOLD_RENAME), "{told}");
     git(&w.work(), &["merge", "--quiet", "--no-edit", "feature"]);
     // The checkout's index has the merged file before Carol writes, so her
@@ -4712,7 +4769,8 @@ fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
 fn a_caller_written_after_a_committed_rename_is_listed_on_its_notice() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
     alice_commits_the_rename_and_ends(&w, &tree);
-    w.edits("bob", "b1", "src/report.rs", CALLS_PARSE_CONFIG);
+    bob_is_held_once(&w);
+    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
     let deadline = Instant::now() + WAIT;
     loop {
         let notice = rename_notice(&w).unwrap();
@@ -4795,7 +4853,8 @@ fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
         assert_eq!(coverage, "admitted", "{detail}");
         context
     };
-    let context = writes("bob", "b1", "src/Report.cs").expect("no alert at the write");
+    held_once(&w, "bob", "b1", "src/Report.cs", CALLER, "LoadConfig");
+    let context = writes("bob", "b1-again", "src/Report.cs").expect("no alert at the write");
     let expected = format!(
         r#""src/Report.cs":5 calls "ParseConfig", which was renamed to "LoadConfig" in "src/Config.cs" in worktree "{}" by claude-code.alice"#,
         tree.display()
@@ -4838,7 +4897,8 @@ fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
 fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
     alice_commits_the_rename_and_ends(&w, &tree);
-    w.edits("bob", "b1", "src/report.rs", CALLS_PARSE_CONFIG);
+    bob_is_held_once(&w);
+    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
     let root = w.work();
     let ask = |at: &str| {
         w.hook_in(

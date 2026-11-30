@@ -1365,7 +1365,7 @@ const STANDING_BUDGET: Duration = Duration::from_millis(250);
 /// Git's answer, for each of the write's `standing_questions`, to where
 /// that worktree's change stands against the session's checkout. A
 /// failure or the budget running out leaves a notice out, and is logged.
-fn standings(
+pub(super) fn standings(
     state: &State,
     session_id: &str,
     calls: &[langspan_core::CallSite],

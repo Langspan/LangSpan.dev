@@ -254,6 +254,126 @@ fn a_write_calling_a_changed_name_is_held_before_any_scan_lists_its_file() {
     }
 }
 
+/// Issue #917: a session whose briefing showed another worktree's change in
+/// flight, by its new signature, was told of that change. Its write calling
+/// the name is admitted; a session never briefed is held.
+#[test]
+fn a_change_told_in_flight_holds_no_write() {
+    let mut state = ready();
+    decided(
+        &mut state,
+        "w-tree",
+        Command::WorkspaceRegister {
+            workspace_id: "tree".into(),
+            root: "/repos/app-tree".into(),
+        },
+        0,
+    );
+    for id in ["main", "tree"] {
+        decided(
+            &mut state,
+            &format!("g-{id}"),
+            Command::ObserveWorkspaceGit {
+                workspace_id: id.into(),
+                repository_id: "repo-app".into(),
+                branch_ref: Some(format!("refs/heads/{id}")),
+            },
+            0,
+        );
+    }
+    decided(
+        &mut state,
+        "r-t0",
+        Command::SessionRegister {
+            session_id: "t0".into(),
+            workspace_id: "tree".into(),
+            parent: None,
+            headless: false,
+        },
+        0,
+    );
+    observed(&mut state, "e-t0", "t0", vec!["src/a.rs".into()], None, 10);
+    let signature = "fn save(x: &Item, sync: bool)";
+    let (outcome, _) = decided(
+        &mut state,
+        "n1",
+        Command::ObserveInterface {
+            workspace_id: "tree".into(),
+            path: "src/a.rs".into(),
+            changes: vec![InterfaceChange {
+                name: "save".into(),
+                kind: "function".into(),
+                change: "signature_changed".into(),
+                before: Some("fn save(x: &Item)".into()),
+                after: Some(signature.into()),
+                after_name: None,
+                before_name: None,
+                evidence: None,
+                before_path: None,
+                private: false,
+                before_arity: None,
+                after_arity: None,
+                before_count: None,
+                after_count: None,
+            }],
+            dependents: Vec::new(),
+        },
+        20,
+    );
+    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    observed(&mut state, "e-s1", "s1", vec!["src/c.rs".into()], None, 30);
+    let (outcome, events) = decided(
+        &mut state,
+        "b1",
+        Command::BriefPrepared {
+            session_id: "s1".into(),
+            max_peers: 8,
+            deliver: true,
+            mid_turn: false,
+            recent: false,
+            recent_window_ms: None,
+            mcp: false,
+            changes_only: false,
+            confirm: false,
+            remote_messages: false,
+            left: Vec::new(),
+            inflight: vec![langspan_core::InflightSymbol {
+                workspace_id: "tree".into(),
+                path: "src/a.rs".into(),
+                name: "save".into(),
+                kind: "function".into(),
+                signature: signature.into(),
+                mentioned_in: vec!["src/c.rs".into()],
+                renamed_from: None,
+            }],
+            inflight_partial: false,
+            mentioned: Default::default(),
+            typed: Default::default(),
+        },
+        40,
+    );
+    assert!(
+        matches!(&outcome, Outcome::Briefing { briefing } if briefing.inflight.len() == 1),
+        "{outcome:?}"
+    );
+    assert!(
+        events.iter().any(|event| matches!(event,
+            Event::InterfaceNoticesTold { session_id, notice_ids, via: NoticeVia::Briefing }
+                if session_id == "s1" && notice_ids == &["n1"])),
+        "{events:?}"
+    );
+    let paths = ["src/d.rs".to_owned()];
+    let called = ["save".to_owned()];
+    let (outcome, _) = write(&mut state, "w1", ("s1", &paths, &called), 50);
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+    let (outcome, _) = write(&mut state, "w2", ("s2", &paths, &called), 60);
+    assert!(
+        matches!(&outcome, Outcome::InterfaceHeld { changes }
+            if changes.iter().any(|c| c.path == "src/a.rs" && c.by_session.as_deref() == Some("t0"))),
+        "{outcome:?}"
+    );
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     /// `by` changes `NAMES[name]` in `path`; the notice lists the files in
