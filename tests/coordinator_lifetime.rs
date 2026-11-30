@@ -57,7 +57,7 @@ fn start(root: &Path, idle_ms: Option<u64>) -> Owned {
 fn start_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned {
     let state_dir = root.join("state");
     let mut daemon = spawn_with(root, idle_ms, env);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::DAEMON_START_HANG;
     while !answers(&state_dir) {
         if let Some(status) = daemon.child().try_wait().unwrap() {
             panic!(
