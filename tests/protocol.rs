@@ -707,6 +707,32 @@ fn a_peer_flag_reaches_only_a_client_that_names_its_capability() {
     }
 }
 
+/// Issue #871: a briefing's `delta` reaches only a client that names
+/// `delta_briefings`; every release before it, strict ones included, reads
+/// the briefing it always did.
+#[test]
+fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
+    let mut response: Response = serde_json::from_slice(include_bytes!(
+        "../fixtures/place-told-briefing-response-v10.json"
+    ))
+    .unwrap();
+    let langspan_core::Outcome::Briefing { briefing } = &mut response.outcome else {
+        panic!("{response:?}");
+    };
+    briefing.delta = true;
+    let wire = |granted, named: Option<&[String]>| {
+        String::from_utf8(encode_with(granted, named, &response).unwrap()).unwrap()
+    };
+    let named = ["delta_briefings".to_string()];
+    let sent = wire(Capabilities::negotiate(10, Some(&named)), Some(&named));
+    assert!(sent.contains(r#""delta":true"#), "{sent}");
+    for (release, version, named, _) in RELEASES {
+        let (granted, named) = release_grant(version, named);
+        let sent = wire(granted, named.as_deref());
+        assert!(!sent.contains(r#""delta""#), "{release}: {sent}");
+    }
+}
+
 /// Issue #43: a delivery's `paths` reach only a client that names
 /// `briefing_outcomes`; any other reads the event page it always did.
 #[test]

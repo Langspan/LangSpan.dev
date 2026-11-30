@@ -33,6 +33,7 @@ export const CAPABILITIES = [
   "collisions",
   "composition_table",
   "confirmed_briefings",
+  "delta_briefings",
   "git_trouble",
   "inflight_partial",
   "intent_contracts",
