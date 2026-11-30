@@ -547,7 +547,8 @@ double quotes or bare. Each of these still gives no decision: a second
 heredoc or any other command on the first line; a bare delimiter whose body
 holds `$`, a backquote or a backslash (the shell would expand or run them,
 and a backslash at the end of a line joins it to the next); text after the
-closing line; `>>`, `<<-`, `<<<`, `2>`, or a target of `/dev/null`. The
+closing line that is not one line of known forms (below); `>>`, `<<-`,
+`<<<`, `2>`, or a target of `/dev/null`. The
 break check of ADR 0029 still reads only the body of a quoted delimiter.
 Tests: `a_cat_heredoc_names_its_target_and_each_disqualifier_gives_no_decision`
 and `a_heredoc_body_is_never_read_as_shell` (parser),
@@ -556,8 +557,22 @@ and `a_heredoc_body_is_never_read_as_shell` (parser),
 `/bin/sh`), and
 `a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision`
 (`tests/line_ownership.rs`, on the Claude Code, Codex and Cursor shell
-tools). The launch validation's scenario bench is not in this repository and
-was not re-run, and no real host has run a heredoc rewrite yet.
+tools).
+
+A line after the closing one runs next, as after `;`, so since 29
+November 2026 it is read by the same rules: `EOF` then `cat notes.md`
+admits `notes.md`, and `EOF` then `rm b.txt` admits both files. More than
+one line after it, or a command the parser does not know (`git status`,
+`python3 fix.py`), still gives no decision. A real Claude Code session
+wrote `cat notes.md` there, unasked. The break check still reads the body
+only when nothing follows it.
+
+The launch validation's scenario bench (host-shaped events fed to the
+installed hooks, not in this repository) was re-run on 29 November 2026:
+scenario 5s passed 3 of 3 runs, the rewrite refused as stale. A real
+Claude Code 2.1.332 session's heredoc rewrite from an old read was refused
+once and admitted after a reread, keeping the peer's line, in 3 of 3 runs
+of the final prompt ([evidence](../evidence/heredoc-rewrite/README.md)).
 
 ## A variable given a literal path
 
@@ -607,8 +622,34 @@ such as `for f in *.txt` is still compared after the command ran. Tests:
 `a_for_loop_over_literal_words_names_each_passs_targets` (parser) and
 `a_for_loop_over_literal_words_is_admitted_as_each_literal_form`
 (`tests/shell_writes.rs`: a hold denied through the real hook and daemon,
-the command run by `/bin/sh`). No real host has run one yet. The
-after-the-fact notice for an unknown script is still not built.
+the command run by `/bin/sh`). No real host has run one yet.
+
+## After a script: the lines it replaced
+
+**Decision: built 29 November 2026 (issue #24).** A script (`python3
+fix.py`, `./x.sh`) stays unknown before it runs. After it ran, the post-tool
+comparison already has each changed file's version before and after it.
+Of the lines the command removed or replaced, those that another live
+session's journaled write added in the last 30 minutes (`LINE_HORIZON_MS`,
+matched by content as in ADR 0028) are named in the tool result: one
+notice, opening `LangSpan replaced lines.`, with the file, the lines and
+the session, at most 1,200 bytes, labelled as coordination data. Nothing
+is undone. It is given once: a redelivered post-tool hook finds the run
+already handled. A file another session's own edit changed while the
+command ran, a file the command only reformatted, a file that is not text
+in both versions, and a coordinator that cannot say which sessions are
+live give no notice. It is computed for every observed shell run, so a
+literal form admitted before it runs gets it too. A host whose post-tool
+reply takes no context (Antigravity) gets none. Code:
+[`src/hook/shell_overwrite.rs`](../../src/hook/shell_overwrite.rs). Tests:
+`the_notice_names_the_session_the_file_and_the_lines` and
+`the_notice_is_bounded_however_many_files_it_names` (unit), and
+`a_script_that_replaced_a_peers_recent_lines_is_told_once`
+(`tests/shell_writes.rs`: the real hook, daemon, Git and `/bin/sh`; a
+script that changed only its own lines gets none). On a real Claude Code
+session it reached the agent after a heredoc with a command after it, which
+had no decision, rewrote a peer's line
+([evidence](../evidence/heredoc-rewrite/README.md)).
 
 ## Known limit: BSD `sed -i` on macOS
 

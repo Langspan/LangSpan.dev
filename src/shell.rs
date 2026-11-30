@@ -1235,10 +1235,11 @@ mod parser {
             "cat > a.txt <<EOF\n$HOME\nEOF",
             "cat > a.txt <<EOF\n`rm x`\nEOF",
             "cat > a.txt <<EOF\nx\\\nEOF\nEOF",
-            // A second heredoc, text after the closing line, or the line
-            // not exactly the delimiter.
+            // A second heredoc, an unknown command or more than one line
+            // after the closing line, or the line not exactly the delimiter.
             "cat > a.txt <<'EOF' <<'TWO'\nx\nEOF\ny\nTWO",
-            "cat > a.txt <<'EOF'\nx\nEOF\nrm b.txt",
+            "cat > a.txt <<'EOF'\nx\nEOF\npython3 fix.py",
+            "cat > a.txt <<'EOF'\nx\nEOF\ncat a.txt\nrm b.txt",
             "cat > a.txt <<'EOF'\nx\n EOF",
             "cat > a.txt <<'EOF'\nx",
             // Forms not in the first fix.
@@ -1251,9 +1252,24 @@ mod parser {
         ] {
             unknown(command);
         }
+        // A line after the closing one runs next and is read by the same
+        // rules (a real Claude Code session wrote `cat notes.md` there).
+        assert_eq!(
+            targets("cat > notes.md <<'EOF'\nx\nEOF\ncat notes.md"),
+            ["notes.md"]
+        );
+        assert_eq!(
+            targets("cat > a.txt <<'EOF'\nx\nEOF\nrm b.txt"),
+            ["a.txt", "b.txt"]
+        );
         // Only an unquoted delimiter is widened: the break check still
-        // reads the body of a quoted one alone.
+        // reads the body of a quoted one alone, and not when a later
+        // command could change the file again.
         assert_eq!(heredoc_write("cat > a.txt <<EOF\nx\nEOF"), None);
+        assert_eq!(
+            heredoc_write("cat > a.txt <<'EOF'\nx\nEOF\ncat a.txt"),
+            None
+        );
     }
 
     /// Issue #24: a variable given a literal value earlier in the same

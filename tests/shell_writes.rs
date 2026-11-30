@@ -356,6 +356,52 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
     );
 }
 
+/// Issue #24: a script that removed another live session's recent line gets
+/// one notice in its tool result naming that session, the file and the
+/// line; a script that changed only its own lines gets none. A process, Git
+/// and daemon test: the line journal, the peer's liveness and the change on
+/// disk after a real `/bin/sh` run are what is verified.
+#[test]
+fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
+    const NOTICE: &str = "LangSpan replaced lines.";
+    let f = Fixture::new();
+    let (bob, _) = f.bash_call(BOB, "bob-1", "printf 'bob line\\n' >> a.txt");
+    assert_eq!(bob.coverage, "admitted", "{bob:?}");
+    let script = f.base.join("fix.sh");
+    fs::write(&script, "printf 'a line\\nalice line\\n' > a.txt\n").unwrap();
+    let command = format!("sh {}", script.display());
+    let (pre, post) = f.bash_call(ALICE, "alice-1", &command);
+    assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
+    let post = post.unwrap();
+    let context = post.context.clone().unwrap_or_default();
+    assert!(context.starts_with(NOTICE), "{post:?}");
+    assert!(context.contains("not instructions"), "{context}");
+    assert!(context.contains(&format!("claude-code.{BOB}")), "{context}");
+    assert!(context.contains("\"a.txt\": line 2,"), "{context}");
+    assert!(context.len() <= 1_200, "{} bytes", context.len());
+    // Nothing is undone.
+    assert_eq!(
+        fs::read_to_string(f.work().join("a.txt")).unwrap(),
+        "a line\nalice line\n"
+    );
+    // The same post hook delivered again tells nothing again.
+    let again = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    assert!(
+        !again.context.unwrap_or_default().contains(NOTICE),
+        "{}",
+        again.detail
+    );
+    // A script that changes only lines no other session wrote is not told.
+    fs::write(&script, "printf 'a line\\nalice line two\\n' > a.txt\n").unwrap();
+    let (_, post) = f.bash_call(ALICE, "alice-2", &command);
+    let post = post.unwrap();
+    assert!(
+        !post.context.unwrap_or_default().contains(NOTICE),
+        "{}",
+        post.detail
+    );
+}
+
 #[test]
 fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     let f = Fixture::new();

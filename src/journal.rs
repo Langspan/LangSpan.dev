@@ -308,7 +308,8 @@ thread_local! {
     static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(unix)]
+/// Write one entry file through a temporary file and a rename. The file is
+/// closed before the rename, which Windows needs to replace it.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     crate::local::private_directory(directory).map_err(|e| format!("journal: {e}"))?;
@@ -318,26 +319,16 @@ fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), Strin
     let mut file =
         crate::local::private_file(&temporary, true).map_err(|e| format!("journal: {e}"))?;
     file.write_all(bytes).map_err(|e| format!("journal: {e}"))?;
+    drop(file);
     fs::rename(&temporary, &path).map_err(|e| format!("journal: {e}"))
 }
 
-#[cfg(not(unix))]
-fn write_private(_: &Path, _: &str, _: &[u8]) -> Result<(), String> {
-    Err("the line journal requires Unix".into())
-}
-
-#[cfg(unix)]
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
     use std::io::Read;
     let file = crate::local::private_file(path, false).ok()?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= limit).then_some(bytes)
-}
-
-#[cfg(not(unix))]
-fn read_private(_: &Path, _: u64) -> Option<Vec<u8>> {
-    None
 }
 
 fn digest_of(state: &FileState) -> Option<&str> {
@@ -604,7 +595,7 @@ fn already_credited(entries: &[Entry], entry: &Entry) -> bool {
 /// A file's content before a shell command, from its snapshot: the version
 /// kept for it, or, for a file the snapshot does not list, its `HEAD`
 /// content. `None` when that content is not known.
-fn shell_before(
+pub(crate) fn shell_before(
     state_dir: &Path,
     root: &Path,
     snapshot: &crate::shell::Snapshot,
@@ -1181,7 +1172,6 @@ pub fn reassign(
 }
 
 /// Replace one entry file, keeping its modification time.
-#[cfg(unix)]
 fn rewrite_private(
     directory: &Path,
     name: &str,
@@ -1196,12 +1186,8 @@ fn rewrite_private(
     file.write_all(bytes).map_err(|e| format!("journal: {e}"))?;
     file.set_modified(modified)
         .map_err(|e| format!("journal: {e}"))?;
+    drop(file);
     fs::rename(&temporary, directory.join(name)).map_err(|e| format!("journal: {e}"))
-}
-
-#[cfg(not(unix))]
-fn rewrite_private(_: &Path, _: &str, _: &[u8], _: std::time::SystemTime) -> Result<(), String> {
-    Err("the line journal requires Unix".into())
 }
 
 /// Held commits a session was told about, by fingerprint: each is held once.
