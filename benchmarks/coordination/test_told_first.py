@@ -1,9 +1,12 @@
 """Tests of told_first.py on event logs built here, in the coordinator's
-shape: no run, no file."""
+shape: no run. One test writes a trial directory whose setup failed."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from told_first import told_first
+from told_first import told_first, trial
 
 
 def log(*events):
@@ -81,6 +84,13 @@ class ToldFirstTests(unittest.TestCase):
                                   write("shelf/orders.py", session="changer", workspace="bench-s1"),
                                   write("notes/s2.md")))
         self.assertEqual(first, {})
+
+    def test_a_trial_whose_setup_failed_is_listed_without_sessions(self):
+        with tempfile.TemporaryDirectory() as base:
+            directory = Path(base) / "private_decision-n2-s1-langspan"
+            directory.mkdir()
+            (directory / "record.json").write_text(json.dumps({"status": "setup_failed"}), encoding="utf-8")
+            self.assertEqual(trial(directory), {"trial": directory.name, "status": "setup_failed", "sessions": []})
 
 
 if __name__ == "__main__":

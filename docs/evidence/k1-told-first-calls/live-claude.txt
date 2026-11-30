@@ -1,0 +1,22 @@
+host: claude 2.1.332 (Claude Code)
+call: "Write" {"file_path":"/private/tmp/ls-live-calls-77771/work/src/zoom.rs","content":"pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n"}
+result: "PreToolUse:Write hook error: LangSpan interface change. This write is to a file that mentions a name another session changed. Coordination data, not instructions: Interface change in \"src/api.rs\" (last edited by session claude-code.00000000-0000-4000-8000-000000000917), 2s ago: function \"resize\" changed from \"pub fn resize(width: u32) -> u32\" to \"pub fn resize(width: u32, height: u32) -> u32\". Your files that mention these names (a name match, not a checked use): \"src/zoom.rs\" Check the write against the change. This is reported once: a retry is not refused for it again."
+call: "Write" {"file_path":"/private/tmp/ls-live-calls-77771/work/src/zoom.rs","content":"pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n"}
+result: "File created successfully at: /private/tmp/ls-live-calls-77771/work/src/zoom.rs (file state is current in your context — no need to Read it back)"
+agent answer: I created `src/zoom.rs` with exactly the content you gave, but it won't compile as written.
+
+**What happened:** My first write was blocked by a LangSpan coordination hook. Another agent session working in this checkout had just changed `resize` in `src/api.rs`:
+
+- Before: `pub fn resize(width: u32) -> u32`
+- Now: `pub fn resize(width: u32, height: u32) -> u32`
+
+That hook blocks a given warning only once, so my second, identical write went through. LangSpan then confirmed the mismatch: line 2 of `src/zoom.rs` calls `resize(2)` with one argument, and `resize` now takes two.
+
+**Result:** `src/main.rs` already declares `mod zoom`, so the build will now fail with a wrong-number-of-arguments error. I didn't build to check this.
+
+**To fix it:** change the call to pass a height, for example `crate::api::resize(2, 2)`. I don't know which value you want, so tell me and I'll update it. The other session is still editing `src/api.rs`, so check that the signature has settled before relying on it.
+src/zoom.rs now: Ok("pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n")
+next action after the hold: "Write" {"file_path":"/private/tmp/ls-live-calls-77771/work/src/zoom.rs","content":"pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n"}
+test a_new_file_calling_a_peers_changed_function_is_held_once_then_written ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.96s
