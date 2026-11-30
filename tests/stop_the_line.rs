@@ -155,10 +155,15 @@ impl World {
         self.json(&["land", commit, "--session", "s1"])
     }
     /// `target` from the Live dashboard, started on a loopback port the
-    /// first time.
+    /// first time, in `work` with an empty Claude Code folder, so
+    /// `/api/value` reads this world alone.
     fn live(&mut self, target: &str) -> Value {
         if self.dashboard.is_none() {
             let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+                .current_dir(self.work())
+                .env("CLAUDE_CONFIG_DIR", self.base.join("claude"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
                 .arg(self.base.join("state"))
@@ -335,6 +340,17 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         "{words}"
     );
     assert_eq!(w.hub_trunk(), red, "nothing was pushed while red");
+    // The Value view shows the three waiting, landing d again kept once.
+    let queue = &w.live("/api/value")["queue"];
+    let waited: Vec<u64> = (queue["waiting"].as_array().unwrap().iter())
+        .map(|row| row["waited_ms"].as_u64().unwrap())
+        .collect();
+    assert_eq!(waited.len(), 3, "{queue}");
+    assert!(
+        waited.windows(2).all(|pair| pair[0] >= pair[1]),
+        "oldest first: {queue}"
+    );
+    assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
 
     // Still red: a promotion that fails again runs nothing.
     assert_eq!(w.promotion(&red, "FAILURE").0, 0);
@@ -382,6 +398,39 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         (2, 1, 3),
         "{recipients:?}"
     );
+    // s2's next turn carries the message: its briefing says it conflicted.
+    let briefed = text(&w.run(&["brief", "s2", "--request-id", "told-s2"]));
+    assert!(
+        briefed.contains("queued landing") && briefed.contains("conflict"),
+        "{briefed}"
+    );
+    // The Value view: nothing waits; three ran, two landed, each with how
+    // long it waited, no longer than the test has run.
+    let queue = &w.live("/api/value")["queue"];
+    assert_eq!(queue["waiting"], json!([]), "{queue}");
+    let day = &queue["last_24h"];
+    assert_eq!(
+        (&day["ran"], &day["landed"]),
+        (&json!(3), &json!(2)),
+        "{queue}"
+    );
+    let ran = queue["ran"].as_array().unwrap();
+    assert_eq!(ran.len(), 3, "{queue}");
+    let most = started.elapsed().as_millis() as u64;
+    for row in ran {
+        let waited = row["waited_ms"].as_u64().unwrap();
+        assert!(waited > 0 && waited <= most, "{row}");
+    }
+    let results: Vec<&str> = ran
+        .iter()
+        .map(|row| row["result"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        results.iter().filter(|r| **r == "landed").count(),
+        2,
+        "{results:?}"
+    );
+    assert!(!results.contains(&"not_run"), "{results:?}");
     // The queue is empty: another green promotion lands and tells nothing.
     let trunk = w.hub_trunk();
     assert_eq!(w.promotion(&red, "SUCCESS").0, 0);

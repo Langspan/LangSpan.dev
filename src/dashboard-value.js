@@ -58,7 +58,7 @@ var LangSpanValue = (function () {
     const hours = num(a.window_hours) || 4;
     return { error, asof: at(a.asof), hours, days: Math.round((rows.length * hours) / 24), rows,
       day: figures(answered.map((s) => s.last_24h)), before: figures(answered.map((s) => s.previous_24h)),
-      coordination, delivery, tokens, github, connect: ["off", "no_cli", "signed_out"].includes(github.state), wip: wip(a.wip),
+      coordination, delivery, tokens, github, connect: ["off", "no_cli", "signed_out"].includes(github.state), wip: wip(a.wip), queue: queue(a.queue),
       confounders: Array.isArray(a.confounders) ? a.confounders.filter((c) => typeof c === "string") : [] };
   }
 
@@ -73,6 +73,17 @@ var LangSpanValue = (function () {
     if (count(none.sessions)) rows.push({ area: "", sessions: count(none.sessions), issues: issues(none), over: false });
     return { ok: s.state === "ok", why: text(s.error) || text(s.detail), limit: num(s.per_area), working: count(s.working),
       no_issue: count(s.no_issue), rows, over: rows.filter((r) => r.over).length };
+  }
+
+  // The landing queue (issue #814): the landings waiting for the
+  // integration branch to turn green, how long each has waited, and of
+  // those that ran, how many landed and how long they waited.
+  function queue(section) {
+    const s = obj(section), count = (v) => num(v) || 0;
+    const day = (d) => ({ ran: count(obj(d).ran), landed: count(obj(d).landed), median: num(obj(d).wait_median_ms), max: num(obj(d).wait_max_ms) });
+    const waiting = list(s.waiting).map((w) => ({ commits: count(w.commits), queued: num(w.queued_ms), waited: count(w.waited_ms) }));
+    const ran = list(s.ran).map((r) => ({ commits: count(r.commits), queued: num(r.queued_ms), ran: num(r.ran_ms), waited: count(r.waited_ms), result: text(r.result) }));
+    return { ok: s.state === "ok", why: text(s.error), waiting, longest: num(s.longest_waiting_ms), day: day(s.last_24h), before: day(s.previous_24h), ran };
   }
 
   // A figure and its unit, as the strip shows them.
@@ -323,5 +334,5 @@ var LangSpanValue = (function () {
       + ". Refusals before then, or before the coordinator last started, are not known. The Live view says how to rebind the workspace.";
   }
 
-  return { model, figures, tile, dora, daily, delivered, mix, wip, spark, delta, trend, ceiling, plot, ghost, table, steps, refused, FORMAT, DORA, WORK };
+  return { model, figures, tile, dora, daily, delivered, mix, wip, queue, spark, delta, trend, ceiling, plot, ghost, table, steps, refused, FORMAT, DORA, WORK };
 })();

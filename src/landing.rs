@@ -14,6 +14,8 @@ mod hold;
 mod line;
 pub mod promote;
 
+pub(crate) use deferred::queued as queued_landings;
+
 use crate::{
     client,
     integrate::{self, Combination, ConflictFile, Merged, Ran, Rename},

@@ -108,7 +108,10 @@ shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom
    area of the issue each one's prompt names (with GitHub data on).
 4. **Backlog**: open issues by type, and the ten open ones the repository
    ranks highest by WSJF, by issue number (with GitHub data on).
-5. **Coordination**: what LangSpan did between agents.
+5. **Coordination**: what LangSpan did between agents, then the landing
+   queue: the landings waiting for the integration branch to turn green and
+   how long, and how each queued landing that ran ended and how long it
+   waited.
 
 Then how these are measured, collapsed. Each of the last 24 hours' release
 counts shows its change from the 24 hours before: an arrow for the
@@ -223,6 +226,13 @@ answer:
   `type: bug` a bug, and anything else `unclassified`. Only the issue number
   is kept from a prompt; area label names are shown as text, at most 80
   characters.
+- `queue`: the landings `land` queued while the integration branch was red
+  (issue #814), read from the state directory's `land-queue/`. `waiting`
+  has each one still waiting, oldest first, with its commit count and how
+  long it has waited; `ran` has each one that ran in the seven days, newest
+  first (at most 50), with how long it waited and its result (`landed`,
+  `conflict`, a gate failure, or `not_run`). The last and previous 24 hours
+  count those that ran, those that landed, and the median and longest wait.
 - `tokens`: tokens and tokens per change, counted from the Claude Code
   transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them,
   with the uncached input, cache reads and output per change apart.

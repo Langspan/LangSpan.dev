@@ -243,3 +243,14 @@ test("the coordination section names hooks the coordinator turned away", () => {
   // A peer-named root is text, never markup: the page places it with textContent.
   assert.ok(Value.refused([row("<b>", "<img src=x onerror=1>", "")]).includes("<img src=x onerror=1>"));
 });
+
+test("the landing queue lists what waits and how long each queued landing waited", () => {
+  const pinned = Value.model(answer()).queue;
+  assert.deepEqual([pinned.ok, pinned.waiting.length, pinned.longest, pinned.day.ran, pinned.day.landed], [true, 1, 3600000, 1, 1]);
+  assert.deepEqual([pinned.ran[0].waited, pinned.ran[0].result], [3600000, "landed"]);
+  const q = Value.queue({ state: "ok", waiting: [{ commits: 2, queued_ms: 5, waited_ms: 60000 }, "junk"],
+    last_24h: { ran: 3, landed: 2, wait_median_ms: 120000, wait_max_ms: 300000 }, ran: [{ commits: 1, waited_ms: 7, result: "conflict" }] });
+  assert.deepEqual([q.waiting.length, q.waiting[0].waited, q.day.median, q.day.max, q.before.ran, q.ran[0].ran], [1, 60000, 120000, 300000, 0, null]);
+  // An answer without the section, from an older dashboard server, shows nothing.
+  assert.deepEqual([Value.queue(undefined).ok, Value.queue(undefined).waiting], [false, []]);
+});
