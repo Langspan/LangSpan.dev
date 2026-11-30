@@ -280,7 +280,7 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
         for line in [
             format!("\n    needs: [{build}]\n"),
             format!(
-                "\n    if: needs.{build}.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))\n"
+                "\n    if: needs.{build}.outputs.code == 'true' && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))\n"
             ),
             format!("\n    runs-on: ${{{{ {runner} }}}}\n"),
             "\n      fail-fast: false\n".into(),
@@ -656,7 +656,7 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     ] {
         assert!(
             macos.contains(&format!(
-                "- if: !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))\n        {step}"
+                "- if: ${{{{ !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}}}\n        {step}"
             )),
             "macOS runs `{step}` on a pull request"
         );
@@ -1671,7 +1671,7 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     }
     // Every lane, the pull request's included.
     assert!(
-        !lint.contains("!((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))"),
+        !lint.contains("!(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))"),
         "{lint}"
     );
     assert!(job(&text, "linux").contains(

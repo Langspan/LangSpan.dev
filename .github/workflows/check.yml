@@ -254,10 +254,10 @@ jobs:
       # shards: they test exactly what this job built, and build nothing.
       # Already compressed, so stored as is, and kept a day.
       - name: Put the test runner beside the test archive
-        if: steps.changes.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
+        if: steps.changes.outputs.code == 'true' && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         run: cp "$HOME/.cache/langspan-ci-tools/cargo-nextest" "$RUNNER_TEMP/cargo-nextest"
       - name: Keep the test archive for the shards
-        if: steps.changes.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
+        if: steps.changes.outputs.code == 'true' && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tests-linux
@@ -370,7 +370,7 @@ jobs:
   linux-tests:
     name: Linux tests ${{ matrix.shard }}
     needs: [linux]
-    if: needs.linux.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.linux.outputs.code == 'true' && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
@@ -504,12 +504,12 @@ jobs:
           line="Pull request: the full macOS run happens in the merge queue, on the commit that would merge."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
-      - if: !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
+      - if: ${{ !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
-      - if: !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
+      - if: ${{ !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
         name: Decide what the change touches
         id: changes
         env:
@@ -597,7 +597,7 @@ jobs:
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
     needs: [macos]
-    if: needs.macos.outputs.code == 'true' && !((github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.macos.outputs.code == 'true' && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 15
     permissions:
