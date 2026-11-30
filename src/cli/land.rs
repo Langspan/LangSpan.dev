@@ -882,8 +882,11 @@ pub(crate) fn catch_up(
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
     };
+    let prefer = catch_up::Prefer {
+        upstream: options.remove("--upstream-wins").is_some(),
+    };
     no_unused_options(options)?;
-    let caught = catch_up::catch_up(&root, &remote, onto.as_deref())?;
+    let caught = catch_up::catch_up(&root, &remote, onto.as_deref(), prefer)?;
     let told = catch_up::tell(state_dir, &root, &caught);
     if json {
         let mut value = serde_json::to_value(&caught)?;
