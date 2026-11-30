@@ -118,6 +118,8 @@ impl Index {
             )?;
             transaction.commit()?;
         }
+        // Files may have changed while down: a scan this run rewrites each summary.
+        connection.execute("DELETE FROM scan_summary", [])?;
         // The root each workspace was last indexed at, and its registration
         // revision then: how many times its ID had been moved or removed
         // (roadmap G6). Added without a schema change: an index without it

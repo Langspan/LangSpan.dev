@@ -1239,6 +1239,7 @@ mod unix {
         if !reads_blind {
             for coverage in coverages(&mut response.outcome) {
                 coverage.blind_in_scope = 0;
+                coverage.scan_running = false;
             }
         }
         response

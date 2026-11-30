@@ -1989,6 +1989,52 @@ fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
     }
 }
 
+/// A file changed while the coordinator was down: until its startup scan
+/// has checked the file, no answer claims current content (#829). A real
+/// daemon and Git, since the restart and the scan's timing are the subject.
+#[test]
+fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan() {
+    let mut w = World::new();
+    w.wait_for("the first index", "symbol", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.stop_daemon();
+    fs::write(
+        w.work().join("src/upload.rs"),
+        "pub fn upload(path: &str, extra: u8) -> bool {\n    !path.is_empty()\n}\n",
+    )
+    .unwrap();
+    w.start_daemon();
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let outcome = w.graph("symbol", "upload");
+        let coverage = &outcome["coverage"];
+        let signature = outcome["symbols"]
+            .as_array()
+            .and_then(|symbols| {
+                symbols
+                    .iter()
+                    .find(|symbol| symbol["path"] == "src/upload.rs")
+            })
+            .and_then(|symbol| symbol["signature"].as_str())
+            .unwrap_or("");
+        if signature.contains("extra") && coverage["current_files"] == 3 {
+            assert!(coverage.get("scan_running").is_none(), "{outcome:#}");
+            return;
+        }
+        // Whatever the timing: the old signature is never vouched for.
+        if !signature.contains("extra") {
+            assert_eq!(coverage["scan_running"], true, "{outcome:#}");
+            assert_eq!(coverage["current_files"], 0, "{outcome:#}");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never saw the new one: {outcome:#}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Wait until `session`'s next prompt carries an interface notice holding
 /// `text`.
 fn told(w: &World, session: &str, text: &str) -> String {
