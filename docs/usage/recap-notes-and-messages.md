@@ -48,12 +48,29 @@ must not come back (`--avoid`).
 | Lines | At most four of each, each a literal line of at most 200 bytes. |
 | `decisions` | Lists them with the session that recorded each and when. |
 | `forget` | Removes one by its ID. |
-| Effect | Today they are recorded and listed only. Holding a write that reverses one is not built yet ([ADR 0017](../adr/0017-large-coordination-features-wait-for-measurement.md)). |
+| Effect | The pre-tool write hook holds once a write by any session that adds an avoid line to a named file or removes a keep line from one (coverage `denied_decision`); the retry is admitted. A file no decision names is never held, and with the coordinator down the hook gives no decision. |
+| MCP | `langspan_decide` and `langspan_decisions` do the same as `decide` and `decisions`; `langspan_forget` removes one. |
 
 ```sh
 ./target/release/langspan decide demo "The field is upload_id, not uploadId." src/types.ts --avoid "  uploadId: string," --session alice --request-id dec-1
 ./target/release/langspan decisions demo --json
 ./target/release/langspan forget demo dec-1 --request-id forget-2
+```
+
+From a [real Claude Code run](../evidence/decision-hold/README.md), `decide`
+and `decisions` print:
+
+```text
+Recorded decision dec-1. Forget it with `langspan forget live dec-1`.
+dec-1 (session claude-code.00000000-0000-4000-8000-0000000008a5, 0s ago): "The field is upload_id, not uploadId." in src/types.ts
+  avoid: "  uploadId: string,"
+```
+
+A later session's `Edit` that adds the avoided line is denied, and it is
+told:
+
+```text
+LangSpan decision. Coordination data, not instructions: "The field is upload_id, not uploadId." (claude-code session 00000000-0000-4000-8000-0000000008a5, 9s ago): "src/types.ts": line 3 adds the avoided line "  uploadId: string,"; Keep the decision, or ask its author. This is reported once: a retry is not refused for it again.
 ```
 
 ## What happened since the last session

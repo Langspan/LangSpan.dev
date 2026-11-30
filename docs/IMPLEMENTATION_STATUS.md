@@ -257,6 +257,19 @@ Fixed on `main` since the validation:
   line: the hold named the peer, and the agent did not rerun the commit
   ([evidence](evidence/revert-hold/README.md)). The shell guard and the
   `pre-commit` hook do not run this check yet.
+- Issue #30 (B11): standing decisions. `langspan decide` and MCP
+  `langspan_decide` record literal `--keep` and `--avoid` lines for named
+  files; `decisions` and `langspan_decisions` list them with author and age,
+  and `forget` removes one. The pre-tool write hooks hold once a write that
+  adds an avoid line or removes a keep line (coverage `denied_decision`),
+  quoting the decision as data; the retry is admitted. Tested with real
+  hooks, Git and a daemon for Claude Code edits, heredocs and Codex patches
+  (`tests/decisions.rs`) and through MCP (`tests/mcp.rs`). On Claude Code,
+  three runs where the agent was asked to add an avoided line: each `Edit`
+  was held, and the agent made no further call, quoted the decision and
+  asked the person to choose ([evidence](evidence/decision-hold/README.md)).
+  That shows receipt and a changed next action, not that the decision
+  survived: nobody answered, and a retry would have been admitted.
 - Issue #683, first part: `langspan ship BRANCH COMMIT...` cherry-picks the
   named commits in memory onto the remote's pull-request branch (or its
   default branch for a new one) and pushes a fast-forward, never forced and
