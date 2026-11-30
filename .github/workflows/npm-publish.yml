@@ -87,9 +87,10 @@ jobs:
           node-version: "22.18"
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
-      # Node 22's npm 10 can't publish through OIDC; 11.5.1 is the first that can.
+      # Node 22's npm 10 can't publish through OIDC; 11.5.1 is the first that
+      # can. One exact version, checked against the registry's integrity hash.
       - name: Install npm 11.5.1
-        run: npm install -g npm@11.5.1 --ignore-scripts --no-audit --no-fund
+        run: npm install -g npm@11.5.1 --ignore-scripts --no-audit --no-fund # zizmor: ignore[adhoc-packages] - one pinned npm release, which trusted publishing needs; Node 22 ships npm 10
       # Both suites run against the release's own Linux binary.
       - name: Test the CLI package
         working-directory: packaging/npm

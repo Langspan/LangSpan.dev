@@ -3889,7 +3889,10 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
             i > check && i > npm_at,
             "a publish runs before the version check or the npm install"
         );
-        assert!(steps[i].contains("--provenance"), "a publish lacks provenance");
+        assert!(
+            steps[i].contains("--provenance"),
+            "a publish lacks provenance"
+        );
     }
     assert!(job(&publish, "publish").contains("id-token: write"));
 }
