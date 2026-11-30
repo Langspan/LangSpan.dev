@@ -329,6 +329,57 @@ fn a_later_briefing_is_a_delta_even_when_nothing_is_left_out() {
     assert!(next.delta, "{next:?}");
 }
 
+/// Issue #871: a peer's task text goes once per host session, again when
+/// the task changes, and in full to a new host session (a restart or a
+/// compaction gets a new ID, so nothing is told there yet).
+#[test]
+fn a_peers_task_is_told_once_until_it_changes_and_again_to_a_new_session() {
+    let mut state = ready();
+    let task = |state: &mut State, summary: &str, now: u64| {
+        ok(run(
+            state,
+            &format!("p-bob-{now}"),
+            Command::SessionPrompt {
+                session_id: "bob".into(),
+                summary: summary.into(),
+                line_digests: Vec::new(),
+            },
+            now,
+        ));
+    };
+    let summary = |briefing: &Briefing| briefing.peers[0].summary.clone();
+    task(&mut state, "rename the gate", 1_000);
+    edited(&mut state, "bob", "src/a.rs", 1_000);
+    assert_eq!(
+        summary(&prompt(&mut state, "alice", 2_000)).as_deref(),
+        Some("rename the gate")
+    );
+    edited(&mut state, "bob", "src/b.rs", 3_000);
+    let next = prompt(&mut state, "alice", 4_000);
+    assert_eq!(names(&next), ["bob"]);
+    assert_eq!(summary(&next), None, "the task was told: {next:?}");
+    task(&mut state, "split the gate", 5_000);
+    assert_eq!(
+        summary(&prompt(&mut state, "alice", 6_000)).as_deref(),
+        Some("split the gate")
+    );
+    ok(run(
+        &mut state,
+        "s-alice2",
+        Command::SessionRegister {
+            session_id: "alice2".into(),
+            workspace_id: "main".into(),
+            parent: None,
+            headless: false,
+        },
+        7_000,
+    ));
+    let fresh = prompt(&mut state, "alice2", 8_000);
+    assert!(!fresh.delta, "{fresh:?}");
+    assert_eq!(fresh.peers[0].session_id, "bob");
+    assert_eq!(summary(&fresh).as_deref(), Some("split the gate"));
+}
+
 #[test]
 fn a_delivery_remembers_at_most_max_told_keys() {
     let mut state = ready();
