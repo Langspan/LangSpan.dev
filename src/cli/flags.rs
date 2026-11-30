@@ -157,6 +157,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| matches!(before, ["wake", "enable", _]),
+        values: &["--host", "--after-s", "--max-per-day", "--run-limit-s"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| matches!(before, ["check", "flaky", _]),
         values: &["--name", "--forget"],
         ..Flags::NONE

@@ -85,6 +85,19 @@ impl Runs {
             group,
         }
     }
+    /// Counts another program the coordinator started, its process group
+    /// already known, as running until the guard is dropped: a wake's host
+    /// (ADR 0049), stopped and waited for like a check.
+    pub(crate) fn enter_group(
+        &self,
+        run: u64,
+        cancel: Arc<AtomicBool>,
+        group: crate::process::group::ProcessGroup,
+    ) -> impl Drop {
+        let entered = self.enter(run, cancel);
+        *entered.group.lock().unwrap_or_else(|e| e.into_inner()) = Some(group);
+        entered
+    }
     /// Whether any automatic check is running.
     pub fn any(&self) -> bool {
         !self.lock().is_empty()

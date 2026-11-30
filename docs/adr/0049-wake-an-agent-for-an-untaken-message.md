@@ -70,9 +70,11 @@ langspan wake disable WORKSPACE
 The coordinator considers a wake for a workspace only when all of these hold:
 
 1. Wake is enabled for the workspace.
-2. A message or handoff there was sent by the owner (without `--from`), is
-   local (not one received from another machine, ADR 0041), and no session has
-   acknowledged it (for a handoff: nobody has taken it). It is not retracted.
+2. A message or handoff there was sent by the owner (without `--from`) while
+   wake was on, is local (not one received from another machine, ADR 0041),
+   and no session has acknowledged it (for a handoff: nobody has taken it). It
+   is not retracted. A message sent before `wake enable` never starts one,
+   the most restrictive reading (owner may revisit).
 3. It has waited at least `--after-s` seconds, on the coordinator's monotonic
    clock. A message from an earlier coordinator run is counted from the start
    of the current run, so a restart can delay a wake but never bring one
@@ -174,8 +176,9 @@ oldest first, within the briefing's usual message bound.
 
 ### The woken session gets the message
 
-The session-start hook sends `LANGSPAN_WAKE_ID` with its registration. While
-that wake runs, the core binds the first session that names it to the wake and
+The session-start hook reads `LANGSPAN_WAKE_ID` and, after registering the
+session, sends `wake_attach` with it. While that wake runs, the core binds the
+first session that names it to the wake (event `wake_bound`) and
 delivers the triggering message in its start briefing, whoever it was
 addressed to, although the session is in the wake's worktree and so in a
 workspace of its own. This holds for a handoff too, although the session is
@@ -214,8 +217,9 @@ Events, each with the workspace and wake ID:
 
 - `wake_enabled` (host, path, the three bounds) and `wake_disabled`;
 - `wake_started`: message ID, host, process ID;
-- `wake_finished`: exit status or signal, duration, whether a session
-  registered, and the result `exited`, `stopped_at_limit` or `interrupted`;
+- `wake_bound`: the session that named the wake;
+- `wake_finished`: exit status or signal, duration, and the result `exited`,
+  `stopped_at_limit` or `interrupted`;
 - `wake_failed`: message ID, host and the reason: `host_missing` (the recorded
   path is gone or not executable), `worktree_failed` (Git could not add the
   worktree), `spawn_failed` (with the OS error code), or
@@ -239,13 +243,20 @@ is still executable, and the last failure.
 
 ### Wire
 
-The `wake_enable` and `wake_disable` commands, the six events, the
-`Stop` answer, the
-registration's `wake_id` and the status's `wake` field are the capability
-`wake` ([ADR 0037](0037-protocol-capabilities.md)), with golden vectors. A
-client without it is sent no `wake` field and no wake event. A daemon without
-it is sent no wake command, and an older hook sends no `wake_id`, so its
-woken session gets the message only under the usual rules.
+The `wake_enable`, `wake_disable`, `observe_wake` and `wake_attach` commands,
+the events, the `Stop` answer and the status's `wakes` field are the
+capability `wake` ([ADR 0037](0037-protocol-capabilities.md)), with golden
+vectors. A client without it is sent no `wakes` field and no wake event. A
+daemon without it is sent no wake command, and an older hook sends no
+`wake_attach`, so its woken session gets the message only under the usual
+rules. `observe_wake` is the coordinator's own wake worker reporting a step;
+it is an owner grant ([ADR 0039](0039-caller-authority.md)), so no confined
+client can end or claim a wake's record.
+
+The daemon's timing tests shorten a wake's second with
+`LANGSPAN_TEST_WAKE_SECOND_MS` (1 to 1,000), read only by a debug build: the
+core's rule takes the length of a second as an argument, and the worker's
+120-second session wait, 10-second kill delay and 15-second look use it.
 
 ## STRIDE for starting a process
 

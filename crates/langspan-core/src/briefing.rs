@@ -650,19 +650,25 @@ fn brief(
         })
         .cloned()
         .collect();
-    let messages: Vec<Message> = state
-        .messages
-        .get(&me.workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .filter(|message| {
-            owed_to(
-                message,
-                session_id,
-                handoffs && takes_handoff(state, me, message),
-            ) && reaches(state, me, message, now_ms)
-        })
+    // A woken session is given the message it was started for first,
+    // whoever it was for and from its own workspace (ADR 0049).
+    let woken = crate::wake::woken_message(state, session_id).filter(|_| handoffs);
+    let messages: Vec<Message> = woken
+        .into_iter()
+        .chain(
+            (state.messages.get(&me.workspace_id).map(Vec::as_slice))
+                .unwrap_or(&[])
+                .iter()
+                .filter(|message| {
+                    woken.is_none_or(|woken| woken.message_id != message.message_id)
+                        && owed_to(
+                            message,
+                            session_id,
+                            handoffs && takes_handoff(state, me, message),
+                        )
+                        && reaches(state, me, message, now_ms)
+                }),
+        )
         .take(BRIEF_MESSAGES)
         .take_while(|message| {
             bytes += message_cost(message);

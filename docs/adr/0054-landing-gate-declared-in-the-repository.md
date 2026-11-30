@@ -205,8 +205,10 @@ passes.**
   `promote` records a passing verdict it runs the queue oldest first, each
   through the gate as any landing, and sends the queuing session a message
   with the result (landed, conflict, gate failure); a landing that finds
-  the line stopped again stays queued with those behind it. Not yet built:
-  the Value view of queued landings and how long they waited.
+  the line stopped again stays queued with those behind it. Each one that
+  ran leaves a record in `land-queue/ran/` (the newest 256 are kept), and
+  the Value view shows the queue, how long each landing waited and how it
+  ended.
 
 The hold is read before the turn is taken, so a verdict recorded while a
 landing waits in line applies to the next landing. It holds landings

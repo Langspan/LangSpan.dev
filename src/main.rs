@@ -18,6 +18,8 @@ mod request;
 mod run;
 #[path = "cli/serve.rs"]
 mod serve;
+#[path = "cli/wake.rs"]
+mod wake;
 
 use run::run;
 use std::process::ExitCode;

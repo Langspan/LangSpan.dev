@@ -148,3 +148,14 @@
 {"id":"dec-1","at_ms":120,"command":{"op":"decide","workspace_id":"work","author":"alice","text":"The field is upload_id.","paths":["src/api.rs"],"avoid":["  uploadId: string,"]}}
 {"id":"dec-2","at_ms":121,"command":{"op":"decide","workspace_id":"work","author":"bob","text":"Temporary decision.","paths":["src/api.rs"],"keep":["fn upload("]}}
 {"id":"forget-dec-2","at_ms":122,"command":{"op":"forget","workspace_id":"work","note_id":"dec-2"}}
+{"id":"register-quiet","at_ms":123,"command":{"op":"workspace_register","workspace_id":"quiet","root":"/repos/quiet"}}
+{"id":"wake-on","at_ms":124,"command":{"op":"wake_enable","workspace_id":"quiet","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}}
+{"id":"m-quiet-1","at_ms":125,"command":{"op":"send_message","workspace_id":"quiet","from":null,"to":null,"text":"Finish the retry test","paths":[]}}
+{"id":"m-quiet-2","at_ms":126,"command":{"op":"send_message","workspace_id":"quiet","from":null,"to":null,"text":"Then update the changelog","paths":[]}}
+{"id":"wake-1-started","at_ms":60125,"command":{"op":"observe_wake","workspace_id":"quiet","wake_id":"wake-1","step":{"step":"started","message_id":"m-quiet-1","pid":41822}}}
+{"id":"session-quiet-woken","at_ms":60130,"command":{"op":"session_register","session_id":"woken","workspace_id":"work","headless":true}}
+{"id":"wake-1-attached","at_ms":60140,"command":{"op":"wake_attach","session_id":"woken","wake_id":"wake-1"}}
+{"id":"wake-1-answered","at_ms":60145,"command":{"op":"wake_answer","session_id":"woken","text":"Finished the retry test."}}
+{"id":"wake-1-finished","at_ms":60150,"command":{"op":"observe_wake","workspace_id":"quiet","wake_id":"wake-1","step":{"step":"finished","result":"exited","exit_code":0}}}
+{"id":"wake-2-failed","at_ms":60200,"command":{"op":"observe_wake","workspace_id":"quiet","wake_id":"wake-2","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"}}}
+{"id":"wake-off","at_ms":60300,"command":{"op":"wake_disable","workspace_id":"quiet"}}

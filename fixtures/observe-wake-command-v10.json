@@ -1,0 +1,1 @@
+{"version":10,"request_id":"observe-wake-1","command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"started","message_id":"m-1","pid":41822}}}

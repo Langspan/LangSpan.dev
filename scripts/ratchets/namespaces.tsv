@@ -115,6 +115,7 @@ allow	landing	value
 allow	count	today
 allow	tokens	today
 allow	dashboard	count
+allow	dashboard	landing
 allow	dashboard	value
 allow	value	today
 allow	value	tokens

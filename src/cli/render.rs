@@ -9,6 +9,7 @@ mod messages;
 mod recaps;
 mod remote;
 mod state;
+mod wake;
 mod workspaces;
 
 use crate::protocol::Response;
@@ -221,7 +222,10 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             println!("Git trouble recorded for session {session_id}.")
         }
         // State, the event log and Git state
-        Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
+        Outcome::Status { state, summary } => {
+            print_status(state, summary, state_dir)?;
+            wake::print_lines(state);
+        }
         Outcome::StatusRecords { records, next } => {
             for record in records {
                 println!("{}", serde_json::to_string(record)?);
@@ -319,6 +323,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::AutoCheckDisabled { workspace_id } => {
             println!("Automatic check is off for workspace {workspace_id}.")
         }
+        Outcome::Wake { workspace_id, wake } => wake::print_setting(workspace_id, wake),
         // Briefings, refused edits and source versions
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {

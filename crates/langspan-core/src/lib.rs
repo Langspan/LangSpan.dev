@@ -62,6 +62,7 @@ mod trail;
 mod typed_parts;
 mod usage;
 mod validate;
+mod wake;
 mod workspaces;
 mod write_check;
 pub use admission::*;
@@ -202,6 +203,7 @@ pub(crate) use validate::{
     validate_relative_path, validate_session_liveness, validate_session_registration,
     validate_summary, validate_tool_identity, validate_workspace, validate_workspace_link_targets,
 };
+pub use wake::*;
 pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
 };
@@ -521,6 +523,11 @@ fn decide_checked(
         Command::AutoCheckDisable { workspace_id } => {
             checks::decide_auto_check_disable(state, workspace_id)
         }
+        Command::WakeEnable { .. }
+        | Command::WakeDisable { .. }
+        | Command::ObserveWake { .. }
+        | Command::WakeAttach { .. }
+        | Command::WakeAnswer { .. } => wake::decide(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -1087,6 +1094,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::AutoCheckDisabled { workspace_id } => {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
+        Event::WakeEnabled { .. }
+        | Event::WakeDisabled { .. }
+        | Event::WakeStarted { .. }
+        | Event::WakeBound { .. }
+        | Event::WakeAnswered { .. }
+        | Event::WakeFinished { .. }
+        | Event::WakeFailed { .. } => wake::apply_wake(state, event)?,
         Event::CheckReported {
             session_ids,
             notice,
@@ -1429,6 +1443,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
+    wake::follow(state, event);
     Ok(())
 }
 

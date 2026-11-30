@@ -571,7 +571,8 @@ const LOG_DEADLINE: Duration = Duration::from_secs(10);
 /// stopped, then the figures.
 fn value_reply(context: &Context) -> Reply {
     let now_ms = crate::store::wall_now_ms();
-    let sources = value::read(&context.sources, now_ms);
+    let queue = crate::landing::queued_landings(&context.state_dir);
+    let sources = value::read(&context.sources, now_ms, queue);
     let Ok(mut log) = context.log.lock() else {
         return Reply::text(
             500,

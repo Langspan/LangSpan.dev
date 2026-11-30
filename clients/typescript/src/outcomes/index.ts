@@ -59,6 +59,7 @@ import type {
 import type {
   AutoCheckOutcome,
   AutoCheckDisabledOutcome,
+  WakeOutcome,
   CheckRecordedOutcome,
   ChecksOutcome,
   FlakyTestsOutcome,
@@ -243,6 +244,7 @@ export const OUTCOME_TYPES = [
   "usage_recorded",
   "version",
   "wait_recorded",
+  "wake",
   "workspace",
   "workspace_git",
   "workspace_moved",
@@ -304,6 +306,7 @@ export type Outcome =
   | ErrorOutcome
   | AutoCheckOutcome
   | AutoCheckDisabledOutcome
+  | WakeOutcome
   | CheckRecordedOutcome
   | ChecksOutcome
   | FlakyTestsOutcome

@@ -482,6 +482,29 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// A session the coordinator's wake started never pushes or lands (ADR
+/// 0049): its work waits on its branch for the owner, whatever the host's
+/// own settings allow. Any command that runs `git push`, or that LangSpan
+/// cannot read well enough to tell, and any `langspan land`, `ship` or
+/// `integrate` is refused. `None` outside a woken session.
+pub(crate) fn woken(call: &ShellCall) -> Option<Reply> {
+    let wake_id = crate::hosts::wake::wake_id()?;
+    let pushes = !matches!(crate::shell::git_push(&call.command), Ok(None));
+    let mut words = call
+        .command
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .skip_while(|word| *word != "langspan");
+    let lands = words.any(|word| matches!(word, "land" | "ship" | "integrate"));
+    (pushes || lands).then(|| {
+        deny(
+            format!(
+                "{PUSH_REFUSED} LangSpan woke this session (wake {wake_id}): it never pushes or lands. Commit your work on branch langspan/wake/{wake_id}; it waits there for the owner."
+            ),
+            "a woken session's push or landing, refused".into(),
+        )
+    })
+}
+
 fn deny(reason: String, detail: String) -> Reply {
     Reply {
         stdout: json!({

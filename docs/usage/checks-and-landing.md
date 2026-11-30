@@ -256,7 +256,8 @@ each landing through the same gate as any other, and sends the session a
 message saying how it ended (landed, conflict or gate failure) for its next
 turn. Landing the same commits again while queued keeps the first place.
 The queue is one file per landing under `land-queue/` in the state
-directory.
+directory. The dashboard's Value view, under Coordination, shows what
+waits, how long each queued landing waited and how it ended.
 A held landing shows in its session's lane in the Live dashboard, and the
 dashboard's records show each promotion's verdict. See
 [ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md#stop-the-line).

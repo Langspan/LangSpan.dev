@@ -113,6 +113,11 @@ impl Command {
             | Command::ShowExample { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
+            | Command::WakeEnable { .. }
+            | Command::WakeDisable { .. }
+            | Command::ObserveWake { .. }
+            | Command::WakeAttach { .. }
+            | Command::WakeAnswer { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }

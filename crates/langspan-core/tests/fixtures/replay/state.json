@@ -435,6 +435,39 @@
       }
     },
     "message_history": {
+      "quiet": [
+        {
+          "from": "woken",
+          "message_id": "wake-1-done",
+          "paths": [],
+          "sender_source": "wake",
+          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
+          "to": {
+            "kind": "next_session"
+          },
+          "workspace_id": "quiet"
+        },
+        {
+          "from": null,
+          "message_id": "m-quiet-2",
+          "paths": [],
+          "text": "Then update the changelog",
+          "to": {
+            "kind": "everyone"
+          },
+          "workspace_id": "quiet"
+        },
+        {
+          "from": null,
+          "message_id": "m-quiet-1",
+          "paths": [],
+          "text": "Finish the retry test",
+          "to": {
+            "kind": "everyone"
+          },
+          "workspace_id": "quiet"
+        }
+      ],
       "work": [
         {
           "acknowledged": [
@@ -484,6 +517,39 @@
       ]
     },
     "messages": {
+      "quiet": [
+        {
+          "from": "woken",
+          "message_id": "wake-1-done",
+          "paths": [],
+          "sender_source": "wake",
+          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
+          "to": {
+            "kind": "next_session"
+          },
+          "workspace_id": "quiet"
+        },
+        {
+          "from": null,
+          "message_id": "m-quiet-2",
+          "paths": [],
+          "text": "Then update the changelog",
+          "to": {
+            "kind": "everyone"
+          },
+          "workspace_id": "quiet"
+        },
+        {
+          "from": null,
+          "message_id": "m-quiet-1",
+          "paths": [],
+          "text": "Finish the retry test",
+          "to": {
+            "kind": "everyone"
+          },
+          "workspace_id": "quiet"
+        }
+      ],
       "work": []
     },
     "notes": {
@@ -632,6 +698,12 @@
         "generation": 1,
         "session_id": "erin",
         "workspace_id": "tree"
+      },
+      "woken": {
+        "generation": 2,
+        "headless": true,
+        "session_id": "woken",
+        "workspace_id": "work"
       }
     },
     "test_learning": {
@@ -694,6 +766,44 @@
         }
       ]
     },
+    "wakes": {
+      "quiet": {
+        "last": {
+          "at": {
+            "at_ms": 60200,
+            "generation": 2
+          },
+          "host": "claude-code",
+          "message_id": "m-quiet-2",
+          "step": {
+            "message_id": "m-quiet-2",
+            "reason": "host_missing",
+            "step": "failed"
+          },
+          "wake_id": "wake-2"
+        },
+        "starts": [
+          {
+            "at_ms": 60125,
+            "generation": 2
+          }
+        ],
+        "waiting": {
+          "m-quiet-1": {
+            "at_ms": 125,
+            "generation": 2
+          },
+          "m-quiet-2": {
+            "at_ms": 126,
+            "generation": 2
+          }
+        },
+        "woken": [
+          "m-quiet-2",
+          "m-quiet-1"
+        ]
+      }
+    },
     "workspace_git": {
       "tree": {
         "branch_ref": "refs/heads/feature",
@@ -707,6 +817,10 @@
       }
     },
     "workspaces": {
+      "quiet": {
+        "root": "/repos/quiet",
+        "workspace_id": "quiet"
+      },
       "tree": {
         "root": "/repos/tree",
         "workspace_id": "tree"

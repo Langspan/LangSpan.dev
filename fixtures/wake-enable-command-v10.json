@@ -1,0 +1,1 @@
+{"version":10,"request_id":"wake-enable-1","command":{"op":"wake_enable","workspace_id":"app","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":600,"max_per_day":4,"run_limit_s":1800}}}

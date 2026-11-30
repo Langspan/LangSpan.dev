@@ -95,6 +95,8 @@ to those pages and keep the anchors this guide had as a single page.
 
 ## [Desktop notices](usage/desktop-notices.md)
 
+## [Wake an agent for a message nobody took](usage/wake-an-agent.md)
+
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
@@ -236,6 +238,7 @@ time:
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
 | `invalid_turn` | No | A landing both renews and waits for a turn. |
 | `invalid_wait` | No | A wait is out of range or given where it does not apply. |
+| `invalid_wake` | No | A wake setting is out of range, or its host path is not absolute. |
 | `invalid_window` | No | A time window starts after now or is out of range. |
 | `invalid_workspace_verification` | No | A verified overlap names an unknown workspace or the same root. |
 | `lease_expired` | No | The lease has expired; request a new admission. |
@@ -299,8 +302,10 @@ time:
 | `unknown_message` | No | No such message is held for this sender. |
 | `unknown_notice` | No | The interface notice is no longer held. |
 | `unknown_session` | No | A checkout run names an unregistered session. |
+| `unknown_wake` | No | The wake is not running in that workspace. |
 | `unknown_workspace` | No | The workspace is not registered. |
 | `unsupported_version` | No | The request's protocol version is not served; restart the daemon after upgrading. |
+| `wake_not_due` | No | No wake is due for that message now, or that wake has started already. |
 | `workspace_busy` | New ID | Another session's admission or landing holds the workspace. |
 | `workspace_changed` | No | The workspace moved, switched or was removed after the report was observed; observe the current registration again. |
 | `workspace_conflict` | No | The ID or root is bound to another workspace, or overlaps one. |

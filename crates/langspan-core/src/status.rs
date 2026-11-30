@@ -97,6 +97,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs,
         uncoordinated,
         auto_checks,
+        wakes,
         check_notices,
         test_learning,
         uninstalled_hosts,
@@ -208,6 +209,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs: checkout_runs.clone(),
         uncoordinated: uncoordinated.clone(),
         auto_checks: auto_checks.clone(),
+        wakes: wakes.clone(),
         check_notices: keep(check_notices, of_shown),
         test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
@@ -300,7 +302,7 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 25] = [
+const TRIMS: [Trim; 26] = [
     // What each session was told or given, kept for its next briefing; at
     // most a thousand in-flight signatures per session (issue #687).
     activity!("activity.inflight_told", inflight_told),
@@ -357,6 +359,7 @@ const TRIMS: [Trim; 25] = [
     field!("workspace_git", workspace_git),
     // Only one at the limits of its command is larger than a frame.
     field!("auto_checks", auto_checks),
+    field!("wakes", wakes),
     // Every worktree registered once stays registered (issue #687). A
     // workspace nothing in the view refers to goes, with its write count
     // and scan coverage; `workspace list` pages every one.

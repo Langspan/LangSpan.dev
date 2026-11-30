@@ -1,0 +1,23 @@
+{"name":"register-app","now_ms":1000,"command":{"op":"workspace_register","workspace_id":"app","root":"/work/app"}}
+{"name":"session-alice","now_ms":1100,"command":{"op":"session_register","session_id":"claude-code.alice","workspace_id":"app"}}
+{"name":"enable-wake","now_ms":1200,"command":{"op":"wake_enable","workspace_id":"app","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}}
+{"name":"enable-wake-again","now_ms":1250,"command":{"op":"wake_enable","workspace_id":"app","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}}
+{"name":"enable-wake-too-soon","now_ms":1300,"command":{"op":"wake_enable","workspace_id":"app","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":10,"max_per_day":4,"run_limit_s":1800}}}
+{"name":"enable-wake-relative-path","now_ms":1350,"command":{"op":"wake_enable","workspace_id":"app","setting":{"host":"claude-code","path":"claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}}
+{"name":"owner-message","now_ms":2000,"command":{"op":"send_message","workspace_id":"app","from":null,"to":null,"text":"Finish the retry test in tests/retry.rs","paths":["tests/retry.rs"]}}
+{"name":"agent-message","now_ms":2100,"command":{"op":"send_message","workspace_id":"app","from":"claude-code.alice","to":null,"text":"I stopped halfway","paths":[]}}
+{"name":"start-while-alice-is-live","now_ms":70000,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"started","message_id":"owner-message","pid":41822}}}
+{"name":"end-alice","now_ms":70100,"command":{"op":"session_end","session_id":"claude-code.alice"}}
+{"name":"start-for-agent-message","now_ms":70200,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"started","message_id":"agent-message","pid":41822}}}
+{"name":"start-for-owner-message","now_ms":70300,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"started","message_id":"owner-message","pid":41822}}}
+{"name":"start-twice","now_ms":70400,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"started","message_id":"owner-message","pid":41822}}}
+{"name":"session-woken","now_ms":70500,"command":{"op":"session_register","session_id":"claude-code.woken","workspace_id":"app","headless":true}}
+{"name":"attach-woken","now_ms":70600,"command":{"op":"wake_attach","session_id":"claude-code.woken","wake_id":"wake-1"}}
+{"name":"answer-from-woken","now_ms":70700,"command":{"op":"wake_answer","session_id":"claude-code.woken","text":"Finished the retry test; it passes."}}
+{"name":"answer-from-alice","now_ms":70800,"command":{"op":"wake_answer","session_id":"claude-code.alice","text":"Not mine to answer."}}
+{"name":"finish-at-limit","now_ms":1870300,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-1","step":{"step":"finished","result":"stopped_at_limit","signal":15}}}
+{"name":"finish-unknown","now_ms":1870400,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-2","step":{"step":"finished","result":"exited","exit_code":0}}}
+{"name":"start-again-for-the-same-message","now_ms":1870500,"command":{"op":"observe_wake","workspace_id":"app","wake_id":"wake-2","step":{"step":"started","message_id":"owner-message","pid":41900}}}
+{"name":"disable-wake","now_ms":1870600,"command":{"op":"wake_disable","workspace_id":"app"}}
+{"name":"disable-wake-again","now_ms":1870700,"command":{"op":"wake_disable","workspace_id":"app"}}
+{"name":"attach-to-no-running-wake","now_ms":1870900,"command":{"op":"wake_attach","session_id":"claude-code.woken","wake_id":"wake-1"}}

@@ -8,8 +8,14 @@
 //! happened: it reads that message on its next turn. One file per landing,
 //! created exclusively, means no two writers share a file and the same
 //! session landing the same commits twice queues them once.
+//!
+//! A landing that ran leaves a small record in `land-queue/ran/`: when it
+//! was queued and ran, how many commits, and how it ended. The Value view
+//! reads it and the waiting files to show the queue and how long each
+//! landing waited. The newest `KEPT_RAN` records are kept.
 
 use super::{Landed, gate};
+use crate::value::{Queue, RanLanding};
 use langspan_core::{Command, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,6 +25,9 @@ use std::{
 };
 
 const DIRECTORY: &str = "land-queue";
+const RAN: &str = "ran";
+/// The ran records kept; older ones are removed when a drain ends.
+const KEPT_RAN: usize = 256;
 /// The most waiting landings read, and the largest file of one.
 const MAX_WAITING: usize = 256;
 const MAX_FILE: u64 = 64 * 1024;
@@ -36,6 +45,45 @@ struct Waiting {
 
 fn directory(state_dir: &Path) -> PathBuf {
     state_dir.join(DIRECTORY)
+}
+
+/// The queue now, read from the state directory. A missing directory is an
+/// empty queue; a file that can't be read is left out.
+pub(crate) fn queued(state_dir: &Path) -> Queue {
+    let waiting = waiting(state_dir);
+    let ran = json_files(&directory(state_dir).join(RAN))
+        .into_iter()
+        .filter_map(|path| read_small(&path))
+        .collect();
+    Queue {
+        directory: directory(state_dir),
+        waiting: (waiting.into_iter())
+            .map(|(_, entry)| (entry.commits.len(), entry.queued_ms))
+            .collect(),
+        ran,
+    }
+}
+
+/// Up to `MAX_WAITING` `.json` files in `directory`.
+fn json_files(directory: &Path) -> Vec<PathBuf> {
+    let Ok(read) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    read.filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .take(MAX_WAITING)
+        .collect()
+}
+
+/// The JSON file at `path` as `T`, when it is a file no bigger than
+/// `MAX_FILE`.
+fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return None;
+    }
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
 fn now_ms() -> u64 {
@@ -81,25 +129,75 @@ pub(super) fn enqueue(
 /// too big, unreadable or not an entry is left alone: it is not ours to
 /// delete, and it must not stop the rest.
 fn waiting(state_dir: &Path) -> Vec<(PathBuf, Waiting)> {
-    let Ok(read) = fs::read_dir(directory(state_dir)) else {
-        return Vec::new();
-    };
-    let mut found: Vec<(PathBuf, Waiting)> = read
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .take(MAX_WAITING)
+    let mut found: Vec<(PathBuf, Waiting)> = json_files(&directory(state_dir))
+        .into_iter()
         .filter_map(|path| {
-            let meta = fs::metadata(&path).ok()?;
-            if !meta.is_file() || meta.len() > MAX_FILE {
-                return None;
-            }
-            let entry: Waiting = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+            let entry: Waiting = read_small(&path)?;
             (entry.commits.len() <= MAX_COMMITS).then_some((path, entry))
         })
         .collect();
     found.sort_by(|a, b| (a.1.queued_ms, &a.0).cmp(&(b.1.queued_ms, &b.0)));
     found
+}
+
+/// The landing's result tag, such as `landed`, or `not_run`.
+fn result_tag(outcome: &Result<gate::GatedLanding, crate::Error>) -> String {
+    let Ok(result) = outcome else {
+        return "not_run".to_owned();
+    };
+    let json = serde_json::to_value(&result.landing).unwrap_or_default();
+    let tag = json.get("result").and_then(serde_json::Value::as_str);
+    tag.unwrap_or("finished").to_owned()
+}
+
+/// Record that `entry`, queued in the file `path`, ran with `result`.
+fn record_ran(state_dir: &Path, path: &Path, entry: &Waiting, result: String) {
+    let ran = RanLanding {
+        commits: entry.commits.len(),
+        queued_ms: entry.queued_ms,
+        ran_ms: now_ms(),
+        result,
+    };
+    // With the time it ran, so the same landing queued again later keeps
+    // both records.
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let name = format!("{stem}-{}.json", ran.ran_ms);
+    let written = serde_json::to_vec(&ran)
+        .map_err(crate::Error::from)
+        .and_then(|bytes| {
+            crate::local::replace_private(&directory(state_dir).join(RAN), &name, &bytes)
+        });
+    if let Err(e) = written {
+        eprintln!(
+            "{}",
+            serde_json::json!({"level": "warn", "message": format!("could not record how a queued landing ran: {e}")})
+        );
+    }
+}
+
+/// Keep the newest `KEPT_RAN` ran records.
+fn prune_ran(state_dir: &Path) {
+    let directory = directory(state_dir).join(RAN);
+    let Ok(read) = fs::read_dir(&directory) else {
+        return;
+    };
+    let mut records: Vec<(u64, PathBuf)> = read
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|path| {
+            let ran: Option<RanLanding> = read_small(&path);
+            (ran.map_or(0, |r| r.ran_ms), path)
+        })
+        .collect();
+    if records.len() <= KEPT_RAN {
+        return;
+    }
+    records.sort();
+    let over = records.len() - KEPT_RAN;
+    for (_, path) in records.into_iter().take(over) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 /// What running one waiting landing came to, as told to its session.
@@ -113,7 +211,7 @@ fn told(entry: &Waiting, outcome: &Result<gate::GatedLanding, crate::Error>) -> 
         Err(e) => format!("{head} could not run: {e}. Land again."),
         Ok(result) => {
             let json = serde_json::to_value(&result.landing).unwrap_or_default();
-            let tag = json["result"].as_str().unwrap_or("finished");
+            let tag = result_tag(outcome);
             let paths: Vec<&str> = json["paths"]
                 .as_array()
                 .map(|a| {
@@ -193,6 +291,7 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
                     .ok()
                     .map(|(_, id)| id)
             });
+        record_ran(state_dir, &path, &entry, result_tag(&outcome));
         // Gone before it is told, so a failure to tell never runs it twice.
         let _ = fs::remove_file(&path);
         if let Some(workspace) = workspace {
@@ -206,5 +305,44 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
         }
         ran += 1;
     }
+    prune_ran(state_dir);
     ran
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A drain keeps the newest `KEPT_RAN` ran records, and the Value view
+    /// reads them back with the waiting landings. Real files, because the
+    /// state directory is what the two share.
+    #[test]
+    fn the_newest_ran_records_are_kept_and_read_back() {
+        let state = std::env::temp_dir().join(format!("ls-land-queue-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state);
+        crate::local::private_directory(&state).unwrap();
+        enqueue(&state, "s1", &["a".into(), "b".into()]).unwrap();
+        enqueue(&state, "s1", &["a".into(), "b".into()]).unwrap();
+        let ran = directory(&state).join(RAN);
+        for i in 0..KEPT_RAN as u64 + 2 {
+            let record = RanLanding {
+                commits: 1,
+                queued_ms: i,
+                ran_ms: i + 1,
+                result: "landed".into(),
+            };
+            let bytes = serde_json::to_vec(&record).unwrap();
+            crate::local::replace_private(&ran, &format!("{i}.json"), &bytes).unwrap();
+        }
+        prune_ran(&state);
+        let queue = queued(&state);
+        assert_eq!(
+            queue.waiting,
+            [(2, queue.waiting.first().unwrap().1)],
+            "queued once"
+        );
+        assert_eq!(queue.ran.len(), KEPT_RAN);
+        assert_eq!(queue.ran.iter().map(|r| r.ran_ms).min(), Some(3));
+        let _ = fs::remove_dir_all(&state);
+    }
 }

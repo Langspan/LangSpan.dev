@@ -2131,9 +2131,13 @@ class RefusalCollection(Temporary):
                 self.assertTrue(edit(b, "nobody", "no owner"))
                 self.assertTrue(edit(a, "one-line summary", "short summary"))
             self.assertEqual(len(a.refusals), 1, "A's first attempt is refused, its retry admitted")
-            items = driver.refusal_items(coordinator.events(), {})
+            events = coordinator.events()
+            items = driver.refusal_items(events, {})
+            outcomes = coordinator.refusal_outcomes(events)
         finally:
             coordinator.stop()
+        # The coordinator's own report settled it (H9): A read the file again, then wrote it.
+        self.assertEqual(outcomes, {"adapted": 1})
         self.assertEqual(len(items), 1, items)
         self.assertEqual(items[0]["kind"], "stale_base")
         self.assertEqual(items[0]["session"], 1)

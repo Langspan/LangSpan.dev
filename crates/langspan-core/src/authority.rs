@@ -34,7 +34,13 @@ pub fn authority(command: &Command) -> Authority {
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         // End a workspace's records, and delete events and receipts.
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
-        Command::WorkspaceRegister { .. }
+        // Starts an agent for an owner message, and records what the
+        // coordinator's own wake worker saw (ADR 0049).
+        Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
+        Command::WakeDisable { .. }
+        | Command::WakeAttach { .. }
+        | Command::WakeAnswer { .. }
+        | Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }
         | Command::WorkspaceMove { .. }
@@ -167,6 +173,8 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
         Command::WorkspaceRemove { .. } => "ends a workspace's sessions, notes and messages",
         Command::Compact { .. } => "deletes events and receipts",
+        Command::WakeEnable { .. } => "starts an agent unattended for an owner message nobody took",
+        Command::ObserveWake { .. } => "records a step of a wake the coordinator started",
         _ => "acts with the owner's authority",
     })
 }
@@ -189,6 +197,8 @@ mod tests {
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,
             r#"{"op":"workspace_remove","workspace_id":"w"}"#,
             r#"{"op":"compact","keep_days":30}"#,
+            r#"{"op":"wake_enable","workspace_id":"w","setting":{"host":"claude-code","path":"/bin/claude","after_s":600,"max_per_day":4,"run_limit_s":1800}}"#,
+            r#"{"op":"observe_wake","workspace_id":"w","wake_id":"k","step":{"step":"finished","result":"exited"}}"#,
         ] {
             assert_eq!(authority(&command(json)), Authority::OwnerGrant, "{json}");
             let effect = owner_grant_effect(&command(json));

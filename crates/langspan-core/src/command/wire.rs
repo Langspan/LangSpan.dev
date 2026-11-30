@@ -12,6 +12,7 @@ use crate::{
 
 use crate::HeldRename;
 use crate::{GitTroubleKind, GitVerb, IntentPart};
+use crate::{WakeSetting, WakeStep};
 
 // Serde's internally tagged unit variants ignore extra fields. The empty struct
 // variant here preserves Command::Status while enforcing the wire contract.
@@ -303,6 +304,26 @@ pub(super) enum CommandWire {
     },
     AutoCheckDisable {
         workspace_id: String,
+    },
+    WakeEnable {
+        workspace_id: String,
+        setting: WakeSetting,
+    },
+    WakeDisable {
+        workspace_id: String,
+    },
+    ObserveWake {
+        workspace_id: String,
+        wake_id: String,
+        step: WakeStep,
+    },
+    WakeAttach {
+        session_id: String,
+        wake_id: String,
+    },
+    WakeAnswer {
+        session_id: String,
+        text: String,
     },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.
