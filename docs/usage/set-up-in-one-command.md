@@ -1,54 +1,88 @@
 # Set up in one command
 
+**For:** developers who want many agents to work in one checkout of a
+repository without overwriting each other.
+**Covers:** what `langspan setup` changes, its options and output, and the
+demo that shows a refusal without an agent.
+**Before you start:** install `langspan` from a
+[release](install-a-release.md#install-a-release) or a
+[source build](build-from-source.md#build-from-source). Close Claude Code
+first, as for [`install --apply`](connect-a-native-agent.md#all-repositories-for-this-user).
+
 LangSpan's default is many agents in one checkout of a repository
 ([ADR 0046](../adr/0046-shared-checkout-by-default.md)). Its hooks refuse
 overlapping edits there, and each agent commits only its own lines with
 `langspan commit --mine`
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
-With `langspan` on your PATH (a [release](install-a-release.md#install-a-release) or a [source
-build](build-from-source.md#build-from-source)), run:
+## Run setup
 
 ```sh
 langspan setup
 ```
 
-Setup prints one plan, about a screen long, and asks once,
-`Set this up? [Y/n]`:
+```mermaid
+flowchart LR
+    Setup["langspan setup"] -->|"prints"| Plan["One plan"]
+    Plan -->|"asks Set this up? [Y/n]"| You["You"]
+    You -->|"yes, or --yes"| Install["langspan install --skill<br/>for each host"]
+    Install -->|"then"| Svc["Login service<br/>starts the coordinator"]
+    Svc -->|"then"| Doctor["langspan doctor"]
+    You -->|"no terminal and no --yes"| Stop["Nothing changes"]
+```
 
-- the state directory;
-- the files `langspan install --skill` changes for each host whose
-  configuration directory exists, one line each: user-level hooks, the MCP
-  entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill);
-- the coordinator's login service: on macOS a LaunchAgent,
-  `~/Library/LaunchAgents/dev.langspan.coordinator.plist`; on Linux a
-  `systemd --user` unit, `~/.config/systemd/user/langspan.service` (under
-  `XDG_CONFIG_HOME` when set).
+*Figure 1. Setup prints one plan and asks once; only after a yes does it
+install the hooks, start the coordinator's login service and run
+`langspan doctor`.*
 
-`--verbose` shows each file's full text as well; the skill's text is shown
-once, however many hosts get a copy. If none of Claude Code, Codex or Cursor
-has a configuration directory, setup says so in one sentence and changes
-nothing: start one of them once and run setup again, or name a host with
-`--hosts`.
+The plan is about a screen long:
 
-It then applies the install, starts the service so the coordinator runs at
-every login and restarts after a failure, and runs `langspan doctor`. The
-service runs `langspan daemon --state-dir DIR` and appends its output to
+| Item | Detail |
+| --- | --- |
+| State directory | The directory every hook, CLI and MCP client uses. |
+| Host files | For each host whose configuration directory exists, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Login service on macOS | A LaunchAgent, `~/Library/LaunchAgents/dev.langspan.coordinator.plist`. |
+| Login service on Linux | A `systemd --user` unit, `~/.config/systemd/user/langspan.service` (under `XDG_CONFIG_HOME` when set). |
+
+If none of Claude Code, Codex or Cursor has a configuration directory, setup
+says so in one sentence and changes nothing. Start one of them once and run
+setup again, or name a host with `--hosts`.
+
+## What setup installs
+
+After a yes, setup applies the install and starts the login service. The
+coordinator then runs at every login and restarts after a failure. Setup
+ends by running `langspan doctor`.
+
+The service runs `langspan daemon --state-dir DIR` and appends its output to
 `daemon.log` in the state directory. On Linux without a user manager, setup
 installs no service, says so, and starts the coordinator in the background
-instead.
+instead. `langspan uninstall --apply` stops and removes the service with
+everything else.
 
-`--yes` applies the plan without asking, for scripts. Without a terminal and
-without `--yes`, setup prints the plan and changes nothing. A second run
-changes nothing and prints `Already set up; nothing to change.` Close Claude
-Code first, as for [`install --apply`](connect-a-native-agent.md#all-repositories-for-this-user).
-`--hosts`, `--home` and `--state-dir` work as they do for `install`; with
-`--home`, setup installs no login service. `langspan uninstall --apply` stops
-and removes the service with everything else. Right after setup no workspace
-is registered yet; that is normal, and `doctor` reports it as `ok`. The first
-hook of an agent session in a Git repository registers one. Setup ends on two
-lines: how to work, which is also the line `langspan install --apply` ends on,
-and the next step:
+## Options
+
+| Option | Effect |
+| --- | --- |
+| `--verbose` | Also shows each file's full text; the skill's text is shown once, however many hosts get a copy. |
+| `--yes` | Applies the plan without asking, for scripts. |
+| `--hosts` | As for `install`: names the hosts to set up. |
+| `--home` | As for `install`; with `--home`, setup installs no login service. |
+| `--state-dir` | As for `install`: the state directory to use. |
+| `--json` | Errors as one JSON line on stderr. |
+
+## Output
+
+| Case | Output |
+| --- | --- |
+| No terminal and no `--yes` | The plan; nothing changes. |
+| A second run | `Already set up; nothing to change.` |
+| No workspace yet | Normal right after setup; `doctor` reports it as `ok`. The first hook of an agent session in a Git repository registers one. |
+| A failure on a terminal | `langspan: ` and what failed and what to do. |
+| A failure otherwise, or with `--json` | One JSON line on stderr, `{"level":"error","message":...}`. |
+
+Setup ends on two lines. The first, how to work, is also the line
+`langspan install --apply` ends on; the second is the next step:
 
 ```text
 Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
@@ -58,10 +92,6 @@ Try it: langspan demo
 To give each agent its own worktree instead, see
 [when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
-On a terminal, a command that fails prints `langspan: ` and what failed and
-what to do. Otherwise, and with `--json`, the error is one JSON line on
-stderr, `{"level":"error","message":...}`.
-
 ## See a refusal without an agent
 
 To see LangSpan refuse an overlapping edit before you open an agent, run:
@@ -70,24 +100,54 @@ To see LangSpan refuse an overlapping edit before you open an agent, run:
 langspan demo
 ```
 
-The demo needs no agent CLI or sign-in. It makes a temporary directory with
-a home, a state directory and a small workspace of its own, and starts a
-coordinator there. It then sends the
-coordinator two example Claude Code sessions, `alice` and `bob`, through the
-same hook code an installed hook runs:
+The demo needs no agent CLI or sign-in, and it takes no options. It makes a
+temporary directory with a home, a state directory and a small workspace of
+its own, and starts a coordinator there. It then sends that coordinator two
+example Claude Code sessions, `alice` and `bob`, through the same hook code
+an installed hook runs.
 
-1. `alice` edits `src/session.rs` and holds the file.
-2. `bob` edits the same function. The hook refuses the edit and prints the
-   exact reason that `bob`'s agent would receive.
-3. `alice`'s edit is written, and the hold ends.
-4. `bob` reads the file with `alice`'s change and edits it again. The hook
-   admits that edit.
+```mermaid
+sequenceDiagram
+    participant A as alice
+    participant C as Demo coordinator
+    participant B as bob
+    A->>C: edits src/session.rs
+    C-->>A: admitted, holds the file
+    B->>C: edits the same function
+    C-->>B: refused, with the reason
+    A->>C: edit written
+    C-->>A: hold ends
+    B->>C: reads alice's change, edits again
+    C-->>B: admitted
+```
+
+*Figure 2. In `langspan demo`, `bob`'s overlapping edit is refused while
+`alice` holds the file, and admitted once `bob` has read her change.*
+
+| Step | What happens |
+| --- | --- |
+| 1 | `alice` edits `src/session.rs` and holds the file. |
+| 2 | `bob` edits the same function. The hook refuses the edit and prints the exact reason that `bob`'s agent would receive. |
+| 3 | `alice`'s edit is written, and the hold ends. |
+| 4 | `bob` reads the file with `alice`'s change and edits it again. The hook admits that edit. |
 
 The demo then stops its coordinator and removes the temporary directory. It
 doesn't connect to your coordinator, read your state directory or host
-settings, or touch your repositories: its coordinator gets the temporary
-home as `HOME`. It takes no options. If you stop it with Ctrl-C, remove the
-directory it names on its second line.
+settings, or touch your repositories: its coordinator gets the temporary home
+as `HOME`. If you stop it with Ctrl-C, remove the directory it names on its
+second line.
 
 An install script and a Homebrew formula that run `langspan setup` for you
 are not published yet ([ADR 0040](../adr/0040-one-command-setup.md)).
+
+## Check that it worked
+
+Run `langspan doctor` (setup runs it once already). Right after setup, the
+missing workspace is reported as `ok`; the first agent session in a Git
+repository registers one.
+
+## Next steps
+
+- [Connect a native agent](connect-a-native-agent.md)
+- [Commits in a shared checkout](commits-in-a-shared-checkout.md)
+- [Configuration and limits](configuration-and-limits.md)
