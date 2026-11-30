@@ -1,5 +1,15 @@
 # The live dashboard
 
+**For:** developers and owners who want to watch what the coordinator knows, and
+scripts that read its figures.
+**Covers:** `langspan dashboard`: the Live, Value and Moments views, the demo,
+`GET /api/events` and `GET /api/value`, the Replay view, GitHub data and the
+browser check.
+**Before you start:** a running coordinator
+([start the coordinator](start-the-coordinator.md)).
+
+## Open the dashboard
+
 `langspan dashboard` serves LangSpan Live, a read-only page of what this
 coordinator knows, on `127.0.0.1:7311`. It prints a URL with a token for this
 run; `--open` opens it in the browser.
@@ -8,268 +18,263 @@ run; `--open` opens it in the browser.
 langspan dashboard --open
 ```
 
-The page polls `GET /api/state` and `GET /api/events` every two seconds and
-has three views, switched by the Live, Value and Moments buttons under the
-header. Live opens first. The view is kept in the URL as `#live`, `#value` or
+```mermaid
+flowchart LR
+    Cmd["langspan dashboard"] -->|"prints URL with token"| Browser["Browser page"]
+    Browser -->|"GET /api/state, /api/events every 2 s"| Dash["Dashboard on 127.0.0.1:7311"]
+    Browser -->|"GET /api/value once a minute, Value view"| Dash
+    Dash -->|"reads"| Daemon["Coordinator"]
+```
+
+*Figure 1. The page polls the dashboard, which reads the coordinator; the token
+in the printed URL authorizes each request.*
+
+The page polls `GET /api/state` and `GET /api/events` every two seconds and has
+three views, switched by the Live, Value and Moments buttons under the header.
+Live opens first. The view is kept in the URL as `#live`, `#value` or
 `#moments`, so a link opens it; an old `#files` link opens Live.
 
-**Moments** replays the scenes in the events the Live view already read:
-briefings, held writes answered by an edit, changes heard, writes kept apart,
-messages, landings (the branch, the landed commit and the commits it took
-in) and held renames (each file, the old name and the new name, or "removed").
-A rename hold the feed doesn't name makes no scene. Each scene names its sessions, paths and the event numbers it
-came from, and time with no activity is cut to a minute. Left and Right move
-between scenes. Below the tour, the Scoreboard counts those events and names
-each count's source (the event log, or GitHub through `gh`). A figure nothing
-measures yet, such as merge conflicts, reads "Not measured", never 0. The view
-makes no request of its own.
+If the coordinator stops answering, the page keeps the last view, dims it and
+says since when. The page follows the system's light or dark theme; the theme
+button switches it.
 
-**Live** shows recorded work as it happens, in the homepage hero's design.
-Each local session is a lane, named by its branch or else its workspace, with
-its harness beneath; a session that has ended takes its workspace's branch,
-and sessions on one branch are numbered, such as "feat/billing (2)". A lane
-never shows the session's prompt or task line. Paths Git ignores, such as
-build output under `target/`, are left out, as everywhere else in LangSpan.
-The title bar counts the agents active now. Each card is one recorded step in words:
-"Read", "Edited", "Ran a command", "Write held" with the reason, and "Saved
-after re-reading" or "Saved on retry". Edits of one file, or reads, in a row
-within 20 s share a card with a count, such as "3 edits". A line joins each
-of an agent's cards to its next, dashed after a pause of more than 30 s. A
-coral wire labeled "Held" runs from the change that caused a held write to
-the held card; nothing else draws a wire, and work on another machine never
-does. An agent is active when it has a recorded tool step or lease in the
-last 10 minutes (a session that only started doesn't count); the line above
-the lanes counts the writes held in the same 10 minutes.
+## Moments
 
-- New work enters from the right while **Follow newest** is on. Any
-  interaction pauses it, and it resumes after 8 seconds, or once a card's
-  details close.
-- **+** and **−** zoom, **Fit** shows all the work, and dragging or pinching
-  pans and zooms. With the canvas focused, the arrow keys pan, `+` and `-`
-  zoom, `0` fits, and `L` follows the newest work.
-- At most 6 lanes show at once (3 on a phone). With more agents, the canvas
-  opens on the lanes with the most work in view at the newest step, and
-  keeps to them as work arrives until you scroll; once it has focus, the
-  wheel scrolls through the lanes, and **Follow newest** scrolls back. Ctrl
-  or Cmd with the wheel zooms.
-- Click a card, a wire's label or a lane name for its recorded details: the
-  file, the time, why a write was held (the refusal LangSpan recorded, such
-  as "another agent is editing it"), the other agent, and what the held agent
-  did next. Details never open on their own. A card's details end with
-  **More about this file**, collapsed: the sessions that touched the file in
-  its repository, its holds and refused edits, an interface notice on it and
-  the messages and notes about it, as the coordinator reports them now.
-- With reduced motion, or `?motion=static` added to the URL, the view shows
-  the newest work without motion.
+**Moments** replays the scenes in the events the Live view already read. The
+view makes no request of its own.
 
-The view keeps the newest 4,000 feed rows. On opening it reads only the
-log's tail: it finds the newest step, then reads back to the 10 minutes of
-recorded work before it (at most 4,000 rows), so a long log draws at once and
-shows its current work, not its oldest. Steps without a recorded time
-(a session starting, a lease) are never cards; a lane's details list them.
+| Scene | What it shows |
+| --- | --- |
+| Briefings | A briefing delivered. |
+| Held writes | A held write answered by an edit. |
+| Changes heard | A change another session was told about. |
+| Writes kept apart | Writes the coordinator kept apart. |
+| Messages | Messages between sessions. |
+| Landings | The branch, the landed commit and the commits it took in. |
+| Held renames | Each file, the old name and the new name, or "removed". A rename hold the feed doesn't name makes no scene. |
+
+Each scene names its sessions, paths and the event numbers it came from, and
+time with no activity is cut to a minute. Left and Right move between scenes.
+
+Below the tour, the Scoreboard counts those events and names each count's
+source (the event log, or GitHub through `gh`). A figure nothing measures yet,
+such as merge conflicts, reads "Not measured", never 0.
+
+## Live
+
+**Live** shows recorded work as it happens, in the homepage hero's design. Each
+local session is a lane, named by its branch or else its workspace, with its
+harness beneath; a session that has ended takes its workspace's branch, and
+sessions on one branch are numbered, such as "feat/billing (2)". A lane never
+shows the session's prompt or task line. Paths Git ignores, such as build
+output under `target/`, are left out, as everywhere else in LangSpan.
+
+```mermaid
+flowchart LR
+    Change["Edit by one agent"] -->|"coral wire, Held"| Held["Write held card of another agent"]
+    Held -->|"line, dashed after 30 s"| Next["That agent's next card"]
+```
+
+*Figure 2. The only wire between lanes runs from the change that caused a held
+write to the held card; lines inside a lane join one agent's cards.*
+
+The title bar counts the agents active now. Each card is one recorded step in
+words: "Read", "Edited", "Ran a command", "Write held" with the reason, and
+"Saved after re-reading" or "Saved on retry". Edits of one file, or reads, in a
+row within 20 s share a card with a count, such as "3 edits".
+
+| Element | Meaning |
+| --- | --- |
+| Line between an agent's cards | Joins each card to the agent's next, dashed after a pause of more than 30 s. |
+| Coral wire labelled "Held" | Runs from the change that caused a held write to the held card; nothing else draws a wire, and work on another machine never does. |
+| Active agent | One with a recorded tool step or lease in the last 10 minutes (a session that only started doesn't count). |
+| Line above the lanes | Counts the writes held in the same 10 minutes. |
+
+### Controls
+
+| Control | Behavior |
+| --- | --- |
+| **Follow newest** | New work enters from the right while it is on. Any interaction pauses it, and it resumes after 8 seconds, or once a card's details close. |
+| **+**, **−**, **Fit** | Zoom, and show all the work; dragging or pinching pans and zooms. |
+| Keys, canvas focused | Arrow keys pan, `+` and `-` zoom, `0` fits, `L` follows the newest work. |
+| Lanes | At most 6 show at once (3 on a phone). With more agents, the canvas opens on the lanes with the most work in view at the newest step, and keeps to them as work arrives until you scroll; once it has focus, the wheel scrolls through the lanes, and **Follow newest** scrolls back. Ctrl or Cmd with the wheel zooms. |
+| Click a card, a wire's label or a lane name | Opens its recorded details: the file, the time, why a write was held (the refusal LangSpan recorded, such as "another agent is editing it"), the other agent, and what the held agent did next. Details never open on their own. |
+| **More about this file** | Collapsed, at the end of a card's details: the sessions that touched the file in its repository, its holds and refused edits, an interface notice on it and the messages and notes about it, as the coordinator reports them now. |
+| Reduced motion, or `?motion=static` in the URL | The view shows the newest work without motion. |
+
+The view keeps the newest 4,000 feed rows. On opening it reads only the log's
+tail: it finds the newest step, then reads back to the 10 minutes of recorded
+work before it (at most 4,000 rows), so a long log draws at once and shows its
+current work, not its oldest. Steps without a recorded time (a session starting,
+a lease) are never cards; a lane's details list them.
+
+### Not coordinated
 
 **Not coordinated**, under the Live canvas, shows only while there is a
-problem: the install command for each agent host without LangSpan hooks, and
-a **Hooks turned away** card for a checkout whose hooks the coordinator
-turned away in the last 30 minutes (issue #714). Its hooks name a
-workspace ID that is registered at another root, often a checkout this one
-replaced. No session there is registered, so none is counted, briefed or
-admitted, and the Active sessions count says so. The card names both roots
-and gives the `langspan workspace move` command that rebinds the ID; for a
-checkout that is not a replacement, reinstall its hooks with an ID of its
-own. The daemon keeps the last 4 such checkouts in memory, not in its log.
-The Value view's Coordination section names the same checkouts, since its
-figures leave their sessions out (issue #726). A checkout that replaced a
-deleted linked worktree of the same repository is not turned away: its first
-hook moves the workspace to it.
-If the coordinator stops answering, the page keeps the last view,
-dims it and says since when. The page follows the system's light or dark
-theme; the theme button switches it.
+problem: the install command for each agent host without LangSpan hooks, and a
+**Hooks turned away** card for a checkout whose hooks the coordinator turned
+away in the last 30 minutes (issue #714).
+
+```mermaid
+flowchart LR
+    Hook["Hook from a checkout"] -->|"workspace ID registered at another root"| Daemon["Coordinator"]
+    Daemon -->|"turns it away, keeps last 4 in memory"| Card["Hooks turned away card"]
+    Card -->|"gives"| Move["langspan workspace move ID NEW_ROOT"]
+```
+
+*Figure 3. A checkout whose hooks name an ID registered elsewhere is turned
+away and shown on the card with the command that rebinds the ID.*
+
+Its hooks name a workspace ID that is registered at another root, often a
+checkout this one replaced. No session there is registered, so none is counted,
+briefed or admitted, and the Active sessions count says so. The card names both
+roots and gives the `langspan workspace move` command that rebinds the ID; for
+a checkout that is not a replacement, reinstall its hooks with an ID of its own.
+
+The daemon keeps the last 4 such checkouts in memory, not in its log. The Value
+view's Coordination section names the same checkouts, since its figures leave
+their sessions out (issue #726). A checkout that replaced a deleted linked
+worktree of the same repository is not turned away: its first hook moves the
+workspace to it.
+
+## Value
 
 **Value** draws `GET /api/value` (below), read once a minute while the view
-shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). Top to bottom
+shows ([ADR 0045](../adr/0045-dashboard-value-view.md)). From top to bottom
 (issue #743):
 
-1. **Value delivered**: the features and fixes the last 24 hours' releases
-   delivered, beside the 24 hours before; the features and fixes landed but
-   in no release yet, and how long the oldest of them has waited; and each
-   release of the 7 days, newest first, as a bar of its features and fixes
-   under a hatched bar of the waiting work. "Every release" adds enablers.
-2. **Delivery performance**: DORA's four keys over the 7 days, deployment
-   frequency, lead time from landing to release, change failure rate and
-   time to restore, each with its band (elite, high, medium or low) and a
-   line of its 7 days; then a small chart of each by day, the batch size
-   (landings per promotion), and every day's numbers.
-3. **Work mix**: the landings of the last 24 hours and 7 days by kind
-   (features, bugs, enablers, no type) as one bar each, with the target's
-   two marks, from `.langspan/work-mix.json` or the default of 70, 20 and
-   10; then the numbers, and the landings by Conventional Commits type;
-   then the sessions working now against the file's limit per area, by the
-   area of the issue each one's prompt names (with GitHub data on).
-4. **Backlog**: open issues by type, and the ten open ones the repository
-   ranks highest by WSJF, by issue number (with GitHub data on).
-5. **Coordination**: what LangSpan did between agents, then the landing
-   queue: the landings waiting for the integration branch to turn green and
-   how long, and how each queued landing that ran ended and how long it
-   waited.
+| Section | What it shows |
+| --- | --- |
+| 1. **Value delivered** | The features and fixes the last 24 hours' releases delivered, beside the 24 hours before; the features and fixes landed but in no release yet, and how long the oldest of them has waited; and each release of the 7 days, newest first, as a bar of its features and fixes under a hatched bar of the waiting work. "Every release" adds enablers. |
+| 2. **Delivery performance** | DORA's four keys over the 7 days: deployment frequency, lead time from landing to release, change failure rate and time to restore, each with its band (elite, high, medium or low) and a line of its 7 days; then a small chart of each by day, the batch size (landings per promotion), and every day's numbers. |
+| 3. **Work mix** | The landings of the last 24 hours and 7 days by kind (features, bugs, enablers, no type) as one bar each, with the target's two marks, from `.langspan/work-mix.json` or the default of 70, 20 and 10; then the numbers, and the landings by Conventional Commits type; then the sessions working now against the file's limit per area, by the area of the issue each one's prompt names (with GitHub data on). |
+| 4. **Backlog** | Open issues by type, and the ten open ones the repository ranks highest by WSJF, by issue number (with GitHub data on). |
+| 5. **Coordination** | What LangSpan did between agents, then the landing queue: the landings waiting for the integration branch to turn green and how long, and how each queued landing that ran ended and how long it waited. |
 
-Then how these are measured, collapsed. Each of the last 24 hours' release
-counts shows its change from the 24 hours before: an arrow for the
-direction, green when better, red when worse and gray where there is no
-better direction. Each chart has a dotted least-squares trend over its
-closed days or windows (at least 3) and, where one is set, its target, and
-each section has a table of its numbers. A change failure rate bar is red
-only above its target. Each chart
-is drawn at the width it is shown at, so its labels are 11 px on every
-screen, and drawn again when that width changes. A region shows a skeleton while loading, "No value yet" while
-empty, and the reason with **Read it again** when its source can't be read.
-While GitHub data is off, its figures keep their place with a dash or a gray
-chart and a **Connect GitHub** link; the button opens three steps to copy:
-install `gh`, `gh auth login`, and the command that turns GitHub data on.
+Then how these are measured, collapsed.
+
+| Drawing rule | Detail |
+| --- | --- |
+| Change from before | Each of the last 24 hours' release counts shows its change from the 24 hours before: an arrow for the direction, green when better, red when worse and gray where there is no better direction. |
+| Trend | Each chart has a dotted least-squares trend over its closed days or windows (at least 3) and, where one is set, its target. |
+| Tables | Each section has a table of its numbers. |
+| Change failure rate | A bar is red only above its target. |
+| Width | Each chart is drawn at the width it is shown at, so its labels are 11 px on every screen, and drawn again when that width changes. |
+| States | A region shows a skeleton while loading, "No value yet" while empty, and the reason with **Read it again** when its source can't be read. |
+| GitHub off | Its figures keep their place with a dash or a gray chart and a **Connect GitHub** link; the button opens three steps to copy: install `gh`, `gh auth login`, and the command that turns GitHub data on. |
+
+## The demo
 
 `langspan dashboard --demo` serves the same page with four fictional scenes,
-labeled "Simulated data", for demonstrations, in the Files panels the live
-page used to show as a view of their own. They have four parts:
+labeled "Simulated data", for demonstrations, in the Files panels the live page
+used to show as a view of their own. They have four parts:
 
-- **Counts.** Active sessions (the coordinator's count on every machine),
-  shared paths, held files, refusals, interface notices, checks and landings.
-  Each count adds the rows shown to the rows the view left out. Refusals are
-  searched in the newest 5,000 recorded events and receipts; a `+` after the
-  count means more exist than are listed, so the number is a lower bound.
-  "How the counts are made", under the panels, defines each one.
-- **Traffic scope.** Sessions in rows, grouped by workspace on this machine
-  and by teammate, and file paths in columns. A column is one path in one
-  repository, so linked worktrees share it and an unrelated repository's file
-  of the same name does not. A session row names its harness and short
-  session ID, then its branch, or else its workspace (a teammate's machine),
-  never its prompt or task line. Each cell names its signal in text: refused,
-  held, teammate editing, shared, interface notice, teammate published or
-  recent. By default the matrix shows only paths with a coordination signal
-  and sessions current in this run; the filters show every observed path,
-  every listed session, this machine or teammates, and narrow paths by text.
-  At most 40 path columns are drawn, with a count of the rest.
-- **Coordination evidence.** Refusals, interface notices, checks, landings,
-  push turns, messages and notes, newest first where a time was recorded and
-  with a dash where none was. It is the current view, not an event log. Its
-  footer carries this month's refusal count (see "Refusals this month").
-- **Inspector.** Select a path, a cell, a session or a record to see its
-  evidence: who touched it, holds, refusals, the interface change and the
-  files that name it, messages about it, and the limits of each record.
+| Part | What it shows |
+| --- | --- |
+| **Counts** | Active sessions (the coordinator's count on every machine), shared paths, held files, refusals, interface notices, checks and landings. Each count adds the rows shown to the rows the view left out. Refusals are searched in the newest 5,000 recorded events and receipts; a `+` after the count means more exist than are listed, so the number is a lower bound. "How the counts are made", under the panels, defines each one. |
+| **Traffic scope** | Sessions in rows, grouped by workspace on this machine and by teammate, and file paths in columns. A column is one path in one repository, so linked worktrees share it and an unrelated repository's file of the same name does not. A session row names its harness and short session ID, then its branch, or else its workspace (a teammate's machine), never its prompt or task line. Each cell names its signal in text: refused, held, teammate editing, shared, interface notice, teammate published or recent. By default the matrix shows only paths with a coordination signal and sessions current in this run; the filters show every observed path, every listed session, this machine or teammates, and narrow paths by text. At most 40 path columns are drawn, with a count of the rest. |
+| **Coordination evidence** | Refusals, interface notices, checks, landings, push turns, messages and notes, newest first where a time was recorded and with a dash where none was. It is the current view, not an event log. Its footer carries this month's refusal count (see [refusals this month](refusals-this-month.md)). |
+| **Inspector** | Select a path, a cell, a session or a record to see its evidence: who touched it, holds, refusals, the interface change and the files that name it, messages about it, and the limits of each record. |
 
-Selection, keyboard focus and scroll position survive each new scene. The
-demo reads nothing from the coordinator, and its `/api/state` and
-`/api/events` answer 404. The live page never contains the demo scenes.
+Selection, keyboard focus and scroll position survive each new scene. The demo
+reads nothing from the coordinator, and its `/api/state` and `/api/events`
+answer 404. The live page never contains the demo scenes.
 
-`GET /api/events?after=SEQ&limit=N` serves the coordinator's event log in seq
-order, for the Live view or a script: `after` defaults
-to 0, `limit` to 100 (at most 1000), and the next poll asks after the reply's
-`next`. A page can hold fewer rows than asked; read until one comes back
-empty. Each row carries only the event's seq, type, session, workspace,
-time and file paths, never prompt summaries or message text, and leaves out
-the paths Git ignores in the row's workspace. Version 2 adds,
-where the event records them, a refusal's `peer_session_id` and `refusal`
-kind, an operation's `tool` and `result`, a read or write's `origin`, and a
-clock anchor's `wall_ms` and `clock_ms`. It needs the
-same token and `Host` as `/api/state` ([ADR 0013](../adr/0013-dashboard.md)).
+## The API
 
-`GET /api/value` serves the figures of the Value view, version 1, with the
-same token and `Host` rule. It counts 4-hour windows aligned to UTC over the
-last seven days, and the last and previous 24 hours (the newest six windows
-and the six before them). Each of its sections names its source and its
-`state`, so a source that can't be read says why and the others still
-answer:
+Both endpoints need the token from the printed URL and the dashboard's `Host`
+([ADR 0013](../adr/0013-dashboard.md)).
 
-- `coordination`: from the coordinator's event log, refused writes and how
-  many the same session later completed (it was granted a lease on one of
-  the refused paths), interface notices and those with dependents,
-  briefings, messages, and agents working at once. Each event is placed on
-  the wall clock through the newest `clock_anchored` row before it, as the
-  Live view places it; events before the first anchor count as `undated`.
-- `delivery`: from Git in the repository at `--root` (default: the current
-  directory), the first-parent commits of `--onto` (default: the branch
-  `origin/HEAD` names) as merged changes, its tags as releases, and lead
-  time from a change's landing to the first tag that contains it (issue
-  #743). `delivery.releases` counts, for each release, the changes it was
-  the first to contain by class; `delivery.waiting` counts the changes no
-  release contains yet, how many of them are on `--onto`, and when the
-  oldest landed. `delivery.dora` has each of the last seven days' figures,
-  the week's (`last_7d`) and its DORA band (`bands`: releases elite at
-  seven a week and high at one; lead time elite under 24 hours, high under
-  a week and medium under 30 days), and `batch`, the median landings per
-  promotion.
-  When changes land on another branch first and reach `--onto` as squashes,
-  name it with `git config langspan.dashboardLanded origin/trunk` (read at
-  each request). Its first-parent commits are then the changes (a merge of
-  `--onto` back into it is none), `landed_on` names it, and a landing is
-  released by the first tag of an `--onto` commit whose tree is the
-  landing's or a newer landing's, as a squash's is. That first `--onto`
-  commit promotes it: `delivery.promotions` lists each promotion of the
-  last seven days with its batch, the landings it was the first to carry.
-  `delivery.policy` is the work mix the repository aims for, read from
-  `.langspan/work-mix.json` as committed on that branch (issue #741), such as
-  `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`; the
-  shares are percent and add up to 100, and any other key or version is
-  refused with what is wrong. Version 2 adds `"wip": {"per_area": N}`, the
-  most sessions working in one area at once, from 1 to 64, given as
-  `per_area`. Its `state` is `none`, with the default of 70,
-  20 and 10 and how to declare one, when the branch has no such file. Each window of `delivery.mix` counts
-  the landings by class in `classes`: `feat` is a feature, `fix` a bug fix,
-  `test`, `docs`, `refactor`, `chore` and `ci` are enablers, and a change of
-  any other type, or none, is `unclassified`.
-- `wip`: the sessions working now (a tool step in the last 10 minutes) and
-  how many of them name no issue, then, with GitHub data on, `areas`: for
-  each `area:` label of the issues their latest prompts name, its sessions,
-  its issue numbers, and `over` when the sessions pass `per_area`. Sessions
-  on an issue with no area label, or one GitHub didn't list, are in
-  `no_area`. `classes` counts the sessions by their issue's kind: a
-  `type: story` is a feature, `type: enabler` an enabler, `bug` or
-  `type: bug` a bug, and anything else `unclassified`. Only the issue number
-  is kept from a prompt; area label names are shown as text, at most 80
-  characters.
-- `queue`: the landings `land` queued while the integration branch was red
-  (issue #814), read from the state directory's `land-queue/`. `waiting`
-  has each one still waiting, oldest first, with its commit count and how
-  long it has waited; `ran` has each one that ran in the seven days, newest
-  first (at most 50), with how long it waited and its result (`landed`,
-  `conflict`, a gate failure, or `not_run`). The last and previous 24 hours
-  count those that ran, those that landed, and the median and longest wait.
-- `tokens`: tokens and tokens per change, counted from the Claude Code
-  transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them,
-  with the uncached input, cache reads and output per change apart.
-- `github`: change failure rate, recovery time, the backlog and pull request
-  flow, from GitHub through your own `gh` sign-in. It is off until you turn
-  it on (below). `github.dora` has the seven days of change failure rate and
-  recovery time with the week's bands (failure rate elite to 5%, high to 10%
-  and medium to 15%; recovery elite under an hour, high under a day and
-  medium under a week). `github.open_by_type` counts open issues by their
-  `type: story`, `type: bug`, `type: enabler` or `type: epic` label (a `bug`
-  label counts as a bug), and the rest as `untyped`. `github.ranking` lists
-  the ten open issues with the highest weighted shortest job first (WSJF)
-  from `.langspan/wsjf.json` on the landing branch, such as
-  `{"version": 1, "ranked": [{"issue": 12, "value": 8, "time": 5, "risk": 3, "size": 2}]}`:
-  WSJF is the value, time criticality and risk reduction added up and divided
-  by the size, to one decimal. Its `state` is `none`, with how to declare
-  one, when the branch has no such file.
+| Endpoint | Serves |
+| --- | --- |
+| `GET /api/events?after=SEQ&limit=N` | The coordinator's event log in seq order, for the Live view or a script. |
+| `GET /api/value` | The figures of the Value view, version 1. |
+
+### Events
+
+`after` defaults to 0, `limit` to 100 (at most 1000), and the next poll asks
+after the reply's `next`. A page can hold fewer rows than asked; read until one
+comes back empty. Each row carries only the event's seq, type, session,
+workspace, time and file paths, never prompt summaries or message text, and
+leaves out the paths Git ignores in the row's workspace. Version 2 adds, where
+the event records them, a refusal's `peer_session_id` and `refusal` kind, an
+operation's `tool` and `result`, a read or write's `origin`, and a clock
+anchor's `wall_ms` and `clock_ms`.
+
+### Value figures
+
+`GET /api/value` counts 4-hour windows aligned to UTC over the last seven days,
+and the last and previous 24 hours (the newest six windows and the six before
+them). Each of its sections names its source and its `state`, so a source that
+can't be read says why and the others still answer.
+
+```mermaid
+flowchart LR
+    Log["Event log"] -->|"coordination"| Value["GET /api/value"]
+    Git["Git at --root"] -->|"delivery, queue"| Value
+    Transcripts["Claude Code transcripts"] -->|"tokens"| Value
+    Gh["GitHub through gh, off by default"] -->|"github, wip areas"| Value
+    Value -->|"each section names its source and state"| Reader["Page or script"]
+```
+
+*Figure 4. Each section of the answer comes from one source and says whether
+that source could be read.*
+
+| Section | Content |
+| --- | --- |
+| `coordination` | From the coordinator's event log: refused writes and how many the same session later completed (it was granted a lease on one of the refused paths), interface notices and those with dependents, briefings, messages, and agents working at once. Each event is placed on the wall clock through the newest `clock_anchored` row before it, as the Live view places it; events before the first anchor count as `undated`. |
+| `delivery` | From Git in the repository at `--root` (default: the current directory), the first-parent commits of `--onto` (default: the branch `origin/HEAD` names) as merged changes, its tags as releases, and lead time from a change's landing to the first tag that contains it (issue #743). Details below. |
+| `wip` | The sessions working now (a tool step in the last 10 minutes) and how many of them name no issue, then, with GitHub data on, `areas`: for each `area:` label of the issues their latest prompts name, its sessions, its issue numbers, and `over` when the sessions pass `per_area`. Sessions on an issue with no area label, or one GitHub didn't list, are in `no_area`. `classes` counts the sessions by their issue's kind: a `type: story` is a feature, `type: enabler` an enabler, `bug` or `type: bug` a bug, and anything else `unclassified`. Only the issue number is kept from a prompt; area label names are shown as text, at most 80 characters. |
+| `queue` | The landings `land` queued while the integration branch was red (issue #814), read from the state directory's `land-queue/`. `waiting` has each one still waiting, oldest first, with its commit count and how long it has waited; `ran` has each one that ran in the seven days, newest first (at most 50), with how long it waited and its result (`landed`, `conflict`, a gate failure, or `not_run`). The last and previous 24 hours count those that ran, those that landed, and the median and longest wait. |
+| `tokens` | Tokens and tokens per change, counted from the Claude Code transcripts as [`langspan tokens`](tokens-per-merged-change.md) counts them, with the uncached input, cache reads and output per change apart. |
+| `github` | Change failure rate, recovery time, the backlog and pull request flow, from GitHub through your own `gh` sign-in. It is off until you turn it on ([GitHub data](#github-data)). |
+
+#### The `delivery` section
+
+| Field | Content |
+| --- | --- |
+| `delivery.releases` | For each release, the changes it was the first to contain by class. |
+| `delivery.waiting` | The changes no release contains yet, how many of them are on `--onto`, and when the oldest landed. |
+| `delivery.dora` | Each of the last seven days' figures, the week's (`last_7d`) and its DORA band (`bands`: releases elite at seven a week and high at one; lead time elite under 24 hours, high under a week and medium under 30 days), and `batch`, the median landings per promotion. |
+| `delivery.mix` | Each window counts the landings by class in `classes`: `feat` is a feature, `fix` a bug fix, `test`, `docs`, `refactor`, `chore` and `ci` are enablers, and a change of any other type, or none, is `unclassified`. |
+| `delivery.promotions` | Each promotion of the last seven days with its batch, the landings it was the first to carry (when a landing branch is named, below). |
+| `delivery.policy` | The work mix the repository aims for, read from `.langspan/work-mix.json` as committed on that branch (issue #741), such as `{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}`; the shares are percent and add up to 100, and any other key or version is refused with what is wrong. Version 2 adds `"wip": {"per_area": N}`, the most sessions working in one area at once, from 1 to 64, given as `per_area`. Its `state` is `none`, with the default of 70, 20 and 10 and how to declare one, when the branch has no such file. |
+
+When changes land on another branch first and reach `--onto` as squashes, name
+it with `git config langspan.dashboardLanded origin/trunk` (read at each
+request). Its first-parent commits are then the changes (a merge of `--onto`
+back into it is none), `landed_on` names it, and a landing is released by the
+first tag of an `--onto` commit whose tree is the landing's or a newer
+landing's, as a squash's is. That first `--onto` commit promotes it.
+
+#### The `github` section
+
+| Field | Content |
+| --- | --- |
+| `github.dora` | The seven days of change failure rate and recovery time with the week's bands (failure rate elite to 5%, high to 10% and medium to 15%; recovery elite under an hour, high under a day and medium under a week). |
+| `github.open_by_type` | Open issues by their `type: story`, `type: bug`, `type: enabler` or `type: epic` label (a `bug` label counts as a bug), and the rest as `untyped`. |
+| `github.ranking` | The ten open issues with the highest weighted shortest job first (WSJF) from `.langspan/wsjf.json` on the landing branch, such as `{"version": 1, "ranked": [{"issue": 12, "value": 8, "time": 5, "risk": 3, "size": 2}]}`: WSJF is the value, time criticality and risk reduction added up and divided by the size, to one decimal. Its `state` is `none`, with how to declare one, when the branch has no such file. |
 
 The answer lists its confounders. The same log, history, transcripts, GitHub
-answers and time give the same answer; `fixtures/value-v1.json` pins its
-shape. No figure is judged by a model.
+answers and time give the same answer; `fixtures/value-v1.json` pins its shape.
+No figure is judged by a model.
 
-To read it without the page, send the token from the printed URL (the value
-after `?t=`) in the `X-LangSpan-Token` header:
+### Read it without the page
+
+Send the token from the printed URL (the value after `?t=`) in the
+`X-LangSpan-Token` header:
 
 ```sh
 curl -s -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7398/api/value
 ```
 
-The following response comes from langspan 0.16.2 serving
-`langspan dashboard --root REPO --listen 127.0.0.1:7398` for a temporary
-repository: two commits on `origin/main`, the tag `v0.1.0` and one refused
-write. It is shortened: the per-window arrays, `previous_24h`, `mix`,
-`dora`, `promotions`, `policy`, `confounders` and some `source` and `detail`
-fields are left out, and the temporary paths are shown as `REPO` and `HOME`.
-With no Claude Code transcripts in that home, `tokens` says why it failed,
-and the other sections still answer:
+The following response comes from langspan 0.16.2 serving `langspan dashboard
+--root REPO --listen 127.0.0.1:7398` for a temporary repository: two commits on
+`origin/main`, the tag `v0.1.0` and one refused write. It is shortened: the
+per-window arrays, `previous_24h`, `mix`, `dora`, `promotions`, `policy`,
+`confounders` and some `source` and `detail` fields are left out, and the
+temporary paths are shown as `REPO` and `HOME`. With no Claude Code transcripts
+in that home, `tokens` says why it failed, and the other sections still answer:
 
 ```json
 {"version": 1, "asof": "2026-11-29T19:30Z", "window_hours": 4,
@@ -285,35 +290,46 @@ and the other sections still answer:
 `langspan dashboard --replay DIR` adds a Replay view: two recorded benchmark
 runs of one task side by side, one in the `worktrees` arm and one in the
 `langspan` arm. `DIR` is a benchmark `--output` directory, or a directory of
-such runs, each with a `record.json`. The dashboard takes the newest run of
-each arm, preferring two of the same family, seed and session count. Each
-column shows the run's date, host, model and number of runs, where LangSpan
-held a write, a timeline, and the oracle's three figures: stale-name writes
-admitted, whether the combined build passed, and the time to fix the last
-caller. A dry run, a stand-in agent or a run that did not finish shows why it
-has no numbers, never a zero. Without `--replay` the view is not offered and
-`GET /api/replay` answers 404. It is GET only, behind the token, and a
-record's text is drawn as text. No run record from a real Claude Code run is
-retained yet, so the tests use records they write themselves.
+such runs, each with a `record.json`. The dashboard takes the newest run of each
+arm, preferring two of the same family, seed and session count.
+
+| Aspect | Detail |
+| --- | --- |
+| Each column | The run's date, host, model and number of runs, where LangSpan held a write, a timeline, and the oracle's three figures: stale-name writes admitted, whether the combined build passed, and the time to fix the last caller. |
+| No numbers | A dry run, a stand-in agent or a run that did not finish shows why it has no numbers, never a zero. |
+| Without `--replay` | The view is not offered and `GET /api/replay` answers 404. |
+| Access | GET only, behind the token; a record's text is drawn as text. |
+| Evidence | No run record from a real Claude Code run is retained yet, so the tests use records they write themselves. |
 
 ### GitHub data
 
-GitHub data is off by default, and nothing is sent over the network while it
-is off. To turn it on for the repository at `--root`, run:
+GitHub data is off by default, and nothing is sent over the network while it is
+off. To turn it on for the repository at `--root`, run:
 
 ```sh
 git config langspan.dashboardGithub true
 ```
 
+```mermaid
+flowchart LR
+    Setting["git config langspan.dashboardGithub"] -->|"read at each request"| Dash["Dashboard"]
+    Dash -->|"gh auth status, then read-only gh api --method GET"| Gh["gh, your own sign-in"]
+    Gh -->|"CI runs, issues, closed pull requests"| Dash
+    Dash -->|"kept 10 minutes, a failure 1 minute"| Value["github section"]
+```
+
+*Figure 5. With the setting on, the dashboard asks `gh` read-only questions and
+keeps each reading for a while; `gh` holds the credential.*
+
 The setting is read from Git's configuration at each request, so it takes
-effect at the next reload; `git config --unset langspan.dashboardGithub`
-turns it off again. The dashboard then runs the GitHub CLI, `gh`, from its
-`PATH`, never through a shell, as `gh auth status --hostname github.com` (its
-exit code is the only part read) and as read-only `gh api --method GET`
-calls. It asks for the repository the `origin` remote names: main's completed
-CI runs, the issues changed in the last seven days and every open issue, and
-the closed pull requests. `gh` keeps your sign-in; LangSpan never reads,
-stores or prints a credential.
+effect at the next reload; `git config --unset langspan.dashboardGithub` turns
+it off again. The dashboard then runs the GitHub CLI, `gh`, from its `PATH`,
+never through a shell, as `gh auth status --hostname github.com` (its exit code
+is the only part read) and as read-only `gh api --method GET` calls. It asks
+for the repository the `origin` remote names: main's completed CI runs, the
+issues changed in the last seven days and every open issue, and the closed pull
+requests. `gh` keeps your sign-in; LangSpan never reads, stores or prints a
+credential.
 
 `github.state` says where it stands, with `command`, the exact command that
 turns it on:
@@ -326,29 +342,43 @@ turns it on:
 | `on` | The figures follow. | Nothing. |
 | `error` | The setting is not `true` or `false`, the origin is not on GitHub, or a `gh` call failed, ran out of time or answered something else; `error` says which. No figures are shown. | Fix what `error` names, then reload. |
 
-When on, the section has the same windows and days as the others: main's
-completed and failed runs, the change failure rate in percent (failed main
-runs over completed ones, of every workflow), the median recovery time in
-minutes (from the first failed run of a red streak finishing to the next
-successful run finishing), merged pull requests by `feat` and `fix`, their
-median cycle time from opening to merge, issues filed, bugs filed, issues
-closed, open issues and open `review follow-up` issues. The backlog adds the
-burn-up: issues filed and closed since the first window, and open, at each
-hour, and every 6 hours those filed by kind. A kind comes from fixed label
-names and fixed words in the title; titles, bodies and logins are never kept
-or served. `dropped` counts items GitHub answered in another shape, and
-`truncated` says a kind had more than 1,000 items and the oldest were not
-read.
+When on, the section has the same windows and days as the others:
 
-Each `gh` call has 20 seconds and 8 MiB of output, and one reading has 60
-seconds. A reading is kept for 10 minutes, and a failure or a missing sign-in
-for 1 minute, before `gh` is asked again. Each call's endpoint, exit code and
-duration are logged to stderr, never its answer.
+| Figure | Detail |
+| --- | --- |
+| CI | Main's completed and failed runs. |
+| Change failure rate | In percent: failed main runs over completed ones, of every workflow. |
+| Recovery time | The median in minutes, from the first failed run of a red streak finishing to the next successful run finishing. |
+| Pull requests | Merged pull requests by `feat` and `fix`, and their median cycle time from opening to merge. |
+| Issues | Filed, bugs filed, closed, open, and open `review follow-up` issues. |
+| Backlog burn-up | Issues filed and closed since the first window, and open, at each hour, and every 6 hours those filed by kind. A kind comes from fixed label names and fixed words in the title; titles, bodies and logins are never kept or served. |
+| `dropped`, `truncated` | `dropped` counts items GitHub answered in another shape; `truncated` says a kind had more than 1,000 items and the oldest were not read. |
+
+| Bound | Value |
+| --- | --- |
+| Each `gh` call | 20 seconds and 8 MiB of output. |
+| One reading | 60 seconds. |
+| A reading is kept | 10 minutes; a failure or a missing sign-in, 1 minute, before `gh` is asked again. |
+| Logging | Each call's endpoint, exit code and duration go to stderr, never its answer. |
+
+## The browser check
 
 `scripts/dashboard-browser-check.mjs` drives the real binary and a headless
-browser that speaks the DevTools protocol (`--browser PATH`; Node 22 or
-later, no packages) at 390, 820, 1024, 1280 and 1680 px in both themes. It checks hostile text, polling, refused tokens,
-the stale view, selection and focus across refreshes, page-level overflow,
-requests beyond the page's origin and accessibility rules, and saves
-screenshots under `target/dashboard-browser`. `--axe PATH` also runs
-axe-core; `--state-dir DIR` only reads an existing coordinator.
+browser that speaks the DevTools protocol (`--browser PATH`; Node 22 or later,
+no packages) at 390, 820, 1024, 1280 and 1680 px in both themes. It checks
+hostile text, polling, refused tokens, the stale view, selection and focus
+across refreshes, page-level overflow, requests beyond the page's origin and
+accessibility rules, and saves screenshots under `target/dashboard-browser`.
+`--axe PATH` also runs axe-core; `--state-dir DIR` only reads an existing
+coordinator.
+
+## Check that it worked
+
+`langspan dashboard --open` opens the Live view with the token in its URL, and
+`curl` with the `X-LangSpan-Token` header returns JSON from `/api/value`.
+
+## Next steps
+
+- [The day so far](the-day-so-far.md)
+- [The coordination report](the-coordination-report.md)
+- [Move, switch and remove a workspace](move-switch-and-remove-a-workspace.md)
