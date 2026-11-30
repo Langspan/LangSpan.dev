@@ -117,7 +117,8 @@ row F8: LangSpan now opens that one pull request when asked.
 
 **`langspan promote` keeps one pull request from the integration branch to
 the remote's default branch, and `--merge` asks GitHub to merge it once
-every check on its head has passed. It never pushes.**
+every check on its head has passed. It pushes nothing, unless the
+repository asks for snapshots (below).**
 
 - **What it lists.** The integration branch's commits that the default
   branch lacks and that no merged promotion took, merge commits left out.
@@ -227,3 +228,19 @@ change from holding back the rest. The cost is a gate run per half when a
 batch fails, at most 15 for a batch of 8; a merge queue that tests batches
 speculatively in parallel would be faster, and needs more than one machine's
 worth of builds.
+
+## Snapshots and release titles
+
+Issue #877, 30 November 2026. On this repository a landing arrives every few
+minutes and CI's full lane takes half an hour, so a pull request from `trunk`
+itself never kept one head long enough to pass, and its "Landed on trunk"
+title made release-please skip five promotions. With `"snapshot": true`,
+`promote` pushes a new branch `promote/COMMIT` at one head and opens the pull
+request from it; the branch is never moved or forced, and a failed one is
+closed and replaced by the newest head. The title is conventional, and
+`"commit_override": true` lists each landed conventional subject for
+release-please. A change to this repository's CI, merged on its own, gives a
+pull request from a `promote/` branch the full lane, so main's required checks
+are the full lane's; until then a snapshot runs the pull-request lane. Pushing
+a branch is a new write to the remote; the threat model's promotion section
+bounds it.

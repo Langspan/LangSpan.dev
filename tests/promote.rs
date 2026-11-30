@@ -411,3 +411,97 @@ fn nothing_is_opened_when_the_default_branch_has_every_change() {
     );
     assert!(world.calls().iter().all(|call| call[1] == "list"));
 }
+
+/// With `snapshot` (issue #877), the pull request comes from
+/// `promote/<commit>`, a branch pushed once at the integration branch's head
+/// and never moved, so landings that arrive meanwhile don't restart its
+/// checks. An open snapshot is kept while its checks run, even when the
+/// integration branch moved on; a failed one is closed and replaced by the
+/// newest head. With `commit_override`, the body lists each landed
+/// conventional commit for release-please, and the title is conventional.
+#[test]
+fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
+    let (world, old, c) = World::new();
+    let work = world.work();
+    let config = json!({"version": 1, "onto": "trunk", "gate": ["true"],
+        "snapshot": true, "commit_override": true});
+    fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+    git(
+        &work,
+        &["commit", "-q", "-am", "chore: promote from snapshots"],
+    );
+    world.github(
+        "merged",
+        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    let branch = format!("promote/{}", &c[..12]);
+    let remote_branch = |name: &str| git(&work, &["ls-remote", "origin", name]);
+
+    // Nothing open: the snapshot branch is pushed at trunk's head, and the
+    // pull request is opened from it.
+    let (code, opened) = world.promote(&[]);
+    assert_eq!((code, &opened["result"]), (0, &json!("opened")), "{opened}");
+    assert!(remote_branch(&branch).starts_with(&c), "{branch} is at {c}");
+    let calls = world.calls();
+    let create = calls.iter().find(|call| call[1] == "create").unwrap();
+    assert_eq!(after(create, "--head"), branch);
+    assert_eq!(
+        after(create, "--title"),
+        "feat: land 2 change(s) from trunk"
+    );
+    let body = after(create, "--body");
+    assert!(
+        body.ends_with("BEGIN_COMMIT_OVERRIDE\nfix: c\nfeat: b\nEND_COMMIT_OVERRIDE\n"),
+        "{body}"
+    );
+
+    // Trunk moves on while the snapshot's checks run: nothing is pushed or
+    // opened, and --merge waits.
+    let d = world.commit("d.txt", "feat: d");
+    git(&work, &["push", "-q", "origin", "HEAD:trunk"]);
+    let running = json!({"name": "Linux", "status": "IN_PROGRESS", "conclusion": null});
+    let snapshot = |checks: Value| {
+        world.github(
+            "open",
+            json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+            "title": "t", "body": "b", "headRefOid": c, "headRefName": branch,
+            "statusCheckRollup": checks}]),
+        );
+        world.calls();
+    };
+    snapshot(json!([running]));
+    let (code, said) = world.promote(&["--merge"]);
+    assert_eq!(
+        (code, &said["result"]),
+        (7, &json!("checks_pending")),
+        "{said}"
+    );
+    assert!(
+        world
+            .calls()
+            .iter()
+            .all(|call| call[1] != "create" && call[1] != "close")
+    );
+    let newer = format!("promote/{}", &d[..12]);
+    assert_eq!(
+        remote_branch(&newer),
+        "",
+        "no second snapshot while one runs"
+    );
+
+    // Its checks failed: it is closed with its branch, and a snapshot of
+    // the newest head replaces it.
+    let failed = json!({"name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE"});
+    snapshot(json!([failed]));
+    let (code, said) = world.promote(&[]);
+    assert_eq!(code, 0, "{said}");
+    let calls = world.calls();
+    let close = calls.iter().find(|call| call[1] == "close").unwrap();
+    assert!(
+        close.iter().any(|word| word == "--delete-branch"),
+        "{close:?}"
+    );
+    assert!(remote_branch(&newer).starts_with(&d));
+    let create = calls.iter().find(|call| call[1] == "create").unwrap();
+    assert_eq!(after(create, "--head"), newer);
+}

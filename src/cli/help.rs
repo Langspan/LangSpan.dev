@@ -186,7 +186,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  since the last promotion merged, and the issues it
                                  fixes. --merge asks GitHub to merge it at that head
                                  only once every check on it passed (exit 7 while one
-                                 runs, 1 if one failed). Never pushes
+                                 runs, 1 if one failed). Pushes nothing, unless
+                                 land.json sets "snapshot": then the pull request comes
+                                 from promote/COMMIT, a new branch at the integration
+                                 branch's head, pushed once and never forced; a failed
+                                 one is closed and replaced by the newest head
   dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
        [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
        [--every-s N] [--once | --dry-run] [--root DIR]
