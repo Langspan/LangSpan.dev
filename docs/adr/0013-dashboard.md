@@ -56,7 +56,10 @@ branch, the landed `commit` and up to eight `inputs`, the commits it took in,
 and a `rename_held` row's `renamed` list (issue #811): up to eight entries of
 `file`, old `name` and new name `to` (absent for a removal), each clipped. The
 Moments "Rename held" scene is read from that list alone; a row without it
-gets none.
+gets none. A `message_sent` row names its sender as `session_id` and carries
+its `message_id`, and a `message_acknowledged` row carries the `message_id`
+and the `via` it arrived by (issue #794). The Live view pairs the two into a
+*Message* wire; the text stays out.
 They are IDs, enums, numbers and Git names; the input digest stays out.
 A version 1 reader ignores them, and a version 2 reader decodes a version 1
 row without them (`fixtures/dashboard-events-v2.json` is the golden page).
