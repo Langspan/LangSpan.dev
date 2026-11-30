@@ -35,7 +35,8 @@ The observer also uses a hand-written SHA-1 (`src/sha1.rs`, about 70 lines) for 
 The dashboard (ADR 0013) adds no dependency. Its HTTP server is the standard
 library's `TcpListener` serving two fixed `GET` routes with bounded request
 heads, which needs neither an HTTP crate nor an async framework; its access
-token reads `/dev/urandom` instead of a random-number crate; and a 15-line
+token reads `/dev/urandom` (`BCryptGenRandom` on Windows) instead of a
+random-number crate; and a 15-line
 Base64 encoder, pinned to the RFC 4648 test vectors, writes the SHA-256 hashes
 in its content security policy. A hosted or multi-route server would be the
 point to adopt a maintained HTTP crate.

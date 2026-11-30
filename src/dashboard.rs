@@ -985,9 +985,11 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 /// 256 bits from the operating system, as hex. No randomness, no dashboard.
 pub(crate) fn random_token() -> Result<String, crate::Error> {
     let mut bytes = [0u8; 32];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut source| source.read_exact(&mut bytes))
-        .map_err(|error| format!("cannot read randomness for the access token: {error}"))?;
+    #[cfg(unix)]
+    let read = fs::File::open("/dev/urandom").and_then(|mut source| source.read_exact(&mut bytes));
+    #[cfg(windows)]
+    let read = langspan_windows::fill_random(&mut bytes);
+    read.map_err(|error| format!("cannot read randomness for the access token: {error}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
