@@ -1481,8 +1481,36 @@ pub(crate) fn apply_interface_changed(
             .interface_notices
             .entry(notice.workspace_id.clone())
             .or_default();
-        // A newer notice for the same file replaces the older one.
-        notices.retain(|older| older.path != held.path);
+        // A newer notice for the same file by the same session replaces the
+        // older one and, while that one could still be told, carries the
+        // names it alone changed and the files it listed, so a dependent
+        // not yet told of the older change is still held for it (issue
+        // #895). Another session's notice for the file stays.
+        if let Some(at) = notices
+            .iter()
+            .position(|older| older.path == held.path && older.by_session == held.by_session)
+        {
+            let mut older = notices.remove(at);
+            if older.generation == held.generation
+                && held.at_ms.saturating_sub(older.at_ms) <= BRIEF_HORIZON_MS
+            {
+                older
+                    .changes
+                    .retain(|c| held.changes.iter().all(|n| n.name != c.name));
+                older
+                    .dependents
+                    .retain(|path| !held.dependents.contains(path));
+                older
+                    .elsewhere
+                    .retain(|file| !held.elsewhere.contains(file));
+                held.changes.extend(older.changes);
+                held.dependents.extend(older.dependents);
+                held.elsewhere.extend(older.elsewhere);
+                held.changes.truncate(NOTICE_CHANGES);
+                held.dependents.truncate(NOTICE_DEPENDENTS);
+                held.elsewhere.truncate(NOTICE_DEPENDENTS);
+            }
+        }
         notices.insert(0, held);
         notices.truncate(MAX_NOTICES);
     }
