@@ -94,7 +94,8 @@ attempts.
 
 `langspan promote` opens or updates the one pull request from the integration
 branch to the default branch, using your signed-in `gh`. With `--merge`, it
-asks GitHub to merge once every check on that commit has passed. The default
+asks GitHub to merge once every check the default branch requires has
+passed on that commit. The default
 branch's own rules, such as reviews, still apply.
 
 On a busy integration branch, each landing would restart the pull request's

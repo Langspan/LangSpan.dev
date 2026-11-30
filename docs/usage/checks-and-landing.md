@@ -329,7 +329,7 @@ nothing when the default branch already has every change.
 
 | Option | Effect | Exit |
 | --- | --- | --- |
-| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check on it has passed. | 7 while a check runs or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
+| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). | 7 while a check runs or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.

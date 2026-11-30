@@ -184,7 +184,7 @@ impl Promotion {
 }
 
 /// One entry of GitHub's status check rollup: a check run or a status.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Check {
     name: Option<String>,
     context: Option<String>,
@@ -345,6 +345,81 @@ fn open_snapshot(
 struct Merged {
     head_ref_oid: String,
     merged_at: Option<String>,
+}
+
+/// The names of the status checks a branch's rules require, from GitHub's
+/// rules for `branch`; `None` when the rules can't be read or require none.
+fn required_checks(
+    gh: &Path,
+    repository: &str,
+    branch: &str,
+    deadline: Instant,
+) -> Option<BTreeSet<String>> {
+    let path = format!("repos/{repository}/rules/branches/{branch}");
+    let answer = call(gh, &["api", &path], deadline).ok()?;
+    let rules: Vec<serde_json::Value> = serde_json::from_slice(&answer).ok()?;
+    let names: BTreeSet<String> = rules
+        .iter()
+        .filter(|rule| rule.get("type").and_then(|t| t.as_str()) == Some("required_status_checks"))
+        .filter_map(|rule| {
+            rule.pointer("/parameters/required_status_checks")?
+                .as_array()
+                .cloned()
+        })
+        .flatten()
+        .filter_map(|check| Some(shown(check.get("context")?.as_str()?)))
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// The verdict on `checks`, from only the checks `into`'s rules require
+/// (30 November 2026: a CLA check GitHub doesn't require failed on the
+/// authors of old commits and would have held every promotion); every check
+/// when the rules can't be read, as before.
+fn verdict(
+    gh: &Path,
+    repository: &str,
+    into: &str,
+    checks: &[Check],
+    deadline: Instant,
+) -> (Vec<String>, bool) {
+    let required = required_checks(gh, repository, into, deadline);
+    not_passed(&deciding(checks, required.as_ref()))
+}
+
+/// The checks that decide: with `required`, those it names, and a stand-in
+/// still running for each it names that hasn't reported; else every check.
+fn deciding(checks: &[Check], required: Option<&BTreeSet<String>>) -> Vec<Check> {
+    let Some(required) = required else {
+        return checks.to_vec();
+    };
+    let name = |check: &Check| {
+        check
+            .name
+            .clone()
+            .or(check.context.clone())
+            .unwrap_or_default()
+    };
+    let mut deciding: Vec<Check> = checks
+        .iter()
+        .filter(|check| required.contains(&shown(&name(check))))
+        .cloned()
+        .collect();
+    let missing: Vec<String> = required
+        .iter()
+        .filter(|r| !deciding.iter().any(|c| &shown(&name(c)) == *r))
+        .cloned()
+        .collect();
+    for missing in missing {
+        deciding.push(Check {
+            name: Some(missing),
+            context: None,
+            status: Some("QUEUED".into()),
+            conclusion: None,
+            state: None,
+        });
+    }
+    deciding
 }
 
 /// Every check's verdict: the names not passed, and whether one failed.
@@ -721,7 +796,7 @@ pub fn promote(
         ];
         call(&gh, &args, deadline)?;
     }
-    let verdict = not_passed(&open.status_check_rollup);
+    let verdict = verdict(&gh, &repository, &into, &open.status_check_rollup, deadline);
     let decided = open.head_ref_oid == head && (verdict.1 || verdict.0.is_empty());
     let line = decided.then(|| record_line(state_dir, root, &head, verdict.1, deadline));
     let done = |result| Promotion {
@@ -776,6 +851,29 @@ mod tests {
         );
         assert_eq!(conventional("feat(scope: broken"), None);
         assert_eq!(conventional("ci: c"), Some("ci"));
+    }
+
+    #[test]
+    fn only_the_required_checks_decide_and_a_missing_one_waits() {
+        let all = checks(
+            r#"[{"name":"Linux","status":"COMPLETED","conclusion":"SUCCESS"},
+            {"name":"CLA","status":"COMPLETED","conclusion":"FAILURE"}]"#,
+        );
+        let required: BTreeSet<String> = ["Linux".to_owned()].into();
+        assert_eq!(
+            not_passed(&deciding(&all, Some(&required))),
+            (Vec::new(), false)
+        );
+        assert!(
+            not_passed(&deciding(&all, None)).1,
+            "without rules every check decides"
+        );
+        let more: BTreeSet<String> = ["Linux".to_owned(), "Workflows".to_owned()].into();
+        assert_eq!(
+            not_passed(&deciding(&all, Some(&more))),
+            (vec!["Workflows".to_owned()], false),
+            "a required check that hasn't reported is still to come"
+        );
     }
 
     #[test]
