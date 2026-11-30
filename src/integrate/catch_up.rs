@@ -42,8 +42,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What one catch-up may take, the fetch included.
-const BUDGET: Duration = Duration::from_secs(120);
+/// What one catch-up may take, the fetch included, unless `--timeout-s`
+/// says otherwise. A shared checkout of a large repository on a busy disk
+/// took 77 s to fetch and 71 s to merge in memory (30 November 2026), so 120
+/// s refused every round there; catch-up runs from a loop, not a hook, and
+/// nothing waits on it.
+pub const DEFAULT_TIMEOUT_S: u64 = 600;
+/// The most `--timeout-s` may give.
+pub const MAX_TIMEOUT_S: u64 = 3600;
 /// The largest file version read from Git or merged.
 const MAX_FILE: usize = 16 * 1024 * 1024;
 /// The most paths one Git listing may name.
@@ -178,8 +184,9 @@ pub fn catch_up(
     remote: &str,
     onto: Option<&str>,
     prefer: Prefer,
+    timeout: Duration,
 ) -> Result<CaughtUp, crate::Error> {
-    let deadline = Instant::now() + BUDGET;
+    let deadline = Instant::now() + timeout;
     let top = text(root, &["rev-parse", "--show-toplevel"], deadline).map_err(|_| {
         format!(
             "{} is not in a Git checkout; run catch-up in the checkout to bring up to date, or name it with --root. Nothing was changed",

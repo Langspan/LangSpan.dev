@@ -885,8 +885,17 @@ pub(crate) fn catch_up(
     let prefer = catch_up::Prefer {
         upstream: options.remove("--upstream-wins").is_some(),
     };
+    let timeout_s = number(options, "--timeout-s", catch_up::DEFAULT_TIMEOUT_S)?;
     no_unused_options(options)?;
-    let caught = catch_up::catch_up(&root, &remote, onto.as_deref(), prefer)?;
+    if !(1..=catch_up::MAX_TIMEOUT_S).contains(&timeout_s) {
+        return Err(format!(
+            "catch-up --timeout-s takes 1 to {} seconds",
+            catch_up::MAX_TIMEOUT_S
+        )
+        .into());
+    }
+    let timeout = std::time::Duration::from_secs(timeout_s);
+    let caught = catch_up::catch_up(&root, &remote, onto.as_deref(), prefer, timeout)?;
     let told = catch_up::tell(state_dir, &root, &caught);
     if json {
         let mut value = serde_json::to_value(&caught)?;

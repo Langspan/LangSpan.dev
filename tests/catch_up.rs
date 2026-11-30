@@ -386,6 +386,33 @@ fn an_edit_that_conflicts_with_the_incoming_change_is_never_written_over() {
     assert_eq!(world.read("b.txt"), edited);
 }
 
+/// A round's deadline is the caller's to set, within bounds: a refused
+/// value changes nothing.
+#[test]
+fn a_timeout_out_of_bounds_is_refused_and_one_in_bounds_catches_up() {
+    let world = World::new();
+    world.upstream(&[("a.txt", Some("a, upstream\n"))]);
+    let before = world.snapshot();
+    for refused in ["0", "3601"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(world.base.join("state"))
+            .args(["catch-up", "--timeout-s", refused, "--root"])
+            .arg(world.work())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && said.contains("1 to 3600"),
+            "{said}"
+        );
+        assert_eq!(world.snapshot(), before);
+    }
+    let (code, out) = world.catch_up_with(&["--timeout-s", "30"]);
+    assert_eq!((code, &out["result"]), (0, &json!("moved")), "{out}");
+}
+
 /// The real coordinator and the real Claude Code hook: Alice's edit is
 /// journaled as hers, catch-up merges the incoming change into it, and her
 /// next prompt carries the message saying so.
