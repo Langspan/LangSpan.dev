@@ -169,13 +169,16 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   ship BRANCH --sync [--remote NAME] [--root DIR]
                                  Merge the remote's default branch into its BRANCH in
                                  memory and push the merge, as for ship
-  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
+  catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
                                  Bring this checkout's branch up to date with the
                                  remote's BRANCH (default: the same name) file by file:
                                  a file nobody edits takes the new version, an edited
                                  one gets the change merged into its working copy. Any
                                  conflict with an edit changes nothing (exit 1). The
-                                 sessions editing those files are told
+                                 sessions editing those files are told.
+                                 --upstream-wins: where this branch's commits conflict
+                                 with BRANCH's, BRANCH's side wins (commits that land
+                                 with `land` are on BRANCH as they landed)
   promote [--merge | --dry-run] [--root DIR]
                                  Open or update the one pull request from the
                                  integration branch .langspan/land.json names to the
