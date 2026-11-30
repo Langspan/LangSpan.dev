@@ -77,6 +77,8 @@ pub fn resolve_import(
         }
         Language::Ruby | Language::Php => Vec::new(),
         Language::Kotlin => kotlin(importer, target),
+        // `import Module` names a module, which the build maps to files.
+        Language::Swift => Vec::new(),
     };
     candidates.into_iter().find(|candidate| exists(candidate))
 }

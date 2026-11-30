@@ -8,6 +8,7 @@
 //! fetches and combines again, at most `MAX_LANDING_ATTEMPTS` times in all.
 //! Nothing is ever forced and the turn is released on every return.
 
+mod deferred;
 pub mod gate;
 mod hold;
 mod line;
@@ -315,6 +316,9 @@ pub enum Landed {
         red: String,
         undeclared: Vec<String>,
         fix_line: String,
+        /// The landing was queued for its session (issue #814): it runs when
+        /// a promotion passes, and the session is told how it ended.
+        queued: bool,
     },
     /// No passing check for exactly the combined tree. `moved` is true when
     /// the target moved during this landing.

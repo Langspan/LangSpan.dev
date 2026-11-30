@@ -231,7 +231,7 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
     let words = text(&w.run(&["land", &ordinary, "--session", "s1"]));
     assert!(
         words.contains(&format!("failed at {red}"))
-            && words.contains("once a promotion of trunk passes")
+            && words.contains("when a promotion of trunk passes")
             && words.contains(&format!("Fixes-promotion: {red}")),
         "{words}"
     );
@@ -265,13 +265,8 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
         (0, &json!({"verdict": "green"})),
         "{said}"
     );
-    let (code, said) = w.land(&ordinary);
-    assert_eq!(
-        (code, &said["landing"]["result"]),
-        (0, &json!("landed")),
-        "{said}"
-    );
-    assert_ne!(w.hub_trunk(), fixed);
+    // The held commit was queued; this promotion's green verdict ran it.
+    assert_ne!(w.hub_trunk(), fixed, "the queued landing ran");
 
     // The Live dashboard shows the same flow: each of the three holds in
     // the session's lane with the held file, both verdicts, both landings.
@@ -301,4 +296,79 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
         2,
         "{state}"
     );
+}
+
+/// Issue #814: a landing held while the line is red is queued and returns at
+/// once; the promotion that passes runs the queue in order through the same
+/// gate, and each session is told how its landing ended, a conflict
+/// included. Real coordinator, repository, remote and CLI.
+#[test]
+fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
+    let mut w = World::new();
+    w.request(
+        "s2",
+        json!({"op": "session_register", "session_id": "s2", "workspace_id": "app"}),
+    );
+    let red = w.hub_trunk();
+    assert_eq!(w.promotion(&red, "FAILURE").0, 0);
+    let c1 = w.commit("c.txt", "feat: c one");
+    let c2 = w.commit("c.txt", "feat: c two");
+    let d = w.commit("d.txt", "feat: d");
+
+    // c2 needs c1, which is queued behind it: it will conflict.
+    let started = std::time::Instant::now();
+    for (commit, session) in [(&c2, "s2"), (&c1, "s1"), (&d, "s1")] {
+        let (code, said) = w.json(&["land", commit, "--session", session]);
+        assert_eq!(
+            (code, &said["landing"]["queued"]),
+            (7, &json!(true)),
+            "{said}"
+        );
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "returned at once"
+    );
+    let words = text(&w.run(&["land", &d, "--session", "s1"]));
+    assert!(
+        words.contains("Queued") && words.contains("nothing to wait for"),
+        "{words}"
+    );
+    assert_eq!(w.hub_trunk(), red, "nothing was pushed while red");
+
+    // Still red: a promotion that fails again runs nothing.
+    assert_eq!(w.promotion(&red, "FAILURE").0, 0);
+    assert_eq!(w.hub_trunk(), red);
+
+    let (code, said) = w.promotion(&red, "SUCCESS");
+    assert_eq!(
+        (code, &said["line"]),
+        (0, &json!({"verdict": "green"})),
+        "{said}"
+    );
+    let log = git(&w.base.join("hub.git"), &["log", "--format=%s", "trunk"]);
+    let landed: Vec<&str> = log.lines().take(2).collect();
+    assert_eq!(
+        landed,
+        ["feat: d", "feat: c one"],
+        "queued order, c two refused"
+    );
+    assert!(!log.contains("feat: c two"), "{log}");
+
+    // Each session is told once per landing of its own: s2 its conflict,
+    // s1 its two landings.
+    let events = w.live("/api/events?limit=1000");
+    let told = |session: &str| {
+        events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["type"] == "message_sent" && row["session_id"] == session)
+            .count()
+    };
+    assert_eq!((told("s1"), told("s2")), (2, 1), "{events}");
+    // The queue is empty: another green promotion lands and tells nothing.
+    let trunk = w.hub_trunk();
+    assert_eq!(w.promotion(&red, "SUCCESS").0, 0);
+    assert_eq!(w.hub_trunk(), trunk);
 }

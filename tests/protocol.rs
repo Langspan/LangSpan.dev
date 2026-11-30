@@ -2963,7 +2963,10 @@ fn the_daemon_grants_the_capabilities_it_knows_and_names_them_when_fewer() {
         encode(&response).unwrap()
     );
     let current = Request::new("r-1", Command::Status);
-    assert_eq!(current.capabilities, Some(all));
+    // Every capability but `chained_events`, the links this build's own
+    // clients do without.
+    let own: Vec<String> = all.into_iter().filter(|n| n != "chained_events").collect();
+    assert_eq!(current.capabilities, Some(own));
     assert_eq!(current.with_version(PROTOCOL_VERSION_9).capabilities, None);
 }
 

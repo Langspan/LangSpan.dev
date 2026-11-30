@@ -12,6 +12,7 @@
 //! changing it, and `chain_gaps` itself is outside it.
 
 use super::StoreResult;
+use crate::protocol::Link;
 use crate::sha256;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
@@ -224,6 +225,56 @@ pub(super) fn start(connection: &Connection, added: bool) -> StoreResult<Head> {
         reported: None,
         failed: false,
     }))
+}
+
+/// The link of each row from `first` to `last`, each chaining from the row
+/// before it, or from a gap a compaction left, by the rule [`step`] chains
+/// it with.
+pub(crate) fn links(
+    connection: &Connection,
+    first: u64,
+    last: u64,
+) -> StoreResult<BTreeMap<u64, Link>> {
+    let (first, last) = (
+        i64::try_from(first).unwrap_or(i64::MAX),
+        i64::try_from(last).unwrap_or(i64::MAX),
+    );
+    let gaps = gaps(connection)?;
+    let before: Option<(i64, Option<String>)> = connection
+        .query_row(
+            "SELECT seq, digest FROM events WHERE seq < ?1 ORDER BY seq DESC LIMIT 1",
+            [first],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (mut after, mut head) = match before {
+        Some((seq, digest)) => (u64::try_from(seq)?, digest),
+        None => (0, Some(GENESIS.to_string())),
+    };
+    let mut statement = connection.prepare_cached(
+        "SELECT seq, event_json, digest FROM events WHERE seq >= ?1 AND seq <= ?2 ORDER BY seq",
+    )?;
+    let mut rows = statement.query(params![first, last])?;
+    let mut links = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let seq = u64::try_from(row.get::<_, i64>(0)?)?;
+        let stored: String = row.get(1)?;
+        let digest: Option<String> = row.get(2)?;
+        let from = head.as_deref().map(|head| {
+            gap(&gaps, after, seq)
+                .map_or(head, |(_, gap)| gap.digest.as_str())
+                .to_owned()
+        });
+        let (_, shown) = super::shown_event(serde_json::from_str(&stored)?, stored.clone())?;
+        let link = Link {
+            prev_digest: digest.as_ref().and(from),
+            digest: digest.clone(),
+            stored: (shown == stored).then_some(stored),
+        };
+        links.insert(seq, link);
+        (after, head) = (seq, digest);
+    }
+    Ok(links)
 }
 
 /// The head after the row at `after` whose digest is `head`: a compaction

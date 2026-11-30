@@ -55,7 +55,14 @@ A hook carries a message at these moments:
 - On Claude Code, after a completed tool call during a turn (`mid_turn`).
 
 A session that is thinking, or waiting for its owner, hears the message at
-the next of these moments. Pushing a message into an open session is
+the next of these moments. In a real run, a message about `src/login.rs` sent
+by one Claude Code session reached the other at its next prompt, in a
+briefing. The dashboard's Moments view shows that briefing as a *Briefed*
+scene; the Live view doesn't draw messages yet.
+
+![The Moments view from a real run: the scene Briefed, with the receiving session and the event it came from, above a scoreboard that counts two briefings delivered and one write held.](../assets/dashboard/live/message-delivered.png)
+
+*The briefing that carried the message ([how it was captured](../evidence/live-view-scenes/README.md)).* Pushing a message into an open session is
 [decided but not built](../adr/0048-push-a-message-into-an-open-session.md).
 
 ## A message, start to finish

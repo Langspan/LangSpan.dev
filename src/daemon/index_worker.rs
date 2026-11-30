@@ -8,7 +8,6 @@ use langspan_core::{Command, ErrorCode, Outcome, State, validate_request_id};
 use std::{
     fs,
     io::{self, Read},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
     sync::mpsc,
     time::{Duration, Instant},
@@ -143,23 +142,17 @@ fn transfer(
     match &transfer.command {
         Command::GraphExport { path, .. } => {
             let path = Path::new(path);
-            let file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-                .open(path)
-                .map_err(|error| {
-                    let hint = if error.kind() == io::ErrorKind::AlreadyExists {
-                        "; an export never replaces a file: remove it or choose another path"
-                    } else {
-                        ""
-                    };
-                    (
-                        ErrorCode::IndexExportFailed,
-                        format!("cannot create {}: {error}{hint}", path.display()),
-                    )
-                })?;
+            let file = crate::local::new_private_file(path).map_err(|error| {
+                let hint = if error.kind() == io::ErrorKind::AlreadyExists {
+                    "; an export never replaces a file: remove it or choose another path"
+                } else {
+                    ""
+                };
+                (
+                    ErrorCode::IndexExportFailed,
+                    format!("cannot create {}: {error}{hint}", path.display()),
+                )
+            })?;
             let mut out = io::BufWriter::new(file);
             let written = index
                 .export(of, &mut out, now_ms(), deadline)
@@ -194,13 +187,9 @@ fn transfer(
                     of.workspace_id
                 )));
             };
-            // Opened nonblocking, so a FIFO with no writer (or a symlink
-            // to one) cannot hold the indexer before the type check;
-            // a regular file ignores the flag.
-            let file = fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-                .open(path)
+            // Opened without waiting, so a FIFO with no writer (or a symlink
+            // to one) cannot hold the indexer before the type check.
+            let file = crate::local::open_no_wait(Path::new(path))
                 .map_err(|error| refused(format!("cannot open {path}: {error}")))?;
             let metadata = file
                 .metadata()

@@ -15,6 +15,7 @@
 //! listener's `{"type":"pushed","message_id":...}`.
 
 use crate::daemon::connection::read_line;
+use crate::daemon::endpoint::{EndpointReader, EndpointWriter};
 use crate::protocol::Response;
 use langspan_core::{Outcome, ProcessIdentity, PushReason, Recipient, State};
 use serde::Deserialize;
@@ -24,7 +25,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncWriteExt, BufReader},
-    net::unix,
     sync::{OwnedSemaphorePermit, mpsc, oneshot},
     time::timeout,
 };
@@ -262,8 +262,8 @@ pub(in crate::daemon) fn is_listen(bytes: &[u8]) -> bool {
 /// `CONFIRM_WITHIN`. Anything else it sends, or its silence after a push,
 /// ends it; the relay then answers pushes to that process `no_listener`.
 pub(in crate::daemon) async fn listen(
-    mut reader: BufReader<unix::OwnedReadHalf>,
-    mut writer: unix::OwnedWriteHalf,
+    mut reader: BufReader<EndpointReader>,
+    mut writer: EndpointWriter,
     _held: OwnedSemaphorePermit,
     (first, relay, io_timeout): (&[u8], &Relay, Duration),
 ) {

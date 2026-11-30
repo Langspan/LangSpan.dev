@@ -172,6 +172,7 @@ fn print_line_stopped(report: &langspan::landing::Landed, remote: &str, onto: &s
         red,
         undeclared,
         fix_line,
+        queued,
         ..
     } = report
     else {
@@ -180,10 +181,17 @@ fn print_line_stopped(report: &langspan::landing::Landed, remote: &str, onto: &s
     println!(
         "Held: {remote}/{onto} is red. The newest promotion's checks failed at {red}, so only a commit that fixes it lands; nothing was pushed."
     );
-    println!(
-        "Not declared as a fix: {}. They land once a promotion of {onto} passes (`langspan promote` records it); land again then.",
-        undeclared.join(", ")
-    );
+    if *queued {
+        println!(
+            "Queued: {} will land, in order, when a promotion of {onto} passes, and your session is told how it ended on its next turn. Take your next task; there is nothing to wait for.",
+            undeclared.join(", ")
+        );
+    } else {
+        println!(
+            "Not declared as a fix: {}. They land once a promotion of {onto} passes (`langspan promote` records it); land again then.",
+            undeclared.join(", ")
+        );
+    }
     println!(
         "If a commit fixes the failure, add the line `{fix_line}` to its message and land it now."
     );

@@ -613,3 +613,58 @@ fn kotlin_parameter_counts() {
     assert_eq!(a("class Orders(val cart: Cart)"), None);
     assert_eq!(a("const val LIMIT"), None);
 }
+
+#[test]
+fn swift_call_sites_count_arguments_and_trailing_closures() {
+    let source = "func run() {\n    orders.place(cart, 2)\n    a?.audit()\n    total(cart: c, coupon: nil)\n    retry(3) { send() }\n    apply { $0 }\n    Point(x: 1, y: 2)\n    let first = items[0]\n    load { a } onDone: { b }\n}\n";
+    assert_eq!(
+        found(Language::Swift, source),
+        [
+            call("place", 2, Some(2), true),
+            call("audit", 3, Some(0), true),
+            call("total", 4, Some(2), false),
+            // The trailing closure is one more argument.
+            call("retry", 5, Some(2), false),
+            call("send", 5, Some(0), false),
+            call("apply", 6, Some(1), false),
+            call("Point", 7, Some(2), false),
+            // `items[0]` is a subscript, not a call; each closure counts.
+            call("load", 9, Some(2), false),
+        ]
+    );
+    let multiline = "func run() {\n    retry(3) {\n        send()\n    }\n}\n";
+    let retry = calls(Language::Swift, multiline.as_bytes()).unwrap();
+    // A write to the closure's lines may change the call.
+    assert_eq!(retry[0].lines, (2, 4), "{retry:?}");
+}
+
+#[test]
+fn swift_parameter_counts() {
+    let a = |signature: &str| arity(Language::Swift, signature);
+    let counts = |min, max| {
+        Some(Arity {
+            min,
+            max,
+            receiver: false,
+        })
+    };
+    assert_eq!(
+        a("public func place(_ cart: Cart, by user: User = .guest) -> Order"),
+        counts(1, Some(2))
+    );
+    assert_eq!(a("func audit()"), counts(0, Some(0)));
+    assert_eq!(
+        a("func log(_ lines: String..., level: Int = 0)"),
+        counts(0, None)
+    );
+    assert_eq!(
+        a("func g<T>(_ x: T, done: @escaping () -> Void = {}) throws -> T"),
+        counts(1, Some(2))
+    );
+    // As stored for a method and an initializer.
+    assert_eq!(a("override func save(_ order: Order)"), counts(1, Some(1)));
+    assert_eq!(a("init?(items: [Item], limit: Int)"), counts(2, Some(2)));
+    // Not a function.
+    assert_eq!(a("class Basket: Base"), None);
+    assert_eq!(a("let limit"), None);
+}

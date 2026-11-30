@@ -17,7 +17,7 @@ needs to know what each file defines and what each file mentions.
 Tree-sitter and returns the symbols it defines (name, kind, line range,
 signature text up to the body, whether exported by the language's own rule),
 the names it mentions and what it imports. Rust, Python, TypeScript/JavaScript
-(including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++ and Kotlin, chosen by file extension. It does no I/O. Inputs
+(including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++, Kotlin and Swift, chosen by file extension. It does no I/O. Inputs
 over 1 MiB are refused; a file with a syntax error is indexed as far as it
 parsed and marked partial.
 

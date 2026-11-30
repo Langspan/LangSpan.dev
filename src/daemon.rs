@@ -1,46 +1,26 @@
 //! Bounded local transport; one dedicated owner applies and persists all state.
 
-#[cfg(not(unix))]
-use std::path::PathBuf;
-
 pub use crate::registration::Registration;
 
-#[cfg(unix)]
 mod connection;
-#[cfg(unix)]
+mod endpoint;
 mod example_lookup;
-#[cfg(unix)]
 mod index_queries;
-#[cfg(unix)]
 mod index_worker;
-#[cfg(unix)]
 mod plan_query;
-#[cfg(unix)]
 mod prepare;
-#[cfg(unix)]
 mod refusals;
-#[cfg(unix)]
 mod remote_worker;
-#[cfg(unix)]
 mod report_worker;
-#[cfg(unix)]
 mod repository;
-#[cfg(unix)]
 mod subscriptions;
 mod symbol_message;
-#[cfg(unix)]
 mod typed_mentions;
-#[cfg(unix)]
 mod websocket;
-#[cfg(unix)]
 pub use websocket::tokens::{issue_token, revoke_token};
 
-#[cfg(not(unix))]
-pub async fn run(_state_dir: PathBuf) -> Result<(), crate::Error> {
-    Err("this initial daemon requires Unix sockets; Windows transport is not implemented".into())
-}
-
-#[cfg(unix)]
+/// The state owner and its workers. (Named before the coordinator ran on
+/// Windows too, where its endpoint is a named pipe: `endpoint`.)
 mod unix {
     use super::Registration;
     use super::connection::{Context, MAX_HELD, accept_socket};
@@ -58,7 +38,7 @@ mod unix {
     use super::subscriptions::Hub;
     use crate::{
         auto_check, local, notify,
-        protocol::{self, PROTOCOL_VERSION, Request, Response},
+        protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State, validate_request_id};
@@ -66,15 +46,11 @@ mod unix {
     use std::{
         fs,
         io::{self, Read},
-        os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
         path::{Path, PathBuf},
         sync::{Arc, mpsc},
         time::{Duration, Instant},
     };
-    use tokio::{
-        net::UnixListener,
-        sync::{Semaphore, oneshot},
-    };
+    use tokio::sync::{Semaphore, oneshot};
 
     #[derive(Debug, Clone, Deserialize)]
     #[serde(default, deny_unknown_fields)]
@@ -231,16 +207,13 @@ mod unix {
     /// folder made later at the same path is not taken for it (issue #239).
     struct StateAnchor {
         path: PathBuf,
-        device: u64,
-        inode: u64,
+        identity: (u64, u64),
     }
     impl StateAnchor {
         fn of(path: &Path) -> io::Result<Self> {
-            let metadata = fs::symlink_metadata(path)?;
             Ok(Self {
                 path: path.to_owned(),
-                device: metadata.dev(),
-                inode: metadata.ino(),
+                identity: crate::fs::identity::of_path(path)?,
             })
         }
 
@@ -248,7 +221,7 @@ mod unix {
         /// was removed, replaced by another folder, or is no longer
         /// owner-only. The reason code and a detail for the log.
         fn lost(&self) -> Option<(&'static str, String)> {
-            match fs::symlink_metadata(&self.path) {
+            match crate::fs::identity::of_path(&self.path) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Some((
                     "state_directory_removed",
                     format!("{} no longer exists", self.path.display()),
@@ -256,13 +229,11 @@ mod unix {
                 // Unreadable is not proof that it is gone: the next check
                 // looks again.
                 Err(_) => None,
-                Ok(metadata) if metadata.dev() != self.device || metadata.ino() != self.inode => {
-                    Some((
-                        "state_directory_replaced",
-                        format!("{} is now another folder", self.path.display()),
-                    ))
-                }
-                Ok(metadata) => local::check_private_directory(&metadata)
+                Ok(identity) if identity != self.identity => Some((
+                    "state_directory_replaced",
+                    format!("{} is now another folder", self.path.display()),
+                )),
+                Ok(_) => local::check_private_directory(&self.path)
                     .err()
                     .map(|error| ("state_directory_not_private", error.to_string())),
             }
@@ -371,6 +342,7 @@ mod unix {
     /// Replaces an inherited ignored disposition too. Called before the
     /// socket exists, so no client learns this process's id while a signal
     /// would still end it at once.
+    #[cfg(unix)]
     fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
         use tokio::signal::unix::{SignalKind, signal};
         let asked = AskedToStop::default();
@@ -391,6 +363,29 @@ mod unix {
         Ok(asked)
     }
 
+    /// On Windows, catches Ctrl+C and Ctrl+Break, and the console closing,
+    /// the counterparts of SIGINT and SIGHUP, so the state owner stops
+    /// through [`stop`] and ends any running automatic check's job.
+    #[cfg(windows)]
+    fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
+        let listen = |name: &str, e: io::Error| format!("listen for {name} to stop cleanly: {e}");
+        let mut c = ctrl_c().map_err(|e| listen("Ctrl+C", e))?;
+        let mut stop_break = ctrl_break().map_err(|e| listen("Ctrl+Break", e))?;
+        let mut close = ctrl_close().map_err(|e| listen("the console closing", e))?;
+        let asked = AskedToStop::default();
+        let set = asked.clone();
+        tokio::spawn(async move {
+            let name = tokio::select! {
+                _ = c.recv() => "CTRL_C",
+                _ = stop_break.recv() => "CTRL_BREAK",
+                _ = close.recv() => "CTRL_CLOSE",
+            };
+            let _ = set.set(name);
+        });
+        Ok(asked)
+    }
+
     /// Makes a panic on any of the coordinator's threads end the process
     /// with status 1 (issue #329). Unwinding would end only that thread and
     /// leave the socket accepting requests nobody answers; a failed exit
@@ -398,9 +393,9 @@ mod unix {
     /// socket lets a hook start one. Writes one structured line in place of
     /// the default message. Only `langspan daemon` installs it: the hooks
     /// keep their own panic fallback (`main.rs`).
-    fn stop_on_panic(socket: PathBuf, checks: auto_check::Runs) {
+    fn stop_on_panic(directory: PathBuf, checks: auto_check::Runs) {
         std::panic::set_hook(Box::new(move |info| {
-            let _ = remove_own_socket(&socket);
+            super::endpoint::remove(&directory);
             let thread = std::thread::current();
             let detail = format!(
                 "{} at {}",
@@ -468,26 +463,6 @@ mod unix {
         snapshot: Result<crate::observer::Snapshot, String>,
     }
 
-    /// Remove a socket this user left at `path` from an earlier run. Anything
-    /// else there (a file, a link, another user's socket) is refused.
-    fn remove_own_socket(path: &Path) -> Result<(), crate::Error> {
-        match fs::symlink_metadata(path) {
-            Ok(metadata)
-                if metadata.file_type().is_socket()
-                    && metadata.uid() == rustix::process::geteuid().as_raw() =>
-            {
-                Ok(fs::remove_file(path)?)
-            }
-            Ok(_) => Err(format!(
-                "refusing to replace a non-socket or foreign {}",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            )
-            .into()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
-    }
-
     /// Opens, or creates, an owner-only file in the state directory for
     /// writing. Refused for its permissions, it names the file and what to
     /// do (issue #339); other refusals, such as a wrong owner, keep their own.
@@ -543,24 +518,9 @@ mod unix {
         store.set_compaction_pause(compaction_pause());
         let retention_days = config.retention_days;
         let generation = store.state().generation;
-        let socket = directory.join("daemon.sock");
-        // Clients look only at `daemon.sock` and refuse one that is not
-        // owner-only. Binding creates the socket with the process umask, so
-        // bind it under another name, make it owner-only, then rename it into
-        // place: `daemon.sock` never exists with wider permissions, and once
-        // it exists it is listening (issue #205). The name is no longer than
-        // `daemon.sock`, so the state directory's length check covers it.
-        let binding = directory.join("daemon.bind");
-        for path in [&socket, &binding] {
-            remove_own_socket(path)?;
-        }
-        let listener =
-            UnixListener::bind(&binding).map_err(|e| format!("bind local Unix socket: {e}"))?;
-        fs::set_permissions(&binding, fs::Permissions::from_mode(0o600))?;
-        fs::rename(&binding, &socket)
-            .map_err(|e| format!("move the local Unix socket into place: {e}"))?;
+        let listener = super::endpoint::Listener::bind(&directory)?;
         let check_runs = auto_check::Runs::default();
-        stop_on_panic(socket.clone(), check_runs.clone());
+        stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
         let (scan_sender, scan_receiver) = mpsc::sync_channel::<Registration>(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
@@ -1231,9 +1191,8 @@ mod unix {
         }
         response(id, execution)
     }
-    /// An event page read again for a client that cannot read every event
-    /// type: the reply leaves those out, so they must not fill the page
-    /// (issue #259).
+    /// An event page read again for its client: the types it cannot read must not fill it
+    /// (issue #259), nor the links it is sent with `chained_events` overflow the frame.
     fn events_for_client(
         store: &Store,
         state_dir: &Path,
@@ -1241,11 +1200,12 @@ mod unix {
         command: &Command,
         outcome: &mut Outcome,
     ) {
-        if granted == protocol::Capabilities::ALL || !matches!(outcome, Outcome::Events { .. }) {
+        if granted == protocol::Capabilities::OWN || !matches!(outcome, Outcome::Events { .. }) {
             return;
         }
         if let Command::Events { after, limit } = command {
-            let page = store.event_page(*after, *limit, |e| protocol::reads_event(granted, e));
+            let chained = granted.has("chained_events");
+            let page = store.event_page(*after, *limit, |e| reads_event(granted, e), chained);
             *outcome = page.unwrap_or_else(|e| Outcome::Error {
                 code: ErrorCode::StorageError.into(),
                 message: store_failed(state_dir, e),
@@ -1555,7 +1515,7 @@ mod unix {
                 // A record given in parts is cut from its JSON in the
                 // client's shape, which the reply's own reshaping cannot
                 // reach (review comment 4712860167).
-                if granted != protocol::Capabilities::ALL
+                if !granted.reads_every_field()
                     && let Command::StatusRecords { after, page_bytes } = &command
                     && matches!(execution.outcome, Outcome::StatusRecords { .. })
                 {
@@ -1618,5 +1578,4 @@ mod unix {
     mod registration_tests;
 }
 
-#[cfg(unix)]
 pub use unix::run;

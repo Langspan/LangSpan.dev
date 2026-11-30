@@ -117,11 +117,20 @@ and is open evidence.
 
 ## The Windows named pipe
 
-[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator will
-listen on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock`. The pipe
-and both of its ends are built in `langspan-windows` (`pipe.rs`,
-`pipe_client.rs`). The `langspan` crate doesn't use them yet, because it
-doesn't build on Windows.
+[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator
+listens on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock` (issue
+#759). The pipe and both of its ends are built in `langspan-windows`
+(`pipe.rs`, `pipe_client.rs`). In the `langspan` crate, `local::pipe_name`
+(`src/fs/local.rs`) names the pipe from the canonical state directory, so the
+coordinator and every client of one directory find the same name. The
+coordinator binds and accepts it in `src/daemon/endpoint.rs`
+(`Listener::bind`, `Listener::accept`), which `accept_socket` in
+`src/daemon/connection.rs` serves. Clients connect in `src/client.rs`
+(`connect_endpoint`), which `call`, `call_until` and `accepts` use, after
+`local::check_endpoint` has found the state directory owner-only. A client
+another user runs is refused at accept and logged as `peer_refused`. A
+connection that fails before it is connected is logged as `accept_failed`, and
+the coordinator carries on.
 
 | Threat | Treatment |
 | --- | --- |
@@ -161,10 +170,13 @@ make the same decisions as the Unix ownership and mode checks.
 `daemon.log` has no owner-only append mode on Windows, so it is opened
 owner-only and positioned at its end; the coordinator is its only writer. The
 coordinator's endpoint is the named pipe above, so a state directory has no
-path-length limit there. The `langspan` crate still doesn't build on Windows,
-because process control and IPC are not yet written for it. Until that is
-done, no Windows run has exercised these checks in `src/fs/local.rs`. The
-helpers they call are tested on `windows-2025`.
+path-length limit there. The coordinator's check that its state directory is
+still the one it started with compares a volume serial number and file index
+in place of a device and inode (`src/fs/identity.rs`, `langspan-windows`
+`file_id.rs`). Admission's refusal of a hard-linked file reads the link count
+the same way. The `langspan` crate builds for Windows (issue #759), but its
+tests don't yet run there, so no Windows run has exercised these checks in
+`src/fs/local.rs`. The helpers they call are tested on `windows-2025`.
 
 ## STRIDE assessment
 
@@ -1065,7 +1077,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, PHP (`tree-sitter-php`, roadmap D6) every `.php` file, C++ (`tree-sitter-cpp`, roadmap D6) every `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx` and `.h++` file, and Kotlin (`tree-sitter-kotlin-ng`, roadmap D6) every `.kt` and `.kts` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
+| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, PHP (`tree-sitter-php`, roadmap D6) every `.php` file, C++ (`tree-sitter-cpp`, roadmap D6) every `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx` and `.h++` file, Kotlin (`tree-sitter-kotlin-ng`, roadmap D6) every `.kt` and `.kts` file, and Swift (`tree-sitter-swift`, roadmap D6) every `.swift` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
 | Tampering (prompt injection) | Symbol names and signatures are repository text. In a briefing they pass through the same cleaning, quoting and caps as peer text; a signature is at most 240 bytes. In query results they are returned as data fields, and the tool descriptions say they are not instructions. |
 | Information disclosure | The index holds names, signatures, line numbers and content digests, not file bodies. It is an owner-only file beside the event store. Nothing in it is published to teammates. |
 | Denial of service | 200 files and 2 s per indexing pass, one pass at a time, on its own thread. Queries are bounded to 200 rows. A repository over the observer's 4,096-file bound is indexed for the files its partial scan versioned; the rest keep what was last indexed. A file between 1 and 4 MiB is marked too large for its digest and not retried, so such files cannot fill every pass. The index keeps at most 4,096 paths the last scan did not read, rewritten only when they change. |
@@ -1358,7 +1370,8 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | --- | --- |
 | Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. Rows without a digest after the last chained row are reported as `unchained`, not as a break, because the coordinator chains them after an upgrade; a row appended that way is chained like the rest, as a rewrite of the newest rows already could be. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
-| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. The upgrade chains the whole log once, after the coordinator listens, 512 rows per transaction between requests (issue #700), so a request waits for one batch at most; the daily compaction waits until it is done. |
+| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. The upgrade chains the whole log once, after the coordinator listens, 512 rows per transaction between requests (issue #700), so a request waits for one batch at most; the daily compaction waits until it is done. A page or a subscription asked with `chained_events` (issue #631) reads its rows' links on the same kind of read-only connection, off the state owner's thread; the page holds fewer events, budgeted for the larger frame, so it stays within the frame limit. |
+| Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket and WebSocket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
 
 
 ## The TypeScript client and the embedding API

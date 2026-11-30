@@ -252,7 +252,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
 /// fixture. Off unless `LANGSPAN_CAPTURE_DIR` names an existing directory;
 /// a failure to write is ignored and never changes the hook's answer.
 fn capture(bytes: &[u8], event: &str) {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    use std::io::Write;
     let Some(dir) = std::env::var_os("LANGSPAN_CAPTURE_DIR").map(PathBuf::from) else {
         return;
     };
@@ -265,10 +265,12 @@ fn capture(bytes: &[u8], event: &str) {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         );
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // On Windows the file takes the ACL of the directory the user named.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let _ = options
             .open(dir.join(name))
             .and_then(|mut file| file.write_all(bytes));
     }

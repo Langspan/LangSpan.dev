@@ -12,11 +12,12 @@
 // waits out that lease's real time to live first.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { CoordinatorError, connect } from "../src/node.ts";
-import type { Answer, Client, Command, RecordedEvent } from "../src/node.ts";
+import type { Answer, Client, Command, EventLink, RecordedEvent } from "../src/node.ts";
 import { startCoordinator } from "./daemon.ts";
 
 interface Step {
@@ -56,14 +57,29 @@ function timeless(value: unknown, within = ""): unknown {
 const schema = JSON.parse(readFileSync(new URL("../schema/event.schema.json", vectors), "utf8"));
 const protocol1: string[] = schema.$defs.extension.properties.type.not.enum;
 
-/** Every entry of the log after `seq`, read a page at a time. */
+/**
+ * Every entry of the log after `seq`, read a page at a time, as `seq` and
+ * `event`. The client names `chained_events` and `opaque_events`, so no
+ * entry is left out and each carries its link in the chain ("The chain" in
+ * docs/protocol/README.md): its digest is recomputed here with Node's own
+ * SHA-256, and each entry chains from the one before it.
+ */
 async function eventsAfter(client: Client, seq: number): Promise<RecordedEvent[]> {
   const recorded: RecordedEvent[] = [];
+  let head: string | undefined;
   for (;;) {
     const page = await client.request({ op: "events", after: recorded.at(-1)?.seq ?? seq, limit: 20 });
     assert.ok(page.type === "events", page.type);
     if (page.events.length === 0) return recorded;
-    recorded.push(...page.events);
+    for (const entry of page.events) {
+      const { seq, event, digest, prev_digest, stored }: RecordedEvent & EventLink = entry;
+      assert.ok(digest && prev_digest && stored !== undefined, `event ${seq} carries its link`);
+      assert.equal(createHash("sha256").update(prev_digest + stored).digest("hex"), digest, `event ${seq}'s digest`);
+      assert.deepEqual(JSON.parse(stored), event, `event ${seq}'s stored JSON`);
+      if (head !== undefined) assert.equal(prev_digest, head, `event ${seq} chains from the one before it`);
+      head = digest;
+      recorded.push({ seq, event });
+    }
   }
 }
 

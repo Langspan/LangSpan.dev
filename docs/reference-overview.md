@@ -174,7 +174,8 @@ langspan --version
 Add that PATH entry to your shell's startup file if needed. macOS archives are
 not signed with an Apple Developer ID; a browser download may be quarantined.
 Review the checksum and provenance before allowing execution in System Settings.
-The Homebrew tap is not available as of this release.
+To install with Homebrew or npm instead, see the
+[install guide](install.md#use-homebrew).
 
 ### Build from source
 

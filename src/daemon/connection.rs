@@ -1,24 +1,25 @@
-//! One client connection, on the owner-only socket or the WebSocket (ADR
-//! 0043, "Transport"). A socket connection carries one request and its
+//! One client connection, on the owner-only local endpoint (a Unix socket,
+//! or a named pipe on Windows: `endpoint`) or the WebSocket (ADR 0043,
+//! "Transport"). A socket connection carries one request and its
 //! answer, as every hook sends. One whose request is `subscribe`, and
 //! every WebSocket connection, is held: it carries requests, their
 //! answers and the frames pushed to its subscriptions until the client
 //! closes it.
 
+use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, unsupported_version};
 use super::websocket;
-use crate::{
-    local,
-    protocol::{
-        self, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
-        SubscribeCommand, SubscribeRequest,
-    },
+use crate::protocol::{
+    self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
+    SubscribeCommand, SubscribeRequest,
 };
-use langspan_core::{Command, ErrorCode, Subscription, validate_request_id};
+use crate::store::EventReader;
+use langspan_core::{Command, ErrorCode, Outcome, Subscription, validate_request_id};
 use serde::Deserialize;
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -30,7 +31,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream, unix},
     sync::{OwnedSemaphorePermit, Semaphore, mpsc as queue, oneshot},
     time::timeout,
 };
@@ -77,17 +77,17 @@ impl Context {
     }
 }
 
-/// Accepts the owner's connections on the Unix socket for ever.
+/// Accepts the owner's connections on the local endpoint for ever.
 pub(super) async fn accept_socket(
-    listener: UnixListener,
+    mut listener: Listener,
     context: Context,
 ) -> Result<(), crate::Error> {
     loop {
-        let (stream, _) = listener.accept().await?;
+        let accepted = listener.accept().await?;
         context.activity.touch();
-        if !local::peer_is_owner(&stream) {
+        let Some(stream) = accepted else {
             continue;
-        }
+        };
         let Ok(permit) = context.slots.clone().try_acquire_owned() else {
             drop(stream);
             continue;
@@ -109,7 +109,7 @@ enum ReadFailure {
 /// One newline-terminated frame of at most `MAX_FRAME_BYTES`; `None` at the
 /// end of the stream.
 pub(super) async fn read_line(
-    reader: &mut BufReader<unix::OwnedReadHalf>,
+    reader: &mut BufReader<EndpointReader>,
 ) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     (&mut *reader)
@@ -128,9 +128,12 @@ pub(super) async fn read_line(
     Ok(Some(bytes))
 }
 
-async fn serve_socket(stream: UnixStream, permit: OwnedSemaphorePermit, context: &Context) {
+async fn serve_socket(
+    (reader, mut writer): (EndpointReader, EndpointWriter),
+    permit: OwnedSemaphorePermit,
+    context: &Context,
+) {
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
-    let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
     let read = match timeout(io_timeout, read_line(&mut reader)).await {
         Ok(Ok(Some(bytes))) => Ok(bytes),
@@ -309,7 +312,23 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     }
     reply.version = asked;
     let granted = protocol::Capabilities::negotiate(asked, named.as_deref());
-    let bytes = protocol::encode_with(granted, named.as_deref(), &reply).or_else(|_| {
+    let links = match chain_links(directory, granted, &reply.outcome).await {
+        Ok(links) => links,
+        Err(why) => {
+            let message = format!(
+                "the event log's chain could not be read ({why}); retry the request, or ask without chained_events"
+            );
+            reply = error(
+                reply.request_id,
+                reply.generation,
+                ErrorCode::StorageError,
+                message,
+            );
+            reply.version = asked;
+            BTreeMap::new()
+        }
+    };
+    let bytes = protocol::encode_chained(granted, named.as_deref(), &reply, &links).or_else(|_| {
         let mut too_large = error(
             reply.request_id,
             reply.generation,
@@ -320,6 +339,29 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
         protocol::encode(&too_large)
     });
     bytes.unwrap_or_default()
+}
+
+/// The chain's link of each event of `outcome`'s page, for a client
+/// granted `chained_events` (ADR 0043, "The audit log"), read beside the
+/// state owner as a subscription's events are: a row is never changed once
+/// chained, so a read after the page's sees the same links.
+async fn chain_links(
+    directory: &Path,
+    granted: Capabilities,
+    outcome: &Outcome,
+) -> Result<BTreeMap<u64, Link>, crate::Error> {
+    let Outcome::Events { events } = outcome else {
+        return Ok(BTreeMap::new());
+    };
+    let (Some(first), Some(last)) = (events.first(), events.last()) else {
+        return Ok(BTreeMap::new());
+    };
+    if !granted.has("chained_events") {
+        return Ok(BTreeMap::new());
+    }
+    let (first, last, path) = (first.seq, last.seq, directory.join("state.sqlite3"));
+    let read = tokio::task::spawn_blocking(move || EventReader::open(&path)?.links(first, last));
+    read.await?
 }
 
 /// A frame read from a held connection.
@@ -336,7 +378,7 @@ pub(super) enum Outgoing {
 }
 
 pub(super) enum Reader {
-    Socket(BufReader<unix::OwnedReadHalf>),
+    Socket(BufReader<EndpointReader>),
     Web(websocket::Reader),
 }
 
@@ -352,7 +394,7 @@ impl Reader {
 }
 
 pub(super) enum Writer {
-    Socket(unix::OwnedWriteHalf),
+    Socket(EndpointWriter),
     Web(websocket::Sender),
 }
 

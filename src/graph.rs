@@ -720,6 +720,10 @@ mod review_regressions {
             Some(Language::Kotlin)
         );
         assert_eq!(
+            Language::for_path("Sources/Shop/Orders.swift"),
+            Some(Language::Swift)
+        );
+        assert_eq!(
             Language::for_path("include/orders.hpp"),
             Some(Language::CppHeader)
         );
@@ -924,6 +928,7 @@ mod review_regressions {
             langspan_graph::Language::Cpp => "src/a.cpp",
             langspan_graph::Language::CppHeader => "include/a.hpp",
             langspan_graph::Language::Kotlin => "src/A.kt",
+            langspan_graph::Language::Swift => "Sources/A.swift",
         }
     }
 
@@ -1131,6 +1136,11 @@ mod review_regressions {
                 "fun place(cart: Cart): Order",
                 "fun place(cart: Cart): Order?",
             ),
+            (
+                Swift,
+                "func place(_ cart: Cart) -> Order",
+                "func place(for cart: Cart) -> Order",
+            ),
         ];
         for (language, before, after) in changed {
             let path = language_path(*language);
@@ -1194,6 +1204,11 @@ mod review_regressions {
                 Kotlin,
                 "fun  place( cart : Cart ,\n    n : Int ) : Order",
                 "fun place(cart: Cart, n: Int): Order",
+            ),
+            (
+                Swift,
+                "func  place( _ cart : Cart ,\n    n : Int ) -> Order",
+                "func place(_ cart: Cart, n: Int) -> Order",
             ),
         ];
         for (language, before, after) in respaced {

@@ -182,7 +182,7 @@ async function browser() {
     pending.set(id, { resolve, reject });
     ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
   });
-  return { send, listeners, close: () => { ws.close(); proc.kill('SIGKILL'); fs.rmSync(profile, { recursive: true, force: true }); } };
+  return { send, listeners, close: () => { ws.close(); proc.kill('SIGKILL'); fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } };
 }
 async function page(b, origin) {
   const { targetId } = await b.send('Target.createTarget', { url: 'about:blank' });
@@ -423,6 +423,16 @@ async function main() {
       const more = ['root', 'onto'].flatMap((name) => (typeof args[name] === 'string' ? ['--' + name, args[name]] : []));
       const live = await dashboard(path.resolve(String(args['state-dir'])), false, undefined, more);
       const p = await page(b, live.origin);
+      if (typeof args['live-shot'] === 'string') {
+        // One 1280 px light screenshot of the Live view (or of --view moments), saved as --live-shot NAME.png.
+        await p.size(1280, 'light');
+        await p.go(typeof args.view === 'string' ? live.url.replace(/#.*$/, '') + '#' + args.view : live.url);
+        await until('a view', () => p.eval("document.getElementById('status-text').textContent === 'Live'"), 15000);
+        await sleep(500);
+        await p.shot(args['live-shot'] + '.png', 640);
+        check(p.errors.length === 0 && p.foreign().length === 0, 'live shot: no page errors and no request beyond the page origin');
+        return;
+      }
       for (const theme of THEMES) {
         for (const width of WIDTHS) {
           await p.size(width, theme);

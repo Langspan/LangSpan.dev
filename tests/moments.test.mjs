@@ -126,3 +126,21 @@ test("a count the log cannot give reads Not measured, never 0", () => {
   assert.equal(byLabel["Briefings delivered"].source, "event log");
   assert.equal(byLabel["Merge conflicts"].source, "no source yet");
 });
+
+test("a held rename is one scene read from its renamed list, with the session and seq", () => {
+  const scenes = M.classify([
+    row(7, "write_refused", { session_id: "alice", refusal: "rename_held", peer_session_id: "bob", paths: ["src/config.rs"],
+      renamed: [{ file: "src/config.rs", name: "parse_config", to: "load_config" }, { file: "src/config.rs", name: "old<b>" }] }),
+  ], isEdit);
+  assert.deepEqual(scenes.map((s) => [s.type, s.label, s.seqs, s.session, s.peer]), [["rename_held", "Rename held", [7], "alice", "bob"]]);
+  assert.deepEqual(M.describe(scenes[0]).facts, ["src/config.rs: parse_config to load_config", "src/config.rs: old<b> removed"]);
+});
+
+test("a rename_held row without a renamed list has no scene", () => {
+  const scenes = M.classify([
+    row(1, "write_refused", { refusal: "rename_held", peer_session_id: "b", paths: ["src/x.rs"] }),
+    row(2, "write_refused", { refusal: "rename_held", renamed: [] }),
+    row(3, "write_refused", { refusal: "rename_held", renamed: [{ file: 1 }] }),
+  ], isEdit);
+  assert.deepEqual(scenes, []);
+});

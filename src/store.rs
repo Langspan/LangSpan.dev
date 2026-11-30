@@ -837,7 +837,7 @@ mod tests {
             assert!(!matches!(execution.outcome, Outcome::Error { .. }));
         }
         let sessions = |event: &Event| matches!(event, Event::SessionRegistered { .. });
-        let page = |after, limit| match store.event_page(after, limit, sessions).unwrap() {
+        let page = |after, limit| match store.event_page(after, limit, sessions, false).unwrap() {
             Outcome::Events { events } => events,
             other => panic!("{other:?}"),
         };
