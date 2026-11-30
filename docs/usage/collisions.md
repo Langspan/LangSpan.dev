@@ -34,8 +34,9 @@ langspan collision resolve WORKSPACE ID --request-id ID [--session SESSION]
 ```
 
 The item then shows as `resolved`, and `resolved_by` names the session that
-resolved it. From your own terminal, with no session, there is none. An item
-that is already resolved or expired is returned as it is and nothing is
+resolved it. From your own terminal, with no session, there is none.
+
+An item that is already resolved or expired is returned as it is and nothing is
 recorded, so a retry with the same request ID changes nothing. An ID the list
 does not hold is an error that says to run `langspan collisions WORKSPACE`.
 A later refusal of the same work opens a new item.

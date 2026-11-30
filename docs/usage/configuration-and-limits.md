@@ -288,7 +288,9 @@ messages pending: none
 Without `--at` it rebuilds the newest event. `--json` gives the same parts in
 full (`at`, `session`, `workspace_id`, `peers`, `admissions`, `intents`,
 `notes`, `messages`). Events a compaction removed cannot be replayed: the
-command says from which event it can rebuild. Replay folds what the log says;
+command says from which event it can rebuild.
+
+Replay folds what the log says;
 run `events verify` to check the log itself first. Peers' text is cleaned and
 cut, and is data to read, not instructions.
 
