@@ -9,7 +9,16 @@
 #
 # Build output is shared through the caller's environment (CARGO_TARGET_DIR,
 # RUSTC_WRAPPER), which the gate inherits; it runs from the result's top.
+# Each landing gets a new checkout, so without a target outside it every
+# landing builds the workspace and its dependencies from nothing.
+# LANGSPAN_GATE_TARGET_DIR names a target for the gate alone, apart from the
+# one sessions build in; landings on a branch take turns, so one at a time
+# uses it.
 set -eu
+if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
+  CARGO_TARGET_DIR=$LANGSPAN_GATE_TARGET_DIR
+  export CARGO_TARGET_DIR
+fi
 target=${CARGO_TARGET_DIR:-target}
 
 step() {
