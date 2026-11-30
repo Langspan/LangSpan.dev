@@ -194,7 +194,7 @@ jobs:
       - name: Restore the build cache
         id: cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
@@ -205,7 +205,7 @@ jobs:
       - name: Restore cargo-audit
         id: audit-cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan-ci-tools/cargo-audit
           key: ${{ steps.keys.outputs.audit }}
@@ -276,13 +276,13 @@ jobs:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh
       - if: ${{ !cancelled() && steps.size.outputs.save == 'true' }}
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
       - name: Save cargo-audit
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan-ci-tools/cargo-audit
           key: ${{ steps.keys.outputs.audit }}
@@ -331,7 +331,7 @@ jobs:
       - name: Restore the build cache
         id: cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
@@ -350,7 +350,7 @@ jobs:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh 'debug/build/langspan-core/*/out/liblangspan_core-*.rmeta'
       - if: ${{ !cancelled() && steps.size.outputs.save == 'true' }}
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
@@ -400,7 +400,7 @@ jobs:
       # these. Only the full lane runs those tests. pytest goes into a
       # virtual environment whose python3 comes first on PATH.
       - name: Install Go for the real go test check
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.24"
           cache: false
@@ -537,7 +537,7 @@ jobs:
       - name: Restore the build cache
         id: cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
@@ -583,7 +583,7 @@ jobs:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh
       - if: ${{ !cancelled() && steps.size.outputs.save == 'true' }}
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
@@ -620,7 +620,7 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Install Go for the real go test check
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.24"
           cache: false
