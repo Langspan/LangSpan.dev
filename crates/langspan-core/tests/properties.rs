@@ -310,6 +310,7 @@ impl Run {
                         regions: Vec::new(),
                         overwrites: Vec::new(),
                         keys: Vec::new(),
+                        called: Vec::new(),
                     }
                 } else {
                     Command::Admit {

@@ -2778,6 +2778,29 @@ fn reservations_reach_only_a_client_with_the_reservations_capability() {
     assert!(!fits_with(granted, &request.command));
 }
 
+/// Issue #917: an admission's `called` names reach only a daemon with
+/// `interface_calls`, which no frozen version has; one without it is asked
+/// the same admission without them and holds for listed files only.
+#[test]
+fn called_names_reach_only_a_daemon_with_interface_calls() {
+    let wire = include_bytes!("../fixtures/capabilities/interface_calls/request.json");
+    let request: Request = serde_json::from_slice(wire).unwrap();
+    assert_eq!(encode(&request).unwrap(), wire);
+    let mut sent = request.command.clone();
+    for_capabilities(Capabilities::ALL, &mut sent);
+    assert_eq!(sent, request.command);
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let granted = Capabilities::negotiate(version, None);
+        assert!(fits_with(granted, &request.command), "{version}");
+        let mut sent = request.command.clone();
+        for_capabilities(granted, &mut sent);
+        assert!(
+            matches!(&sent, Command::AdmitTool { called, .. } if called.is_empty()),
+            "{version}: {sent:?}"
+        );
+    }
+}
+
 /// Issue #531: a hook's briefing is told only once the hook confirms it,
 /// with `confirmed_briefings`, which no frozen version has. A daemon
 /// without it is asked as before, told when decided, and is never sent a

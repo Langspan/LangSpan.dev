@@ -264,6 +264,7 @@ impl Node {
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: Vec::new(),
+            called: Vec::new(),
         })
     }
 

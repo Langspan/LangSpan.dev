@@ -40,6 +40,12 @@ impl Session<'_> {
                 .unwrap_or(self.deadline),
             Some((&self.config.state_dir, &ids.session_id)),
         );
+        // Found once: admission holds a call to a name a peer changed that
+        // this session was not told of (#917); the break check reads them.
+        let calls = self.written_calls(&keys, edits, contents);
+        let mut called: Vec<String> = calls.iter().flatten().map(|c| c.name.clone()).collect();
+        called.sort_unstable();
+        called.dedup();
         let admit = |request_id: String| {
             self.call(
                 request_id,
@@ -52,6 +58,7 @@ impl Session<'_> {
                     regions: regions.clone(),
                     overwrites: overwrites.clone(),
                     keys: Vec::new(),
+                    called: called.clone(),
                 },
             )
         };
@@ -144,7 +151,7 @@ impl Session<'_> {
                     let mut reply = Reply::none("admitted", detail);
                     let alert = match break_check {
                         BreakCheck::Off => None,
-                        BreakCheck::Now => self.break_alert(ids, &keys, edits, contents),
+                        BreakCheck::Now => self.break_alert(ids, calls),
                     };
                     if let Some(alert) = alert {
                         add_alert(&mut reply, "PreToolUse", alert);
@@ -403,19 +410,16 @@ impl Session<'_> {
     }
 
     /// The break check of a write about to land (ADR 0029): the calls it
-    /// writes, in files of a supported language, checked by the daemon
-    /// against interface notices from other live sessions. `None` when the
-    /// write has no call to check. Otherwise the alert, if any, and a note
-    /// for the hook's diagnostic. It starts only while a quarter of the
-    /// budget remains, and any failure is a note, never a decision.
+    /// writes (`written_calls`), checked by the daemon against interface
+    /// notices from other live sessions. `None` when the write has no call
+    /// to check. Otherwise the alert, if any, and a note for the hook's
+    /// diagnostic. Any failure is a note, never a decision.
     pub(super) fn break_alert(
         &self,
         ids: &Identities,
-        keys: &[String],
-        edits: &[(String, crate::regions::Edit)],
-        contents: &[(String, String)],
+        calls: Result<Vec<langspan_core::CallSite>, String>,
     ) -> Option<(Option<String>, String)> {
-        match self.written_calls(keys, edits, contents) {
+        match calls {
             Err(note) => Some((None, note)),
             Ok(calls) if calls.is_empty() => None,
             Ok(calls) => Some(self.checked_calls(ids, calls)),
@@ -423,8 +427,9 @@ impl Session<'_> {
     }
 
     /// The calls a write puts in its files of a supported language, at
-    /// most `MAX_CALL_SITES`. `Err` is a note: too little of the budget left.
-    fn written_calls(
+    /// most `MAX_CALL_SITES`. It starts only while a quarter of the budget
+    /// remains; `Err` is a note: too little of the budget left.
+    pub(super) fn written_calls(
         &self,
         keys: &[String],
         edits: &[(String, crate::regions::Edit)],

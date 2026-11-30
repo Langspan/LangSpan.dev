@@ -214,6 +214,12 @@ pub enum Command {
         /// `versioned_keys`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<KeyedWrite>,
+        /// The names the written text calls, at most `MAX_CALL_SITES`. A
+        /// write calling a name that another session's interface notice
+        /// changed is held as a write to a listed file is, before any scan
+        /// lists the file (issue #917). Capability `interface_calls`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        called: Vec<String>,
     },
     ObserveSource {
         session_id: String,

@@ -112,6 +112,7 @@ fn admit(state: &mut State, session: &str, id: &str, base: Vec<ObservedFile>, no
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: Vec::new(),
+            called: Vec::new(),
         },
         now,
     )
@@ -640,6 +641,7 @@ fn invalid_source_observations_and_bases_are_rejected_without_events() {
             regions: Vec::new(),
             overwrites: Vec::new(),
             keys: Vec::new(),
+            called: Vec::new(),
         },
     ];
     for command in bad {

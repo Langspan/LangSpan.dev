@@ -296,6 +296,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             regions,
             overwrites,
             keys,
+            called,
         } => Ok(Command::AdmitTool {
             session_id: session_id.clone(),
             paths: prepare_paths(state, session_id, paths)?,
@@ -305,6 +306,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             regions: prepare_regions(state, session_id, regions)?,
             overwrites: prepare_overwrites(state, session_id, overwrites)?,
             keys: prepare_writes(state, session_id, keys)?,
+            called: called.clone(),
         }),
         Command::ReportKeys { session_id, keys } => Ok(Command::ReportKeys {
             session_id: session_id.clone(),
