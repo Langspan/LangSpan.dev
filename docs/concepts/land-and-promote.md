@@ -79,6 +79,11 @@ sequenceDiagram
 *Figure 2. B waits for A's landing, then replays its commits onto the tip that
 includes A's, so the gate always runs on what is pushed.*
 
+Landings that wait while a gate runs go together: the next one to get the
+turn gates all of them in one run, and splits the batch in halves to find a
+change that fails the gate, so one change can't hold back the rest. See
+[landings in batches](../usage/checks-and-landing.md#landings-in-batches).
+
 A landing waits for the turn up to `--wait-s` seconds (default 240), then
 exits 7 if it didn't get it. The turn lasts 60 seconds from each renewal, so a
 landing whose process ended holds it for at most a minute. If the push is
