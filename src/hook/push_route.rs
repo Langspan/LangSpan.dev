@@ -751,6 +751,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)] // Unix only: Git runs a `#!/bin/sh` hook made executable by its mode.
     #[test]
     fn a_push_to_the_default_branch_is_routed_to_the_landing_command() {
         let repo = repo("routed");
@@ -1089,6 +1090,7 @@ mod tests {
     /// without their logins, is refused. Git's SSH transport is what is
     /// verified, so this runs Git through an SSH command that serves each
     /// login's own repository.
+    #[cfg(unix)] // Unix only: the SSH command is an executable `sh` script.
     #[test]
     fn remotes_that_differ_only_by_login_are_told_apart() {
         let repo = repo("logins");

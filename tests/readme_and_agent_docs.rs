@@ -5,9 +5,14 @@
 //! context on every agent turn.
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
+// For the quickstart's run, which is Unix only (below).
+#[cfg(unix)]
+use std::{
+    os::unix::fs::{PermissionsExt, symlink},
+    path::PathBuf,
+    process::Command,
+};
 
 /// The README's upper bound in words of rendered text.
 const README_MAX_WORDS: usize = 1_500;
@@ -228,11 +233,15 @@ fn the_quickstart_runs_top_to_bottom_without_gh() {
         !block.contains("gh "),
         "the quickstart must not need the GitHub CLI"
     );
-    let parsed = std::process::Command::new("sh")
-        .args(["-n", "-c", &block])
-        .status()
-        .unwrap();
-    assert!(parsed.success(), "the hand install is not valid sh");
+    // Unix only: the block is for a POSIX shell, which Windows doesn't have.
+    #[cfg(unix)]
+    {
+        let parsed = std::process::Command::new("sh")
+            .args(["-n", "-c", &block])
+            .status()
+            .unwrap();
+        assert!(parsed.success(), "the hand install is not valid sh");
+    }
 }
 
 /// The hand install's block: the install guide owns it, and the README,
@@ -351,11 +360,17 @@ fn every_rule_in_the_engineering_standard_names_a_check_that_exists() {
     }
 }
 
+// From here on, the quickstart runs as pasted into a POSIX shell, with
+// executable `sh` stand-ins and links to the tools it names: Unix only.
+
 /// The folder and archive stem of the stand-in release.
+#[cfg(unix)]
 const RELEASE: &str = "langspan-v9.9.9-aarch64-apple-darwin";
 /// The file in the home that the `langspan` stand-ins append their arguments to.
+#[cfg(unix)]
 const RAN: &str = "ran";
 
+#[cfg(unix)]
 fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
@@ -363,6 +378,7 @@ fn on_path(name: &str) -> Option<PathBuf> {
 }
 
 /// A `langspan` stand-in that records `label` and its arguments.
+#[cfg(unix)]
 fn write_stand_in(path: &Path, label: &str) {
     let script = format!("#!/bin/sh\necho \"{label} $*\" >> \"$HOME/{RAN}\"\n");
     fs::write(path, script).unwrap();
@@ -372,12 +388,14 @@ fn write_stand_in(path: &Path, label: &str) {
 /// A release served from a local folder, an empty folder to paste the
 /// quickstart in, a home with an earlier install, and a `PATH` holding only
 /// the tools the block names. Real `curl`, `awk`, `tar` and checksum tool.
+#[cfg(unix)]
 struct Quickstart {
     base: PathBuf,
     /// The checksum command the block runs: its own, or the Linux variant.
     checker: &'static str,
 }
 
+#[cfg(unix)]
 impl Quickstart {
     fn new(name: &str, checker: &'static str) -> Self {
         let program = checker.split(' ').next().unwrap();
@@ -502,6 +520,7 @@ impl Quickstart {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Quickstart {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.base);
@@ -511,6 +530,7 @@ impl Drop for Quickstart {
 /// The checksum commands the docs name that this machine has. The docs give
 /// `sha256sum -c` for Linux only: macOS's `sha256sum -c` takes no list on
 /// standard input.
+#[cfg(unix)]
 fn checkers() -> Vec<&'static str> {
     let found: Vec<_> = ["shasum -a 256 -c", "sha256sum -c"]
         .into_iter()
@@ -521,6 +541,7 @@ fn checkers() -> Vec<&'static str> {
     found
 }
 
+#[cfg(unix)] // Unix only: the quickstart runs in a POSIX shell.
 #[test]
 fn the_quickstart_installs_and_sets_up_an_intact_download() {
     for checker in checkers() {
@@ -540,6 +561,7 @@ fn the_quickstart_installs_and_sets_up_an_intact_download() {
     }
 }
 
+#[cfg(unix)] // Unix only: the quickstart runs in a POSIX shell.
 #[test]
 fn the_quickstart_stops_at_the_first_failed_step() {
     type Break = fn(&Quickstart) -> String;
@@ -606,6 +628,7 @@ fn the_quickstart_stops_at_the_first_failed_step() {
     }
 }
 
+#[cfg(unix)] // Unix only: the quickstart runs in a POSIX shell.
 #[test]
 fn the_quickstart_gates_every_step_on_the_one_before() {
     // A line added without `&&` would run after a failed check.

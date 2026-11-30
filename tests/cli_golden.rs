@@ -268,8 +268,7 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     let scratch = Scratch::new("usage");
     let state = scratch.0.join("state");
     // `remote enable` reads this machine's participant ID there first.
-    std::fs::create_dir(&state).unwrap();
-    std::fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    support::private_dir(&state);
     let mut cases: Vec<Vec<String>> = USAGE_ERRORS
         .iter()
         .map(|args| args.iter().map(|arg| (*arg).into()).collect())

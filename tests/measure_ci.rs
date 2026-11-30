@@ -6,6 +6,8 @@
 //! through, and one that has the flag and, without it, rewrites each escape
 //! character as `^[`. Real `bash`, `jq`, `awk` and `cargo metadata`: what is
 //! verified is the script's own handling of the CLI, so it runs as a process.
+// Unix only: the script and its `gh` stand-in are executable shell scripts.
+#![cfg(unix)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

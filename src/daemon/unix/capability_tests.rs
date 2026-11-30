@@ -1,3 +1,6 @@
+// Unix only: the test writes to the Unix socket by hand.
+#![cfg(unix)]
+
 use super::*;
 use std::io::Write;
 

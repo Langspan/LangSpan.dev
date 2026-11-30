@@ -2,10 +2,9 @@ name: Windows
 # The langspan-windows crate's lint and tests on GitHub's hosted Windows
 # runner (ADR 0055, issue #85). The crate is empty on every other platform,
 # so only this job runs its tests; they call the real Win32 functions.
-# Slice (d) of ADR 0055 runs langspan-core's and langspan-graph's tests here
-# too, builds the whole workspace, and runs the coordinator over its named
-# pipe (issue #759). The langspan crate's other tests follow as they are made
-# to build on Windows.
+# Slice (d) of ADR 0055 builds the whole workspace here and runs all of its
+# tests (issues #759 and #837). A test that needs Unix is gated to Unix with
+# its reason.
 # Not a required check, and no merge_group trigger, so the queue never waits
 # on it.
 on:
@@ -14,7 +13,7 @@ on:
       - "crates/**"
       - ".gitattributes"
       - "src/**"
-      - "tests/windows_coordinator.rs"
+      - "tests/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -32,7 +31,7 @@ jobs:
   crate:
     name: langspan-windows on Windows
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -45,11 +44,7 @@ jobs:
           rustc --version
       - name: Lint the crate
         run: cargo clippy --locked -p langspan-windows --all-targets -- -D warnings
-      - name: Test the crate
-        run: cargo test --locked -p langspan-windows
-      - name: Test langspan-core and langspan-graph
-        run: cargo test --locked --no-fail-fast -p langspan-core -p langspan-graph
       - name: Build the workspace
         run: cargo build --locked --workspace
-      - name: Test the coordinator over its named pipe
-        run: cargo test --locked -p langspan --test windows_coordinator
+      - name: Test the workspace
+        run: cargo test --locked --workspace --no-fail-fast

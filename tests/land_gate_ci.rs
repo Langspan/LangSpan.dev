@@ -80,24 +80,14 @@ const NOT_AS_WRITTEN: &[(&str, Option<&str>, &str)] = &[
         "Windows only (windows.yml): the crate is empty where the gate runs, and the gate's workspace lint covers that",
     ),
     (
-        "cargo test --locked -p langspan-windows",
+        "cargo test --locked --workspace --no-fail-fast",
         None,
-        "Windows only (windows.yml): the crate is empty where the gate runs",
-    ),
-    (
-        "cargo test --locked --no-fail-fast -p langspan-core -p langspan-graph",
-        None,
-        "Windows only (windows.yml): the gate's own tests cover both crates on its platform",
+        "Windows only (windows.yml): the gate's own test run covers the workspace on its platform",
     ),
     (
         "cargo build --locked --workspace",
         None,
         "Windows only (windows.yml): the gate's test run builds every crate of the workspace on its platform",
-    ),
-    (
-        "cargo test --locked -p langspan --test windows_coordinator",
-        None,
-        "Windows only (windows.yml): the test is #![cfg(windows)], empty where the gate runs",
     ),
     (
         "bash scripts/coverage.sh",

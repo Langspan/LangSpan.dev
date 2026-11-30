@@ -492,6 +492,7 @@ mod tests {
         None
     }
 
+    #[cfg(unix)] // Unix only: it reads the file mode of a launchd or systemd unit.
     #[test]
     fn write_refuses_a_service_file_that_changed_after_the_plan() {
         let base = std::env::temp_dir().join(format!("ls-service-write-{}", std::process::id()));
