@@ -406,7 +406,7 @@ marketplace has run.
   the same rules. The launch validation's scenario bench passed it in 3 of 3
   runs (scenario 5s, constructed events). A real Claude Code 2.1.332
   session's heredoc rewrite from an old read was refused once and admitted
-  after a reread, keeping the peer's line, in 2 of 2 runs of the final
+  after a reread, keeping the peer's line, in 3 of 3 runs of the final
   prompt; in 2 earlier runs the agent added commands after the heredoc,
   one of which (`git status`) still gives no decision
   ([evidence](evidence/heredoc-rewrite/README.md)). Other heredocs and
