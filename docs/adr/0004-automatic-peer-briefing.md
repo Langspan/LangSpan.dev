@@ -134,9 +134,10 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
 
 - *What is told.* Each briefing item has a 64-bit key of what it says, without
   ages: a peer's own line (its session, worktree, the branch of a peer in
-  another worktree, its task line and declared intent, whether it ended or its
-  process is no longer confirmed, its relation), and one key per listed path
-  and kind (`overlap`, `target`, `editing`, `recent`, `looking`); a stale read
+  another worktree, whether it ended or its process is no longer confirmed,
+  its relation), its task line or declared intent (issue #880), and one key
+  per listed path and kind (`overlap`, `target`, `editing`, `recent`,
+  `looking`); a stale read
   (path and editor); a checkout change; a note; an interface change (path,
   changes and affected files); a teammate's published work. Delivering a
   briefing records, in the session's activity, the keys the session has now
@@ -144,11 +145,14 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   is told now, in order, at most 256 (`MAX_TOLD`). An item past the bound is
   not remembered and is told again; nothing is dropped for space.
 - *What is left out.* A `Brief` with `changes_only` leaves out every item whose
-  key the session was told, and counts them in `unchanged`. A peer whose own
-  line was told keeps only its new paths, without its task line. A peer with
-  nothing new is left out. An item that goes away is forgotten, so if it comes
-  back (a peer edits the file again after its edits aged out, a session
-  resumes) it is news again. Messages, withdrawals, check results, in-flight
+  key the session was told, and counts them in `unchanged`. A peer whose task
+  line was told keeps only what is new, without it: its paths, or a change in
+  whether it runs. A peer with nothing new is left out. An item that goes away
+  is forgotten, so if it comes back (a peer edits the file again after its
+  edits aged out, a session resumes) it is news again. A running peer's told
+  task line is the exception: in a busy checkout peers leave the briefing and
+  come back all the time, and each return cost a full task line; it is told
+  again only when it changes, or once the peer ends. Messages, withdrawals, check results, in-flight
   signatures, uncoordinated changes and left work are not keyed: each is
   delivered once already, as before. The prompt and mid-turn hooks set
   `changes_only`; session start, `langspan brief` and `langspan_brief` do not.

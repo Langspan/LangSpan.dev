@@ -1374,7 +1374,7 @@ pub(crate) fn render_peers_placed(
         if !placing.looking {
             peer.looking.clear();
         }
-        // A task cut short is not told: the line's own key holds it.
+        // A task cut short is not told: its own key holds it.
         if placing.task_end > placing.kept {
             peer.summary = None;
             peer.intent = None;

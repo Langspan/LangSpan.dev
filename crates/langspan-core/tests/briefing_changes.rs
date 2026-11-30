@@ -380,6 +380,53 @@ fn a_peers_task_is_told_once_until_it_changes_and_again_to_a_new_session() {
     assert_eq!(summary(&fresh).as_deref(), Some("split the gate"));
 }
 
+/// Issue #880: in a busy checkout a peer's process check flips and its work
+/// ages out of the briefing and comes back. Neither tells its unchanged task
+/// again; each was a full task line per peer on every flip.
+#[test]
+fn a_peers_status_change_or_absence_does_not_tell_its_task_again() {
+    use langspan_core::{BRIEF_HORIZON_MS, LivenessStatus, ProcessIdentity};
+    let mut state = ready();
+    let prompted = Command::SessionPrompt {
+        session_id: "bob".into(),
+        summary: "rename the gate".into(),
+        line_digests: Vec::new(),
+    };
+    ok(run(&mut state, "p-bob", prompted, 1_000));
+    edited(&mut state, "bob", "src/a.rs", 1_000);
+    assert!(
+        prompt(&mut state, "alice", 2_000).peers[0]
+            .summary
+            .is_some()
+    );
+    let mut liveness = |status, now: u64| {
+        let observed = Command::ObserveSessionLiveness {
+            session_id: "bob".into(),
+            process: ProcessIdentity {
+                pid: 7,
+                start_token: "boot-1".into(),
+            },
+            status,
+        };
+        ok(run(&mut state, &format!("l-{now}"), observed, now));
+        prompt(&mut state, "alice", now + 1)
+    };
+    let unknown = liveness(LivenessStatus::Unknown, 3_000);
+    assert_eq!(names(&unknown), ["bob"], "the status is news");
+    assert_eq!(unknown.peers[0].summary, None, "{unknown:?}");
+    let alive = liveness(LivenessStatus::Alive, 5_000);
+    assert!(
+        alive.peers.iter().all(|peer| peer.summary.is_none()),
+        "{alive:?}"
+    );
+    let later = 1_000 + BRIEF_HORIZON_MS + 1;
+    assert!(names(&prompt(&mut state, "alice", later)).is_empty());
+    edited(&mut state, "bob", "src/b.rs", later + 1_000);
+    let back = prompt(&mut state, "alice", later + 2_000);
+    assert_eq!(names(&back), ["bob"]);
+    assert_eq!(back.peers[0].summary, None, "the task was told: {back:?}");
+}
+
 #[test]
 fn a_delivery_remembers_at_most_max_told_keys() {
     let mut state = ready();
