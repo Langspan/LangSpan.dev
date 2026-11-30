@@ -12,7 +12,7 @@
 //! session's own edit changed while the command ran, or a coordinator that
 //! cannot say which sessions are live gives no notice.
 
-use super::deny::written_text;
+use super::{Reply, add_alert, deny::written_text};
 use crate::{
     commit::{is_live, is_own},
     hook::Config,
@@ -20,7 +20,7 @@ use crate::{
     text::truncate,
 };
 use langspan_core::{LINE_HORIZON_MS, MAX_WRITTEN, WrittenLines};
-use std::time::Instant;
+use std::{collections::BTreeSet, time::Instant};
 
 /// The notice's opening words.
 pub(crate) const OVERWROTE: &str = "LangSpan replaced lines.";
@@ -80,6 +80,51 @@ pub(super) fn replaced_lines(
     found.sort_by_key(|written| written.age_ms);
     found.truncate(MAX_WRITTEN);
     Ok(found)
+}
+
+/// `replaced_lines` for the files a shell run `changed`, less those in
+/// `skipped` (another session's own edit while it ran, a file it only
+/// reformatted).
+pub(super) fn replaced_in(
+    config: &Config,
+    session_id: &str,
+    before: &Snapshot,
+    changed: &[String],
+    skipped: [&[String]; 2],
+    deadline: Instant,
+) -> Result<Vec<WrittenLines>, crate::Error> {
+    let paths: Vec<String> = changed
+        .iter()
+        .filter(|path| !skipped.iter().any(|skip| skip.contains(path)))
+        .cloned()
+        .collect();
+    replaced_lines(config, session_id, before, &paths, deadline)
+}
+
+/// `reply` with the notice for `replaced` in the model's context, when the
+/// host's post-tool reply takes context (`context`), and a note of it in
+/// the diagnostic.
+pub(super) fn attach(
+    mut reply: Reply,
+    replaced: Option<Result<Vec<WrittenLines>, crate::Error>>,
+    context: bool,
+) -> Reply {
+    match replaced {
+        Some(Ok(found)) => {
+            let files: BTreeSet<&String> = found.iter().map(|written| &written.path).collect();
+            let note = format!(
+                "{} file(s) with another live session's recent lines replaced",
+                files.len()
+            );
+            let notice = notice(&found).filter(|_| context);
+            add_alert(&mut reply, "PostToolUse", (notice, note));
+        }
+        Some(Err(error)) => {
+            reply.detail = format!("{}; replaced lines not checked: {error}", reply.detail);
+        }
+        None => {}
+    }
+    reply
 }
 
 /// The notice for `found`, if any, within `NOTICE_LIMIT` bytes.
