@@ -917,15 +917,18 @@ session.
 
 `backlog.py ORIGIN.git` scores a long run from the integration remote's
 `main` alone, so plain Git and the LangSpan flow compare on one footing: each
-commit that reached `main`, its landing time from the remote's reflog, and
-whether the tests pass on that commit's tree. It reports commits verified,
-breakages (a commit that reached `main` with the tests failing, even if a
-later commit repaired it) and verified commits per hour between the first and
-last landing. Rework tokens come from the sessions' transcripts
-([rework.py](rework.py)). The 8 to 10 agent, hours-long live run
-([#879](https://github.com/Langspan/LangSpan.dev/issues/879)) is not done:
-the backlog and the driver that feeds it to sessions are still to build, and
-a live run needs the owner's approval.
+push that updated `main` (the remote's reflog), when, the non-merge commits
+it brought, and whether the tests pass where it left `main`. It reports
+verified commits (those of landings whose tests passed), breakages (landings
+that left `main` failing, even if a later one repaired it) and verified
+commits per hour between the first and last landing. The 8 to 10 agent,
+hours-long live run ([#879](https://github.com/Langspan/LangSpan.dev/issues/879))
+is not done: the backlog family
+([#913](https://github.com/Langspan/LangSpan.dev/issues/913)), rework tokens
+per session ([#914](https://github.com/Langspan/LangSpan.dev/issues/914)) and
+the retained live runs, which need the owner's approval
+([#915](https://github.com/Langspan/LangSpan.dev/issues/915)), are still to
+do.
 
 ## Refuse against wait on a current holder
 
