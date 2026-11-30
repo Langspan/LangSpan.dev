@@ -1,0 +1,1 @@
+the `interface_held` outcome of `admit_tool` and the `admission` delivery of an `interface_notices_told` event: a tool write held once because it is to a file another session's interface notice lists, and its session was not yet told (issue #881)

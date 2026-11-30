@@ -473,6 +473,9 @@ pub enum NoticeVia {
     /// While the session's turn ran, through a host's documented
     /// between-step mechanism, with no hook call of the session's own.
     BetweenSteps,
+    /// In the refusal of a write to a file that mentions a changed name,
+    /// before the write (issue #881; capability `interface_held`).
+    Admission,
 }
 
 /// An interface notice a session was told, and how.
@@ -1327,13 +1330,9 @@ pub(crate) fn decide_between_steps(
         })
         && stops.is_none_or(|stops| stops == now_stops);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) = if open {
-        let alerted = activity.map_or(&[][..], |activity| activity.alerted.as_slice());
         let concerned = concerned_paths(state, me, now_ms);
         interface_impacts(state, me, &concerned, now_ms)
-            .filter(|(id, _)| {
-                !alerted.contains(id)
-                    && !told_notices(state, session_id).any(|told| told.notice_id == *id)
-            })
+            .filter(|(id, _)| !told_of(state, session_id, id))
             .take(BRIEF_INTERFACE_NOTICES)
             .unzip()
     } else {

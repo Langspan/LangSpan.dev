@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
     RefusalKind, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut,
-    current_session, error, is_hex_digest, known_session, known_versions, last_peer_edit, lines,
-    look, normalized_files, normalized_paths, policy, presence_setting, recent, status_line,
-    validate_batch, validate_canonical_paths, validate_id, validate_known_workspace,
-    validate_tool_identity, wrote_since_boundary,
+    current_session, error, interface_hold, is_hex_digest, known_session, known_versions,
+    last_peer_edit, lines, look, normalized_files, normalized_paths, policy, presence_setting,
+    recent, status_line, validate_batch, validate_canonical_paths, validate_id,
+    validate_known_workspace, validate_tool_identity, wrote_since_boundary,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -940,6 +940,9 @@ pub(crate) fn decide_admit(
         base_unknown.retain(|path| !check.paths.contains(path));
         base_unknown.extend(check.unknown.iter().cloned());
         base_unknown.sort();
+    }
+    if tool_call && let Some(held) = interface_hold(state, session, &paths, now_ms) {
+        return Ok(held);
     }
     let lease = Lease {
         lease_id: request_id.into(),

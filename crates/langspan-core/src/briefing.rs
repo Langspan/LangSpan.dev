@@ -610,12 +610,12 @@ fn brief(
     });
     remote.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
-    // A notice already told between steps is not told again (issue #214).
+    // A notice told between steps (#214) or by a hold (#881) is not told again.
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, now_ms)
             .filter(|(id, _)| {
                 !told_notices(state, session_id)
-                    .any(|told| told.notice_id == *id && told.via == NoticeVia::BetweenSteps)
+                    .any(|told| told.notice_id == *id && told.via != NoticeVia::Briefing)
             })
             .take(BRIEF_INTERFACE_NOTICES)
             .unzip();

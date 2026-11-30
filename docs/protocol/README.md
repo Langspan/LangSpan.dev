@@ -336,6 +336,13 @@ The reference coordinator also lets the owner set a workspace to wait for a
 holder instead of refusing at once. That policy is outside protocol 1; under
 it, the coordinator logs no `write_refused` for a conflict.
 
+The reference coordinator also holds, before step 3, a tool write to a file
+that another session's interface notice lists, when the session was not yet
+told of that notice. It answers `interface_held` with the notices'
+`changes` and logs `interface_notices_told` with `via` `admission`, so the
+retry is admitted (capability `interface_held`, issue #881). This too is
+outside protocol 1.
+
 After a refusal, the session's next admitted tool write logs
 `refusal_settled` (see [The log](#the-log)).
 

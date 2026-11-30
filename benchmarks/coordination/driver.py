@@ -1578,14 +1578,15 @@ def session_numbers(events, hosts):
 def interface_notices(events, hosts):
     """Per benchmark session, how many interface notices LangSpan placed in
     its context: another worktree's in-flight signatures (C7), alerts at
-    write time (ADR 0029) and notices told between its steps (issue #214),
-    from the coordinator's own event log. A briefing's record of the notices
-    it told is not counted, as briefings were not counted before it."""
+    write time (ADR 0029), notices told between its steps (issue #214) and by
+    holding a write (issue #881), from the coordinator's own event log. A
+    briefing's record of the notices it told is not counted, as briefings were
+    not counted before it."""
     numbers, counts = session_numbers(events, hosts), {}
     for record in events:
         event = record.get("event", {})
         kind = event.get("type")
-        if kind == "interface_notices_told" and event.get("via") != "between_steps":
+        if kind == "interface_notices_told" and event.get("via") == "briefing":
             continue
         items = {"inflight_delivered": "keys", "interface_alerted": "notice_ids",
                  "interface_notices_told": "notice_ids"}.get(kind)

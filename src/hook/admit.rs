@@ -186,6 +186,7 @@ impl Session<'_> {
                     crate::shell::change_note(&self.config.state_dir, self.root, path)
                 }),
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
+                Outcome::InterfaceHeld { changes } => deny_interface(&changes),
                 Outcome::Conflict { .. } => Reply::none(
                     "unknown",
                     "historical conflict; retry as a new tool attempt",

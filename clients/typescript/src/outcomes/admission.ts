@@ -9,6 +9,7 @@ import type {
   DiskObservation,
   Intent,
   IntentOverlaps,
+  InterfaceImpact,
   Lease,
   Observation,
   Reservation,
@@ -93,6 +94,16 @@ export interface StaleBaseOutcome {
 export interface UnreadLinesOutcome {
   type: "unread_lines";
   lines: WrittenLines[];
+}
+
+/**
+ * Nothing was admitted: the write is to a file that mentions a name another
+ * session changed, and this session had not been told. These notices are now
+ * told, so the retry is admitted. Capability `interface_held`.
+ */
+export interface InterfaceHeldOutcome {
+  type: "interface_held";
+  changes: InterfaceImpact[];
 }
 
 export interface SourceObservedOutcome {
