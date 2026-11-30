@@ -165,13 +165,10 @@ pub struct Briefing {
     pub peers: Vec<PeerWork>,
     pub omitted_peers: u32,
     /// Items left out because this session was already told them and they
-    /// are unchanged: only in a briefing asked for with `changes_only`
-    /// (issue #222). Zero means the briefing is the full view.
+    /// are unchanged, in a briefing asked for with `changes_only` (#222).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchanged: u32,
-    /// A briefing of changes only, for a session already told something in
-    /// this host session: the fixed explanations of the full view are not
-    /// repeated, even when nothing was left out (issue #871).
+    /// Told something earlier in this host session: no fixed text (#871).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub delta: bool,
     /// Files this session read that a peer in the same checkout has since
@@ -896,8 +893,7 @@ fn brief(
             session_id: session_id.into(),
             changed: false,
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
-            // Counted by `keep_changes` for a briefing of changes only.
-            unchanged: 0,
+            unchanged: 0, // Both set by `keep_changes`.
             delta: false,
             peers,
             stale_reads,
