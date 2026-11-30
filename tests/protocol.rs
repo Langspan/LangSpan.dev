@@ -3536,10 +3536,59 @@ const NAMED_0_22: &[&str] = &[
     "worked_examples",
 ];
 
+/// 0.24.0 adds `interface_held` (written by `write_the_release_row`).
+const NAMED_0_24: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "briefing_outcomes",
+    "build_errors",
+    "chained_events",
+    "collisions",
+    "composition_table",
+    "confirmed_briefings",
+    "git_trouble",
+    "inflight_partial",
+    "intent_contracts",
+    "intent_frames",
+    "intent_overlaps",
+    "interface_held",
+    "interface_notices",
+    "landing_held",
+    "landing_rewrites",
+    "message_paths",
+    "notice_recipients",
+    "opaque_events",
+    "outline_reads",
+    "place_told",
+    "push_messages",
+    "recap_since",
+    "refusal_outcomes",
+    "refused_roots",
+    "remote_messages",
+    "rename_held",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "same_task",
+    "sender_source",
+    "session_limits",
+    "standing_decisions",
+    "subscriptions",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "unreadable_waits",
+    "usage",
+    "versioned_keys",
+    "wake",
+    "withheld_events",
+    "worked_examples",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 30] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 31] = [
     (
         "0.1.0",
         3,
@@ -3719,6 +3768,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 30] = [
         10,
         Some(NAMED_0_22),
         include_str!("../fixtures/event-types/0.23.0.txt"),
+    ),
+    (
+        "0.24.0",
+        10,
+        Some(NAMED_0_24),
+        include_str!("../fixtures/event-types/0.24.0.txt"),
     ),
 ];
 
