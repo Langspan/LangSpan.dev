@@ -717,7 +717,7 @@ var LangSpanLiveView = (function () {
         kind.textContent = w.label + " · from " + plain(T.lanes[from ? from.lane : w.from_lane].label) + " to " + plain(T.lanes[to.lane].label);
         const list = w.kind === "held"
           ? [["Why", V.heldWhy(+id)], ["Held at", to.time || "not recorded"]]
-          : [["Sent", from.time], ["Got it", to.time + ", with its next prompt"]];
+          : [["Sent", from.time || "not recorded"], ["Got it", (to.time || "not recorded") + ", " + to.sub]];
         return [kind, rows(list)];
       }
       const lane = T.lanes[+id];

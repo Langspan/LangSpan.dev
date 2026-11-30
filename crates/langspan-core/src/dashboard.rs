@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Applicability, BRIEF_HORIZON_MS, CheckResult, ClockAnchor, Event, GraphCoverage,
+    Applicability, BRIEF_HORIZON_MS, CheckResult, ClockAnchor, Delivery, Event, GraphCoverage,
     LivenessStatus, QueuedLanding, REMOTE_HORIZON_MS, Recipient, RefusalKind, RefusedRow,
     SourceOrigin, State, ToolResult, live_lease,
 };
@@ -1256,6 +1256,14 @@ pub struct DashboardEvent {
     /// "Rename held" scene (issue #811); version 2 readers ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed: Vec<DashboardRename>,
+    /// A message sent or acknowledged: its ID, which pairs the Live view's
+    /// "Sent" and "Got" cards (issue #794). Never its text. Added to
+    /// version 2; version 2 readers ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    /// How an acknowledged message reached the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Delivery>,
 }
 
 /// One name a held write renamed (to `to`) or removed (`to` absent) in
@@ -1317,6 +1325,8 @@ impl DashboardEvent {
             clock_ms: None,
             landing: None,
             renamed: Vec::new(),
+            message_id: None,
+            via: None,
         }
     }
 
@@ -1359,6 +1369,18 @@ impl DashboardEvent {
                         .map(|oid| clip(oid))
                         .collect(),
                 });
+            }
+            // The sender is the message's `from`, which the generic walk
+            // doesn't read as a session.
+            Event::MessageSent { message, .. } => {
+                self.session_id = clip_opt(message.from.as_ref());
+                self.message_id = Some(clip(&message.message_id));
+            }
+            Event::MessageAcknowledged {
+                message_id, via, ..
+            } => {
+                self.message_id = Some(clip(message_id));
+                self.via = *via;
             }
             Event::SourceObserved { origin, .. } => self.origin = Some(*origin),
             Event::ClockAnchored { anchor } => {
