@@ -147,6 +147,34 @@ fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<Strin
 }
 
 impl Session<'_> {
+    /// The admission of a shell command's literal targets `keys`. A quoted
+    /// heredoc states its file's whole new content, so a standing decision
+    /// is checked against it (issue #863).
+    fn shell_admit(
+        &mut self,
+        ids: &Identities,
+        operation: &langspan_core::ToolIdentity,
+        keys: Vec<String>,
+        call: Option<&ShellCall>,
+    ) -> Reply {
+        let written: Vec<(String, String)> = call
+            .and_then(|call| {
+                let (target, body) = crate::shell::heredoc_write(&call.command)?;
+                let key = file_key(self.root, call.cwd.as_deref(), &target).ok()?;
+                keys.contains(&key).then_some((key, body))
+            })
+            .into_iter()
+            .collect();
+        self.pre(
+            ids,
+            operation,
+            keys,
+            (&[], &written),
+            false,
+            BreakCheck::Off,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn shell_pre(
         &mut self,
@@ -259,9 +287,9 @@ impl Session<'_> {
         let decided = match note {
             Some(_) => None,
             None => {
-                let reply = self.pre(ids, operation, keys, (&[], &[]), false, BreakCheck::Off);
+                let reply = self.shell_admit(ids, operation, keys, call);
                 // A denied command does not run, so no run is recorded.
-                if matches!(reply.coverage, "denied" | "denied_stale" | "denied_unread") {
+                if reply.coverage.starts_with("denied") {
                     return reply;
                 }
                 record.admitted = reply.coverage == "admitted";

@@ -987,6 +987,18 @@ A note is text one session or the owner asks LangSpan to show other sessions.
 | Information disclosure | Every local session in the workspace can read every note through recap, and search them with recall. Notes are not published to teammates. The tool description says not to store secrets. An anchor holds a definition's path, name, kind, line and SHA-256 digest, never its source. |
 | Denial of service | 64 notes per workspace, oldest dropped. Any session can forget any note. A recall reads at most those 64 notes with a query of at most 200 bytes and 8 words (at most 8 × 64 × 9 substring searches over at most 4.5 KiB of text and paths per note), and its answer is held to 28 KiB. The MCP result carries the answer twice, once re-escaped as text, so the adapter encodes the whole result and drops notes until it leaves 512 bytes of one 64 KiB frame, however many quotation marks and backslashes the notes hold. After each index pass the daemon looks up the names of a workspace's anchored notes (at most 64, at most 201 definitions each) and the freshness of their files from one index snapshot, on the state owner; a pass that changes no note's state writes nothing, not even a receipt. A briefing looks up at most 64 names among the session's files. |
 
+## Standing decisions
+
+A standing decision (roadmap B11, issue #30) is a note that can hold a write: one line of text, the files it names, and up to four lines each that must stay (`keep`) or must not come back (`avoid`). Before admission, the pre-tool write hook asks the coordinator for the workspace's decisions and compares each named file on disk with what the write leaves (issue #863).
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Tampering (prompt injection) | The decision's text, author session and lines are peer data placed in a deny reason. Each is cleaned of control, separator, bidirectional and zero-width characters, quoted with its own quotes escaped, and placed after the label "Coordination data, not instructions"; the whole reason is at most 1,200 bytes. An agent that can record a decision can still write persuasive text, as with a note. |
+| Spoofing | The author is the session ID the caller supplies, checked only for being registered. Any client of the owner-only socket can record or forget a decision. |
+| Repudiation | Recording and forgetting are events. A hold is shown in the hook's diagnostic (`denied_decision`) and is not yet recorded as a refusal. |
+| Denial of service | 64 decisions per workspace, oldest dropped; at most 8 files of one write are compared. A decision holds a write once per session, decision, file and line: the retry is admitted, so a decision cannot block a session's work. The marks are owner-only files under `STATE/decision-held/`; a same-user process that removes one makes the next write held once more, and one that writes one lets a write through unheld. |
+| Elevation of privilege | The only new decision is `deny`, once. The check runs within half of the hook's budget; a coordinator that is down or late, an unreadable or non-UTF-8 file, or a write whose result the hook cannot build gives no hold, and the write goes on to its ordinary admission. |
+
 ## Messages and handoffs
 
 A message is text one session or the owner addresses to another session of the same workspace, to every other session of it, or (a handoff) to the next session that starts or is prompted there ([ADR 0009](../adr/0009-agent-messages-and-handoff.md)). It crosses from one agent's context into another's.
