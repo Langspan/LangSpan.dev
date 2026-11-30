@@ -169,14 +169,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             operation.shell.as_ref(),
             operation.pre_tool_context,
         ),
-        Phase::ShellPost => {
-            let mut reply = session.shell_post(&ids, &identity);
-            // A host whose post-tool reply takes no context gets no notice.
-            if !operation.mid_turn_context {
-                reply.stdout.clear();
-            }
-            reply
-        }
+        Phase::ShellPost => session.shell_post(&ids, &identity, operation.mid_turn_context),
     };
     // The paths a completed shell command read are where its session is
     // looking (roadmap A13). Advisory: the reply is the same either way.
@@ -425,7 +418,8 @@ fn resend(config: &Config, until: Instant, entry: &crate::spool::Entry) -> crate
             session.read(&ids, files.clone());
         }
         crate::spool::Report::Shell => {
-            session.shell_post(&ids, &identity);
+            // A report sent again is late: its tool result is gone.
+            session.shell_post(&ids, &identity, false);
         }
     }
     if session.unreachable.get() {

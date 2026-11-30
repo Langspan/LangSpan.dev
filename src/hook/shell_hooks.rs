@@ -100,6 +100,24 @@ pub(crate) fn shell_looked_at(root: &Path, call: &ShellCall) -> Vec<String> {
 
 /// The deny reply for a held rewrite, the same on every host (as a held
 /// commit's is).
+/// The reply when a finished run's changes could not be recorded with the
+/// coordinator, saying whether they were kept for a redelivered hook
+/// (`not_kept`: why they were not).
+fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
+    let mut reply = failure_reply(failure);
+    reply.detail = match not_kept {
+        None => format!(
+            "{}; this command's changes are kept and are recorded when this hook is delivered again",
+            reply.detail
+        ),
+        Some(error) => format!(
+            "{}; this command's changes could not be kept for a retry ({error}), so a redelivered hook compares again",
+            reply.detail
+        ),
+    };
+    reply
+}
+
 fn held_rewrite(reason: String, detail: String) -> Reply {
     Reply {
         stdout: json!({
@@ -309,10 +327,13 @@ impl Session<'_> {
         }
     }
 
+    /// `context`: the host's post-tool reply takes context, so the notice of
+    /// replaced lines (issue #24) can reach the model.
     pub(crate) fn shell_post(
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
+        context: bool,
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -321,7 +342,6 @@ impl Session<'_> {
                 "no workspace snapshot from before this command; nothing recorded",
             );
         };
-        // Lines of other live sessions the command replaced (issue #24).
         let mut replaced = None;
         let (run, kept) = match record.finished_ms {
             // Compared before, but the daemon did not record it: record it now.
@@ -436,21 +456,12 @@ impl Session<'_> {
                                 // Now this session's, so this command's change.
                                 noted.extend(reformats.whole.iter().cloned());
                                 partial = reformats.partial;
-                                // Not another session's own edit, nor a
-                                // file the command only reformatted.
-                                let paths: Vec<String> = changed
-                                    .iter()
-                                    .filter(|path| {
-                                        !run.edited_elsewhere.contains(path)
-                                            && !reformats.whole.contains(path)
-                                    })
-                                    .cloned()
-                                    .collect();
-                                replaced = Some(super::shell_overwrite::replaced_lines(
+                                replaced = Some(super::shell_overwrite::replaced_in(
                                     self.config,
                                     &ids.session_id,
                                     before,
-                                    &paths,
+                                    &changed,
+                                    [&run.edited_elsewhere, &reformats.whole],
                                     self.deadline,
                                 ));
                             }
@@ -502,42 +513,8 @@ impl Session<'_> {
             }
         };
         let reply = match self.publish_shell(ids, operation, &run) {
-            Ok(mut reply) => {
-                match replaced {
-                    Some(Ok(found)) => {
-                        let note = format!(
-                            "{} file(s) with another live session's recent lines replaced",
-                            found
-                                .iter()
-                                .map(|written| &written.path)
-                                .collect::<std::collections::BTreeSet<_>>()
-                                .len()
-                        );
-                        let context = super::shell_overwrite::notice(&found);
-                        super::admit::add_alert(&mut reply, "PostToolUse", (context, note));
-                    }
-                    Some(Err(error)) => {
-                        reply.detail =
-                            format!("{}; replaced lines not checked: {error}", reply.detail)
-                    }
-                    None => {}
-                }
-                reply
-            }
-            Err(failure) => {
-                let mut reply = failure_reply(failure);
-                reply.detail = match kept {
-                    Ok(()) => format!(
-                        "{}; this command's changes are kept and are recorded when this hook is delivered again",
-                        reply.detail
-                    ),
-                    Err(error) => format!(
-                        "{}; this command's changes could not be kept for a retry ({error}), so a redelivered hook compares again",
-                        reply.detail
-                    ),
-                };
-                return reply;
-            }
+            Ok(reply) => super::shell_overwrite::attach(reply, replaced, context),
+            Err(failure) => return unrecorded(failure, kept.err()),
         };
         match crate::shell::finish(state_dir, &ids.operation_id, &run) {
             Ok(()) => reply,
