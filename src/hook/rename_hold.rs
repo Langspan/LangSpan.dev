@@ -13,15 +13,14 @@
 //! day old are removed at a later mark.
 
 use super::{
-    BREAK_FILES, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, quoted,
-    session_label, truncate, wire_id,
+    BREAK_FILES, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once,
+    quoted, session_label, truncate, wire_id,
 };
 use langspan_core::{Command, HeldRename, Outcome, PeerCallers, RefusalKind};
 use serde_json::json;
-use std::{
-    path::{Path, PathBuf},
-    time::Instant,
-};
+#[cfg(test)]
+use std::path::PathBuf;
+use std::{path::Path, time::Instant};
 
 const HELD_RENAME: &str = "LangSpan: rename held once.";
 const DIR: &str = "rename-held";
@@ -110,7 +109,8 @@ impl Session<'_> {
             .filter(|r| callers.iter().any(|caller| caller.name == r.name))
             .collect();
         // Without a mark the repeated write would be held again.
-        if let Err(why) = mark(state_dir, &ids.session_id, &ids.operation_id, &held) {
+        let marks: Vec<String> = held.iter().map(|r| mark_key(&ids.session_id, r)).collect();
+        if let Err(why) = held_once::mark(&state_dir.join(DIR), &marks, &ids.operation_id) {
             return Some(Err(format!("rename not held: {why}")));
         }
         let mut reply = hold(&renamed, &callers);
@@ -207,53 +207,23 @@ fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
     names
 }
 
+fn mark_key(session_id: &str, renamed: &Renamed) -> String {
+    format!("{session_id}\0{}\0{}", renamed.path, renamed.name)
+}
+
+#[cfg(test)]
 fn mark_path(state_dir: &Path, session_id: &str, renamed: &Renamed) -> PathBuf {
-    let key = format!("{session_id}\0{}\0{}", renamed.path, renamed.name);
-    let name = crate::sha256::hex(&crate::sha256::digest(key.as_bytes()));
-    state_dir.join(DIR).join(name.get(..32).unwrap_or(&name))
+    held_once::mark_path(&state_dir.join(DIR), &mark_key(session_id, renamed))
 }
 
 /// Whether `renamed` can still be held for `session_id`: it has not been,
 /// or it was by this same call (`operation_id`), delivered again.
 fn unheld(state_dir: &Path, session_id: &str, operation_id: &str, renamed: &Renamed) -> bool {
-    use std::io::Read;
-    let path = mark_path(state_dir, session_id, renamed);
-    if std::fs::symlink_metadata(&path).is_err() {
-        return true;
-    }
-    let mut held = String::new();
-    crate::local::private_file(&path, false)
-        .ok()
-        .and_then(|file| file.take(512).read_to_string(&mut held).ok())
-        .is_some()
-        && held == operation_id
-}
-
-/// Mark each of `held` as held for `session_id` by `operation_id`.
-#[cfg(unix)]
-fn mark(
-    state_dir: &Path,
-    session_id: &str,
-    operation_id: &str,
-    held: &[&Renamed],
-) -> Result<(), String> {
-    use std::io::Write;
-    let dir = state_dir.join(DIR);
-    crate::local::private_directory(&dir).map_err(|e| e.to_string())?;
-    crate::wait::prune(&dir);
-    for renamed in held {
-        let mut file = crate::local::private_file(&mark_path(state_dir, session_id, renamed), true)
-            .map_err(|e| e.to_string())?;
-        file.set_len(0)
-            .and_then(|()| file.write_all(operation_id.as_bytes()))
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn mark(_: &Path, _: &str, _: &str, _: &[&Renamed]) -> Result<(), String> {
-    Err("rename holds are implemented for Unix".into())
+    held_once::unheld(
+        &state_dir.join(DIR),
+        &mark_key(session_id, renamed),
+        operation_id,
+    )
 }
 
 /// The refusal of a write whose `renamed` names `callers` still use.
@@ -435,7 +405,7 @@ mod tests {
         let parse = renamed("parse_config", Some("load_config"));
         let other = renamed("keep", None);
         assert!(unheld(&state, "s1", "op-1", &parse));
-        mark(&state, "s1", "op-1", &[&parse]).unwrap();
+        held_once::mark(&state.join(DIR), &[mark_key("s1", &parse)], "op-1").unwrap();
         assert!(unheld(&state, "s1", "op-1", &parse), "the same call again");
         assert!(!unheld(&state, "s1", "op-2", &parse), "a repeated write");
         assert!(unheld(&state, "s1", "op-2", &other), "another name");

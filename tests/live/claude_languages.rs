@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! Issue #801 (roadmap D6), against the real Claude Code CLI, once per
+//! Issues #801 and #802 (roadmap D6), against the real Claude Code CLI, once per
 //! language: session B reads a file that calls a function, session A edits
 //! the function's definition in another file to add a parameter, and B,
 //! resumed, is told of the interface change by its hook context. B's next
@@ -70,6 +70,45 @@ const C: Fixture = Fixture {
     caller: (
         "src/cli.c",
         "int upload(const char *body);\n\nint run(void) {\n    return upload(\"x\");\n}\n",
+    ),
+    symbol: "upload",
+};
+
+const RUBY: Fixture = Fixture {
+    name: "ruby",
+    definition: (
+        "lib/net.rb",
+        "module Net\n  def self.upload(body)\n    body.length\n  end\nend\n",
+    ),
+    caller: (
+        "lib/cli.rb",
+        "require_relative \"net\"\n\ndef run\n  Net.upload(\"x\")\nend\n",
+    ),
+    symbol: "upload",
+};
+
+const PHP: Fixture = Fixture {
+    name: "php",
+    definition: (
+        "src/Net.php",
+        "<?php\nclass Net\n{\n    public static function upload(string $body): int\n    {\n        return strlen($body);\n    }\n}\n",
+    ),
+    caller: (
+        "src/Cli.php",
+        "<?php\nclass Cli\n{\n    public static function run(): int\n    {\n        return Net::upload(\"x\");\n    }\n}\n",
+    ),
+    symbol: "upload",
+};
+
+const CPP: Fixture = Fixture {
+    name: "cpp",
+    definition: (
+        "src/net.hpp",
+        "#pragma once\n#include <string>\n\ninline int upload(const std::string &body) {\n    return static_cast<int>(body.size());\n}\n",
+    ),
+    caller: (
+        "src/cli.cpp",
+        "#include \"net.hpp\"\n\nint run() {\n    return upload(\"x\");\n}\n",
     ),
     symbol: "upload",
 };
@@ -229,7 +268,7 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
         &root,
         &state,
         &format!(
-            "In {x}, add a second parameter named `retries` of an integer type to the \
+            "In {x}, add a second parameter named `retries` (an integer, typed where the language has types) to the \
              definition of {}. Read the file, then edit it with the Edit tool. Change no \
              other file. Reply DONE.",
             fixture.symbol
@@ -300,4 +339,22 @@ fn csharp_notice_reaches_a_real_session() {
 #[ignore = "calls the real Claude Code CLI and a model; the owner runs it"]
 fn c_notice_reaches_a_real_session() {
     the_notice_reaches_a_real_session(&C);
+}
+
+#[test]
+#[ignore = "calls the real Claude Code CLI and a model; the owner runs it"]
+fn ruby_notice_reaches_a_real_session() {
+    the_notice_reaches_a_real_session(&RUBY);
+}
+
+#[test]
+#[ignore = "calls the real Claude Code CLI and a model; the owner runs it"]
+fn php_notice_reaches_a_real_session() {
+    the_notice_reaches_a_real_session(&PHP);
+}
+
+#[test]
+#[ignore = "calls the real Claude Code CLI and a model; the owner runs it"]
+fn cpp_notice_reaches_a_real_session() {
+    the_notice_reaches_a_real_session(&CPP);
 }

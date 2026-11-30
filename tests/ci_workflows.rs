@@ -3833,9 +3833,10 @@ fn fuzz_lock_pins_the_current_workspace_version() {
 
 /// A release this workflow publishes starts no `release` event workflow, so
 /// the release workflow calls npm-publish.yml itself once the published
-/// archives pass, with the tag and the npm token named (not inherited). In
-/// npm-publish.yml every step that holds the token comes after the check
-/// that each package's version is the tag's.
+/// archives pass, with the tag. npm trusts release.yml as the publisher, so
+/// the publish goes through OIDC on npm 11.5.1 or later and no npm token
+/// reaches either workflow. In npm-publish.yml every publish comes after the
+/// check that each package's version is the tag's.
 #[test]
 fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     let npm = job(&workflow("release.yml"), "npm");
@@ -3844,15 +3845,23 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
         "needs.release-please.outputs.release_created == 'true'",
         "uses: ./.github/workflows/npm-publish.yml",
         "tag: ${{ needs.release-please.outputs.tag }}",
-        "NPM_TOKEN: ${{ secrets.NPM_TOKEN }}",
         "id-token: write",
     ] {
         assert!(npm.contains(wired), "release.yml's npm job lacks {wired}");
     }
-    assert!(!npm.contains("secrets: inherit"));
+    assert!(!npm.contains("secrets:"), "release.yml passes npm a secret");
 
     let publish = workflow("npm-publish.yml");
     assert!(publish.contains("  workflow_call:"));
+    for name in ["release.yml", "npm-publish.yml"] {
+        let text = workflow(name);
+        for token in ["NPM_TOKEN", "NODE_AUTH_TOKEN"] {
+            assert!(
+                !text.contains(token),
+                "{name} names {token}; npm trusted publishing needs no token"
+            );
+        }
+    }
     let steps = steps(&job(&publish, "publish"));
     let check = steps
         .iter()
@@ -3867,16 +3876,23 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
             "the version check skips {manifest}"
         );
     }
-    let token: Vec<usize> = (0..steps.len())
-        .filter(|&i| steps[i].contains("secrets.NPM_TOKEN"))
+    let npm_at = steps
+        .iter()
+        .position(|step| step.contains("npm install -g npm@11.5.1"))
+        .expect("npm-publish.yml doesn't install npm 11.5.1, the first to publish through OIDC");
+    let publishes: Vec<usize> = (0..steps.len())
+        .filter(|&i| steps[i].contains("npm publish "))
         .collect();
-    assert_eq!(
-        token.len(),
-        3,
-        "the npm token reaches other steps: {token:?}"
-    );
-    assert!(
-        token.iter().all(|&i| i > check),
-        "a step holds the npm token before the version check"
-    );
+    assert_eq!(publishes.len(), 2, "publish steps: {publishes:?}");
+    for &i in &publishes {
+        assert!(
+            i > check && i > npm_at,
+            "a publish runs before the version check or the npm install"
+        );
+        assert!(
+            steps[i].contains("--provenance"),
+            "a publish lacks provenance"
+        );
+    }
+    assert!(job(&publish, "publish").contains("id-token: write"));
 }

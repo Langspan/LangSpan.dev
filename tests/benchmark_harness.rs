@@ -282,3 +282,9 @@ fn holder_wait_comparison() {
 fn rework_file_equals_its_retained_records() {
     python_suite("test_rework.py", None);
 }
+
+// The shared-checkout context split and its retained extract (#844).
+#[test]
+fn context_split_parts_and_retained_extract() {
+    python_suite("test_context_split.py", None);
+}

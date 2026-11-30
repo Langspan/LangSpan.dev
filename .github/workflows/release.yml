@@ -749,20 +749,19 @@ jobs:
 
   # The npm packages, once every published archive passed verify-published.
   # Called here because the release event of a release this workflow
-  # publishes starts no workflow; NPM_TOKEN reaches only its npm steps.
+  # publishes starts no workflow. npm trusts this workflow, release.yml, as
+  # the packages' publisher: the called job publishes through OIDC, no token.
   npm:
     name: Publish to npm
     needs: [release-please, verify-published]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: read # check out the tag, download the release assets
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
       attestations: read # gh attestation verify
     uses: ./.github/workflows/npm-publish.yml # zizmor: ignore[self-repository] - GitHub's documented form for this repository's workflow at this commit; actionlint rejects '$/'
     with:
       tag: ${{ needs.release-please.outputs.tag }}
-    secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # A published release that fails verification stops being the one users
   # get: it is marked a prerelease, the previous release becomes latest
