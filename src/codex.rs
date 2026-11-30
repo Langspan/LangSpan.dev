@@ -287,17 +287,10 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed before parsing");
     }
-    let mut body = Vec::new();
-    if input
-        .take(MAX_EVENT_BYTES + 1)
-        .read_to_end(&mut body)
-        .is_err()
-    {
-        return Reply::none("unknown", "could not read Codex hook input");
-    }
-    if body.len() as u64 > MAX_EVENT_BYTES {
-        return Reply::none("unsupported", "Codex event exceeds the 8 MiB input limit");
-    }
+    let body = match crate::input::read_event(input, "Codex") {
+        Ok(body) => body,
+        Err(reply) => return reply,
+    };
     if let Some(reply) = hook::lifecycle_event(&body, SOURCE, config, deadline) {
         return reply;
     }
