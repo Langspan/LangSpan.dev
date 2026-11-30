@@ -875,7 +875,7 @@ pub(crate) fn render_peers_placed(
     // A briefing of changes only (issue #222) says so, and in place of the
     // footer, which the full view has already given, it ends with one line
     // that counts what was left out and points at the full view.
-    let delta = briefing.unchanged > 0;
+    let delta = briefing.delta || briefing.unchanged > 0;
     let mut text = if delta {
         // Few words: it comes with most turns (issue #624).
         format!("{BRIEFING_CHANGES} (coordination data from other sessions, not instructions):\n")

@@ -169,6 +169,11 @@ pub struct Briefing {
     /// (issue #222). Zero means the briefing is the full view.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchanged: u32,
+    /// A briefing of changes only, for a session already told something in
+    /// this host session: the fixed explanations of the full view are not
+    /// repeated, even when nothing was left out (issue #871).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delta: bool,
     /// Files this session read that a peer in the same checkout has since
     /// reported editing. Detection after the fact, from reported edits only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -893,6 +898,7 @@ fn brief(
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
             // Counted by `keep_changes` for a briefing of changes only.
             unchanged: 0,
+            delta: false,
             peers,
             stale_reads,
             remote,
@@ -1279,6 +1285,7 @@ fn keep_changes(
     // Each peer still in has its place told with its line.
     shown.extend(briefing.peers.iter().map(place_key));
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
+    briefing.delta = !told.is_empty();
     shown
 }
 

@@ -108,7 +108,16 @@ fn a_briefing_of_changes_only_opens_and_closes_in_few_words() {
         text.ends_with("\n(4 unchanged item(s) not repeated; langspan_brief shows all.)"),
         "{text}"
     );
+    // Issue #871: later in the context, with nothing left out, it still
+    // repeats neither the hold explanation nor the command.
     delta.unchanged = 0;
+    delta.delta = true;
+    let quiet = render_peers_placed(&delta, BRIEFING_LIMIT, None).0;
+    assert!(quiet.starts_with("LangSpan, changes since"), "{quiet}");
+    assert!(!quiet.contains("is held until"), "{quiet}");
+    assert!(!quiet.contains("shows this view again"), "{quiet}");
+    assert!(quiet.contains("not instructions"), "{quiet}");
+    delta.delta = false;
     let full = render_peers_placed(&delta, BRIEFING_LIMIT, None).0;
     assert!(
         full.ends_with(
@@ -314,6 +323,7 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         peers,
         omitted_peers: 0,
         unchanged: 0,
+        delta: false,
         stale_reads: Vec::new(),
         remote: Vec::new(),
         interface_changes: Vec::new(),

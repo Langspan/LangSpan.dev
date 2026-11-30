@@ -41,6 +41,7 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         peers,
         omitted_peers: 0,
         unchanged: 0,
+        delta: false,
         stale_reads: Vec::new(),
         remote: Vec::new(),
         interface_changes: Vec::new(),

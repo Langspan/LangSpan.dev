@@ -9,10 +9,13 @@ const HOLDS: &str = "A file another session is editing in this checkout is held 
 /// turns, so the shell command is said once per context instead, at the end
 /// of the full view that comes before it (issue #674).
 pub(crate) fn lines(briefing: &langspan_core::Briefing) -> (String, String) {
-    if briefing.unchanged > 0 {
+    if briefing.delta || briefing.unchanged > 0 {
         let count = briefing.unchanged;
-        let pointer =
-            format!("({count} unchanged item(s) not repeated; langspan_brief shows all.)");
+        let pointer = if count > 0 {
+            format!("({count} unchanged item(s) not repeated; langspan_brief shows all.)")
+        } else {
+            String::new()
+        };
         return (pointer, String::new());
     }
     let command = format!(

@@ -169,6 +169,7 @@ fn a_full_view_then_only_the_peer_that_changed_and_only_its_new_file() {
     let first = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&first), ["bob", "carol"]);
     assert_eq!(first.unchanged, 0);
+    assert!(!first.delta, "the first briefing carries the full text");
     assert!(first.changed);
     // Nothing new: nothing to say.
     let quiet = prompt(&mut state, "alice", 3_000);
@@ -311,6 +312,21 @@ fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_vi
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
     assert_eq!(next.unchanged, 0);
+    assert!(!next.delta, "nothing was told in this context");
+}
+
+/// Issue #871: once a session was told something, a later briefing is a
+/// delta even when it leaves nothing out, so the renderer drops the fixed
+/// explanations.
+#[test]
+fn a_later_briefing_is_a_delta_even_when_nothing_is_left_out() {
+    let mut state = ready();
+    edited(&mut state, "bob", "src/a.rs", 1_000);
+    assert!(!prompt(&mut state, "alice", 2_000).delta);
+    edited(&mut state, "carol", "src/b.rs", 3_000);
+    let next = prompt(&mut state, "alice", 4_000);
+    assert_eq!(names(&next), ["carol"]);
+    assert!(next.delta, "{next:?}");
 }
 
 #[test]
