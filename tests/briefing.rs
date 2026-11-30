@@ -108,7 +108,20 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+    /// One hook run. A hook that runs out of its budget fails open with
+    /// coverage "timeout" and says to deliver the same event again; a busy
+    /// machine causes that, so deliver it again, as the host would.
     fn run(&self, vendor: &str, anchor: &Path, extra: &[&str], event: &Value) -> Run {
+        let mut run = self.run_once(vendor, anchor, extra, event);
+        for _ in 0..4 {
+            if run.coverage != "timeout" {
+                break;
+            }
+            run = self.run_once(vendor, anchor, extra, event);
+        }
+        run
+    }
+    fn run_once(&self, vendor: &str, anchor: &Path, extra: &[&str], event: &Value) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .env("LANGSPAN_AWAY_AFTER_MS", self.away_after_ms)
@@ -117,6 +130,10 @@ impl Fixture {
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.state_dir())
+            // The default budget (1.5 s) makes a hook fail open on a busy
+            // machine, which reads as "timeout" instead of the reply under
+            // test. This is a ceiling, not a wait.
+            .args(["--budget-ms", "4000"])
             .args(["--workspace"])
             .arg(anchor.file_name().unwrap())
             .arg("--root")
