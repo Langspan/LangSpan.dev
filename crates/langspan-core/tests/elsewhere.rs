@@ -396,3 +396,85 @@ fn files_found_for_a_replaced_notice_change_nothing_when_replayed() {
     apply(&mut state, &event).unwrap();
     assert_eq!(state, before);
 }
+
+/// Issue #881: a session in another worktree is told of a rename in its
+/// briefing once it has read a file its worktree's scan listed as a
+/// dependent, before it writes a caller. The core is what decides who is
+/// told, so no daemon is needed.
+#[test]
+fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
+    fn brief(state: &mut State, session: &str, id: &str, now: u64) -> langspan_core::Briefing {
+        let command = Command::BriefPrepared {
+            session_id: session.into(),
+            max_peers: 8,
+            deliver: true,
+            mid_turn: false,
+            recent: false,
+            recent_window_ms: None,
+            mcp: false,
+            changes_only: false,
+            confirm: false,
+            remote_messages: false,
+            left: Vec::new(),
+            inflight: Vec::new(),
+            inflight_partial: false,
+            mentioned: Default::default(),
+            typed: Default::default(),
+        };
+        match ok(run(state, id, command, now)) {
+            Outcome::Briefing { briefing } => briefing,
+            other => panic!("{other:?}"),
+        }
+    }
+    let mut state = renamed();
+    let id = notice(&state).notice_id.clone();
+    // The scan of Bob's worktree finds `src/report.rs` mentions the old name.
+    ok(run(
+        &mut state,
+        "f-1",
+        found(&["src/report.rs"], "main", &id),
+        25,
+    ));
+
+    // Bob has not read it yet: nothing about it concerns him.
+    assert!(
+        brief(&mut state, "bob", "b-1", 30)
+            .interface_changes
+            .is_empty()
+    );
+
+    let read = Command::Observe {
+        session_id: "bob".into(),
+        operation_id: "op-b1".into(),
+        source: "test".into(),
+        tool: "Read".into(),
+        paths: vec!["src/report.rs".into()],
+        result: langspan_core::ToolResult::Succeeded,
+        lease_id: None,
+    };
+    ok(run(&mut state, "o-b1", read, 31));
+    let briefing = brief(&mut state, "bob", "b-2", 32);
+    assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
+    assert_eq!(briefing.interface_changes[0].affected, ["src/report.rs"]);
+    assert_eq!(
+        briefing.interface_changes[0].by_session.as_deref(),
+        Some("alice")
+    );
+
+    // Another repository's session is never told, even for a file of that name.
+    let read = Command::Observe {
+        session_id: "dave".into(),
+        operation_id: "op-d1".into(),
+        source: "test".into(),
+        tool: "Read".into(),
+        paths: vec!["src/report.rs".into()],
+        result: langspan_core::ToolResult::Succeeded,
+        lease_id: None,
+    };
+    ok(run(&mut state, "o-d1", read, 33));
+    assert!(
+        brief(&mut state, "dave", "b-3", 34)
+            .interface_changes
+            .is_empty()
+    );
+}
