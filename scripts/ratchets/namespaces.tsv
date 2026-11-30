@@ -114,7 +114,9 @@ allow	landing	ownership
 allow	landing	rewrite
 allow	landing	value
 allow	count	today
+allow	git_trouble	today
 allow	tokens	today
+allow	tokens	usage
 allow	dashboard	count
 allow	dashboard	landing
 allow	dashboard	value
