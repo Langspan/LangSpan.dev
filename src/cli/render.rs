@@ -101,6 +101,15 @@ fn print_stale_key(key: &langspan_core::StaleKey) {
     println!("  {} {why}; now version {}.", key.key, key.version);
 }
 
+/// A write held until its session is told of these changes (issue #881).
+fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
+    println!("Interface change not told before; no files admitted. Told now:");
+    for impact in changes {
+        let line = crate::briefing::render::interface_impact_line(impact);
+        println!("  {line}");
+    }
+}
+
 fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
     println!("Recorded {} key version(s) for {session_id}:", keys.len());
     for key in keys {
@@ -346,6 +355,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
             keys.iter().for_each(print_stale_key);
         }
+        Outcome::InterfaceHeld { changes } => print_interface_held(changes),
         Outcome::UnreadLines { lines } => {
             println!("Unread lines; no files admitted. Read these first:");
             for entry in lines {

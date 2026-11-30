@@ -61,6 +61,7 @@ vectors! {
     Briefing => "briefing-outcome-v10.json",
     StaleBase => "stale-base-outcome-v10.json",
     UnreadLines => "unread-lines-outcome-v10.json",
+    InterfaceHeld => "interface-held-outcome-v10.json",
     SourceObserved => "source-observed-outcome-v10.json",
     KeysReported => "keys-reported-outcome-v10.json",
     RemoteLink => "remote-link-outcome-v10.json",

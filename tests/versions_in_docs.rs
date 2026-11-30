@@ -350,12 +350,19 @@ fn the_status_page_summarises_the_crate_version() {
 const RELEASE_MARKER: &str = "x-release-please-version";
 
 /// Lines of the status page that state `version` (not as a `vX.Y.Z` release
-/// name) without the release marker, which a release PR would leave behind.
+/// name, nor as another tool's version such as `cargo-audit 0.23.0`) without
+/// the release marker, which a release PR would leave behind.
 fn unmarked_version_lines<'a>(text: &'a str, version: &str) -> Vec<&'a str> {
     text.lines()
         .filter(|line| {
-            line.match_indices(version)
-                .any(|(at, _)| !line.get(..at).unwrap_or("").ends_with('v'))
+            line.match_indices(version).any(|(at, _)| {
+                let before = line.get(..at).unwrap_or("");
+                let tool = before
+                    .strip_suffix(' ')
+                    .and_then(|b| b.rsplit(' ').next())
+                    .is_some_and(|word| word.contains('-'));
+                !before.ends_with('v') && !tool
+            })
         })
         .filter(|line| !line.contains(RELEASE_MARKER))
         .collect()
@@ -371,6 +378,7 @@ fn the_marker_finder_skips_release_names_and_marked_lines() {
         unmarked_version_lines(&text, "0.11.0"),
         ["The crate is at 0.11.0."]
     );
+    assert!(unmarked_version_lines("Installed cargo-audit 0.11.0 here.", "0.11.0").is_empty());
 }
 
 /// A release PR bumps `Cargo.toml`, so it must bump the status page's

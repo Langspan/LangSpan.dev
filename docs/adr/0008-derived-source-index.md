@@ -761,6 +761,30 @@ was committed on its worktree's branch is listed the same way (issue #217,
 long such a change alerts at write time is in
 [ADR 0029](0029-break-alerts-at-write-time.md).
 
+A session in another worktree is also briefed of the change once it has read
+or edited one of the files its worktree's scan listed in `elsewhere` (issue
+#881), through the same briefing and between-step delivery as a notice of its
+own worktree. Before this, only a write that held a call to the changed name
+told it. Test:
+`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`. A live
+run showed no gain in the share told before its first write, because the
+dependents wrote before the change existed
+([evidence](../evidence/k1-notice-on-read/README.md)).
+
+A briefing or a between-step delivery can still come after the write, and a
+write-time alert reaches the agent with the write it is about. So admission
+holds a host's write to a file that a notice lists (its `dependents`, or its
+`elsewhere` files of the writer's worktree) when the writing session was not
+yet told of that notice (issue #881). The refusal carries the notice and
+records it as told, with `via` `admission`, so the retry is admitted and no
+later briefing repeats it. This makes an invariant true by construction
+([C14](../invariants.md)): no write to a listed file is admitted from a
+session not yet told of the change. The cost is one refused tool call per
+notice a session had not been told. A write made before the change existed
+is not held: there was nothing to tell. A notice lists files by a name
+match, not a checked use, so the hold can stop a write to a file that only
+mentions the name; it is refused once.
+
 **Export and import (added later, roadmap D5).** `langspan graph export
 WORKSPACE --out FILE` writes what the index holds for the workspace's
 current registration as JSON Lines; `langspan graph import WORKSPACE --in

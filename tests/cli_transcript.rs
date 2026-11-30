@@ -245,6 +245,7 @@ cases! {
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
+    InterfaceHeld => "admit tool, interface held",
     SourceObserved => "observe source",
     KeysReported => "report keys",
     RemoteLink => "remote enable",
@@ -347,7 +348,7 @@ fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
         Some("error") => 1,
         Some("conflict") => 2,
-        Some("stale_base" | "unread_lines") => 4,
+        Some("stale_base" | "unread_lines" | "interface_held") => 4,
         Some("admitted") if response["lease_valid"] != Value::Bool(true) => 3,
         _ => 0,
     }
@@ -979,6 +980,19 @@ fn transcript_of_the_remaining_outcomes() {
     unread["session_id"] = json!("s3");
     unread["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, unread lines", "r-v3", unread);
+    // A change that names src/lib.rs as a dependent, not yet told to s3.
+    t.request(
+        "observe interface, listing a dependent",
+        "r-v3i",
+        json!({"op": "observe_interface", "workspace_id": "w", "path": "src/api.rs",
+            "changes": [{"name": "parse", "kind": "function", "change": "removed",
+                "before": "fn parse(input: &str) -> usize"}],
+            "dependents": ["src/lib.rs"]}),
+    );
+    let mut held = admit("op-3i", "a", json!([]));
+    held["session_id"] = json!("s3");
+    held["base"][0]["state"]["digest"] = json!(real);
+    t.request("admit tool, interface held", "r-v3h", held);
     t.request(
         "record wait",
         "r-v4",

@@ -533,6 +533,7 @@ pub(crate) fn request(
         Outcome::Error { .. } => 1,
         Outcome::Conflict { .. } => 2,
         Outcome::StaleBase { .. } | Outcome::UnreadLines { .. } => 4,
+        Outcome::InterfaceHeld { .. } => 4,
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })

@@ -1,0 +1,114 @@
+# Fixed bugs and the properties they violated
+
+Each closed bug (`gh issue list --state closed --label bug`, 77 on 29 November
+2026) is listed here with its fix, the general property the bug violated, and
+the property test that checks it. Where no property test applies, the row says
+why. Issue #764 tracks the work.
+
+The property tests are in [`tests/properties/`](../../../tests/properties/),
+one file per module, with shared generators in
+[`generators.rs`](../../../tests/properties/generators.rs). A module that tests
+code private to the crate is compiled into the library's own tests from a
+`#[cfg(test)] #[path]` line beside that code; the others make up the
+`properties` test binary. Run them all with
+`cargo nextest run -p langspan --lib --test properties -E 'test(/properties::/) | binary(properties)'`.
+
+## How each test was shown to fail before its fix
+
+"Fails without the fix" means the test was run on a copy of `trunk` with the
+fix's logic reverted by hand in one place (the mutation named), and it failed.
+The pre-fix commit itself wasn't built: the code around each fix has changed
+since. "Not shown" means no such run was made.
+
+## What the status column means
+
+- **Property test**: a property test checks the property; the row names it.
+- **Planned**: the property is pure and a test is practical; it isn't written
+  yet.
+- **Needs a process**: the property holds across a real process, Git
+  repository, store or socket, so a generated test would start one per case.
+  The fix's own example test covers it; the row names the setup a property
+  test would need.
+- **None**: no general property applies, for the reason given.
+
+## The table
+
+| Bug | Fix | Property the bug violated | Status | Test, or why none |
+| --- | --- | --- | --- | --- |
+| #1 | dd3a4c76 | A shell command is credited only with the paths no other session's edit could have changed while it ran. | Planned | `langspan::shell::classify_edits` over generated edit marks. |
+| #2 | 843da58b | — | None | Which host versions run hooks in a linked worktree is an observation of Codex 0.171.0, not a property. |
+| #3 | 135cfdf6 | Every inconclusive check result names its cause and next step. | Needs a process | A Git repository and a check command that leaves an untracked file. |
+| #4 | 135cfdf6 | A failed Git step's error keeps Git's own message. | Needs a process | A Git repository whose `.git` can't be written. |
+| #8 | 3aad52bf | A check's recorded command line holds no secret once stored, nor when a record stored earlier is read. | Property test | `redact::a_bounded_field_holds_no_secret_and_stays_within_its_bound` and `a_stored_check_command_is_redacted_when_read`. Each fails without the fix (mutations: a check's command line not redacted; a stored one not redacted when read). |
+| #95 | a7e21f69 | Redacting a bounded field keeps it within its bound and is a fixed point. | Property test | `redact::a_bounded_field_holds_no_secret_and_stays_within_its_bound`, for prompt and intent summaries and check and checkout command lines. Fails without the fix (mutation: redaction not bounded). |
+| #97 | a7e21f69 | A status reply's size doesn't grow with completed history. | Planned | `langspan_core::status_view` and `status_records` paging. |
+| #98 | 75ecd1f5 | A formatter's rewrite keeps each line's author. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: an overlapped command credits no session's lines). |
+| #99 | 75ecd1f5 | A hunk's owner depends on who wrote its lines, not on the rest of the file. | Needs a process | `file_owners` reads the reflog; a Git repository with two sessions' journal entries. |
+| #101 | bb75626f | A file a session created stays that session's. | Needs a process | Same cause and fix as #98; a Git repository and a state directory. |
+| #106 | 1321b16c | Splitting a hunk between two sessions' adjacent lines loses and duplicates no line. | Planned | `ownership::attribution::pieces` and `cut`, private to the crate. |
+| #107 | 011d9d28 | "Outside any reported edit" appears only when no change note explains the change. | Needs a process | A state directory with shell change notes. |
+| #108 | 8789d870 | — | None | A test read the machine's own install; the fix made the suite hermetic. |
+| #114 | d8ce38fb | Two live sessions whose prompts differ get different task lines. | Planned | `langspan_core::decide` with `SessionPrompt`. |
+| #115 | c1649deb | — | None | Documentation tooling: the count is now generated. |
+| #118 | c7d35714 | An interface notice never shows a definition unchanged as changed. | Planned | `langspan_graph::diff` over generated same-named definitions. |
+| #124 | 1321b16c | A formatter's rewrite keeps each line's author, even when another session's command overlapped it. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: an overlapped command credits no session's lines). |
+| #126 | d8ce38fb | A formatter run on the whole tree says it may rewrite any file, whatever surrounds it in the line. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace`. |
+| #129 | 0c57514d | A file change no admitted edit explains produces a notice. | Planned | `langspan_core::decide` with the observation commands. |
+| #130 | ef973db7 | Two paths to one directory are one state directory. | Needs a process | A temporary directory with symbolic links. |
+| #131 | 3a80b89a | Installing then removing LangSpan's hooks gives back the original file. | Planned | `langspan::install::plan_user_for` round trip. |
+| #139 | d92b92b7 | A Git command that moves the checkout is seen whatever surrounds it. | Property test | `shell::git_push::properties::a_command_that_moves_the_checkout_is_seen`, and `a_commit_where_the_shell_runs_code_is_a_step` for one inside a substitution. The second fails without #625's part of the fix (mutation: substitutions not followed). |
+| #141 | a8113297 | Every line a formatter gives is credited to the authors of the lines it came from. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: a line joined from two sessions' lines credited to none). |
+| #143 | 7be0701a | A tool result always fits one MCP frame. | Planned | `mcp::frame::bounded_result`, private to the crate. |
+| #146 | 3bb8a30e | A workspace's scan request is served within a bound, however many workspaces there are. | Needs a process | A coordinator with many workspaces. |
+| #158 | 0c57514d | In Python, re-indenting a logical line changes its tokens; re-wrapping a call doesn't. | Property test | `reformat::properties::re_indenting_a_python_statement_changes_its_tokens` and `re_wrapping_a_python_call_inside_its_parentheses_keeps_its_tokens`. The first fails without the fix (mutation: Python's indentation not a token). |
+| #161 | 22e97353 | Adopting an ended session moves exactly its work to the adopter. | Planned | `langspan_core::decide` with `Adopt`. |
+| #170 | a7d58bbb | Two paths that resolve to one directory are one checkout. | Needs a process | A temporary directory and a symbolic link. |
+| #187 | dc134bf8 | An Antigravity hook never answers `{}` to a tool call. | Planned | `langspan::antigravity::run` on arbitrary input. |
+| #188 | d6c9912e | — | None | Benchmark harness operation. |
+| #193 | d6c9912e | — | None | Benchmark harness design. |
+| #194 | 2f8b4789 | A briefing counts a peer's change to a symbol the session's files define or use. | Needs a process | A coordinator, the source index and two worktrees. |
+| #198 | 888aa313 | — | None | A flaky test's own fix. |
+| #200 | a8a566d4 | — | None | The test was wrong; the product was right. |
+| #205 | 230c7b40 | The socket is absent or owner-only at every moment. | Needs a process | A coordinator start raced by a client. |
+| #208 | fba5277f | — | None | Benchmark isolation and oracle. |
+| #218 | 65723573 | — | None | Benchmark task design. |
+| #239 | a65ba50c | A coordinator exits once its state directory or owner is gone. | Needs a process | Child processes. |
+| #247 | 4a8c2b4d | — | None | GitHub workflow configuration. |
+| #262 | 70aac18e | A briefing's partial in-flight flag never changes what counts as news. | Planned | `langspan_core::decide` with `BriefPrepared`. |
+| #265 | 43e00acb | Bounded findings are a prefix of the unbounded list, and the count of the rest is exact. | Planned | `definitions::compare`, private to the crate. |
+| #288 | 54a2d0d2 | The between-steps watcher exits 0 or 2 whatever its input. | Needs a process | The hook process. |
+| #303 | 6bdc370d | — | None | A flaky harness test's own fix. |
+| #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | A coordinator with an injected panic. |
+| #331 | 9b84f231 | A page encoded for a client holds only event types that client reads. | Planned | `langspan::protocol::encode_for` with generated events. |
+| #333 | ee0947ac | An older build on a newer store refuses with the newer build's name. | Needs a process | A temporary SQLite store. |
+| #392 | bece9dc6 | Bounded redaction fits every limit, including one shorter than the mark. | Property test | `tests/parser_properties.rs`: `bounded_redaction_fits_a_limit_shorter_than_the_mark` (issue #337). |
+| #397 | eacafa22 | — | None | Golden-file normalization in the tests. |
+| #518 | 2968eb15 | — | None | Release process helper in `tests/protocol.rs`. |
+| #524 | 2b15f068 | — | None | A CI Python script. |
+| #531 | b70394a0 | A briefing item counts as told only after the agent confirms receipt. | Planned | `langspan_core::decide` with `Brief` and `ConfirmTold`. |
+| #534 | 7d72abf1 | A between-steps hook outside the CLI entry point returns at once. | Planned | `langspan::between_steps::watch_within`. |
+| #548 | 963a2475 | — | None | Coverage baseline rows. |
+| #560 | a4a8b09a | — | None | Coverage tests. |
+| #565 | 2b15f068 | — | None | A CI Python script and workflow. |
+| #566 | 4ae04d56 | — | None | Release workflow. |
+| #568 | b385ceb1 | — | None | `.gitattributes`. |
+| #571 | 00ec40a5 | — | None | Release tooling configuration. |
+| #579 | 4c10d259 | — | None | Benchmark harness time limit. |
+| #581 | da95edcc | An admission's latency doesn't grow with a concurrent report. | Needs a process | A coordinator with a long history. |
+| #590 | f786ca22 | — | None | Release fixture helper in `tests/protocol.rs`. |
+| #610 | f3c02a8f | A push anywhere the shell runs code first is refused, never read as no push. | Property test | `shell::git_push::properties::a_push_where_the_shell_runs_code_is_refused`. Fails without the fix (mutation: substitutions not read and no refusal of unread words; with the first alone, the second still refuses). |
+| #614 | 6bc5f4d8 | A session in a linked worktree gets its briefing by its first turn. | Needs a process | A coordinator and two linked worktrees. |
+| #625 | 544599c8 | No quoted word hides the command after it; a commit in a substitution is a step. | Property test | `shell::git_push::properties::no_quoted_word_hides_the_command_after_it`, `a_word_both_shells_read_alike_is_read` and `a_commit_where_the_shell_runs_code_is_a_step`. The second fails without the fix (mutation: single quotes in a double-quoted `${…}` not paired), and so does the third (mutation: a substitution's commits not read). |
+| #659 | b2342a0c | — | None | Dashboard style lint. |
+| #662 | 82df05c1 | — | None | Release fixture helper in `tests/protocol.rs`. |
+| #685 | 5b1fd7c1 | `commit --mine PATH` never commits another session's line. | Needs a process | A Git repository and two sessions' journal entries. |
+| #686 | f531fbd5 | A session's own writes stay in its concern set. | Planned | `langspan_core::briefing_concern`. |
+| #687 | 689dc815 | A shrunk status fits its bound whenever its untrimmed part does. | Planned | `langspan_core::shrink_status`. |
+| #688 | bf663f74 | One hunk `commit --mine` can't attribute doesn't block the session's other hunks. | Needs a process | A Git repository with a mixed hunk. |
+| #689 | f45a859a, caf36e39 | A golden update or tree-wide formatter is seen whatever surrounds it; a joined line is credited to both its authors. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace` and `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Both fail without the fix (mutations: `LANGSPAN_UPDATE_GOLDEN` not recognized; a joined line credited to none). |
+| #700 | 2509f52c | Chaining in batches gives the chain that folding every link gives. | Needs a process | A temporary SQLite store. |
+| #703 | 68581fc0 | A session whose file a build error names is told. | Planned | `langspan_core::decide` with `RecordCheck`. |
+| #706 | d8261d7f | The graph holds no rows of removed workspaces after compaction. | Needs a process | A graph database file. |
+| #714 | dd4b9b1a | A session in an open reply is active. | Planned | The core dashboard view over generated prompts and stops. |
+| #726 | 9fe2f74b | A registration takes over a workspace only from a deleted root of the same repository. | Needs a process | A Git repository and a second checkout. |
+| #737 | b33f3891 | A commit that removes a live peer's line is held. | Needs a process | Two sessions in one Git repository. |

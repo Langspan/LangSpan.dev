@@ -247,6 +247,13 @@ pub enum Outcome {
     UnreadLines {
         lines: Vec<WrittenLines>,
     },
+    /// Nothing was admitted: the write is to a file that mentions a name
+    /// another session changed, and this session had not been told. These
+    /// notices are now told, so the retry is admitted (issue #881;
+    /// capability `interface_held`).
+    InterfaceHeld {
+        changes: Vec<InterfaceImpact>,
+    },
     SourceObserved {
         session_id: String,
         files: u32,

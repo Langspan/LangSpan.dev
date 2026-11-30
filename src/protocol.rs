@@ -58,6 +58,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("intent_contracts", None),
     ("intent_frames", None),
     ("intent_overlaps", None),
+    ("interface_held", None),
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_held", None),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
@@ -549,6 +550,11 @@ fn event_needs(event: &Event) -> Needs {
             result: langspan_core::WaitResult::RefusedUnreadable,
             ..
         } => Needs::Capability("unreadable_waits"),
+        // A delivery no frozen version reads (issue #881).
+        E::InterfaceNoticesTold {
+            via: langspan_core::NoticeVia::Admission,
+            ..
+        } => Needs::Capability("interface_held"),
         // Added at version 5 without a new version (#214).
         E::InterfaceNoticesTold { .. } => Needs::Version(6),
         // Added at version 4 without a new version (roadmap B28 and C9).

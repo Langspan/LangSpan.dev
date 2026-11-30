@@ -47,6 +47,7 @@ const STRICT: &[&str] = &[
     "events-response-v9.json /outcome/events/N",
     "holders-outcome-v10.json /outcome/holders/N",
     "intent-outcome-v10.json /outcome/intent",
+    "interface-held-outcome-v10.json /outcome/changes/N/changes/N",
     "interface-observed-outcome-v10.json /outcome/notice",
     "interface-observed-outcome-v10.json /outcome/notice/changes/N",
     "keys-reported-outcome-v10.json /outcome/keys/N",
