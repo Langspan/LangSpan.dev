@@ -109,7 +109,6 @@ pub fn revoke_token(state_dir: &Path, name: &str) -> Result<bool, crate::Error> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A real owner-only file: the mode and the replace are what is checked.
     #[test]
@@ -120,11 +119,17 @@ mod tests {
         assert_eq!(token.len(), 64);
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(!text.contains(&token), "{text}");
-        let mode = std::fs::metadata(dir.join(FILE))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        // Unix only: Windows has no file mode; the directory's access list
+        // is what keeps the file owner-only there.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join(FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         assert!(Clients::read(&dir).unwrap().admits(&token));
         assert!(!Clients::read(&dir).unwrap().admits("guess"));
         let again = issue_token(&dir, "web").unwrap();

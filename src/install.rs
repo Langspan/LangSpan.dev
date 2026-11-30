@@ -1791,6 +1791,7 @@ mod tests {
         assert!(plan(Some(json!({"hooks": []})), None).is_err());
     }
 
+    #[cfg(unix)] // Unix only: Homebrew's links are symbolic links.
     #[test]
     fn a_homebrew_keg_is_named_by_a_link_that_resolves_to_it_or_kept() {
         use std::os::unix::fs::symlink;

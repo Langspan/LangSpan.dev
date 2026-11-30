@@ -25,21 +25,23 @@ struct Transcript {
 
 impl Transcript {
     fn new(name: &str) -> Self {
-        let base = PathBuf::from(format!("/tmp/lst-{name}-{}", std::process::id()));
+        #[cfg(unix)]
+        let root = PathBuf::from("/tmp");
+        // A named pipe's name doesn't depend on the path's length.
+        #[cfg(windows)]
+        let root = std::env::temp_dir();
+        let base = root.join(format!("lst-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("work/src")).unwrap();
         std::fs::create_dir_all(base.join("home")).unwrap();
-        std::fs::create_dir(base.join("state")).unwrap();
-        std::fs::set_permissions(
-            base.join("state"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o700),
-        )
-        .unwrap();
+        support::private_dir(&base.join("state"));
         std::fs::write(base.join("work/src/lib.rs"), LIB).unwrap();
         // No remote pass during the script: one would push and record
         // publications at a time of its own.
         let config = base.join("state/config.json");
         std::fs::write(&config, "{\"remote_pass_ms\":600000}\n").unwrap();
+        // On Windows the file inherits the state directory's access list.
+        #[cfg(unix)]
         std::fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600))
             .unwrap();
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_langspan"));

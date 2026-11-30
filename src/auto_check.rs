@@ -1260,6 +1260,7 @@ mod tests {
     }
 
     /// A process test: killing a real process group is the behavior.
+    #[cfg(unix)] // Unix only: it reads the signal that ended the run.
     #[test]
     fn cancel_all_kills_the_group_of_a_run_that_does_not_end_in_time() {
         use std::os::unix::process::ExitStatusExt;

@@ -262,6 +262,7 @@ fn a_missing_file_is_created_only_with_create() {
     assert!(!repo.path("AGENTS.md").exists());
 }
 
+#[cfg(unix)] // Unix only: Windows needs a privilege to make a symbolic link.
 #[test]
 fn the_file_must_stay_inside_the_root_and_not_be_a_symlink() {
     let repo = Repo::new("bounds");

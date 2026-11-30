@@ -1722,6 +1722,7 @@ mod review_regressions {
         });
     }
 
+    #[cfg(unix)] // Unix only: it takes read permission away with a file mode.
     #[test]
     fn a_working_file_without_read_permission_is_retried_with_a_bound() {
         // The superuser reads any file: the denial cannot be made.

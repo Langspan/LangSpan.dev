@@ -2,6 +2,8 @@
 //! serves the release folder for the script's `https://github.com/...` URLs
 //! and refuses any call without `--proto =https`; a stand-in `uname` reports
 //! the platform under test. Real `sh`, `awk`, `tar` and checksum tool.
+// Unix only: `install.sh` and its stand-ins are POSIX shell scripts.
+#![cfg(unix)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
