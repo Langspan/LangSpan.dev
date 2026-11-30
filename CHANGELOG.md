@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.22.0](https://github.com/Langspan/LangSpan.dev/compare/v0.21.0...v0.22.0) (2026-11-30)
+
+
+### Features
+
+* a landing that does not combine is a collision until the same session lands ([66c0609](https://github.com/Langspan/LangSpan.dev/commit/66c0609cff5cd24a00c1d13085fd1f405c2313b6))
+* a retained real Claude Code run gives the rework benchmark file ([ac0d6b5](https://github.com/Langspan/LangSpan.dev/commit/ac0d6b5dc95a19ac456eee1e226504ecd7bce639))
+* **hook:** name a peer's recent lines a shell command replaced, and read a line after a heredoc ([ac0d6b5](https://github.com/Langspan/LangSpan.dev/commit/ac0d6b5dc95a19ac456eee1e226504ecd7bce639))
+* land 10 change(s) from trunk ([#859](https://github.com/Langspan/LangSpan.dev/issues/859)) ([63ef593](https://github.com/Langspan/LangSpan.dev/commit/63ef5932193256c78e14ffee0a3fd29ec78fa6e5))
+* land 14 change(s) from trunk ([#866](https://github.com/Langspan/LangSpan.dev/issues/866)) ([ac0d6b5](https://github.com/Langspan/LangSpan.dev/commit/ac0d6b5dc95a19ac456eee1e226504ecd7bce639))
+* land 22 change(s) from trunk ([#849](https://github.com/Langspan/LangSpan.dev/issues/849)) ([66c0609](https://github.com/Langspan/LangSpan.dev/commit/66c0609cff5cd24a00c1d13085fd1f405c2313b6))
+* langspan_collisions MCP tool lists the collisions still to reconcile ([66c0609](https://github.com/Langspan/LangSpan.dev/commit/66c0609cff5cd24a00c1d13085fd1f405c2313b6))
+* the K1 benchmark records refusal outcomes and rework tokens per outcome ([63ef593](https://github.com/Langspan/LangSpan.dev/commit/63ef5932193256c78e14ffee0a3fd29ec78fa6e5))
+* the Live view draws a message from one session reaching another ([66c0609](https://github.com/Langspan/LangSpan.dev/commit/66c0609cff5cd24a00c1d13085fd1f405c2313b6))
+* the Value view shows queued landings and how long each waited ([63ef593](https://github.com/Langspan/LangSpan.dev/commit/63ef5932193256c78e14ffee0a3fd29ec78fa6e5))
+* **wake:** start Claude Code headless in a worktree of its own for an owner message nobody took ([63ef593](https://github.com/Langspan/LangSpan.dev/commit/63ef5932193256c78e14ffee0a3fd29ec78fa6e5))
+* **wake:** the owner's wake setting, the rule that says a wake is due, and the woken session's message ([63ef593](https://github.com/Langspan/LangSpan.dev/commit/63ef5932193256c78e14ffee0a3fd29ec78fa6e5))
+* **windows:** the line journal, the observation spool and wait marks keep their files on Windows ([ac0d6b5](https://github.com/Langspan/LangSpan.dev/commit/ac0d6b5dc95a19ac456eee1e226504ecd7bce639))
+
+
+### Bug fixes
+
+* a release's fixtures push never recreates a merged release branch ([63ef593](https://github.com/Langspan/LangSpan.dev/commit/63ef5932193256c78e14ffee0a3fd29ec78fa6e5))
+* the benchmark stand-in reads the changed signature from the checkout in the shared arms instead of waiting for a notice ([ac0d6b5](https://github.com/Langspan/LangSpan.dev/commit/ac0d6b5dc95a19ac456eee1e226504ecd7bce639))
+* the queued-landing test reads each message's recipient from the message ([66c0609](https://github.com/Langspan/LangSpan.dev/commit/66c0609cff5cd24a00c1d13085fd1f405c2313b6))
+
 ## [0.21.0](https://github.com/Langspan/LangSpan.dev/compare/v0.20.0...v0.21.0) (2026-11-30)
 
 

@@ -137,6 +137,7 @@ upgrade the client to read them all.
 | 0.19.0 | 90 | none |
 | 0.20.0 | 90 | none |
 | 0.21.0 | 90 | none |
+| 0.22.0 | 97 | adds `wake_answered`, `wake_bound`, `wake_disabled`, `wake_enabled`, `wake_failed`, `wake_finished`, `wake_started` |
 
 <!-- end generated -->
 
