@@ -3896,3 +3896,29 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     }
     assert!(job(&publish, "publish").contains("id-token: write"));
 }
+
+/// Issue #877: GitHub merges the release pull request once main's required
+/// checks pass, with auto-merge turned on only after the pull request holds
+/// its fixtures, and never past main's rules (no --admin).
+#[test]
+fn the_release_pull_request_merges_itself_after_its_fixtures() {
+    let release = workflow("release.yml");
+    let merge = job(&release, "release-pr-auto-merge");
+    assert!(
+        merge.contains("needs: [release-please, release-pr-fixtures, release-pr-fixtures-push]"),
+        "{merge}"
+    );
+    assert!(
+        merge.contains("needs.release-pr-fixtures.result == 'success'"),
+        "{merge}"
+    );
+    assert!(
+        merge.contains("needs.release-pr-fixtures.outputs.written != 'true' || needs.release-pr-fixtures-push.result == 'success'"),
+        "{merge}"
+    );
+    assert!(
+        merge.contains("gh pr merge \"$number\" --auto --squash"),
+        "{merge}"
+    );
+    assert!(!merge.contains("--admin"), "{merge}");
+}
