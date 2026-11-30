@@ -216,7 +216,7 @@ fn running_sessions(
     listing(state_dir)
         .into_iter()
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_record(&path))
+        .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
             wanted(record)
                 && record.finished_ms.is_none()
@@ -234,7 +234,7 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
     listing(state_dir)
         .into_iter()
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_record(&path))
+        .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .any(|record| {
             record.finished_ms.is_none()
                 && record.workspace.as_deref() == Some(workspace)
@@ -259,7 +259,7 @@ pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
         if done {
             continue;
         }
-        let Some(record) = read_record(&path) else {
+        let Some(record) = read_json::<Record>(&path) else {
             continue;
         };
         if record.session_id != session_id || record.finished_ms.is_some() || record.pending {
@@ -302,30 +302,14 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
 }
 
 fn write_record(path: &Path, record: &Record) -> Result<(), String> {
-    use std::io::Write;
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = fs::remove_file(&temporary);
-    let mut file =
-        crate::local::private_file(&temporary, true).map_err(|e| format!("run record: {e}"))?;
-    file.write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| format!("run record: {e}"))?;
-    // Closed first: Windows does not rename a file that is still open.
-    drop(file);
-    fs::rename(&temporary, path).map_err(|e| format!("run record: {e}"))
+    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
 }
 
-fn read_record(path: &Path) -> Option<Record> {
-    use std::io::Read;
-    let file = crate::local::private_file(path, false).ok()?;
-    let mut bytes = Vec::new();
-    file.take(RECORD_LIMIT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > RECORD_LIMIT_BYTES {
-        return None;
-    }
+/// A run record or edit mark, when it is readable, within the bound and
+/// well-formed.
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let bytes = crate::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -377,7 +361,7 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         // kept while it can still contest.
         let background = done
             && now.saturating_sub(modified) < RUN_LIFETIME_MS
-            && read_record(&path).is_some_and(|record| record.background);
+            && read_json::<Record>(&path).is_some_and(|record| record.background);
         let expired = now.saturating_sub(modified) > DAY_MS
             || (done
                 && !background
@@ -396,8 +380,8 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
 
 /// The record of a run, running or finished.
 pub fn load(state_dir: &Path, operation_id: &str) -> Option<Record> {
-    read_record(&record_path(state_dir, operation_id, true))
-        .or_else(|| read_record(&record_path(state_dir, operation_id, false)))
+    read_json::<Record>(&record_path(state_dir, operation_id, true))
+        .or_else(|| read_json::<Record>(&record_path(state_dir, operation_id, false)))
 }
 
 /// Keep a finished run's outcome, compared but not yet recorded by the
@@ -437,7 +421,7 @@ pub fn contested(
         if path.file_stem().and_then(|s| s.to_str()) == Some(operation_id) {
             continue;
         }
-        let Some(other) = read_record(&path) else {
+        let Some(other) = read_json::<Record>(&path) else {
             continue;
         };
         if other.session_id == run.session_id || other.started_ms > now {
@@ -529,7 +513,6 @@ pub fn note_changes(
     command: Option<&str>,
     files: &[(String, FileState)],
 ) -> Result<(), String> {
-    use std::io::Write;
     if files.is_empty() {
         return Ok(());
     }
@@ -546,15 +529,8 @@ pub fn note_changes(
             at_ms: now,
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
-        let target = note_path(&directory, path);
-        let temporary = target.with_extension(format!("tmp-{}", std::process::id()));
-        let _ = fs::remove_file(&temporary);
-        let mut file = crate::local::private_file(&temporary, true)
+        crate::local::replace_file(&note_path(&directory, path), &bytes, false)
             .map_err(|e| format!("change note: {e}"))?;
-        file.write_all(&bytes)
-            .map_err(|e| format!("change note: {e}"))?;
-        drop(file);
-        fs::rename(&temporary, &target).map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
     Ok(())
@@ -634,29 +610,8 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 }
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
-    use std::io::Write;
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = fs::remove_file(&temporary);
-    let mut file =
-        crate::local::private_file(&temporary, true).map_err(|e| format!("edit mark: {e}"))?;
-    file.write_all(&bytes)
-        .map_err(|e| format!("edit mark: {e}"))?;
-    drop(file);
-    fs::rename(&temporary, path).map_err(|e| format!("edit mark: {e}"))
-}
-
-fn read_mark(path: &Path) -> Option<EditMark> {
-    use std::io::Read;
-    let file = crate::local::private_file(path, false).ok()?;
-    let mut bytes = Vec::new();
-    file.take(RECORD_LIMIT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > RECORD_LIMIT_BYTES {
-        return None;
-    }
-    serde_json::from_slice(&bytes).ok()
+    crate::local::replace_file(path, &bytes, false).map_err(|e| format!("edit mark: {e}"))
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -698,7 +653,7 @@ pub fn edit_started(
     let earliest_running = listing(state_dir)
         .iter()
         .filter(|(_, _, modified)| now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_record(path))
+        .filter_map(|(path, _, _)| read_json::<Record>(path))
         .filter(|record| record.finished_ms.is_none() || record.background)
         .map(|record| record.started_ms)
         .min()
@@ -707,7 +662,7 @@ pub fn edit_started(
     for (path, modified) in mark_listing(state_dir) {
         let expired = now.saturating_sub(modified) > DAY_MS
             || (modified + 2_000 < earliest_running.min(now.saturating_sub(60_000))
-                && read_mark(&path).is_none_or(|mark| mark.finished_ms.is_some()));
+                && read_json::<EditMark>(&path).is_none_or(|mark| mark.finished_ms.is_some()));
         if expired {
             let _ = fs::remove_file(path);
         } else {
@@ -755,14 +710,7 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 const OVERFLOW: &str = "overflow";
 
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    use std::io::Write;
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = fs::remove_file(&temporary);
-    let mut file = crate::local::private_file(&temporary, true).map_err(|e| e.to_string())?;
-    file.write_all(now.to_string().as_bytes())
-        .map_err(|e| e.to_string())?;
-    drop(file);
-    fs::rename(&temporary, path).map_err(|e| e.to_string())
+    crate::local::replace_file(path, now.to_string().as_bytes(), false).map_err(|e| e.to_string())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
@@ -792,7 +740,7 @@ pub fn edit_finished(
 ) -> Result<(), String> {
     let path = mark_path(state_dir, operation_id);
     let now = now_ms();
-    let mut mark = match read_mark(&path).filter(|mark| mark.session_id == session_id) {
+    let mut mark = match read_json::<EditMark>(&path).filter(|mark| mark.session_id == session_id) {
         Some(mark) => mark,
         None => {
             crate::local::private_directory(&marks(state_dir))
@@ -834,7 +782,7 @@ pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
     let now = now_ms();
     let mut closed = 0;
     for (path, _) in mark_listing(state_dir) {
-        let Some(mut mark) = read_mark(&path) else {
+        let Some(mut mark) = read_json::<EditMark>(&path) else {
             continue;
         };
         if mark.session_id != session_id || mark.finished_ms.is_some() {
@@ -876,7 +824,7 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
     let incomplete = overflowed || listing.len() > MAX_RECORDS;
     let marks = listing
         .into_iter()
-        .filter_map(|(path, _)| read_mark(&path))
+        .filter_map(|(path, _)| read_json::<EditMark>(&path))
         .filter(|mark| {
             mark.session_id != run.session_id
                 && run

@@ -136,8 +136,8 @@ pub fn outline_read(
         return Reply::none("unsupported", "missing or unusable native tool identity");
     }
     // The index reads files up to this bound; a larger one has no outline.
-    let Some(Some(bytes)) = read_bounded(&config.root, key, langspan_graph::MAX_SOURCE_BYTES)
-    else {
+    let limit = langspan_graph::MAX_SOURCE_BYTES as u64;
+    let Some(Some(bytes)) = crate::file_state::read_within(&config.root, key, limit) else {
         return Reply::none(
             "not_outlined",
             "the file is missing, not a regular file, or larger than the index reads",
@@ -207,28 +207,6 @@ pub fn outline_read(
         Ok(_) => Reply::none("unknown", "unexpected answer to an outline request"),
         Err(failure) => failure_reply(failure),
     }
-}
-
-/// A workspace file's bytes when it is a regular file of at most `limit`
-/// bytes; `Some(None)` when it does not exist, `None` otherwise.
-fn read_bounded(root: &Path, key: &str, limit: usize) -> Option<Option<Vec<u8>>> {
-    use std::io::Read;
-    let path = root.join(key);
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(None),
-        Err(_) => return None,
-    };
-    if !metadata.is_file() || metadata.len() > limit as u64 {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(&path)
-        .ok()?
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() <= limit).then_some(Some(bytes))
 }
 
 /// Lines as an editor counts them: a last line without a newline counts.
@@ -420,5 +398,7 @@ mod outline_text_tests {
         assert_eq!(line_count(b"a\nb"), 2);
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(1000), "1,000");
     }
 }

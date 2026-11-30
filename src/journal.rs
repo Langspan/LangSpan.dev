@@ -26,6 +26,7 @@
 //! `<legacy workspace>/<entry>`, are moved into them on the first access,
 //! keeping their names and modification times.
 
+use crate::file_state::version_of;
 use crate::sha256;
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
@@ -288,7 +289,7 @@ pub(crate) fn write_for_test(
         session_id: session.into(),
         path: path.into(),
         at_ms: now_ms(),
-        after: state_of(Some(b"x\n")),
+        after: version_of(Some(b"x\n")),
         lines: diff_lines(b"", b"x\n"),
         partial: false,
     };
@@ -308,27 +309,15 @@ thread_local! {
     static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Write one entry file through a temporary file and a rename. The file is
-/// closed before the rename, which Windows needs to replace it.
+/// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
     crate::local::private_directory(directory).map_err(|e| format!("journal: {e}"))?;
-    let path = directory.join(name);
-    let temporary = directory.join(format!(".{name}.tmp-{}", std::process::id()));
-    let _ = fs::remove_file(&temporary);
-    let mut file =
-        crate::local::private_file(&temporary, true).map_err(|e| format!("journal: {e}"))?;
-    file.write_all(bytes).map_err(|e| format!("journal: {e}"))?;
-    drop(file);
-    fs::rename(&temporary, &path).map_err(|e| format!("journal: {e}"))
+    crate::local::replace_file(&directory.join(name), bytes, false)
+        .map_err(|e| format!("journal: {e}"))
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let file = crate::local::private_file(path, false).ok()?;
-    let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= limit).then_some(bytes)
+    crate::local::read_private(path, limit).ok().flatten()
 }
 
 fn digest_of(state: &FileState) -> Option<&str> {
@@ -368,39 +357,13 @@ fn blob(state_dir: &Path, digest: &str) -> Option<Vec<u8>> {
 /// link at the path itself is not read.
 pub(crate) fn current_file(root: &Path, path: &str) -> Option<(FileState, Option<Vec<u8>>)> {
     let content = read_file(root, path)?;
-    Some((state_of(content.as_deref()), content))
+    Some((version_of(content.as_deref()), content))
 }
 
 /// A workspace file's content, `Some(None)` when it does not exist, `None`
 /// when it is not a regular file within the bound.
 pub(crate) fn read_file(root: &Path, path: &str) -> Option<Option<Vec<u8>>> {
-    use std::io::Read;
-    let full = root.join(path);
-    let metadata = match fs::symlink_metadata(&full) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(None),
-        Err(_) => return None,
-    };
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(&full)
-        .ok()?
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= MAX_FILE_BYTES).then_some(Some(bytes))
-}
-
-fn state_of(content: Option<&[u8]>) -> FileState {
-    match content {
-        None => FileState::Missing,
-        Some(bytes) => FileState::Present {
-            digest: sha256::hex(&sha256::digest(bytes)),
-            kind: langspan_core::FileKind::Regular,
-        },
-    }
+    crate::file_state::read_within(root, path, MAX_FILE_BYTES)
 }
 
 /// The versions an edit tool call starts from, kept by its pre-tool hook.
@@ -554,7 +517,7 @@ pub fn record(
             session_id: session_id.into(),
             path: path.clone(),
             at_ms: now_ms(),
-            after: state_of(after.as_deref()),
+            after: version_of(after.as_deref()),
             lines: start.and_then(|start| diff_lines(&start, after_bytes)),
             partial: false,
         };
@@ -858,7 +821,7 @@ pub fn head_state(
     head: Option<&str>,
     deadline: Instant,
 ) -> Option<FileState> {
-    head_blob(root, path, head, deadline).map(|content| state_of(content.as_deref()))
+    head_blob(root, path, head, deadline).map(|content| version_of(content.as_deref()))
 }
 
 /// A file's content in `HEAD`, `Some(None)` when `HEAD` does not have it.
@@ -1241,7 +1204,7 @@ mod tests {
             session_id: session.into(),
             path: "f".into(),
             at_ms,
-            after: state_of(Some(after)),
+            after: version_of(Some(after)),
             lines: diff_lines(before, after),
             partial: false,
         };
@@ -1292,7 +1255,7 @@ mod tests {
             session_id: session.into(),
             path: path.into(),
             at_ms,
-            after: state_of(Some(b"x\n")),
+            after: version_of(Some(b"x\n")),
             lines: diff_lines(b"", b"x\n"),
             partial: false,
         }
@@ -1478,7 +1441,7 @@ mod tests {
         other.lines = diff_lines(b"", b"y\n");
         assert!(!already_credited(&[other], &change));
         let mut other = written("a", 1_500);
-        other.after = state_of(Some(b"z\n"));
+        other.after = version_of(Some(b"z\n"));
         assert!(!already_credited(&[other], &change));
     }
 
