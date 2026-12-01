@@ -150,11 +150,9 @@ impl Session<'_> {
                     // A write that will land: tell it, before its result,
                     // about calls a peer's signature change breaks.
                     let mut reply = Reply::none("admitted", detail);
-                    let alert = match break_check {
-                        BreakCheck::Off => None,
-                        BreakCheck::Now => self.break_alert(ids, calls),
-                    };
-                    if let Some(alert) = alert {
+                    if let BreakCheck::Now = break_check
+                        && let Some(alert) = self.break_alert(ids, calls)
+                    {
                         add_alert(&mut reply, "PreToolUse", alert);
                     }
                     if let Some(wait) = &waited {
