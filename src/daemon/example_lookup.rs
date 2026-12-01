@@ -1,14 +1,9 @@
-//! Worked examples at a passing check (roadmap C11, issue #48): what the
-//! source index holds for each session the check may leave an example of.
-//! The core decides which of them qualify (`langspan_core::example_sessions`
-//! and the decision of `RecordCheckPrepared`); this only reads the index.
+//! Worked examples at a passing check (roadmap C11, issue #48): reads the
+//! source index for candidate sessions; the core decides which qualify.
 //!
-//! Latency budget (**Target**, not measured): under 50 ms on the owner
-//! thread, at most `EXAMPLE_SESSIONS` sessions of at most `EXAMPLE_FILES`
-//! files, `FILE_DEFINITIONS` definitions read per file, details read for at
-//! most `EXAMPLE_DEFINITIONS` of them and at most `CALLEE_LOOKUPS` called
-//! names looked up. Failure mode: an index that cannot be read, or has no
-//! complete scan, leaves the check as it came, and so no example.
+//! Target budget (not measured): <50 ms on the owner thread, bounded by
+//! `EXAMPLE_SESSIONS`, `SESSION_FILES`, `FILE_DEFINITIONS`, `EXAMPLE_DEFINITIONS`,
+//! and `CALLEE_LOOKUPS`. Unreadable or unscanned indexes leave checks unchanged.
 
 use super::Registration;
 use langspan_core::{
@@ -16,77 +11,67 @@ use langspan_core::{
     ExampleSession, FoundDefinitions, Outcome, SessionId, State, SymbolRef, WorkspaceId,
     is_test_path,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Definitions read per written file, at most.
 const FILE_DEFINITIONS: u32 = 200;
-/// Files read per session, at most: as many as an example keeps.
 const SESSION_FILES: usize = 8;
-/// Called names looked up per session, at most.
 const CALLEE_LOOKUPS: usize = 32;
 
-/// A passing check of the working tree as `RecordCheckPrepared`, with what
-/// the index holds for the sessions it may leave an example of. Any other
-/// command, or a check the index cannot answer for, is returned as given.
+/// Rewrites a passing working-tree `RecordCheck` into `RecordCheckPrepared`
+/// with indexed definitions, or returns the command unchanged.
 pub(super) fn prepare_record_check(
     state: &State,
     graph: Option<&crate::graph::Index>,
     request_id: &str,
     command: &Command,
 ) -> Command {
-    let Command::RecordCheck {
+    if let Command::RecordCheck {
         workspace_id,
         inputs,
         result,
         ..
     } = command
-    else {
-        return command.clone();
-    };
-    if !inputs.is_empty() || !matches!(result, CheckResult::Passed {}) {
-        return command.clone();
-    }
-    let sessions = langspan_core::example_sessions(state, &workspace_id.as_str().into());
-    let (Some(graph), Some(of)) = (graph, Registration::of(state, workspace_id)) else {
-        return command.clone();
-    };
-    if sessions.is_empty() {
-        return command.clone();
-    }
-    let looked_up = graph.with_coverage(&of, |graph| {
-        sessions
-            .iter()
-            .map(|session| {
-                Ok(ExampleFound {
-                    session_id: session.session_id.clone(),
-                    example_id: crate::ids::wire_id("example", &[request_id, &session.session_id]),
-                    found: found(graph, workspace_id, session)?,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()
-    });
-    match looked_up {
-        Ok((examples, coverage)) if coverage.scanned => Command::RecordCheckPrepared {
-            check: Box::new(command.clone()),
-            examples,
-            wall_ms: crate::store::wall_now_ms(),
-        },
-        Ok(_) => command.clone(),
-        Err(failure) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"examples_unavailable","workspace_id":workspace_id,"detail":failure.to_string()})
-            );
-            command.clone()
+        && inputs.is_empty()
+        && matches!(result, CheckResult::Passed {})
+        && let (Some(graph), Some(of)) = (graph, Registration::of(state, workspace_id))
+    {
+        let sessions = langspan_core::example_sessions(state, &workspace_id.as_str().into());
+        if !sessions.is_empty() {
+            match graph.with_coverage(&of, |graph| {
+                sessions
+                    .iter()
+                    .map(|session| {
+                        Ok(ExampleFound {
+                            session_id: session.session_id.clone(),
+                            example_id: crate::ids::wire_id(
+                                "example",
+                                &[request_id, &session.session_id],
+                            ),
+                            found: found(graph, workspace_id, session)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            }) {
+                Ok((examples, coverage)) if coverage.scanned => {
+                    return Command::RecordCheckPrepared {
+                        check: Box::new(command.clone()),
+                        examples,
+                        wall_ms: crate::store::wall_now_ms(),
+                    };
+                }
+                Ok(_) => {}
+                Err(failure) => eprintln!(
+                    "{}",
+                    serde_json::json!({"level":"warn","event":"examples_unavailable","workspace_id":workspace_id,"detail":failure.to_string()})
+                ),
+            }
         }
     }
+    command.clone()
 }
 
-/// `Examples`: the workspace's worked examples, each with whether every
-/// helper it used is indexed now with the signature it had, from one
-/// snapshot of the index. Without a complete scan, or with an index that
-/// cannot be read, that is left unsaid (`fresh` absent), and such an
-/// example is not offered.
+/// Lists worked examples with helper-signature freshness from one index
+/// snapshot (`fresh` omitted without a complete, blind-free scan).
 pub(super) fn listed(
     graph: Option<&crate::graph::Index>,
     state: &State,
@@ -99,26 +84,26 @@ pub(super) fn listed(
     else {
         return Err((ErrorCode::InvalidCommand, "not an examples query".into()));
     };
-    let examples = state.examples(&workspace_id.as_str().into());
-    // Each helper an example used, as the index holds its name now.
-    let mut current = std::collections::BTreeMap::new();
+    let workspace = WorkspaceId::from(workspace_id.as_str());
+    let examples = state.examples(&workspace);
+    let mut current = BTreeMap::new();
     if let (Some(graph), Some(of)) = (graph, Registration::of(state, workspace_id)) {
         let names: BTreeSet<&str> = examples
             .iter()
-            .flat_map(|example| &example.used)
-            .map(|helper| helper.name.as_str())
+            .flat_map(|e| &e.used)
+            .map(|h| h.name.as_str())
             .collect();
-        let looked_up = graph.with_coverage(&of, |graph| {
-            let mut found = std::collections::BTreeMap::new();
-            for name in names {
-                found.insert(
-                    name,
-                    graph.symbol(workspace_id, name, crate::graph::MAX_RESULTS)?,
-                );
-            }
-            Ok(found)
-        });
-        match looked_up {
+        match graph.with_coverage(&of, |graph| {
+            names
+                .into_iter()
+                .map(|name| {
+                    Ok((
+                        name,
+                        graph.symbol(workspace_id, name, crate::graph::MAX_RESULTS)?,
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, _>>()
+        }) {
             Ok((found, coverage)) if coverage.scanned && coverage.blind_in_scope == 0 => {
                 current = found;
             }
@@ -129,25 +114,24 @@ pub(super) fn listed(
             ),
         }
     }
-    let checked = !current.is_empty() || examples.iter().all(|example| example.used.is_empty());
+    let checked = !current.is_empty() || examples.iter().all(|e| e.used.is_empty());
     let fresh = |example: &langspan_core::Example| {
         checked.then(|| {
             example.used.iter().all(|helper| {
                 current.get(helper.name.as_str()).is_some_and(|symbols| {
-                    symbols.iter().any(|symbol| {
-                        symbol.path == helper.path
-                            && langspan_graph::same_signature(&symbol.signature, &helper.signature)
+                    symbols.iter().any(|s| {
+                        s.path == helper.path
+                            && langspan_graph::same_signature(&s.signature, &helper.signature)
                     })
                 })
             })
         })
     };
-    let (wall_ms, now) = (crate::store::wall_now_ms(), super::unix::now_ms());
     let session = session_id.as_deref().map(SessionId::from);
-    let workspace = WorkspaceId::from(workspace_id.as_str());
+    let times = (crate::store::wall_now_ms(), super::unix::now_ms());
     let examples =
-        langspan_core::listed_examples(state, &workspace, session.as_ref(), (wall_ms, now), fresh)
-            .map_err(|error| (ErrorCode::UnknownWorkspace, error.message))?;
+        langspan_core::listed_examples(state, &workspace, session.as_ref(), times, fresh)
+            .map_err(|e| (ErrorCode::UnknownWorkspace, e.message))?;
     Ok(Outcome::Examples {
         workspace_id: workspace_id.clone(),
         examples,
@@ -162,20 +146,16 @@ fn definition(symbol: &SymbolRef) -> ExampleDefinition {
     }
 }
 
-/// The definitions `session` added or changed outside test files, by the
-/// names its writes were placed in (every definition of a file whose writes
-/// were not placed), and the indexed definitions those call that it did not
-/// write. Called names are matched by name, as the index holds them.
 fn found(
     graph: &crate::graph::Index,
     workspace_id: &str,
     session: &ExampleSession,
-) -> Result<FoundDefinitions, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<FoundDefinitions, crate::Error> {
     let mut written = Vec::new();
     for path in session
         .files
         .iter()
-        .filter(|path| !is_test_path(path))
+        .filter(|p| !is_test_path(p))
         .take(SESSION_FILES)
     {
         let placed = session.wrote.get(path);
@@ -183,13 +163,12 @@ fn found(
             graph
                 .symbols_in(workspace_id, path, FILE_DEFINITIONS)?
                 .into_iter()
-                .filter(|symbol| placed.is_none_or(|names| names.contains(&symbol.name))),
+                .filter(|s| placed.is_none_or(|names| names.contains(&s.name))),
         );
     }
-    // The ones an example keeps, in its order, before any detail is read.
     written.sort_by_key(definition);
     written.truncate(EXAMPLE_DEFINITIONS);
-    let names: BTreeSet<String> = written.iter().map(|symbol| symbol.name.clone()).collect();
+    let names: BTreeSet<String> = written.iter().map(|s| s.name.clone()).collect();
     let mut callees = BTreeSet::new();
     for symbol in &mut written {
         graph.add_detail(workspace_id, symbol)?;
@@ -201,7 +180,6 @@ fn found(
     }
     let mut used = Vec::new();
     for name in &callees {
-        // A name defined more than once is told by its first definition.
         if let Some(symbol) = graph.symbol(workspace_id, name, 1)?.first() {
             used.push(definition(symbol));
         }

@@ -1,8 +1,5 @@
-//! `plan`: planned work split into independent groups (roadmap B18, issue
-//! #34). The grouping rules are `langspan_core::plan_work`; this reads what
-//! they are given: which planned files mention names another planned file
-//! exports (from the source index) and which files a live admission or
-//! intent holds now (from the state). Read-only; nothing is recorded.
+//! `plan`: splits planned work into independent groups (roadmap B18, issue #34)
+//! using `langspan_core::plan_work`, index mentions, and live admissions/intents.
 
 use super::Registration;
 use super::unix::now_ms;
@@ -10,28 +7,25 @@ use langspan_core::{
     Command, ErrorCode, GraphCoverage, LeaseStatus, LiveClaim, Outcome, PlanLink, PlanUnit, State,
     plan_work,
 };
+use std::collections::BTreeSet;
 
-/// The most mentions read for one exported file or one named symbol: the
-/// index's per-query cap.
 const MENTIONS_PER_QUERY: u32 = crate::graph::MAX_RESULTS;
 
-/// The files other sessions hold in `workspace_id` now: unexpired active
-/// admissions and recorded intents.
 fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
     let leases = state
         .leases
         .values()
-        .filter(|lease| {
-            lease.workspace_id == workspace_id
-                && lease.status == LeaseStatus::Active
-                && lease.expires_at_ms > now
+        .filter(|l| {
+            l.workspace_id == workspace_id
+                && l.status == LeaseStatus::Active
+                && l.expires_at_ms > now
         })
-        .map(|lease| (&lease.session_id, &lease.paths));
+        .map(|l| (&l.session_id, &l.paths));
     let intents = state
         .intents
         .values()
-        .filter(|intent| intent.workspace_id == workspace_id)
-        .map(|intent| (&intent.session_id, &intent.paths));
+        .filter(|i| i.workspace_id == workspace_id)
+        .map(|i| (&i.session_id, &i.paths));
     leases
         .chain(intents)
         .flat_map(|(holder, paths)| {
@@ -43,57 +37,47 @@ fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
         .collect()
 }
 
-/// The mentions between planned files, read in one snapshot with the index
-/// coverage. `Ok(None)` is no complete scan: nothing is known.
 fn read_links(
     graph: &crate::graph::Index,
     of: &Registration,
     units: &[PlanUnit],
-) -> Result<(Vec<PlanLink>, bool, GraphCoverage), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<((Vec<PlanLink>, bool), GraphCoverage), crate::Error> {
     let workspace_id = of.workspace_id.as_str();
-    let ((links, truncated), coverage) =
-        graph.with_coverage(of, |graph| {
-            let mut links = Vec::new();
-            let mut truncated = false;
-            let mut seen = std::collections::BTreeSet::new();
-            for unit in units {
-                for path in &unit.paths {
-                    if !seen.insert(path.as_str()) {
-                        continue;
-                    }
-                    let (_, found) = graph.impact(workspace_id, path, MENTIONS_PER_QUERY)?;
-                    truncated |= found.len() > MENTIONS_PER_QUERY as usize;
-                    links.extend(found.into_iter().take(MENTIONS_PER_QUERY as usize).map(
-                        |found| PlanLink {
-                            from: path.clone(),
-                            to: found.path,
-                            name: found.name,
-                        },
-                    ));
+    let cap = MENTIONS_PER_QUERY as usize;
+    graph.with_coverage(of, |graph| {
+        let mut links = Vec::new();
+        let mut truncated = false;
+        let mut seen = BTreeSet::new();
+        for unit in units {
+            for path in &unit.paths {
+                if !seen.insert(path.as_str()) {
+                    continue;
                 }
-                for name in &unit.symbols {
-                    let found =
-                        graph.references(workspace_id, name, None, MENTIONS_PER_QUERY + 1)?;
-                    truncated |= found.len() > MENTIONS_PER_QUERY as usize;
-                    for path in &unit.paths {
-                        links.extend(found.iter().take(MENTIONS_PER_QUERY as usize).map(|found| {
-                            PlanLink {
-                                from: path.clone(),
-                                to: found.path.clone(),
-                                name: name.clone(),
-                            }
-                        }));
-                    }
+                let (_, found) = graph.impact(workspace_id, path, MENTIONS_PER_QUERY)?;
+                truncated |= found.len() > cap;
+                links.extend(found.into_iter().take(cap).map(|f| PlanLink {
+                    from: path.clone(),
+                    to: f.path,
+                    name: f.name,
+                }));
+            }
+            for name in &unit.symbols {
+                let found = graph.references(workspace_id, name, None, MENTIONS_PER_QUERY + 1)?;
+                truncated |= found.len() > cap;
+                for path in &unit.paths {
+                    links.extend(found.iter().take(cap).map(|f| PlanLink {
+                        from: path.clone(),
+                        to: f.path.clone(),
+                        name: name.clone(),
+                    }));
                 }
             }
-            Ok((links, truncated))
-        })?;
-    Ok((links, truncated, coverage))
+        }
+        Ok((links, truncated))
+    })
 }
 
-/// Answer `plan`: groups by shared files and index mentions, with the live
-/// holders of the planned files. Without a complete scan the groups use
-/// shared files alone and `by_files_only` says so.
+/// Answers `plan`; without a complete scan, groups by shared files alone.
 pub(super) fn plan_query(
     graph: Option<&crate::graph::Index>,
     state: &State,
@@ -111,17 +95,17 @@ pub(super) fn plan_query(
         "workspace is not registered".into(),
     ))?;
     // Reject a bad plan before reading the index.
-    plan_work(units, &[], &[]).map_err(|error| (ErrorCode::InvalidRequest, error.message))?;
-    let (links, truncated, coverage) = match graph {
+    plan_work(units, &[], &[]).map_err(|e| (ErrorCode::InvalidRequest, e.message))?;
+    let ((links, truncated), coverage) = match graph {
         Some(graph) => read_links(graph, &of, units)
-            .map_err(|error| (ErrorCode::IndexUnavailable, error.to_string()))?,
-        None => (Vec::new(), false, GraphCoverage::default()),
+            .map_err(|e| (ErrorCode::IndexUnavailable, e.to_string()))?,
+        None => ((Vec::new(), false), GraphCoverage::default()),
     };
     let by_files_only = !coverage.scanned;
     let links = if by_files_only { Vec::new() } else { links };
     let live = live_claims(state, workspace_id, now_ms());
-    let plan = plan_work(units, &links, &live)
-        .map_err(|error| (ErrorCode::InvalidRequest, error.message))?;
+    let plan =
+        plan_work(units, &links, &live).map_err(|e| (ErrorCode::InvalidRequest, e.message))?;
     Ok(Outcome::PlanWork {
         groups: plan.groups,
         edges: plan.edges,

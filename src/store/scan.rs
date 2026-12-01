@@ -1,38 +1,186 @@
 //! Persisting a complete Git scan and the facts derived from it.
 
 use super::{IDENTITY_CHANGED, Store, StoreResult};
-use langspan_core::{Command, Outcome, decide};
+use crate::observer::{
+    FileKind, FileVersion, Limits, Snapshot, diff, holds_commit, repository_id, same_root,
+};
+use langspan_core::{
+    Command, FileState, MAX_UNCOORDINATED_OBSERVED, ObservedFile, Outcome, ScanCoverage,
+    ScanSummary, decide, validate_observed_file,
+};
 use rusqlite::OptionalExtension;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::{Duration, Instant},
+};
+
+type Branches = BTreeMap<String, (Option<String>, Option<String>)>;
+
+/// Changed files restored to their committed version with HEAD unmoved before
+/// counting as a checkout change (one file is often an edit undone by hand).
+const CHECKOUT_RESTORED_FILES: usize = 2;
 
 impl Store {
     /// Persist a complete read-only Git scan and its derived facts atomically.
     pub fn record_scan(
         &mut self,
         workspace_id: &str,
-        snapshot: &crate::observer::Snapshot,
+        snapshot: &Snapshot,
         now_ms: u64,
     ) -> StoreResult<usize> {
+        let (branches, snapshot_json) = self.validate_scan(workspace_id, snapshot, now_ms)?;
+        let previous = self.load_previous_snapshot(workspace_id, snapshot)?;
+        let changes = diff(&previous, snapshot);
+        // Use the sequence counter (not newest row) so retention never reuses a scan ID.
+        let sequence: i64 = self.connection.query_row(
+            "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)",
+            [],
+            |row| row.get(0),
+        )?;
+        let scan_id = format!("scan-{}-{sequence}", self.state.generation);
+        let file_changes = u32::try_from(changes.len()).unwrap_or(u32::MAX);
+        let mut commands = Vec::new();
+        let mut content_changes = Vec::new();
+        let (mut restored, mut unexplained) = (0usize, 0usize);
+        for change in changes {
+            if change.before.as_ref().is_some_and(|b| b.dirty)
+                && change.after.as_ref().is_some_and(|a| !a.dirty)
+            {
+                restored += 1;
+            }
+            let before = (previous.is_some() && !change.before_unknown)
+                .then(|| observed_file_state(change.before.as_ref()))
+                .transpose()?;
+            let after = observed_file_state(change.after.as_ref())?;
+            if !self.version_known_by_session(workspace_id, &change.path, &after) {
+                unexplained += 1;
+            }
+            if before.as_ref().is_some_and(|b| *b != after)
+                && content_changes.len() < MAX_UNCOORDINATED_OBSERVED
+            {
+                content_changes.push(ObservedFile {
+                    path: change.path.clone(),
+                    state: after.clone(),
+                });
+            }
+            commands.push(Command::ObserveDisk {
+                workspace_id: workspace_id.into(),
+                path: change.path,
+                before,
+                after,
+                related_operation_ids: Vec::new(),
+            });
+        }
+        let previous_branches = previous.as_ref().map(observed_branches).unwrap_or_default();
+        let names: BTreeSet<_> = branches.keys().chain(previous_branches.keys()).collect();
+        for name in names {
+            let current = branches.get(name);
+            let changed = current != previous_branches.get(name)
+                || name == "HEAD"
+                    && previous
+                        .as_ref()
+                        .is_some_and(|old| old.branch != snapshot.branch);
+            if changed {
+                let (head_oid, tree_oid) = current.cloned().unwrap_or_default();
+                commands.push(Command::ObserveBranch {
+                    workspace_id: workspace_id.into(),
+                    branch_ref: name.clone(),
+                    head_oid,
+                    tree_oid,
+                });
+            }
+        }
+        let facts = commands.len();
+        let to_branch = branch_ref(&snapshot.branch);
+        let mut checkout_changed = false;
+        if let Some(old) = &previous {
+            let head_moved = old.head != snapshot.head;
+            if old.branch != snapshot.branch
+                || head_moved && unexplained > 0
+                || !head_moved && restored >= CHECKOUT_RESTORED_FILES
+            {
+                commands.push(Command::ObserveCheckout {
+                    workspace_id: workspace_id.into(),
+                    from_branch: branch_ref(&old.branch),
+                    to_branch: to_branch.clone(),
+                    from_head: old.head.clone(),
+                    to_head: snapshot.head.clone(),
+                    files: file_changes,
+                });
+                checkout_changed = true;
+            }
+        }
+        if !checkout_changed && !content_changes.is_empty() {
+            commands.push(Command::ObserveUncoordinated {
+                workspace_id: workspace_id.into(),
+                files: content_changes,
+                scanned_from_ms: snapshot.scanned_from_ms,
+            });
+        }
+        commands.push(Command::ObserveWorkspaceGit {
+            workspace_id: workspace_id.into(),
+            repository_id: repository_id(&snapshot.common_dir),
+            branch_ref: to_branch.clone(),
+        });
+        let mut events = Vec::new();
+        let mut observed = 0;
+        for (index, command) in commands.iter().enumerate() {
+            let decision = decide(&self.state, command, &format!("{scan_id}-{index}"), now_ms);
+            if let Outcome::Error { code, message } = decision.outcome {
+                return Err(format!("invalid Git observation: {code}: {message}").into());
+            }
+            events.extend(decision.events);
+            if index + 1 == facts {
+                observed = events.len();
+            }
+        }
+        let summary = ScanSummary {
+            workspace_id: workspace_id.into(),
+            observed_at_ms: now_ms,
+            generation: self.state.generation,
+            file_count: snapshot.files.len() as u64,
+            branch_count: snapshot.branches.len() as u64,
+            head_oid: snapshot.head.clone(),
+            branch_ref: to_branch,
+            coverage: (snapshot.coverage != ScanCoverage::default())
+                .then(|| snapshot.coverage.clone()),
+        };
+        self.commit_with_snapshot(
+            &events,
+            None,
+            Some((
+                workspace_id,
+                &snapshot_json,
+                &serde_json::to_string(&summary)?,
+            )),
+        )?;
+        Ok(observed)
+    }
+
+    fn validate_scan(
+        &self,
+        workspace_id: &str,
+        snapshot: &Snapshot,
+        now_ms: u64,
+    ) -> StoreResult<(Branches, String)> {
         let workspace = self
             .state
             .workspaces
             .get(workspace_id)
             .ok_or("cannot store a scan for an unregistered workspace")?;
         if workspace.root != snapshot.root
-            && !crate::observer::same_root(
-                std::path::Path::new(&workspace.root),
-                std::path::Path::new(&snapshot.root),
-            )
+            && !same_root(Path::new(&workspace.root), Path::new(&snapshot.root))
         {
             return Err("scan root differs from the registered physical workspace".into());
         }
-        let limits = crate::observer::Limits::default();
+        let limits = Limits::default();
         if snapshot.files.len() > limits.max_files || snapshot.branches.len() > limits.max_branches
         {
             return Err("complete scan exceeds the persistence bounds".into());
         }
         for (path, version) in &snapshot.files {
-            let state = observed_file_state(Some(version))?;
-            langspan_core::validate_observed_file(path, &state)?;
+            validate_observed_file(path, &observed_file_state(Some(version))?)?;
         }
         let branches = observed_branches(snapshot);
         if branches.len() != snapshot.branches.len() + 1 {
@@ -55,246 +203,80 @@ impl Store {
         if snapshot_json.len() > 4 * 1024 * 1024 {
             return Err("serialized Git snapshot exceeds 4 MiB".into());
         }
-        let previous_json: Option<String> = self
+        Ok((branches, snapshot_json))
+    }
+
+    fn load_previous_snapshot(
+        &self,
+        workspace_id: &str,
+        snapshot: &Snapshot,
+    ) -> StoreResult<Option<Snapshot>> {
+        let Some(json): Option<String> = self
             .connection
             .query_row(
                 "SELECT snapshot_json FROM git_snapshots WHERE workspace_id=?1",
                 [workspace_id],
                 |row| row.get(0),
             )
-            .optional()?;
-        let mut previous: Option<crate::observer::Snapshot> = previous_json
-            .map(|json| serde_json::from_str(&json))
-            .transpose()?;
-        if previous.as_ref().is_some_and(|old| {
-            if old.root == snapshot.root && old.common_dir == snapshot.common_dir {
-                return false;
-            }
-            // Reached through a link left where the checkout used to be,
-            // both paths now name the same directories. A link to any other
-            // checkout would too, so the checkout reached must also hold the
-            // commit the previous scan saw. One bounded Git call, once per
-            // change of path: the next scan compares equal paths.
-            let same = |before: &str, now: &str| {
-                crate::observer::same_root(std::path::Path::new(before), std::path::Path::new(now))
-            };
-            !(same(&old.root, &snapshot.root)
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let mut old: Snapshot = serde_json::from_str(&json)?;
+        if old.root != snapshot.root || old.common_dir != snapshot.common_dir {
+            // When reached through a moved/symlinked path, require the same
+            // directories and that the checkout still holds the previous HEAD.
+            let same = |a: &str, b: &str| same_root(Path::new(a), Path::new(b));
+            let same_checkout = same(&old.root, &snapshot.root)
                 && same(&old.common_dir, &snapshot.common_dir)
                 && old.head.as_deref().is_some_and(|head| {
-                    crate::observer::holds_commit(
-                        std::path::Path::new(&snapshot.root),
+                    holds_commit(
+                        Path::new(&snapshot.root),
                         head,
-                        std::time::Instant::now() + std::time::Duration::from_millis(500),
+                        Instant::now() + Duration::from_millis(500),
                     )
                     .unwrap_or(false)
-                }))
-        }) {
-            return Err(IDENTITY_CHANGED.into());
-        }
-        // Accepted as the same checkout: the previous scan stays the
-        // baseline under the paths it is reached by now, so a change made
-        // while it moved is still observed with its earlier version.
-        if let Some(old) = previous.as_mut() {
+                });
+            if !same_checkout {
+                return Err(IDENTITY_CHANGED.into());
+            }
             old.root.clone_from(&snapshot.root);
             old.common_dir.clone_from(&snapshot.common_dir);
         }
-        let changes = crate::observer::diff(&previous, snapshot);
-        // The sequence counter, not the newest row: retention can remove
-        // every row, and a scan ID must not repeat.
-        let sequence: i64 = self.connection.query_row(
-            "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)",
-            [],
-            |row| row.get(0),
-        )?;
-        let scan_id = format!("scan-{}-{sequence}", self.state.generation);
-        let mut commands = Vec::new();
-        // Files whose content changed since a complete earlier scan, at their
-        // new versions: the core keeps those no session reported (issue #129).
-        let mut content_changes = Vec::new();
-        // Several changed files back at their committed version at once,
-        // with HEAD where it was: a reset, stash or checkout of files.
-        let restored = changes
-            .iter()
-            .filter(|change| {
-                change.before.as_ref().is_some_and(|before| before.dirty)
-                    && change.after.as_ref().is_some_and(|after| !after.dirty)
-            })
-            .count();
-        let file_changes = u32::try_from(changes.len()).unwrap_or(u32::MAX);
-        // A changed file now at a version a session of this workspace wrote
-        // or read is explained by that session, not by the checkout: an edit
-        // no scan saw before it was committed moves HEAD "with the files".
-        let known = |path: &str, after: &langspan_core::FileState| {
-            self.state.activity.iter().any(|(session, activity)| {
-                self.state
-                    .sessions
-                    .get(session)
-                    .is_some_and(|s| s.workspace_id == workspace_id)
-                    && activity
-                        .known
-                        .iter()
-                        .any(|version| version.path == path && version.state == *after)
-            })
-        };
-        let unexplained = changes
-            .iter()
-            .filter(|change| {
-                observed_file_state(change.after.as_ref())
-                    .map_or(true, |after| !known(&change.path, &after))
-            })
-            .count();
-        for change in changes {
-            // A new path absent from an existing complete baseline was missing.
-            // No previous baseline, or a previous scan that did not version
-            // the path, is deliberately recorded as unknown instead.
-            let before = if previous.is_some() && !change.before_unknown {
-                Some(observed_file_state(change.before.as_ref())?)
-            } else {
-                None
-            };
-            let after = observed_file_state(change.after.as_ref())?;
-            if before.as_ref().is_some_and(|before| *before != after)
-                && content_changes.len() < langspan_core::MAX_UNCOORDINATED_OBSERVED
-            {
-                content_changes.push(langspan_core::ObservedFile {
-                    path: change.path.clone(),
-                    state: after.clone(),
-                });
-            }
-            commands.push(Command::ObserveDisk {
-                workspace_id: workspace_id.into(),
-                path: change.path,
-                before,
-                after,
-                related_operation_ids: Vec::new(),
-            });
-        }
-        let previous_branches = previous.as_ref().map(observed_branches).unwrap_or_default();
-        let names: std::collections::BTreeSet<_> =
-            branches.keys().chain(previous_branches.keys()).collect();
-        for name in names {
-            let current = branches.get(name);
-            let changed = current != previous_branches.get(name)
-                || name == "HEAD"
-                    && previous
-                        .as_ref()
-                        .is_some_and(|old| old.branch != snapshot.branch);
-            if changed {
-                let (head_oid, tree_oid) = current.cloned().unwrap_or_default();
-                commands.push(Command::ObserveBranch {
-                    workspace_id: workspace_id.into(),
-                    branch_ref: name.clone(),
-                    head_oid,
-                    tree_oid,
-                });
-            }
-        }
-        let facts = commands.len();
-        let mut checkout_changed = false;
-        // The checkout changed under the sessions in it: another branch, a
-        // HEAD that moved with files no session put there, or a bulk
-        // restore. A commit moves HEAD without changing any file, or with
-        // only files at versions their sessions wrote, and is not one.
-        if let Some(old) = &previous {
-            let head_moved = old.head != snapshot.head;
-            if old.branch != snapshot.branch
-                || head_moved && unexplained > 0
-                || !head_moved && restored >= CHECKOUT_RESTORED_FILES
-            {
-                let branch =
-                    |name: &Option<String>| name.as_ref().map(|name| format!("refs/heads/{name}"));
-                commands.push(Command::ObserveCheckout {
-                    workspace_id: workspace_id.into(),
-                    from_branch: branch(&old.branch),
-                    to_branch: branch(&snapshot.branch),
-                    from_head: old.head.clone(),
-                    to_head: snapshot.head.clone(),
-                    files: file_changes,
-                });
-                checkout_changed = true;
-            }
-        }
-        // Changed files no checkout change accounts for. Which of them no
-        // session reported, and whom to name, is the core's decision.
-        if !checkout_changed && !content_changes.is_empty() {
-            commands.push(Command::ObserveUncoordinated {
-                workspace_id: workspace_id.into(),
-                files: content_changes,
-                scanned_from_ms: snapshot.scanned_from_ms,
-            });
-        }
-        // Worktrees of one repository share a Git common directory. Only its
-        // digest is recorded; it groups workspaces without merging them.
-        commands.push(Command::ObserveWorkspaceGit {
-            workspace_id: workspace_id.into(),
-            repository_id: crate::observer::repository_id(&snapshot.common_dir),
-            branch_ref: snapshot
-                .branch
-                .as_ref()
-                .map(|name| format!("refs/heads/{name}")),
-        });
-        let mut events = Vec::new();
-        // The returned count is of disk and branch facts, not the grouping record.
-        let mut observed = 0;
-        for (index, command) in commands.iter().enumerate() {
-            let id = format!("{scan_id}-{index}");
-            let decision = decide(&self.state, command, &id, now_ms);
-            if let Outcome::Error { code, message } = decision.outcome {
-                return Err(format!("invalid Git observation: {code}: {message}").into());
-            }
-            events.extend(decision.events);
-            if index + 1 == facts {
-                observed = events.len();
-            }
-        }
-        let summary = langspan_core::ScanSummary {
-            workspace_id: workspace_id.into(),
-            observed_at_ms: now_ms,
-            generation: self.state.generation,
-            file_count: snapshot.files.len() as u64,
-            branch_count: snapshot.branches.len() as u64,
-            head_oid: snapshot.head.clone(),
-            branch_ref: snapshot
-                .branch
-                .as_ref()
-                .map(|name| format!("refs/heads/{name}")),
-            coverage: (snapshot.coverage != langspan_core::ScanCoverage::default())
-                .then(|| snapshot.coverage.clone()),
-        };
-        self.commit_with_snapshot(
-            &events,
-            None,
-            Some((
-                workspace_id,
-                &snapshot_json,
-                &serde_json::to_string(&summary)?,
-            )),
-        )?;
-        Ok(observed)
+        Ok(Some(old))
+    }
+
+    fn version_known_by_session(&self, workspace_id: &str, path: &str, after: &FileState) -> bool {
+        self.state.activity.iter().any(|(session, activity)| {
+            self.state
+                .sessions
+                .get(session)
+                .is_some_and(|s| s.workspace_id == workspace_id)
+                && activity
+                    .known
+                    .iter()
+                    .any(|v| v.path == path && v.state == *after)
+        })
     }
 }
 
-/// Changed files that went back to their committed version in one scan,
-/// with HEAD unmoved, before it counts as the checkout changing. One file is
-/// as likely an edit undone by hand.
-const CHECKOUT_RESTORED_FILES: usize = 2;
+fn branch_ref(name: &Option<String>) -> Option<String> {
+    name.as_ref().map(|n| format!("refs/heads/{n}"))
+}
 
-fn observed_file_state(
-    version: Option<&crate::observer::FileVersion>,
-) -> StoreResult<langspan_core::FileState> {
-    use crate::observer::FileKind;
+fn observed_file_state(version: Option<&FileVersion>) -> StoreResult<FileState> {
     match version {
         None
-        | Some(crate::observer::FileVersion {
+        | Some(FileVersion {
             kind: FileKind::Missing,
             digest: None,
             ..
-        }) => Ok(langspan_core::FileState::Missing),
-        Some(crate::observer::FileVersion {
+        }) => Ok(FileState::Missing),
+        Some(FileVersion {
             kind,
             digest: Some(digest),
             ..
-        }) if *kind != FileKind::Missing => Ok(langspan_core::FileState::Present {
+        }) if *kind != FileKind::Missing => Ok(FileState::Present {
             digest: digest.clone(),
             kind: if *kind == FileKind::Symlink {
                 langspan_core::FileKind::Symlink
@@ -306,10 +288,8 @@ fn observed_file_state(
     }
 }
 
-fn observed_branches(
-    snapshot: &crate::observer::Snapshot,
-) -> std::collections::BTreeMap<String, (Option<String>, Option<String>)> {
-    let mut branches = std::collections::BTreeMap::from([(
+fn observed_branches(snapshot: &Snapshot) -> Branches {
+    let mut branches = BTreeMap::from([(
         "HEAD".into(),
         (snapshot.head.clone(), snapshot.head_tree.clone()),
     )]);

@@ -1,7 +1,5 @@
-//! `langspan collisions` (roadmap B19), answered from the event log: the
-//! newest refusals and their settlements, read through a partial index, with
-//! every generation's clock anchor, derived into items by the core. Nothing
-//! is stored for the queue itself, so no item is lost when the daemon is down.
+//! `langspan collisions` (roadmap B19): derived from the event log's newest
+//! refusal and settlement events plus generation clock anchors.
 
 use super::sql::ANCHORS;
 use super::{Store, StoreResult, wall_now_ms};
@@ -9,11 +7,8 @@ use langspan_core::{
     CollisionList, CollisionQuery, CollisionState, Event, Outcome, RecordedEvent, collisions,
 };
 
-/// How many of the newest refusal and settlement events one list reads.
 const COLLISION_EVENTS: usize = 5000;
 
-/// The events that open and settle a collision: refusals, landing turns and
-/// a hand resolution.
 macro_rules! collision_kinds {
     () => {
         "CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END
@@ -21,9 +16,6 @@ macro_rules! collision_kinds {
     };
 }
 
-/// A partial index of those events: an index, not a format change, so a
-/// store of any version gains it when opened. It replaces the index of the
-/// refusals alone, which a store opened by an earlier version holds.
 pub(super) const COLLISION_INDEX: &str = concat!(
     "DROP INDEX IF EXISTS events_collisions;
      DROP INDEX IF EXISTS events_collision_items;
@@ -48,9 +40,7 @@ impl Store {
         })
     }
 
-    /// Mark the open collision `collision_id` resolved by `session_id` (none
-    /// for the owner's terminal). One already closed is answered as it is and
-    /// nothing is recorded, so a retry appends nothing.
+    /// Resolves `collision_id` if still open; closed items return unchanged.
     pub(crate) fn collision_resolve(
         &mut self,
         workspace_id: &str,
@@ -85,7 +75,6 @@ impl Store {
         Ok(Outcome::CollisionResolved { collision })
     }
 
-    /// The workspace's list, or the refusal for an unknown workspace.
     pub(super) fn collision_list(
         &self,
         workspace_id: &str,
@@ -102,26 +91,24 @@ impl Store {
         Ok(Ok(list))
     }
 
-    /// The items of every workspace, from the newest events of the log.
     pub(super) fn all_collisions(&self, open_only: bool) -> StoreResult<CollisionList> {
-        let mut statement = self.connection.prepare_cached(COLLISION_NEWEST)?;
-        let mut rows = statement.query([i64::try_from(COLLISION_EVENTS)?])?;
+        let mut stmt = self.connection.prepare_cached(COLLISION_NEWEST)?;
+        let mut rows = stmt.query([i64::try_from(COLLISION_EVENTS)?])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let json: String = row.get(1)?;
             events.push(RecordedEvent {
-                seq: u64::try_from(seq)?,
-                event: serde_json::from_str(&json)?,
+                seq: u64::try_from(row.get::<_, i64>(0)?)?,
+                event: serde_json::from_str(&row.get::<_, String>(1)?)?,
             });
         }
         events.reverse();
+        let mut stmt = self.connection.prepare_cached(ANCHORS)?;
+        let mut rows = stmt.query([])?;
         let mut anchors = Vec::new();
-        let mut statement = self.connection.prepare_cached(ANCHORS)?;
-        let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
-            let json: String = row.get(0)?;
-            if let Event::ClockAnchored { anchor } = serde_json::from_str(&json)? {
+            if let Event::ClockAnchored { anchor } =
+                serde_json::from_str(&row.get::<_, String>(0)?)?
+            {
                 anchors.push(anchor);
             }
         }
