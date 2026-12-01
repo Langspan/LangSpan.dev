@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{LivenessStatus, State};
+use crate::{LivenessStatus, PeerWork, State};
 
 /// That peer `session_id` is on the asking session's task: told once per
 /// peer.
@@ -12,9 +12,26 @@ pub(super) fn key(session_id: &str) -> u64 {
     super::item_key(&["peer", session_id, "same_task"])
 }
 
-/// `keys`, with each same-task key in `told` of a peer still running.
-/// Told once per peer, it outlasts a briefing in which the match lapsed (a
-/// hold expired, or a prompt pointed elsewhere) and goes when the peer ends.
+/// A peer's task line: its declared intent, or else the line taken from its
+/// prompt.
+fn task<'a>(intent: Option<&'a str>, summary: Option<&'a str>) -> Option<&'a str> {
+    intent
+        .filter(|task| !task.is_empty())
+        .or(summary)
+        .filter(|task| !task.is_empty())
+}
+
+/// The key of `peer`'s task line, apart from the peer's own line (issue
+/// #880), so a change in whether the peer runs is told without its task.
+pub(super) fn task_key(peer: &PeerWork) -> Option<u64> {
+    let line = task(peer.intent.as_deref(), peer.summary.as_deref());
+    line.map(|line| super::peer_path_key(peer, "task", line))
+}
+
+/// `keys`, with each same-task and task-line key in `told` of a peer still
+/// running. Told once per peer, they outlast a briefing that leaves the peer
+/// out (a hold expired, a prompt pointed elsewhere, its edits aged) and go
+/// when the peer ends; a changed task has a key of its own.
 pub(super) fn keep_told(
     state: &State,
     session_id: &str,
@@ -22,22 +39,26 @@ pub(super) fn keep_told(
     mut keys: Vec<u64>,
 ) -> Vec<u64> {
     for peer in state.sessions.values() {
-        let ended = state
-            .activity
-            .get(&peer.session_id)
-            .is_some_and(|activity| activity.ended)
+        let id = peer.session_id.as_str();
+        let activity = state.activity.get(id);
+        let ended = activity.is_some_and(|activity| activity.ended)
             || state
                 .session_liveness
-                .get(&peer.session_id)
+                .get(id)
                 .is_some_and(|liveness| liveness.status == LivenessStatus::Exited);
-        let key = key(&peer.session_id);
-        if peer.session_id != session_id
-            && peer.generation == state.generation
-            && !ended
-            && told.contains(&key)
-            && !keys.contains(&key)
-        {
-            keys.push(key);
+        if id == session_id || peer.generation != state.generation || ended {
+            continue;
+        }
+        let line = task(
+            state.intents.get(id).map(|intent| intent.summary.as_str()),
+            activity.and_then(|activity| activity.summary.as_deref()),
+        );
+        // `peer_path_key`'s key for the line.
+        let line = line.map(|line| super::item_key(&["peer", id, "task", line]));
+        for key in [key(id)].into_iter().chain(line) {
+            if told.contains(&key) && !keys.contains(&key) {
+                keys.push(key);
+            }
         }
     }
     keys

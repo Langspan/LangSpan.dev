@@ -287,6 +287,12 @@ fn backlog_score() {
     python_suite("test_backlog.py", Some("BacklogScore"));
 }
 
+// Rework episodes in a recorded Claude Code transcript (#914).
+#[test]
+fn backlog_rework() {
+    python_suite("test_backlog.py", Some("BacklogRework"));
+}
+
 #[test]
 fn dry_run_backlog() {
     dry_run_suite("test_backlog.py", "BacklogDryRun");

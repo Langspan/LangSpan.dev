@@ -244,3 +244,13 @@ pull request from a `promote/` branch the full lane, so main's required checks
 are the full lane's; until then a snapshot runs the pull-request lane. Pushing
 a branch is a new write to the remote; the threat model's promotion section
 bounds it.
+
+Squash promotion gives the default branch a new commit. Release tooling can
+then change files on that branch. Before opening a promotion and after
+merging one, `promote` brings the default branch back to the integration
+branch under the same push turn as a landing. It keeps the integration
+branch's side of content and change-versus-delete conflicts. Other conflicts
+require a person to resolve them. A red line holds this write while the
+command can still read checks and record a new verdict. If a previous
+snapshot conflicts with the default branch, a new integration head that
+contains the default branch can replace it.

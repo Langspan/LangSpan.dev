@@ -8,9 +8,13 @@ check it, how to remove it, and its limits.
 ([install guide](../install.md)) and open Cursor once, so that `~/.cursor`
 exists.
 
-Status: built from Cursor's documentation; **not yet verified on a real
-Cursor** ([ADR 0032](../adr/0032-cursor-adapter.md)). Treat this page as the
-intended behavior until a real-host run is recorded.
+A Cursor worker committed its own edit in a linked Git worktree on 30 November
+2026. Its pilot coordinator recorded the worker registering (event 2164),
+receiving a briefing (2167), making an edit (2178), and ending its session
+(2190). The worker used `langspan commit --mine` to create `2e6ca15d`.
+The commit changed only `tests/cursor_pilot_marker.rs`, and its marker test
+passed. The operator cleared stale pilot journal entries from earlier attempts
+before this run. [Cursor worker pilot](https://github.com/Langspan/LangSpan.dev/issues/980)
 
 ## Install
 
@@ -83,8 +87,8 @@ own settings keeps them byte for byte.
 
 ## Limits
 
-- Not yet verified on a real Cursor: the event shapes come from Cursor's
-  documentation.
+- The full hook payloads and Cursor's handling of a refused edit still need
+  a real-host capture. [Cursor adapter verification](https://github.com/Langspan/LangSpan.dev/issues/12)
 - The skill is a project rule, so each project needs its own
   `hooks install cursor --skill`.
 

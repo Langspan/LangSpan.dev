@@ -217,7 +217,7 @@ pub fn catch_up(
         tree_of(root, &theirs, deadline)?
     } else {
         let merged = match prefer.upstream {
-            true => upstream_wins(root, &head, &theirs, deadline)?,
+            true => super::side_wins(root, &head, &theirs, super::Wins::Theirs, deadline)?,
             false => merge_tree(root, &head, &theirs, None, deadline)?,
         };
         match merged {
@@ -327,88 +327,6 @@ pub fn catch_up(
         taken,
         merged,
     })
-}
-
-/// The merge of `theirs` into `head` where the incoming side wins each
-/// conflict between their commits: Git's `-X theirs` for content, and
-/// `theirs`'s version (or its deletion) for a change against a deletion.
-/// Any other kind of conflict, such as a rename against a rename, stays a
-/// conflict.
-fn upstream_wins(
-    root: &Path,
-    head: &str,
-    theirs: &str,
-    deadline: Instant,
-) -> Result<Merge, crate::Error> {
-    let mut arguments = super::COMBINE_CONFIG.to_vec();
-    arguments.extend(["merge-tree", "--write-tree", "--name-only", "-z"]);
-    arguments.extend(["-X", "theirs", head, theirs]);
-    let (status, output) = git::run_with_env(root, &arguments, &[], deadline, MAX_LISTING)?;
-    let output = String::from_utf8(output).map_err(|_| "Git output is not UTF-8")?;
-    let mut fields = output.split('\0');
-    let tree = oid(fields.next().unwrap_or_default().to_owned())?;
-    match status.code() {
-        Some(0) => return Ok(Merge::Clean(tree)),
-        Some(1) => {}
-        _ => return Err(format!("Git could not combine {theirs}; nothing was changed").into()),
-    }
-    let paths: Vec<String> = fields
-        .by_ref()
-        .take_while(|field| !field.is_empty())
-        .map(str::to_owned)
-        .collect();
-    let kinds = super::conflict_kinds(fields);
-    let settled = |path: &String| {
-        kinds
-            .get(path)
-            .is_some_and(|kinds| kinds.iter().all(|kind| kind == "modify/delete"))
-    };
-    if !paths.iter().all(settled) {
-        let paths = paths.into_iter().filter(|path| !settled(path)).collect();
-        return Ok(Merge::Conflict {
-            paths,
-            files: Vec::new(),
-        });
-    }
-    // A private index, so the checkout's own is untouched.
-    let index = std::env::temp_dir().join(format!(
-        "langspan-catch-up-{}-{}.index",
-        std::process::id(),
-        crate::shell::now_ms()
-    ));
-    let env = [("GIT_INDEX_FILE", index.as_os_str())];
-    let result = (|| -> Result<String, crate::Error> {
-        let run = |args: &[&str]| -> Result<Vec<u8>, crate::Error> {
-            let (status, out) = git::run_with_env(root, args, &env, deadline, MAX_LISTING)?;
-            match status.success() {
-                true => Ok(out),
-                false => Err(format!(
-                    "Git could not settle the conflict with {theirs} (git {}); nothing was changed",
-                    args.first().unwrap_or(&"")
-                )
-                .into()),
-            }
-        };
-        run(&["read-tree", &tree])?;
-        for path in &paths {
-            let listed = run(&["ls-tree", "-z", theirs, "--", path])?;
-            let listed = String::from_utf8_lossy(&listed);
-            let mut words = listed.split(['\t', ' ']);
-            match (words.next(), words.next(), words.next()) {
-                (Some(mode), Some("blob"), Some(id)) if !mode.is_empty() => {
-                    let info = format!("{mode},{id},{path}");
-                    run(&["update-index", "--add", "--cacheinfo", &info])?;
-                }
-                _ => {
-                    run(&["update-index", "--force-remove", "--", path])?;
-                }
-            }
-        }
-        let written = run(&["write-tree"])?;
-        Ok(oid(String::from_utf8_lossy(&written).trim().to_owned())?)
-    })();
-    let _ = fs::remove_file(&index);
-    Ok(Merge::Clean(result?))
 }
 
 /// Carry out `plan`: the paths taken and the paths merged into an edit.

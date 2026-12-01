@@ -54,12 +54,19 @@ instructions; how to respond to a briefing, a stale-source or unread-lines
 refusal, a conflict, a break alert, an automatic check result, a held
 commit, the source index (read only a definition's line range; skip a search
 for callers the index lists in full) and a push routed to landing (run the
-command it gives, without pulling first); to mention a notice only when it
-changed the plan; when to use `status`, `commit --mine`, `integrate check`,
-`land` and `land-queue`, and that the MCP tools are the same operations (it
-names only the few with no command above, #655); and what never to do (edit the state
+command it gives, without pulling first); when to use `status`,
+`commit --mine`, `brief` and `land-queue`; and what never to do (edit the state
 directory, turn off LangSpan's hooks or MCP entry, or run Git so that the commit
-guard cannot see the commit).
+guard cannot see the commit). **Update, 29 November 2026 (#870):** the skill
+is in every call's context, where it was 47.7% of a shared-checkout session's
+extra input-side tokens per accepted task
+([context split](../evidence/k1-shared-checkout/README.md#where-the-extra-context-goes-844)).
+It now keeps only what a session needs for its next action, within 3,500
+bytes in every form (down from 7,165 for Claude Code). The commands
+those sessions did not run (`reserve`, `adopt`, `ship`, `integrate check`,
+`land`, and the MCP tools `langspan_recall` and `langspan_history`) are left
+to the task skills, `langspan --help` and each tool's own description, and a
+test requires the skill to name each command those sessions did run.
 
 **Kept true by tests.** Every message the skill quotes is one of the opening
 words the code itself writes: these are constants (`hook::BRIEFING`,

@@ -5,15 +5,13 @@ const HOLDS: &str = "A file another session is editing in this checkout is held 
 
 /// What a briefing ends with, and the command for the full view to add
 /// after it where room is left. A briefing of changes only (issue #222)
-/// counts what it left out and names `langspan_brief`; it comes with most
-/// turns, so the shell command is said once per context instead, at the end
-/// of the full view that comes before it (issue #674).
+/// comes with most turns, so it ends with neither: the hold explanation and
+/// the command are said once per context, at the end of the full view that
+/// comes before it (issues #674, #871), and the skill names `langspan_brief`
+/// for everything a delta leaves out.
 pub(crate) fn lines(briefing: &langspan_core::Briefing) -> (String, String) {
-    if briefing.unchanged > 0 {
-        let count = briefing.unchanged;
-        let pointer =
-            format!("({count} unchanged item(s) not repeated; langspan_brief shows all.)");
-        return (pointer, String::new());
+    if briefing.delta || briefing.unchanged > 0 {
+        return (String::new(), String::new());
     }
     let command = format!(
         " `langspan brief {} --request-id NEW_ID` shows this view again.",

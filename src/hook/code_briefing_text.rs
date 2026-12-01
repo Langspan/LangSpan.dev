@@ -364,6 +364,7 @@ fn long_peer_briefing() -> Briefing {
             .collect(),
         omitted_peers: 0,
         unchanged: 0,
+        delta: false,
         stale_reads: Vec::new(),
         remote: Vec::new(),
         interface_changes: Vec::new(),

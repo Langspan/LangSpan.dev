@@ -1538,6 +1538,56 @@ def session_totals(results):
             "tokens": tokens, "denials": denials, "models": models}
 
 
+# The new head a landing's result names: Git's `old..new  main -> main`, not
+# a fetch's `-> origin/main`, or `langspan land`'s "Landed SHA on".
+LANDED_HEAD = re.compile(r"\.\.([0-9a-f]{7,40}) +\S+ +-> [^\s/]+$|Landed ([0-9a-f]{7,40}) on ", re.M)
+
+
+def rework_episodes(events, landed):
+    """A backlog session's rework (issue #914), from its transcript EVENTS
+    and backlog.py's LANDED rows. An episode opens at a rejected push, a
+    refused landing or a landing that broke `main`, and closes at the
+    session's next verified landing. Its tokens are those of every model call
+    after the result that opened it, up to and including the call that made
+    the closing landing; one still open when the session ends counts to its
+    end. A landing whose result names no landed head (`git push -q` prints
+    none) neither opens nor closes one, and is counted as unmatched.
+
+    The stream repeats a call's message for each content block, with its
+    usage so far; the last is taken. Its input side is the call's; its
+    output is a lower bound, since Claude Code sends it before the call
+    ends."""
+    found = {"episodes": 0, "unmatched": 0}
+    calls, usages, in_episode = set(), {}, False
+    for event in events:
+        message = event.get("message") if event.get("type") == "assistant" else None
+        if in_episode and isinstance(message, dict) and isinstance(message.get("id"), str) \
+                and isinstance(message.get("usage"), dict):
+            usages[message["id"]] = message["usage"]
+        for block in shared_checkout.blocks(event):
+            if shared_checkout.lands(block):
+                calls.add(block.get("id"))
+            if block.get("type") != "tool_result" or block.get("tool_use_id") not in calls:
+                continue
+            text = shared_checkout.result_text(block.get("content"))
+            if shared_checkout.ROUTED in text:
+                continue
+            if shared_checkout.REJECTED.search(text) or block.get("is_error") is True:
+                broke = True
+            else:
+                heads = [a or b for a, b in LANDED_HEAD.findall(text)]
+                row = next((row for row in landed for head in heads if row["head"].startswith(head)), None)
+                if row is None:
+                    found["unmatched"] += 1
+                    continue
+                broke = not row["verified"]
+            found["episodes"] += broke and not in_episode
+            in_episode = broke
+    found["tokens"] = {name: sum(usage[key] for usage in usages.values() if type(usage.get(key)) is int)
+                       for name, key in TOKEN_FIELDS.items()}
+    return found
+
+
 # Git reads that reach other sessions' work in a shared repository: a read
 # command naming all refs or the stash, or a command that lists them.
 PEER_GIT_READ = re.compile(r"\bgit\s+(%s)\b(?P<rest>[^;&|]*)" % "|".join(GIT_READS))
@@ -1925,12 +1975,13 @@ def session_outcome(command, runner_dir, output, root, work, index):
     else:
         stopped = bool(result.get("is_error")) or result.get("subtype") != "success"
     answer = result.get("result") if result else None
+    events = transcript_events(text) if command is not None else None
     return {
         "totals": totals, "transcript": transcript, "process_status": process_status, "stopped": stopped,
         "asked_question": answer.strip().endswith("?") if isinstance(answer, str) else None,
         "results": totals["results"] if command is not None else None, "tool_check": tool_check(text),
         "permission_denials": denial_counts(totals["denials"], root, work, index, denial_reasons(text)),
-        "pushes": shared_checkout.push_counts(transcript_events(text)) if command is not None else None,
+        "pushes": shared_checkout.push_counts(events) if command is not None else None, "events": events,
     }
 
 
@@ -2086,10 +2137,13 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
     task_context, trial_context = context_added(coordinator_state, plan["arm"], len(plan["tasks"]), hosts)
     work = Path(plan.get("work", output / "work"))
     pushing = lands_by_pushing(plan)
-    tasks, models, token_list = [], set(), []
+    tasks, models, token_list, reworked = [], set(), [], []
+    landed = (plan.get("backlog_score") or {}).get("landed")
     for index, task in enumerate(plan["tasks"], 1):
         command = commands.get(("agent", "s%d" % index))
         session = session_outcome(command, runner_dir, output, checkout_of(plan["arm"], work, index), work, index)
+        if landed is not None and session["events"] is not None:
+            reworked.append(dict(session=index, **rework_episodes(session["events"], landed)))
         totals, result = session["totals"], session["totals"]["final"]
         # A backlog's verdicts are per item (record["backlog"]), not per session.
         verdict = oracle["tasks"][index - 1] if oracle and "backlog" not in plan else {}
@@ -2207,7 +2261,9 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
     if plan["agent"] == "standin":
         record["standin_mode"] = plan["standin_mode"]
     if "backlog" in plan:
-        record["backlog"] = {"items": oracle["tasks"] if oracle else [], "score": plan.get("backlog_score")}
+        # Rework per session whose transcript was read; null when the run was not scored.
+        record["backlog"] = {"items": oracle["tasks"] if oracle else [], "score": plan.get("backlog_score"),
+                             "rework": reworked if landed is not None else None}
     if error:
         record["error"] = error
     return record
@@ -2356,6 +2412,25 @@ def counted(record, name):
     return len(found) if isinstance(found, list) else found
 
 
+def backlog_figures(records):
+    """The backlog family's figures over RECORDS (issues #879, #914), each its
+    own: verified commits, breakages that reached `main`, each trial's
+    verified commits per hour, and the rework episodes and their tokens over
+    every session. None unless every record was scored and every session's
+    rework read."""
+    found = [r.get("backlog") for r in records]
+    if not found or any(not b or b["score"] is None or b.get("rework") is None for b in found) \
+            or any(len(b["rework"]) != r["sessions"] for b, r in zip(found, records)):
+        return None
+    sessions = [s for b in found for s in b["rework"]]
+    return {"verified_commits": sum(b["score"]["verified_commits"] for b in found),
+            "breakages": sum(b["score"]["breakages"] for b in found),
+            "verified_per_hour": [b["score"]["verified_per_hour"] for b in found],
+            "rework_episodes": sum(s["episodes"] for s in sessions),
+            "rework_unmatched": sum(s["unmatched"] for s in sessions),
+            "rework_tokens": {name: sum(s["tokens"][name] for s in sessions) for name in TOKEN_FIELDS}}
+
+
 def summarize(records):
     """Per arm, from run records: how many trials reached a correct result,
     with and without the repair round, and the run, repair and total figures
@@ -2443,6 +2518,7 @@ def summarize(records):
             # Tasks accepted before any repair, where tasks_accepted is after it.
             "tasks_accepted_by_run": None if not by_run or None in by_run else sum(by_run),
             "elapsed_s": [r.get("elapsed_s") for r in compared],
+            "backlog": backlog_figures(compared),
             # Per count, its sum and the trials with at least one.
             "counts": {name: None if not found or None in found else
                        {"total": sum(found), "trials": sum(value > 0 for value in found)}

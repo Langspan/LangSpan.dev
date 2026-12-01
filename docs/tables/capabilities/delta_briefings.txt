@@ -1,0 +1,1 @@
+a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871)

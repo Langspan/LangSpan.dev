@@ -357,6 +357,15 @@ came. With none yet, it counts from the default branch.
 A run opens the pull request, or brings its title and body up to date, or does
 nothing when the default branch already has every change.
 
+Before opening a pull request and after a successful merge, `promote` checks
+whether the integration branch contains the current default branch. If it
+doesn't, it takes the push turn and merges the two committed heads. This brings
+release changes such as the changelog back to the integration branch. In a
+content or change-versus-delete conflict, the integration branch's version
+wins. A rename conflict that Git cannot settle leaves both branches alone.
+The command reports the paths for review. A busy turn or a red promotion line
+defers this merge until a later run. Local edits stay in the checkout.
+
 | Option | Effect | Exit |
 | --- | --- | --- |
 | `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). | 7 while a check runs or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
@@ -367,7 +376,7 @@ The default branch's own rules, such as reviews or a merge queue, still apply.
 
 | Key | Effect |
 | --- | --- |
-| `"snapshot": true` | The pull request comes from `promote/COMMIT`, a new branch at the integration branch's head, pushed once and never forced, so landings that arrive meanwhile don't restart its checks. An open snapshot is kept until its checks end, even when the branch moved on; a failed one is closed with its branch and replaced by a snapshot of the newest head. `--merge` deletes the branch once merged. Without it, `promote` pushes nothing. |
+| `"snapshot": true` | The pull request comes from `promote/COMMIT`, a branch pushed once at the integration branch's head. Later landings leave its checks running. A failed snapshot is replaced when a newer head is available. A snapshot that GitHub reports as conflicting is replaced once the newer head contains the default branch. Closing or merging the snapshot deletes its branch. |
 | `"commit_override": true` | The body ends with a `BEGIN_COMMIT_OVERRIDE` block that lists each landed conventional subject, one per line, for release-please. A subject that isn't conventional, or holds an `@`, is left out. |
 
 The title is always conventional: `feat: land N change(s) from BRANCH`,

@@ -169,6 +169,7 @@ fn a_full_view_then_only_the_peer_that_changed_and_only_its_new_file() {
     let first = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&first), ["bob", "carol"]);
     assert_eq!(first.unchanged, 0);
+    assert!(!first.delta, "the first briefing carries the full text");
     assert!(first.changed);
     // Nothing new: nothing to say.
     let quiet = prompt(&mut state, "alice", 3_000);
@@ -311,6 +312,119 @@ fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_vi
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
     assert_eq!(next.unchanged, 0);
+    assert!(!next.delta, "nothing was told in this context");
+}
+
+/// Issue #871: once a session was told something, a later briefing is a
+/// delta even when it leaves nothing out, so the renderer drops the fixed
+/// explanations.
+#[test]
+fn a_later_briefing_is_a_delta_even_when_nothing_is_left_out() {
+    let mut state = ready();
+    edited(&mut state, "bob", "src/a.rs", 1_000);
+    assert!(!prompt(&mut state, "alice", 2_000).delta);
+    edited(&mut state, "carol", "src/b.rs", 3_000);
+    let next = prompt(&mut state, "alice", 4_000);
+    assert_eq!(names(&next), ["carol"]);
+    assert!(next.delta, "{next:?}");
+}
+
+/// Issue #871: a peer's task text goes once per host session, again when
+/// the task changes, and in full to a new host session (a restart or a
+/// compaction gets a new ID, so nothing is told there yet).
+#[test]
+fn a_peers_task_is_told_once_until_it_changes_and_again_to_a_new_session() {
+    let mut state = ready();
+    let task = |state: &mut State, summary: &str, now: u64| {
+        ok(run(
+            state,
+            &format!("p-bob-{now}"),
+            Command::SessionPrompt {
+                session_id: "bob".into(),
+                summary: summary.into(),
+                line_digests: Vec::new(),
+            },
+            now,
+        ));
+    };
+    let summary = |briefing: &Briefing| briefing.peers[0].summary.clone();
+    task(&mut state, "rename the gate", 1_000);
+    edited(&mut state, "bob", "src/a.rs", 1_000);
+    assert_eq!(
+        summary(&prompt(&mut state, "alice", 2_000)).as_deref(),
+        Some("rename the gate")
+    );
+    edited(&mut state, "bob", "src/b.rs", 3_000);
+    let next = prompt(&mut state, "alice", 4_000);
+    assert_eq!(names(&next), ["bob"]);
+    assert_eq!(summary(&next), None, "the task was told: {next:?}");
+    task(&mut state, "split the gate", 5_000);
+    assert_eq!(
+        summary(&prompt(&mut state, "alice", 6_000)).as_deref(),
+        Some("split the gate")
+    );
+    ok(run(
+        &mut state,
+        "s-alice2",
+        Command::SessionRegister {
+            session_id: "alice2".into(),
+            workspace_id: "main".into(),
+            parent: None,
+            headless: false,
+        },
+        7_000,
+    ));
+    let fresh = prompt(&mut state, "alice2", 8_000);
+    assert!(!fresh.delta, "{fresh:?}");
+    assert_eq!(fresh.peers[0].session_id, "bob");
+    assert_eq!(summary(&fresh).as_deref(), Some("split the gate"));
+}
+
+/// Issue #880: in a busy checkout a peer's process check flips and its work
+/// ages out of the briefing and comes back. Neither tells its unchanged task
+/// again; each was a full task line per peer on every flip.
+#[test]
+fn a_peers_status_change_or_absence_does_not_tell_its_task_again() {
+    use langspan_core::{BRIEF_HORIZON_MS, LivenessStatus, ProcessIdentity};
+    let mut state = ready();
+    let prompted = Command::SessionPrompt {
+        session_id: "bob".into(),
+        summary: "rename the gate".into(),
+        line_digests: Vec::new(),
+    };
+    ok(run(&mut state, "p-bob", prompted, 1_000));
+    edited(&mut state, "bob", "src/a.rs", 1_000);
+    assert!(
+        prompt(&mut state, "alice", 2_000).peers[0]
+            .summary
+            .is_some()
+    );
+    let mut liveness = |status, now: u64| {
+        let observed = Command::ObserveSessionLiveness {
+            session_id: "bob".into(),
+            process: ProcessIdentity {
+                pid: 7,
+                start_token: "boot-1".into(),
+            },
+            status,
+        };
+        ok(run(&mut state, &format!("l-{now}"), observed, now));
+        prompt(&mut state, "alice", now + 1)
+    };
+    let unknown = liveness(LivenessStatus::Unknown, 3_000);
+    assert_eq!(names(&unknown), ["bob"], "the status is news");
+    assert_eq!(unknown.peers[0].summary, None, "{unknown:?}");
+    let alive = liveness(LivenessStatus::Alive, 5_000);
+    assert!(
+        alive.peers.iter().all(|peer| peer.summary.is_none()),
+        "{alive:?}"
+    );
+    let later = 1_000 + BRIEF_HORIZON_MS + 1;
+    assert!(names(&prompt(&mut state, "alice", later)).is_empty());
+    edited(&mut state, "bob", "src/b.rs", later + 1_000);
+    let back = prompt(&mut state, "alice", later + 2_000);
+    assert_eq!(names(&back), ["bob"]);
+    assert_eq!(back.peers[0].summary, None, "the task was told: {back:?}");
 }
 
 #[test]

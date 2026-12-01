@@ -94,6 +94,16 @@ class SharedUnit(unittest.TestCase):
         self.assertEqual(shared.landing_command(reason), land)
         self.assertIsNone(shared.landing_command("LangSpan: push refused. ..."))
 
+    def test_commit_landings_count_without_apply_and_branch_previews_do_not(self):
+        for command in ("langspan land", "langspan land --session worker",
+                        "/bin/langspan --state-dir /state land abc1234 --root /work"):
+            with self.subTest(command=command):
+                self.assertTrue(shared.runs_land(command))
+        for command in ("langspan land --help", "langspan --help land", "echo 'langspan land'",
+                        "langspan land w --onto trunk --name t b -- tool --apply"):
+            with self.subTest(command=command):
+                self.assertFalse(shared.runs_land(command))
+
     def test_time_to_all_landed_needs_every_session_landed(self):
         # Pure arithmetic over the remote's update times.
         landed, unlanded = {"attempts": 2, "landed": 1}, {"attempts": 1, "landed": 0}

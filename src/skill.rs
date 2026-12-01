@@ -22,7 +22,7 @@ pub const SOURCE: &str = include_str!("skill.md");
 pub const NAME: &str = "langspan";
 /// When a host should use it. No double quote or backslash: it is written
 /// as a YAML double-quoted string.
-pub const DESCRIPTION: &str = "How to work alongside the other agent sessions that LangSpan coordinates in this repository: what its briefings, refusals and alerts mean and how to respond, when to use langspan commit --mine and langspan land, and what never to do.";
+pub const DESCRIPTION: &str = "How to respond to the briefings, refusals and alerts LangSpan sends while other agent sessions work in this repository.";
 const MARK: &str = "<!-- langspan-managed:skill:v1 -->";
 const BEGIN: &str = "<!-- langspan-managed:skill:v1 begin -->";
 const END: &str = "<!-- langspan-managed:skill:v1 end -->";
@@ -509,6 +509,39 @@ mod tests {
         // Claude Code truncates a skill's description in its listing at
         // 1,536 characters.
         assert!(DESCRIPTION.len() <= headroom(1536));
+    }
+
+    /// The skill is in every call's context, so it holds only what a session
+    /// needs for its next action (issue #870): at most 3,500 bytes in every
+    /// form, down from 7,165 for Claude Code.
+    #[test]
+    fn every_form_of_the_always_loaded_skill_is_at_most_3500_bytes() {
+        for vendor in Vendor::ALL {
+            let size = render(vendor).len();
+            assert!(size <= 3500, "{}: {size} bytes. {SHORTEN}", vendor.name());
+        }
+    }
+
+    /// Each command the shared-checkout sessions of the #844 run used is
+    /// still named in the always-loaded skill, by its command words.
+    #[test]
+    fn the_skill_names_each_command_shared_checkout_sessions_ran() {
+        let named: Vec<Vec<&str>> = commands()
+            .iter()
+            .map(|command| command.split_whitespace().skip(1).collect())
+            .collect();
+        for used in [
+            &["commit", "--mine"][..],
+            &["status"],
+            &["land-queue"],
+            &["brief"],
+        ] {
+            assert!(
+                named.iter().any(|words| words.starts_with(used)),
+                "the skill does not name `langspan {}`: {named:?}",
+                used.join(" ")
+            );
+        }
     }
 
     #[test]

@@ -165,10 +165,12 @@ pub struct Briefing {
     pub peers: Vec<PeerWork>,
     pub omitted_peers: u32,
     /// Items left out because this session was already told them and they
-    /// are unchanged: only in a briefing asked for with `changes_only`
-    /// (issue #222). Zero means the briefing is the full view.
+    /// are unchanged, in a briefing asked for with `changes_only` (#222).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchanged: u32,
+    /// Told something earlier in this host session: no fixed text (#871).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub delta: bool,
     /// Files this session read that a peer in the same checkout has since
     /// reported editing. Detection after the fact, from reported edits only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -891,8 +893,8 @@ fn brief(
             session_id: session_id.into(),
             changed: false,
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
-            // Counted by `keep_changes` for a briefing of changes only.
-            unchanged: 0,
+            unchanged: 0, // Both set by `keep_changes`.
+            delta: false,
             peers,
             stale_reads,
             remote,
@@ -957,9 +959,9 @@ fn item_key(parts: &[&str]) -> u64 {
     fingerprint_u64(&text)
 }
 
-/// A peer's own line without its files: who it is, where, its task and
-/// whether it is still running. A peer in this checkout is on this
-/// session's own branch, which the Git observer may learn only after a
+/// A peer's own line without its files or task (`task_key`): who it is,
+/// where, and whether it is still running. A peer in this checkout is on
+/// this session's own branch, which the Git observer may learn only after a
 /// briefing (as in `brief`'s signature): not part of its key.
 fn peer_key(peer: &PeerWork) -> u64 {
     let branch = (!peer.same_workspace)
@@ -971,8 +973,6 @@ fn peer_key(peer: &PeerWork) -> u64 {
         &peer.session_id,
         &peer.workspace_root,
         branch.unwrap_or(""),
-        peer.summary.as_deref().unwrap_or(""),
-        peer.intent.as_deref().unwrap_or(""),
         // Equal to the old key for a peer that is not limited.
         &format!(
             "{}{}",
@@ -1117,6 +1117,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     for peer in &briefing.peers {
         keys.push(peer_key(peer));
         keys.push(place_key(peer));
+        keys.extend(same_task::task_key(peer));
         if peer.same_task {
             keys.push(same_task_key(peer));
         }
@@ -1201,9 +1202,11 @@ fn keep_changes(
         peer.place_told = told.contains(&place_key(peer));
         let header = peer_key(peer);
         let header_fresh = keep(header, false);
-        if header_fresh {
+        let task = same_task::task_key(peer);
+        let task_fresh = task.is_some_and(|key| keep(key, false));
+        if header_fresh || task_fresh {
             if only_presence {
-                presence.push(header);
+                presence.extend([Some(header), task].into_iter().flatten());
             } else {
                 work_news = true;
             }
@@ -1238,12 +1241,12 @@ fn keep_changes(
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
-        if !header_fresh && !peer.same_task && !contract_news {
+        if !task_fresh && !peer.same_task && !contract_news {
             // Its task was told: the line names the peer and what is new.
             peer.summary = None;
             peer.intent = None;
         }
-        header_fresh || any
+        header_fresh || task_fresh || any
     });
     briefing
         .remote
@@ -1266,7 +1269,6 @@ fn keep_changes(
         }
         // A peer is left in only for its own line, told here for the first
         // time (and not only for where it looked), or for a file still in.
-        // A told line had its task cleared, so its key no longer matches.
         briefing.peers.retain_mut(|peer| {
             peer.looking.clear();
             shown.contains(&peer_key(peer))
@@ -1279,6 +1281,7 @@ fn keep_changes(
     // Each peer still in has its place told with its line.
     shown.extend(briefing.peers.iter().map(place_key));
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
+    briefing.delta = !told.is_empty();
     shown
 }
 

@@ -603,7 +603,7 @@ pub(crate) fn promote(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::promote::{self, Line, Promoted};
+    use langspan::landing::promote::{self, Line, MergedBack, Promoted};
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -621,6 +621,21 @@ pub(crate) fn promote(
         return Ok(code);
     }
     let (onto, into) = (&promotion.onto, &promotion.into);
+    match &promotion.merged_back {
+        Some(MergedBack::Merged { commit, main }) => {
+            println!("Merged {into} at {main} into {onto} as {commit}.")
+        }
+        Some(MergedBack::Conflict { main, paths }) => println!(
+            "Not merged back: {into} at {main} conflicts with {onto} in {}, which neither side's content settles; nothing was pushed. Merge {into} into {onto} by hand, then promote again.",
+            paths.join(", ")
+        ),
+        Some(MergedBack::NotNow { reason }) => {
+            println!(
+                "{into} was not merged into {onto} this time: {reason}. The next promote tries again."
+            )
+        }
+        None => {}
+    }
     let fixes: Vec<String> = promotion.fixes.iter().map(|n| format!("#{n}")).collect();
     let what = format!(
         "{} change(s) from {onto} into {into}{}",

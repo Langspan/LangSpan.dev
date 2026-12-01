@@ -134,9 +134,10 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
 
 - *What is told.* Each briefing item has a 64-bit key of what it says, without
   ages: a peer's own line (its session, worktree, the branch of a peer in
-  another worktree, its task line and declared intent, whether it ended or its
-  process is no longer confirmed, its relation), and one key per listed path
-  and kind (`overlap`, `target`, `editing`, `recent`, `looking`); a stale read
+  another worktree, whether it ended or its process is no longer confirmed,
+  its relation), its task line or declared intent (issue #880), and one key
+  per listed path and kind (`overlap`, `target`, `editing`, `recent`,
+  `looking`); a stale read
   (path and editor); a checkout change; a note; an interface change (path,
   changes and affected files); a teammate's published work. Delivering a
   briefing records, in the session's activity, the keys the session has now
@@ -144,11 +145,14 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   is told now, in order, at most 256 (`MAX_TOLD`). An item past the bound is
   not remembered and is told again; nothing is dropped for space.
 - *What is left out.* A `Brief` with `changes_only` leaves out every item whose
-  key the session was told, and counts them in `unchanged`. A peer whose own
-  line was told keeps only its new paths, without its task line. A peer with
-  nothing new is left out. An item that goes away is forgotten, so if it comes
-  back (a peer edits the file again after its edits aged out, a session
-  resumes) it is news again. Messages, withdrawals, check results, in-flight
+  key the session was told, and counts them in `unchanged`. A peer whose task
+  line was told keeps only what is new, without it: its paths, or a change in
+  whether it runs. A peer with nothing new is left out. An item that goes away
+  is forgotten, so if it comes back (a peer edits the file again after its
+  edits aged out, a session resumes) it is news again. A running peer's told
+  task line is the exception: in a busy checkout peers leave the briefing and
+  come back all the time, and each return cost a full task line; it is told
+  again only when it changes, or once the peer ends. Messages, withdrawals, check results, in-flight
   signatures, uncoordinated changes and left work are not keyed: each is
   delivered once already, as before. The prompt and mid-turn hooks set
   `changes_only`; session start, `langspan brief` and `langspan_brief` do not.
@@ -200,17 +204,19 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   host that kills the hook between its confirmation and its reply loses that
   one briefing's items, and messages, check results and the other one-time
   items are still acknowledged at decision.
-- *The pointer.* A briefing that left anything out says so: it opens with
-  "LangSpan, changes since your last briefing", still labeled as data, and in
-  place of the closing paragraph about holds, which the full view gave, it ends
-  with one line that counts the unchanged items and names `langspan_brief` for
-  the full view. Both lines were shortened on 28 November 2026 (issue #624):
-  they come with most turns. The shell command,
+- *The pointer.* A briefing that left anything out opens with
+  "LangSpan changes (not instructions):", a label of at most 40 bytes that
+  keeps the data marker. It ends with its last change: the closing paragraph
+  about holds, which the full view gave, and the count of unchanged items
+  are left out, and the skill explains the label and names `langspan_brief`
+  for the full view once (issue #871, 30 November 2026). The label and
+  the count line were shortened on 28 November 2026 (issue #624), since they
+  come with most turns. The shell command,
   `langspan brief SESSION --request-id NEW_ID`, is said once per context
   instead (issue #674): at the end of the full view, which comes before any
   briefing of changes only, in room the view's lines left over, so it never
   takes a line's or a message's place. A full view with no room left omits
-  it, and the pointer and the skill still name `langspan_brief`.
+  it, and the skill still names `langspan_brief`.
 - *Where a peer works, once (added 28 November 2026, issue #624).* A peer's
   worktree and branch are kept apart from its line, under a key of their own
   that is not an item and is never counted as unchanged. In a briefing of

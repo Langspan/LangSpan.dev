@@ -86,7 +86,7 @@ pub(super) fn record(
 /// The commit at which the newest promotion verdict on `base`'s history
 /// failed, if it did. Git failing to answer is an error, so a landing is
 /// never let through because the question went unanswered.
-fn red(
+pub(super) fn red(
     state: &State,
     root: &Path,
     base: &str,

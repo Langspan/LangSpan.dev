@@ -24,7 +24,7 @@
       "description": "The backlog family: the oracle's verdict on every item of BACKLOG.md in queue order, with the sessions whose number its brackets hold in what origin main ended with, and backlog.py's score of origin main's landings (null when it could not be scored). Each session's own row then has no verdict, and tasks_total and tasks_accepted count items.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["items", "score"],
+      "required": ["items", "score", "rework"],
       "properties": {
         "items": {"type": "array", "items": {
           "type": "object",
@@ -39,7 +39,22 @@
           }
         }},
         "score": {"type": ["object", "null"],
-                  "required": ["landed", "verified_commits", "breakages", "verified_per_hour"]}
+                  "required": ["landed", "verified_commits", "breakages", "verified_per_hour"]},
+        "rework": {
+          "description": "Per session whose transcript was read (null when the run was not scored): its rework episodes, each from a rejected push, a refused landing or a landing that broke main to its next verified landing, the input and output tokens of the model calls in them, and its landings whose result named no landed head.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["session", "episodes", "unmatched", "tokens"],
+            "properties": {
+              "session": {"type": "integer", "minimum": 1},
+              "episodes": {"type": "integer", "minimum": 0},
+              "unmatched": {"type": "integer", "minimum": 0},
+              "tokens": {"type": "object", "required": ["input", "output", "cache_creation", "cache_read"]}
+            }
+          }
+        }
       }
     },
     "seed": {"type": "integer", "minimum": 0},

@@ -54,6 +54,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("collisions", None),
     ("composition_table", None),
     ("confirmed_briefings", None),
+    ("delta_briefings", None),
     ("git_trouble", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("intent_contracts", None),
@@ -414,6 +415,10 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     }
     if !granted.has("place_told") {
         strip(value, is_peer, &["place_told"]);
+    }
+    // Skipped when false, so a full view encodes as it did (issue #871).
+    if !granted.has("delta_briefings") {
+        strip(value, is_briefing, &["delta"]);
     }
     if !granted.has("intent_contracts") {
         strip(

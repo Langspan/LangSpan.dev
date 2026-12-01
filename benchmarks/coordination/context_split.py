@@ -40,7 +40,7 @@ ARMS = ("shared", "langspan_shared")
 # What a hook's text is, by how each line starts. A line that starts no
 # part is a notice; a blank line belongs to the part above it.
 PARTS = (
-    ("header", re.compile(r"LangSpan: other agent sessions|LangSpan, changes since|Messages from other sessions")),
+    ("header", re.compile(r"LangSpan: other agent sessions|LangSpan changes|Messages from other sessions")),
     ("peer_sessions", re.compile(r"- \S+ session [0-9a-f]")),
     ("messages", re.compile(r"- From ")),
     ("source_index", re.compile(r"LangSpan source index|- \"")),

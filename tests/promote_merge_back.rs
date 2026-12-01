@@ -1,0 +1,251 @@
+#![cfg(unix)]
+//! `langspan promote` merges the default branch back into the integration
+//! branch (issue #877), under the push turn: before it opens a pull
+//! request, and again after a promotion merged. Real Git with a bare
+//! remote, and a real coordinator for the turn. GitHub is the one thing
+//! not run: a `gh` first on `PATH` answers `pr list` from files and, for
+//! `pr merge`, squash-merges the head into the bare remote's `main`, as
+//! GitHub would.
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+mod support;
+use support::{Owned, git};
+
+const URL: &str = "https://github.com/acme/shop.git";
+const GH: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+case "$1 $2" in
+  "pr list")
+    while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
+    cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
+  "pr create") echo "https://github.com/acme/shop/pull/7" ;;
+  "pr close") : > "$dir/closed"; echo '[]' > "$dir/open.json" ;;
+  "pr merge")
+    while [ $# -gt 0 ]; do [ "$1" = --match-head-commit ] && head=$2; shift; done
+    hub="$dir/../hub.git"
+    tree=$(git --git-dir="$hub" rev-parse "$head^{tree}")
+    squash=$(git --git-dir="$hub" -c user.name=gh -c user.email=gh@example.invalid \
+      commit-tree "$tree" -p refs/heads/main -m "feat: land from trunk (#7)")
+    git --git-dir="$hub" update-ref refs/heads/main "$squash" ;;
+esac
+"#;
+
+struct World {
+    base: PathBuf,
+    daemon: Owned,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        self.daemon.stop();
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+impl World {
+    /// `main` with three files; `trunk` from it deletes `gone.txt` and
+    /// changes `shared.txt`; then `main` changes both and adds a changelog,
+    /// as a release does. `work` is registered with a coordinator.
+    fn new(snapshot: bool) -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let base = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("ls-merge-back-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("bin")).unwrap();
+        let gh = base.join("bin/gh");
+        fs::write(&gh, GH).unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        let hub = base.join("hub.git");
+        let hub = hub.to_str().unwrap();
+        git(
+            &base,
+            &["init", "-q", "--bare", "--initial-branch=main", hub],
+        );
+        git(&base, &["init", "-q", "--initial-branch=main", "work"]);
+        let work = base.join("work");
+        git(&work, &["config", "user.name", "Dev"]);
+        git(&work, &["config", "user.email", "dev@example.invalid"]);
+        git(&work, &["remote", "add", "origin", URL]);
+        git(&work, &["config", &format!("url.{hub}.insteadOf"), URL]);
+        fs::create_dir(work.join(".langspan")).unwrap();
+        let config = json!({"version": 1, "onto": "trunk", "gate": ["true"], "snapshot": snapshot});
+        fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+        fs::write(work.join("gone.txt"), "old\n").unwrap();
+        fs::write(work.join("shared.txt"), "one\n").unwrap();
+        let commit = |message: &str| {
+            git(&work, &["add", "-A"]);
+            git(&work, &["commit", "-q", "-m", message]);
+        };
+        commit("chore: start");
+        git(&work, &["push", "-q", "origin", "main"]);
+        git(&work, &["checkout", "-q", "-b", "trunk"]);
+        fs::remove_file(work.join("gone.txt")).unwrap();
+        fs::write(work.join("shared.txt"), "trunk\n").unwrap();
+        commit("refactor: drop gone.txt");
+        git(&work, &["push", "-q", "origin", "trunk"]);
+        git(&work, &["checkout", "-q", "main"]);
+        fs::write(work.join("gone.txt"), "main\n").unwrap();
+        fs::write(work.join("shared.txt"), "main\n").unwrap();
+        fs::write(work.join("CHANGELOG.md"), "## 1.0.0\n").unwrap();
+        commit("chore(main): release 1.0.0 (#8)");
+        git(&work, &["push", "-q", "origin", "main"]);
+        git(&work, &["checkout", "-q", "trunk"]);
+        let state = base.join("state");
+        fs::create_dir(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        let daemon = support::coordinator(&state);
+        let world = Self { base, daemon };
+        let add = ["workspace", "add", "app", work.to_str().unwrap()];
+        let added = world.run(&[&add[..], &["--request-id", "ws"]].concat());
+        assert!(added.status.success(), "{added:?}");
+        world
+    }
+    fn hub(&self, args: &[&str]) -> String {
+        git(&self.base.join("hub.git"), args).trim().to_owned()
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.base.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("--state-dir")
+            .arg(self.base.join("state"))
+            .args(args)
+            .current_dir(self.base.join("work"))
+            .env("PATH", path)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap()
+    }
+    fn promote(&self, flags: &[&str]) -> (i32, Value) {
+        let output = self.run(&[&["promote", "--json"], flags].concat());
+        let value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| json!({"said": format!("{output:?}")}));
+        (output.status.code().unwrap(), value)
+    }
+}
+
+#[test]
+fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winning() {
+    let w = World::new(false);
+    let (trunk, main) = (
+        w.hub(&["rev-parse", "trunk"]),
+        w.hub(&["rev-parse", "main"]),
+    );
+
+    // Trunk lacks main's release: merged back before the pull request opens.
+    let (code, said) = w.promote(&[]);
+    assert_eq!((code, &said["result"]), (0, &json!("opened")), "{said}");
+    let merged = &said["merged_back"];
+    assert_eq!(merged["result"], "merged", "{said}");
+    assert_eq!(merged["main"], main.as_str());
+    let tip = w.hub(&["rev-parse", "trunk"]);
+    assert_eq!(merged["commit"], tip.as_str());
+    assert_eq!(
+        w.hub(&["rev-list", "--parents", "-n", "1", "trunk"]),
+        format!("{tip} {trunk} {main}"),
+        "a merge of main onto trunk, pushed without force"
+    );
+    assert_eq!(
+        w.hub(&["log", "-1", "--format=%s", "trunk"]),
+        "Merge main into trunk"
+    );
+    // Trunk's side of the modify/delete and of the content conflict; main's
+    // new file.
+    assert_eq!(w.hub(&["ls-tree", "--name-only", "trunk", "gone.txt"]), "");
+    assert_eq!(w.hub(&["show", "trunk:shared.txt"]), "trunk");
+    assert_eq!(w.hub(&["show", "trunk:CHANGELOG.md"]), "## 1.0.0");
+    assert_eq!(w.hub(&["rev-parse", "main"]), main, "main is not pushed to");
+
+    // Trunk has main now: nothing more is merged.
+    let (code, said) = w.promote(&[]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.get("merged_back").is_none(), "{said}");
+    assert_eq!(w.hub(&["rev-parse", "trunk"]), tip);
+
+    // Every check passed: GitHub squash-merges the promotion into main, and
+    // promote merges that squash back into trunk in the same run.
+    let open = json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+        "title": "t", "body": "b", "headRefOid": tip,
+        "statusCheckRollup": [{"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"}]}]);
+    fs::write(w.base.join("bin/open.json"), open.to_string()).unwrap();
+    let (code, said) = w.promote(&["--merge"]);
+    assert_eq!(
+        (code, &said["result"]),
+        (0, &json!("merge_requested")),
+        "{said}"
+    );
+    let squash = w.hub(&["rev-parse", "main"]);
+    assert_ne!(squash, main, "GitHub merged");
+    assert_eq!(said["merged_back"]["result"], "merged", "{said}");
+    assert_eq!(said["merged_back"]["main"], squash.as_str());
+    // Fails unless trunk has main's squash.
+    w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+}
+
+#[test]
+fn a_red_line_holds_the_merge_back_until_a_green_verdict() {
+    let w = World::new(false);
+    let main = w.hub(&["rev-parse", "main"]);
+    let trunk = w.hub(&["rev-parse", "trunk"]);
+    let base = w.hub(&["merge-base", "main", "trunk"]);
+    w.hub(&["update-ref", "refs/heads/main", &base, &main]);
+    let check = |conclusion: &str| {
+        let open = json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+            "title": "t", "body": "b", "headRefOid": trunk,
+            "statusCheckRollup": [{"name": "Linux", "status": "COMPLETED", "conclusion": conclusion}]}]);
+        fs::write(w.base.join("bin/open.json"), open.to_string()).unwrap();
+        let (code, result) = w.promote(&[]);
+        assert_eq!(code, 0, "{result}");
+        result
+    };
+    assert_eq!(check("FAILURE")["line"]["verdict"], "red");
+    w.hub(&["update-ref", "refs/heads/main", &main, &base]);
+    let held = check("SUCCESS");
+    assert_eq!(held["merged_back"]["result"], "not_now", "{held}");
+    assert_eq!(held["line"]["verdict"], "green", "{held}");
+    assert_eq!(w.hub(&["rev-parse", "trunk"]), trunk);
+    assert_eq!(check("SUCCESS")["merged_back"]["result"], "merged");
+    w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+}
+
+#[test]
+fn a_conflicting_snapshot_is_replaced_after_main_is_merged_back() {
+    let w = World::new(true);
+    let old = w.hub(&["rev-parse", "trunk"]);
+    let name = format!("promote/{}", &old[..12]);
+    w.hub(&["update-ref", &format!("refs/heads/{name}"), &old]);
+    let open = json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+        "title": "t", "body": "b", "headRefOid": old, "headRefName": name,
+        "mergeable": "CONFLICTING", "statusCheckRollup": []}]);
+    let bin = w.base.join("bin");
+    fs::write(bin.join("open.json"), open.to_string()).unwrap();
+
+    let (code, dry) = w.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{dry}");
+    assert_eq!(w.hub(&["rev-parse", "trunk"]), old);
+    assert!(!bin.join("closed").exists());
+
+    let (code, said) = w.promote(&[]);
+    assert_eq!((code, &said["result"]), (0, &json!("opened")), "{said}");
+    assert!(bin.join("closed").exists());
+    let tip = w.hub(&["rev-parse", "trunk"]);
+    w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+    assert_eq!(
+        w.hub(&["rev-parse", &format!("promote/{}", &tip[..12])]),
+        tip
+    );
+}
