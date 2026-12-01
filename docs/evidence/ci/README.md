@@ -13,7 +13,9 @@ built the tests once per platform and ran them in shards are in
 measured test time in [balance.md](balance.md). Each lane's median against
 its target after the shards, the lanes' time limits and what runs only at
 night are in [lanes.md](lanes.md). A dry run of the advisory gate and the
-nightly report is in [advisories.md](advisories.md).
+nightly report is in [advisories.md](advisories.md). One green main push's
+check and release critical paths (why “about 40 minutes” is cumulative,
+not one job) are in [critical-path-40m.md](critical-path-40m.md).
 
 ## Workflow completion, the merge-queue gate and job times
 
