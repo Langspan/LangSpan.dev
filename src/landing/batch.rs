@@ -201,10 +201,11 @@ fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) 
 }
 
 /// Whether the process that recorded `entry` still runs. Where processes
-/// can't be told apart, it is taken to.
+/// can't be told apart, it is taken to. A zombie, exited but not yet reaped
+/// by a parent that is stopped or busy, does not.
 fn waits(entry: &Entry) -> bool {
     entry.process.as_ref().is_none_or(|process| {
-        crate::process::identify(process.pid).is_ok_and(|now| &now == process)
+        crate::process::probe(process) == langspan_core::LivenessStatus::Alive
     })
 }
 
@@ -453,5 +454,35 @@ pub(super) fn read_back(
             failed.as_deref().unwrap_or("no reason was recorded")
         )
         .into()),
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    /// 1 December 2026: a stopped parent left two landings' processes
+    /// unreaped, and the turn holder carried both into its batch, where one
+    /// broke the gate for the landing that held the turn.
+    #[test]
+    fn a_landing_whose_process_exited_unreaped_no_longer_waits() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("0.2")
+            .spawn()
+            .unwrap();
+        let entry = Entry {
+            key: "k".into(),
+            session: None,
+            commits: Vec::new(),
+            queued_ms: 0,
+            process: crate::process::identify(child.id()).ok(),
+        };
+        assert!(entry.process.is_some() && waits(&entry));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while waits(&entry) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!waits(&entry), "the zombie still waits");
+        child.wait().unwrap();
     }
 }
