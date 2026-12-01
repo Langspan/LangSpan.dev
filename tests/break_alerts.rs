@@ -9,7 +9,7 @@ use support::git;
 
 use langspan::{client, protocol::Request};
 use langspan_core::{Command, Outcome, State};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -468,10 +468,11 @@ fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lis
     }
     alert(&run);
     let run = w.writes("carol", "c1", "src/zoom.rs", fits);
-    assert!(run
-        .held
-        .as_deref()
-        .is_some_and(|r| r.contains(r#""resize""#)));
+    assert!(
+        run.held
+            .as_deref()
+            .is_some_and(|r| r.contains(r#""resize""#))
+    );
     quiet(&run);
     // Told once: the next write is not held again.
     let run = w.writes("carol", "c2", "src/zoom.rs", fits);
