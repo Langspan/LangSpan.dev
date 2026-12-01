@@ -58,19 +58,35 @@ jobs:
             ~/.cache/langspan-ci-tools/cargo-nextest
           key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Build the coordinator
-        run: cargo build --locked --bin langspan
+      # Node setup is independent of the Rust build: do it before the
+      # parallel step so npm and cargo overlap. This workflow never waits
+      # on check.yml; it restores main's Linux cache and builds its own
+      # binary so a TypeScript-only change is not blocked behind the Rust
+      # full lane.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
       # Dev-only, from the committed package-lock.json with its integrity
       # hashes, install scripts off (docs/dependencies.md). The client
-      # itself has no dependencies.
-      - name: Type-check the client
-        working-directory: clients/typescript
+      # itself has no dependencies. cargo and npm share nothing, so they
+      # run together; either failure fails the step.
+      - name: Build the coordinator and type-check the client
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx --no-install tsc -p .
+          set +e
+          cargo build --locked --bin langspan &
+          cargo_pid=$!
+          (
+            cd clients/typescript
+            npm ci --ignore-scripts --no-audit --no-fund
+            npx --no-install tsc -p .
+          ) &
+          npm_pid=$!
+          wait "$cargo_pid"
+          cargo_status=$?
+          wait "$npm_pid"
+          npm_status=$?
+          if [ "$cargo_status" -ne 0 ]; then exit "$cargo_status"; fi
+          exit "$npm_status"
       - name: Run the client's tests
         working-directory: clients/typescript
         env:

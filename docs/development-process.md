@@ -70,12 +70,16 @@ explains them for any team using LangSpan.
   highest weighted shortest job first score in `.langspan/wsjf.json`, shown
   in the [Value view's Backlog](usage/the-live-dashboard.md). Priority
   labels break ties ([Backlog](#backlog)).
-- **Keep batches small.** Land each change alone with
-  [`langspan land`](usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate),
-  and promote as soon as the integration branch is green, without waiting
-  for more. `langspan promote` reports each promotion's batch and warns
-  above `max_batch` (20 landings by default), and the Value view reports
-  the batch size.
+- **Keep promote batches small; pack the fat gate.** Do not delay a
+  ready tip waiting for more work to *start*. Queue
+  [`langspan land`](usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate)
+  as soon as the tip is on the remote the lander fetches, so waiting
+  landings fill each push turn under the repository gate
+  ([ADR 0060](adr/0060-land-throughput-under-a-fat-gate.md)). Promote as
+  soon as the integration branch is green, without waiting for more.
+  `langspan promote` reports each promotion's batch and warns above
+  `max_batch` (20 landings by default), and the Value view reports the
+  batch size.
 - **Limit work in progress.** The [limits above](#work-in-progress) apply,
   and at most one session works in each roadmap area (`area:` label) at
   once, the `wip` limit in `.langspan/work-mix.json`, which the Value view's
@@ -92,6 +96,26 @@ explains them for any team using LangSpan.
   [`langspan promote`](usage/checks-and-landing.md#promote-the-integration-branch-with-one-pull-request)
   carries landed commits to the default branch, and the Value view counts
   what still waits for a release.
+
+## Landing throughput (fat gate)
+
+This repository's gate is expensive. The product already batches landings
+that wait for the same push turn
+([landings in batches](usage/checks-and-landing.md#landings-in-batches)).
+The operating standard that keeps that benefit and raises throughput is
+[ADR 0060](adr/0060-land-throughput-under-a-fat-gate.md). In short:
+
+1. Push every land-ready tip to `origin` before you call it done.
+2. Queue `langspan land` while another gate may still be running.
+3. Prep the next tips during the current gate; leave no idle turn when
+   ready tips exist.
+4. Treat PR CI as an early signal; only the land gate admits the
+   integration branch.
+5. Promote when green; do not grow a promote batch on purpose.
+
+Producing sessions finish stories and publish tips. A land session absorbs
+them into the queue. Do not GitHub-merge feature tips onto the integration
+or default branch while `langspan land` owns that path.
 
 ## Definition of Done
 
@@ -163,9 +187,12 @@ again on `main`, but the queue doesn't wait for it, because waiting doubled
 the time a pull request spent in the queue before the tests ran in shards.
 Requiring it now, so that the ruleset lists `Linux`, `macOS`, `Workflows`
 and `Content`, is the owner's decision. Nor is coverage, the nightly
-run, or the release build. When the `Linux` or `macOS` check fails on a
+run, the release build, the `Windows` workflow (`windows.yml`: no
+`merge_group` trigger, not in the ruleset, so it also never gates
+`langspan promote` from trunk to main), or the `TypeScript client`
+workflow. When the `Linux` or `macOS` check fails on a
 push to `main`, job `main-red` in `check.yml` opens the issue "main-red:
-macOS checks failing on main" (or Linux), labeled `main-red`, or comments
+macOS checks failing on main" (or Linux), labelled `main-red`, or comments
 on it while it is open. The issue names the commit, the run, the failing jobs,
 the tests that failed every try (at most 50), the first error lines of the
 failing jobs' logs (at most 15) and the pull requests merged since that
@@ -275,8 +302,8 @@ the event (`LANGSPAN_CHECK_LANE`):
   build job (`Linux build`, `macOS build`; `check.sh`'s `build` lane) runs
   every check but the tests and builds them into a
   [nextest archive](https://nexte.st/docs/ci-features/archiving/), and
-  four shard jobs (`Linux tests 1` to `4`, `macOS tests 1` to `4`; the
-  `shard` lane, `time:K/4`) each run the tests `scripts/ci-shards.py`
+  six shard jobs (`Linux tests 1` to `6`, `macOS tests 1` to `6`; the
+  `shard` lane, `time:K/6`) each run the tests `scripts/ci-shards.py`
   gives them, from that archive, under the same foreign home, retries and
   reports. The script splits the measured times in
   `scripts/ci-test-times.tsv` evenly; runner variance still moves a
@@ -311,7 +338,7 @@ cancels its older run.
 
 Every run restores the latest build cache `main` saved for its platform,
 job and toolchain, its exact key first. `main` saves under its own key
-after a run whose checks passed or failed, but not after a canceled or
+after a run whose checks passed or failed, but not after a cancelled or
 timed-out run, or one that built no tests
 ([threat model](security/threat-model.md#ci-build-cache)). A manual run
 with `cold` set restores nothing, to measure a build from nothing; on

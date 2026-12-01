@@ -86,11 +86,13 @@ under the gate the repository declares in `.langspan/land.json`.**
 - This repository's gate, `scripts/land-gate.sh`, runs every check its CI
   runs on a pull request as the workflow writes it, or lists why not, and
   `tests/land_gate_ci.rs` fails when a workflow gains one it lacks. It runs
-  CI's full lane too (`scripts/check.sh` with `LANGSPAN_CHECK_LANE=full`:
-  every test of the workspace and the workspace's lint, a failed test tried
-  twice more as CI's full lane does), not only the fast
-  lane a pull request gets: on 28 and 29 November 2026 tests only the full
-  lane runs got past a fast-lane gate and blocked every merge into `main`.
+  CI's full lane the way CI runs it
+  ([ADR 0061](0061-land-gate-matches-ci-full-lane.md)): `LANGSPAN_CHECK_LANE=build`
+  once, then parallel `shard` jobs with `time:K/6` and
+  `LANGSPAN_BENCH_DRY_RUNS=skip`, with a failed test tried twice more as
+  CI's full lane does. It is not only the fast lane a pull request gets: on
+  28 and 29 November 2026 tests only the full lane runs got past a
+  fast-lane gate and blocked every merge into `main`.
 - **Closing what landed.** An integration branch is often not the default
   branch, where a host closes an issue on `Fixes #N`. An optional
   `close_issue` command, read and bounded like the gate and required to
