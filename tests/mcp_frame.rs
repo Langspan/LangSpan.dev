@@ -446,6 +446,174 @@ async fn a_recap_full_of_quotes_fits_one_reply_and_status_holds_the_rest() {
     client.cancel().await.unwrap();
 }
 
+#[tokio::test]
+async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
+    let world = World::start();
+    let home = world.base.join("home");
+    let work = world.base.join("work");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+
+    // Register enough removed workspaces that `doctor --json`, doubled into
+    // MCP structured + text content, exceeds one 64 KiB frame.
+    let pad = "w".repeat(64);
+    for index in 0..260 {
+        let dir = world.base.join(format!("gone-{pad}-{index:03}"));
+        fs::create_dir(&dir).unwrap();
+        world.call(Command::WorkspaceRegister {
+            workspace_id: format!("ws-{index:03}"),
+            root: dir.to_string_lossy().into_owned(),
+        });
+        fs::remove_dir(&dir).unwrap();
+    }
+
+    // Install project Claude Code hooks in `work` and remove `Stop`, placing
+    // an actionable non-workspace problem after all the workspace findings.
+    let installed = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("HOME", &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .env_remove("GEMINI_CLI_HOME")
+        .env_remove("LANGSPAN_STATE_DIR")
+        .env_remove("XDG_STATE_HOME")
+        .args([
+            "hooks",
+            "install",
+            "claude-code",
+            "--workspace",
+            "app",
+            "--root",
+        ])
+        .arg(&work)
+        .arg("--state-dir")
+        .arg(world.state())
+        .arg("--apply")
+        .output()
+        .unwrap();
+    assert!(installed.status.success(), "{installed:?}");
+    let settings = work.join(".claude/settings.local.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    config["hooks"].as_object_mut().unwrap().remove("Stop");
+    fs::write(&settings, config.to_string()).unwrap();
+
+    let cli_out = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("HOME", &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .env_remove("GEMINI_CLI_HOME")
+        .env_remove("LANGSPAN_STATE_DIR")
+        .env_remove("XDG_STATE_HOME")
+        .args(["doctor", "--json", "--root"])
+        .arg(&work)
+        .arg("--state-dir")
+        .arg(world.state())
+        .output()
+        .unwrap();
+    let cli: Value = serde_json::from_slice(&cli_out.stdout).unwrap();
+    let expected: Vec<(bool, String)> = cli["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["ok"].as_bool().unwrap(),
+                item["detail"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert!(
+        cli_out.stdout.len() > 35_000,
+        "fixture must exceed one doubled MCP frame: {} bytes",
+        cli_out.stdout.len()
+    );
+
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command
+        .env("HOME", &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .env_remove("GEMINI_CLI_HOME")
+        .env_remove("LANGSPAN_STATE_DIR")
+        .env_remove("XDG_STATE_HOME")
+        .arg("mcp")
+        .arg("--state-dir")
+        .arg(world.state());
+    let client = tokio::time::timeout(DEADLINE, ().serve(TokioChildProcess::new(command).unwrap()))
+        .await
+        .unwrap()
+        .unwrap();
+
+    let root = work.to_string_lossy().into_owned();
+    let first = tool(&client, "langspan_doctor", json!({"root": root})).await;
+    let note = first.cut().expect("first doctor page was cut to fit");
+    assert!(note.contains("offset"), "{note}");
+    assert!(note.contains("langspan doctor --json"), "{note}");
+    assert_eq!(first.response["problems"], cli["problems"]);
+    assert_eq!(first.response["exit_code"], json!(1));
+    assert!(
+        first.response["omitted_findings"].as_u64().unwrap() > 0,
+        "{}",
+        first.response
+    );
+    let first_findings = first.response["findings"].as_array().unwrap();
+    assert!(
+        first_findings.iter().any(|item| item["ok"] == json!(false)
+            && item["detail"].as_str().unwrap().contains("not for Stop")),
+        "actionable hook problem must appear on page 1: {}",
+        first.response
+    );
+
+    // Paging with `offset` reads every finding once with no duplicates.
+    let mut collected: Vec<(bool, String)> = Vec::new();
+    let mut offset: Option<u64> = Some(0);
+    let mut pages = 0;
+    while let Some(next) = offset {
+        pages += 1;
+        assert!(pages <= 20, "doctor paging did not terminate");
+        let args = if next == 0 {
+            json!({"root": root})
+        } else {
+            json!({"root": root, "offset": next})
+        };
+        let reply = tool(&client, "langspan_doctor", args).await;
+        assert_eq!(reply.response["problems"], cli["problems"]);
+        assert_eq!(reply.response["exit_code"], json!(1));
+        for item in reply.response["findings"].as_array().unwrap() {
+            collected.push((
+                item["ok"].as_bool().unwrap(),
+                item["detail"].as_str().unwrap().to_owned(),
+            ));
+        }
+        offset = reply.response["next_offset"].as_u64();
+    }
+    assert!(pages >= 2, "expected multiple doctor pages, got {pages}");
+    assert_eq!(collected.len(), expected.len(), "every finding reached");
+    // The background observer may append scan-failure events between the CLI
+    // call and the last MCP page, changing the `Event log:` count/digest line.
+    let stable = |items: &[(bool, String)]| -> Vec<(bool, String)> {
+        let mut out: Vec<_> = items
+            .iter()
+            .map(|(ok, detail)| {
+                if detail.starts_with("Event log: ") {
+                    (*ok, "Event log: <dynamic>".to_owned())
+                } else {
+                    (*ok, detail.clone())
+                }
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(
+        stable(&collected),
+        stable(&expected),
+        "exact findings match CLI"
+    );
+    client.cancel().await.unwrap();
+}
+
 #[test]
 fn the_shared_bound_leaves_room_for_the_envelope() {
     // The envelope around a result: `{"jsonrpc":"2.0","id":…,"result":…}`.

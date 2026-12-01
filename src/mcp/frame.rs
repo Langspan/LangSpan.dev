@@ -282,3 +282,277 @@ pub(super) fn labelled(
         result
     })
 }
+
+/// Maximum prefix bytes kept when a single doctor finding exceeds one frame.
+const OVERSIZED_DOCTOR_DETAIL_BYTES: usize = 512;
+
+/// Prefix of `text` up to `max_bytes`, ending on a UTF-8 character boundary.
+fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.get(..end).unwrap_or("")
+}
+
+/// The `langspan_doctor` tool result, held to one frame (issue #990).
+///
+/// When `offset` is 0 and the full findings fit in one frame, returns the
+/// exact `findings_json` shape (plus `exit_code` and `request_id`). When the
+/// reply exceeds one frame or `offset > 0`, findings are ordered stably with
+/// actionable problems first (non-workspace problems, then workspace
+/// problems, then `ok` findings), cut to the longest prefix that fits
+/// `REPLY_BYTES`, and paired with `total_findings`, `offset`,
+/// `omitted_findings`, `next_offset` and a `CUT_NOTE` naming both `offset`
+/// and `langspan doctor --json`. If the single finding at `offset` exceeds
+/// one frame on its own, returns a bounded summary of it with a forward
+/// cursor (`offset + 1`) and CLI recovery so later findings stay reachable.
+pub(super) fn doctor_reply(
+    found: Result<Result<Vec<(bool, String)>, crate::Error>, tokio::task::JoinError>,
+    offset: usize,
+    request_id: &str,
+    findings_json: fn(&[(bool, String)]) -> serde_json::Value,
+) -> CallToolResult {
+    let findings = match found {
+        Ok(Ok(findings)) => findings,
+        Ok(Err(error)) => {
+            return CallToolResult::structured_error(json!({
+                "type": "adapter_error",
+                "code": "doctor_failed",
+                "request_id": request_id,
+                "message": format!("{error}. Nothing was changed."),
+            }));
+        }
+        Err(error) => {
+            return CallToolResult::structured_error(json!({
+                "type": "adapter_error",
+                "code": "doctor_task_failed",
+                "request_id": request_id,
+                "message": format!("The task failed: {error}."),
+            }));
+        }
+    };
+    doctor_result(&findings, offset, request_id, findings_json)
+}
+
+fn doctor_result(
+    findings: &[(bool, String)],
+    offset: usize,
+    request_id: &str,
+    findings_json: fn(&[(bool, String)]) -> serde_json::Value,
+) -> CallToolResult {
+    let total = findings.len();
+    let problems = findings.iter().filter(|(ok, _)| !ok).count();
+    let exit_code = u8::from(problems > 0);
+    if offset == 0 {
+        let mut whole = findings_json(findings);
+        if let Some(object) = whole.as_object_mut() {
+            object.insert("exit_code".into(), json!(exit_code));
+            object.insert("request_id".into(), json!(request_id));
+        }
+        let whole = CallToolResult::structured(whole);
+        if fits_one_frame(&whole) {
+            return whole;
+        }
+    }
+    // Stable priority order: actionable non-workspace problems first, then
+    // workspace problems, then ok findings.
+    let mut ordered: Vec<&(bool, String)> = Vec::with_capacity(total);
+    ordered.extend(
+        findings
+            .iter()
+            .filter(|(ok, detail)| !ok && !detail.starts_with("Workspace ")),
+    );
+    ordered.extend(
+        findings
+            .iter()
+            .filter(|(ok, detail)| !ok && detail.starts_with("Workspace ")),
+    );
+    ordered.extend(findings.iter().filter(|(ok, _)| *ok));
+
+    let rest = ordered.get(offset..).unwrap_or(&[]);
+    let render = |page: &[&(bool, String)]| -> CallToolResult {
+        let shown = page.len();
+        let next = offset.saturating_add(shown);
+        let omitted = total.saturating_sub(next);
+        let items: Vec<serde_json::Value> = page
+            .iter()
+            .map(|(ok, detail)| json!({"ok": ok, "detail": detail}))
+            .collect();
+        let mut body = serde_json::Map::new();
+        body.insert("problems".into(), json!(problems));
+        body.insert("findings".into(), json!(items));
+        body.insert("total_findings".into(), json!(total));
+        body.insert("offset".into(), json!(offset));
+        let note = if omitted > 0 {
+            body.insert("omitted_findings".into(), json!(omitted));
+            body.insert("next_offset".into(), json!(next));
+            Some(format!(
+                "{CUT_NOTE}: {shown} of {total} findings ({omitted} omitted, actionable problems \
+                 first). For the rest, call langspan_doctor again with offset {next}, or run \
+                 `langspan doctor --json`."
+            ))
+        } else {
+            None
+        };
+        body.insert("exit_code".into(), json!(exit_code));
+        body.insert("request_id".into(), json!(request_id));
+        with_note(
+            CallToolResult::structured(serde_json::Value::Object(body)),
+            note,
+        )
+    };
+    let whole_rest = render(rest);
+    if fits_one_frame(&whole_rest) {
+        return whole_rest;
+    }
+    match fitting_prefix(rest, |page| Ok(render(page))) {
+        Ok(Some(page)) => page,
+        Ok(None) | Err(_) => match rest.first() {
+            Some((ok, detail)) => {
+                let prefix = truncate_utf8(detail, OVERSIZED_DOCTOR_DETAIL_BYTES);
+                let summary = format!(
+                    "{prefix}… (truncated from {} bytes; run `langspan doctor --json` for the \
+                     full finding)",
+                    detail.len()
+                );
+                let next = offset.saturating_add(1);
+                let omitted = total.saturating_sub(next);
+                let mut body = serde_json::Map::new();
+                body.insert("problems".into(), json!(problems));
+                body.insert(
+                    "findings".into(),
+                    json!([{"ok": ok, "detail": summary, "truncated": true}]),
+                );
+                body.insert("total_findings".into(), json!(total));
+                body.insert("offset".into(), json!(offset));
+                let note = if omitted > 0 {
+                    body.insert("omitted_findings".into(), json!(omitted));
+                    body.insert("next_offset".into(), json!(next));
+                    format!(
+                        "{CUT_NOTE}: finding {offset} exceeded one MCP frame and was shortened \
+                         ({omitted} later finding(s) remain). Run `langspan doctor --json` for \
+                         the full finding, or call langspan_doctor again with offset {next}."
+                    )
+                } else {
+                    format!(
+                        "{CUT_NOTE}: finding {offset} exceeded one MCP frame and was shortened. \
+                         Run `langspan doctor --json` for the full finding."
+                    )
+                };
+                body.insert("exit_code".into(), json!(exit_code));
+                body.insert("request_id".into(), json!(request_id));
+                within_one_frame(
+                    with_note(
+                        CallToolResult::structured(serde_json::Value::Object(body)),
+                        Some(note),
+                    ),
+                    request_id,
+                )
+            }
+            None => within_one_frame(whole_rest, request_id),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_findings_json(findings: &[(bool, String)]) -> serde_json::Value {
+        let problems = findings.iter().filter(|(ok, _)| !ok).count();
+        let items: Vec<serde_json::Value> = findings
+            .iter()
+            .map(|(ok, detail)| json!({"ok": ok, "detail": detail}))
+            .collect();
+        json!({"problems": problems, "findings": items})
+    }
+
+    #[test]
+    fn oversized_single_doctor_finding_returns_bounded_summary_and_forward_cursor() {
+        // An oversized detail with multi-byte UTF-8 near the truncation boundary,
+        // sandwiched between a normal problem and a trailing ok finding.
+        let huge = format!("{}é{}", "x".repeat(511), "\"\\".repeat(20_000));
+        let findings = vec![
+            (true, "Coordinator reachable.".into()),
+            (false, "first actionable problem".into()),
+            (false, huge),
+            (true, "trailing ok finding".into()),
+        ];
+
+        // Page 1 (offset 0) fits finding 0 ("first actionable problem") and stops
+        // before the oversized finding at index 1.
+        let p1 = doctor_result(&findings, 0, "read", sample_findings_json);
+        assert!(fits_one_frame(&p1));
+        assert_eq!(p1.is_error, Some(false));
+        let s1 = p1.structured_content.as_ref().unwrap();
+        assert_eq!(s1["problems"], json!(2));
+        assert_eq!(s1["exit_code"], json!(1));
+        assert_eq!(s1["findings"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            s1["findings"][0]["detail"],
+            json!("first actionable problem")
+        );
+        assert_eq!(s1["next_offset"], json!(1));
+
+        // Page 2 (offset 1) hits the single oversized finding: must not fail
+        // with reply_too_large; returns bounded summary + forward cursor 2.
+        let p2 = doctor_result(&findings, 1, "read", sample_findings_json);
+        assert!(fits_one_frame(&p2));
+        assert_eq!(p2.is_error, Some(false));
+        let s2 = p2.structured_content.as_ref().unwrap();
+        assert_eq!(s2["problems"], json!(2));
+        assert_eq!(s2["exit_code"], json!(1));
+        assert_eq!(s2["offset"], json!(1));
+        assert_eq!(s2["next_offset"], json!(2));
+        assert_eq!(s2["omitted_findings"], json!(2));
+        let item = &s2["findings"][0];
+        assert_eq!(item["ok"], json!(false));
+        assert_eq!(item["truncated"], json!(true));
+        let detail = item["detail"].as_str().unwrap();
+        assert!(detail.contains("langspan doctor --json"), "{detail}");
+        let note = p2
+            .content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Text(t) => Some(t.text.as_str()),
+                _ => None,
+            })
+            .find(|t| t.starts_with(CUT_NOTE))
+            .expect("cut note on oversized finding");
+        assert!(note.contains("offset 2"), "{note}");
+        assert!(note.contains("langspan doctor --json"), "{note}");
+
+        // Page 3 (offset 2) reaches the remaining findings cleanly.
+        let p3 = doctor_result(&findings, 2, "read", sample_findings_json);
+        assert!(fits_one_frame(&p3));
+        assert_eq!(p3.is_error, Some(false));
+        let s3 = p3.structured_content.as_ref().unwrap();
+        assert!(s3.get("next_offset").is_none(), "{s3}");
+        assert!(s3.get("omitted_findings").is_none(), "{s3}");
+        let rest: Vec<&str> = s3["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["detail"].as_str().unwrap())
+            .collect();
+        assert_eq!(rest, vec!["Coordinator reachable.", "trailing ok finding"]);
+    }
+
+    #[test]
+    fn small_doctor_reply_reuses_findings_json_shape_unchanged() {
+        let findings = vec![(true, "Coordinator reachable.".into())];
+        let reply = doctor_result(&findings, 0, "read", sample_findings_json);
+        assert!(fits_one_frame(&reply));
+        let body = reply.structured_content.as_ref().unwrap();
+        assert_eq!(body["problems"], json!(0));
+        assert_eq!(body["exit_code"], json!(0));
+        assert!(body.get("offset").is_none());
+        assert!(body.get("total_findings").is_none());
+        assert!(body.get("next_offset").is_none());
+        assert!(body.get("omitted_findings").is_none());
+    }
+}

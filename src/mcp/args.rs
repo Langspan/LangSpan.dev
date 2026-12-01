@@ -622,6 +622,10 @@ pub(super) struct DoctorArgs {
     /// A workspace root to check for leftovers; omit to check the
     /// registered ones.
     pub(super) root: Option<String>,
+    /// Continue from this finding index when an earlier reply was cut to fit
+    /// one MCP frame; omit to start at 0.
+    #[serde(default)]
+    pub(super) offset: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

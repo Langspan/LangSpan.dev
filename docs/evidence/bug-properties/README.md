@@ -108,7 +108,7 @@ Most entries use that mutation alone. For #97, #687 and #888 the same test also 
 | #700 | 2509f52c | Chaining in batches gives the chain that folding every link gives. | Needs a process | A temporary SQLite store. |
 | #703 | 68581fc0 | A session whose file a build error names is told. | Planned | `langspan_core::decide` with `RecordCheck`. |
 | #706 | d8261d7f | The graph holds no rows of removed workspaces after compaction. | Needs a process | A graph database file. |
-| #714 | dd4b9b1a | A session in an open reply is active. | Planned | The core dashboard view over generated prompts and stops. |
+| #714 | dd4b9b1a | An open reply extends the active window to two hours after the last step. | Property test and historical replay | [Idle boundaries, restart and moved-checkout reproduction](dashboard-714.md). |
 | #726 | 9fe2f74b | A registration takes over a workspace only from a deleted root of the same repository. | Needs a process | A Git repository and a second checkout. |
 | #737 | b33f3891 | A commit that removes a live peer's line is held. | Needs a process | Two sessions in one Git repository. |
 | #888 | 54a62dd2 | Default status fits its byte budget and omitted scan diagnoses can be restored on request. | Property test and historical replay | [Historical replay and minimized cases](status-888.md). |

@@ -88,19 +88,7 @@ fn section(
     let now = Instant::now();
     let deadline = now + deadline.saturating_duration_since(now) / 4;
     let git = |args: &[&str]| git(root, args, deadline);
-    let (name, tip) = TARGETS.iter().find_map(|target| {
-        let tip = git(&[
-            "rev-parse",
-            "--verify",
-            "-q",
-            &format!("{target}^{{commit}}"),
-        ])?;
-        Some((git(&["rev-parse", "--abbrev-ref", target])?, tip))
-    })?;
-    if git(&["merge-base", "--is-ancestor", &tip, "HEAD"]).is_some() {
-        return None;
-    }
-    let base = git(&["merge-base", "HEAD", &tip])?;
+    let (name, tip, base) = upstream_base(&git)?;
     // The session's files: those it journaled, then those the branch's own
     // commits changed, which `langspan commit --mine` drops from the journal.
     let (entries, _) = journal::entries_until(state_dir, root, deadline);
@@ -191,6 +179,54 @@ fn section(
         }
     }
     render(&clean(&name, NAME_LIMIT), found, room)
+}
+
+/// The preferred target and its merge base when upstream has work HEAD lacks.
+fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<(String, String, String)> {
+    let short_name = |target: &str| git(&["rev-parse", "--abbrev-ref", target]);
+    let merge_base = |tip: &str| git(&["merge-base", "HEAD", tip]);
+    let [default, remote_main, local_main] = TARGETS;
+    if let Some(refs) = git(&[
+        "show-ref",
+        "--head",
+        "--dereference",
+        default,
+        remote_main,
+        local_main,
+    ]) {
+        let oid = |name: &str| {
+            refs.lines().find_map(|line| {
+                let (oid, reference) = line.split_once(' ')?;
+                (reference == name).then_some(oid)
+            })
+        };
+        let (target, tip) = TARGETS.iter().find_map(|t| Some((*t, oid(t)?)))?;
+        let tip = oid(&format!("{target}^{{}}")).unwrap_or(tip);
+        if oid("HEAD") == Some(tip) {
+            return None;
+        }
+        if let Some(base) = merge_base(tip) {
+            if base == tip {
+                return None;
+            }
+            if let Some(name) = short_name(target) {
+                return Some((name, tip.to_owned(), base));
+            }
+        }
+    }
+    // A broken listing or a remote ref pointing to a non-commit still gets
+    // Git's per-ref resolution, including the next target when one is unusable.
+    let (name, tip) = TARGETS.iter().find_map(|target| {
+        let tip = git(&[
+            "rev-parse",
+            "--verify",
+            "-q",
+            &format!("{target}^{{commit}}"),
+        ])?;
+        Some((short_name(target)?, tip))
+    })?;
+    let base = merge_base(&tip)?;
+    (base != tip).then_some((name, tip, base))
 }
 
 /// The changes in one file the session edited and the target changed or
