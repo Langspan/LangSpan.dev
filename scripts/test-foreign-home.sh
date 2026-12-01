@@ -57,26 +57,41 @@ case $stage in
     ;;
   archive) cargo nextest archive --workspace --locked --archive-file "$archive" ;;
   shard)
+    # LANGSPAN_TEST_EXTRACT_TO (default `.`) is the extract root. The landing
+    # gate gives each parallel shard its own directory so nextest metadata
+    # and run state do not race. CI keeps the default and extracts in place.
+    extract_to=${LANGSPAN_TEST_EXTRACT_TO:-.}
     cargo nextest run --archive-file "$archive" --workspace-remap . \
-      --extract-to . --extract-overwrite --no-run
-    set -- --binaries-metadata target/nextest/binaries-metadata.json \
-      --cargo-metadata target/nextest/cargo-metadata.json --workspace-remap . "$@"
+      --extract-to "$extract_to" --extract-overwrite --no-run
+    if [ "$extract_to" = . ]; then
+      nextest_dir=target/nextest
+    else
+      nextest_dir=$extract_to/target/nextest
+    fi
+    set -- --binaries-metadata "$nextest_dir/binaries-metadata.json" \
+      --cargo-metadata "$nextest_dir/cargo-metadata.json" --workspace-remap . "$@"
+    if [ "$extract_to" != . ]; then
+      set -- "$@" --target-dir-remap "$extract_to/target"
+    fi
     # Every shard lists the same archive and computes the same assignment.
     skip=
     if [ "${LANGSPAN_BENCH_DRY_RUNS:-}" = skip ]; then skip=--skip-dry-runs; fi
-    cargo nextest list "$@" --message-format json >target/nextest/all-tests.json
+    cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
     # shellcheck disable=SC2086 # $skip is one flag or none
     plan=$(python3 -I -B scripts/ci-shards.py assign $skip --shard "$LANGSPAN_TEST_SHARD" \
-      target/nextest/all-tests.json)
+      "$nextest_dir/all-tests.json")
     expected=$(printf '%s\n' "$plan" | sed -n 1p)
     filter=$(printf '%s\n' "$plan" | sed -n 2p)
-    cargo nextest list "$@" -E "$filter" --message-format json >target/nextest/shard-tests.json
-    selected=$(python3 -I -B scripts/ci-shards.py count target/nextest/shard-tests.json)
+    cargo nextest list "$@" -E "$filter" --message-format json >"$nextest_dir/shard-tests.json"
+    selected=$(python3 -I -B scripts/ci-shards.py count "$nextest_dir/shard-tests.json")
     if [ "$selected" != "$expected" ]; then
       echo "test-foreign-home.sh: nextest selects $selected tests for shard $LANGSPAN_TEST_SHARD, but scripts/ci-shards.py assigned it $expected; its filterset doesn't mean what the script expects, so fix the script" >&2
       exit 1
     fi
     set -- "$@" -E "$filter"
+    if [ -n "${LANGSPAN_TEST_THREADS:-}" ]; then
+      set -- "$@" --test-threads="$LANGSPAN_TEST_THREADS"
+    fi
     ;;
 esac
 

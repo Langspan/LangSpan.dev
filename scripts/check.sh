@@ -9,12 +9,14 @@
 # tests and the demonstration to the merge queue.
 #
 # CI splits the full lane in two, so the suite is built once per platform
-# and its tests run in parallel shards (.github/workflows/check.yml):
+# and its tests run in parallel shards (.github/workflows/check.yml), and
+# the landing gate does the same locally (ADR 0061):
 # `build` runs everything `full` does except the tests themselves, building
 # them into the nextest archive LANGSPAN_TEST_ARCHIVE instead; `shard` runs
 # only the tests of that archive that the partition LANGSPAN_TEST_PARTITION
 # (`time:K/N`: shard K of N, by measured test time; scripts/ci-shards.py)
-# selects.
+# selects. `leftovers` runs only the leftover-process sweep, so the gate can
+# finish several shards then sweep once.
 #
 # `lint` runs only lint, the two clippy passes, and LANGSPAN_CHECK_LINT=false
 # skips them in the other lanes: CI's Linux lint job runs them beside the
@@ -49,6 +51,7 @@ case $lint in
 esac
 case $lane in
   full) ;;
+  leftovers) ;;
   lint)
     if [ "$lint" = false ]; then
       echo "check.sh: the lint lane runs only lint, which LANGSPAN_CHECK_LINT=false skips; unset one of them" >&2
@@ -68,7 +71,7 @@ case $lane in
     export LANGSPAN_TEST_STAGE
     ;;
   *)
-    echo "check.sh: LANGSPAN_CHECK_LANE is '$lane'; set it to fast, full, build, shard or lint" >&2
+    echo "check.sh: LANGSPAN_CHECK_LANE is '$lane'; set it to fast, full, build, shard, lint or leftovers" >&2
     exit 2
     ;;
 esac
@@ -111,11 +114,21 @@ leftovers() {
   done
 }
 
+# leftovers: only the post-check process sweep. The landing gate runs several
+# shards in one checkout and calls this once after they all finish
+# (LANGSPAN_CHECK_SKIP_LEFTOVERS=true on each shard).
+if [ "$lane" = leftovers ]; then
+  leftovers
+  exit 0
+fi
+
 # A shard runs its part of the tests the build lane archived, under the
 # same foreign home, and nothing else: the build lane ran the other checks.
 if [ "$lane" = shard ]; then
   LANGSPAN_TEST_SHARD=${partition#time:} sh scripts/test-foreign-home.sh
-  leftovers
+  if [ "${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}" != true ]; then
+    leftovers
+  fi
   exit 0
 fi
 
