@@ -349,7 +349,11 @@ Fixed on `main` since the validation:
   ([ADR 0035](adr/0035-antigravity-adapter.md#evidence), issue #110):
   briefings delivered at `SessionStart` and `PreInvocation`; in the repeat
   run of the corrected adapter, admission, conflict and stale-source
-  refusals, an allowed harmless command and the install.
+  refusals, an allowed harmless command and the install. On 1 December 2026
+  ([evidence](evidence/antigravity-whole-file-write/README.md), issue #959 /
+  #898, at `0b00e723`), an unread whole-file `write_file` from a stale copy
+  over a peer's committed line was refused as `stale_base` at `PreToolUse`,
+  and the peer's committed line survived unchanged.
 - Two machines, run 3 ([evidence](evidence/two-machine/README.md), PR #45), at
   `592e284`: a Mac and a Claude Code cloud machine published through GitHub
   (the cloud in the branch namespace, the Mac under `refs/langspan/`). Real
@@ -449,8 +453,9 @@ marketplace has run.
   runs out (M2, ADR 0027).
 - The commit guard still reads the whole workspace's line journal, and a
   write hook's lookup still grows with that file's own entries (PR #57).
-- No Cursor hook has run on a real host, and none of the launch-bar work
-  after 25 November has a Codex or Antigravity run.
+- No Cursor hook has run on a real host, and aside from the #959 Antigravity
+  stale whole-file write run, none of the launch-bar work after 25 November has
+  a Codex or Antigravity run.
 - Comparative evidence of reduced rework or manual relay is still open. The
   first live matrix of the [coordination benchmark](../benchmarks/coordination/README.md)
   ([K1 evidence](evidence/k1-benchmark/README.md), 65 trials, Claude Code,

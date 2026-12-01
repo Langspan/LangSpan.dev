@@ -11,7 +11,12 @@ use std::path::PathBuf;
 mod in_use;
 
 // Doctor needs these parts even when the bounded status view omits them.
-const REQUIRED_STATUS_PARTS: &[&str] = &["workspace_git", "remote_peers", "scan_failures"];
+const REQUIRED_STATUS_PARTS: &[&str] = &[
+    "workspaces",
+    "workspace_git",
+    "remote_peers",
+    "scan_failures",
+];
 
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
