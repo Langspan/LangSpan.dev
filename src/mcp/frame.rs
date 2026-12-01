@@ -282,3 +282,116 @@ pub(super) fn labelled(
         result
     })
 }
+
+/// The `langspan_doctor` tool result, held to one frame (issue #990).
+///
+/// When `offset` is 0 and the full findings fit in one frame, returns the
+/// exact same shape as `langspan doctor --json` (plus `exit_code` and
+/// `request_id`). When the reply exceeds one frame or `offset > 0`, findings
+/// are ordered stably with actionable problems first (non-workspace problems,
+/// then workspace problems, then `ok` findings), cut to the longest prefix
+/// that fits `REPLY_BYTES`, and paired with `total_findings`, `offset`,
+/// `omitted_findings`, `next_offset` and a `CUT_NOTE` naming both `offset`
+/// and `langspan doctor --json`.
+pub(super) fn doctor_reply(
+    found: Result<Result<Vec<(bool, String)>, crate::Error>, tokio::task::JoinError>,
+    offset: usize,
+    request_id: &str,
+) -> CallToolResult {
+    let findings = match found {
+        Ok(Ok(findings)) => findings,
+        Ok(Err(error)) => {
+            return CallToolResult::structured_error(json!({
+                "type": "adapter_error",
+                "code": "doctor_failed",
+                "request_id": request_id,
+                "message": format!("{error}. Nothing was changed."),
+            }));
+        }
+        Err(error) => {
+            return CallToolResult::structured_error(json!({
+                "type": "adapter_error",
+                "code": "doctor_task_failed",
+                "request_id": request_id,
+                "message": format!("The task failed: {error}."),
+            }));
+        }
+    };
+    doctor_result(&findings, offset, request_id)
+}
+
+fn doctor_result(findings: &[(bool, String)], offset: usize, request_id: &str) -> CallToolResult {
+    let total = findings.len();
+    let problems = findings.iter().filter(|(ok, _)| !ok).count();
+    let exit_code = u8::from(problems > 0);
+    if offset == 0 {
+        let items: Vec<serde_json::Value> = findings
+            .iter()
+            .map(|(ok, detail)| json!({"ok": ok, "detail": detail}))
+            .collect();
+        let whole = CallToolResult::structured(json!({
+            "problems": problems,
+            "findings": items,
+            "exit_code": exit_code,
+            "request_id": request_id,
+        }));
+        if fits_one_frame(&whole) {
+            return whole;
+        }
+    }
+    // Stable priority order: actionable non-workspace problems first, then
+    // workspace problems, then ok findings.
+    let mut ordered: Vec<&(bool, String)> = Vec::with_capacity(total);
+    ordered.extend(
+        findings
+            .iter()
+            .filter(|(ok, detail)| !ok && !detail.starts_with("Workspace ")),
+    );
+    ordered.extend(
+        findings
+            .iter()
+            .filter(|(ok, detail)| !ok && detail.starts_with("Workspace ")),
+    );
+    ordered.extend(findings.iter().filter(|(ok, _)| *ok));
+
+    let rest = ordered.get(offset..).unwrap_or(&[]);
+    let render = |page: &[&(bool, String)]| -> CallToolResult {
+        let shown = page.len();
+        let next = offset.saturating_add(shown);
+        let omitted = total.saturating_sub(next);
+        let items: Vec<serde_json::Value> = page
+            .iter()
+            .map(|(ok, detail)| json!({"ok": ok, "detail": detail}))
+            .collect();
+        let mut body = serde_json::Map::new();
+        body.insert("problems".into(), json!(problems));
+        body.insert("findings".into(), json!(items));
+        body.insert("total_findings".into(), json!(total));
+        body.insert("offset".into(), json!(offset));
+        let note = if omitted > 0 {
+            body.insert("omitted_findings".into(), json!(omitted));
+            body.insert("next_offset".into(), json!(next));
+            Some(format!(
+                "{CUT_NOTE}: {shown} of {total} findings ({omitted} omitted, actionable problems \
+                 first). For the rest, call langspan_doctor again with offset {next}, or run \
+                 `langspan doctor --json`."
+            ))
+        } else {
+            None
+        };
+        body.insert("exit_code".into(), json!(exit_code));
+        body.insert("request_id".into(), json!(request_id));
+        with_note(
+            CallToolResult::structured(serde_json::Value::Object(body)),
+            note,
+        )
+    };
+    let whole_rest = render(rest);
+    if fits_one_frame(&whole_rest) {
+        return whole_rest;
+    }
+    match fitting_prefix(rest, |page| Ok(render(page))) {
+        Ok(Some(page)) => page,
+        Ok(None) | Err(_) => within_one_frame(whole_rest, request_id),
+    }
+}
