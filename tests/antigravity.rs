@@ -113,6 +113,7 @@ fn user_hook(state: &Path, name: &str, body: &Value) -> (String, String) {
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["hook", "antigravity", "--event", name, "--state-dir"])
         .arg(state)
+        .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

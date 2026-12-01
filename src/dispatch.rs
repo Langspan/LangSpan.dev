@@ -37,6 +37,9 @@ const LOCK: &str = "loop.lock";
 const RECORDS_LIMIT: u64 = 8 << 20;
 const QUEUE_LIMIT: u64 = 1 << 20;
 const PROMPT_LIMIT: u64 = 256 << 10;
+/// Cursor print mode takes the prompt as one argument. Stay under a typical
+/// `ARG_MAX` with room for the environment.
+const CURSOR_ARG_LIMIT: usize = 64 << 10;
 const SETTINGS_LIMIT: u64 = 1 << 20;
 /// A line of the prompt template that starts the part given only on a retry.
 pub(crate) const RETRY_MARKER: &str = "<!-- retry -->";
@@ -450,11 +453,20 @@ pub struct Verdict {
 /// checkout's project and local Claude Code settings, which a dispatched
 /// agent loads, and the settings file given to it.
 pub fn check_settings(setup: &Setup) -> Result<(), Error> {
-    if setup.models.host == Host::Codex {
-        if setup.host_settings.is_some() {
-            return Err("--host-settings is for Claude Code. Remove it for Codex.".into());
+    match setup.models.host {
+        Host::ClaudeCode => {}
+        Host::Codex => {
+            if setup.host_settings.is_some() {
+                return Err("--host-settings is for Claude Code. Remove it for Codex.".into());
+            }
+            return Ok(());
         }
-        return Ok(());
+        Host::Cursor => {
+            if setup.host_settings.is_some() {
+                return Err("--host-settings is for Claude Code. Remove it for Cursor.".into());
+            }
+            return Ok(());
+        }
     }
     let claude = setup.root.join(".claude");
     let files = [
@@ -730,6 +742,13 @@ fn start(
     }
     let previous = last.map_or("", |record| record.log.as_str());
     let prompt = render(&template, pick, repository, previous);
+    if setup.models.host == Host::Cursor && prompt.len() > CURSOR_ARG_LIMIT {
+        return Err(format!(
+            "the Cursor prompt is {} bytes; print mode takes it as an argument, so keep the template under {CURSOR_ARG_LIMIT} bytes",
+            prompt.len()
+        )
+        .into());
+    }
     let dir = setup.state_dir.join(DIR);
     local::private_directory(&dir)?;
     let at_ms = crate::clock::now_ms();
@@ -742,11 +761,13 @@ fn start(
     let log =
         local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
     let mut command = setup.models.host.worker(setup, pick)?;
-    command
-        .current_dir(&setup.root)
-        .stdin(std::fs::File::open(&prompt_path)?)
-        .stdout(log.try_clone()?)
-        .stderr(Stdio::from(log));
+    command.current_dir(&setup.root);
+    if setup.models.host == Host::Cursor {
+        command.arg(&prompt).stdin(Stdio::null());
+    } else {
+        command.stdin(std::fs::File::open(&prompt_path)?);
+    }
+    command.stdout(log.try_clone()?).stderr(Stdio::from(log));
     let (child, _group) = crate::process::group::spawn(&mut command)
         .map_err(|e| format!("cannot start {}: {e}", setup.host.display()))?;
     let started = Started {

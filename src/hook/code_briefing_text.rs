@@ -83,6 +83,27 @@ fn upload() -> NameContext {
 }
 
 #[test]
+fn only_a_name_that_points_at_few_files_gives_prompt_targets() {
+    let mut common = upload();
+    assert_eq!(prompt_target_paths(&[common.clone()]), ["src/upload.rs"]);
+    // Three files in all, the defining one counted once: still specific.
+    common.mentioned_in = vec!["src/main.rs".into(), "src/upload.rs".into(), "a.rs".into()];
+    assert_eq!(prompt_target_paths(&[common.clone()]), ["src/upload.rs"]);
+    // A fourth file, or more than the answer lists: too common.
+    common.mentioned_in.push("b.rs".into());
+    let mut cut = upload();
+    cut.truncated = true;
+    let specific = NameContext {
+        definitions: vec![symbol("src/http.rs", "parse_header", "fn parse_header()")],
+        ..upload()
+    };
+    assert_eq!(
+        prompt_target_paths(&[common, cut, specific]),
+        ["src/http.rs"]
+    );
+}
+
+#[test]
 fn qualifiers_are_the_paths_files_and_leading_parts_a_prompt_names() {
     assert_eq!(
         prompt_qualifiers(

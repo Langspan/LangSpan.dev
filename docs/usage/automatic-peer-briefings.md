@@ -262,7 +262,7 @@ names defined become the session's prompt targets.
 | --- | --- |
 | What is kept | Paths only, never the prompt's words: at most 12 names and 3 definitions each. |
 | Lifetime | Replaced at the session's next prompt that finds a definition; ignored after 30 minutes or once the session ends. |
-| Not recorded | With `--prompt-summary off` or `--code-briefing off`, or while the source index has no complete scan. |
+| Not recorded | With `--prompt-summary off` or `--code-briefing off`, or while the source index has no complete scan. A name defined or mentioned in more than 3 files, such as a word of a shared prompt template, gives no target. |
 | Effect | A target never holds a write, never counts as an admission and is never published through the remote setup. |
 | Where to see it | `langspan status --json` shows each session's `prompt_targets` under its activity. |
 

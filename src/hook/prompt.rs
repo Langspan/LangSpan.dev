@@ -323,11 +323,30 @@ pub fn prompt_qualifiers(prompt: &str) -> Vec<String> {
     found
 }
 
+/// A name defined or mentioned in more files than this is too common to say
+/// what a prompt's task is (issue #945): a shared prompt template's words
+/// would otherwise give every session started from it the same targets.
+const TARGET_FILES: usize = 3;
+
 /// The distinct files the code briefing found definitions in, in the order
-/// found, at most `MAX_PROMPT_TARGETS`: a prompt's targets. Paths only.
+/// found, at most `MAX_PROMPT_TARGETS`: a prompt's targets. Paths only, and
+/// only from names that point at at most `TARGET_FILES` files.
 pub fn prompt_target_paths(matches: &[langspan_core::NameContext]) -> Vec<String> {
+    let few_files = |context: &&langspan_core::NameContext| {
+        let mut files: Vec<&String> = context.mentioned_in.iter().collect();
+        for symbol in &context.definitions {
+            if !files.contains(&&symbol.path) {
+                files.push(&symbol.path);
+            }
+        }
+        !context.truncated && files.len() <= TARGET_FILES
+    };
     let mut paths: Vec<String> = Vec::new();
-    for symbol in matches.iter().flat_map(|context| &context.definitions) {
+    for symbol in matches
+        .iter()
+        .filter(few_files)
+        .flat_map(|context| &context.definitions)
+    {
         if !paths.contains(&symbol.path) {
             paths.push(symbol.path.clone());
         }

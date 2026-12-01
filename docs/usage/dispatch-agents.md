@@ -83,6 +83,31 @@ under the coordinator's state directory and the temporary directory. Give
 it a local brief through `--prompt` when the task needs issue details.
 The dispatcher records the host and the requested model for every start.
 
+### Run Cursor
+
+Set `CURSOR_HOME` to the agents' own directory. It may sit under your
+home, and it must not be your home or `~/.cursor`. `cursor-agent status`
+with only `CURSOR_CONFIG_DIR` set still reports your account, so the
+worker runs with `HOME` set to `CURSOR_HOME`. Sign in there once:
+
+```sh
+HOME="$HOME/.local/state/langspan-hosts/cursor" cursor-agent login
+```
+
+Supply the model with `--model`.
+
+```sh
+CURSOR_HOME="$HOME/.local/state/langspan-hosts/cursor" \
+  langspan dispatch run --host cursor --model "$CURSOR_MODEL" --queue queue.tsv
+```
+
+The worker is `cursor-agent -p --output-format text --model MODEL` with the
+rendered prompt as its argument. Print mode does not read standard input.
+The command does not pass `--force`, `--yolo`, `--trust` or
+`--approve-mcps`. Cursor still asks for workspace trust and for tool or
+MCP approval until the owner grants those in that workspace. A missing
+sign-in leaves the issue pending. `--host-settings` is refused.
+
 ## What it starts
 
 An issue starts when all of these hold:
@@ -111,7 +136,7 @@ the integration branch fixes it.
 | `--max N` | 1 | Agents working at once, 1 to 64 |
 | `--prompt FILE[,FILE...]` | `.langspan/dispatch.md` | The prompt template, files joined in order |
 | `--host-settings FILE` | none | A Claude Code settings file given with `--settings` |
-| `--host NAME` | `claude-code` | The host for every attempt, including retries. Use `codex` for OpenAI. |
+| `--host NAME` | `claude-code` | The host for every attempt, including retries. `codex` selects OpenAI. `cursor` selects Cursor. |
 | `--model`, `--strong-model` | `sonnet`, `opus` | The two models |
 | `--refill N` | 0 | Issues added to the queue when more than 2 slots stay free |
 | `--parked FILE` | none | Issues refill never adds, in the queue's format |

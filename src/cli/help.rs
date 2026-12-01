@@ -197,13 +197,14 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  branch's head, pushed once and never forced; a failed
                                  one is closed and replaced by the newest head
   dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
-       [--host claude-code|codex] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
+       [--host claude-code|codex|cursor] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
        [--every-s N] [--once | --dry-run] [--root DIR]
                                  Keep up to N agents (1) working through the queue's
                                  GitHub issues in this checkout: a pass every N s
                                  (120). Each pick uses the selected host on the
                                  agents' own sign-in. Codex needs CODEX_HOME and --model.
-                                 Claude Code uses CLAUDE_CONFIG_DIR. Both read the
+                                 Cursor needs CURSOR_HOME and --model.
+                                 Claude Code uses CLAUDE_CONFIG_DIR. Each host reads the
                                  prompt from the template (.langspan/dispatch.md).
                                  Off by default: "dispatch": true in config.json.
                                  --dry-run says what one pass would start

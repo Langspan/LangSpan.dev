@@ -288,7 +288,9 @@ once in the version that daemon names.
 
 **Prompt targets (added later, roadmap C8).** A prompt's code briefing finds
 where the prompt's names are defined (at most 12 names, 3 definitions each).
-When the prompt summary was recorded and the index has a complete scan, the
+Only a name whose definitions and mentions span at most 3 files gives targets:
+a more common name, such as a word of a prompt template many sessions start
+from, says nothing about the task (issue #945). When the prompt summary was recorded and the index has a complete scan, the
 prompt hook records those files as the session's prompt targets
 (`set_prompt_targets`, event `prompt_targets_set`): 1 to 36 sorted relative
 paths, the session and the time, never the prompt's words. They replace the
