@@ -400,9 +400,6 @@ fn a_fix_gets_the_next_push_turn_ahead_of_ordinary_landings_waiting_when_the_lin
             child
         })
         .collect();
-    // Waited in line a while before the line stopped.
-    std::thread::sleep(Duration::from_secs(5));
-
     assert_eq!(w.promotion(&red, "FAILURE").0, 0);
     let fix = w.commit("fix", &format!("fix: it\n\nFixes-promotion: {red}"));
     let fixing = w.land_waiting(&fix);
