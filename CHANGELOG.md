@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.29.0](https://github.com/Langspan/LangSpan.dev/compare/v0.28.0...v0.29.0) (2026-12-01)
+
+
+### Features
+
+* dispatch an issue through the selected Codex host ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+
+
+### Bug fixes
+
+* a landing waiting for the push turn keeps its place when one poll times out ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* catch-up's deadline is 600 s and --timeout-s sets it ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* hold a write by called name only for a change its session wasn't told ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* keep passive Codex hook sightings quiet before session registration ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* promote --merge counts only the checks the default branch requires ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* the landing gate refuses only failures the base doesn't have ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+
 ## [0.28.0](https://github.com/Langspan/LangSpan.dev/compare/v0.27.0...v0.28.0) (2026-11-30)
 
 
