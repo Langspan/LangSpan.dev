@@ -19,19 +19,19 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::briefing_stats::{MAX_BRIEFED_PATHS, briefed_paths};
+use crate::inflight_budget::select_inflight;
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
-    CheckoutNotice, Command, CoreError, Decision, Delivery, Event, INFLIGHT_BYTES,
-    INFLIGHT_CANDIDATES, INFLIGHT_LINES, INFLIGHT_MENTIONS, InflightNotice, InflightSymbol,
-    InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD, MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message,
-    Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath, REMOTE_HORIZON_MS, RecentChanges,
-    Recipient, RemoteMessageView, RemotePeerWork, Reservation, RetractedMessage, Session,
-    SessionActivity, SessionId, StaleRead, State, TRAIL_BYTES, Trail, TrailView,
-    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, activity_mut, anchors, concerned_paths,
-    current_session, error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_cost,
-    inflight_key, inflight_notice, inflight_told, interface_impacts, is_false, is_zero,
-    known_session, known_versions, last_peer_edit, left_work, message_cost, owed_to, own_paths,
-    presence_setting, reaches, recent, related_workspace, reservations, retracted_cost,
+    CheckoutNotice, Command, CoreError, Decision, Delivery, Event, INFLIGHT_CANDIDATES,
+    INFLIGHT_MENTIONS, InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus,
+    MAX_TOLD, MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS,
+    PresencePath, REMOTE_HORIZON_MS, RecentChanges, Recipient, RemoteMessageView, RemotePeerWork,
+    Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
+    TRAIL_BYTES, Trail, TrailView, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, activity_mut,
+    anchors, concerned_paths, current_session, error, fingerprint, fingerprint_u64,
+    in_flight_delivered, inflight_key, inflight_notice, inflight_told, interface_impacts, is_false,
+    is_zero, known_session, known_versions, last_peer_edit, left_work, message_cost, owed_to,
+    own_paths, presence_setting, reaches, recent, related_workspace, reservations, retracted_cost,
     takes_handoff, told_notices, trail, uncoordinated_owed, validate_known_workspace, work_paths,
 };
 
@@ -785,17 +785,7 @@ fn brief(
             (!notice.mentioned_in.is_empty()).then_some((key, notice))
         })
         .collect();
-    let mut inflight_keys = Vec::new();
-    let mut inflight_notices = Vec::new();
-    let mut bytes = 0;
-    for (key, notice) in &owed {
-        bytes += inflight_cost(notice);
-        if !quiet || inflight_notices.len() == INFLIGHT_LINES || bytes > INFLIGHT_BYTES {
-            break;
-        }
-        inflight_keys.push(key.clone());
-        inflight_notices.push(notice.clone());
-    }
+    let (inflight_keys, inflight_notices) = select_inflight(&owed, quiet);
     let mut signature = String::new();
     for key in &inflight_keys {
         signature.push_str(&format!("inflight|{key}\n"));

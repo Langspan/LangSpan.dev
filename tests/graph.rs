@@ -2822,26 +2822,109 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
         };
         assert!(context.len() <= 2400, "{}", context.len());
         let lines = inflight_lines(&context);
-        assert!(lines.len() <= 3, "{context}");
+        assert_eq!(
+            lines.len(),
+            1,
+            "same-worktree changes group into one line: {context}"
+        );
         assert!(
             lines.iter().map(|line| line.len() + 1).sum::<usize>() <= 600,
             "{context}"
         );
-        let left = 7 - told.len() - lines.len();
-        if left > 0 && !lines.is_empty() {
+        let batch: Vec<String> = names
+            .iter()
+            .filter(|name| lines[0].contains(&format!("\"{name}\"")))
+            .cloned()
+            .collect();
+        assert!(!batch.is_empty(), "{context}");
+        let left = 7 - told.len() - batch.len();
+        if left > 0 {
             assert!(
                 context.contains(&format!("({left} more notice(s) not shown.)")),
                 "{context}"
             );
         }
-        for line in lines {
-            let name = names
-                .iter()
-                .find(|name| line.contains(&format!("\"{name}\"")))
-                .unwrap();
-            assert!(!told.contains(name), "{name} told twice");
-            told.push(name.clone());
+        for name in batch {
+            assert!(!told.contains(&name), "{name} told twice");
+            told.push(name);
         }
+    }
+}
+
+/// Issue #952: three specific in-flight definitions in one worktree arrive in
+/// one grouped notice line on a single prompt, while a common name defined or
+/// mentioned in 4+ files of the asking workspace gives no briefing notice.
+#[test]
+fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_names_are_skipped() {
+    let w = World::new();
+    let work = w.work();
+    // Put `output` in 4 files of the asking workspace (too common: > 3 files).
+    for (file, body) in [
+        (
+            "src/c1.rs",
+            "pub fn c1() { output(); spec_one(); spec_two(); spec_three(); }\n",
+        ),
+        ("src/c2.rs", "pub fn c2() { output(); }\n"),
+        ("src/c3.rs", "pub fn c3() { output(); }\n"),
+        ("src/c4.rs", "pub fn c4() { output(); }\n"),
+    ] {
+        fs::write(work.join(file), body).unwrap();
+    }
+    git(
+        &work,
+        &["add", "src/c1.rs", "src/c2.rs", "src/c3.rs", "src/c4.rs"],
+    );
+    git(&work, &["commit", "--quiet", "-m", "callers"]);
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "symbol", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 7
+    });
+    w.edits(
+        "bob",
+        "b1",
+        "src/c1.rs",
+        "pub fn c1() { output(); spec_one(); spec_two(); spec_three(); let _ = 1; }\n",
+    );
+    w.edits_in(
+        "tree",
+        &tree,
+        "alice",
+        "a1",
+        "src/new_defs.rs",
+        "pub fn output() -> u8 { 0 }\n\
+         pub fn spec_one() -> u8 { 1 }\n\
+         pub fn spec_two() -> u8 { 2 }\n\
+         pub fn spec_three() -> u8 { 3 }\n",
+    );
+    w.wait_for_inflight(
+        "four in flight listed by graph inflight",
+        "app",
+        |outcome| inflight_names(outcome).len() == 4,
+    );
+
+    let context = told_inflight(&w, "bob");
+    let lines = inflight_lines(&context);
+    assert_eq!(
+        lines.len(),
+        1,
+        "all 3 specific definitions in one worktree must arrive in one notice: {context}"
+    );
+    for expected in ["spec_one", "spec_two", "spec_three"] {
+        assert!(
+            lines[0].contains(&format!("\"{expected}\"")),
+            "missing {expected} in grouped notice: {context}"
+        );
+    }
+    assert!(
+        !lines[0].contains("\"output\""),
+        "common name `output` (4 files) must not produce a briefing notice: {context}"
+    );
+    // Nothing left to repeat on subsequent prompts.
+    for _ in 0..2 {
+        assert!(
+            not_told_inflight(w.prompt("bob")),
+            "unexpected follow-up notice"
+        );
     }
 }
 
@@ -2920,17 +3003,20 @@ fn inflight_reports_truncation_when_one_worktree_has_more_than_its_candidate_lim
     assert_eq!(inflight_names(&cut).len(), 128, "{cut:#}");
 }
 
-/// The quoted name of each in-flight line of `context`.
+/// Every quoted definition name in each in-flight line of `context` (single or
+/// worktree-grouped, issue #952).
 fn told_names(context: &str) -> Vec<String> {
-    inflight_lines(context)
-        .iter()
-        .map(|line| {
-            // `In flight in worktree "…" (…): function "NAME" in "…"`.
-            let name = line.split_once("): ").unwrap().1;
-            let name = name.split_once('"').unwrap().1;
-            name.split_once('"').unwrap().0.to_owned()
-        })
-        .collect()
+    let mut names = Vec::new();
+    for line in inflight_lines(context) {
+        // `In flight in worktree "…" (…): kind "NAME" in "…"[: "…"][; kind "NAME" …]. Your files…`
+        let body = line.split_once("): ").unwrap().1;
+        let body = body.split_once(". Your files that mention ").unwrap().0;
+        for part in body.split("; ") {
+            let after = part.split_once('"').unwrap().1;
+            names.push(after.split_once('"').unwrap().0.to_owned());
+        }
+    }
+    names
 }
 
 /// Prompt `session` until every name in `wanted` was told, each once.

@@ -1,7 +1,8 @@
 //! Whether a briefing looked at without delivery fits the room a reply has.
-use super::render::{compose_context_within, inflight_line};
+use super::inflight::inflight_group_lines;
+use super::render::compose_context_within;
 
-/// Whether `text` holds the line of every in-flight notice in `briefing`.
+/// Whether `text` holds the line of every in-flight notice group in `briefing`.
 /// Delivering a briefing records its notices as told, so one whose line
 /// did not fit must wait for a later briefing instead (review comment
 /// 4704149464).
@@ -10,10 +11,9 @@ pub(crate) fn shows_all_inflight(
     text: &str,
     own_root: Option<&str>,
 ) -> bool {
-    briefing
-        .inflight
+    inflight_group_lines(&briefing.inflight, own_root)
         .iter()
-        .all(|notice| text.contains(&inflight_line(notice, own_root)))
+        .all(|(_, line)| text.contains(line))
 }
 
 /// Whether a preview of `peers`, composed with `code`, fits `room` with
