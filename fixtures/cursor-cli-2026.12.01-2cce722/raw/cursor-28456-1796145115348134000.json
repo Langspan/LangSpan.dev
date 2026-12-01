@@ -1,0 +1,20 @@
+{
+  "conversation_id": "a89c200f-a3c8-40e6-b2bb-3dfd7e4616b2",
+  "cursor_version": "2026.12.01-2cce722",
+  "duration": 4.926,
+  "generation_id": "a89c200f-a3c8-40e6-b2bb-3dfd7e4616b2",
+  "hook_event_name": "postToolUse",
+  "model": "default",
+  "session_id": "a89c200f-a3c8-40e6-b2bb-3dfd7e4616b2",
+  "tool_input": {
+    "file_path": "/work/demo/notes.txt"
+  },
+  "tool_name": "Read",
+  "tool_output": "{\"file_path\":\"/work/demo/notes.txt\",\"content_length\":11}",
+  "tool_use_id": "call-29e43e24-b453-4996-8bdd-d51214ee28b0-1\nfc_59249aec-b2a3-42e6-a612-61c9cd016d35_0",
+  "transcript_path": null,
+  "user_email": null,
+  "workspace_roots": [
+    "/work/demo"
+  ]
+}

@@ -19,8 +19,9 @@ merge queue, on `main` and every night; the nightly run also builds and runs
 the release binary ([engineering practice](engineering.md#commands)).
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
-real host (below). Cursor is built from documentation and has not run on a
-real host. The [Hermes agent](adr/0053-hermes-agent-adapter.md) ran for real
+real host (below). Cursor CLI is verified on cursor-agent 2026.12.01-2cce722
+([capture fixtures](../fixtures/cursor-cli-2026.12.01-2cce722/README.md)); the
+editor is not yet verified. The [Hermes agent](adr/0053-hermes-agent-adapter.md) ran for real
 (Hermes 0.23.5, a local model; events in `fixtures/hermes-0.23.5`, replayed by
 `tests/hermes.rs`): a write to a held file and a stale patch were refused
 with LangSpan's reason, and the first turn was briefed. Its hooks report the
@@ -65,7 +66,8 @@ first correct edit are not shown.
 
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters; the
-[Cursor](adr/0032-cursor-adapter.md) adapter built from documentation;
+[Cursor](adr/0032-cursor-adapter.md) adapter (CLI verified on cursor-agent
+2026.12.01-2cce722; editor not yet verified);
 [one-command setup](adr/0040-one-command-setup.md); briefings; source-version checks;
 [the end of a reply and of a tool batch](adr/0027-turn-and-batch-events.md),
 with Codex `Stop` and `SessionEnd`; [line ownership](adr/0028-line-ownership.md);
@@ -367,8 +369,10 @@ Fixed on `main` since the validation:
 
 **Not observed on a real host:**
 
-- Cursor at all. It is built from documentation; its tests run on
-  constructed or source-derived events, and no Cursor run has been captured.
+- Cursor's editor agent. The CLI capture for cursor-agent 2026.12.01-2cce722
+  is in `fixtures/cursor-cli-2026.12.01-2cce722/`; `beforeSubmitPrompt` under
+  `-p`, model quotes of briefings/refusals, and a live dual Claude Code +
+  Cursor host turn remain open in that README.
 - Line ownership, automatic checks, the landing queue and conflict hunks,
   shell writes, two regions of one file admitted together, user-level
   install loaded by a host, the source-graph tools, messages, and any MCP

@@ -944,6 +944,10 @@ report puts it in a condition of its own. Turns per session are not measured
 yet; **Estimate:** 10 to 30 turns per session, and as many for a repair
 session.
 
+The cost-per-accepted-change comparison (four arms, workloads fixed before
+any run) is set out in its
+[protocol](../../docs/evidence/k1-cost-per-change/PROTOCOL.md).
+
 ## Scoring a long backlog run
 
 `backlog.py ORIGIN.git` scores a long run from the integration remote's

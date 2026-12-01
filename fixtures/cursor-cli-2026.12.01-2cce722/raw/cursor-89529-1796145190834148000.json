@@ -1,0 +1,17 @@
+{
+  "conversation_id": "5fce379f-9e5b-440c-a382-ee2927132ace",
+  "cursor_version": "2026.12.01-2cce722",
+  "duration_ms": 72888,
+  "final_status": "completed",
+  "generation_id": "5fce379f-9e5b-440c-a382-ee2927132ace",
+  "hook_event_name": "sessionEnd",
+  "is_background_agent": false,
+  "model": "default",
+  "reason": "completed",
+  "session_id": "5fce379f-9e5b-440c-a382-ee2927132ace",
+  "transcript_path": null,
+  "user_email": null,
+  "workspace_roots": [
+    "/work/demo"
+  ]
+}

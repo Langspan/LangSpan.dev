@@ -1,17 +1,17 @@
 {
   "conversation_id": "00000000-0000-4000-8000-0000000000c1",
+  "cursor_version": "2026.12.01-2cce722",
+  "duration_ms": 13021,
+  "final_status": "completed",
   "generation_id": "00000000-0000-4000-8000-0000000000e1",
-  "model": "default",
-  "session_id": "00000000-0000-4000-8000-0000000000c1",
   "hook_event_name": "sessionEnd",
-  "cursor_version": "1.7.2",
+  "is_background_agent": false,
+  "model": "default",
+  "reason": "completed",
+  "session_id": "00000000-0000-4000-8000-0000000000c1",
+  "transcript_path": null,
+  "user_email": null,
   "workspace_roots": [
     "/work/demo"
-  ],
-  "user_email": null,
-  "transcript_path": null,
-  "reason": "completed",
-  "duration_ms": 1000,
-  "is_background_agent": false,
-  "final_status": "completed"
+  ]
 }
