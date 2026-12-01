@@ -271,7 +271,7 @@ fn close_issues(
             .collect();
         let ran = match &sink {
             Ok(file) if at < MAX_ISSUES => {
-                integrate::run_command_logged(root, &argv, CLOSE_LIMIT, file).ok()
+                integrate::run_command_logged(root, &argv, CLOSE_LIMIT, file, &[]).ok()
             }
             _ => None,
         };
@@ -529,6 +529,7 @@ fn land_in_batch(
         timeout_s: config.timeout_s,
         symbols: false,
         log: Some(log.to_path_buf()),
+        baseline: true,
     };
     let key = super::batch::enqueue(state_dir, workspace_id, session_id, commits)?;
     let read_back = |done: &super::batch::Done| {

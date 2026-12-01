@@ -170,6 +170,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  Merge the remote's default branch into its BRANCH in
                                  memory and push the merge, as for ship
   catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
+           [--timeout-s N]
                                  Bring this checkout's branch up to date with the
                                  remote's BRANCH (default: the same name) file by file:
                                  a file nobody edits takes the new version, an edited
@@ -178,26 +179,31 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  sessions editing those files are told.
                                  --upstream-wins: where this branch's commits conflict
                                  with BRANCH's, BRANCH's side wins (commits that land
-                                 with `land` are on BRANCH as they landed)
+                                 with `land` are on BRANCH as they landed).
+                                 --timeout-s: the fetch and every Git step together
+                                 (default 600, at most 3600)
   promote [--merge | --dry-run] [--root DIR]
                                  Open or update the one pull request from the
                                  integration branch .langspan/land.json names to the
                                  remote's default branch, through gh: what landed
                                  since the last promotion merged, and the issues it
                                  fixes. --merge asks GitHub to merge it at that head
-                                 only once every check on it passed (exit 7 while one
+                                 only once every check the default branch requires
+                                 passed on it (every check, when its rules can't be
+                                 read; exit 7 while one
                                  runs, 1 if one failed). Pushes nothing, unless
                                  land.json sets "snapshot": then the pull request comes
                                  from promote/COMMIT, a new branch at the integration
                                  branch's head, pushed once and never forced; a failed
                                  one is closed and replaced by the newest head
   dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
-       [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
+       [--host claude-code|codex] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
        [--every-s N] [--once | --dry-run] [--root DIR]
                                  Keep up to N agents (1) working through the queue's
                                  GitHub issues in this checkout: a pass every N s
-                                 (120). Each pick starts `claude -p` here on the
-                                 agents' own sign-in (CLAUDE_CONFIG_DIR), with the
+                                 (120). Each pick uses the selected host on the
+                                 agents' own sign-in. Codex needs CODEX_HOME and --model.
+                                 Claude Code uses CLAUDE_CONFIG_DIR. Both read the
                                  prompt from the template (.langspan/dispatch.md).
                                  Off by default: "dispatch": true in config.json.
                                  --dry-run says what one pass would start

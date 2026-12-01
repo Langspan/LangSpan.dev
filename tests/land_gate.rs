@@ -322,6 +322,120 @@ fn a_failing_gate_lands_nothing_and_prints_its_real_error_first() {
     assert!(stdout.contains("land-gate-app.log"), "{stdout}");
 }
 
+/// A gate that fails the tests `failing.txt` lists and names them in
+/// `$LANGSPAN_GATE_FAILURES`; with `$LANGSPAN_GATE_ONLY` it runs only the
+/// tests that file names. Adds a line to `$LAND_COUNT` per run.
+const NAMING_GATE: &str = r#"#!/bin/sh
+echo "run only=${LANGSPAN_GATE_ONLY:+yes}" >> "$LAND_COUNT"
+[ -e failing.txt ] || exit 0
+if [ -n "$LANGSPAN_GATE_ONLY" ]; then
+  grep -Fx -f "$LANGSPAN_GATE_ONLY" failing.txt > "$LANGSPAN_GATE_FAILURES" || true
+else
+  cat failing.txt > "$LANGSPAN_GATE_FAILURES"
+fi
+if [ -s "$LANGSPAN_GATE_FAILURES" ]; then echo "FAIL $(cat "$LANGSPAN_GATE_FAILURES")"; exit 1; fi
+"#;
+
+/// Trunk fails a test: a landing that adds no failure lands, one that adds
+/// one is refused, and the base is run once per base commit (issue #877).
+#[test]
+fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
+    let w = World::new();
+    let work = w.work();
+    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "naming-gate.sh"]}"#;
+    fs::write(work.join(".langspan/land.json"), config).unwrap();
+    fs::write(work.join("naming-gate.sh"), NAMING_GATE).unwrap();
+    fs::write(work.join("failing.txt"), "graph a_red\n").unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "trunk fails a_red"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let count = w.base.join("count");
+    let runs = || fs::read_to_string(&count).unwrap_or_default();
+    let env = [("LAND_COUNT", count.as_path())];
+
+    // Fails only what trunk fails: lands, after one run of a_red on trunk.
+    let clean = w.commit("Alice", "x.txt", "x\n");
+    let landed = w.land_cli(&["land", &clean], &env);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    assert!(text(&landed).contains("LANDED "), "{}", text(&landed));
+    assert!(w.hub_file("x.txt").is_some());
+    assert_eq!(runs(), "run only=\nrun only=yes\n");
+    let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
+    assert!(log.contains("FAIL graph a_red"), "{log}");
+    assert!(log.contains("fails each of these too"), "{log}");
+    assert!(log.contains("  graph a_red"), "{log}");
+
+    // Adds b_new, which the new base passes: refused, nothing pushed.
+    let tip = w.hub_trunk();
+    let breaking = w.commit("Bob", "failing.txt", "graph a_red\ngraph b_new\n");
+    let refused = w.land_cli(&["land", &breaking], &env);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("Nothing was pushed."),
+        "{}",
+        text(&refused)
+    );
+    assert_eq!(w.hub_trunk(), tip);
+    assert_eq!(runs().lines().count(), 4, "{}", runs());
+
+    // The same base again: what it fails is known, so only the landing runs.
+    let another = w.commit("Carol", "y.txt", "y\n");
+    let landed = w.land_cli(&["land", &another], &env);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    assert!(w.hub_file("y.txt").is_some());
+    assert_eq!(w.hub_file("failing.txt").as_deref(), Some("graph a_red\n"));
+    assert_eq!(runs().lines().count(), 5, "{}", runs());
+}
+
+/// The end of a real nextest run (cargo-nextest 0.9.152, two retries): two
+/// tests failed every try and one passed on its second.
+const NEXTEST_SUMMARY: &str = "    Starting 4 tests across 1 binary
+  TRY 3 FAIL [   0.005s] (3/4) demo tests::bad
+------------
+     Summary [   0.023s] 4 tests run: 2 passed (1 flaky), 2 failed, 0 skipped
+   FLAKY 2/3 [   0.004s] (1/4) demo tests::sometimes
+  TRY 3 FAIL [   0.005s] (2/4) langspan::graph tests::also_bad
+  TRY 3 FAIL [   0.005s] (3/4) demo tests::bad
+error: test run failed
+";
+
+/// This repository's gate names the tests that failed every try, and on
+/// the base selects exactly those; a name that isn't one is refused.
+#[test]
+fn this_repositorys_gate_names_nextests_failures_and_selects_only_those() {
+    let dir = std::env::temp_dir().join(format!("ls-gate-tests-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/gate-tests.sh");
+    let run = |args: &[&Path]| Process::new("sh").arg(&script).args(args).output().unwrap();
+    let log = dir.join("log");
+    fs::write(&log, NEXTEST_SUMMARY).unwrap();
+    let names = run(&[Path::new("names"), &log]);
+    assert!(names.status.success(), "{}", text(&names));
+    let listed = String::from_utf8_lossy(&names.stdout).into_owned();
+    assert_eq!(listed, "demo tests::bad\nlangspan::graph tests::also_bad\n");
+    let file = dir.join("names");
+    fs::write(&file, &listed).unwrap();
+    let filter = run(&[Path::new("filter"), &file]);
+    assert!(filter.status.success(), "{}", text(&filter));
+    assert_eq!(
+        String::from_utf8_lossy(&filter.stdout),
+        "(binary_id(=demo) & test(=tests::bad)) | (binary_id(=langspan::graph) & test(=tests::also_bad))\n"
+    );
+    for bad in ["demo tests::x) | all()", "one-word", ""] {
+        fs::write(&file, bad).unwrap();
+        let refused = run(&[Path::new("filter"), &file]);
+        assert_eq!(
+            refused.status.code(),
+            Some(1),
+            "{bad:?}: {}",
+            text(&refused)
+        );
+        assert!(refused.stdout.is_empty(), "{bad:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_gate_comes_from_the_integration_branch_not_from_the_commits_landed() {
     let w = World::new();

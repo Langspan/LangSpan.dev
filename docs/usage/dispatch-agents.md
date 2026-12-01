@@ -1,12 +1,12 @@
 # Dispatch agents from an issue queue
 
-You have an ordered list of GitHub issues and want a few Claude Code
+You have an ordered list of GitHub issues and want a few coding
 sessions working through it in one shared checkout, without starting each
 one by hand. `langspan dispatch run` keeps up to N of them working
 ([ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md)).
 
 Dispatch is off until you turn it on, and it starts agents only on their own
-Claude Code sign-in, never yours.
+sign-in for the selected host.
 
 ## Before the first run
 
@@ -46,7 +46,7 @@ CLAUDE_CONFIG_DIR=$HOME/.local/state/agents/claude \
   langspan dispatch run --queue queue.tsv --max 10 --host-settings agents.json --refill 5
 ```
 
-Each pass, every 120 seconds by default, starts `claude -p` in the checkout
+Each pass, every 120 seconds by default, starts the selected host in the checkout
 for each issue it picks, with the rendered template on standard input.
 `langspan dispatch status` shows whether dispatch is on, the loop's process
 and the agents still running, each with its output log.
@@ -57,12 +57,31 @@ flowchart LR
     GH["gh: open issues"] --> Pass
     Trunk["Integration branch: Fixes #N"] --> Pass
     Coord["Coordinator: live headless sessions"] --> Pass
-    Pass -->|"dispatch is on"| Claude["claude -p in the checkout"]
+    Pass -->|"dispatch is on"| Host["Selected host in the checkout"]
     Pass --> Log["dispatch/started.jsonl"]
 ```
 
-*Figure 1. Each pass reads its inputs, chooses, and starts Claude Code for
+*Figure 1. Each pass reads its inputs, chooses, and starts the selected host for
 each pick.*
+
+### Run Codex
+
+Set `CODEX_HOME` to the agents' sign-in directory. Sign in with Codex there
+and review the checkout's LangSpan hooks with `/hooks` from its resolved
+path. Supply the OpenAI model available to that account with `--model`.
+
+```sh
+CODEX_HOME="$HOME/.local/state/langspan-hosts/codex" \
+  langspan dispatch run --host codex --model "$OPENAI_MODEL" --queue queue.tsv
+```
+
+Before a pass starts workers, Codex checks its sign-in and tries to create
+a temporary file in this checkout's Git directory under its workspace
+permissions. If Git metadata is read-only, the issues stay pending. The
+worker's network proxy allows no domains. Its permitted Unix sockets are
+under the coordinator's state directory and the temporary directory. Give
+it a local brief through `--prompt` when the task needs issue details.
+The dispatcher records the host and the requested model for every start.
 
 ## What it starts
 
@@ -92,6 +111,7 @@ the integration branch fixes it.
 | `--max N` | 1 | Agents working at once, 1 to 64 |
 | `--prompt FILE[,FILE...]` | `.langspan/dispatch.md` | The prompt template, files joined in order |
 | `--host-settings FILE` | none | A Claude Code settings file given with `--settings` |
+| `--host NAME` | `claude-code` | The host for every attempt, including retries. Use `codex` for OpenAI. |
 | `--model`, `--strong-model` | `sonnet`, `opus` | The two models |
 | `--refill N` | 0 | Issues added to the queue when more than 2 slots stay free |
 | `--parked FILE` | none | Issues refill never adds, in the queue's format |

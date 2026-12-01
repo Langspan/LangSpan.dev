@@ -292,7 +292,7 @@ disturbing the edits sessions have in progress:
 
 ```sh
 langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
-                  [--upstream-wins] [--json]
+                  [--upstream-wins] [--timeout-s N] [--json]
 ```
 
 In this run of langspan 0.16.0, a teammate had pushed a new file and a line
@@ -359,6 +359,10 @@ The sessions whose edits were merged into, or whose edits hold the round back,
 get a message from the owner through the coordinator, naming the files and
 what to do. They are found from the
 [line journal](../adr/0026-commit-guard-and-commit-mine.md).
+
+One round may take `--timeout-s` seconds in all, the fetch included (default
+600, at most 3600). A large repository on a busy disk can take minutes to fetch
+and merge; a round that runs out of time changes nothing.
 
 ### Settle a conflict with the branch's own commits
 

@@ -4,7 +4,7 @@
 
 use crate::flags::number;
 use langspan::cli::options::no_unused_options;
-use langspan::dispatch::{self, Models, Pass, Setup};
+use langspan::dispatch::{self, Host, Pass, Setup};
 use std::{collections::BTreeMap, path::PathBuf, process::Child, time::Duration};
 
 /// The longest wait between passes.
@@ -29,7 +29,7 @@ pub(crate) fn run(
     no_unused_options(options)?;
     dispatch::check_settings(&setup)?;
     if !dry_run {
-        sign_in()?;
+        setup.models.host.check_home()?;
         if !granted(state_dir)? {
             return Err(off(state_dir).into());
         }
@@ -86,11 +86,18 @@ fn setup(
         Some(list) => list.split(',').map(PathBuf::from).collect(),
         None => vec![root.join(".langspan/dispatch.md")],
     };
-    let host = crate::wake::program(langspan_core::CLAUDE_CODE_HOST)
-        .and_then(crate::wake::on_path)
-        .ok_or(
-            "claude is not on this PATH; dispatch starts Claude Code, found where `claude` runs",
-        )?;
+    let kind = match options.remove("--host").as_deref() {
+        None | Some("claude-code") => Host::ClaudeCode,
+        Some("codex") => Host::Codex,
+        Some(_) => return Err("--host takes claude-code or codex".into()),
+    };
+    let host = crate::wake::on_path(kind.program()).ok_or_else(|| {
+        format!(
+            "{} is missing from PATH. Install the selected host.",
+            kind.program()
+        )
+    })?;
+    let models = kind.models(options.remove("--model"), options.remove("--strong-model"))?;
     Ok(Setup {
         state_dir: state_dir.to_path_buf(),
         host,
@@ -98,27 +105,11 @@ fn setup(
         parked: options.remove("--parked").map(PathBuf::from),
         prompts,
         host_settings: options.remove("--host-settings").map(PathBuf::from),
-        models: Models {
-            model: options.remove("--model").unwrap_or_else(|| "sonnet".into()),
-            strong: options
-                .remove("--strong-model")
-                .unwrap_or_else(|| "opus".into()),
-        },
+        models,
         max: max as usize,
         refill: number(options, "--refill", 0)?.min(100) as usize,
         root,
     })
-}
-
-/// Agents run on their own sign-in: `CLAUDE_CONFIG_DIR` names a folder the
-/// person signed the agents in with, never their own `~/.claude`. Only the
-/// variable is read, never what the folder holds.
-fn sign_in() -> Result<(), langspan::Error> {
-    let own = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude"));
-    match std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from) {
-        Some(dir) if dir.is_absolute() && Some(&dir) != own.as_ref() => Ok(()),
-        _ => Err("dispatched agents run on their own sign-in: set CLAUDE_CONFIG_DIR to an absolute folder other than ~/.claude, and sign Claude Code in there once (CLAUDE_CONFIG_DIR=DIR claude, then /login)".into()),
-    }
 }
 
 fn granted(state_dir: &std::path::Path) -> Result<bool, langspan::Error> {
@@ -142,8 +133,12 @@ fn print(pass: &Pass, dry_run: bool, json: bool) -> Result<(), langspan::Error> 
     for verdict in &pass.verdicts {
         match (&verdict.start, &verdict.skipped) {
             (Some(pick), _) if dry_run => println!(
-                "{say} #{} ({}, effort {}, attempt {})",
-                pick.issue, pick.model, pick.effort, pick.attempt
+                "{say} #{} ({}, effort {}, attempt {}) on {}",
+                pick.issue,
+                pick.model,
+                pick.effort,
+                pick.attempt,
+                pick.host.program()
             ),
             (_, Some(why)) if dry_run => println!("Skipped #{}: {why}", verdict.issue),
             _ => {}
@@ -152,8 +147,12 @@ fn print(pass: &Pass, dry_run: bool, json: bool) -> Result<(), langspan::Error> 
     for started in &pass.started {
         let pid = started.process.as_ref().map_or(0, |p| p.pid);
         println!(
-            "{say} #{} ({}, attempt {}, process {pid}); output in {}",
-            started.issue, started.model, started.attempt, started.log
+            "{say} #{} ({} {}, attempt {}, process {pid}); output in {}",
+            started.issue,
+            started.host.program(),
+            started.model,
+            started.attempt,
+            started.log
         );
     }
     let queued = if dry_run { "Would queue" } else { "Queued" };
@@ -197,8 +196,12 @@ pub(crate) fn status(
     for record in running {
         let pid = record.process.as_ref().map_or(0, |p| p.pid);
         println!(
-            "Working: #{} ({}, attempt {}, process {pid}); output in {}",
-            record.issue, record.model, record.attempt, record.log
+            "Working: #{} ({} {}, attempt {}, process {pid}); output in {}",
+            record.issue,
+            record.host.program(),
+            record.model,
+            record.attempt,
+            record.log
         );
     }
     Ok(0)

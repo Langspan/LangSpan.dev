@@ -272,6 +272,36 @@ it is found; the rest land.*
 | Issues | The landing that runs the batch runs `close_issue` for every landing in it. |
 | Records | One file per landing under `STATE_DIR/land-batch/WORKSPACE/`, owner-only; results are kept seven days. |
 
+### A failure the integration branch already has
+
+While the integration branch itself fails a test, every landing's gate fails
+on it too. `land` refuses a landing only for a failure it adds: the gate names
+the tests it failed, and `land` asks the base, the integration branch's commit
+the landing goes on, whether it fails them too.
+
+```mermaid
+flowchart LR
+    Gate{"Gate on the landing"} -->|"passes"| Push["Lands"]
+    Gate -->|"fails, naming<br/>only tests"| Base{"Does the base<br/>fail each of them?"}
+    Gate -->|"fails without<br/>naming tests"| Refuse["Refused"]
+    Base -->|"yes"| Push
+    Base -->|"no, or it can't say"| Refuse
+```
+
+*Figure 4. A landing that fails only the tests its base fails lands.*
+
+| Part | Behavior |
+| --- | --- |
+| Naming failures | `land` sets `LANGSPAN_GATE_FAILURES` to an empty file. A gate that fails only on tests writes their names there, one per line. A file left empty means a failure the gate could not name, such as a build or lint error, and the landing is refused as before. |
+| Asking the base | The gate runs once on the base in a checkout of its own, with `LANGSPAN_GATE_ONLY` naming the tests to run, and fails on those it names. A gate that ignores `LANGSPAN_GATE_ONLY` and runs everything gives the same answer, more slowly. |
+| Once per base | What the base fails is kept under `STATE_DIR/land-gate-base/`, by commit ID, owner-only; the newest 64 commits are kept. The next landing on the same base runs nothing more on it. |
+| Result | The landing's check is recorded as passed, its command ending `# failed only on N test(s) the base COMMIT fails too`; the gate's log lists the names after the base's output. |
+| Stop the line | Separate: a promotion's recorded red still holds every landing that doesn't name it. |
+
+This repository's gate names failed tests from nextest's summary
+(`scripts/gate-tests.sh`): a test that passed a later try isn't named, and
+on the base only the named tests run.
+
 | Result | Output | Exit |
 | --- | --- | --- |
 | The gate fails | Its last 40 lines first, then the outcome; nothing is pushed. | 1 |
@@ -312,7 +342,7 @@ flowchart LR
     Promote -->|"a check failed"| Red["Tells the coordinator:<br/>stop the line"]
 ```
 
-*Figure 4. `promote` keeps one pull request from the integration branch to the
+*Figure 5. `promote` keeps one pull request from the integration branch to the
 default branch up to date, merges it only when every check on the pinned head
 passed, and reports a red head to the coordinator.*
 
@@ -329,7 +359,7 @@ nothing when the default branch already has every change.
 
 | Option | Effect | Exit |
 | --- | --- | --- |
-| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check on it has passed. | 7 while a check runs or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
+| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). | 7 while a check runs or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
@@ -384,7 +414,7 @@ flowchart LR
     Green["promote: every check<br/>passed on a later head"] -->|"lifts the hold,<br/>runs the queue in order"| Queue["Each through the gate;<br/>session told how it ended"]
 ```
 
-*Figure 5. A red integration branch holds every landing that doesn't name the
+*Figure 6. A red integration branch holds every landing that doesn't name the
 failure it fixes; a green promotion lifts the hold and lands the queue in
 order.*
 
@@ -419,7 +449,7 @@ flowchart LR
     Push -->|"cannot be checked"| Refused["Refused, naming the word"]
 ```
 
-*Figure 6. The hook dry-runs an agent's push; a push that would change the
+*Figure 7. The hook dry-runs an agent's push; a push that would change the
 default branch is refused with the landing command, and a push it cannot check
 is refused too.*
 
@@ -489,7 +519,7 @@ flowchart LR
     Run -->|"check record"| Told["Sessions told once at<br/>their next briefing point"]
 ```
 
-*Figure 7. After a session's writes, the daemon waits for the workspace's
+*Figure 8. After a session's writes, the daemon waits for the workspace's
 sessions to pause, checks the exact working tree, restarts on a newer tree,
 and tells the sessions the result once.*
 
@@ -588,7 +618,7 @@ flowchart LR
     Wider -->|"passed: kept,<br/>failed: broke"| Told["Changer and sessions on<br/>mentioning files told"]
 ```
 
-*Figure 8. When a session's writes change an exported name other files
+*Figure 9. When a session's writes change an exported name other files
 mention, the wider command runs after the regular one, and its result is told
 to the changer and to sessions on the mentioning files.*
 
@@ -708,7 +738,7 @@ flowchart LR
     Offer -->|"no"| None["Not offered"]
 ```
 
-*Figure 9. A passing check after a session's last write keeps its task as a
+*Figure 10. A passing check after a session's last write keeps its task as a
 worked example, which a later session's prompt is offered once when the code
 briefing finds one of its names nearby.*
 

@@ -345,7 +345,12 @@ Any failure is a note in the diagnostic, never a decision.
   a call to a different function of the same name is held once too. A
   quoted heredoc's calls are checked for breaks but not sent with an
   admission, and a write whose calls could not be found within the budget is
-  held for listed files only.
+  held for listed files only. The daemon keeps only the names of changes the
+  break check would alert to, by its rule and Git's standing (issue #217). A
+  change merged into the writer's checkout, or an ended session's uncommitted
+  change, holds no write by name. A briefing that shows a notice's every
+  change in flight, by its new name and signature, records that notice as
+  told, so the hold doesn't tell it again.
 - Not observed on a host: the alert reaching a real Codex or Cursor model, or a model changing its call because of it. A Claude Code
   alert reaching the model has been seen once and is not yet in the
   repository's evidence.

@@ -414,6 +414,7 @@ impl McpAdapter {
                     timeout_s: args.timeout_s,
                     symbols: args.symbols.unwrap_or(false),
                     log: None,
+                    baseline: false,
                 },
             )?;
             let code = report.exit_code();

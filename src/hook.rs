@@ -277,23 +277,24 @@ impl Session<'_> {
             // A run that told the daemon nothing else (a shell command that
             // writes no file by its parse, say) is still a sign of work. A
             // session the daemon does not know is not registered for it.
-            None if !self.reached.get() => match self.call(
+            None if !self.reached.get() => self.call(
                 wire_id("seen", &[self.source, &ids.operation_id]),
                 Command::SessionSeen {
                     session_id: ids.session_id.clone(),
                 },
-            ) {
-                Err(Failure::Rejected(message))
-                    if message.starts_with(ErrorCode::SessionNotFound.as_str())
-                        || message.starts_with(ErrorCode::StaleSession.as_str()) =>
-                {
-                    return;
-                }
-                other => other,
-            },
+            ),
             None => return,
         };
         if let Err(failure) = reported {
+            // A passive hook can arrive before registration or after the
+            // session ends, including when its native host is identifiable.
+            if !self.reached.get()
+                && let Failure::Rejected(message) = &failure
+                && (message.starts_with(ErrorCode::SessionNotFound.as_str())
+                    || message.starts_with(ErrorCode::StaleSession.as_str()))
+            {
+                return;
+            }
             let diagnostic = failure_reply(failure);
             eprintln!(
                 "{}",

@@ -206,6 +206,7 @@ const COMMANDS: &[Flags] = &[
             "--max",
             "--parked",
             "--prompt",
+            "--host",
             "--host-settings",
             "--model",
             "--strong-model",
@@ -218,7 +219,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
-        values: &["--remote", "--onto", "--root"],
+        values: &["--remote", "--onto", "--root", "--timeout-s"],
         ..Flags::NONE
     },
     Flags {

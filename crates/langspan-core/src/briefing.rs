@@ -26,13 +26,13 @@ use crate::{
     InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD, MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message,
     Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath, REMOTE_HORIZON_MS, RecentChanges,
     Recipient, RemoteMessageView, RemotePeerWork, Reservation, RetractedMessage, Session,
-    SessionActivity, StaleRead, State, TRAIL_BYTES, Trail, TrailView, UNCOORDINATED_LINE_LIMIT,
-    UncoordinatedNotice, activity_mut, anchors, concerned_paths, current_session, error,
-    fingerprint, fingerprint_u64, inflight_cost, inflight_key, inflight_notice, inflight_told,
-    interface_impacts, is_false, is_zero, known_session, known_versions, last_peer_edit, left_work,
-    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
-    reservations, retracted_cost, takes_handoff, told_notices, trail, uncoordinated_owed,
-    validate_known_workspace, work_paths,
+    SessionActivity, SessionId, StaleRead, State, TRAIL_BYTES, Trail, TrailView,
+    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, activity_mut, anchors, concerned_paths,
+    current_session, error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_cost,
+    inflight_key, inflight_notice, inflight_told, interface_impacts, is_false, is_zero,
+    known_session, known_versions, last_peer_edit, left_work, message_cost, owed_to, own_paths,
+    presence_setting, reaches, recent, related_workspace, reservations, retracted_cost,
+    takes_handoff, told_notices, trail, uncoordinated_owed, validate_known_workspace, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.
@@ -1582,12 +1582,8 @@ pub(crate) fn decide_brief(
             session_id: session_id.clone(),
             check_id: notice.check_id.clone(),
         }));
-        if !inflight_keys.is_empty() {
-            events.push(Event::InflightDelivered {
-                session_id: session_id.clone(),
-                keys: inflight_keys,
-            });
-        }
+        let session = SessionId::from(session_id.as_str());
+        events.extend(in_flight_delivered(state, &session, inflight_keys));
         // The MCP tool returns every notice, so asking there tells
         // them all. A hook renders within a byte cap that can leave
         // some out, so it reports the ones it showed itself
