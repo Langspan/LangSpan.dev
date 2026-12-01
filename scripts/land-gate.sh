@@ -2,10 +2,10 @@
 # The landing gate: what `langspan land COMMIT...` runs on exactly the result
 # before it pushes (.langspan/land.json, ADR 0054). It runs every check CI
 # runs on a pull request, as CI writes it (tests/land_gate_ci.rs fails when a
-# workflow gains one this lacks), and CI's full lane, which the merge queue
-# and main run: each check CI had and landing lacked let a failure through
-# for hours on 28 and 29 November 2026. Each step's output is kept; the
-# last line names the step that failed, after its real error.
+# workflow gains one this lacks), and CI's full lane the way CI runs it
+# (ADR 0061): one build, skip benchmark dry runs, six parallel time shards.
+# Each step's output is kept; the last line names the step that failed, after
+# its real error.
 #
 # Build output is shared through the caller's environment (CARGO_TARGET_DIR,
 # RUSTC_WRAPPER), which the gate inherits; it runs from the result's top.
@@ -30,6 +30,11 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   export CARGO_TARGET_DIR
 fi
 target=${CARGO_TARGET_DIR:-target}
+# Same shard count as check.yml's full lane (time:K/6).
+shards=${LANGSPAN_GATE_SHARDS:-6}
+# Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
+# shard jobs use 3 test threads each.
+shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
 
 step() {
   name=$1
@@ -58,11 +63,12 @@ if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   exit 0
 fi
 
-# typescript-client.yml's steps. Chained with &&: `set -e` does not apply
+# typescript-client.yml's steps. Uses the binary the build lane already
+# linked: no second `cargo build`. Chained with &&: `set -e` does not apply
 # inside the `||` that step uses.
 typescript() (
-  cargo build --locked --bin langspan &&
-    LANGSPAN_BIN=$(cd "$target" && pwd)/debug/langspan &&
+  LANGSPAN_BIN=$(cd "$target" && pwd)/debug/langspan &&
+    test -x "$LANGSPAN_BIN" &&
     export LANGSPAN_BIN &&
     cd clients/typescript &&
     npm ci --ignore-scripts --no-audit --no-fund --silent &&
@@ -71,11 +77,104 @@ typescript() (
     LANGSPAN_REQUIRE_TOOLS=1 node --test "test/package/*.test.ts"
 )
 
-step "fixed sleeps" python3 -I -B scripts/fixed-sleeps.py tests
-step "architecture ratchets" python3 -I -B scripts/ratchets.py --check .
-# Before the TypeScript step, whose node_modules the content check would scan.
+# CI's full lane as CI runs it (ADR 0061): one build (archive + portable
+# checks + lint + demo), then N parallel time shards with dry runs skipped.
+# Each shard extracts to its own directory under the target so nextest state
+# does not race; leftovers run once after every shard finishes.
+ci_full_lane() {
+  archive=$target/land-gate-tests.tar.zst
+  env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
+    LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
+    NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
+    LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
+    sh scripts/check.sh || return $?
+
+  mkdir -p "$target/land-gate-shards"
+  k=1
+  pids=
+  while [ "$k" -le "$shards" ]; do
+    extract=$target/land-gate-shards/$k
+    mkdir -p "$extract"
+    shard_fail=
+    if [ -n "$failures" ]; then
+      shard_fail=$extract/failures
+      : >"$shard_fail"
+    fi
+    (
+      export LANGSPAN_CHECK_LANE=shard
+      export LANGSPAN_TEST_ARCHIVE="$archive"
+      export LANGSPAN_TEST_PARTITION="time:$k/$shards"
+      export LANGSPAN_BENCH_DRY_RUNS=skip
+      export LANGSPAN_TEST_EXTRACT_TO="$extract"
+      export LANGSPAN_CHECK_SKIP_LEFTOVERS=true
+      export LANGSPAN_TEST_THREADS="$shard_threads"
+      export NEXTEST_PROFILE=default
+      export NEXTEST_RETRIES=2
+      if [ -n "$shard_fail" ]; then
+        LANGSPAN_GATE_FAILURES=$shard_fail
+        export LANGSPAN_GATE_FAILURES
+      fi
+      sh scripts/check.sh
+    ) >"$target/land-gate-shards/shard-$k.log" 2>&1 &
+    pids="$pids $!"
+    k=$((k + 1))
+  done
+
+  # Overlap the TypeScript client with the shards: the binary is already linked.
+  typescript >"$target/land-gate-shards/typescript.log" 2>&1 &
+  ts_pid=$!
+
+  status=0
+  named_only=
+  for pid in $pids; do
+    if ! wait "$pid"; then
+      st=$?
+      if [ "$st" = 86 ]; then
+        named_only=yes
+      else
+        status=$st
+      fi
+    fi
+  done
+  if ! wait "$ts_pid"; then
+    ts_st=$?
+    echo "land-gate: --- TypeScript client ---"
+    cat "$target/land-gate-shards/typescript.log"
+    if [ "$status" = 0 ]; then
+      status=$ts_st
+    fi
+  fi
+
+  if [ "$status" != 0 ] || [ -n "$named_only" ]; then
+    k=1
+    while [ "$k" -le "$shards" ]; do
+      echo "land-gate: --- shard $k/$shards ---"
+      cat "$target/land-gate-shards/shard-$k.log"
+      k=$((k + 1))
+    done
+  fi
+  if [ "$status" != 0 ]; then
+    return "$status"
+  fi
+  if [ -n "$failures" ] && [ -n "$named_only" ]; then
+    : >"$failures"
+    k=1
+    while [ "$k" -le "$shards" ]; do
+      f=$target/land-gate-shards/$k/failures
+      if [ -s "$f" ]; then
+        cat "$f" >>"$failures"
+      fi
+      k=$((k + 1))
+    done
+    return 86
+  fi
+
+  env LANGSPAN_CHECK_LANE=leftovers sh scripts/check.sh
+}
+
+# Content check before any npm install (TypeScript's node_modules).
 step "content check" python3 -I -B scripts/content-check.py .
-step "workflow audit" zizmor --offline .
+
 # GitHub rejects a workflow that doesn't parse and runs none of its jobs, so
 # its required checks never report (30 November 2026: a step's `if: !(...)`
 # read as a YAML tag). actionlint checks the hand-written workflows' syntax
@@ -86,19 +185,29 @@ workflow_lint() (
   # shellcheck disable=SC2086 # workflow file names have no spaces
   actionlint -shellcheck= $files
 )
-step "workflow lint" workflow_lint
-# CI's own check, its full lane: format, dependency policy, advisories,
-# unused dependencies, both clippy passes over the workspace, the docs,
-# every test of the workspace under nextest's default profile with HOME at a
-# foreign home (the benchmark dry runs included) and the demonstration.
-# Every setting is given, so one the landing inherits cannot narrow it. The
-# release build is left out, as CI does except at night. A failed test gets
-# two more tries, as in CI's full lane, so load on a shared machine does not
-# refuse a landing; a test that fails every try still does.
-step "CI's check, full lane" env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true \
-  LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default \
-  NEXTEST_RETRIES=2 sh scripts/check.sh
-step "TypeScript client" typescript
+
+# Cheap pull-request checks run with the build, not in front of it.
+# Failures print their log and stop the gate.
+mkdir -p "$target/land-gate-shards"
+(
+  python3 -I -B scripts/fixed-sleeps.py tests &&
+    python3 -I -B scripts/ratchets.py --check . &&
+    zizmor --offline . &&
+    workflow_lint
+) >"$target/land-gate-shards/cheap.log" 2>&1 &
+cheap_pid=$!
+
+# CI's full lane as the merge queue runs it (ADR 0061): every setting is
+# given, so one the landing inherits cannot narrow it. TypeScript overlaps
+# the shards. The release build is left out, as CI does except at night.
+step "CI's check, full lane" ci_full_lane
+if ! wait "$cheap_pid"; then
+  echo "land-gate: --- cheap PR checks ---"
+  cat "$target/land-gate-shards/cheap.log"
+  echo "land-gate: cheap PR checks failed"
+  if [ -n "$failures" ]; then : >"$failures"; fi
+  exit 1
+fi
 if [ -n "$named" ]; then
   echo "land-gate: failed on the tests named in $failures alone"
   exit 1
