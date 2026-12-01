@@ -227,6 +227,9 @@ impl World {
     }
     /// A complete Write by `session`: admitted, written to disk, reported.
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) {
+        if self.work().join(file).is_file() {
+            self.read(session, &format!("{call}-read"), file);
+        }
         let pre = self.tool(session, "PreToolUse", "Write", call, file);
         assert_eq!(pre.coverage, "admitted", "{:?}", pre.reason);
         fs::write(self.work().join(file), content).unwrap();

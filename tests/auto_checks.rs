@@ -448,6 +448,8 @@ impl Fixture {
         self.write_file(ALICE, call, "a.txt", content)
     }
     /// One Claude Code Write of `path` by `session`, admitted and observed.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write_file(
         &self,
         session: &str,
@@ -461,13 +463,34 @@ impl Fixture {
             json!({"session_id": session, "cwd": self.root(), "hook_event_name": name,
                    "tool_name": "Write", "tool_use_id": call, "tool_input": input})
         };
+        // A Read can be the first hook that can carry a pending briefing; keep
+        // its stdout when the Write's post has none so end_batch still sees it.
+        let mut early = None;
+        if file.is_file() {
+            let read = self.run(
+                "claude-code",
+                json!({
+                    "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": file},
+                }),
+            );
+            assert_eq!(read.coverage, "read_recorded");
+            early = Some(read);
+        }
         assert_eq!(
             self.run("claude-code", tool("PreToolUse")).coverage,
             "admitted"
         );
         fs::write(&file, content).unwrap();
-        let post = self.run("claude-code", tool("PostToolUse"));
+        let mut post = self.run("claude-code", tool("PostToolUse"));
         assert_eq!(post.coverage, "observed", "{}", post.detail);
+        if post.context().is_none()
+            && let Some(read) = early
+            && read.context().is_some()
+        {
+            post.stdout = read.stdout;
+        }
         (file, input, post)
     }
     fn prompt(&self, id: &str) -> Run {

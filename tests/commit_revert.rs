@@ -87,6 +87,8 @@ impl Fixture {
     }
 
     /// A whole Claude Code `Write`: its pre hook, the write, its post hook.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write(&self, session: &str, call: &str, file: &str, content: &str) {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "content": content});
@@ -97,6 +99,16 @@ impl Fixture {
                 "tool_response": {"filePath": path},
             })
         };
+        if path.is_file() {
+            assert_eq!(
+                self.coverage(json!({
+                    "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                })),
+                "read_recorded"
+            );
+        }
         assert_eq!(self.coverage(event("PreToolUse")), "admitted");
         fs::write(&path, content).unwrap();
         assert_eq!(self.coverage(event("PostToolUse")), "observed");

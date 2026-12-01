@@ -4652,8 +4652,24 @@ fn writes_a_caller(w: &World, session: &str, call: &str) -> Option<String> {
 }
 
 /// The same, of `file`.
+/// A present file is read first so this is the write itself, not the
+/// one-time refusal of a file the session has never seen.
 fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Option<String> {
     let root = w.work();
+    let path = root.join(file);
+    if path.is_file() {
+        let (coverage, _, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "read_recorded", "{detail}");
+    }
     let (coverage, context, detail) = w.hook_in(
         "app",
         &root,
@@ -4672,15 +4688,31 @@ fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Optio
 /// in the checkout calls a name a peer changed to `new_name`, which the
 /// session was not told of. Admission holds it with that change; the agent
 /// makes the write again as a new call, which is admitted.
+/// A present file is read first so this is the hold itself, not the
+/// one-time refusal of a file the session has never seen.
 fn held_once(w: &World, session: &str, call: &str, file: &str, content: &str, new_name: &str) {
     let root = w.work();
+    let path = root.join(file);
+    if path.is_file() {
+        let (coverage, _, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "read_recorded", "{detail}");
+    }
     let (coverage, reply, detail) = w.hook_reply_in(
         "app",
         &root,
         json!({
             "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         }),
         &[],
     );

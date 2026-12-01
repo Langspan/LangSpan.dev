@@ -211,6 +211,7 @@ fn a_dry_run_lists_every_site_and_the_mentions_it_leaves_and_changes_no_file() {
 #[test]
 fn an_apply_while_a_peer_holds_one_file_changes_nothing() {
     let w = World::new();
+    w.reads("bob", "b0", "src/cli.rs");
     // Bob's write of src/cli.rs is admitted and has not finished.
     let held = w.write_event("b1", "src/cli.rs", CLI, "PreToolUse");
     assert_eq!(w.claude("bob", held).0, "admitted");
@@ -233,6 +234,7 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
     let w = World::new();
     // Bob works on the file that calls upload first; Alice reads it after.
     let bob = CLI.replace("fn main() {\n", "fn main() {\n    let _ = 1;\n");
+    w.reads("bob", "b0", "src/cli.rs");
     for phase in ["PreToolUse", "PostToolUse"] {
         let event = w.write_event("b1", "src/cli.rs", &bob, phase);
         if phase == "PostToolUse" {

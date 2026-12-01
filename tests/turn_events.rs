@@ -171,6 +171,9 @@ impl Fixture {
         event["session_id"] = json!(session);
         event
     }
+    /// A Claude Code `Write` hook. A present file is read first on
+    /// `PreToolUse` so this is the write itself, not the one-time refusal
+    /// of a file the session has never seen.
     fn claude_tool(
         &self,
         session: &str,
@@ -179,10 +182,25 @@ impl Fixture {
         call: &str,
         file: &str,
     ) -> Run {
+        let path = self.root().join(file);
+        if name == "PreToolUse" && path.is_file() {
+            assert_eq!(
+                self.run(
+                    "claude-code",
+                    json!({
+                        "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                        "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                        "tool_input": {"file_path": path},
+                    }),
+                )
+                .coverage,
+                "read_recorded"
+            );
+        }
         let mut event = json!({
             "session_id": session, "cwd": self.root(), "hook_event_name": name,
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.root().join(file), "content": "x\n"},
+            "tool_input": {"file_path": path, "content": "x\n"},
         });
         if let Some(agent) = agent {
             event["agent_id"] = json!(agent);
@@ -212,12 +230,24 @@ impl Fixture {
     /// `scripts/capture-codex.sh` sends between the two Codex turns, with the
     /// file written between its two events as the script writes it.
     fn capture_peer(&self) {
+        let path = self.root().join("notes.txt");
+        assert_eq!(
+            self.run(
+                "claude-code",
+                json!({
+                    "session_id": CAPTURE_PEER, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": "capture-peer-read",
+                    "tool_input": {"file_path": path},
+                }),
+            )
+            .coverage,
+            "read_recorded"
+        );
         let event = |name: &str| {
             json!({
                 "session_id": CAPTURE_PEER, "cwd": self.root(), "hook_event_name": name,
                 "tool_name": "Write", "tool_use_id": "capture-peer-write",
-                "tool_input": {"file_path": self.root().join("notes.txt"),
-                               "content": "alpha\nbeta\npeer\n"},
+                "tool_input": {"file_path": path, "content": "alpha\nbeta\npeer\n"},
             })
         };
         assert_eq!(
@@ -721,11 +751,18 @@ fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
 
 #[test]
 fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
-    // Claude Code reports reads; an edit of a file it never read is left
-    // unknown rather than recorded as seen.
+    // Claude Code reports reads; a whole-file write of a present file it
+    // never read is refused once, and still not given a Codex-style snapshot.
     let f = Fixture::new();
-    let pre = f.claude_tool(ALICE, None, "PreToolUse", "call-1", "a.txt");
-    assert_eq!(pre.coverage, "admitted");
+    let pre = f.run(
+        "claude-code",
+        json!({
+            "session_id": ALICE, "cwd": f.root(), "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": "call-1",
+            "tool_input": {"file_path": f.root().join("a.txt"), "content": "x\n"},
+        }),
+    );
+    assert_eq!(pre.coverage, "denied_stale", "{}", pre.detail);
     assert!(!pre.detail.contains("recorded as seen"), "{}", pre.detail);
     assert!(!f.events().iter().any(|event| matches!(
         event,

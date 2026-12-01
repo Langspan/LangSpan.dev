@@ -98,13 +98,27 @@ impl Fixture {
         self.run("cursor", &event(name, &self.root()))
     }
     /// Bob, a Claude Code session, starts writing `a.txt` and keeps it.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn bob_holds_a(&self) {
+        let path = self.root().join("a.txt");
+        if path.is_file() {
+            let read = self.run(
+                "claude-code",
+                &json!({
+                    "session_id": BOB, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": "bob-1-read",
+                    "tool_input": {"file_path": path},
+                }),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         let pre = self.run(
             "claude-code",
             &json!({
                 "session_id": BOB, "cwd": self.root(), "hook_event_name": "PreToolUse",
                 "tool_name": "Write", "tool_use_id": "bob-1",
-                "tool_input": {"file_path": self.root().join("a.txt"), "content": "bob\n"},
+                "tool_input": {"file_path": path, "content": "bob\n"},
             }),
         );
         assert_eq!(pre.coverage, "admitted", "{pre:?}");

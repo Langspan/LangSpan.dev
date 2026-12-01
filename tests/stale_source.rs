@@ -240,17 +240,16 @@ fn an_edit_from_an_old_read_is_denied_until_the_file_is_read_again() {
 #[test]
 fn a_change_made_outside_any_hook_is_refused_and_an_unread_file_is_not_called_verified() {
     let f = Fixture::new();
-    // No read recorded: admitted, and the diagnostic says nothing was compared.
+    // No read recorded: a whole-file write of the present file is refused
+    // once; the retry is admitted, and the diagnostic says nothing was
+    // compared for source freshness beyond that one-time refusal.
     let unread = f.claude(ALICE, "PreToolUse", "Write", "alice-0");
-    assert_eq!(unread.coverage, "admitted");
-    assert!(
-        unread.detail.contains("not compared for 1 file"),
-        "{}",
-        unread.detail
-    );
+    assert_eq!(unread.coverage, "denied_stale", "{}", unread.detail);
+    let retry = f.claude(ALICE, "PreToolUse", "Write", "alice-0b");
+    assert_eq!(retry.coverage, "admitted", "{}", retry.detail);
     fs::write(f.file(), "replacement\n").unwrap();
     assert_eq!(
-        f.claude(ALICE, "PostToolUse", "Write", "alice-0").coverage,
+        f.claude(ALICE, "PostToolUse", "Write", "alice-0b").coverage,
         "observed"
     );
 
@@ -468,6 +467,18 @@ fn two_subagents_keep_their_own_read_records_and_a_stale_sibling_write_is_refuse
 fn sibling_subagents_hold_files_against_each_other_but_not_unrelated_ones() {
     // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
+    // Present files are read first so these are the writes themselves, not
+    // the one-time refusal of a file the session has never seen.
+    assert_eq!(
+        f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r1", "a.txt")
+            .coverage,
+        "read_recorded"
+    );
+    assert_eq!(
+        f.subagent(ALICE, "agent-b2", "PostToolUse", "Read", "r2", "b.txt")
+            .coverage,
+        "read_recorded"
+    );
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PreToolUse", "Write", "w1", "a.txt")
             .coverage,
@@ -505,6 +516,7 @@ fn a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_a
     );
     // Nobody else is at work yet; the prompt is recorded as the task line.
     assert_eq!(prompt.coverage, "no_briefing", "{}", prompt.detail);
+    assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
         f.claude(ALICE, "PreToolUse", "Write", "parent-1").coverage,
         "admitted"
@@ -543,6 +555,7 @@ fn a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_a
 fn a_subagent_is_still_refused_a_file_its_parent_is_editing() {
     // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
+    assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
         f.claude(ALICE, "PreToolUse", "Write", "parent-1").coverage,
         "admitted"
@@ -562,6 +575,11 @@ fn a_parent_that_read_a_file_its_subagent_then_edited_is_refused_once() {
     // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
+    assert_eq!(
+        f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r0", "a.txt")
+            .coverage,
+        "read_recorded"
+    );
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PreToolUse", "Write", "w1", "a.txt")
             .coverage,
@@ -587,6 +605,11 @@ fn a_parent_that_read_a_file_its_subagent_then_edited_is_refused_once() {
 fn a_subagent_is_briefed_about_a_sibling_subagents_work() {
     // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
+    assert_eq!(
+        f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r0", "a.txt")
+            .coverage,
+        "read_recorded"
+    );
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PreToolUse", "Write", "w1", "a.txt")
             .coverage,
@@ -628,6 +651,13 @@ fn one_existing_file_under_two_spellings_is_one_file_key() {
         return;
     }
     // Case: Alice holds the file under one spelling, Bob asks under another.
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    assert_eq!(
+        f.tool(ALICE, None, "PostToolUse", "Read", "c0", "A.TXT")
+            .coverage,
+        "read_recorded"
+    );
     assert_eq!(
         f.tool(ALICE, None, "PreToolUse", "Write", "c1", "A.TXT")
             .coverage,
@@ -639,6 +669,11 @@ fn one_existing_file_under_two_spellings_is_one_file_key() {
 
     // Unicode normalisation: the key is the name as stored on disk.
     fs::write(work.join(nfc), "hello\n").unwrap();
+    assert_eq!(
+        f.tool(ALICE, None, "PostToolUse", "Read", "n0", nfd)
+            .coverage,
+        "read_recorded"
+    );
     assert_eq!(
         f.tool(ALICE, None, "PreToolUse", "Write", "n1", nfd)
             .coverage,

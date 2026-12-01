@@ -150,13 +150,31 @@ impl Fixture {
             &lifecycle("UserPromptSubmit", session, &self.root()),
         )
     }
+    /// A Claude Code `Write` of `b.txt`. A present file is read first on
+    /// `PreToolUse` so this is the write itself, not the one-time refusal
+    /// of a file the session has never seen.
     fn write(&self, session: &str, call: &str, phase: &str) -> Run {
+        let path = self.root().join("b.txt");
+        if phase == "PreToolUse" && path.is_file() {
+            assert_eq!(
+                self.run(
+                    "claude-code",
+                    &json!({
+                        "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                        "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                        "tool_input": {"file_path": path},
+                    }),
+                )
+                .coverage,
+                "read_recorded"
+            );
+        }
         self.run(
             "claude-code",
             &json!({
                 "session_id": session, "cwd": self.root(), "hook_event_name": phase,
                 "tool_name": "Write", "tool_use_id": call,
-                "tool_input": {"file_path": self.root().join("b.txt"), "content": "x"},
+                "tool_input": {"file_path": path, "content": "x"},
             }),
         )
     }

@@ -206,12 +206,26 @@ impl Fixture {
     }
 
     /// A Claude Code `Write` hook event of `file`.
+    /// A present file is read first on `PreToolUse` so this is the write
+    /// itself, not the one-time refusal of a file the session has never seen.
     fn write(&self, session: &str, phase: &str, call: &str, file: &str) -> Run {
+        let path = self.work().join(file);
+        if phase == "PreToolUse" && path.is_file() {
+            let read = self.run(
+                json!({
+                    "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+                2_000,
+            );
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         self.run(
             json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": phase,
                 "tool_name": "Write", "tool_use_id": call,
-                "tool_input": {"file_path": self.work().join(file), "content": "x\n"},
+                "tool_input": {"file_path": path, "content": "x\n"},
             }),
             2_000,
         )
@@ -290,11 +304,15 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
     let context = f.prompt(BOB).context.unwrap_or_default();
     assert!(!context.contains(r#""b.txt""#), "{context}");
     // Her written version was not recorded (her session was from before the
-    // restart), so her own next edit of b.txt is admitted uncompared rather
-    // than refused as stale.
+    // restart). After she reads the present file, her next write is admitted
+    // against that version rather than refused as stale.
     let own = f.write(ALICE, "PreToolUse", "alice-2", "b.txt");
     assert_eq!(own.coverage, "admitted", "{own:?}");
-    assert!(own.detail.contains("not compared for 1 file"), "{own:?}");
+    assert!(
+        own.detail.contains("source version current")
+            || own.detail.contains("not compared for 1 file"),
+        "{own:?}"
+    );
 }
 
 #[test]

@@ -460,10 +460,14 @@ fn written_lines_move_down_with_an_insertion_above_them() {
 fn a_whole_file_write_over_fresh_lines_is_refused_once_and_one_keeping_them_is_not() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    assert_eq!(f.read(DAVE).coverage, "read_recorded");
     // Keeps Alice's line as she wrote it and changes another: admitted.
     let keeping = f.write(DAVE, &f.content().replace("line 6", "dave 6"));
     assert_eq!(keeping.coverage, "admitted", "{keeping:?}");
-    // Replaces it, without having read the file: refused, Alice named.
+    // Replaces it, without having read the file: refused once as stale, then
+    // for unread lines, Alice named.
+    let replacing = f.write(CAROL, "carol's file\n");
+    assert_eq!(replacing.coverage, "denied_stale", "{replacing:?}");
     let replacing = f.write(CAROL, "carol's file\n");
     assert_eq!(replacing.coverage, "denied_unread", "{replacing:?}");
     let reason = replacing.reason.unwrap();

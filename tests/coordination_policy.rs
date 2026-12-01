@@ -161,6 +161,22 @@ impl Fixture {
     /// Alice's Claude Code write of `a.txt`, admitted and still open, as at
     /// a permission prompt.
     fn alice_holds(&self, call: &str) {
+        let path = self.work().join("a.txt");
+        assert_eq!(
+            self.hook(
+                "claude-code",
+                None,
+                &self.claude_event(
+                    ALICE,
+                    &format!("{call}-read"),
+                    "PostToolUse",
+                    "Read",
+                    json!({"file_path": path}),
+                ),
+            )
+            .coverage,
+            "read_recorded"
+        );
         let input = self.write_input("a.txt", "alice\n");
         let pre = self.hook(
             "claude-code",

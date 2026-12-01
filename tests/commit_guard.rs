@@ -177,9 +177,19 @@ impl Fixture {
     }
 
     /// A whole Claude Code `Write` of a new or replaced file.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write(&self, session: &str, call: &str, file: &str, content: &str) {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "content": content});
+        if path.is_file() {
+            let read = self.hook(json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         let pre = self.hook(json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call, "tool_input": input,
@@ -2312,9 +2322,23 @@ impl Fixture {
     }
 
     /// A Cursor `Write` of `file` with `content`.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn cursor_write(&self, call: &str, file: &str, content: &str) {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "content": content});
+        if path.is_file() {
+            let read = self.host(
+                "cursor",
+                &self.cursor_event(
+                    "postToolUse",
+                    "Read",
+                    &format!("{call}-read"),
+                    json!({"file_path": path}),
+                ),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         let pre = self.host(
             "cursor",
             &self.cursor_event("preToolUse", "Write", call, input.clone()),

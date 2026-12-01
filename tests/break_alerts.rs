@@ -269,15 +269,41 @@ impl World {
     }
     /// A Claude Code `Write` before it lands, then reported failed, so the
     /// file is not changed and its admission ends.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) -> Run {
-        let input = json!({"file_path": self.work().join(file), "content": content});
+        let path = self.work().join(file);
+        if path.is_file() {
+            let read = self.claude(
+                session,
+                &format!("{call}-read"),
+                "Read",
+                json!({"file_path": path}),
+                "PostToolUse",
+            );
+            assert_eq!(read.coverage, "read_recorded", "{}", read.detail);
+        }
+        let input = json!({"file_path": path, "content": content});
         let pre = self.claude(session, call, "Write", input.clone(), "PreToolUse");
         self.claude(session, call, "Write", input, "PostToolUseFailure");
         pre
     }
     /// A complete reported Claude Code write that really rewrites the file.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn rewrites(&self, session: &str, call: &str, file: &str, content: &str) {
-        let input = json!({"file_path": self.work().join(file), "content": content});
+        let path = self.work().join(file);
+        if path.is_file() {
+            let read = self.claude(
+                session,
+                &format!("{call}-read"),
+                "Read",
+                json!({"file_path": path}),
+                "PostToolUse",
+            );
+            assert_eq!(read.coverage, "read_recorded", "{}", read.detail);
+        }
+        let input = json!({"file_path": path, "content": content});
         let pre = self.claude(session, call, "Write", input.clone(), "PreToolUse");
         assert_eq!(pre.coverage, "admitted", "{}", pre.detail);
         fs::write(self.work().join(file), content).unwrap();

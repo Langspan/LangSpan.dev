@@ -171,8 +171,19 @@ impl Fixture {
     }
 
     /// A whole Claude Code `Write` of `file` with `content`.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write_content(&self, session: &str, file: &str, content: &str) {
         let call = self.call_id();
+        let path = self.work().join(file);
+        if path.is_file() {
+            let read = self.hook(json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         let pre = self.write_event(session, "PreToolUse", &call, file, content);
         assert_eq!(pre.coverage, "admitted", "{pre:?}");
         let path = self.work().join(file);
