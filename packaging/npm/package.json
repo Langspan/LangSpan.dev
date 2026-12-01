@@ -1,6 +1,6 @@
 {
   "name": "langspan",
-  "version": "0.31.2",
+  "version": "0.31.3",
   "private": true,
   "description": "The LangSpan CLI: downloads the release binary for your platform, checks its SHA-256 and runs it.",
   "license": "Apache-2.0",
