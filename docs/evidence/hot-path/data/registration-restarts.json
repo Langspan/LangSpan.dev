@@ -1,0 +1,22 @@
+{
+  "baseline": {
+    "n": 20,
+    "outcomes": {
+      "timeout": 13,
+      "no_briefing": 7
+    },
+    "median_first_ms": 1505.6306455,
+    "median_ready_ms": 802.263124845922,
+    "fresh_grants": 0
+  },
+  "candidate": {
+    "n": 20,
+    "outcomes": {
+      "timeout": 16,
+      "no_briefing": 4
+    },
+    "median_first_ms": 1506.062042,
+    "median_ready_ms": 2820.9073124453425,
+    "fresh_grants": 0
+  }
+}

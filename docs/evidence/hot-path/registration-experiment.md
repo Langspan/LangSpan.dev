@@ -24,3 +24,7 @@ Run benchmarks/hot-path/prompt_pairs.py as in profile.md. The binary digests for
 ```sh
 cargo test --release --locked --test daemon confirming_registrations_preserves_durable_individual_receipts
 ```
+
+A follow-up restarted each disposable coordinator 20 times, alternating restart order within pairs. All 40 restarts had zero surviving peer grants. Baseline timed out on 13 of its 20 first prompts, with median latency 1,505.63 ms. The prototype timed out on 16, with median latency 1,506.06 ms. Median time until status succeeded was 802 ms for baseline and 2,821 ms for the prototype. These observations do not isolate a cause. They do prevent claiming a first-prompt improvement.
+
+Six release-mode integration binaries passed 35 tests when run serially, including crash-after-ack, framing, hook deadlines, liveness and the rollback/replay check. An earlier two-thread run failed the socket-readiness test before a request was sent. The failure and the serial result are both retained. The prototype stays on its review branch while first-prompt timeouts remain unresolved.
