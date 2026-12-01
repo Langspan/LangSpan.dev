@@ -145,6 +145,79 @@ fn short_head(root: &Path) -> String {
 }
 
 #[test]
+fn a_matching_remote_main_does_not_hide_a_change_on_the_remote_default() {
+    let f = Fixture::new("default-before-main");
+    let file = "src/lib.rs";
+    f.write(
+        file,
+        &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
+    );
+    f.on_main(
+        &[(file, Some(&LIB.replace("pub a: u32,", "pub a: u64,")))],
+        "widen field",
+    );
+    let root = f.work();
+    git(
+        &root,
+        &[
+            "update-ref",
+            "refs/remotes/origin/review",
+            "refs/heads/main",
+        ],
+    );
+    git(
+        &root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/review",
+        ],
+    );
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&root, &["pack-refs", "--all"]);
+    git(&root, &["checkout", "--quiet", "--detach"]);
+    assert!(f.prompt().contains("moved under your work"));
+    assert!(!f.prompt().contains("moved under your work"));
+}
+
+#[test]
+fn the_remote_default_must_resolve_to_a_commit_before_it_outranks_main() {
+    for (kind, expect_notice) in [("blob", true), ("tag", true), ("unrelated", false)] {
+        let f = Fixture::new(kind);
+        let file = "src/lib.rs";
+        f.write(file, &LIB.replace("pub a: u32,", "pub a: u64,"));
+        f.on_main(
+            &[(file, Some(&LIB.replace("pub a: u32,", "pub a: i64,")))],
+            "change field",
+        );
+        let root = f.work();
+        let revision = match kind {
+            "blob" => "HEAD:src/lib.rs".to_owned(),
+            "tag" => {
+                git(
+                    &root,
+                    &["tag", "-a", "-m", "target", "target", "refs/heads/main"],
+                );
+                "refs/tags/target".to_owned()
+            }
+            _ => git(
+                &root,
+                &["commit-tree", "HEAD^{tree}", "-m", "other history"],
+            ),
+        };
+        git(
+            &root,
+            &["update-ref", "refs/remotes/origin/HEAD", revision.trim()],
+        );
+        assert_eq!(
+            f.prompt().contains("moved under your work"),
+            expect_notice,
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
     let f = Fixture::new("m");
     f.write(
