@@ -27,6 +27,66 @@ const BOB: &str = "00000000-0000-4000-8000-0000000000b1";
 const BOB_LATER: &str = "00000000-0000-4000-8000-0000000000b2";
 const NOTE: &str = "upload keeps its retry budget";
 
+#[test]
+fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
+    let mut home = Home::new();
+    let old = home.repo("before");
+    home.start();
+    home.ok(&[
+        "workspace",
+        "add",
+        "app",
+        text(&old),
+        "--request-id",
+        "bind",
+    ]);
+    let new = home.base.join("after");
+    fs::rename(&old, &new).unwrap();
+    let prompt = || {
+        let event = json!({"hook_event_name":"UserPromptSubmit", "session_id":ALICE,
+                           "cwd":text(&new), "prompt":"build the fixture"});
+        let output = support::hook_call(&home.state_dir(), "claude-code", "app", &new, &[], &event);
+        assert!(output.status.success());
+        let diagnostic = String::from_utf8(output.stderr).unwrap();
+        serde_json::from_str::<Value>(diagnostic.lines().last().unwrap()).unwrap()
+    };
+    let active = || {
+        let request =
+            langspan::protocol::Request::new("dashboard-read", langspan_core::Command::Dashboard);
+        let response = langspan::client::call(&home.state_dir(), &request).unwrap();
+        let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
+            panic!("unexpected dashboard response")
+        };
+        dashboard.active_agents
+    };
+    let refused = prompt();
+    assert!(
+        refused["detail"]
+            .as_str()
+            .unwrap()
+            .contains("workspace_conflict"),
+        "{refused}"
+    );
+    assert_eq!(active(), 0);
+    home.ok(&[
+        "workspace",
+        "move",
+        "app",
+        text(&new),
+        "--request-id",
+        "rebind",
+    ]);
+    let accepted = prompt();
+    assert!(
+        matches!(
+            accepted["coverage"].as_str(),
+            Some("briefed" | "no_briefing")
+        ),
+        "{accepted}"
+    );
+    assert_eq!(active(), 1);
+}
+
 struct Home {
     base: PathBuf,
     daemon: Option<Child>,

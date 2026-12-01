@@ -8,6 +8,9 @@ use langspan_core::{
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "dashboard/reply_age.rs"]
+mod reply_age;
+
 const THEM: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
