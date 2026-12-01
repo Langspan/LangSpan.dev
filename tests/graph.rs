@@ -4488,7 +4488,13 @@ fn renamed_in_another_worktree(
     (path, renamed): (&str, &str),
     (old, new): (&str, &str),
 ) -> (World, PathBuf) {
-    let w = World::with_files(Vec::new(), files);
+    // Give Git's standing check the hook's 4 s budget so a loaded runner does
+    // not time out the 250 ms production default and fall back to uncommitted
+    // rules (#954).
+    let w = World::with_files(
+        vec![("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000".into())],
+        files,
+    );
     let tree = w.linked_tree();
     for workspace in ["app", "tree"] {
         let deadline = Instant::now() + WAIT;

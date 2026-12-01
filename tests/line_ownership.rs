@@ -131,6 +131,9 @@ impl Fixture {
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
+            // The default hook budget (1.5 s) makes a hook fail open on a busy
+            // runner; pass the maximum budget the hook allows (4 s).
+            .args(["--budget-ms", "4000"])
             .args(["--workspace", "work", "--root"])
             .arg(self.base.join("work"))
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")

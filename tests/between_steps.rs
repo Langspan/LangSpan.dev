@@ -538,12 +538,13 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
         let mut args = vec!["--mode", "between-steps"];
         args.extend_from_slice(options);
         let mut child = w.hook_process(&args);
-        child
+        // The child rejects invalid options and exits before reading stdin,
+        // so writing the event can race its exit with BrokenPipe.
+        let _ = child
             .stdin
             .take()
             .unwrap()
-            .write_all(prompt_event(&w.work(), "alice").to_string().as_bytes())
-            .unwrap();
+            .write_all(prompt_event(&w.work(), "alice").to_string().as_bytes());
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{options:?}: {stderr}");
         assert!(stderr.contains("langspan_between_steps"), "{stderr}");
@@ -557,7 +558,7 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
 
     for input in [&b"not json"[..], b"[]", b"{\"hook_event_name\": 3}"] {
         let mut child = w.hook_process(&["--mode", "between-steps"]);
-        child.stdin.take().unwrap().write_all(input).unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input);
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{stderr}");
         assert!(stderr.contains("malformed host event"), "{stderr}");
