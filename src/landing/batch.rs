@@ -166,9 +166,16 @@ pub(super) fn done(state_dir: &Path, workspace_id: &str, key: &str) -> Option<Do
     read_small(&done_path(state_dir, workspace_id, key))
 }
 
-/// Up to `MAX_BATCH` waiting landings, oldest first. A file that can't be
-/// read as one is left alone.
-fn waiting(state_dir: &Path, workspace_id: &str) -> Vec<Entry> {
+/// When the landing `key`, still waiting, was recorded.
+pub(super) fn queued_ms(state_dir: &Path, workspace_id: &str, key: &str) -> Option<u64> {
+    let path = directory(state_dir, workspace_id).join(format!("{key}.json"));
+    read_small::<Entry>(&path).map(|entry| entry.queued_ms)
+}
+
+/// Up to `MAX_BATCH` waiting landings that `keep` lets land now, oldest
+/// first. A file that can't be read as one is left alone, and one `keep`
+/// refuses keeps its place for a later batch.
+fn waiting(state_dir: &Path, workspace_id: &str, keep: &dyn Fn(&Entry) -> bool) -> Vec<Entry> {
     let Ok(read) = fs::read_dir(directory(state_dir, workspace_id)) else {
         return Vec::new();
     };
@@ -188,6 +195,7 @@ fn waiting(state_dir: &Path, workspace_id: &str) -> Vec<Entry> {
         })
         .collect();
     entries.sort_by(|a, b| (a.queued_ms, &a.key).cmp(&(b.queued_ms, &b.key)));
+    entries.retain(|entry| keep(entry));
     entries.truncate(MAX_BATCH);
     entries
 }
@@ -248,9 +256,10 @@ fn prune(state_dir: &Path, workspace_id: &str) {
 /// What one gate run, or a refusal before it, gave a set of landings.
 type Settled = Vec<(Entry, Landed)>;
 
-/// Land the waiting landings while the push turn is held, through `run`.
-/// Every one ends with a result: landed, or refused with the reason, after
-/// bisection. `request_id` is the holder's; each run gets its own from it.
+/// Land the waiting landings that `keep` lets land now while the push turn
+/// is held, through `run`. Every one ends with a result: landed, or refused
+/// with the reason, after bisection. `request_id` is the holder's; each run
+/// gets its own from it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn settle(
     state_dir: &Path,
@@ -258,8 +267,9 @@ pub(super) fn settle(
     template: &Target,
     request_id: &str,
     run: &mut Run,
+    keep: &dyn Fn(&Entry) -> bool,
 ) -> Result<Settled, crate::Error> {
-    let entries = waiting(state_dir, &template.workspace_id);
+    let entries = waiting(state_dir, &template.workspace_id, keep);
     let mut runs = 0u32;
     let mut settled = Vec::new();
     try_together(

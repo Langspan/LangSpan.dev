@@ -114,13 +114,14 @@ impl World {
             .trim()
             .to_owned()
     }
-    fn run(&self, args: &[&str]) -> Output {
+    fn command(&self, args: &[&str]) -> Command {
         let path = format!(
             "{}:{}",
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        Command::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(args)
@@ -128,9 +129,40 @@ impl World {
             .env("PATH", path)
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap()
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+    /// `land COMMIT` for `s1`, waiting in line for the push turn.
+    fn land_waiting(&self, commit: &str) -> Child {
+        self.command(&[
+            "land",
+            commit,
+            "--session",
+            "s1",
+            "--wait-s",
+            "120",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+    }
+    /// The landings waiting in line for trunk's push turn, once there are
+    /// `count`.
+    fn waiting_for_turn(&self, count: usize) -> Value {
+        let started = std::time::Instant::now();
+        loop {
+            let (_, line) = self.json(&["land-queue", "app", "--onto", "trunk"]);
+            if line["waiting"].as_array().is_some_and(|w| w.len() == count) {
+                return line;
+            }
+            assert!(started.elapsed() < Duration::from_secs(60), "{line}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     fn json(&self, args: &[&str]) -> (i32, Value) {
         let output = self.run(&[args, &["--json"]].concat());
@@ -342,6 +374,92 @@ fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
     let queue = &w.live("/api/value")["queue"];
     assert_eq!(queue["waiting"], json!([]), "{queue}");
     assert_eq!(queue["last_24h"]["landed"], 2, "{queue}");
+}
+
+/// The line stops while ordinary landings wait in line for the push turn,
+/// ahead of the fix: they leave the line instead of taking a turn they may
+/// not land in, so the fix gets the next one. They keep the place they first
+/// queued in, and land in that order once a promotion passes.
+#[test]
+fn a_fix_gets_the_next_push_turn_ahead_of_ordinary_landings_waiting_when_the_line_stops() {
+    let w = World::new();
+    let red = w.hub_trunk();
+    let held = w.request(
+        "holder",
+        json!({"op": "take_turn", "workspace_id": "app", "onto": "trunk",
+            "session_id": "s1", "ttl_ms": 60000}),
+    );
+    assert_eq!(held["outcome"]["turn"]["turn_id"], "holder", "{held}");
+    let queued = std::time::Instant::now();
+    let ordinary: Vec<Child> = ["first", "second"]
+        .into_iter()
+        .map(|file| {
+            let commit = w.commit(file, &format!("feat: {file}"));
+            let child = w.land_waiting(&commit);
+            w.waiting_for_turn(usize::from(file == "second") + 1);
+            child
+        })
+        .collect();
+    // Waited in line a while before the line stopped.
+    std::thread::sleep(Duration::from_secs(5));
+
+    assert_eq!(w.promotion(&red, "FAILURE").0, 0);
+    let fix = w.commit("fix", &format!("fix: it\n\nFixes-promotion: {red}"));
+    let fixing = w.land_waiting(&fix);
+    let line = w.waiting_for_turn(1);
+    assert_eq!(w.hub_trunk(), red, "{line}");
+    for child in ordinary {
+        let output = child.wait_with_output().unwrap();
+        let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            (
+                output.status.code(),
+                &said["landing"]["result"],
+                &said["landing"]["queued"]
+            ),
+            (Some(7), &json!("line_stopped"), &json!(true)),
+            "{said}"
+        );
+    }
+
+    let released = w.request(
+        "release",
+        json!({"op": "release_turn", "workspace_id": "app", "onto": "trunk",
+            "turn_id": "holder", "attempts": []}),
+    );
+    assert_eq!(released["outcome"]["released"], true, "{released}");
+    let output = fixing.wait_with_output().unwrap();
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (output.status.code(), &said["landing"]["result"]),
+        (Some(0), &json!("landed")),
+        "{said}"
+    );
+    let fixed = w.hub_trunk();
+    let log = |count: &str| {
+        let log = git(
+            &w.base.join("hub.git"),
+            &["log", count, "--format=%s", "trunk"],
+        );
+        log.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(log("-2"), ["fix: it", "feat: b"], "the fix alone landed");
+
+    let since_queued = queued.elapsed().as_millis() as u64;
+    assert_eq!(w.promotion(&fixed, "SUCCESS").0, 0);
+    assert_eq!(log("-3"), ["feat: second", "feat: first", "fix: it"]);
+    let mut w = w;
+    let queue = &w.live("/api/value")["queue"];
+    let ran = queue["ran"].as_array().unwrap();
+    assert_eq!(ran.len(), 2, "{queue}");
+    for row in ran {
+        // Counted from when each first waited for the push turn, not from
+        // when the line stopped 5 s later; 2 s covers starting the landings.
+        assert!(
+            row["waited_ms"].as_u64().unwrap() + 2000 >= since_queued,
+            "{row}"
+        );
+    }
 }
 
 /// Issue #814: a landing held while the line is red is queued and returns at

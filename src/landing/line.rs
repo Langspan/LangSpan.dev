@@ -157,6 +157,30 @@ pub(super) fn held(
     }))
 }
 
+/// The hold on landing `commits` now, read again from the coordinator on
+/// the newest tip of `remote`'s `onto` that a landing here fetched (`base`
+/// when none has), without fetching: a landing asks before each request for
+/// the push turn, and the turn holder before each batch.
+pub(super) fn held_now(
+    state_dir: &Path,
+    root: &Path,
+    remote: &str,
+    onto: &str,
+    base: &str,
+    commits: &[String],
+) -> Result<Option<Landed>, crate::Error> {
+    let deadline = Instant::now() + REPORT_BUDGET;
+    let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
+    let fetched = format!("refs/langspan/land/{remote}/{onto}");
+    let args = ["rev-parse", "--verify", "--quiet", &fetched];
+    let tip = crate::git::output(root, &args, deadline, 128)
+        .map(|tip| String::from_utf8_lossy(&tip).trim().to_owned())
+        .ok()
+        .filter(|tip| !tip.is_empty())
+        .unwrap_or_else(|| base.to_owned());
+    held(&state, root, &tip, commits, deadline)
+}
+
 /// Tell the coordinator `session`'s landing of `commits` was held, with the
 /// files they change, so its lane in the Live view shows the hold. The hold
 /// stands whatever this does; a failure is only logged.

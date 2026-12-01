@@ -92,12 +92,15 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Queue `session`'s landing of `commits`. The same commits of the same
-/// session are queued once: asking again keeps the first place.
+/// Queue `session`'s landing of `commits`, in its place since `queued_ms`
+/// when it already waited in line for the push turn, or from now. The same
+/// commits of the same session are queued once: asking again keeps the
+/// first place.
 pub(super) fn enqueue(
     state_dir: &Path,
     session: &str,
     commits: &[String],
+    queued_ms: Option<u64>,
 ) -> Result<(), crate::Error> {
     use std::io::Write;
     let directory = directory(state_dir);
@@ -112,7 +115,7 @@ pub(super) fn enqueue(
     let entry = Waiting {
         session: session.to_owned(),
         commits: commits.to_vec(),
-        queued_ms: now_ms(),
+        queued_ms: queued_ms.unwrap_or_else(now_ms),
     };
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -323,8 +326,8 @@ mod tests {
         let state = std::env::temp_dir().join(format!("ls-land-queue-{}", std::process::id()));
         let _ = fs::remove_dir_all(&state);
         crate::local::private_directory(&state).unwrap();
-        enqueue(&state, "s1", &["a".into(), "b".into()]).unwrap();
-        enqueue(&state, "s1", &["a".into(), "b".into()]).unwrap();
+        enqueue(&state, "s1", &["a".into(), "b".into()], None).unwrap();
+        enqueue(&state, "s1", &["a".into(), "b".into()], None).unwrap();
         let ran = directory(&state).join(RAN);
         for i in 0..KEPT_RAN as u64 + 2 {
             let record = RanLanding {

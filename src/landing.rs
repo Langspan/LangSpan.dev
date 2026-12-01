@@ -12,7 +12,7 @@ mod baseline;
 mod batch;
 mod deferred;
 mod turn;
-use turn::with_turn;
+use turn::{Held, with_turn};
 pub(crate) use turn::{Run, land_batched};
 pub mod gate;
 mod hold;
@@ -1019,6 +1019,7 @@ pub fn land(
         session_id,
         wait_s,
         1,
+        None,
         |root, turn, ttl_ms, attempts| {
             // The same request may have landed while this one waited in its place.
             match read_state(state_dir).map(|state| replayed(&state)) {
@@ -1057,6 +1058,7 @@ fn wait_for_turn(
     session_id: Option<&str>,
     ttl_ms: u64,
     wait: Duration,
+    held: Held,
 ) -> Result<Result<Turn, Box<Landed>>, crate::Error> {
     let started = Instant::now();
     let busy = |reason, holder, held_ms, waiting| {
@@ -1111,6 +1113,9 @@ fn wait_for_turn(
     let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(MAX_TURN_WAIT_MS);
     let (mut joined, mut told) = (false, None);
     loop {
+        if let Some(landed) = turn::held_out(state_dir, request_id, target, joined, held)? {
+            return Ok(Err(landed));
+        }
         let queueing = TurnQueueing {
             ticket: request_id.into(),
             wait_ms,

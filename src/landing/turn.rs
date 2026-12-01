@@ -6,7 +6,9 @@ use super::{
     Check, GIT_BUDGET, Landed, LandingAttempt, SNAPSHOT_BUDGET, Target, ask, attempt, hold,
     read_state, root_in, step_id, validate, wait_for_turn,
 };
-use langspan_core::{AttemptResult, Command, MAX_LANDING_ATTEMPTS, MAX_TURN_WAIT_MS, Turn};
+use langspan_core::{
+    AttemptResult, Command, LeftQueue, MAX_LANDING_ATTEMPTS, MAX_TURN_WAIT_MS, Turn,
+};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -16,6 +18,36 @@ use std::{
 /// signature of [`attempt`] with the turn bound. `request_id` names the
 /// attempt's steps, so each run in one turn needs its own.
 pub(crate) type Run<'a> = dyn FnMut(&Target, &str) -> Result<Landed, crate::Error> + 'a;
+
+/// What holds a waiting landing out of the push turn, if anything does,
+/// asked before each request for it.
+pub(super) type Held<'a> = Option<&'a dyn Fn() -> Result<Option<Landed>, crate::Error>>;
+
+/// The hold `held` answers for a landing waiting for `target`'s push turn,
+/// taking it out of line when it `joined` one, so a turn is never granted
+/// to a landing that may not land.
+pub(super) fn held_out(
+    state_dir: &Path,
+    request_id: &str,
+    target: &Target,
+    joined: bool,
+    held: Held,
+) -> Result<Option<Box<Landed>>, crate::Error> {
+    let Some(landed) = held.map_or(Ok(None), |held| held())? else {
+        return Ok(None);
+    };
+    if joined {
+        // If this fails, the coordinator drops it when it stops asking.
+        let _ = super::cancel(
+            state_dir,
+            &target.workspace_id,
+            &target.onto,
+            request_id,
+            LeftQueue::Cancelled,
+        );
+    }
+    Ok(Some(Box::new(landed)))
+}
 
 /// Take the push turn for `target`'s branch (waiting in line up to
 /// `wait_s`), run `work` while holding and renewing it, and release it on
@@ -31,6 +63,7 @@ pub(super) fn with_turn<T>(
     session_id: Option<&str>,
     wait_s: u64,
     runs: u32,
+    held: Held,
     work: impl FnOnce(&Path, &Turn, u64, &mut Vec<LandingAttempt>) -> Result<T, crate::Error>,
 ) -> Result<Result<(Result<T, crate::Error>, u64), Landed>, crate::Error> {
     let state = read_state(state_dir)?;
@@ -52,6 +85,7 @@ pub(super) fn with_turn<T>(
         session_id,
         ttl_ms,
         Duration::from_secs(wait_s),
+        held,
     )? {
         Ok(turn) => turn,
         Err(busy) => return Ok(Err(*busy)),
@@ -97,7 +131,7 @@ pub(super) fn with_turn<T>(
 /// Land in batches (issue #886): take the push turn for `target`'s branch,
 /// then let `work` make as many runs as it needs while the turn is held,
 /// each an [`attempt`] on a target of its choosing. `runs` bounds how many.
-/// `Err(Landed)`: the turn was not taken.
+/// `Err(Landed)`: the turn was not taken, or `held` held it out of line.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn land_batched<T>(
     state_dir: &Path,
@@ -107,6 +141,7 @@ pub(crate) fn land_batched<T>(
     session_id: Option<&str>,
     wait_s: u64,
     runs: u32,
+    held: Held,
     work: impl FnOnce(&mut Run) -> Result<T, crate::Error>,
 ) -> Result<Result<T, Landed>, crate::Error> {
     validate(request_id, target, Some(check))?;
@@ -125,6 +160,7 @@ pub(crate) fn land_batched<T>(
         session_id,
         wait_s,
         runs,
+        held,
         |root, turn, ttl_ms, attempts| {
             let mut run = |target: &Target, id: &str| {
                 validate(id, target, Some(check))?;
