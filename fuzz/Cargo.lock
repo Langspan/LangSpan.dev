@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "langspan"
-version = "0.29.0"
+version = "0.29.1"
 dependencies = [
  "langspan-core",
  "langspan-graph",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-core"
-version = "0.29.0"
+version = "0.29.1"
 dependencies = [
  "serde",
 ]
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-graph"
-version = "0.29.0"
+version = "0.29.1"
 dependencies = [
  "tree-sitter",
  "tree-sitter-c",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-windows"
-version = "0.29.0"
+version = "0.29.1"
 dependencies = [
  "windows-sys",
 ]
