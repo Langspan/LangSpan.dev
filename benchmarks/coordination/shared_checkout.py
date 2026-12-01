@@ -25,8 +25,11 @@ import uuid
 GIT_SECONDS = 60
 # How many times the stand-in pushes before it gives up, as an agent would.
 MAX_PUSH_ATTEMPTS = 3
-# Sessions in one checkout contend for Git's index and ref locks.
-LOCK_RETRIES = 20
+# Sessions in one checkout contend for Git's index and ref locks. A command
+# that fails on one runs again once a peer has let it go, for up to
+# LOCK_SECONDS: a fixed number of tries ran out on a loaded machine, and the
+# session gave up before it pushed (issue #955).
+LOCK_SECONDS = GIT_SECONDS
 LOCK_WAIT_SECONDS = 0.1
 OUTPUT_BYTES = 4000
 # Words that can come before the program a simple command runs.
@@ -50,11 +53,17 @@ TEST_COMMAND = "python3 -m unittest discover -s tests"
 # A landing fetches, rebases, runs the tests and pushes, and may wait for
 # the push turn: longer than one Git command.
 LAND_SECONDS = 300
-# A lock a peer holds, a merge a peer's pull has not concluded yet, or a
+# A lock a peer holds, a merge a peer's pull has not concluded yet, a peer's
+# index write that dropped a just-staged file before `git commit`, or a
 # peer's commit that moved HEAD under `langspan commit --mine`, which then
 # commits nothing and says to run it again.
-LOCKED = re.compile(r"index\.lock|cannot lock ref|Unable to create|during a merge|not concluded your merge"
-                    r"|HEAD moved .*Run the command again")
+LOCKED = re.compile(
+    r"index\.lock|cannot lock ref|failed to lock|Unable to create|Unable to write new index file"
+    r"|could not write index|Another git process seems to be running|during a merge"
+    r"|not concluded your merge|unmerged files|resolve your current index first"
+    r"|did not match any file\(s\) known to git|HEAD moved .*Run the command again",
+    re.IGNORECASE,
+)
 IDENTITY = (("user.name", "Benchmark"), ("user.email", "benchmark@example.invalid"), ("commit.gpgsign", "false"))
 
 
@@ -285,13 +294,15 @@ def bash(command, cwd, hooks=None, seconds=GIT_SECONDS):
 
 def unlocked(commands, cwd, hooks=None):
     """Run COMMANDS in order as Bash calls, all again while one fails on
-    a lock a peer in the same checkout holds. Returns the last result."""
-    for _ in range(LOCK_RETRIES):
+    a lock a peer in the same checkout holds, for up to LOCK_SECONDS.
+    Returns the last result."""
+    deadline = time.monotonic() + LOCK_SECONDS
+    while True:
         for command in commands:
             ok, output = bash(command, cwd, hooks)
             if not ok:
                 break
-        if ok or not LOCKED.search(output):
+        if ok or not LOCKED.search(output) or time.monotonic() > deadline:
             break
         time.sleep(LOCK_WAIT_SECONDS)
     return ok, output

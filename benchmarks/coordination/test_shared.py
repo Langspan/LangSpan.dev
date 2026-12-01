@@ -200,6 +200,23 @@ class SharedUnit(unittest.TestCase):
         events = bash("a", "git commit -m 'Retry git push after fixing tests' -- shelf/a.py", "1 file changed")
         self.assertEqual(shared.push_counts(events), {"attempts": 0, "rejections": 0, "retries": 0, "landed": 0})
 
+    def test_locked_regex_matches_transient_shared_checkout_git_errors(self):
+        for message in (
+            "fatal: Unable to create '/repo/.git/index.lock': File exists.",
+            "Another git process seems to be running in this repository",
+            "fatal: Unable to write new index file",
+            "error: could not write index",
+            "error: Committing is not possible because you have unmerged files.",
+            "fatal: cannot do a partial commit during a merge.",
+            "error: cannot lock ref 'refs/heads/main': is at abc but expected def",
+            "fatal: failed to lock ref",
+            "error: pathspec 'shelf/features/value.py' did not match any file(s) known to git",
+            "HEAD moved while preparing the commit. Run the command again",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNotNone(shared.LOCKED.search(message))
+        self.assertIsNone(shared.LOCKED.search("fatal: pathspec 'missing.py' did not match any files"))
+
     def test_a_comment_ends_at_its_newline_and_the_next_command_still_counts(self):
         # Pure parsing. A comment runs to the end of its line, not further:
         # the command on the next line is its own simple command.
