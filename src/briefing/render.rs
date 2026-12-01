@@ -95,7 +95,7 @@ const OUTPUT_ROOM: usize = 160;
 
 /// Results of the automatic check run after this session's writes
 /// ([ADR 0030](../docs/adr/0030-automatic-checks-after-write-batches.md)),
-/// each with the end of its output, labelled as the command's own text.
+/// each with the end of its output, labeled as the command's own text.
 pub(crate) fn render_checks(checks: &[langspan_core::CheckNotice]) -> String {
     use langspan_core::CheckResult;
     let mut text = String::new();
@@ -265,7 +265,7 @@ fn interface_line(cause: &langspan_core::InterfaceCause) -> String {
 /// bound.
 const MENTIONING_LIMIT: usize = 300;
 
-/// The files the index says mention the changed name, labelled as a name
+/// The files the index says mention the changed name, labeled as a name
 /// lookup with its coverage. Files past `MENTIONING_LIMIT` are counted.
 fn mentioning_line(cause: &langspan_core::InterfaceCause) -> String {
     let mut files: Vec<String> = Vec::new();
@@ -370,7 +370,7 @@ fn render_failures(failures: &[langspan_core::TestFailure]) -> Option<String> {
     Some(text)
 }
 
-/// A failing test's name as a briefing lists it, labelled when it is known
+/// A failing test's name as a briefing lists it, labeled when it is known
 /// to flip.
 fn failure_name(failure: &langspan_core::TestFailure) -> String {
     let mut name = clean(&failure.test, langspan_core::MAX_TEST_NAME_BYTES);

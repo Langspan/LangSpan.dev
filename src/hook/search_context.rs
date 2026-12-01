@@ -34,7 +34,7 @@ pub(super) fn plain_name(pattern: &str) -> Option<String> {
 const SEARCH_LIMIT: usize = 800;
 
 /// Where the name a search looked for is defined, from the source index,
-/// added next to the search's own result. Repository text, so labelled as
+/// added next to the search's own result. Repository text, so labeled as
 /// data and built from the same quoted, capped parts as the code section.
 /// `None` unless the index holds every supported file at its current
 /// content and the name has a definition that fits `SEARCH_LIMIT`.

@@ -1,7 +1,7 @@
 //! Test names read from a check command's output, for learning which tests
 //! flip on unchanged code (issue #70, ADR 0030).
 //!
-//! The runner is recognised by the shape of its lines: `cargo test`
+//! The runner is recognized by the shape of its lines: `cargo test`
 //! (`test NAME ... ok|FAILED|ignored`), `go test -v` (`--- PASS: NAME (…)`,
 //! `--- FAIL: NAME (…)`, `--- SKIP: NAME (…)`) and `pytest` (`FAILED
 //! path::name`, and with `-v` or `-rA` its passing and skipped tests too).

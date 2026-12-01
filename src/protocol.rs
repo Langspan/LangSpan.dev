@@ -43,7 +43,7 @@ pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
 /// capability added from now on has `None`: only a client that names it
 /// gets it. The ADR's table lists the fields each one gates and the item
 /// that added it. No line carries a trailing comment: rustfmt aligns those
-/// across lines, so a new one would touch its neighbours.
+/// across lines, so a new one would touch its neighbors.
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),

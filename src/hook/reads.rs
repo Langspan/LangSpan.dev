@@ -230,7 +230,7 @@ pub(crate) fn grouped(n: u64) -> String {
 
 /// The outline a refused whole read is given (roadmap A11): the file's
 /// line count, then one line per definition, in line order when all fit
-/// in `OUTLINE_LIMIT` bytes and largest first when they do not, labelled
+/// in `OUTLINE_LIMIT` bytes and largest first when they do not, labeled
 /// as data. `definitions` is how many the index holds for the file; those
 /// not listed, whether the daemon or this cap left them out, are counted
 /// on one line. Names come from the repository and are cleaned and capped;

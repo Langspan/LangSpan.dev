@@ -410,7 +410,7 @@ mod host_name_tests {
     }
 }
 
-/// Only accept a recognised native host ancestor, never the short-lived hook or
+/// Only accept a recognized native host ancestor, never the short-lived hook or
 /// shell itself. Ambiguous process trees remain unknown and can be attached
 /// explicitly through the CLI. Process arguments/environment are never inspected.
 pub fn host_parent(source: &str) -> Option<ProcessIdentity> {

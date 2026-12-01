@@ -579,9 +579,9 @@ fn a_waiting_landing_can_be_cancelled_and_a_restart_empties_the_line() {
             ticket: "w1".into(),
             left: false
         },
-        "cancelling again changes nothing"
+        "canceling again changes nothing"
     );
-    // The holder is not stopped by cancelling it.
+    // The holder is not stopped by canceling it.
     assert!(matches!(
         leave(&mut state, "holder", LeftQueue::Cancelled),
         Outcome::TurnQueueLeft { left: false, .. }

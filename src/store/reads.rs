@@ -153,7 +153,7 @@ impl Store {
     }
 
     /// The daily account: the newest `TODAY_EVENTS` events at most, placed
-    /// in wall time by their generation's anchor, summarised by the core.
+    /// in wall time by their generation's anchor, summarized by the core.
     /// Reads only; it writes nothing and acknowledges no message.
     pub fn today(
         &self,

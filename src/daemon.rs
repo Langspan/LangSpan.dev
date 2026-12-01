@@ -331,7 +331,7 @@ mod unix {
         if !checks.cancel_all(CHECKS_STOP_WITHIN) {
             eprintln!(
                 "{}",
-                serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was cancelled", CHECKS_STOP_WITHIN.as_millis())})
+                serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())})
             );
         }
         std::process::exit(code)

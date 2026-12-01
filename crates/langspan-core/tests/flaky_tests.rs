@@ -1,7 +1,7 @@
 //! Tests that flip on unchanged code (issue #70, ADR 0030): two results of
 //! one check on one tree, with no recorded write between, that disagree
 //! about a test are one flip; enough flips make the test known to flip, and
-//! a failure of it is labelled so, without ever counting as a pass.
+//! a failure of it is labeled so, without ever counting as a pass.
 use langspan_core::{
     CheckReport, CheckResult, Command, FLAKY_DECAY_RUNS, Outcome, State, TestFailure, TestResults,
     ToolIdentity, ToolResult, apply, decide,
@@ -284,7 +284,7 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
     let second = || Some("2".repeat(64));
     let failed = || failing(&["net::times_out"], &[]);
     let writes = Some(0);
-    // Both are summarised `cargo test`: their identities differ.
+    // Both are summarized `cargo test`: their identities differ.
     record_as(
         &mut state,
         "c1",
@@ -475,7 +475,7 @@ fn after_two_flips_a_failure_is_labelled_with_its_counts_and_is_still_a_failure(
     assert_eq!(history(&state, "net::times_out"), Some((2, 2)));
     let failures = notice_failures(&state);
     assert_eq!(failures.len(), 2, "{failures:?}");
-    let label = failures[0].flaky.as_ref().expect("labelled");
+    let label = failures[0].flaky.as_ref().expect("labeled");
     assert_eq!(
         (failures[0].test.as_str(), label.flips, label.runs),
         ("net::times_out", 2, 2)
@@ -606,7 +606,7 @@ fn forgetting_a_test_drops_its_last_result_so_no_flip_is_counted_against_it() {
         "{outcome:?}"
     );
     // Fail, forget, pass, fail on one unchanged tree: only the pass and the
-    // failure after the forget are compared, one flip, so it is unlabelled.
+    // failure after the forget are compared, one flip, so it is unlabeled.
     record(&mut state, "c3", &tree('b'), passing(), None, 400);
     assert_eq!(history(&state, "net::times_out"), None);
     record(&mut state, "c4", &tree('b'), failed(), None, 500);

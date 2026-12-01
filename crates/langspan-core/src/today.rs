@@ -9,7 +9,7 @@
 //! is placed at the time of the event before it in the same generation (at
 //! the start of the generation when there is none). Events of a generation
 //! started by a build before the anchor have no wall time: they are counted
-//! as `undated` and summarised nowhere.
+//! as `undated` and summarized nowhere.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -371,7 +371,7 @@ struct Tally {
     files: BTreeSet<String>,
 }
 
-/// Summarise a window. Pure: every time and every event is supplied.
+/// Summarize a window. Pure: every time and every event is supplied.
 pub fn today(state: &State, query: &TodayQuery<'_>) -> Today {
     let window = query.window;
     let ours = |workspace: Option<&str>| match query.workspace_id {

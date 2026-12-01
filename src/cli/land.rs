@@ -260,7 +260,7 @@ fn print_landed(
                         "waited {wait_s} s for the push turn, as long as --wait-s allows; {held}{line}"
                     ),
                     Unavailable::Cancelled => format!(
-                        "this landing was cancelled while it waited for the push turn (or it stopped asking for longer than 15 s); {held}{line}"
+                        "this landing was canceled while it waited for the push turn (or it stopped asking for longer than 15 s); {held}{line}"
                     ),
                 }
             );

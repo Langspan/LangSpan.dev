@@ -234,7 +234,7 @@ pub(crate) fn flaky_tests(
             test, forgotten, ..
         } => {
             if forgotten {
-                println!("Forgot what was learned about {test}; its next failure is not labelled.");
+                println!("Forgot what was learned about {test}; its next failure is not labeled.");
             } else {
                 println!("Nothing was learned about {test}; nothing changed.");
             }

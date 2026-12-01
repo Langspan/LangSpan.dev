@@ -1,7 +1,7 @@
 //! The worked example a prompt is offered (roadmap C11, issue #48): after
 //! the code briefing, one line naming who did a task like this one, that
 //! its check passed, and what it added and used. Names, paths and
-//! signatures only, never code; repository and prompt text, labelled and
+//! signatures only, never code; repository and prompt text, labeled and
 //! quoted as data.
 //!
 //! The daemon lists the workspace's examples with what its index says of

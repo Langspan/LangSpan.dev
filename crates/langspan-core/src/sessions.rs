@@ -188,7 +188,7 @@ pub struct SessionActivity {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inflight_told: Vec<String>,
     /// The host reported the session over. Its recent edits stay relevant to
-    /// peers until they age out; they are labelled as a finished session's.
+    /// peers until they age out; they are labeled as a finished session's.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ended: bool,
     /// The session wrote a file since its last tool batch or stop: the next

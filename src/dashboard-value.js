@@ -239,7 +239,7 @@ var LangSpanValue = (function () {
 
   // One chart of `rows`: gridlines, a label at each local day's first
   // window, bars side by side (`bars`), stacked (`stack`) or lines (`line`),
-  // a bar above the target in its series' `over` colour where it has one,
+  // a bar above the target in its series' `over` color where it has one,
   // the target, the dotted trend of the first series (of the total, for a
   // stack), and one hover title per window. `empty` when no window has a
   // value above zero, or with `zero` (a rate, where zero is a reading) when

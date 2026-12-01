@@ -968,7 +968,7 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
     assert!(text.contains("land-3 stopped waiting"), "{text}");
     let (code, _, text) = finish(third);
     assert_eq!(code, 7, "{text}");
-    assert!(text.contains("cancelled"), "{text}");
+    assert!(text.contains("canceled"), "{text}");
     // Cancelling again changes nothing and says so.
     let (code, text) = w.cli(&[
         "land-cancel",
@@ -2018,7 +2018,7 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
     assert_eq!(cancelled["left"], true, "{cancelled}");
     let (code, _, text) = finish(waiter);
     assert_eq!(code, 7, "{text}");
-    assert!(text.contains("cancelled"), "{text}");
+    assert!(text.contains("canceled"), "{text}");
     let (code, _, text) = finish(first);
     assert_eq!(code, 0, "{text}");
     client.cancel().await.unwrap();

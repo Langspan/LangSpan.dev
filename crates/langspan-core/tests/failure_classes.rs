@@ -200,7 +200,7 @@ fn without_a_baseline_or_without_named_tests_nothing_is_classified() {
     assert_eq!(classes(first), [("parser::keeps_order".into(), None)]);
     assert!(first.fixed.is_empty() && first.writers.is_empty());
 
-    // An output no parser recognised: no classes, whatever the baseline.
+    // An output no parser recognized: no classes, whatever the baseline.
     let mut state = ready(&["alice"]);
     record(&mut state, "c0", &tree('a'), Some(passing()), &[]);
     write(&mut state, "alice", "w1");

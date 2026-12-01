@@ -103,7 +103,7 @@ impl Runs {
         !self.lock().is_empty()
     }
     /// Cancels every running check and waits up to `limit` for them to
-    /// end. A cancelled command's process group is killed within about a
+    /// end. A canceled command's process group is killed within about a
     /// tenth of a second. Returns whether they all ended in time; a run
     /// that did not, such as one held in a working-tree snapshot, has the
     /// process group of the command it has going killed here.

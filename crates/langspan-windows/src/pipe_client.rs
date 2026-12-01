@@ -48,7 +48,7 @@ const BUSY_RETRY: Duration = Duration::from_millis(20);
 /// of the stream.
 pub struct PipeStream {
     pipe: OwnedHandle,
-    /// Signalled when an overlapped operation completes.
+    /// Signaled when an overlapped operation completes.
     event: OwnedHandle,
     deadline: Instant,
 }
@@ -93,7 +93,7 @@ pub fn connect_pipe(name: &str, deadline: Instant) -> io::Result<PipeStream> {
     };
     verify_server_owner(pipe.as_handle(), name)?;
     // SAFETY: no security attributes or name; a manual-reset event that
-    // starts unsignalled.
+    // starts unsignaled.
     let event = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
     if event.is_null() {
         return Err(io::Error::last_os_error());
@@ -187,7 +187,7 @@ fn remaining_ms(deadline: Instant) -> io::Result<u32> {
 
 impl PipeStream {
     /// Starts one overlapped read or write with `start`, then waits for it
-    /// until the deadline. An operation still running then is cancelled and
+    /// until the deadline. An operation still running then is canceled and
     /// waited for, since it owns the buffer and `overlapped` until it ends.
     fn transfer(
         &mut self,
@@ -213,7 +213,7 @@ impl PipeStream {
                 let mut moved = 0u32;
                 // SAFETY: `overlapped` is the operation's own and outlives it:
                 // GetOverlappedResult with bWait set returns only once the
-                // cancelled operation has ended.
+                // canceled operation has ended.
                 unsafe {
                     CancelIoEx(pipe, &overlapped);
                     GetOverlappedResult(pipe, &overlapped, &mut moved, 1);

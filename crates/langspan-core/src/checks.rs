@@ -330,7 +330,7 @@ pub struct CheckNotice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timed_out_s: Option<u32>,
     pub tail: String,
-    /// The failing tests its output named, each labelled when it is known
+    /// The failing tests its output named, each labeled when it is known
     /// to flip on unchanged code. Empty when no test was named.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failures: Vec<TestFailure>,
@@ -450,7 +450,7 @@ pub struct TurnQueueing {
     /// How long it waits at most, 1 ms to `MAX_TURN_WAIT_MS`.
     pub wait_ms: u64,
     /// True once it has been told it is waiting: if it is no longer in the
-    /// queue, it was cancelled or dropped, and does not join again.
+    /// queue, it was canceled or dropped, and does not join again.
     pub joined: bool,
 }
 
@@ -907,7 +907,7 @@ pub(crate) fn decide_record_check(
         tests: kept.clone().filter(|_| unchanged),
     }];
     // What this record teaches about tests that flip, learned on a
-    // copy so that its notice is labelled with it.
+    // copy so that its notice is labeled with it.
     let mut learning = state
         .test_learning
         .get(workspace_id)
@@ -1343,7 +1343,7 @@ pub(crate) fn decide_leave_turn_queue(
     if *reason == LeftQueue::Stopped {
         return Err(error(
             "invalid_reason",
-            "A landing is taken out of the queue as cancelled or timed out; the coordinator decides when one has stopped",
+            "A landing is taken out of the queue as canceled or timed out; the coordinator decides when one has stopped",
         ));
     }
     let left = state

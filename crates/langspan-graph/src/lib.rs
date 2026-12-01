@@ -186,7 +186,7 @@ pub struct Symbol {
     pub line: u32,
     pub end_line: u32,
     /// The declaration up to its body, on one line. Two versions of a symbol
-    /// with the same signature text may still differ in behaviour.
+    /// with the same signature text may still differ in behavior.
     pub signature: String,
     /// Visible outside its file by the language's own rule: `pub` in Rust,
     /// `export` in TypeScript, a capital in Go, no leading underscore in
@@ -932,7 +932,7 @@ pub struct SymbolChange {
 /// `u32` and `u 32` still differ. The same rule holds for all four languages:
 /// in each, a trailing comma in a parameter, type-parameter or `where` list is
 /// optional and spacing around punctuation carries no meaning. One trailing
-/// comma is not optional: the only comma of a parenthesised group that is not
+/// comma is not optional: the only comma of a parenthesized group that is not
 /// a parameter or argument list, as in Python's `(1,)` or Rust's `(u32,)`,
 /// makes it a one-element tuple, and `(1)` is something else. A parenthesis
 /// right after a name or a closing `>` opens a parameter or argument list;
@@ -953,7 +953,7 @@ fn comparable(signature: &str) -> String {
     }
     let mut result = String::with_capacity(out.len());
     let chars: Vec<char> = out.chars().collect();
-    // Per open bracket: whether it is a parenthesised group (not a list
+    // Per open bracket: whether it is a parenthesized group (not a list
     // after a name), and how many commas it holds so far.
     let mut open: Vec<(bool, usize)> = Vec::new();
     for (index, &c) in chars.iter().enumerate() {

@@ -36,7 +36,7 @@ pub enum Role {
     Value,
 }
 
-/// A parenthesised list a new last item can be added to. A list that
+/// A parenthesized list a new last item can be added to. A list that
 /// cannot take one, because it ends in a spread, a keyword, a default, a
 /// variadic or C's `void`, or is not in parentheses, is `None` in `Role`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +57,7 @@ const LAST_ONLY: [&str; 6] = [
     "positional_separator",
 ];
 
-/// Kinds of a parenthesised list of parameters or arguments.
+/// Kinds of a parenthesized list of parameters or arguments.
 const LISTS: [&str; 5] = [
     "arguments",
     "argument_list",
