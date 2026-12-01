@@ -328,6 +328,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             base,
             regions,
             overwrites,
+            whole_file,
             keys,
             called,
         } => Ok(Command::AdmitTool {
@@ -338,6 +339,7 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             base: prepare_files(state, session_id, base)?,
             regions: prepare_regions(state, session_id, regions)?,
             overwrites: prepare_overwrites(state, session_id, overwrites)?,
+            whole_file: whole_file.clone(),
             keys: prepare_writes(state, session_id, keys)?,
             called: prepare_called(state, session_id, called),
         }),

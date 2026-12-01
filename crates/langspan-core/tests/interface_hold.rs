@@ -148,6 +148,7 @@ fn write(
             base: Vec::new(),
             regions: Vec::new(),
             overwrites: Vec::new(),
+            whole_file: Vec::new(),
             keys: Vec::new(),
             called: called.to_vec(),
         },

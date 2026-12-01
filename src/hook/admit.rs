@@ -57,6 +57,7 @@ impl Session<'_> {
                     base: base.clone(),
                     regions: regions.clone(),
                     overwrites: overwrites.clone(),
+                    whole_file: Vec::new(),
                     keys: Vec::new(),
                     called: called.clone(),
                 },

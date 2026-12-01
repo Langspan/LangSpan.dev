@@ -101,6 +101,7 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
         base,
         regions,
         overwrites: Vec::new(),
+        whole_file: Vec::new(),
         keys: Vec::new(),
         called: Vec::new(),
     }
