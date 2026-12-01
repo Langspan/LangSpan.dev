@@ -252,7 +252,9 @@ fn the_landing_gate_runs_ci_s_full_lane_not_only_the_pull_request_lane() {
     let check = squeeze(&fs::read_to_string("scripts/check.sh").unwrap());
     let suite = squeeze(&fs::read_to_string("scripts/test-foreign-home.sh").unwrap());
     assert!(check.contains("cargo clippy --workspace --all-targets --locked -- -D warnings"));
-    assert!(check.contains("LANGSPAN_CHECK_LANE is '$lane'; set it to fast, full, build, shard, lint or leftovers"));
+    assert!(check.contains(
+        "LANGSPAN_CHECK_LANE is '$lane'; set it to fast, full, build, shard, lint or leftovers"
+    ));
     assert!(suite.contains("cargo nextest run --workspace --locked --no-run"));
     assert!(suite.contains("LANGSPAN_TEST_EXTRACT_TO"));
 }
