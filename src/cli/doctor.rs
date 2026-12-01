@@ -358,7 +358,7 @@ pub(crate) fn findings(
                         Vendor::Codex =>
                             ". Codex runs project hooks only after you approve them in its own review.",
                         Vendor::Cursor =>
-                            ". Cursor: built from documentation, not yet verified on a real Cursor (ADR 0032); Cursor runs project hooks only in a trusted workspace.",
+                            ". Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified; Cursor runs project hooks only in a trusted workspace.",
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
                         // Not in `Vendor::ALL`: see `gemini_leftovers`.

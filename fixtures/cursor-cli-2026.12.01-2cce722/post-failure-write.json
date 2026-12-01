@@ -1,0 +1,23 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-0000000000c1",
+  "cursor_version": "2026.12.01-2cce722",
+  "duration": 0,
+  "error_message": "LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: [\"notes.txt\"] held by session capture-repo-jsJ8K6.holder (admission capture-repo-jsJ8K6-hold): \"notes.txt\" is held as the whole file; Choose other work or retry this edit later.",
+  "failure_type": "permission_denied",
+  "generation_id": "00000000-0000-4000-8000-0000000000e1",
+  "hook_event_name": "postToolUseFailure",
+  "is_interrupt": false,
+  "model": "default",
+  "session_id": "00000000-0000-4000-8000-0000000000c1",
+  "tool_input": {
+    "content": "replacement\n",
+    "file_path": "/work/demo/a.txt"
+  },
+  "tool_name": "Write",
+  "tool_use_id": "tool_0001",
+  "transcript_path": null,
+  "user_email": null,
+  "workspace_roots": [
+    "/work/demo"
+  ]
+}

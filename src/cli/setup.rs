@@ -158,7 +158,7 @@ pub fn hooks(
     }
     if vendor == install::Vendor::Cursor && install {
         println!(
-            "Cursor: built from documentation, not yet verified on a real Cursor (ADR 0032). Cursor runs project hooks only in a trusted workspace. These files hold paths on this machine; Cursor's project files are often committed, so keep LangSpan's entries out of a commit."
+            "Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor runs project hooks only in a trusted workspace. These files hold paths on this machine; Cursor's project files are often committed, so keep LangSpan's entries out of a commit."
         );
     }
     if vendor == install::Vendor::Codex && install {
@@ -799,7 +799,7 @@ pub fn user_install(
                     emptied(Vendor::ClaudeCode),
                 ));
                 if install && vendor == Vendor::Cursor {
-                    notes.push("Cursor: built from documentation, not yet verified on a real Cursor (ADR 0032). Cursor asks before it first uses an MCP server; approve `langspan` there.".into());
+                    notes.push("Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified. Cursor asks before it first uses an MCP server; approve `langspan` there.".into());
                 }
                 if install && vendor == Vendor::Antigravity {
                     notes.push(format!(

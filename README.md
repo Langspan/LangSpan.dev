@@ -128,7 +128,7 @@ Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigrav
 | Claude Code | Verified on a real host |
 | Codex | Verified on a real host (codex-cli 0.171.0) |
 | Antigravity | Verified on a real host (Antigravity CLI `agy` 1.5.14), with [two limits](docs/usage/connect-a-native-agent.md#antigravity) |
-| Cursor | Built from documentation; not yet verified on a real host |
+| Cursor | CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified |
 | Hermes agent | Checked against a real run of Hermes v0.23.5; installed only when named |
 
 Each host has a page: [Claude Code](docs/hosts/claude-code.md), [Codex](docs/hosts/codex.md), [Cursor](docs/hosts/cursor.md), [Antigravity](docs/hosts/antigravity.md) and [Hermes](docs/hosts/hermes.md). [Host evidence](docs/reference-overview.md#current-availability) lists what each run covered.

@@ -1,11 +1,11 @@
 //! Cursor hook adapter: `preToolUse` admission, post-tool observation and
 //! session lifecycle ([ADR 0032](../docs/adr/0032-cursor-adapter.md)).
 //!
-//! Built from Cursor's documentation (<https://cursor.com/docs/agent/hooks>,
-//! read 24 November 2026) and the bundled JavaScript of the installed
-//! `cursor-agent` 2026.11.22-e9042b2. It has **not** been verified against a
-//! real Cursor run: the fixtures in `fixtures/cursor-constructed` are
-//! constructed, not captured.
+//! Verified against a real `cursor-agent` 2026.12.01-2cce722 capture
+//! (`fixtures/cursor-cli-2026.12.01-2cce722/`). Remaining constructed
+//! fixtures cover events that capture did not fire (`beforeSubmitPrompt`,
+//! `Delete`) or need for shell write-admission tests. The Cursor **editor**
+//! is still unverified.
 //!
 //! Like the other adapters it never answers `allow` and never exits 2. It
 //! answers `deny` only for a known conflict or a stale source, in Cursor's
@@ -31,11 +31,9 @@ pub const READ_TOOL: &str = "Read";
 pub const SHELL_TOOL: &str = "Shell";
 /// The captured `preToolUse` event of a real Cursor `Write`, relative to the
 /// repository root, that the write-time break check is enabled by
-/// ([ADR 0029](../docs/adr/0029-break-alerts-at-write-time.md)). None yet:
-/// the adapter is built from documentation, and a check whose alert might
-/// never reach the model would still use up its notice. A test fails when a
-/// captured `pre-write.json` appears and this does not name it.
-pub const CAPTURED_WRITE: Option<&str> = None;
+/// ([ADR 0029](../docs/adr/0029-break-alerts-at-write-time.md)).
+pub const CAPTURED_WRITE: Option<&str> =
+    Some("fixtures/cursor-cli-2026.12.01-2cce722/pre-write.json");
 /// A completed `Grep` shows peers the path it searched (roadmap A13), read
 /// from its `path` input; its pattern is never read. The input's shape is
 /// taken from Cursor's documentation and not yet seen from a real Cursor.
@@ -370,9 +368,15 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> HostEvent {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures/cursor-constructed")
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let captured = root
+            .join("fixtures/cursor-cli-2026.12.01-2cce722")
             .join(name);
+        let path = if captured.is_file() {
+            captured
+        } else {
+            root.join("fixtures/cursor-constructed").join(name)
+        };
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 

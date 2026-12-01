@@ -42,7 +42,7 @@ With the default host configuration locations, installation updates:
 | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` | `mcpServers.langspan` in `~/.claude.json` |
 | Codex | `~/.codex/hooks.json` | A marked `[mcp_servers.langspan]` table in `~/.codex/config.toml` |
-| Cursor (built from documentation, not yet verified on a real Cursor) | `~/.cursor/hooks.json` | `mcpServers.langspan` in `~/.cursor/mcp.json` |
+| Cursor (CLI verified on cursor-agent 2026.12.01-2cce722; editor not yet verified) | `~/.cursor/hooks.json` | `mcpServers.langspan` in `~/.cursor/mcp.json` |
 | Antigravity (verified on a real Antigravity CLI 1.5.14) | `~/.gemini/config/hooks.json` | `mcpServers.langspan` in `~/.gemini/config/mcp_config.json` |
 
 ### Which hosts and what is kept
@@ -278,13 +278,13 @@ drops out of the line. Without a registered Codex session nothing is recorded.
 
 ### Cursor
 
-Cursor: built from documentation, not yet verified on a real Cursor. Its
-installer writes `.cursor/hooks.json` and registers `langspan mcp` in
-`.cursor/mcp.json`.
+Cursor CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not
+yet verified. Its installer writes `.cursor/hooks.json` and registers
+`langspan mcp` in `.cursor/mcp.json`.
 
 | Aspect | Detail |
 | --- | --- |
-| Hooks | `preToolUse`, `postToolUse` and `postToolUseFailure` for `Write`, `Delete` and `Shell`, `postToolUse` also for `Read`; `sessionStart`, `beforeSubmitPrompt` and `sessionEnd`. |
+| Hooks | `preToolUse`, `postToolUse` and `postToolUseFailure` for `Write`, `Delete` and `Shell`, `postToolUse` also for `Read`; `sessionStart`, `beforeSubmitPrompt` and `sessionEnd`. On cursor-agent 2026.12.01-2cce722 under `-p`, `beforeSubmitPrompt` did not fire; keep it installed for interactive and editor paths ([capture README](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md)). |
 | Trust | Cursor runs project hooks only in a trusted workspace and asks before it first uses an MCP server. |
 | Commits | Both files are often committed, and LangSpan's entries hold paths on this machine: keep them out of a commit. |
 | `Write` | States a whole file, so the file is held whole. |

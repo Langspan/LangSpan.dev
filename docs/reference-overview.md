@@ -269,8 +269,8 @@ Other settings, hooks and MCP servers are left as they are, and an existing
 `langspan` server that LangSpan did not write stops the install with nothing
 written. Codex runs a new hook only after you review and trust it with
 `/hooks`. With `--hosts cursor`, or when `~/.cursor` exists, it also writes
-`~/.cursor/hooks.json` and `~/.cursor/mcp.json`. Cursor: built from
-documentation, not yet verified on a real host
+`~/.cursor/hooks.json` and `~/.cursor/mcp.json`. Cursor CLI verified on
+cursor-agent 2026.12.01-2cce722; the editor is not yet verified
 ([ADR 0032](adr/0032-cursor-adapter.md)). Antigravity: verified on a real
 Antigravity CLI 1.5.14 ([ADR 0035](adr/0035-antigravity-adapter.md)).
 
@@ -302,7 +302,7 @@ This is a dry run. Add `--apply` to install the reviewed settings. Replace
 adapters, then complete the host's own hook trust flow. Open your agent
 normally. `cursor` writes `.cursor/hooks.json` and `.cursor/mcp.json`;
 `antigravity` writes `.agents/hooks.json` and `.agents/mcp_config.json`.
-Cursor: built from documentation, not yet verified on a real host.
+Cursor CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not yet verified.
 
 Sessions coordinating local edits use the same daemon and state directory. By
 default, briefings can include the first line of a peer's prompt as its task
@@ -358,7 +358,7 @@ without rereading the changed file.
 | --- | --- |
 | Claude Code | `Edit` / `Write` coordination, completed `Read` tracking and peer briefing. [M2 edit evidence](evidence/m2-claude-code/README.md); [native SessionStart briefing receipt](evidence/m4-briefing/README.md). The end of a reply (`Stop`, `StopFailure`, `SubagentStop`) releases the reply's open holds, and each tool batch (`PostToolBatch`) is recorded and can carry news; these events were [observed on Claude Code 2.1.330](evidence/turn-events/README.md). |
 | Codex | Verified on a real Codex (codex-cli 0.171.0) on 25 November 2026: its hooks fire; an `apply_patch` over a function another session holds is refused, naming that session and function; LangSpan's own stale-source refusal fires and the retry after a re-read is admitted; a linked worktree with its own install is coordinated; the skill's `AGENTS.md` section is read; `langspan commit --mine` from Codex's shell commits only its hunks once Codex's sandbox may write `.git`. [Codex real-host evidence](evidence/codex-real-host/README.md). Codex reports no reads, so its first edit of a file is not compared. Codex ties hook trust to the exact path: a session resumed under another path to the same folder runs no LangSpan hook (#129). |
-| Cursor | Built from documentation, not yet verified on a real Cursor. `Write`, `Delete` and `Shell` are admitted, completed `Read`s recorded, and sessions briefed, all through `.cursor/hooks.json`. Tested with constructed events, the real daemon and Git, and the installed command run the way Cursor CLI 2026.11.22 runs it. No Cursor run has been captured. [Scope, sources and capture steps](adr/0032-cursor-adapter.md). |
+| Cursor | CLI verified on cursor-agent 2026.12.01-2cce722 ([capture fixtures](../fixtures/cursor-cli-2026.12.01-2cce722/README.md)): held `Write` refused, lifecycle and Read/Write/Shell hooks observed; the editor is not yet verified. `Write`, `Delete` and `Shell` are admitted, completed `Read`s recorded, and sessions briefed through `.cursor/hooks.json`. [Scope, sources and capture steps](adr/0032-cursor-adapter.md). |
 | Antigravity | LangSpan's Google host. Verified on a real Antigravity CLI (`agy`) 1.5.14: an `edit_file` is allowed, leased and completed after its recorded `read_file`; a harmless `git diff` runs; an `edit_file` and a shell append to a file another session holds are refused and the model stops; an edit after an outside change is refused as stale and the retry after a re-read is admitted; an empty `mcp_config.json` installs cleanly with `doctor` OK; Antigravity honored all 7 allow answers. [Real-host evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496). Limits: `admit --ttl-ms` is capped at 60 seconds, and a resumed conversation sends no `SessionStart` (its first `PreInvocation` registers it). Linked worktrees, subagents and mixed-host runs are not yet observed. [Scope and what is unverified](adr/0035-antigravity-adapter.md). |
 | Gemini CLI | Support removed (Google deprecated Gemini CLI for the Antigravity CLI). `langspan uninstall --hosts gemini-cli --apply` removes an earlier install. [Removal](adr/0033-gemini-cli-adapter.md#removal). |
 | Shell commands | Each host's shell tool (`Bash`; Cursor's `Shell`; Antigravity's `run_command`), partly: literal writes (`> file`, `sed -i`, `mv`, `rm`, a heredoc rewrite `cat > file <<'EOF'`, …) are held or refused like an edit before they run; other commands' changes are found afterwards by comparing Git status and recorded as the session's edits, or reported as not observed. Tested with the real daemon and Git; not yet on a host. [Scope and limits](adr/0011-shell-writes.md). |
