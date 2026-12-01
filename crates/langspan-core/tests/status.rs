@@ -487,3 +487,36 @@ fn scan_failures_past_a_frame_are_left_out_and_restored_on_request() {
     langspan_core::restore_status(&mut view, &mut summary, &state, &["scan_failures"]);
     assert_eq!(view.scan_failures().len(), 300);
 }
+
+#[path = "support/status_projection.rs"]
+mod status_projection;
+
+proptest::proptest! {
+    #[test]
+    fn default_status_projects_open_admissions_and_counts_closed_ones(
+        rows in proptest::collection::vec((0u8..8, 0usize..4), 0..65),
+    ) {
+        let dispositions = ["active", "completed", "expired", "invalidated"];
+        let rows: Vec<_> = rows.iter().map(|&(owner, index)| (owner, dispositions[index])).collect();
+        status_projection::check(&rows);
+    }
+}
+
+#[test]
+fn every_status_projection_through_three_admissions_and_two_owners() {
+    let dispositions = ["active", "completed", "expired", "invalidated"];
+    let mut checked = 0;
+    for length in 0..=3 {
+        for mut assignment in 0..8usize.pow(length) {
+            let mut rows = Vec::new();
+            for _ in 0..length {
+                let choice = assignment % 8;
+                rows.push(((choice / 4) as u8, dispositions[choice % 4]));
+                assignment /= 8;
+            }
+            status_projection::check(&rows);
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 585);
+}
