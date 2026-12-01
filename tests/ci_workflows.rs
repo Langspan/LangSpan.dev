@@ -360,7 +360,11 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
         assert_eq!(numbers, (1..=numbers.len()).collect::<Vec<_>>(), "{matrix}");
         // Six shards with dry runs skipped: measured balance beats four, and
         // eight hits the longest remaining unit on Linux (docs/evidence/ci/shards.md).
-        assert_eq!(numbers.len(), 6, "{tests} should use six time shards, got {matrix}");
+        assert_eq!(
+            numbers.len(),
+            6,
+            "{tests} should use six time shards, got {matrix}"
+        );
         // A shard neither restores nor saves the build cache.
         assert!(
             !shards.contains("actions/cache"),
@@ -818,12 +822,54 @@ fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr
-            .contains(
-                "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard, lint or leftovers",
-            ),
+        stderr.contains(
+            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard, lint or leftovers",
+        ),
         "{stderr}"
     );
+}
+
+/// The landing gate's join of its parallel shards and TypeScript client, run
+/// as written against children that exit with the given codes. The last code
+/// is the TypeScript client's. Returns what the block leaves in `status` and
+/// `named_only`.
+fn gate_join(codes: &[i32]) -> String {
+    let gate = read("scripts/land-gate.sh");
+    let start = gate
+        .find("\n  status=0\n")
+        .expect("the gate's join starts with status=0");
+    let end = gate[start..]
+        .find("\n  if [ \"$status\" != 0 ] || [ -n \"$named_only\" ]; then")
+        .expect("the gate prints the shard logs after its join")
+        + start;
+    let dir = temp_dir("gate-join");
+    let mut script = format!(
+        "target={}\nmkdir -p \"$target/land-gate-shards\"\n",
+        dir.display()
+    );
+    script.push_str(": >\"$target/land-gate-shards/typescript.log\"\npids=\n");
+    let (ts, shards) = codes.split_last().unwrap();
+    for code in shards {
+        script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
+    }
+    script.push_str(&format!("(exit {ts}) &\nts_pid=$!\n"));
+    script.push_str(&gate[start..end]);
+    script.push_str("\necho \"status=$status named_only=${named_only:-no}\"\n");
+    let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout.lines().last().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn the_landing_gate_fails_when_any_shard_or_the_typescript_client_fails() {
+    // 1 December 2026: `if ! wait "$pid"; then st=$?` read the negation's 0,
+    // so a failed shard or TypeScript client left the gate green.
+    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
+    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
+    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
+    assert_eq!(gate_join(&[0, 2, 0, 3]), "status=2 named_only=no");
+    assert_eq!(gate_join(&[0, 86, 0, 0]), "status=0 named_only=yes");
 }
 
 /// Runs check.sh outside the repository with `env`; returns (exit code,

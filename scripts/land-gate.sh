@@ -126,18 +126,19 @@ ci_full_lane() {
 
   status=0
   named_only=
+  # `if ! wait` would leave $? as the negation's 0, so read wait's own status.
   for pid in $pids; do
-    if ! wait "$pid"; then
-      st=$?
-      if [ "$st" = 86 ]; then
-        named_only=yes
-      else
-        status=$st
-      fi
+    st=0
+    wait "$pid" || st=$?
+    if [ "$st" = 86 ]; then
+      named_only=yes
+    elif [ "$st" != 0 ]; then
+      status=$st
     fi
   done
-  if ! wait "$ts_pid"; then
-    ts_st=$?
+  ts_st=0
+  wait "$ts_pid" || ts_st=$?
+  if [ "$ts_st" != 0 ]; then
     echo "land-gate: --- TypeScript client ---"
     cat "$target/land-gate-shards/typescript.log"
     if [ "$status" = 0 ]; then
