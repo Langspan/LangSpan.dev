@@ -3,10 +3,11 @@
 
 use crate::rewrite::word_matches;
 use langspan_core::{GraphCoverage, SymbolRef};
-use langspan_graph::{Language, name_sites};
+use langspan_graph::{Language, Site, name_sites};
+use std::{borrow::Cow, ops::Range};
 
 /// Files that mention either name, at most; past it nothing is applied.
-pub const MAX_FILES: usize = 256;
+pub(super) const MAX_FILES: usize = 256;
 
 /// The rename asked for: one definition's name, and its new name.
 pub struct Names<'a> {
@@ -67,38 +68,20 @@ pub struct Mention {
     pub why: Why,
 }
 
-/// Why a mention is not changed.
+/// Why a mention is not changed. Non-blocking variants are left in place;
+/// all others refuse `--apply`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Why {
-    /// In a comment or a string of an indexed file: left, never blocks.
     NotCode,
-    /// In a file the index has no grammar for: left, never blocks.
     NotIndexed,
-    /// Written as a member (`a.name`) while the definition is not a
-    /// method: which definition it reaches is not known. Blocks `--apply`.
     Member,
-    /// In an indexed file that did not parse cleanly, or could not be read
-    /// as UTF-8 text within the bound. Blocks `--apply`.
     Unparsed,
-    /// For `add_parameter`: used as a value, not called, so no argument
-    /// can be passed there. Blocks `--apply`.
     NotCalled,
-    /// For `add_parameter`: the list ends in an item a new one cannot
-    /// follow (a spread, keyword, default or variadic). Blocks `--apply`.
     NoRoom,
-    /// For `move`: in a file of another indexed language, which the move
-    /// does not rewrite: left, never blocks.
     OtherLanguage,
-    /// For `move`: used in the Rust file it leaves, which would then need
-    /// an import of it. Blocks `--apply`.
     LeftBehind,
-    /// For `move`: in a Rust file, named by a grouped or glob import or
-    /// used where no `use` written through its module brings it in.
-    /// Blocks `--apply`.
     Unqualified,
-    /// For `move`: already used in the Rust file it moves to. Blocks
-    /// `--apply`.
     InDestination,
 }
 
@@ -177,6 +160,114 @@ pub(super) fn waits_for_index(refused: &str) -> bool {
         || refused.starts_with("the index holds no definition")
 }
 
+impl Plan {
+    pub(super) fn new(from: &str, to: &str, definitions: &[SymbolRef]) -> Self {
+        Self {
+            from: from.into(),
+            to: to.into(),
+            definition: definitions.first().map(|symbol| Place {
+                path: symbol.path.clone(),
+                line: symbol.line,
+            }),
+            ..Self::default()
+        }
+    }
+}
+
+pub(super) fn blocking_refusal(from: &str, unresolved: &[Mention]) -> Option<String> {
+    unresolved
+        .iter()
+        .find(|m| m.why.blocks())
+        .map(|m| format!("{}:{} mentions {from} {}", m.path, m.line, m.why.text()))
+}
+
+pub(super) fn word_mentions(path: &str, text: &str, word: &str, why: Why) -> Vec<Mention> {
+    let mut found: Vec<Mention> = word_matches(text, word)
+        .map(|at| mention(path, line_at(text, at), why))
+        .collect();
+    found.dedup();
+    found
+}
+
+pub(super) fn not_code_mentions(
+    path: &str,
+    text: &str,
+    word: &str,
+    sites: &[Site],
+    out: &mut Vec<Mention>,
+) {
+    for at in word_matches(text, word) {
+        if !sites.iter().any(|site| site.bytes.start == at) {
+            out.push(mention(path, line_at(text, at), Why::NotCode));
+        }
+    }
+}
+
+pub(super) fn parsed_sites(language: Language, text: &str, name: &str) -> Option<Vec<Site>> {
+    name_sites(language, text.as_bytes(), name)
+        .filter(|found| !found.partial)
+        .map(|found| found.sites)
+}
+
+/// Apply byte-range edits to `text`, returning `None` if any range falls out
+/// of order or bounds, or `Some(None)` when `edits` is empty.
+pub(super) fn apply_edits(
+    path: &str,
+    text: &str,
+    mut edits: Vec<(Range<usize>, Cow<'_, str>, u32)>,
+) -> Option<Option<FileChange>> {
+    if edits.is_empty() {
+        return Some(None);
+    }
+    edits.sort_by_key(|(span, _, _)| span.start);
+    let mut after = String::with_capacity(text.len());
+    let mut last = 0;
+    let mut lines = Vec::with_capacity(edits.len());
+    for (span, replacement, line) in &edits {
+        after.push_str(text.get(last..span.start)?);
+        after.push_str(replacement);
+        last = span.end;
+        lines.push(*line);
+    }
+    after.push_str(text.get(last..)?);
+    lines.sort_unstable();
+    lines.dedup();
+    Some(Some(FileChange {
+        path: path.into(),
+        lines,
+        before: text.into(),
+        after,
+    }))
+}
+
+/// Visit each mentioning file, recording unreadable or non-indexed files and
+/// collecting each indexed file's change and sorted, deduplicated mentions.
+pub(super) fn collect_files(
+    plan: &mut Plan,
+    files: &[(String, Option<String>)],
+    word: &str,
+    mut per_file: impl FnMut(&str, &str, Language) -> (Option<FileChange>, Vec<Mention>),
+) {
+    for (path, text) in files {
+        let Some(text) = text else {
+            if Language::for_path(path).is_some() {
+                plan.unresolved.push(mention(path, 1, Why::Unparsed));
+            }
+            continue;
+        };
+        let Some(language) = Language::for_path(path) else {
+            plan.unresolved
+                .extend(word_mentions(path, text, word, Why::NotIndexed));
+            continue;
+        };
+        let (change, mut mentions) = per_file(path, text, language);
+        mentions.sort_by_key(|m| m.line);
+        mentions.dedup();
+        plan.files.extend(change);
+        plan.unresolved.extend(mentions);
+    }
+}
+
 /// The rename of `names` across `files` (path, content or `None` when it
 /// could not be read), given the index's definitions of each name and its
 /// coverage. `truncated`: more files mention a name than were given.
@@ -188,66 +279,55 @@ pub(super) fn plan(
     truncated: bool,
 ) -> Plan {
     let (from, to) = (names.from, names.to);
-    let mut plan = Plan {
-        from: from.into(),
-        to: to.into(),
-        definition: definitions.first().map(|symbol| Place {
-            path: symbol.path.clone(),
-            line: symbol.line,
-        }),
-        ..Plan::default()
-    };
+    let mut plan = Plan::new(from, to, definitions);
     let method = definitions.iter().all(|symbol| symbol.kind == "method");
     let mut collision = None;
-    for (path, text) in files {
-        let Some(text) = text else {
-            if Language::for_path(path).is_some() {
-                plan.unresolved.push(mention(path, 1, Why::Unparsed));
-            }
-            continue;
+    collect_files(&mut plan, files, from, |path, text, language| {
+        let bytes = text.as_bytes();
+        let (Some(old), Some(new)) = (
+            name_sites(language, bytes, from),
+            name_sites(language, bytes, to),
+        ) else {
+            return (None, word_mentions(path, text, from, Why::Unparsed));
         };
-        let file = plan_file(path, text, names, method);
-        collision = collision.or(file.collision);
-        plan.files.extend(file.change);
-        plan.unresolved.extend(file.mentions);
-    }
+        if collision.is_none() {
+            collision = new.sites.first().map(|s| (path.to_owned(), s.line));
+        }
+        if old.partial {
+            return (None, word_mentions(path, text, from, Why::Unparsed));
+        }
+        let (mut edits, mut mentions) = (Vec::new(), Vec::new());
+        for site in &old.sites {
+            if site.member && !method {
+                mentions.push(mention(path, site.line, Why::Member));
+            } else {
+                edits.push((site.bytes.clone(), Cow::Borrowed(to), site.line));
+            }
+        }
+        let Some(change) = apply_edits(path, text, edits) else {
+            return (None, word_mentions(path, text, from, Why::Unparsed));
+        };
+        not_code_mentions(path, text, from, &old.sites, &mut mentions);
+        (change, mentions)
+    });
     let defined_here = plan.definition.as_ref().is_some_and(|place| {
         plan.files
             .iter()
             .any(|file| file.path == place.path && file.lines.contains(&place.line))
     });
-    let blocking = plan.unresolved.iter().find(|m| m.why.blocks());
-    plan.refused = if let Some(why) = index_refusal(from, definitions, coverage) {
-        Some(why)
-    } else if !taken.is_empty() {
-        Some(format!("{to} is already defined at {}", places(taken)))
-    } else if truncated {
-        Some(format!(
-            "more than {MAX_FILES} files mention {from} or {to}"
-        ))
-    } else if let Some((path, line)) = collision {
-        Some(format!("{to} is already a name in code at {path}:{line}"))
-    } else if let Some(m) = blocking {
-        Some(format!(
-            "{}:{} mentions {from} {}",
-            m.path,
-            m.line,
-            m.why.text()
-        ))
-    } else if !defined_here {
-        Some(behind(from, definitions))
-    } else {
-        None
-    };
+    plan.refused = index_refusal(from, definitions, coverage)
+        .or_else(|| {
+            (!taken.is_empty()).then(|| format!("{to} is already defined at {}", places(taken)))
+        })
+        .or_else(|| {
+            truncated.then(|| format!("more than {MAX_FILES} files mention {from} or {to}"))
+        })
+        .or_else(|| {
+            collision.map(|(path, line)| format!("{to} is already a name in code at {path}:{line}"))
+        })
+        .or_else(|| blocking_refusal(from, &plan.unresolved))
+        .or_else(|| (!defined_here).then(|| behind(from, definitions)));
     plan
-}
-
-#[derive(Default)]
-struct FilePlan {
-    change: Option<FileChange>,
-    mentions: Vec<Mention>,
-    /// A line where the new name is already written as code.
-    collision: Option<(String, u32)>,
 }
 
 pub(super) fn mention(path: &str, line: u32, why: Why) -> Mention {
@@ -263,95 +343,38 @@ pub(super) fn line_at(text: &str, at: usize) -> u32 {
     u32::try_from(before.matches('\n').count() + 1).unwrap_or(u32::MAX)
 }
 
-fn plan_file(path: &str, text: &str, names: &Names, method: bool) -> FilePlan {
-    let mut plan = FilePlan::default();
-    let words = |why| -> Vec<Mention> {
-        let mut found: Vec<Mention> = word_matches(text, names.from)
-            .map(|at| mention(path, line_at(text, at), why))
-            .collect();
-        found.dedup();
-        found
-    };
-    let Some(language) = Language::for_path(path) else {
-        plan.mentions = words(Why::NotIndexed);
-        return plan;
-    };
-    let bytes = text.as_bytes();
-    let (Some(old), Some(new)) = (
-        name_sites(language, bytes, names.from),
-        name_sites(language, bytes, names.to),
-    ) else {
-        plan.mentions = words(Why::Unparsed);
-        return plan;
-    };
-    plan.collision = new.sites.first().map(|site| (path.to_owned(), site.line));
-    if old.partial {
-        plan.mentions = words(Why::Unparsed);
-        return plan;
-    }
-    let mut after = String::with_capacity(text.len());
-    let (mut last, mut lines) = (0, Vec::new());
-    for site in &old.sites {
-        if site.member && !method {
-            plan.mentions.push(mention(path, site.line, Why::Member));
-            continue;
-        }
-        let Some(between) = text.get(last..site.bytes.start) else {
-            plan.mentions = words(Why::Unparsed);
-            return plan;
-        };
-        after.push_str(between);
-        after.push_str(names.to);
-        last = site.bytes.end;
-        lines.push(site.line);
-    }
-    after.push_str(text.get(last..).unwrap_or_default());
-    for at in word_matches(text, names.from) {
-        if !old.sites.iter().any(|site| site.bytes.start == at) {
-            plan.mentions
-                .push(mention(path, line_at(text, at), Why::NotCode));
-        }
-    }
-    plan.mentions.sort_by_key(|m| m.line);
-    plan.mentions.dedup();
-    lines.dedup();
-    if !lines.is_empty() {
-        plan.change = Some(FileChange {
-            path: path.into(),
-            lines,
-            before: text.into(),
-            after,
-        });
-    }
-    plan
-}
-
 /// `files` as one unified diff without context lines (`git apply
 /// --unidiff-zero` reads it). A rename keeps each line where it was, so its
 /// hunks are the lines that differ; a move adds or removes lines, so its
 /// one hunk per file is what lies between the lines both versions share at
 /// the start and at the end.
-pub fn unified_diff(files: &[FileChange]) -> String {
+pub(super) fn unified_diff(files: &[FileChange]) -> String {
+    fn push_lines<'a>(out: &mut String, sign: char, lines: impl IntoIterator<Item = &'a str>) {
+        for line in lines {
+            out.push(sign);
+            out.push_str(line);
+            if !line.ends_with('\n') {
+                out.push_str("\n\\ No newline at end of file\n");
+            }
+        }
+    }
     let mut out = String::new();
     for file in files {
         out.push_str(&format!("--- a/{0}\n+++ b/{0}\n", file.path));
         let old: Vec<&str> = file.before.split_inclusive('\n').collect();
         let new: Vec<&str> = file.after.split_inclusive('\n').collect();
         if old.len() != new.len() {
-            let same = |(one, other): (&&str, &&str)| one == other;
-            let head = old.iter().zip(&new).take_while(|pair| same(*pair)).count();
-            let old: Vec<&str> = old.iter().skip(head).copied().collect();
-            let new: Vec<&str> = new.iter().skip(head).copied().collect();
-            let tail = old
+            let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+            let old_rest = old.get(head..).unwrap_or_default();
+            let new_rest = new.get(head..).unwrap_or_default();
+            let tail = old_rest
                 .iter()
                 .rev()
-                .zip(new.iter().rev())
-                .take_while(|pair| same(*pair))
+                .zip(new_rest.iter().rev())
+                .take_while(|(a, b)| a == b)
                 .count();
-            let (cut, put) = (
-                old.get(..old.len() - tail).unwrap_or_default(),
-                new.get(..new.len() - tail).unwrap_or_default(),
-            );
+            let cut = old_rest.get(..old_rest.len() - tail).unwrap_or_default();
+            let put = new_rest.get(..new_rest.len() - tail).unwrap_or_default();
             let start = |lines: &[&str]| head + usize::from(!lines.is_empty());
             out.push_str(&format!(
                 "@@ -{},{} +{},{} @@\n",
@@ -360,23 +383,15 @@ pub fn unified_diff(files: &[FileChange]) -> String {
                 start(put),
                 put.len()
             ));
-            for (lines, sign) in [(cut, '-'), (put, '+')] {
-                for line in lines {
-                    out.push(sign);
-                    out.push_str(line);
-                    if !line.ends_with('\n') {
-                        out.push_str("\n\\ No newline at end of file\n");
-                    }
-                }
-            }
+            push_lines(&mut out, '-', cut.iter().copied());
+            push_lines(&mut out, '+', put.iter().copied());
             continue;
         }
-        let pairs: Vec<(usize, (&str, &str))> = file
-            .before
-            .split_inclusive('\n')
-            .zip(file.after.split_inclusive('\n'))
+        let pairs: Vec<(usize, (&str, &str))> = old
+            .into_iter()
+            .zip(new)
             .enumerate()
-            .filter(|(_, (old, new))| old != new)
+            .filter(|(_, (a, b))| a != b)
             .collect();
         let mut rest = pairs.as_slice();
         while let Some(((first, _), _)) = rest.split_first() {
@@ -387,16 +402,8 @@ pub fn unified_diff(files: &[FileChange]) -> String {
                 .count();
             let (hunk, more) = rest.split_at(run);
             out.push_str(&format!("@@ -{0},{1} +{0},{1} @@\n", first + 1, hunk.len()));
-            for (side, sign) in [(0, '-'), (1, '+')] {
-                for (_, (old, new)) in hunk {
-                    let line = if side == 0 { old } else { new };
-                    out.push(sign);
-                    out.push_str(line);
-                    if !line.ends_with('\n') {
-                        out.push_str("\n\\ No newline at end of file\n");
-                    }
-                }
-            }
+            push_lines(&mut out, '-', hunk.iter().map(|(_, (a, _))| *a));
+            push_lines(&mut out, '+', hunk.iter().map(|(_, (_, b))| *b));
             rest = more;
         }
     }
@@ -404,10 +411,10 @@ pub fn unified_diff(files: &[FileChange]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn symbol(path: &str, line: u32, kind: &str) -> SymbolRef {
+    pub(in super::super) fn symbol(path: &str, line: u32, kind: &str) -> SymbolRef {
         SymbolRef {
             path: path.into(),
             name: "upload".into(),
@@ -418,7 +425,7 @@ mod tests {
         }
     }
 
-    fn complete() -> GraphCoverage {
+    pub(in super::super) fn complete() -> GraphCoverage {
         GraphCoverage {
             scanned: true,
             ..GraphCoverage::default()

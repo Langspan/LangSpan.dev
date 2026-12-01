@@ -3,12 +3,12 @@
 //! every call. No I/O, so every rule here is tested in-process.
 
 use super::plan::{
-    FileChange, MAX_FILES, Mention, Parameter, Place, Plan, Why, behind, index_refusal, line_at,
-    mention,
+    MAX_FILES, Parameter, Plan, Why, apply_edits, behind, blocking_refusal, collect_files,
+    index_refusal, mention, not_code_mentions, parsed_sites, word_mentions,
 };
-use crate::rewrite::word_matches;
 use langspan_core::{GraphCoverage, SymbolRef};
-use langspan_graph::{Language, List, Role, name_sites};
+use langspan_graph::{List, Role};
+use std::borrow::Cow;
 
 /// A parameter to add: the function's name, the parameter as it is
 /// written in the definition, and the argument every call passes for it.
@@ -29,148 +29,61 @@ pub(super) fn plan(
     truncated: bool,
 ) -> Plan {
     let from = addition.symbol;
-    let mut plan = Plan {
-        from: from.into(),
-        to: from.into(),
-        definition: definitions.first().map(|symbol| Place {
-            path: symbol.path.clone(),
-            line: symbol.line,
-        }),
-        parameter: Some(Parameter {
-            text: addition.parameter.into(),
-            default: addition.default.into(),
-        }),
-        ..Plan::default()
-    };
-    let method = definitions.iter().all(|symbol| symbol.kind == "method");
-    let mut defined_here = false;
-    for (path, text) in files {
-        let Some(text) = text else {
-            if Language::for_path(path).is_some() {
-                plan.unresolved.push(mention(path, 1, Why::Unparsed));
-            }
-            continue;
-        };
-        let (change, mentions, definition_lines) = plan_file(path, text, addition, method);
-        defined_here |= plan
-            .definition
-            .as_ref()
-            .is_some_and(|place| place.path == *path && definition_lines.contains(&place.line));
-        plan.files.extend(change);
-        plan.unresolved.extend(mentions);
-    }
-    let blocking = plan.unresolved.iter().find(|m| m.why.blocks());
-    plan.refused = if let Some(why) = index_refusal(from, definitions, coverage) {
-        Some(why)
-    } else if truncated {
-        Some(format!("more than {MAX_FILES} files mention {from}"))
-    } else if let Some(m) = blocking {
-        Some(format!(
-            "{}:{} mentions {from} {}",
-            m.path,
-            m.line,
-            m.why.text()
-        ))
-    } else if !defined_here {
-        Some(behind(from, definitions))
-    } else {
-        None
-    };
-    plan
-}
-
-/// One file's change, the mentions it leaves, and the lines where the name
-/// is defined with a parameter list that took the new parameter.
-fn plan_file(
-    path: &str,
-    text: &str,
-    addition: &Addition,
-    method: bool,
-) -> (Option<FileChange>, Vec<Mention>, Vec<u32>) {
-    let words = |why| -> Vec<Mention> {
-        let mut found: Vec<Mention> = word_matches(text, addition.symbol)
-            .map(|at| mention(path, line_at(text, at), why))
-            .collect();
-        found.dedup();
-        found
-    };
-    let Some(language) = Language::for_path(path) else {
-        return (None, words(Why::NotIndexed), Vec::new());
-    };
-    let sites = match name_sites(language, text.as_bytes(), addition.symbol) {
-        Some(sites) if !sites.partial => sites.sites,
-        _ => return (None, words(Why::Unparsed), Vec::new()),
-    };
-    let (mut mentions, mut inserts, mut defined) = (Vec::new(), Vec::new(), Vec::new());
-    for site in &sites {
-        let item = |list: List, item: &str| {
-            let comma = if list.after_item { ", " } else { "" };
-            (list.at, format!("{comma}{item}"), site.line)
-        };
-        match site.role {
-            _ if site.member && !method => mentions.push(mention(path, site.line, Why::Member)),
-            Role::Import => {}
-            Role::Definition(Some(list)) => {
-                inserts.push(item(list, addition.parameter));
-                defined.push(site.line);
-            }
-            Role::Call(Some(list)) => inserts.push(item(list, addition.default)),
-            Role::Definition(None) | Role::Call(None) => {
-                mentions.push(mention(path, site.line, Why::NoRoom));
-            }
-            Role::Value => mentions.push(mention(path, site.line, Why::NotCalled)),
-        }
-    }
-    for at in word_matches(text, addition.symbol) {
-        if !sites.iter().any(|site| site.bytes.start == at) {
-            mentions.push(mention(path, line_at(text, at), Why::NotCode));
-        }
-    }
-    mentions.sort_by_key(|m| m.line);
-    mentions.dedup();
-    inserts.sort_by_key(|(at, _, _)| *at);
-    let mut after = String::with_capacity(text.len() + inserts.len() * 16);
-    let mut last = 0;
-    for (at, item, _) in &inserts {
-        after.push_str(text.get(last..*at).unwrap_or_default());
-        after.push_str(item);
-        last = *at;
-    }
-    after.push_str(text.get(last..).unwrap_or_default());
-    let mut lines: Vec<u32> = inserts.iter().map(|(_, _, line)| *line).collect();
-    lines.sort_unstable();
-    lines.dedup();
-    let change = (!inserts.is_empty()).then(|| FileChange {
-        path: path.into(),
-        lines,
-        before: text.into(),
-        after,
+    let mut plan = Plan::new(from, from, definitions);
+    plan.parameter = Some(Parameter {
+        text: addition.parameter.into(),
+        default: addition.default.into(),
     });
-    (change, mentions, defined)
+    let method = definitions.iter().all(|symbol| symbol.kind == "method");
+    let def_place = plan.definition.clone();
+    let mut defined_here = false;
+    collect_files(&mut plan, files, from, |path, text, language| {
+        let Some(sites) = parsed_sites(language, text, from) else {
+            return (None, word_mentions(path, text, from, Why::Unparsed));
+        };
+        let (mut mentions, mut inserts) = (Vec::new(), Vec::new());
+        for site in &sites {
+            let item = |list: List, item: &str| {
+                let comma = if list.after_item { ", " } else { "" };
+                (
+                    list.at..list.at,
+                    Cow::Owned(format!("{comma}{item}")),
+                    site.line,
+                )
+            };
+            match site.role {
+                _ if site.member && !method => mentions.push(mention(path, site.line, Why::Member)),
+                Role::Import => {}
+                Role::Definition(Some(list)) => {
+                    inserts.push(item(list, addition.parameter));
+                    defined_here |= def_place
+                        .as_ref()
+                        .is_some_and(|p| p.path == path && p.line == site.line);
+                }
+                Role::Call(Some(list)) => inserts.push(item(list, addition.default)),
+                Role::Definition(None) | Role::Call(None) => {
+                    mentions.push(mention(path, site.line, Why::NoRoom));
+                }
+                Role::Value => mentions.push(mention(path, site.line, Why::NotCalled)),
+            }
+        }
+        not_code_mentions(path, text, from, &sites, &mut mentions);
+        (apply_edits(path, text, inserts).flatten(), mentions)
+    });
+    plan.refused = index_refusal(from, definitions, coverage)
+        .or_else(|| truncated.then(|| format!("more than {MAX_FILES} files mention {from}")))
+        .or_else(|| blocking_refusal(from, &plan.unresolved))
+        .or_else(|| (!defined_here).then(|| behind(from, definitions)));
+    plan
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::refactor::unified_diff;
-
-    fn symbol(path: &str, line: u32, kind: &str) -> SymbolRef {
-        SymbolRef {
-            path: path.into(),
-            name: "upload".into(),
-            kind: kind.into(),
-            line,
-            end_line: line,
-            ..SymbolRef::default()
-        }
-    }
-
-    fn complete() -> GraphCoverage {
-        GraphCoverage {
-            scanned: true,
-            ..GraphCoverage::default()
-        }
-    }
+    use crate::refactor::plan::{
+        tests::{complete, symbol},
+        unified_diff,
+    };
 
     const ADD: Addition = Addition {
         symbol: "upload",

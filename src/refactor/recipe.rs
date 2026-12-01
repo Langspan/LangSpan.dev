@@ -11,10 +11,7 @@
 //! waits, within a bound, for the index to see the step before it. The run
 //! stops at the first step that is not applied, and says which were.
 
-use super::{
-    AddParameter, Addition, Move, Names, Relocation, Rename, Report, add_parameter,
-    move_definition, plan::waits_for_index, rename,
-};
+use super::{Addition, Names, Op, Relocation, Report, plan::waits_for_index};
 use std::{
     fs,
     path::Path,
@@ -66,52 +63,33 @@ impl Step {
                 .as_deref()
                 .ok_or_else(|| format!("this operation needs {name}").into())
         }
-        let (workspace, session, request_id, apply) =
-            (on.workspace, on.session, on.request_id, on.apply);
         let symbol = self.symbol.as_str();
         match self.operation {
-            StepKind::Rename => {
-                let to = needs(&self.to, "to: the new name")?;
-                let names = Names { from: symbol, to };
-                let request = Rename {
-                    workspace,
-                    names,
-                    session,
-                    request_id,
-                    apply,
-                };
-                rename(state_dir, &request)
-            }
-            StepKind::AddParameter => {
-                let addition = Addition {
+            StepKind::Rename => super::run(
+                state_dir,
+                on,
+                Op::Rename(&Names {
+                    from: symbol,
+                    to: needs(&self.to, "to: the new name")?,
+                }),
+            ),
+            StepKind::AddParameter => super::run(
+                state_dir,
+                on,
+                Op::AddParameter(&Addition {
                     symbol,
                     parameter: needs(&self.parameter, "parameter: the parameter's text")?,
                     default: needs(&self.default, "default: the argument each call passes")?,
-                };
-                let request = AddParameter {
-                    workspace,
-                    addition,
-                    session,
-                    request_id,
-                    apply,
-                };
-                add_parameter(state_dir, &request)
-            }
-            StepKind::Move => {
-                let destination = needs(&self.to, "to: the file it moves to")?;
-                let relocation = Relocation {
+                }),
+            ),
+            StepKind::Move => super::run(
+                state_dir,
+                on,
+                Op::Move(&Relocation {
                     symbol,
-                    destination,
-                };
-                let request = Move {
-                    workspace,
-                    relocation,
-                    session,
-                    request_id,
-                    apply,
-                };
-                move_definition(state_dir, &request)
-            }
+                    destination: needs(&self.to, "to: the file it moves to")?,
+                }),
+            ),
         }
     }
 }
@@ -172,8 +150,8 @@ fn load(state_dir: &Path, name: &str) -> Result<Vec<Step>, crate::Error> {
     let named = !name.is_empty()
         && name.len() <= 64
         && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
     if !named {
         return Err(format!(
             "{name:?} is not a recipe name: use letters, digits, - and _, at most 64"
@@ -181,16 +159,13 @@ fn load(state_dir: &Path, name: &str) -> Result<Vec<Step>, crate::Error> {
         .into());
     }
     let path = state_dir.join("recipes").join(format!("{name}.json"));
-    let regular = fs::symlink_metadata(&path)
-        .ok()
-        .filter(|meta| meta.is_file() && meta.len() <= MAX_BYTES);
-    let Some(_) = regular else {
+    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_BYTES) {
         return Err(format!(
             "no recipe {name}: write its steps as a JSON array to {}, a regular file of at most 64 KiB",
             path.display()
         )
         .into());
-    };
+    }
     parse(&fs::read(&path)?).map_err(|why| format!("{}: {why}", path.display()).into())
 }
 

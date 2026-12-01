@@ -13,12 +13,12 @@
 //! imports and the destination does not.
 
 use super::plan::{
-    FileChange, MAX_FILES, Mention, Plan, Why, behind, index_refusal, line_at, mention,
+    FileChange, MAX_FILES, Plan, Why, apply_edits, behind, blocking_refusal, index_refusal,
+    line_at, mention, not_code_mentions, parsed_sites, word_mentions,
 };
-use crate::rewrite::word_matches;
 use langspan_core::{GraphCoverage, SymbolRef};
-use langspan_graph::{FileGraph, Language, Role, Site, SymbolKind, extract, name_sites};
-use std::{collections::BTreeSet, ops::Range};
+use langspan_graph::{FileGraph, Language, Role, Site, SymbolKind, extract};
+use std::{borrow::Cow, collections::BTreeSet, ops::Range};
 
 /// A move asked for: the definition's name, and the file it moves to.
 pub struct Relocation<'a> {
@@ -62,37 +62,23 @@ pub(super) fn plan(
     truncated: bool,
 ) -> Plan {
     let name = relocation.symbol;
-    let mut plan = Plan {
-        from: name.into(),
-        to: relocation.destination.into(),
-        definition: definitions.first().map(|symbol| super::Place {
-            path: symbol.path.clone(),
-            line: symbol.line,
-        }),
-        ..Plan::default()
-    };
-    let refused = index_refusal(name, definitions, coverage)
-        .or_else(|| truncated.then(|| format!("more than {MAX_FILES} files mention {name}")));
-    if refused.is_some() {
-        plan.refused = refused;
+    let mut plan = Plan::new(name, relocation.destination, definitions);
+    if let Some(why) = index_refusal(name, definitions, coverage)
+        .or_else(|| truncated.then(|| format!("more than {MAX_FILES} files mention {name}")))
+    {
+        plan.refused = Some(why);
         return plan;
     }
-    let mut changes = Vec::new();
     let planned = locate(relocation, definitions, files, destination)
-        .and_then(|source| relocate(&source, files, &mut plan, &mut changes));
+        .and_then(|source| relocate(&source, files, &mut plan));
     if let Err(Refused(why)) = planned {
         plan.refused = Some(why);
         return plan;
     }
-    changes.sort_by(|one, other| one.path.cmp(&other.path));
-    plan.files = changes;
+    plan.files.sort_by(|one, other| one.path.cmp(&other.path));
     plan.unresolved
         .sort_by(|one, other| one.path.cmp(&other.path).then(one.line.cmp(&other.line)));
-    plan.refused = plan
-        .unresolved
-        .iter()
-        .find(|m| m.why.blocks())
-        .map(|m| format!("{}:{} mentions {name} {}", m.path, m.line, m.why.text()));
+    plan.refused = blocking_refusal(name, &plan.unresolved);
     plan
 }
 
@@ -161,6 +147,10 @@ fn locate<'a>(
     Ok(source)
 }
 
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
 /// Refused when the moved text uses a name its file defines (in Rust,
 /// where the module is the file) or imports, and the destination does not
 /// import it the same way.
@@ -168,7 +158,7 @@ fn needs(source: &Source, graph: &FileGraph, joined: &FileGraph) -> Result<(), R
     let (name, (from, to)) = (source.name, source.paths);
     let moved = source.texts.0.get(source.span.clone()).unwrap_or_default();
     let used: BTreeSet<&str> = moved
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .split(|c: char| !is_word(c))
         .filter(|word| !word.is_empty())
         .collect();
     if source.language == Language::Rust {
@@ -207,30 +197,31 @@ fn relocate(
     source: &Source,
     files: &[(String, Option<String>)],
     plan: &mut Plan,
-    changes: &mut Vec<FileChange>,
 ) -> Result<(), Refused> {
     let ((from, to), (text, joined)) = (source.paths, source.texts);
+    let old_sites = parsed_sites(source.language, text, source.name)
+        .ok_or_else(|| format!("{from}: {}", Why::Unparsed.text()))?;
     let rust = source.language == Language::Rust;
     let span = source.span.clone();
     let moved = text.get(span.clone()).unwrap_or_default();
-    let left = cut(text, span.clone());
-    changes.push(change(from, text, left, (line_at(text, span.start), moved)));
-    let old_sites =
-        sites(source, from, text).map_err(|m| format!("{}: {}", m.path, m.why.text()))?;
+    plan.files.push(change(
+        from,
+        text,
+        cut(text, span.clone()),
+        (line_at(text, span.start), moved),
+    ));
     if rust {
-        let stays = old_sites
-            .iter()
-            .filter(|site| !span.contains(&site.bytes.start));
-        plan.unresolved
-            .extend(stays.map(|site| mention(from, site.line, Why::LeftBehind)));
+        plan.unresolved.extend(
+            old_sites
+                .iter()
+                .filter(|site| !span.contains(&site.bytes.start))
+                .map(|site| mention(from, site.line, Why::LeftBehind)),
+        );
     }
-    not_code(source.name, (from, text), &old_sites, plan);
+    not_code_mentions(from, text, source.name, &old_sites, &mut plan.unresolved);
     let mut after = joined.to_owned();
-    if !after.is_empty() && !after.ends_with('\n') {
-        after.push('\n');
-    }
     if !after.is_empty() {
-        after.push('\n');
+        after.push_str(if after.ends_with('\n') { "\n" } else { "\n\n" });
     }
     let at = after.len();
     after.push_str(moved);
@@ -238,19 +229,19 @@ fn relocate(
         after.push('\n');
     }
     if rust {
-        match sites(source, to, joined) {
-            Ok(found) => plan.unresolved.extend(
+        match parsed_sites(source.language, joined, source.name) {
+            Some(found) => plan.unresolved.extend(
                 found
                     .iter()
                     .map(|site| mention(to, site.line, Why::InDestination)),
             ),
-            Err(m) => plan.unresolved.push(m),
+            None => plan.unresolved.push(mention(to, 1, Why::Unparsed)),
         }
     }
     let first = line_at(&after, at);
-    changes.push(change(to, joined, after, (first, moved)));
+    plan.files.push(change(to, joined, after, (first, moved)));
     for (path, text) in files.iter().filter(|(path, _)| path != from && path != to) {
-        other_file(source, (path, text.as_deref()), plan, changes);
+        other_file(source, (path, text.as_deref()), plan);
     }
     Ok(())
 }
@@ -273,31 +264,9 @@ fn cut(text: &str, span: Range<usize>) -> String {
     )
 }
 
-fn sites(source: &Source, path: &str, text: &str) -> Result<Vec<Site>, Mention> {
-    match name_sites(source.language, text.as_bytes(), source.name) {
-        Some(found) if !found.partial => Ok(found.sites),
-        _ => Err(mention(path, 1, Why::Unparsed)),
-    }
-}
-
-/// Each mention of `name` in `text` that is not one of its `sites`.
-fn not_code(name: &str, (path, text): (&str, &str), sites: &[Site], plan: &mut Plan) {
-    for at in word_matches(text, name) {
-        if !sites.iter().any(|site| site.bytes.start == at) {
-            plan.unresolved
-                .push(mention(path, line_at(text, at), Why::NotCode));
-        }
-    }
-}
-
 /// A file other than the two: its mentions listed, and in Rust its paths
 /// through the module left rewritten.
-fn other_file(
-    source: &Source,
-    (path, text): (&str, Option<&str>),
-    plan: &mut Plan,
-    changes: &mut Vec<FileChange>,
-) {
+fn other_file(source: &Source, (path, text): (&str, Option<&str>), plan: &mut Plan) {
     let language = Language::for_path(path);
     let Some(text) = text else {
         if language.is_some() {
@@ -311,51 +280,34 @@ fn other_file(
         } else {
             Why::NotIndexed
         };
-        let mut found: Vec<Mention> = word_matches(text, source.name)
-            .map(|at| mention(path, line_at(text, at), why))
-            .collect();
-        found.dedup();
-        plan.unresolved.extend(found);
+        plan.unresolved
+            .extend(word_mentions(path, text, source.name, why));
         return;
     }
-    let found = match sites(source, path, text) {
-        Ok(found) => found,
-        Err(m) => {
-            plan.unresolved.push(m);
-            return;
-        }
+    let Some(found) = parsed_sites(source.language, text, source.name) else {
+        plan.unresolved.push(mention(path, 1, Why::Unparsed));
+        return;
     };
-    not_code(source.name, (path, text), &found, plan);
+    not_code_mentions(path, text, source.name, &found, &mut plan.unresolved);
     if source.language == Language::Rust {
-        rewrite_paths(source, (path, text), &found, plan, changes);
+        rewrite_paths(source, (path, text), &found, plan);
     }
 }
 
 /// A Rust file's sites written through the module left, rewritten to go
 /// through the one joined; a site that is not, listed.
-fn rewrite_paths(
-    source: &Source,
-    (path, text): (&str, &str),
-    sites: &[Site],
-    plan: &mut Plan,
-    changes: &mut Vec<FileChange>,
-) {
+fn rewrite_paths(source: &Source, (path, text): (&str, &str), sites: &[Site], plan: &mut Plan) {
     let (stem, to_stem) = source.stems;
     let qualifier = |start: usize| {
         let before = text.get(..start)?.strip_suffix("::")?.strip_suffix(stem)?;
-        let word = |c: char| c.is_alphanumeric() || c == '_';
-        (!before.ends_with(word)).then_some(before.len()..before.len() + stem.len())
+        (!before.ends_with(is_word)).then_some(before.len()..before.len() + stem.len())
     };
-    let (mut after, mut last, mut lines) = (String::with_capacity(text.len()), 0, Vec::new());
-    let (mut imported, mut bare) = (false, Vec::new());
+    let (mut edits, mut imported, mut bare) = (Vec::new(), false, Vec::new());
     for site in sites {
         if site.member && source.kind != SymbolKind::Method {
             plan.unresolved.push(mention(path, site.line, Why::Member));
         } else if let Some(module) = qualifier(site.bytes.start) {
-            after.push_str(text.get(last..module.start).unwrap_or_default());
-            after.push_str(to_stem);
-            last = module.end;
-            lines.push(site.line);
+            edits.push((module, Cow::Borrowed(to_stem), site.line));
             imported |= site.role == Role::Import;
         } else if site.role == Role::Import {
             plan.unresolved
@@ -364,22 +316,13 @@ fn rewrite_paths(
             bare.push(site.line);
         }
     }
-    after.push_str(text.get(last..).unwrap_or_default());
     if !imported {
         plan.unresolved.extend(
             bare.into_iter()
                 .map(|line| mention(path, line, Why::Unqualified)),
         );
     }
-    lines.dedup();
-    if !lines.is_empty() {
-        changes.push(FileChange {
-            path: path.into(),
-            lines,
-            before: text.into(),
-            after,
-        });
-    }
+    plan.files.extend(apply_edits(path, text, edits).flatten());
 }
 
 fn parsed(language: Language, text: &str, path: &str) -> Result<FileGraph, Refused> {
@@ -401,7 +344,7 @@ fn brought(import: &str) -> Vec<&str> {
     let tail = import.trim_matches('"');
     let tail = tail.rsplit("::").next().unwrap_or(tail);
     let tail = tail.rsplit('/').next().unwrap_or(tail);
-    tail.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+    tail.split(|c: char| !is_word(c))
         .filter(|word| !word.is_empty() && *word != "as" && *word != "self")
         .collect()
 }
@@ -447,24 +390,10 @@ fn change(path: &str, before: &str, after: String, (first, moved): (u32, &str)) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::refactor::unified_diff;
+    use crate::refactor::plan::{tests::complete, unified_diff};
 
     fn symbol(path: &str, line: u32) -> SymbolRef {
-        SymbolRef {
-            path: path.into(),
-            name: "upload".into(),
-            kind: "function".into(),
-            line,
-            end_line: line,
-            ..SymbolRef::default()
-        }
-    }
-
-    fn complete() -> GraphCoverage {
-        GraphCoverage {
-            scanned: true,
-            ..GraphCoverage::default()
-        }
+        crate::refactor::plan::tests::symbol(path, line, "function")
     }
 
     const MOVE: Relocation = Relocation {
