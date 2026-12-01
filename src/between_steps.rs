@@ -35,7 +35,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const MODE: &str = "between-steps";
 /// How often the watcher asks. Each ask with nothing to tell writes
 /// nothing to the store.
-const POLL: Duration = Duration::from_secs(1);
+pub const POLL: Duration = Duration::from_secs(1);
 pub use crate::hosts::{WATCH_LIMIT, WATCHER_TIMEOUT_SECONDS};
 /// How long the watcher keeps asking a coordinator it cannot reach, or one
 /// that does not know the session yet: the prompt hook that starts the

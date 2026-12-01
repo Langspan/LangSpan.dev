@@ -625,7 +625,7 @@ impl StoreHarness {
                 if let Some(turn_id) = self
                     .store()
                     .state()
-                    .turns
+                    .turns()
                     .values()
                     .find(|t| t.workspace_id == "w1" && t.onto == ONTO[onto])
                     .map(|t| t.turn_id.clone())
@@ -934,7 +934,7 @@ proptest! {
                 lease.lease_id
             );
         }
-        for turn in state.turns.values() {
+        for turn in state.turns().values() {
             prop_assert!(
                 kept.contains(&("turn", turn.turn_id.clone())),
                 "compaction cut held push turn {}",

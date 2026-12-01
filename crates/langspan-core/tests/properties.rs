@@ -966,7 +966,7 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             list.len()
         );
     }
-    for (ws, list) in &state.notes {
+    for (ws, list) in state.notes() {
         prop_assert!(
             list.len() <= MAX_NOTES,
             "workspace {ws} holds {} notes, above {MAX_NOTES}",
@@ -980,7 +980,7 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             list.len()
         );
     }
-    for (ws, list) in &state.landings {
+    for (ws, list) in state.landings() {
         prop_assert!(
             list.len() <= MAX_LANDINGS,
             "workspace {ws} holds {} landings, above {MAX_LANDINGS}",
@@ -1008,7 +1008,7 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             activity.known.len()
         );
     }
-    for (session, notices) in &state.check_notices {
+    for (session, notices) in state.check_notices() {
         prop_assert!(
             notices.len() <= MAX_CHECK_NOTICES,
             "session {session} holds {} check notices, above {MAX_CHECK_NOTICES}",
@@ -1113,7 +1113,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             let ws = WORKSPACES[workspace].0;
             if let Some(id) = run
                 .state
-                .notes
+                .notes()
                 .get(ws)
                 .and_then(|list| list.get(index % list.len().max(1)))
                 .map(|note| note.note_id.clone())
@@ -1313,7 +1313,7 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         run_bound_step(&mut run, &BoundStep::Remember { workspace: 0 }).expect("remember");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.notes["w1"].len(), MAX_NOTES);
+    assert_eq!(run.state.notes()["w1"].len(), MAX_NOTES);
 
     // 3. Check records (including a promotion check pushed past index 64):
     //    80 > MAX_CHECKS (64).
@@ -1349,7 +1349,7 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         run_bound_step(&mut run, &BoundStep::RecordLanding { workspace: 0 }).expect("landing");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.landings["w1"].len(), MAX_LANDINGS);
+    assert_eq!(run.state.landings()["w1"].len(), MAX_LANDINGS);
 
     // 5. Push-turn waiters: 12 attempts after a turn is held > MAX_TURN_QUEUE (8).
     for _ in 0..(MAX_TURN_QUEUE + 5) {
