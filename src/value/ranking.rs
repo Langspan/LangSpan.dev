@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::Error;
 
 /// Where the ranking is declared, relative to the repository root.
-pub(super) const PATH: &str = ".langspan/wsjf.json";
+const PATH: &str = ".langspan/wsjf.json";
 const LIMIT: usize = 256 << 10;
 /// The most issues a ranking scores, and the highest score of each part.
 const ITEMS: usize = 2000;
@@ -112,12 +112,11 @@ pub(super) fn section(
                 "{branch} ranks no issues. To rank them, commit {PATH} there, such as {{\"version\": 1, \"ranked\": [{{\"issue\": 1, \"value\": 8, \"time\": 5, \"risk\": 3, \"size\": 2}}]}}"
             )});
         }
-        Err(error) => return json!({"source": source, "state": "failed", "error": error}),
+        Err(error) => return super::failed(&source, error),
     };
     let mut shown: Vec<(&Item, &str)> = (items.iter())
         .filter_map(|item| open(item.issue).map(|kind| (item, kind)))
         .collect();
-    let open_count = shown.len();
     shown.sort_by(|(a, _), (b, _)| b.tenths().cmp(&a.tenths()).then(a.issue.cmp(&b.issue)));
     let top: Vec<Value> = (shown.iter().take(TOP))
         .map(|(item, kind)| {
@@ -125,7 +124,7 @@ pub(super) fn section(
                 "value": item.value, "time": item.time, "risk": item.risk, "size": item.size})
         })
         .collect();
-    json!({"source": source, "state": "ok", "top": top, "ranked": items.len(), "ranked_open": open_count})
+    json!({"source": source, "state": "ok", "top": top, "ranked": items.len(), "ranked_open": shown.len()})
 }
 
 #[cfg(test)]

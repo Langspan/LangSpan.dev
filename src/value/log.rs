@@ -13,13 +13,7 @@ use super::windows::Span;
 
 /// How long a session counts as working after a tool step: the Live view's
 /// `WORKING_MS`.
-pub(super) const WORKING_MS: u64 = 10 * 60 * 1000;
-
-#[derive(Debug, Default)]
-struct Refusal {
-    at: u64,
-    settled: bool,
-}
+const WORKING_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Default)]
 pub(crate) struct Log {
@@ -31,7 +25,8 @@ pub(crate) struct Log {
     /// The wall time of the newest timed event folded in, or of the newest
     /// anchor: where an event recorded without a time is placed.
     latest: Option<u64>,
-    refusals: Vec<Refusal>,
+    /// Each refusal's time and whether a later lease settled it.
+    refusals: Vec<(u64, bool)>,
     pub(super) kinds: BTreeMap<&'static str, u64>,
     /// Refusals not yet followed by a lease, by session and path.
     open: HashMap<(String, String), Vec<usize>>,
@@ -53,10 +48,10 @@ impl Log {
         wall
     }
 
-    fn step(&mut self, session: &str, at_ms: u64) {
-        if let Some(at) = self.wall(at_ms) {
-            self.steps.entry(session.to_owned()).or_default().push(at);
-        }
+    fn step(&mut self, session: &str, at_ms: u64) -> Option<u64> {
+        let at = self.wall(at_ms)?;
+        self.steps.entry(session.to_owned()).or_default().push(at);
+        Some(at)
     }
 
     pub(crate) fn add(&mut self, recorded: &RecordedEvent) {
@@ -74,24 +69,22 @@ impl Log {
                 at_ms,
                 ..
             } => {
-                self.step(session_id, *at_ms);
-                let Some(at) = self.anchor.map(|anchor| anchor.wall(*at_ms)) else {
-                    return;
-                };
-                *self.kinds.entry(kind.name()).or_default() += 1;
-                for path in paths {
-                    let key = (session_id.clone(), path.clone());
-                    self.open.entry(key).or_default().push(self.refusals.len());
+                if let Some(at) = self.step(session_id, *at_ms) {
+                    *self.kinds.entry(kind.name()).or_default() += 1;
+                    for path in paths {
+                        let key = (session_id.clone(), path.clone());
+                        self.open.entry(key).or_default().push(self.refusals.len());
+                    }
+                    self.refusals.push((at, false));
                 }
-                self.refusals.push(Refusal { at, settled: false });
             }
             // A refused session that later holds one of the paths wrote it.
             Event::LeaseGranted { lease } => {
                 for path in &lease.paths {
                     let key = (lease.session_id.clone(), path.clone());
                     for index in self.open.remove(&key).unwrap_or_default() {
-                        if let Some(refusal) = self.refusals.get_mut(index) {
-                            refusal.settled = true;
+                        if let Some((_, settled)) = self.refusals.get_mut(index) {
+                            *settled = true;
                         }
                     }
                 }
@@ -114,9 +107,8 @@ impl Log {
                 told_at_ms: Some(at_ms),
                 ..
             } => {
-                if let Some(at) = self.wall(*at_ms) {
-                    self.briefings.push(at);
-                }
+                let at = self.wall(*at_ms);
+                self.briefings.extend(at);
             }
             // Recorded by a coordinator from before briefing memory (issue
             // #222), with no time and no told items. A later one without a
@@ -132,9 +124,8 @@ impl Log {
             Event::MessageSent {
                 at_ms: Some(at_ms), ..
             } => {
-                if let Some(at) = self.wall(*at_ms) {
-                    self.messages.push(at);
-                }
+                let at = self.wall(*at_ms);
+                self.messages.extend(at);
             }
             Event::OperationObserved { observation } => {
                 self.step(&observation.session_id, observation.observed_at_ms);
@@ -145,7 +136,7 @@ impl Log {
                 summary,
                 ..
             } => {
-                match super::wip::issue_named(summary) {
+                match crate::issue_areas::issue_named(summary) {
                     Some(issue) => self.issues.insert(session_id.clone(), issue),
                     None => self.issues.remove(session_id),
                 };
@@ -173,12 +164,13 @@ impl Log {
     /// The sessions working at `now_ms`, `WORKING_MS` after their last tool
     /// step, each with the issue its latest prompt named; `settle` first.
     pub(super) fn working(&self, now_ms: u64) -> Vec<Option<u64>> {
-        let now = |at: &u64| *at <= now_ms && now_ms < at + WORKING_MS;
-        let working = self
-            .steps
+        self.steps
             .iter()
-            .filter(|(_, steps)| steps.last().is_some_and(now));
-        working
+            .filter(|(_, steps)| {
+                steps
+                    .last()
+                    .is_some_and(|at| *at <= now_ms && now_ms < at + WORKING_MS)
+            })
             .map(|(session, _)| self.issues.get(session).copied())
             .collect()
     }
@@ -186,8 +178,14 @@ impl Log {
     /// The figures for one span; `settle` first.
     pub(super) fn figures(&self, span: Span) -> Value {
         let count = |times: &[u64]| times.iter().filter(|at| span.holds(**at)).count();
-        let refused: Vec<&Refusal> = self.refusals.iter().filter(|r| span.holds(r.at)).collect();
-        let notices = self.notices.values().filter(|(at, _)| span.holds(*at));
+        let pairs = |it: &mut dyn Iterator<Item = (u64, bool)>| {
+            it.filter(|(at, _)| span.holds(*at))
+                .fold((0usize, 0usize), |(n, m), (_, ok)| {
+                    (n + 1, m + usize::from(ok))
+                })
+        };
+        let (refused, settled) = pairs(&mut self.refusals.iter().copied());
+        let (iface_all, iface) = pairs(&mut self.notices.values().copied());
         let (mut agents, mut working) = (0, 0);
         for steps in self.steps.values() {
             let time = working_time(steps, span);
@@ -196,14 +194,13 @@ impl Log {
         }
         let at_once = (span.to > span.from).then(|| {
             let length = span.to - span.from;
-            let tenths = (working * 10 + length / 2) / length;
-            tenths as f64 / 10.0
+            ((working * 10 + length / 2) / length) as f64 / 10.0
         });
         json!({
-            "refused": refused.len(),
-            "settled": refused.iter().filter(|r| r.settled).count(),
-            "iface": notices.clone().filter(|(_, depended)| *depended).count(),
-            "iface_all": notices.count(),
+            "refused": refused,
+            "settled": settled,
+            "iface": iface,
+            "iface_all": iface_all,
             "briefings": count(&self.briefings),
             "messages": count(&self.messages),
             "agents": agents,
@@ -227,10 +224,10 @@ fn working_time(steps: &[u64], span: Span) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn log(events: &[Value]) -> Log {
+    pub(in crate::value) fn log(events: &[Value]) -> Log {
         let mut log = Log::default();
         for (seq, event) in (1..).zip(events) {
             let event = serde_json::from_value(event.clone()).unwrap();
@@ -240,26 +237,35 @@ mod tests {
         log
     }
 
-    fn anchor(generation: u64, clock_ms: u64, wall_ms: u64) -> Value {
+    pub(in crate::value) fn anchor(generation: u64, clock_ms: u64, wall_ms: u64) -> Value {
         json!({"type": "clock_anchored", "anchor":
             {"generation": generation, "clock_ms": clock_ms, "wall_ms": wall_ms}})
     }
 
-    fn refused(session: &str, path: &str, at_ms: u64) -> Value {
+    pub(in crate::value) fn refused(session: &str, path: &str, at_ms: u64) -> Value {
         json!({"type": "write_refused", "session_id": session, "workspace_id": "w",
             "kind": "stale_base", "paths": [path], "at_ms": at_ms, "generation": 1})
     }
 
-    fn lease(session: &str, path: &str) -> Value {
+    pub(in crate::value) fn lease(session: &str, path: &str) -> Value {
         json!({"type": "lease_granted", "lease": {"lease_id": "l", "session_id": session,
             "workspace_id": "w", "paths": [path], "generation": 1, "expires_at_ms": 0,
             "status": "active"}})
     }
 
-    fn notice(id: &str, at_ms: u64, dependents: &[&str]) -> Value {
+    pub(in crate::value) fn notice(id: &str, at_ms: u64, dependents: &[&str]) -> Value {
         json!({"type": "interface_changed", "notice": {"notice_id": id, "workspace_id": "w",
             "path": "a.rs", "changes": [], "dependents": dependents, "by_session": null,
             "at_ms": at_ms, "generation": 1}})
+    }
+
+    fn observed(session: &str, origin: &str, at_ms: u64) -> Value {
+        json!({"type": "source_observed", "session_id": session, "files": [],
+            "origin": origin, "at_ms": at_ms, "generation": 1})
+    }
+
+    pub(in crate::value) fn read(session: &str, at_ms: u64) -> Value {
+        observed(session, "read", at_ms)
     }
 
     const SPAN: Span = Span {
@@ -348,15 +354,11 @@ mod tests {
     #[test]
     fn a_delivery_without_a_time_is_placed_by_the_event_before_it() {
         let old = |session: &str| json!({"type": "briefing_delivered", "session_id": session, "signature": "x"});
-        let read = |at_ms: u64| {
-            json!({"type": "source_observed", "session_id": "s", "files": [],
-                "origin": "read", "at_ms": at_ms, "generation": 1})
-        };
         let log = log(&[
             old("before-any-anchor"),
             anchor(1, 0, SPAN.from),
             old("at-the-anchor"),
-            read(20),
+            read("s", 20),
             old("after-the-read"),
             old("and-another"),
             anchor(2, 0, SPAN.to),
@@ -375,11 +377,6 @@ mod tests {
     /// steps counted once, are two agents at 0.5 on average.
     #[test]
     fn agents_at_once_is_working_time_over_the_span() {
-        let observed = |session: &str, origin: &str, at_ms: u64| {
-            json!({"type": "source_observed", "session_id": session, "files": [],
-                "origin": origin, "at_ms": at_ms, "generation": 1})
-        };
-        let read = |session: &str, at_ms: u64| observed(session, "read", at_ms);
         // A version recorded for a write is not a step of its own, as in the Live view.
         let mut events = vec![anchor(1, 0, SPAN.from), observed("s3", "write", 0)];
         for session in ["s1", "s2"] {
@@ -409,10 +406,6 @@ mod tests {
     /// its last tool step is under `WORKING_MS` old.
     #[test]
     fn a_working_session_is_on_the_issue_its_latest_prompt_names() {
-        let read = |session: &str, at_ms: u64| {
-            json!({"type": "source_observed", "session_id": session, "files": [],
-                "origin": "read", "at_ms": at_ms, "generation": 1})
-        };
         let prompted = |session: &str, summary: &str| {
             json!({"type": "session_prompted", "session_id": session, "summary": summary,
                 "at_ms": 0, "generation": 1})

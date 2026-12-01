@@ -7,14 +7,14 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::history::kind as change_kind;
-use super::windows::{HOUR_MS, Span, median};
+use super::windows::{HOUR_MS, Span, median, min_opt, minute, minutes, percent};
 use crate::{Error, today};
 
 /// The backlog's kinds, in the order the page shows them.
-pub(super) const KINDS: [&str; 5] = [
+const KINDS: [&str; 5] = [
     "Planned work",
     "Product bug",
     "CI and process breakage",
@@ -35,11 +35,6 @@ const BREAKAGE: [&str; 8] = [
     "dry run",
     "breaks the merge",
 ];
-
-#[derive(Deserialize)]
-struct Runs {
-    workflow_runs: Vec<Value>,
-}
 
 #[derive(Deserialize)]
 struct Run {
@@ -111,18 +106,6 @@ fn ms(text: &str) -> Option<u64> {
     today::parse_rfc3339(text).ok()
 }
 
-/// The items of one page: an array, or the runs object's `workflow_runs`.
-fn items(page: &[u8], runs: bool) -> Result<Vec<Value>, Error> {
-    let unreadable =
-        |error: serde_json::Error| format!("GitHub's answer is not the JSON expected: {error}");
-    if runs {
-        let runs: Runs = serde_json::from_slice(page).map_err(unreadable)?;
-        Ok(runs.workflow_runs)
-    } else {
-        Ok(serde_json::from_slice(page).map_err(unreadable)?)
-    }
-}
-
 /// `\bci\b` in a lowercased title: `ci` with no letter, digit or `_` beside it.
 fn names_ci(lower: &str) -> bool {
     let word =
@@ -135,20 +118,19 @@ fn names_ci(lower: &str) -> bool {
 
 /// An issue's type: the first `type: NAME` label naming one of `TYPES`,
 /// then the `bug` label, and otherwise untyped.
-fn type_of(labels: &[String]) -> &'static str {
-    let named = labels
+fn type_of(labels: &[&str]) -> &'static str {
+    let typed = labels
         .iter()
-        .filter_map(|label| label.strip_prefix("type: "));
-    let typed = named
-        .filter_map(|name| TYPES.into_iter().find(|t| *t == name))
-        .next();
-    let bug = labels.iter().any(|label| label == "bug").then_some("bug");
-    typed.or(bug).unwrap_or("untyped")
+        .filter_map(|label| label.strip_prefix("type: "))
+        .find_map(|name| TYPES.into_iter().find(|t| *t == name));
+    typed
+        .or_else(|| labels.contains(&"bug").then_some("bug"))
+        .unwrap_or("untyped")
 }
 
 /// The backlog's kind of an issue, from its labels and title.
-fn kind(labels: &[String], title: &str) -> usize {
-    let has = |name: &str| labels.iter().any(|label| label == name);
+fn kind(labels: &[&str], title: &str) -> usize {
+    let has = |name: &str| labels.contains(&name);
     let lower = title.to_lowercase();
     if has("agentic-workflows") {
         4
@@ -164,42 +146,61 @@ fn kind(labels: &[String], title: &str) -> usize {
 }
 
 impl Github {
-    /// One page of `actions/runs`; the number of runs it held.
-    pub(super) fn add_runs(&mut self, page: &[u8]) -> Result<usize, Error> {
-        let items = items(page, true)?;
-        for item in &items {
-            match serde_json::from_value::<Run>(item.clone()) {
-                Ok(run) if run.status != "completed" => {}
-                Ok(run) => match (run.conclusion.as_deref(), ms(&run.updated_at)) {
-                    (Some("success"), Some(at)) => self.runs.push((at, false)),
-                    (Some("failure"), Some(at)) => self.runs.push((at, true)),
-                    (_, None) => self.dropped += 1,
-                    _ => {}
-                },
+    /// Parse one page of items, counting malformed entries in `dropped`.
+    fn page_items<T: serde::de::DeserializeOwned>(
+        &mut self,
+        page: &[u8],
+        runs: bool,
+    ) -> Result<(usize, Vec<T>), Error> {
+        #[derive(Deserialize)]
+        struct Runs {
+            workflow_runs: Vec<Value>,
+        }
+        let raw: Vec<Value> = if runs {
+            serde_json::from_slice::<Runs>(page).map(|r| r.workflow_runs)
+        } else {
+            serde_json::from_slice(page)
+        }
+        .map_err(|e| format!("GitHub's answer is not the JSON expected: {e}"))?;
+        let count = raw.len();
+        let mut out = Vec::with_capacity(count);
+        for item in raw {
+            match serde_json::from_value(item) {
+                Ok(v) => out.push(v),
                 Err(_) => self.dropped += 1,
             }
         }
-        Ok(items.len())
+        Ok((count, out))
+    }
+
+    /// One page of `actions/runs`; the number of runs it held.
+    pub(super) fn add_runs(&mut self, page: &[u8]) -> Result<usize, Error> {
+        let (count, runs) = self.page_items::<Run>(page, true)?;
+        for run in runs.into_iter().filter(|r| r.status == "completed") {
+            match (run.conclusion.as_deref(), ms(&run.updated_at)) {
+                (Some("success"), Some(at)) => self.runs.push((at, false)),
+                (Some("failure"), Some(at)) => self.runs.push((at, true)),
+                (_, None) => self.dropped += 1,
+                _ => {}
+            }
+        }
+        Ok(count)
     }
 
     /// One page of `issues`, which also lists pull requests; those are left
     /// out. The number of items it held.
     pub(super) fn add_issues(&mut self, page: &[u8]) -> Result<usize, Error> {
-        let items = items(page, false)?;
-        for item in &items {
-            let Ok(issue) = serde_json::from_value::<WireIssue>(item.clone()) else {
-                self.dropped += 1;
-                continue;
-            };
+        let (count, issues) = self.page_items::<WireIssue>(page, false)?;
+        for issue in issues {
             if issue.pull_request.is_some() {
                 continue;
             }
-            let labels: Vec<String> = issue.labels.into_iter().map(|l| l.name).collect();
             let closed = issue.closed_at.as_deref().map(ms);
             let (Some(created), None | Some(Some(_))) = (ms(&issue.created_at), closed) else {
                 self.dropped += 1;
                 continue;
             };
+            let labels: Vec<&str> = issue.labels.iter().map(|l| l.name.as_str()).collect();
             self.issues.insert(
                 issue.number,
                 Issue {
@@ -207,31 +208,26 @@ impl Github {
                     closed: closed.flatten(),
                     kind: kind(&labels, &issue.title),
                     type_: type_of(&labels),
-                    bug: labels.iter().any(|l| l == "bug"),
-                    follow_up: labels.iter().any(|l| l == "review follow-up"),
-                    area: (labels.iter().find(|l| l.starts_with("area: ")))
+                    bug: labels.contains(&"bug"),
+                    follow_up: labels.contains(&"review follow-up"),
+                    area: labels
+                        .iter()
+                        .find(|l| l.starts_with("area: "))
                         .map(|l| l.chars().take(AREA_CHARS).collect()),
                 },
             );
         }
-        Ok(items.len())
+        Ok(count)
     }
 
     /// One page of closed pull requests, newest update first: the number it
     /// held and its oldest update time, which ends the reading.
     pub(super) fn add_pulls(&mut self, page: &[u8]) -> Result<(usize, Option<u64>), Error> {
-        let items = items(page, false)?;
+        let (count, pulls) = self.page_items::<WirePull>(page, false)?;
         let mut oldest = None::<u64>;
-        for item in &items {
-            let Ok(pull) = serde_json::from_value::<WirePull>(item.clone()) else {
-                self.dropped += 1;
-                continue;
-            };
+        for pull in pulls {
             let updated = ms(&pull.updated_at);
-            oldest = match (oldest, updated) {
-                (Some(seen), Some(at)) => Some(seen.min(at)),
-                (seen, at) => seen.or(at),
-            };
+            oldest = min_opt(oldest, updated);
             let merged = pull.merged_at.as_deref().map(ms);
             match (ms(&pull.created_at), merged, updated) {
                 (_, None, Some(_)) => {}
@@ -243,13 +239,21 @@ impl Github {
                 _ => self.dropped += 1,
             }
         }
-        Ok((items.len(), oldest))
+        Ok((count, oldest))
+    }
+
+    fn count_issues(&self, f: impl Fn(&Issue) -> bool) -> usize {
+        self.issues.values().filter(|i| f(i)).count()
     }
 
     fn open_at(&self, at: u64, follow_up: bool) -> usize {
-        let open = |i: &&Issue| i.created <= at && i.closed.is_none_or(|closed| closed > at);
-        let open = self.issues.values().filter(open);
-        open.filter(|i| !follow_up || i.follow_up).count()
+        self.count_issues(|i| {
+            i.created <= at && i.closed.is_none_or(|c| c > at) && (!follow_up || i.follow_up)
+        })
+    }
+
+    fn closed_in(&self, span: Span) -> usize {
+        self.count_issues(|i| i.closed.is_some_and(|at| span.holds(at)))
     }
 
     /// From the first failed run of a red streak finishing to the next green
@@ -257,13 +261,12 @@ impl Github {
     fn recoveries(&self) -> Vec<(u64, u64)> {
         let mut runs = self.runs.clone();
         runs.sort_unstable();
-        let mut red_since = None;
-        let mut found = Vec::new();
+        let (mut red_since, mut found) = (None, Vec::new());
         for (at, failed) in runs {
             match (failed, red_since) {
                 (true, None) => red_since = Some(at),
                 (false, Some(since)) => {
-                    found.push((at, (at - since + 30_000) / 60_000));
+                    found.push((at, minutes(at - since)));
                     red_since = None;
                 }
                 _ => {}
@@ -274,34 +277,32 @@ impl Github {
 
     /// A span's delivery and flow figures, and its backlog at its end.
     pub(super) fn figures(&self, span: Span) -> Value {
-        let runs: Vec<bool> = (self.runs.iter())
+        let (runs, failed) = (self.runs.iter())
             .filter(|(at, _)| span.holds(*at))
-            .map(|(_, failed)| *failed)
+            .fold((0u64, 0u64), |(n, f), &(_, fail)| {
+                (n + 1, f + u64::from(fail))
+            });
+        let recoveries = (self.recoveries().into_iter())
+            .filter_map(|(at, mins)| span.holds(at).then_some(mins))
             .collect();
-        let failed = runs.iter().filter(|failed| **failed).count();
-        let recoveries = self.recoveries();
-        let recoveries = recoveries.iter().filter(|(at, _)| span.holds(*at));
         let merged: Vec<&Pull> = self.pulls.iter().filter(|p| span.holds(p.merged)).collect();
         let of = |kind| merged.iter().filter(|p| p.kind == Some(kind)).count();
-        let minutes = |p: &&Pull| (p.merged.saturating_sub(p.created) + 30_000) / 60_000;
-        let filed = || self.issues.values().filter(|i| span.holds(i.created));
+        let end = span.to.saturating_sub(1);
         json!({
-            "main_runs": runs.len(),
+            "main_runs": runs,
             "main_fail": failed,
             // Failed main runs over completed ones, in percent.
-            "cfr": (!runs.is_empty()).then(|| (failed * 200 + runs.len()) / (2 * runs.len())),
-            "recover_min": median(recoveries.map(|(_, minutes)| *minutes).collect()),
+            "cfr": percent(failed, runs),
+            "recover_min": median(recoveries),
             "prs": merged.len(),
             "pr_feat": of("feat"),
             "pr_fix": of("fix"),
-            "cycle_min": median(merged.iter().map(minutes).collect()),
-            "filed": filed().count(),
-            "bugs": filed().filter(|i| i.bug).count(),
-            "closed": (self.issues.values())
-                .filter(|i| i.closed.is_some_and(|at| span.holds(at)))
-                .count(),
-            "open": self.open_at(span.to.saturating_sub(1), false),
-            "debt": self.open_at(span.to.saturating_sub(1), true),
+            "cycle_min": median(merged.iter().map(|p| minutes(p.merged.saturating_sub(p.created))).collect()),
+            "filed": self.count_issues(|i| span.holds(i.created)),
+            "bugs": self.count_issues(|i| span.holds(i.created) && i.bug),
+            "closed": self.closed_in(span),
+            "open": self.open_at(end, false),
+            "debt": self.open_at(end, true),
         })
     }
 
@@ -309,67 +310,48 @@ impl Github {
     /// `from`, and open, at the end of each hour; every 6 hours, those filed
     /// by kind and those closed; and the open issues and the last 24 hours'
     /// filed ones by kind.
-    pub(super) fn backlog(&self, from: u64, now_ms: u64, day: Span) -> Map<String, Value> {
-        let since = |at: u64, to: u64| from <= at && at < to;
-        let starts = |step: u64| {
-            let first = from - from % step;
-            (0..)
-                .map(move |n| first + n * step)
-                .take_while(move |t| *t < now_ms)
-        };
+    pub(super) fn backlog(&self, from: u64, now_ms: u64, day: Span) -> Value {
+        let starts = |step: u64| (from - from % step..now_ms).step_by(step as usize);
         let burn: Vec<Value> = starts(HOUR_MS)
             .map(|t| {
-                let to = (t + HOUR_MS).min(now_ms);
+                let span = Span {
+                    from,
+                    to: (t + HOUR_MS).min(now_ms),
+                };
                 json!({
-                    "t": super::windows::minute(t),
-                    "filed": self.issues.values().filter(|i| since(i.created, to)).count(),
-                    "closed": (self.issues.values())
-                        .filter(|i| i.closed.is_some_and(|at| since(at, to)))
-                        .count(),
-                    "open": self.open_at(to - 1, false),
+                    "t": minute(t),
+                    "filed": self.count_issues(|i| span.holds(i.created)),
+                    "closed": self.closed_in(span),
+                    "open": self.open_at(span.to - 1, false),
                 })
             })
             .collect();
-        let by_kind = |pick: &dyn Fn(&Issue) -> bool| {
-            let mut counts = Map::new();
-            for (n, name) in KINDS.iter().enumerate() {
-                let count = self.issues.values().filter(|i| i.kind == n && pick(i));
-                counts.insert((*name).into(), count.count().into());
-            }
-            counts
+        let count_by = |names: &[&str], hit: &dyn Fn(&Issue, usize, &str) -> bool| -> Value {
+            Value::Object(
+                (names.iter().enumerate())
+                    .map(|(n, &name)| (name.into(), self.count_issues(|i| hit(i, n, name)).into()))
+                    .collect(),
+            )
         };
+        let by_kind =
+            |pick: &dyn Fn(&Issue) -> bool| count_by(&KINDS, &|i, n, _| i.kind == n && pick(i));
         let six: Vec<Value> = starts(6 * HOUR_MS)
             .map(|t| {
-                let span = Span {
-                    from: t,
-                    to: (t + 6 * HOUR_MS).min(now_ms),
-                };
-                let mut row = by_kind(&|i| span.holds(i.created));
-                row.insert("t".into(), super::windows::minute(t).into());
-                row.insert("partial".into(), (span.to < t + 6 * HOUR_MS).into());
-                let closed = (self.issues.values())
-                    .filter(|i| i.closed.is_some_and(|at| span.holds(at)))
-                    .count();
-                row.insert("closed".into(), closed.into());
-                Value::Object(row)
+                let span = Span { from: t, to: (t + 6 * HOUR_MS).min(now_ms) };
+                super::with(
+                    by_kind(&|i| span.holds(i.created)),
+                    json!({"t": minute(t), "partial": span.to < t + 6 * HOUR_MS, "closed": self.closed_in(span)}),
+                )
             })
             .collect();
-        let mut out = Map::new();
-        out.insert("kinds".into(), json!(KINDS));
-        out.insert("burn".into(), burn.into());
-        out.insert("six".into(), six.into());
-        let open_now = by_kind(&|i| i.closed.is_none());
-        out.insert("open_by_kind".into(), open_now.into());
-        let filed = by_kind(&|i| day.holds(i.created));
-        out.insert("filed_by_kind_24h".into(), filed.into());
-        let mut by_type = Map::new();
-        for name in TYPES {
-            let open = self.issues.values().filter(|i| i.closed.is_none());
-            let count = open.filter(|i| i.type_ == name).count();
-            by_type.insert(name.into(), count.into());
-        }
-        out.insert("open_by_type".into(), by_type.into());
-        out
+        json!({
+            "kinds": KINDS,
+            "burn": burn,
+            "six": six,
+            "open_by_kind": by_kind(&|i| i.closed.is_none()),
+            "filed_by_kind_24h": by_kind(&|i| day.holds(i.created)),
+            "open_by_type": count_by(&TYPES, &|i, _, t| i.closed.is_none() && i.type_ == t),
+        })
     }
 
     /// The type of issue `number` while it is open; `None` once it is
@@ -466,7 +448,6 @@ pub(super) mod tests {
 
     #[test]
     fn kinds_come_from_fixed_labels_and_title_words() {
-        let labels = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
         for (names, title, expected) in [
             (&["agentic-workflows", "bug"][..], "x", 4),
             (&["review follow-up", "bug"], "CI", 3),
@@ -480,7 +461,7 @@ pub(super) mod tests {
             (&[], "ci_cache", 0),
             (&["Bug"], "x", 0),
         ] {
-            assert_eq!(kind(&labels(names), title), expected, "{names:?} {title}");
+            assert_eq!(kind(names, title), expected, "{names:?} {title}");
         }
         for (names, expected) in [
             (&["P1", "type: story"][..], "story"),
@@ -491,7 +472,7 @@ pub(super) mod tests {
             (&["type: <b>x</b>"], "untyped"),
             (&[], "untyped"),
         ] {
-            assert_eq!(type_of(&labels(names)), expected, "{names:?}");
+            assert_eq!(type_of(names), expected, "{names:?}");
         }
     }
 

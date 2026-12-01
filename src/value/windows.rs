@@ -5,9 +5,9 @@ use crate::today;
 
 pub(super) const HOUR_MS: u64 = 3_600_000;
 pub(super) const WINDOW_MS: u64 = 4 * HOUR_MS;
-const DAY_MS: u64 = 24 * HOUR_MS;
+pub(super) const DAY_MS: u64 = 24 * HOUR_MS;
 /// Seven days of windows.
-pub(super) const WINDOWS: u64 = 42;
+const WINDOWS: u64 = 42;
 
 /// `[from, to)`, with `to` never after now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,15 +58,28 @@ pub(super) fn days(now_ms: u64) -> [Span; 2] {
 
 /// The earliest time any span starts.
 pub(super) fn first(now_ms: u64) -> u64 {
-    let window = windows(now_ms).first().map_or(now_ms, |(from, _)| *from);
-    let [_, before] = days(now_ms);
-    window.min(before.from)
+    (now_ms - now_ms % WINDOW_MS).saturating_sub((WINDOWS - 1) * WINDOW_MS)
 }
 
 /// The lower median, as the prototype's scorecard takes it.
 pub(super) fn median(mut values: Vec<u64>) -> Option<u64> {
     values.sort_unstable();
     values.get(values.len().checked_sub(1)? / 2).copied()
+}
+
+/// `part` over `total` in rounded percent, or `None` when `total` is zero.
+pub(super) fn percent(part: u64, total: u64) -> Option<u64> {
+    (total > 0).then(|| (part * 200 + total) / (2 * total))
+}
+
+/// Milliseconds rounded to the nearest minute.
+pub(super) fn minutes(ms: u64) -> u64 {
+    (ms + 30_000) / 60_000
+}
+
+/// The earlier of two optional timestamps.
+pub(super) fn min_opt(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a.into_iter().chain(b).min()
 }
 
 /// Milliseconds as hours to one decimal place.

@@ -6,12 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::{github::Github, policy};
-
-/// The first issue number a prompt names; the hooks read the same one.
-pub(super) use crate::issue_areas::issue_named;
 
 /// The section: how many sessions work now and how many name no issue;
 /// then, with GitHub's issues, each area's sessions and issues against
@@ -23,21 +20,20 @@ pub(super) fn section(
     per_area: Option<u64>,
     detail: &str,
 ) -> Value {
+    const SOURCE: &str =
+        "the coordinator's event log, with GitHub's issue labels for areas and types";
     let named: Vec<u64> = working.iter().flatten().copied().collect();
-    let mut out = Map::new();
-    let source = "the coordinator's event log, with GitHub's issue labels for areas and types";
-    out.insert("source".into(), source.into());
-    out.insert("per_area".into(), json!(per_area));
-    out.insert("working".into(), working.len().into());
-    out.insert("no_issue".into(), (working.len() - named.len()).into());
+    let no_issue = working.len() - named.len();
     let Some(github) = github else {
-        out.insert("state".into(), "no_github".into());
-        out.insert("detail".into(), detail.into());
-        return Value::Object(out);
+        return json!({
+            "source": SOURCE, "per_area": per_area, "working": working.len(),
+            "no_issue": no_issue, "state": "no_github", "detail": detail,
+        });
     };
     let mut areas = BTreeMap::<&str, (u64, BTreeSet<u64>)>::new();
-    let mut no_area = (0, BTreeSet::new());
-    let mut classes: BTreeMap<&str, u64> = (policy::CLASSES.iter().copied())
+    let mut no_area = (0u64, BTreeSet::new());
+    let mut classes: BTreeMap<&str, u64> = policy::CLASSES
+        .into_iter()
         .chain(["unclassified"])
         .map(|class| (class, 0))
         .collect();
@@ -45,32 +41,29 @@ pub(super) fn section(
         let (kind, area) = github.type_and_area(issue).unwrap_or(("untyped", None));
         let class = policy::issue_class(kind).unwrap_or("unclassified");
         *classes.entry(class).or_default() += 1;
-        let slot = match area {
-            Some(area) => areas.entry(area).or_default(),
-            None => &mut no_area,
-        };
+        let slot = area.map_or(&mut no_area, |a| areas.entry(a).or_default());
         slot.0 += 1;
         slot.1.insert(issue);
     }
-    let over = |sessions: u64| per_area.is_some_and(|limit| sessions > limit);
-    let areas: Vec<Value> = (areas.into_iter())
+    let areas: Vec<Value> = areas
+        .into_iter()
         .map(|(area, (sessions, issues))| {
-            json!({"area": area, "sessions": sessions, "issues": issues, "over": over(sessions)})
+            json!({"area": area, "sessions": sessions, "issues": issues,
+                "over": per_area.is_some_and(|limit| sessions > limit)})
         })
         .collect();
-    out.insert("state".into(), "ok".into());
-    out.insert("areas".into(), areas.into());
-    out.insert(
-        "no_area".into(),
-        json!({"sessions": no_area.0, "issues": no_area.1}),
-    );
-    out.insert("classes".into(), json!(classes));
-    Value::Object(out)
+    json!({
+        "source": SOURCE, "per_area": per_area, "working": working.len(), "no_issue": no_issue,
+        "state": "ok", "areas": areas,
+        "no_area": {"sessions": no_area.0, "issues": no_area.1},
+        "classes": classes,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::issue_areas::issue_named;
 
     #[test]
     fn a_prompt_names_the_first_issue_number_outside_words() {
