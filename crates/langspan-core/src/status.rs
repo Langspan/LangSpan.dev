@@ -57,12 +57,11 @@ fn is_zero(value: &u64) -> bool {
 
 /// `activity` without the keys of what each session was told: bookkeeping
 /// for its next briefing (issue #222); `status --all` has them.
-fn untold(activity: BTreeMap<String, SessionActivity>) -> BTreeMap<String, SessionActivity> {
-    let strip = |(id, mut activity): (String, SessionActivity)| {
-        activity.told = Vec::new();
-        (id, activity)
-    };
-    activity.into_iter().map(strip).collect()
+fn untold(mut activity: BTreeMap<String, SessionActivity>) -> BTreeMap<String, SessionActivity> {
+    for row in activity.values_mut() {
+        row.told = Vec::new();
+    }
+    activity
 }
 
 /// The bounded view: every open admission, the sessions that hold one, were
@@ -192,7 +191,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         session_liveness: keep(session_liveness, of_shown),
         workspace_git: workspace_git.clone(),
         activity: untold(keep(activity, of_shown)),
-        replying: BTreeMap::new(),
         remote_links: remote_links.clone(),
         remote_peers: remote_peers.clone(),
         checks: checks.clone(),
@@ -213,11 +211,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         check_notices: keep(check_notices, of_shown),
         test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
-        retracted_notices: BTreeMap::new(),
-        message_history: BTreeMap::new(),
-        dropped_messages: BTreeMap::new(),
-        remote_sent: BTreeMap::new(),
-        remote_delivered: BTreeMap::new(),
         presence: keep(presence, of_shown),
         // An adoption is shown with either of its sessions.
         adoptions: adoptions
@@ -225,23 +218,9 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
             .filter(|(from, adoption)| of_shown(from) || of_shown(&adoption.session_id))
             .map(|(from, adoption)| (from.clone(), adoption.clone()))
             .collect(),
-        sessions: shown_sessions.clone(),
-        reservations: BTreeMap::new(),
-        clock_anchor: None,
-        refusals: Vec::new(),
-        path_refusals: Vec::new(),
-        workspace_revisions: BTreeMap::new(),
-        renames: BTreeMap::new(),
-        trails: BTreeMap::new(),
+        sessions: shown_sessions,
         writes: writes.clone(),
-        kept_tests: BTreeMap::new(),
-        first_writes: BTreeMap::new(),
-        write_runs: BTreeMap::new(),
-        conflict_waits: BTreeMap::new(),
-        unsettled: BTreeMap::new(),
-        units: Default::default(),
-        examples: Default::default(),
-        example_offers: Default::default(),
+        ..State::default()
     };
     (view, summary)
 }
