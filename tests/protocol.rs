@@ -720,16 +720,23 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
         panic!("{response:?}");
     };
     briefing.delta = true;
-    let wire = |granted, named: Option<&[String]>| {
-        String::from_utf8(encode_with(granted, named, &response).unwrap()).unwrap()
+    let check = |label: &str, version, names: Option<&[&str]>| {
+        let expected = names
+            .is_some_and(|names| names.contains(&"delta_briefings"))
+            .then_some(serde_json::Value::Bool(true));
+        let (granted, named) = release_grant(version, names);
+        let bytes = encode_with(granted, named.as_deref(), &response).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            wire.pointer("/outcome/briefing/delta"),
+            expected.as_ref(),
+            "{label}"
+        );
     };
-    let named = ["delta_briefings".to_string()];
-    let sent = wire(Capabilities::negotiate(10, Some(&named)), Some(&named));
-    assert!(sent.contains(r#""delta":true"#), "{sent}");
-    for (release, version, named, _) in RELEASES {
-        let (granted, named) = release_grant(version, named);
-        let sent = wire(granted, named.as_deref());
-        assert!(!sent.contains(r#""delta""#), "{release}: {sent}");
+    check("advertised", 10, Some(&["delta_briefings"]));
+    check("unadvertised", 10, Some(&[]));
+    for (release, version, names, _) in RELEASES {
+        check(release, version, names);
     }
 }
 
@@ -3749,10 +3756,62 @@ const NAMED_0_28: &[&str] = &[
     "worked_examples",
 ];
 
+/// 0.31.0 adds `delta_briefings` (written by `write_the_release_row`).
+const NAMED_0_31: &[&str] = &[
+    "anchored_notes",
+    "briefing_memory",
+    "briefing_outcomes",
+    "build_errors",
+    "chained_events",
+    "collision_resolve",
+    "collisions",
+    "composition_table",
+    "confirmed_briefings",
+    "delta_briefings",
+    "git_trouble",
+    "inflight_partial",
+    "intent_contracts",
+    "intent_frames",
+    "intent_overlaps",
+    "interface_calls",
+    "interface_held",
+    "interface_notices",
+    "landing_held",
+    "landing_rewrites",
+    "message_paths",
+    "notice_recipients",
+    "opaque_events",
+    "outline_reads",
+    "place_told",
+    "push_messages",
+    "recap_since",
+    "refusal_outcomes",
+    "refused_roots",
+    "remote_messages",
+    "rename_held",
+    "rename_holds",
+    "renames",
+    "reservations",
+    "same_task",
+    "sender_source",
+    "session_limits",
+    "standing_decisions",
+    "subscriptions",
+    "symbol_findings",
+    "tolerant_responses",
+    "trails",
+    "unreadable_waits",
+    "usage",
+    "versioned_keys",
+    "wake",
+    "withheld_events",
+    "worked_examples",
+];
+
 /// Each release, the protocol version it speaks, the capabilities it names
 /// (none before 0.5.0), and the event types it reads, frozen from that
 /// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 39] = [
+const RELEASES: [(&str, u16, Option<&[&str]>, &str); 40] = [
     (
         "0.1.0",
         3,
@@ -3986,6 +4045,12 @@ const RELEASES: [(&str, u16, Option<&[&str]>, &str); 39] = [
         10,
         Some(NAMED_0_28),
         include_str!("../fixtures/event-types/0.30.0.txt"),
+    ),
+    (
+        "0.31.0",
+        10,
+        Some(NAMED_0_31),
+        include_str!("../fixtures/event-types/0.31.0.txt"),
     ),
 ];
 
