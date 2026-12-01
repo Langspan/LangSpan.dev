@@ -496,15 +496,15 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<DoctorArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let state_dir = self.state_dir.clone();
+        use crate::cli::doctor::{findings, findings_json};
+        let dir = self.state_dir.clone();
         let offset = usize::try_from(args.offset.unwrap_or(0)).unwrap_or(usize::MAX);
         let found = tokio::task::spawn_blocking(move || {
             let home = crate::install::detect::UserHome::new(None)?;
-            let root = args.root.map(PathBuf::from);
-            crate::cli::doctor::findings(&state_dir, root.as_deref(), &home)
+            findings(&dir, args.root.as_deref().map(std::path::Path::new), &home)
         })
         .await;
-        Ok(frame::doctor_reply(found, offset, "read"))
+        Ok(frame::doctor_reply(found, offset, "read", findings_json))
     }
 
     #[tool(
