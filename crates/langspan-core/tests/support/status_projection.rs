@@ -24,7 +24,7 @@ pub(super) fn check(rows: &[(u8, &str)]) {
             .sessions
             .entry(session.clone().into())
             .or_insert_with(|| Session {
-                session_id: session.clone().into(),
+                session_id: session.clone(),
                 workspace_id: "w".into(),
                 generation: 1,
                 parent: None,
