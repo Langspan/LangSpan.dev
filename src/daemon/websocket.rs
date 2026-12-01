@@ -57,7 +57,7 @@ impl Settings {
             || self
                 .origins
                 .iter()
-                .any(|origin| origin.is_empty() || origin.len() > 256 || !origin.contains("://"))
+                .any(|o| o.is_empty() || o.len() > 256 || !o.contains("://"))
         {
             return Err(format!(
                 "websocket.origins lists at most {MAX_ORIGINS} origins, each a scheme and host such as \"http://localhost:5173\""
@@ -103,8 +103,7 @@ async fn accept_web(listener: TcpListener, settings: Settings, context: Context)
             drop(stream);
             continue;
         };
-        let settings = settings.clone();
-        let context = context.clone();
+        let (settings, context) = (settings.clone(), context.clone());
         tokio::spawn(async move {
             if let Some(frames) = handshake(stream, &settings, &context).await {
                 hold(frames, held, None, &context).await;
@@ -152,12 +151,8 @@ async fn handshake(
         }
     };
     let written = timeout(io_timeout, writer.write_all(answer.as_bytes())).await;
-    (checked.is_ok() && matches!(written, Ok(Ok(())))).then(|| {
-        (
-            Frames::Web(Reader { inner: reader }),
-            Writer::Web(Sender { inner: writer }),
-        )
-    })
+    (checked.is_ok() && matches!(written, Ok(Ok(()))))
+        .then(|| (Frames::Web(Reader(reader)), Writer::Web(Sender(writer))))
 }
 
 /// The request line and headers up to the empty line, without it. Bytes
@@ -172,10 +167,7 @@ async fn read_head(reader: &mut BufReader<tcp::OwnedReadHalf>) -> io::Result<Vec
             .read_until(b'\n', &mut line)
             .await?;
         if !line.ends_with(b"\r\n") {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "malformed request",
-            ));
+            return Err(invalid("malformed request"));
         }
         if line == b"\r\n" {
             head.truncate(head.len().saturating_sub(2));
@@ -212,11 +204,9 @@ fn check(
         return Err((403, "the Origin is not in websocket.origins in config.json"));
     }
     let has = |name: &str, token: &str| {
-        request.header(name).is_some_and(|value| {
-            value
-                .split(',')
-                .any(|part| part.trim().eq_ignore_ascii_case(token))
-        })
+        request
+            .header(name)
+            .is_some_and(|v| v.split(',').any(|p| p.trim().eq_ignore_ascii_case(token)))
     };
     if !has("upgrade", "websocket") || !has("connection", "upgrade") {
         return Err((400, "expected a WebSocket upgrade"));
@@ -259,9 +249,7 @@ fn accept_key(key: &str) -> String {
 }
 
 /// Reads a client's frames.
-pub(super) struct Reader<R = tcp::OwnedReadHalf> {
-    inner: BufReader<R>,
-}
+pub(super) struct Reader<R = tcp::OwnedReadHalf>(BufReader<R>);
 
 fn invalid(why: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why)
@@ -272,7 +260,7 @@ impl<R: tokio::io::AsyncRead + Unpin> Reader<R> {
     pub(super) async fn next(&mut self) -> io::Result<Incoming> {
         loop {
             let mut head = [0u8; 2];
-            match self.inner.read_exact(&mut head).await {
+            match self.0.read_exact(&mut head).await {
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(Incoming::Closed),
                 read => read?,
             };
@@ -284,17 +272,17 @@ impl<R: tokio::io::AsyncRead + Unpin> Reader<R> {
                 ));
             }
             let length = match second & 0x7f {
-                126 => u64::from(self.inner.read_u16().await?),
-                127 => self.inner.read_u64().await?,
+                126 => u64::from(self.0.read_u16().await?),
+                127 => self.0.read_u64().await?,
                 length => u64::from(length),
             };
             if length > MAX_FRAME_BYTES as u64 || opcode >= 8 && (length > 125 || !fin) {
                 return Err(invalid("a WebSocket message is at most 64 KiB"));
             }
             let mut mask = [0u8; 4];
-            self.inner.read_exact(&mut mask).await?;
+            self.0.read_exact(&mut mask).await?;
             let mut payload = vec![0u8; usize::try_from(length).unwrap_or(0)];
-            self.inner.read_exact(&mut payload).await?;
+            self.0.read_exact(&mut payload).await?;
             for (byte, key) in payload.iter_mut().zip(mask.iter().cycle()) {
                 *byte ^= key;
             }
@@ -314,9 +302,7 @@ impl<R: tokio::io::AsyncRead + Unpin> Reader<R> {
 }
 
 /// Writes frames to a client, unmasked as RFC 6455 has a server write them.
-pub(super) struct Sender {
-    inner: tcp::OwnedWriteHalf,
-}
+pub(super) struct Sender(tcp::OwnedWriteHalf);
 
 impl Sender {
     pub(super) async fn send(&mut self, frame: &Outgoing) -> io::Result<()> {
@@ -325,15 +311,12 @@ impl Sender {
             Outgoing::Text(line) => encode(0x1, line.strip_suffix(b"\n").unwrap_or(line)),
             Outgoing::Pong(payload) => encode(0xa, payload),
         };
-        self.inner.write_all(&bytes).await
+        self.0.write_all(&bytes).await
     }
 
     /// A close frame with status 1000, the normal end.
     pub(super) async fn close(&mut self) {
-        let _ = self
-            .inner
-            .write_all(&encode(0x8, &1000u16.to_be_bytes()))
-            .await;
+        let _ = self.0.write_all(&encode(0x8, &1000u16.to_be_bytes())).await;
     }
 }
 
@@ -358,10 +341,6 @@ fn encode(opcode: u8, payload: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn clients() -> (tokens::Clients, String) {
-        tokens::Clients::with("web", "secret-token")
-    }
-
     fn request(extra: &[(&str, &str)], without: &[&str]) -> Parsed {
         let mut head = String::from("GET / HTTP/1.1\r\n");
         let headers = [
@@ -375,8 +354,11 @@ mod tests {
                 "langspan.v1, langspan.token.secret-token",
             ),
         ];
-        let kept = headers.iter().filter(|(name, _)| !without.contains(name));
-        for (name, value) in kept.chain(extra) {
+        for (name, value) in headers
+            .iter()
+            .filter(|(name, _)| !without.contains(name))
+            .chain(extra)
+        {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
         parse_head(head.trim_end().as_bytes()).unwrap_or_else(|_| panic!("{head}"))
@@ -386,11 +368,16 @@ mod tests {
         request(&[(name, value)], &[name])
     }
 
-    const ARRIVED: &str = "127.0.0.1:7341";
-
     fn checked(request: &Parsed) -> Result<String, u16> {
         let origins = ["http://localhost:5173".to_owned()];
-        check(request, ARRIVED.parse().unwrap(), &origins, &clients().0).map_err(|(s, _)| s)
+        let (clients, _) = tokens::Clients::with("web", "secret-token");
+        check(
+            request,
+            "127.0.0.1:7341".parse().unwrap(),
+            &origins,
+            &clients,
+        )
+        .map_err(|(s, _)| s)
     }
 
     #[test]
@@ -407,8 +394,7 @@ mod tests {
             checked(&request(&[], &[])).unwrap(),
             "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
         );
-        let browser = request(&[("Origin", "http://localhost:5173")], &[]);
-        assert!(checked(&browser).is_ok());
+        assert!(checked(&request(&[("Origin", "http://localhost:5173")], &[])).is_ok());
         assert!(checked(&replacing("Host", "localhost:7341")).is_ok());
     }
 
@@ -452,38 +438,25 @@ mod tests {
         bytes.extend(masked(0xa, b""));
         bytes.extend(masked(0x1, br#"{"a":1}"#));
         bytes.extend(masked(0x8, &1000u16.to_be_bytes()));
-        let mut reader = Reader {
-            inner: BufReader::new(bytes.as_slice()),
-        };
+        let mut reader = Reader(BufReader::new(bytes.as_slice()));
         assert!(matches!(reader.next().await.unwrap(), Incoming::Ping(p) if p == b"hi"));
         assert!(matches!(reader.next().await.unwrap(), Incoming::Text(t) if t == br#"{"a":1}"#));
         assert!(matches!(reader.next().await.unwrap(), Incoming::Closed));
         assert!(matches!(reader.next().await.unwrap(), Incoming::Closed));
-        let unmasked = [0x81u8, 0x01, b'x'];
-        let mut reader = Reader {
-            inner: BufReader::new(&unmasked[..]),
-        };
-        assert!(reader.next().await.is_err());
+
         let mut huge = vec![0x81u8, 0xff];
         huge.extend_from_slice(&(MAX_FRAME_BYTES as u64 + 1).to_be_bytes());
-        let mut reader = Reader {
-            inner: BufReader::new(huge.as_slice()),
-        };
-        assert!(reader.next().await.is_err());
-        let fragment = masked(0x1, b"x");
-        let mut first = fragment.clone();
-        first[0] = 0x01;
-        let mut reader = Reader {
-            inner: BufReader::new(first.as_slice()),
-        };
-        assert!(reader.next().await.is_err());
+        let mut fragment = masked(0x1, b"x");
+        fragment[0] = 0x01;
+        for bad in [&[0x81u8, 0x01, b'x'][..], &huge, &fragment] {
+            assert!(Reader(BufReader::new(bad)).next().await.is_err());
+        }
     }
 
     #[test]
     fn frames_carry_their_length_in_the_shortest_form() {
         assert_eq!(encode(0x1, b"ab"), [0x81, 2, b'a', b'b']);
-        let long = encode(0x1, &[0; 300]);
-        assert_eq!(long[..4], [0x81, 126, 1, 44]);
+        assert_eq!(encode(0x1, &[0; 300])[..4], [0x81, 126, 1, 44]);
         assert_eq!(encode(0x1, &[0; 70_000])[1], 127);
     }
 

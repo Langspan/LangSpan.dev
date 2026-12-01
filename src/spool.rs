@@ -27,13 +27,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) const MAX_ENTRIES: usize = 200;
-pub(crate) const MAX_TOTAL_BYTES: u64 = 512 * 1024;
+const MAX_ENTRIES: usize = 200;
+const MAX_TOTAL_BYTES: u64 = 512 * 1024;
 /// One entry: 64 paths and their digests fit with room to spare.
-pub(crate) const MAX_ENTRY_BYTES: u64 = 64 * 1024;
-pub(crate) const MAX_AGE_MS: u64 = 60 * 60 * 1000;
-pub(crate) const MAX_TRIES: u32 = 3;
-pub(crate) const MAX_RESENDS: usize = 20;
+const MAX_ENTRY_BYTES: u64 = 64 * 1024;
+const MAX_AGE_MS: u64 = 60 * 60 * 1000;
+const MAX_TRIES: u32 = 3;
+const MAX_RESENDS: usize = 20;
 
 /// What a kept report needs to be sent again as it would have been.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,7 +99,7 @@ pub(crate) enum Report {
 }
 
 impl Entry {
-    pub(crate) fn session_id(&self) -> String {
+    fn session_id(&self) -> String {
         format!("{}.{}", self.source, self.host_session)
     }
 
@@ -108,25 +108,18 @@ impl Entry {
     /// same files; a newer read replaces only an older read, since an edit
     /// also tells peers who changed the file. A shell report is never
     /// replaced: its changes are attributed by comparison.
-    pub(crate) fn superseded_by(&self, session: &str, newer: Superseding<'_>) -> bool {
+    fn superseded_by(&self, session: &str, newer: Superseding<'_>) -> bool {
         if self.session_id() != session {
             return false;
         }
-        let (mine, allowed): (Vec<&String>, bool) = match &self.report {
-            Report::Post { paths, .. } => (paths.iter().collect(), newer.edit),
-            Report::Read { files } => (files.iter().map(|f| &f.path).collect(), true),
-            Report::Shell => return false,
-        };
-        allowed && !mine.is_empty() && mine.iter().all(|path| newer.paths.contains(path))
-    }
-
-    /// The files this report names, and whether it is an edit's, for what
-    /// it supersedes.
-    fn superseding(&self) -> Option<(Vec<String>, bool)> {
         match &self.report {
-            Report::Post { paths, .. } => Some((paths.clone(), true)),
-            Report::Read { files } => Some((files.iter().map(|f| f.path.clone()).collect(), false)),
-            Report::Shell => None,
+            Report::Post { paths, .. } => {
+                newer.edit && !paths.is_empty() && paths.iter().all(|p| newer.paths.contains(p))
+            }
+            Report::Read { files } => {
+                !files.is_empty() && files.iter().all(|f| newer.paths.contains(&f.path))
+            }
+            Report::Shell => false,
         }
     }
 }
@@ -167,44 +160,41 @@ fn valid_name(id: &str) -> bool {
 }
 
 /// A kept entry, as read: its file, its bytes on disk.
-#[derive(Debug, Clone)]
-pub(crate) struct Kept {
-    pub path: PathBuf,
-    pub bytes: u64,
-    pub entry: Entry,
+struct Kept {
+    path: PathBuf,
+    bytes: u64,
+    entry: Entry,
 }
 
 fn read_entry(path: &Path) -> Option<(Entry, u64)> {
-    use std::io::Read;
-    let file = crate::local::private_file(path, false).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_ENTRY_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_ENTRY_BYTES {
-        return None;
-    }
+    let bytes = crate::local::read_private(path, MAX_ENTRY_BYTES).ok()??;
     let entry: Entry = serde_json::from_slice(&bytes).ok()?;
-    let named = path.file_stem().and_then(|s| s.to_str()) == Some(entry.request_id.as_str());
-    named.then_some((entry, bytes.len() as u64))
+    (path.file_stem().and_then(|s| s.to_str()) == Some(entry.request_id.as_str()))
+        .then_some((entry, bytes.len() as u64))
 }
 
-fn write_entry(path: &Path, entry: &Entry) -> Result<(), String> {
+fn encode_entry(entry: &Entry) -> Result<Vec<u8>, crate::Error> {
     let bytes = serde_json::to_vec(entry).map_err(|e| format!("spool entry: {e}"))?;
     if bytes.len() as u64 > MAX_ENTRY_BYTES {
         return Err(format!(
             "spool entry of {} bytes is over the {MAX_ENTRY_BYTES}-byte bound",
             bytes.len()
-        ));
+        )
+        .into());
     }
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("spool entry: {e}"))
+    Ok(bytes)
+}
+
+fn write_entry(path: &Path, entry: &Entry) -> Result<(), crate::Error> {
+    let bytes = encode_entry(entry)?;
+    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("spool entry: {e}").into())
 }
 
 /// Every entry that reads back, oldest first. A file that does not (another
 /// format, over its bound, not owner-only, misnamed) is removed: it can never
 /// be sent. Temporary files older than a minute are left-overs of a run that
 /// died between writing and renaming.
-pub(crate) fn entries(state_dir: &Path) -> Vec<Kept> {
+fn entries(state_dir: &Path) -> Vec<Kept> {
     let Ok(listing) = fs::read_dir(directory(state_dir)) else {
         return Vec::new();
     };
@@ -219,16 +209,16 @@ pub(crate) fn entries(state_dir: &Path) -> Vec<Kept> {
                     let _ = fs::remove_file(&path);
                 }
             },
-            Some(extension) if extension.starts_with("tmp-") => {
-                let stale = item
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|m| m.elapsed().ok())
-                    .is_some_and(|age| age.as_secs() > 60);
-                if stale {
-                    let _ = fs::remove_file(&path);
-                }
+            Some(ext)
+                if ext.starts_with("tmp-")
+                    && item
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|m| m.elapsed().ok())
+                        .is_some_and(|age| age.as_secs() > 60) =>
+            {
+                let _ = fs::remove_file(&path);
             }
             _ => {}
         }
@@ -244,7 +234,7 @@ pub(crate) fn entries(state_dir: &Path) -> Vec<Kept> {
 /// ID stays as it is, tries and all: a report is owed once however often it
 /// failed. Older reports it supersedes and expired ones are dropped, then the
 /// oldest until the bounds hold.
-pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
+pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> {
     if !valid_name(&entry.request_id) {
         return Err("spool entry request ID is outside the file-name grammar".into());
     }
@@ -253,7 +243,11 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
     let path = dir.join(format!("{}.json", entry.request_id));
     let now = clocks();
     let session = entry.session_id();
-    let newer = entry.superseding();
+    let newer = match &entry.report {
+        Report::Post { paths, .. } => Some((paths.clone(), true)),
+        Report::Read { files } => Some((files.iter().map(|f| f.path.clone()).collect(), false)),
+        Report::Shell => None,
+    };
     let mut others = Vec::new();
     for kept in entries(state_dir) {
         if kept.entry.request_id == entry.request_id {
@@ -269,8 +263,8 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
             others.push(kept);
         }
     }
-    let size = serde_json::to_vec(entry).map_or(MAX_ENTRY_BYTES, |b| b.len() as u64);
-    let mut total: u64 = others.iter().map(|k| k.bytes).sum::<u64>() + size;
+    let bytes = encode_entry(entry)?;
+    let mut total: u64 = others.iter().map(|k| k.bytes).sum::<u64>() + bytes.len() as u64;
     let mut count = others.len() + 1;
     // Oldest first.
     for kept in &others {
@@ -281,7 +275,7 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), String> {
         count -= 1;
         total -= kept.bytes;
     }
-    write_entry(&path, entry)
+    crate::local::replace_file(&path, &bytes, true).map_err(|e| format!("spool entry: {e}").into())
 }
 
 /// How one resend went.
@@ -296,26 +290,26 @@ pub(crate) enum Sent {
 /// What a resend pass did, for the hook's diagnostic.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pass {
-    pub sent: usize,
-    pub expired: usize,
-    pub superseded: usize,
-    pub spent: usize,
+    sent: usize,
+    expired: usize,
+    superseded: usize,
+    spent: usize,
 }
 
 impl Pass {
     pub(crate) fn describe(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if self.sent > 0 {
-            parts.push(format!("{} earlier observation(s) sent again", self.sent));
-        }
-        if self.superseded > 0 {
-            parts.push(format!(
-                "{} superseded by this report and dropped unsent",
-                self.superseded
-            ));
-        }
-        if self.expired > 0 {
-            parts.push(format!("{} too old to send, dropped", self.expired));
+        for (count, label) in [
+            (self.sent, "earlier observation(s) sent again"),
+            (
+                self.superseded,
+                "superseded by this report and dropped unsent",
+            ),
+            (self.expired, "too old to send, dropped"),
+        ] {
+            if count > 0 {
+                parts.push(format!("{count} {label}"));
+            }
         }
         if self.spent > 0 {
             parts.push(format!("{} dropped after {MAX_TRIES} tries", self.spent));
@@ -355,23 +349,22 @@ pub(crate) fn resend(
     let mut attempts = 0;
     for kept in owed {
         let entry = &kept.entry;
-        if expired(entry, now) {
-            let _ = fs::remove_file(&kept.path);
-            pass.expired += 1;
-            continue;
-        }
-        if live.request_id == Some(entry.request_id.as_str())
+        let drop_count = if expired(entry, now) {
+            Some(&mut pass.expired)
+        } else if live.request_id == Some(entry.request_id.as_str())
             || live
                 .newer
                 .is_some_and(|newer| entry.superseded_by(live.session, newer))
         {
+            Some(&mut pass.superseded)
+        } else if entry.tries >= MAX_TRIES {
+            Some(&mut pass.spent)
+        } else {
+            None
+        };
+        if let Some(counter) = drop_count {
             let _ = fs::remove_file(&kept.path);
-            pass.superseded += 1;
-            continue;
-        }
-        if entry.tries >= MAX_TRIES {
-            let _ = fs::remove_file(&kept.path);
-            pass.spent += 1;
+            *counter += 1;
             continue;
         }
         if stopped || attempts >= MAX_RESENDS {
@@ -379,9 +372,8 @@ pub(crate) fn resend(
         }
         // Counted before sending, and only if no other run changed it since
         // it was read: a run killed mid-send still spends a try.
-        match read_entry(&kept.path) {
-            Some((current, _)) if current == *entry => {}
-            _ => continue,
+        if !matches!(read_entry(&kept.path), Some((current, _)) if current == *entry) {
+            continue;
         }
         let mut counted = entry.clone();
         counted.tries += 1;

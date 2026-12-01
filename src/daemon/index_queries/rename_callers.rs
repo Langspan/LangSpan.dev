@@ -2,10 +2,7 @@
 //! or removes (issue #213), for the hook to hold that write once. Read
 //! from the index and answered, never recorded.
 
-use super::{
-    PROTOCOL_VERSION, Registration, Response, Store, check_calls, error, inflight_worktrees,
-    relayed,
-};
+use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
 use langspan_core::{Command, ErrorCode, NOTICE_DEPENDENTS, Outcome, PeerCallers, State};
 
 /// Worktrees one answer names callers in, at most.
@@ -36,21 +33,26 @@ pub(in crate::daemon) fn checked_calls(
             "not a write check",
         );
     };
-    let mut callers = Vec::new();
-    if !renamed.is_empty() {
+    let callers = if renamed.is_empty() {
+        Vec::new()
+    } else {
         let asking = match langspan_core::validate_renamed(store.state(), session_id, renamed) {
             Ok(asking) => asking.workspace_id.clone(),
             Err(e) => return relayed(request_id, generation, e.code, e.message),
         };
-        if let Some(graph) = graph {
-            match peer_callers(store.state(), graph, &asking, renamed) {
-                Ok(found) => callers = found,
-                Err(failure) => {
-                    return error(request_id, generation, ErrorCode::IndexUnavailable, failure);
-                }
+        match graph.map(|g| peer_callers(store.state(), g, &asking, renamed)) {
+            Some(Ok(found)) => found,
+            Some(Err(failure)) => {
+                return error(
+                    request_id,
+                    generation,
+                    ErrorCode::IndexUnavailable,
+                    failure.to_string(),
+                );
             }
+            None => Vec::new(),
         }
-    }
+    };
     if !calls.is_empty() || renamed.is_empty() {
         return check_calls(store, graph, request_id, session_id, calls, callers);
     }
@@ -76,12 +78,12 @@ pub(in crate::daemon) fn checked_calls(
 /// read in one snapshot of its index, and only once that index has a
 /// complete scan: a worktree without one names no callers, so the hold
 /// errs toward letting the write through.
-pub(super) fn peer_callers(
+fn peer_callers(
     state: &State,
     graph: &crate::graph::Index,
     workspace_id: &str,
     renamed: &[String],
-) -> Result<Vec<PeerCallers>, String> {
+) -> Result<Vec<PeerCallers>, crate::Error> {
     let mut callers = Vec::new();
     if renamed.is_empty() {
         return Ok(callers);
@@ -90,7 +92,7 @@ pub(super) fn peer_callers(
         .into_iter()
         .take(MAX_CALLER_WORKTREES)
     {
-        let looked_up = graph.with_coverage(&registration, |graph| {
+        let (found, coverage) = graph.with_coverage(&registration, |graph| {
             let mut found = Vec::new();
             for name in renamed {
                 let paths = graph.inflight_mentioning(other, name, NOTICE_DEPENDENTS)?;
@@ -99,16 +101,15 @@ pub(super) fn peer_callers(
                 }
             }
             Ok(found)
-        });
-        let found = match looked_up {
-            Ok((found, coverage)) if coverage.scanned => found,
-            Ok(_) => continue,
-            Err(failure) => return Err(failure.to_string()),
-        };
+        })?;
+        if !coverage.scanned {
+            continue;
+        }
+        let worktree = registration.root.to_string_lossy().into_owned();
         let sessions = langspan_core::live_sessions(state, other);
         callers.extend(found.into_iter().map(|(name, paths)| PeerCallers {
             name,
-            worktree: root(&registration),
+            worktree: worktree.clone(),
             sessions: sessions.clone(),
             paths,
         }));
@@ -136,10 +137,6 @@ fn within_budget(callers: Vec<PeerCallers>) -> Vec<PeerCallers> {
     kept
 }
 
-fn root(registration: &Registration) -> String {
-    registration.root.to_string_lossy().into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     //! In-process: a real index file and `State` values, no daemon, Git
@@ -149,15 +146,31 @@ mod tests {
     use langspan_core::{Command, Outcome};
     use std::{
         fs,
+        path::{Path, PathBuf},
         time::{Duration, Instant},
     };
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("langspan-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     /// Index `files` of one worktree as a complete scan would, each listed
     /// in `dirty` as differing from `HEAD` (new there, so Git is not read).
     fn scan(
         index: &mut crate::graph::Index,
         workspace_id: &str,
-        root: &std::path::Path,
+        root: &Path,
         files: &[(&str, &str)],
         dirty: &[&str],
     ) {
@@ -172,21 +185,15 @@ mod tests {
         for path in dirty {
             scan.dirty.insert((*path).to_owned(), None);
         }
+        let deadline = Instant::now() + Duration::from_secs(10);
         for _ in 0..2 {
             index
-                .update(
-                    workspace_id,
-                    root,
-                    0,
-                    &scan,
-                    1_000,
-                    Instant::now() + Duration::from_secs(10),
-                )
+                .update(workspace_id, root, 0, &scan, 1_000, deadline)
                 .unwrap();
         }
     }
 
-    fn state(roots: &[(&str, &std::path::Path)]) -> State {
+    fn state(roots: &[(&str, &Path)]) -> State {
         let mut state = State::default();
         for (id, root) in roots {
             state.workspaces.insert(
@@ -236,9 +243,7 @@ mod tests {
                 .collect(),
         };
         let all: Vec<PeerCallers> = (0..MAX_CALLER_WORKTREES)
-            .flat_map(|worktree| {
-                (0..langspan_core::MAX_RENAMED).map(move |name| entry(worktree, name))
-            })
+            .flat_map(|w| (0..langspan_core::MAX_RENAMED).map(move |n| entry(w, n)))
             .collect();
         let kept = within_budget(all.clone());
         assert!(serde_json::to_vec(&kept).unwrap().len() <= CALLER_BYTES + kept.len() + 2);
@@ -253,12 +258,9 @@ mod tests {
 
     #[test]
     fn another_worktrees_uncommitted_callers_of_a_renamed_name_are_found() {
-        let directory =
-            std::env::temp_dir().join(format!("langspan-rename-callers-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
-        let (main, tree) = (directory.join("main"), directory.join("tree"));
-        let mut index = crate::graph::Index::open(&directory.join("graph.sqlite3")).unwrap();
+        let scratch = Scratch::new("rename-callers");
+        let (main, tree) = (scratch.0.join("main"), scratch.0.join("tree"));
+        let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
         let mut state = state(&[("main", &main), ("tree", &tree)]);
         let renamed = ["parse_config".to_owned()];
         let found = |index: &crate::graph::Index, state: &State| {
@@ -266,8 +268,7 @@ mod tests {
         };
         // Not scanned yet: nothing is claimed of the other worktree.
         assert!(found(&index, &state).is_empty());
-        // The caller and a committed (clean) file that also mentions the
-        // name: only the uncommitted one is a caller.
+        // Only the uncommitted file is a caller; the committed (clean) one and own worktree are not.
         scan(
             &mut index,
             "tree",
@@ -275,7 +276,6 @@ mod tests {
             &[("src/caller.rs", CALLER), ("src/clean.rs", CALLER)],
             &["src/caller.rs"],
         );
-        // The asking worktree's own uncommitted callers are not peers'.
         scan(
             &mut index,
             "main",
@@ -309,57 +309,48 @@ mod tests {
         // A worktree of another repository is not read.
         state.workspace_git.get_mut("tree").unwrap().repository_id = "other".into();
         assert!(found(&index, &state).is_empty());
-        drop(index);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     /// The daemon's answer to a check of renamed names alone, from a real
     /// store file: the callers, and a bounded request.
     #[test]
     fn a_check_of_renamed_names_alone_answers_the_peers_callers() {
-        let directory =
-            std::env::temp_dir().join(format!("langspan-rename-check-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
-        let (main, tree) = (directory.join("main"), directory.join("tree"));
-        let mut store = crate::store::Store::open(&directory.join("state.sqlite3")).unwrap();
+        let scratch = Scratch::new("rename-check");
+        let (main, tree) = (scratch.0.join("main"), scratch.0.join("tree"));
+        let mut store = crate::store::Store::open(&scratch.0.join("state.sqlite3")).unwrap();
         for (id, root) in [("main", &main), ("tree", &tree)] {
             fs::create_dir_all(root).unwrap();
             let root = root.to_str().unwrap().to_owned();
-            let commands = [
-                Command::WorkspaceRegisterVerified {
-                    workspace_id: id.into(),
-                    root,
-                    verified_overlaps: Vec::new(),
-                },
-                Command::ObserveWorkspaceGit {
-                    workspace_id: id.into(),
-                    repository_id: "repository".into(),
-                    branch_ref: None,
-                },
-                Command::SessionRegister {
-                    session_id: format!("{id}-session"),
-                    workspace_id: id.into(),
-                    parent: None,
-                    headless: false,
-                },
-            ];
-            for (n, command) in commands.iter().enumerate() {
-                let original = match command {
-                    Command::WorkspaceRegisterVerified {
-                        workspace_id, root, ..
-                    } => Command::WorkspaceRegister {
-                        workspace_id: workspace_id.clone(),
-                        root: root.clone(),
-                    },
-                    other => other.clone(),
-                };
+            let reg = Command::WorkspaceRegister {
+                workspace_id: id.into(),
+                root: root.clone(),
+            };
+            let reg_v = Command::WorkspaceRegisterVerified {
+                workspace_id: id.into(),
+                root,
+                verified_overlaps: Vec::new(),
+            };
+            let git = Command::ObserveWorkspaceGit {
+                workspace_id: id.into(),
+                repository_id: "repository".into(),
+                branch_ref: None,
+            };
+            let sess = Command::SessionRegister {
+                session_id: format!("{id}-session"),
+                workspace_id: id.into(),
+                parent: None,
+                headless: false,
+            };
+            for (n, (orig, cmd)) in [(&reg, &reg_v), (&git, &git), (&sess, &sess)]
+                .into_iter()
+                .enumerate()
+            {
                 store
-                    .execute(&format!("{id}-{n}"), &original, command, 1_000)
+                    .execute(&format!("{id}-{n}"), orig, cmd, 1_000)
                     .unwrap();
             }
         }
-        let mut index = crate::graph::Index::open(&directory.join("graph.sqlite3")).unwrap();
+        let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
         scan(
             &mut index,
             "tree",
@@ -407,7 +398,5 @@ mod tests {
                 "{bad:?}"
             );
         }
-        drop((store, index));
-        fs::remove_dir_all(directory).unwrap();
     }
 }

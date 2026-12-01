@@ -9,10 +9,14 @@ use std::{
 };
 
 #[cfg(unix)]
+fn is_owner_only(metadata: &fs::Metadata) -> bool {
+    metadata.uid() == rustix::process::geteuid().as_raw()
+        && metadata.permissions().mode() & 0o077 == 0
+}
+
+#[cfg(unix)]
 fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Error> {
-    if metadata.uid() != rustix::process::geteuid().as_raw()
-        || metadata.permissions().mode() & 0o077 != 0
-    {
+    if !is_owner_only(metadata) {
         return Err("state files must belong to the current user and be owner-only (directory 0700, files 0600)".into());
     }
     if directory && !metadata.is_dir() || !directory && !metadata.is_file() {
@@ -21,22 +25,17 @@ fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Er
     Ok(())
 }
 
-/// An owner-only directory, created if missing. A symlink, another owner or
-/// a mode open to others is refused.
-#[cfg(unix)]
+/// An owner-only directory, created with any missing parents if missing.
+/// A symlink (or junction on Windows), another owner or a mode/ACL open
+/// to others is refused.
+#[cfg(any(unix, windows))]
 pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) => check_owner(&metadata, true)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(path)?;
-            check_owner(&fs::symlink_metadata(path)?, true)?;
-        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => private_directories(path)?,
         Err(error) => return Err(error.into()),
     }
-    Ok(())
+    check_private_directory(path)
 }
 
 /// Whether `path`, read without following a link, is an owner-only
@@ -174,10 +173,7 @@ pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<
 #[cfg(any(unix, windows))]
 pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
-        Ok(_) => {
-            private_file(path, false)?;
-            Ok(())
-        }
+        Ok(_) => private_file(path, false).map(|_| ()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -248,21 +244,6 @@ fn check_owner(file: &File, directory: bool) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// An owner-only directory, created with any missing parents if missing. A
-/// symbolic link or junction, another owner or an ACL open to others is
-/// refused.
-#[cfg(windows)]
-pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => check_owner(&langspan_windows::open_no_follow(path)?, true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            private_directories(path)?;
-            check_owner(&langspan_windows::open_no_follow(path)?, true)
-        }
-        Err(error) => Err(error.into()),
-    }
-}
-
 #[cfg(windows)]
 pub(crate) fn private_directories(path: &Path) -> io::Result<()> {
     if path.as_os_str().is_empty() || path.is_dir() {
@@ -304,13 +285,9 @@ pub(crate) fn new_private_file(path: &Path) -> io::Result<File> {
 #[cfg(unix)]
 pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     use std::os::unix::fs::FileTypeExt;
-    let dir = fs::symlink_metadata(state_dir)?;
-    check_owner(&dir, true)?;
+    check_private_directory(state_dir)?;
     let socket = fs::symlink_metadata(state_dir.join("daemon.sock"))?;
-    if !socket.file_type().is_socket()
-        || socket.uid() != rustix::process::geteuid().as_raw()
-        || socket.permissions().mode() & 0o077 != 0
-    {
+    if !socket.file_type().is_socket() || !is_owner_only(&socket) {
         return Err(
             "daemon socket must be an owner-only socket belonging to the current user".into(),
         );
@@ -333,10 +310,12 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
 #[cfg(windows)]
 pub(crate) fn pipe_name(state_dir: &Path) -> Result<String, crate::Error> {
     let canonical = fs::canonicalize(state_dir)?;
-    let digest = crate::sha256::digest(canonical.as_os_str().as_encoded_bytes());
-    let hex = crate::sha256::hex(&digest);
-    let short = hex.get(..16).unwrap_or_default();
-    Ok(langspan_windows::pipe_name(short)?)
+    let hex = crate::sha256::hex(&crate::sha256::digest(
+        canonical.as_os_str().as_encoded_bytes(),
+    ));
+    Ok(langspan_windows::pipe_name(
+        hex.get(..16).unwrap_or_default(),
+    )?)
 }
 
 /// Whether the peer of an accepted connection is this process's user, as the
@@ -433,8 +412,10 @@ mod owner_only {
         let single = scratch.0.join("single");
         new_private_directory(&single).unwrap();
         private_directory(&single).unwrap();
-        let again = new_private_directory(&single).unwrap_err();
-        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            new_private_directory(&single).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
 
         let open = scratch.0.join("open");
         fs::create_dir(&open).unwrap();
@@ -461,13 +442,19 @@ mod owner_only {
         let marker = state.join("marker");
         new_private_file(&marker).unwrap();
         private_file(&marker, false).unwrap();
-        let again = new_private_file(&marker).unwrap_err();
-        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            new_private_file(&marker).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
 
         replace_private(&state, "areas.json", b"{\"a\":1}").unwrap();
         replace_private(&state, "areas.json", b"{}").unwrap();
-        let read = read_private(&state.join("areas.json"), 16).unwrap();
-        assert_eq!(read.as_deref(), Some(&b"{}"[..]));
+        assert_eq!(
+            read_private(&state.join("areas.json"), 16)
+                .unwrap()
+                .as_deref(),
+            Some(&b"{}"[..])
+        );
         private_file(&state.join("areas.json"), false).unwrap();
         assert_eq!(read_private(&state.join("missing"), 16).unwrap(), None);
 
@@ -482,28 +469,25 @@ mod owner_only {
         assert!(!is_executable(&fs::metadata(&state).unwrap()));
         assert!(open_no_wait(&open).unwrap().metadata().unwrap().is_file());
     }
-}
 
-#[cfg(all(test, unix))]
-mod tests {
+    #[cfg(unix)]
     #[test]
     fn a_file_is_executable_by_its_mode() {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(format!("langspan-exec-{}", std::process::id()));
-        std::fs::write(&path, b"#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let plain = super::is_executable(&std::fs::metadata(&path).unwrap());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o744)).unwrap();
-        let runnable = super::is_executable(&std::fs::metadata(&path).unwrap());
-        std::fs::remove_file(&path).unwrap();
-        assert!(!plain && runnable);
+        let scratch = Scratch::new("exec");
+        let path = scratch.0.join("script");
+        fs::write(&path, b"#!/bin/sh\n").unwrap();
+        open_to_others(&path, 0o644);
+        assert!(!is_executable(&fs::metadata(&path).unwrap()));
+        open_to_others(&path, 0o744);
+        assert!(is_executable(&fs::metadata(&path).unwrap()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_peer_of_another_user_is_refused() {
         let owner = rustix::process::geteuid().as_raw();
-        assert!(super::check_peer(owner).is_ok());
-        let error = super::check_peer(owner.wrapping_add(1)).unwrap_err();
+        assert!(check_peer(owner).is_ok());
+        let error = check_peer(owner.wrapping_add(1)).unwrap_err();
         assert!(
             error.to_string().contains("answers only its owner"),
             "{error}"
