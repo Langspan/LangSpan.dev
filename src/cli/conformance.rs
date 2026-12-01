@@ -29,6 +29,7 @@ const MAX_VECTOR_BYTES: u64 = 4 << 20;
 /// How long the suite waits for one answer, and for the adapter to exit
 /// once its input ends.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+const NO_ADAPTER: &str = "no adapter was named; put its command line after `--`";
 
 /// The next line of `input`, or `None` at its end; an error past
 /// `MAX_LINE_BYTES`.
@@ -67,6 +68,12 @@ struct Step {
     #[serde(default)]
     frame: Option<Frame>,
     log: Vec<Value>,
+}
+
+impl Step {
+    fn outcome(&self) -> &Value {
+        self.frame.as_ref().map_or(&self.reply, |f| &f.outcome)
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -130,43 +137,37 @@ fn lease_valid(outcome: &Value, now_ms: u64, generation: u64) -> Option<Value> {
 fn differs(step: &Step, answer: &Answer, generation: u64, replayed: bool) -> Option<String> {
     let field = |name: &str| answer.response.get(name).unwrap_or(&Value::Null);
     let asked = |name: &str| step.request.get(name).unwrap_or(&Value::Null);
-    let want = step
-        .frame
-        .as_ref()
-        .map_or(&step.reply, |frame| &frame.outcome);
+    let want = step.outcome();
     let got = field("outcome");
     // An error's code is the contract; a coordinator words its own message.
     let refused = kind(want) == "error";
     let outcome = if refused {
-        let code = |outcome: &Value| json!({"type": kind(outcome), "code": outcome.get("code")});
+        let code = |v: &Value| json!({"type": kind(v), "code": v.get("code")});
         expect("the outcome", &code(want), &code(got))
     } else {
         expect("the outcome", want, got)
     };
-    let generations = if refused && field("generation") == 0 {
-        None
-    } else {
-        expect("generation", &json!(generation), field("generation"))
-    };
-    let version = (!refused)
-        .then(|| expect("version", asked("version"), field("version")))
-        .flatten();
     let lease = match lease_valid(want, step.now_ms, generation) {
         Some(valid) => expect("lease_valid", &valid, field("lease_valid")),
         None if field("lease_valid").is_boolean() => None,
         None => expect("lease_valid", &json!("a boolean"), field("lease_valid")),
     };
-    let capabilities = step
-        .frame
-        .as_ref()
-        .and_then(|frame| expect("capabilities", &frame.capabilities, field("capabilities")));
     outcome
-        .or(version)
+        .or_else(|| (!refused).then(|| expect("version", asked("version"), field("version")))?)
         .or_else(|| expect("request_id", asked("request_id"), field("request_id")))
         .or_else(|| expect("replayed", &json!(replayed), field("replayed")))
-        .or(generations)
+        .or_else(|| {
+            (!(refused && field("generation") == 0))
+                .then(|| expect("generation", &json!(generation), field("generation")))?
+        })
         .or(lease)
-        .or(capabilities)
+        .or_else(|| {
+            expect(
+                "capabilities",
+                &step.frame.as_ref()?.capabilities,
+                field("capabilities"),
+            )
+        })
         .or_else(|| {
             expect(
                 "the entries appended to the log",
@@ -188,26 +189,22 @@ struct Adapter {
 
 impl Adapter {
     fn start(command: &[String], timeout: Duration) -> Result<Self, crate::Error> {
-        let (program, args) = command
-            .split_first()
-            .ok_or("no adapter was named; put its command line after `--`")?;
+        let (program, args) = command.split_first().ok_or(NO_ADAPTER)?;
         let mut child = Command::new(program)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|error| format!("could not start the adapter {program:?}: {error}"))?;
-        let (mut stdin, stdout) = match (child.stdin.take(), child.stdout.take()) {
-            (Some(stdin), Some(stdout)) => (stdin, BufReader::new(stdout)),
-            _ => return Err("the adapter started without its pipes".into()),
+        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err("the adapter started without its pipes".into());
         };
+        let mut stdout = BufReader::new(stdout);
         let (lines, sent) = channel::<(String, bool)>();
         let (answered, answers) = channel();
         std::thread::spawn(move || {
-            let mut stdout = stdout;
             for (line, answered_line) in sent {
-                let wrote = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
-                let answer = match wrote {
+                let answer = match writeln!(stdin, "{line}").and_then(|()| stdin.flush()) {
                     Err(error) => Err(format!("the adapter ended before it read a line: {error}")),
                     Ok(()) if !answered_line => Ok(String::new()),
                     Ok(()) => match read_line(&mut stdout) {
@@ -289,44 +286,44 @@ impl Drop for Adapter {
 
 /// Replay `vector` against a new run of `adapter`; the first difference.
 fn replay(vector: &Vector, command: &[String], timeout: Duration) -> Result<(), crate::Error> {
-    let generation = (vector.log.iter().rev())
-        .filter(|entry| {
-            entry
-                .pointer("/event/type")
-                .is_some_and(|kind| kind == "booted")
+    let generation = vector
+        .log
+        .iter()
+        .rev()
+        .find_map(|entry| {
+            (entry.pointer("/event/type")? == "booted")
+                .then(|| entry.pointer("/event/generation")?.as_u64())
+                .flatten()
         })
-        .find_map(|entry| entry.pointer("/event/generation")?.as_u64())
         .ok_or("the vector's starting log has no `booted` entry")?;
     let mut adapter = Adapter::start(command, timeout)?;
     adapter.send(&json!({"log": vector.log}), false)?;
     let first = vector.steps.first();
     for (index, step) in vector.steps.iter().enumerate() {
         let id = step.request.get("request_id").and_then(Value::as_str);
-        let at = |what: &str, difference: String| -> crate::Error {
-            let id = clean(id.unwrap_or(""), 128);
-            format!("step {} ({id}){what}: {difference}", index + 1).into()
+        let id_text = clean(id.unwrap_or(""), 128);
+        let mut check = |what: &str, target: &Step, replayed: bool| -> Result<(), crate::Error> {
+            let answer = adapter.ask(target.now_ms, &target.request)?;
+            match differs(target, &answer, generation, replayed) {
+                Some(diff) => Err(format!("step {} ({id_text}){what}: {diff}", index + 1).into()),
+                None => Ok(()),
+            }
         };
-        let answer = adapter.ask(step.now_ms, &step.request)?;
-        if let Some(difference) = differs(step, &answer, generation, false) {
-            return Err(at("", difference));
-        }
+        check("", step, false)?;
         // A read is never recorded, and a refusal need not be.
-        let op = step.request.pointer("/command/op");
-        let want = step
-            .frame
-            .as_ref()
-            .map_or(&step.reply, |frame| &frame.outcome);
-        if op.is_some_and(|op| op == "events") || kind(want) == "error" {
+        if step
+            .request
+            .pointer("/command/op")
+            .is_some_and(|op| op == "events")
+            || kind(step.outcome()) == "error"
+        {
             continue;
         }
         let again = Step {
             log: Vec::new(),
             ..step.clone()
         };
-        let answer = adapter.ask(step.now_ms, &step.request)?;
-        if let Some(difference) = differs(&again, &answer, generation, true) {
-            return Err(at(", sent again", difference));
-        }
+        check(", sent again", &again, true)?;
         // The first step's request under this step's ID is another command.
         let Some(other) =
             first.filter(|first| first.request.get("command") != step.request.get("command"))
@@ -344,10 +341,11 @@ fn replay(vector: &Vector, command: &[String], timeout: Duration) -> Result<(), 
             frame: None,
             log: Vec::new(),
         };
-        let answer = adapter.ask(conflict.now_ms, &conflict.request)?;
-        if let Some(difference) = differs(&conflict, &answer, generation, false) {
-            return Err(at(", its ID given to the first step's command", difference));
-        }
+        check(
+            ", its ID given to the first step's command",
+            &conflict,
+            false,
+        )?;
     }
     adapter.finish()
 }
@@ -379,10 +377,7 @@ pub fn run(
             )
         })?
         .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     paths.sort();
     if paths.is_empty() {
@@ -393,7 +388,7 @@ pub fn run(
         .into());
     }
     if command.is_empty() {
-        return Err("no adapter was named; put its command line after `--`".into());
+        return Err(NO_ADAPTER.into());
     }
     Ok(paths
         .iter()
@@ -417,15 +412,15 @@ pub fn run(
 /// The verdicts as lines for a person, ending with the count.
 pub fn text(verdicts: &[Verdict]) -> String {
     let failed = verdicts.iter().filter(|v| v.failure.is_some()).count();
-    let mut text = String::new();
-    for verdict in verdicts {
-        text += &match &verdict.failure {
-            None => format!("ok      {} ({} steps)\n", verdict.name, verdict.steps),
-            Some(failure) => format!("FAILED  {}: {failure}\n", verdict.name),
-        };
+    let mut out = String::new();
+    for v in verdicts {
+        match &v.failure {
+            None => out += &format!("ok      {} ({} steps)\n", v.name, v.steps),
+            Some(failure) => out += &format!("FAILED  {}: {failure}\n", v.name),
+        }
     }
-    text + &format!(
-        "{} vectors: {} passed, {failed} failed",
+    format!(
+        "{out}{} vectors: {} passed, {failed} failed",
         verdicts.len(),
         verdicts.len() - failed
     )

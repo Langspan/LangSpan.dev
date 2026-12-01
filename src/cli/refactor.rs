@@ -8,158 +8,131 @@ use langspan::refactor::{
     move_definition, rename, run_recipe,
 };
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// `refactor OPERATION WORKSPACE` (`words`), run and printed; its exit code.
 pub(crate) fn refactor(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     words: &[&str],
     symbols: &[String],
     apply: bool,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    let run = match words {
-        [_, "rename", _] => refactor_rename,
-        [_, "add-parameter", _] => refactor_add_parameter,
-        [_, "move", _] => refactor_move,
-        [_, "recipe", _] => refactor_recipe,
+    let [
+        _,
+        op @ ("rename" | "add-parameter" | "move" | "recipe"),
+        workspace,
+    ] = words
+    else {
+        return Err("use `refactor rename WORKSPACE`, `refactor add-parameter WORKSPACE`, `refactor move WORKSPACE` or `refactor recipe WORKSPACE`".into());
+    };
+    let session = options.remove("--session");
+    let request_id = options.remove("--request-id");
+    let (session, request_id) = (session.as_deref(), request_id.as_deref());
+    if *op == "recipe" {
+        let on = On {
+            workspace,
+            session,
+            request_id,
+            apply,
+        };
+        return refactor_recipe(state_dir, &on, options, json);
+    }
+    let (report, title) = match *op {
+        "rename" => {
+            let from = symbols
+                .first()
+                .ok_or("--symbol NAME is required: the definition to rename")?;
+            let to = options
+                .remove("--to")
+                .ok_or("--to NAME is required: the definition's new name")?;
+            no_unused_options(options)?;
+            let report = rename(
+                state_dir,
+                &Rename {
+                    workspace,
+                    names: Names { from, to: &to },
+                    session,
+                    request_id,
+                    apply,
+                },
+            )?;
+            (report, format!("Rename {from} to {to}"))
+        }
+        "add-parameter" => {
+            let symbol = symbols
+                .first()
+                .ok_or("--symbol NAME is required: the function to add a parameter to")?;
+            let parameter = options.remove("--parameter").ok_or(
+                "--parameter TEXT is required: the parameter as the definition writes it, for example 'retries: u32'",
+            )?;
+            let default = options.remove("--default").ok_or(
+                "--default TEXT is required: the argument every call passes for it, for example 3",
+            )?;
+            no_unused_options(options)?;
+            let report = add_parameter(
+                state_dir,
+                &AddParameter {
+                    workspace,
+                    addition: Addition {
+                        symbol,
+                        parameter: &parameter,
+                        default: &default,
+                    },
+                    session,
+                    request_id,
+                    apply,
+                },
+            )?;
+            (
+                report,
+                format!("Add parameter {parameter} to {symbol}, passing {default} in each call"),
+            )
+        }
         _ => {
-            return Err("use `refactor rename WORKSPACE`, `refactor add-parameter WORKSPACE`, `refactor move WORKSPACE` or `refactor recipe WORKSPACE`".into());
+            let symbol = symbols
+                .first()
+                .ok_or("--symbol NAME is required: the definition to move")?;
+            let destination = options.remove("--to").ok_or(
+                "--to FILE is required: the file it moves to, beside its own, for example src/transfer.rs",
+            )?;
+            no_unused_options(options)?;
+            let report = move_definition(
+                state_dir,
+                &Move {
+                    workspace,
+                    relocation: Relocation {
+                        symbol,
+                        destination: &destination,
+                    },
+                    session,
+                    request_id,
+                    apply,
+                },
+            )?;
+            (report, format!("Move {symbol} to {destination}"))
         }
     };
-    let workspace = words.get(2).copied().unwrap_or_default();
-    run(state_dir, workspace, symbols, apply, options, json)
-}
-
-fn refactor_rename(
-    state_dir: &std::path::Path,
-    workspace: &str,
-    symbols: &[String],
-    apply: bool,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    let from = symbols
-        .first()
-        .ok_or("--symbol NAME is required: the definition to rename")?;
-    let to = options
-        .remove("--to")
-        .ok_or("--to NAME is required: the definition's new name")?;
-    let session = options.remove("--session");
-    let request_id = options.remove("--request-id");
-    no_unused_options(options)?;
-    let report = rename(
-        state_dir,
-        &Rename {
-            workspace,
-            names: Names { from, to: &to },
-            session: session.as_deref(),
-            request_id: request_id.as_deref(),
-            apply,
-        },
-    )?;
-    let title = format!("Rename {from} to {to}");
-    show(&report, &title, apply, session.as_deref(), json)
-}
-
-fn refactor_add_parameter(
-    state_dir: &std::path::Path,
-    workspace: &str,
-    symbols: &[String],
-    apply: bool,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    let symbol = symbols
-        .first()
-        .ok_or("--symbol NAME is required: the function to add a parameter to")?;
-    let parameter = options.remove("--parameter").ok_or(
-        "--parameter TEXT is required: the parameter as the definition writes it, for example 'retries: u32'",
-    )?;
-    let default = options.remove("--default").ok_or(
-        "--default TEXT is required: the argument every call passes for it, for example 3",
-    )?;
-    let session = options.remove("--session");
-    let request_id = options.remove("--request-id");
-    no_unused_options(options)?;
-    let report = add_parameter(
-        state_dir,
-        &AddParameter {
-            workspace,
-            addition: Addition {
-                symbol,
-                parameter: &parameter,
-                default: &default,
-            },
-            session: session.as_deref(),
-            request_id: request_id.as_deref(),
-            apply,
-        },
-    )?;
-    let title = format!("Add parameter {parameter} to {symbol}, passing {default} in each call");
-    show(&report, &title, apply, session.as_deref(), json)
-}
-
-fn refactor_move(
-    state_dir: &std::path::Path,
-    workspace: &str,
-    symbols: &[String],
-    apply: bool,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    let symbol = symbols
-        .first()
-        .ok_or("--symbol NAME is required: the definition to move")?;
-    let destination = options.remove("--to").ok_or(
-        "--to FILE is required: the file it moves to, beside its own, for example src/transfer.rs",
-    )?;
-    let session = options.remove("--session");
-    let request_id = options.remove("--request-id");
-    no_unused_options(options)?;
-    let report = move_definition(
-        state_dir,
-        &Move {
-            workspace,
-            relocation: Relocation {
-                symbol,
-                destination: &destination,
-            },
-            session: session.as_deref(),
-            request_id: request_id.as_deref(),
-            apply,
-        },
-    )?;
-    let title = format!("Move {symbol} to {destination}");
-    show(&report, &title, apply, session.as_deref(), json)
+    show(&report, &title, apply, session, json)
 }
 
 fn refactor_recipe(
-    state_dir: &std::path::Path,
-    workspace: &str,
-    _symbols: &[String],
-    apply: bool,
+    state_dir: &Path,
+    on: &On<'_>,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let name = options
         .remove("--name")
         .ok_or("--name NAME is required: the recipe, recipes/NAME.json in the state directory")?;
-    let session = options.remove("--session");
-    let request_id = options.remove("--request-id");
     no_unused_options(options)?;
-    let on = On {
-        workspace,
-        session: session.as_deref(),
-        request_id: request_id.as_deref(),
-        apply,
-    };
-    if apply && session.is_none() {
+    if on.apply && on.session.is_none() {
         return Err("--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)".into());
     }
-    let report = run_recipe(state_dir, &name, &on)?;
+    let report = run_recipe(state_dir, &name, on)?;
     let total = report.operations.len();
-    let code = u8::from(apply && report.applied < total);
+    let code = u8::from(on.apply && report.applied < total);
     if json {
         println!("{}", serde_json::to_string(&report)?);
         return Ok(code);
@@ -172,9 +145,9 @@ fn refactor_recipe(
             None => format!("{} to {}", plan.from, plan.to),
         };
         let title = format!("Step {} of {total}, {title}", number + 1);
-        show(step, &title, apply, session.as_deref(), false)?;
+        show(step, &title, on.apply, on.session, false)?;
     }
-    if apply {
+    if on.apply {
         println!("Applied {} of {total} step(s).", report.applied);
     } else if total > 1 {
         println!("Steps 2 to {total} are planned when --apply has written the step before each.");
