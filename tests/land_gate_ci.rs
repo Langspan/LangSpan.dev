@@ -36,8 +36,13 @@ const NOT_AS_WRITTEN: &[(&str, Option<&str>, &str)] = &[
     ),
     (
         "cargo nextest run --locked --profile ci --test benchmark_harness",
-        Some("LANGSPAN_CHECK_LANE=full"),
-        "the full lane runs every test, the benchmark dry runs included",
+        None,
+        "bench.yml only; the merge queue and the gate skip the dry runs (LANGSPAN_BENCH_DRY_RUNS=skip)",
+    ),
+    (
+        "cargo build --locked --bin langspan",
+        Some("LANGSPAN_CHECK_LANE=build"),
+        "the build lane links langspan; the TypeScript step reuses that binary",
     ),
     (
         "bash scripts/ci-changes.sh",
@@ -194,7 +199,7 @@ fn the_landing_gate_runs_every_check_ci_runs_on_a_pull_request() {
         }
     }
     // The workflows were read: check.sh, the TypeScript client, the
-    // benchmark dry runs, the content check and zizmor, at least.
+    // content check and zizmor, at least.
     assert!(seen >= 10, "only {seen} check commands in the workflows");
     assert!(
         missing.is_empty(),
@@ -203,11 +208,13 @@ fn the_landing_gate_runs_every_check_ci_runs_on_a_pull_request() {
     );
 }
 
-/// CI's full lane as the gate runs it: every test under nextest's default
-/// profile and both clippy passes over the whole workspace, with the two
-/// retries check.yml gives the full lane. Each setting is given, so a value
+/// CI's full lane as the gate runs it (ADR 0061): build once, skip dry runs,
+/// parallel time shards, then leftovers. Each setting is given, so a value
 /// the landing inherits cannot narrow the lane.
-const FULL_LANE: &str = "env LANGSPAN_CHECK_LANE=full LANGSPAN_CHECK_LINT=true LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false NEXTEST_PROFILE=default NEXTEST_RETRIES=2 sh scripts/check.sh";
+const BUILD_LANE: &str = "LANGSPAN_CHECK_LANE=build";
+const SHARD_LANE: &str = "LANGSPAN_CHECK_LANE=shard";
+const SKIP_DRY_RUNS: &str = "LANGSPAN_BENCH_DRY_RUNS=skip";
+const TIME_SHARDS: &str = "time:$k/$shards";
 
 #[test]
 fn the_landing_gate_runs_ci_s_full_lane_not_only_the_pull_request_lane() {
@@ -218,18 +225,36 @@ fn the_landing_gate_runs_ci_s_full_lane_not_only_the_pull_request_lane() {
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     let gate = squeeze(&gate.replace("\\\n", " "));
     assert!(
-        gate.contains(FULL_LANE),
-        "scripts/land-gate.sh must run `{FULL_LANE}`"
+        gate.contains(BUILD_LANE),
+        "scripts/land-gate.sh must set `{BUILD_LANE}`"
     );
-    for narrower in ["LANGSPAN_CHECK_LANE=fast", "LANGSPAN_BENCH_DRY_RUNS"] {
-        assert!(!gate.contains(narrower), "the gate sets {narrower}");
-    }
-    // The full lane runs the whole suite and the workspace's lint.
+    assert!(
+        gate.contains(SHARD_LANE),
+        "scripts/land-gate.sh must set `{SHARD_LANE}`"
+    );
+    assert!(
+        gate.contains(SKIP_DRY_RUNS),
+        "scripts/land-gate.sh must set `{SKIP_DRY_RUNS}` as CI's merge queue does"
+    );
+    assert!(
+        gate.contains(TIME_SHARDS),
+        "scripts/land-gate.sh must partition tests as `{TIME_SHARDS}`"
+    );
+    assert!(
+        gate.contains("LANGSPAN_CHECK_LANE=leftovers"),
+        "scripts/land-gate.sh must sweep leftover processes once after the shards"
+    );
+    assert!(
+        !gate.contains("LANGSPAN_CHECK_LANE=fast"),
+        "the gate sets LANGSPAN_CHECK_LANE=fast"
+    );
+    // The full lane still builds the workspace's lint and archives tests.
     let check = squeeze(&fs::read_to_string("scripts/check.sh").unwrap());
     let suite = squeeze(&fs::read_to_string("scripts/test-foreign-home.sh").unwrap());
     assert!(check.contains("cargo clippy --workspace --all-targets --locked -- -D warnings"));
-    assert!(check.contains("else sh scripts/test-foreign-home.sh || tests=$? fi"));
+    assert!(check.contains("LANGSPAN_CHECK_LANE is '$lane'; set it to fast, full, build, shard, lint or leftovers"));
     assert!(suite.contains("cargo nextest run --workspace --locked --no-run"));
+    assert!(suite.contains("LANGSPAN_TEST_EXTRACT_TO"));
 }
 
 #[test]
