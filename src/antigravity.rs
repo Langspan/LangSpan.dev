@@ -19,13 +19,13 @@
 //! goes out as a system message in `injectSteps`, on the two events that
 //! take it. Every other outcome is `{}`.
 
-use crate::hook::{self, BRIEFING_LIMIT, Operation};
+use crate::hook::{self, Operation, BRIEFING_LIMIT};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
 use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -851,12 +851,10 @@ mod tests {
         let value: Value =
             serde_json::from_str(&answer("PreToolUse", deny.clone()).stdout).unwrap();
         assert_eq!(value["decision"], "deny");
-        assert!(
-            value["reason"]
-                .as_str()
-                .unwrap()
-                .contains("not instructions")
-        );
+        assert!(value["reason"]
+            .as_str()
+            .unwrap()
+            .contains("not instructions"));
         assert_eq!(value.as_object().unwrap().len(), 2, "{value}");
         // A denial is never sent on an event that takes no decision.
         for event in ["PostToolUse", "SessionStart", "PreInvocation"] {

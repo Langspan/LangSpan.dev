@@ -3,7 +3,7 @@
 //! executable, a real daemon and a real Git checkout: a wait for a current
 //! holder, and the refusals no setting makes anything else.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
