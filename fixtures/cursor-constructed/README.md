@@ -31,4 +31,4 @@ Values that are placeholders, not observed:
 | `pre-shell.json`, `post-shell.json` | `preToolUse`, `postToolUse` for `Shell` | shell admission and observation |
 | `session-end.json` | `sessionEnd` | the end of a session |
 
-When a capture exists, put it in `fixtures/cursor-<version>/` with its own README. Then delete each file here that the capture replaces.
+A real capture is in `fixtures/cursor-cli-2026.12.01-2cce722/`. Files still here were not replaced by that capture: `beforeSubmitPrompt` did not fire on the CLI `-p` path, `Delete` was not exercised, and `pre-shell`/`post-shell` stay constructed because the capture's Shell was `ls` (no literal write) while the shell admission tests need a write command.

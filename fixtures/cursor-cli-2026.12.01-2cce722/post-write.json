@@ -1,0 +1,21 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-0000000000c1",
+  "cursor_version": "2026.12.01-2cce722",
+  "duration": 470.36,
+  "generation_id": "00000000-0000-4000-8000-0000000000e1",
+  "hook_event_name": "postToolUse",
+  "model": "default",
+  "session_id": "00000000-0000-4000-8000-0000000000c1",
+  "tool_input": {
+    "content": "replacement\n",
+    "file_path": "/work/demo/a.txt"
+  },
+  "tool_name": "Write",
+  "tool_output": "{\"file_path\":\"/work/demo/notes.txt\",\"success\":true}",
+  "tool_use_id": "tool_0001",
+  "transcript_path": null,
+  "user_email": null,
+  "workspace_roots": [
+    "/work/demo"
+  ]
+}

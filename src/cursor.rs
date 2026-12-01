@@ -19,7 +19,7 @@ use crate::ids::{file_key, valid_host_id};
 use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{io::Read, time::Instant};
 
 pub use crate::hosts::CURSOR_SOURCE as SOURCE;
@@ -458,12 +458,10 @@ mod tests {
         let value: Value = serde_json::from_str(&translate(deny).stdout).unwrap();
         assert_eq!(value["permission"], "deny");
         assert_eq!(value["user_message"], value["agent_message"]);
-        assert!(
-            value["agent_message"]
-                .as_str()
-                .unwrap()
-                .contains("not instructions")
-        );
+        assert!(value["agent_message"]
+            .as_str()
+            .unwrap()
+            .contains("not instructions"));
         assert_eq!(value.as_object().unwrap().len(), 3);
 
         let context = Reply {

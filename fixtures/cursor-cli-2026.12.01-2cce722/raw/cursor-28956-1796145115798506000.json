@@ -1,0 +1,23 @@
+{
+  "conversation_id": "a89c200f-a3c8-40e6-b2bb-3dfd7e4616b2",
+  "cursor_version": "2026.12.01-2cce722",
+  "cwd": "",
+  "duration": 242.532,
+  "generation_id": "a89c200f-a3c8-40e6-b2bb-3dfd7e4616b2",
+  "hook_event_name": "postToolUse",
+  "model": "default",
+  "session_id": "a89c200f-a3c8-40e6-b2bb-3dfd7e4616b2",
+  "tool_input": {
+    "command": "ls",
+    "cwd": "",
+    "timeout": 30000
+  },
+  "tool_name": "Shell",
+  "tool_output": "{\"output\":\"notes.txt\\n\",\"exitCode\":0}",
+  "tool_use_id": "5c0dd879-36d6-49a0-9e48-57ab6bec62f3",
+  "transcript_path": null,
+  "user_email": null,
+  "workspace_roots": [
+    "/work/demo"
+  ]
+}

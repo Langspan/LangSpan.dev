@@ -11,7 +11,7 @@
 mod support;
 use support::git;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     fs,
     io::Write,
@@ -352,7 +352,7 @@ fn a_large_definition_past_many_small_ones_is_in_the_outline() {
 #[test]
 fn a_version_7_client_reads_status_and_events_after_an_outline() {
     use langspan::protocol::{
-        PROTOCOL_VERSION, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8, PROTOCOL_VERSION_9, Request,
+        Request, PROTOCOL_VERSION, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8, PROTOCOL_VERSION_9,
     };
     use langspan_core::Command;
     use std::io::{BufRead, BufReader};

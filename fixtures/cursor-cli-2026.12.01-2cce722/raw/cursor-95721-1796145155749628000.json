@@ -1,0 +1,19 @@
+{
+  "conversation_id": "5fce379f-9e5b-440c-a382-ee2927132ace",
+  "cursor_version": "2026.12.01-2cce722",
+  "generation_id": "5fce379f-9e5b-440c-a382-ee2927132ace",
+  "hook_event_name": "preToolUse",
+  "model": "default",
+  "session_id": "5fce379f-9e5b-440c-a382-ee2927132ace",
+  "tool_input": {
+    "content": "delta\ngamma\n",
+    "file_path": "/work/demo/notes.txt"
+  },
+  "tool_name": "Write",
+  "tool_use_id": "call-ef466377-4d28-43e2-b966-5199f31dcf63-7\nfc_7b3ceb9a-7ca5-9bc4-9c5b-401a25ee297f_0",
+  "transcript_path": null,
+  "user_email": null,
+  "workspace_roots": [
+    "/work/demo"
+  ]
+}
