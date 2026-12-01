@@ -242,6 +242,9 @@ lists its tools fails too.
 - `matrix.py`: every trial of a set of families, session counts, seeds and
   arms, and the results document from their records
   ([Publishable runs](#publishable-runs)).
+- `cost_report.py`: cost per accepted change, throughput per fixed budget and
+  paired first-pass and post-repair outcomes from run records
+  ([Cost per accepted change](#cost-per-accepted-change)).
 - `context_split.py`: what the skill and each part of the briefings cost in
   one shared checkout ([the split](#where-the-extra-context-goes-in-one-checkout)).
 - `tasks.py`: the three task families, their prompts and what the oracle checks.
@@ -257,8 +260,10 @@ lists its tools fails too.
 - `manifest.template.json`: owner-filled template for the three required arms.
 - `records.schema.json`: raw per-item/per-arm/per-repetition JSONL journal v1.
 - `SCENARIOS.md`: workload, ordering, and outcome evidence requirements.
-- `test_runner.py`, `test_driver.py`, `test_matrix.py`: real local processes, Git and, for the
-  LangSpan arm, the real `langspan` binary; no mocked model or host event.
+- `test_runner.py`, `test_driver.py`, `test_matrix.py`, `test_cost_report.py`:
+  real local processes, Git and, for the LangSpan arm, the real `langspan`
+  binary, plus recorded run-record fixtures for the cost report; no mocked
+  model or host event.
 
 Python 3.9+ on POSIX is required. There are no package dependencies.
 The commands below assume the repository root.
@@ -947,6 +952,81 @@ session.
 The cost-per-accepted-change comparison (four arms, workloads fixed before
 any run) is set out in its
 [protocol](../../docs/evidence/k1-cost-per-change/PROTOCOL.md).
+
+### Cost per accepted change
+
+`cost_report.py` reads version 8, 9 and 10 run records under one or more
+matrix or trial directories and writes the cost-per-accepted-change and
+throughput report ([issue #973](https://github.com/Langspan/LangSpan.dev/issues/973)):
+
+```sh
+python3 benchmarks/coordination/cost_report.py OUT/n2 OUT/n5 --output cost-report.md
+python3 benchmarks/coordination/cost_report.py OUT/n2 OUT/n5 --json --output cost-report.json
+```
+
+If you omit `--output`, the script prints the report to stdout. Every trial
+and every change stays in the tables, including failed, timed-out, refused and
+abandoned work. Each cost line is reported in its own unit and charged to the
+arm that incurred it. Unmeasured values stay `unknown` (`null` in JSON), never
+zero. When an arm has zero accepted changes, the report publishes total cost
+and a zero count and leaves each per-change quotient `undefined` (`null` in
+JSON).
+
+When a trial directory holds an optional `costs.json` file (schema version 1)
+beside `record.json`, the report reads operational cost lines that `record.json`
+does not store: `installs`, `ci_minutes`, `retries`, `abandoned_work`,
+`human_interventions`, `queue_delay_s`, `wall_s`, `tokens`, `tool_calls`, an
+optional `repair` sub-object with the same numeric keys, and an optional
+`tasks` list keyed by `session` (which may also set `reached_target`,
+`post_repair_reached_target`, `post_repair_accepted` and `abandoned`). If the
+trial directory also holds the repair oracle named in
+`repair.evidence.oracle`, the report reads per-change post-repair verdicts
+from that file.
+
+#### Columns in the per-arm tables
+
+`## Per arm` groups by agent, stagger and arm. When the records cover more
+than one family or session count, `## Per arm by condition` repeats the same
+columns per `(agent, family, N, stagger, arm)`.
+
+| Column | Meaning |
+| --- | --- |
+| `Agent`, `Stagger (s)`, `Arm` | The agent, stagger in seconds and arm (`Family` and `N` appear in the per-condition table). |
+| `Trials` | Every recorded trial for that arm, failed, timed-out, refused and abandoned trials included. |
+| `First-pass accepted` | Changes that reached the target branch and passed the independent acceptance suite on the first pass, out of total changes. |
+| `Repaired` | Changes that did not pass on the first pass and passed after the repair round. |
+| `Final accepted` | Changes that reached the target branch and passed the acceptance suite after any repair round, out of total changes. This is the denominator of every `/ accepted` column. |
+| `Failed` | Completed changes that did not pass acceptance even after any repair round. |
+| `Abandoned` | Changes that timed out, were interrupted, were refused, stopped without landing or were marked abandoned. |
+| `Tokens total`, `Tokens / accepted` | All token kinds (`input`, `cache_read`, `cache_creation`, `output`) summed across the arm's sessions and repair rounds, and that total divided by `Final accepted`. |
+| `Wall (s) total`, `Wall (s) / accepted` | Monotonic elapsed seconds of the sessions plus any repair round (or `total_elapsed_s` for refused, interrupted or setup-failed trials), and that total divided by `Final accepted`. |
+| `Installs total`, `Installs / accepted` | Environment or dependency installs charged to the arm (from `costs.json`), and per accepted change. |
+| `CI (min) total`, `CI (min) / accepted` | CI minutes charged to the arm (from `costs.json`), and per accepted change. |
+| `Retries total`, `Retries / accepted` | Push or landing retries (`costs.json`, else `pushes.retries` when reported), and per accepted change. |
+| `Abandoned work total`, `Abandoned work / accepted` | Abandoned changes or discarded attempts (`costs.json`, else the trial's `Abandoned` count), and per accepted change. |
+| `Human interventions total`, `Human interventions / accepted` | Prompts answered and manual restarts charged to the arm (from `costs.json`), and per accepted change. |
+| `Queue delay (s) total`, `Queue delay (s) / accepted` | Seconds spent waiting in the landing queue (from `costs.json`), and per accepted change. |
+| `Accepted / 1M tokens` | `Final accepted` per million total tokens, counting any repair round in both totals. |
+| `Accepted / hour` | `Final accepted` per elapsed hour (`Wall (s) total / 3600`), counting any repair round in both totals. |
+| `Missing` | Cost lines unmeasured in at least one trial of the arm (`none` when every line is measured). |
+
+#### Columns in the paired, trial and change tables
+
+- `## Paired first-pass and post-repair outcomes` groups matched trials by
+  `(family, N, seed)` across arms: `Pair`, `Agent`, `Arm`, `Status`,
+  `First-pass accepted`, `First-pass verdict`, `First-pass wall (s)`,
+  `Repair`, `Post-repair accepted`, `Post-repair verdict`, `Total wall (s)`,
+  `Total tokens`, `Human interventions` and `Missing arms in pair`.
+- `## Trials` keeps one row per trial with `Trial`, `Arm`, `Family`, `N`,
+  `Seed`, `Status`, `First-pass accepted`, `Repair`, `Final accepted`,
+  `Failed`, `Abandoned`, the eight cost lines and `Missing`.
+- `## Changes` keeps one row per change (one per task session) with `Trial`,
+  `Arm`, `Session`, `Task`, `Role`, `Outcome` (`accepted`, `repaired`,
+  `failed`, `abandoned` or `unknown`), `Reached (first pass)`,
+  `Accepted (first pass)`, `Reached (post-repair)`, `Accepted (post-repair)`,
+  the eight cost lines, `Tool calls`, `Turns` and `Missing`.
+- Any trial directory or `matrix.jsonl` entry without `record.json` is listed
+  under `No record`.
 
 ## Scoring a long backlog run
 

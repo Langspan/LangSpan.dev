@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "installs": 1,
+  "ci_minutes": 2.0,
+  "retries": 1,
+  "abandoned_work": 1,
+  "human_interventions": 1,
+  "queue_delay_s": 12.0,
+  "tasks": [
+    {
+      "session": 1,
+      "installs": 1,
+      "ci_minutes": 1.0,
+      "retries": 0,
+      "abandoned_work": 0,
+      "human_interventions": 0,
+      "queue_delay_s": 2.0,
+      "tool_calls": 10
+    },
+    {
+      "session": 2,
+      "installs": 0,
+      "ci_minutes": 1.0,
+      "retries": 1,
+      "abandoned_work": 1,
+      "human_interventions": 1,
+      "queue_delay_s": 10.0,
+      "tool_calls": 16
+    }
+  ]
+}
