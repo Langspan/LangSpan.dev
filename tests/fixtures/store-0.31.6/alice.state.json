@@ -1,0 +1,540 @@
+{
+  "clock_anchor": {
+    "clock_ms": 223953,
+    "generation": 1,
+    "wall_ms": 1796141284867
+  },
+  "first_writes": {
+    "claude-code.claude-1": 0,
+    "codex.codex-1": 2
+  },
+  "path_refusals": [
+    {
+      "at_ms": 224318,
+      "generation": 1,
+      "paths": [
+        "src/upload.rs"
+      ],
+      "workspace_id": "app"
+    },
+    {
+      "at_ms": 224248,
+      "generation": 1,
+      "paths": [
+        "GUIDE.md"
+      ],
+      "workspace_id": "app"
+    }
+  ],
+  "refusals": [
+    {
+      "wall_ms": 1796141285232,
+      "workspace_id": "app"
+    },
+    {
+      "wall_ms": 1796141285162,
+      "workspace_id": "app"
+    }
+  ],
+  "state": {
+    "activity": {
+      "claude-code.claude-1": {
+        "briefed": "f98785611c3eeb08",
+        "context": {
+          "bytes": 1315,
+          "largest_turn_bytes": 797,
+          "turn_bytes": 327,
+          "turns": 11
+        },
+        "ended": true,
+        "generation": 1,
+        "known": [
+          {
+            "at_ms": 224379,
+            "path": "src/main.rs",
+            "state": {
+              "digest": "70e3bc8c325c537a95033393b8c1d92e8ea1efdb31250999cab21421ec78efbd",
+              "type": "present"
+            }
+          },
+          {
+            "at_ms": 224346,
+            "path": "src/upload.rs",
+            "state": {
+              "digest": "07b29bd8879c9f98cd1bb6d7f859d8725f6ac75ee04b4f2f23093b166b01f87b",
+              "type": "present"
+            }
+          },
+          {
+            "at_ms": 224267,
+            "path": "GUIDE.md",
+            "state": {
+              "digest": "d44df65e05ba9c9a4914741293a0f2a8c1f4b838d482e6db31e6310be1bfdb1e",
+              "type": "present"
+            }
+          },
+          {
+            "at_ms": 224203,
+            "path": "NOTES.md",
+            "state": {
+              "digest": "398f0caf7b66ab7c09f5d7f9a1da93f0b71e236820c1abf7414c905a086b00c6",
+              "type": "present"
+            }
+          }
+        ],
+        "last_hook_ms": 224168,
+        "last_ms": 226380,
+        "line_digests": [
+          "93471ea44e137f6892b479381210d64e"
+        ],
+        "looking": [
+          {
+            "at_ms": 224360,
+            "kind": "read",
+            "path": "src/main.rs"
+          },
+          {
+            "at_ms": 224327,
+            "kind": "read",
+            "path": "src/upload.rs"
+          },
+          {
+            "at_ms": 224230,
+            "kind": "read",
+            "path": "GUIDE.md"
+          },
+          {
+            "at_ms": 224182,
+            "kind": "read",
+            "path": "NOTES.md"
+          }
+        ],
+        "notices_told": [
+          {
+            "notice_id": "lsh1-interface-d87927f823120b9e0fcab7b82378aee1",
+            "via": "briefing"
+          }
+        ],
+        "session_id": "claude-code.claude-1",
+        "summary": "prompt 6700",
+        "told": [
+          1473179240476248978,
+          13774684020046521650,
+          17260703765666968938,
+          1054427700527791803,
+          5163412699376750825,
+          4780427000625677673
+        ],
+        "told_at_ms": 226383,
+        "touched": [
+          {
+            "at_ms": 224378,
+            "path": "src/main.rs"
+          },
+          {
+            "at_ms": 224345,
+            "path": "src/upload.rs"
+          },
+          {
+            "at_ms": 224266,
+            "path": "GUIDE.md"
+          },
+          {
+            "at_ms": 224202,
+            "path": "NOTES.md"
+          }
+        ],
+        "wrote_since_boundary": true
+      },
+      "codex.codex-1": {
+        "briefed": "0b4f241910b3ca47",
+        "context": {
+          "bytes": 2029,
+          "largest_turn_bytes": 1289,
+          "turn_bytes": 1289,
+          "turns": 2
+        },
+        "generation": 1,
+        "known": [
+          {
+            "at_ms": 227741,
+            "path": "OUTAGE.md",
+            "state": {
+              "digest": "ec5a4a87ffeec0f8f90ac9c41e414f8cadc12309b4bd506256d1ba49ff055305",
+              "type": "present"
+            }
+          },
+          {
+            "at_ms": 224402,
+            "path": "src/upload.rs",
+            "state": {
+              "digest": "56e915b2531b7f075cb2065d3b7e2a6e76934d6c63d8a2d94a6dd029f87cfe2e",
+              "type": "present"
+            }
+          }
+        ],
+        "last_hook_ms": 224212,
+        "last_ms": 227741,
+        "session_id": "codex.codex-1",
+        "told": [
+          7765362528750891438,
+          10292298851998655912,
+          1141114979047415290,
+          10423871220953581281,
+          1250143529065867007,
+          17171313708893675043,
+          11890249663416559173
+        ],
+        "told_at_ms": 233698,
+        "touched": [
+          {
+            "at_ms": 227741,
+            "path": "OUTAGE.md"
+          },
+          {
+            "at_ms": 224401,
+            "path": "src/upload.rs"
+          }
+        ],
+        "wrote_since_boundary": true
+      }
+    },
+    "checks": {
+      "app": [
+        {
+          "check_id": "lsh1-check-0fc5624d26827d6d01c2ebb340152e57",
+          "command": "sh -c grep -q retries src/upload.rs && grep -q bob CHANGELOG.md",
+          "duration_ms": 20,
+          "generation": 1,
+          "head_oid": "1e354a47d61751175e6505c914e2bf688a888000",
+          "inputs": [
+            "edce4d6465d25e23ab36f5625caa77db651920fb",
+            "ab22672726f279034c9897b28c647e328abe6fc2",
+            "509658ff94cc07d1e0330e5b5a5b82224079eadc"
+          ],
+          "name": "unit",
+          "recorded_ms": 227181,
+          "result": {
+            "type": "passed"
+          },
+          "tree_oid": "bf21542abd097ee0735c31c3a0bd0fa12e3bccfc",
+          "workspace_id": "app"
+        }
+      ]
+    },
+    "generation": 1,
+    "intents": {},
+    "interface_notices": {
+      "app": [
+        {
+          "at_ms": 226274,
+          "by_session": "codex.codex-1",
+          "changes": [
+            {
+              "after": "pub fn upload(path: &str, retries: u32) -> bool",
+              "after_arity": {
+                "max": 2,
+                "min": 2,
+                "receiver": false
+              },
+              "before": "pub fn upload(path: &str) -> bool",
+              "before_arity": {
+                "max": 1,
+                "min": 1,
+                "receiver": false
+              },
+              "change": "signature_changed",
+              "kind": "function",
+              "name": "upload"
+            }
+          ],
+          "dependents": [
+            "src/main.rs"
+          ],
+          "generation": 1,
+          "notice_id": "lsh1-interface-d87927f823120b9e0fcab7b82378aee1",
+          "path": "src/upload.rs",
+          "workspace_id": "app"
+        }
+      ]
+    },
+    "landings": {
+      "app": [
+        {
+          "check_id": "lsh1-check-0fc5624d26827d6d01c2ebb340152e57",
+          "commit_oid": "1e354a47d61751175e6505c914e2bf688a888000",
+          "inputs": [
+            "edce4d6465d25e23ab36f5625caa77db651920fb",
+            "ab22672726f279034c9897b28c647e328abe6fc2",
+            "509658ff94cc07d1e0330e5b5a5b82224079eadc"
+          ],
+          "landing_id": "lsh1-land-a2d8886f7f16d9791c062e3d7ed0456d",
+          "onto": "main",
+          "tree_oid": "bf21542abd097ee0735c31c3a0bd0fa12e3bccfc",
+          "workspace_id": "app"
+        }
+      ]
+    },
+    "leases": {
+      "lsh1-admit-0d1907ea80b8bc848766cb8dbba4fd54": {
+        "expires_at_ms": 254194,
+        "generation": 1,
+        "lease_id": "lsh1-admit-0d1907ea80b8bc848766cb8dbba4fd54",
+        "operation": {
+          "input_digest": "e699a7b725b5f15fc86aeb26ed12841f59567eef541fe66f68b62c753ca3b795",
+          "operation_id": "lsh1-op-a9aefafb2aa51f2946b60539eca8ffb6",
+          "source": "claude-code",
+          "tool": "Write"
+        },
+        "paths": [
+          "NOTES.md"
+        ],
+        "session_id": "claude-code.claude-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-4f915fed1fc4f26e621fd8806d0723a4": {
+        "expires_at_ms": 254239,
+        "generation": 1,
+        "lease_id": "lsh1-admit-4f915fed1fc4f26e621fd8806d0723a4",
+        "operation": {
+          "input_digest": "8e94a3adf447c1c178bf2223571eec0c8f824dd12e68bca1cff1cff8b7bde879",
+          "operation_id": "lsh1-op-f7160fe867993495b9579f5aabf37dca",
+          "source": "claude-code",
+          "tool": "Write"
+        },
+        "paths": [
+          "GUIDE.md"
+        ],
+        "session_id": "claude-code.claude-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-6411f0fc6b3d25ed68c0107de1dd53e3": {
+        "expires_at_ms": 254300,
+        "generation": 1,
+        "lease_id": "lsh1-admit-6411f0fc6b3d25ed68c0107de1dd53e3",
+        "operation": {
+          "input_digest": "3f82fffcd643ac7ce710ce3659469a8950c45090211595db4a5541e0a8dff052",
+          "operation_id": "lsh1-op-6a060af4a142336008bb20b834c2e837",
+          "source": "codex",
+          "tool": "apply_patch"
+        },
+        "paths": [
+          "src/upload.rs"
+        ],
+        "session_id": "codex.codex-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-8652457c5707b8c6950a623271dd82b5": {
+        "base_unknown": [
+          "src/upload.rs"
+        ],
+        "expires_at_ms": 254257,
+        "generation": 1,
+        "lease_id": "lsh1-admit-8652457c5707b8c6950a623271dd82b5",
+        "operation": {
+          "input_digest": "3f82fffcd643ac7ce710ce3659469a8950c45090211595db4a5541e0a8dff052",
+          "operation_id": "lsh1-op-235d2077235d5a2a16397ae8fd374a5c",
+          "source": "codex",
+          "tool": "apply_patch"
+        },
+        "paths": [
+          "src/upload.rs"
+        ],
+        "session_id": "codex.codex-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-a670c05831888af9e0dbe3b01d26d106": {
+        "expires_at_ms": 254370,
+        "generation": 1,
+        "lease_id": "lsh1-admit-a670c05831888af9e0dbe3b01d26d106",
+        "operation": {
+          "input_digest": "43acfe2f2e433a5f8c8489320fe6f6b6f6233b01fc1b774902d986febd3ab78d",
+          "operation_id": "lsh1-op-3d8e363e602d58cc4abc44f5c94f514f",
+          "source": "claude-code",
+          "tool": "Write"
+        },
+        "paths": [
+          "src/main.rs"
+        ],
+        "session_id": "claude-code.claude-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-b8866e72893035d925026a05723b8fda": {
+        "expires_at_ms": 254393,
+        "generation": 1,
+        "lease_id": "lsh1-admit-b8866e72893035d925026a05723b8fda",
+        "operation": {
+          "input_digest": "3f82fffcd643ac7ce710ce3659469a8950c45090211595db4a5541e0a8dff052",
+          "operation_id": "lsh1-op-bbbbefa242fa602955ac509b229b9d0f",
+          "source": "codex",
+          "tool": "apply_patch"
+        },
+        "paths": [
+          "src/upload.rs"
+        ],
+        "session_id": "codex.codex-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-c0659ad40286269042b5f3d90f725d2d": {
+        "expires_at_ms": 257732,
+        "generation": 1,
+        "lease_id": "lsh1-admit-c0659ad40286269042b5f3d90f725d2d",
+        "operation": {
+          "input_digest": "5ae3e68a5e08071ae21008559f255e21a9d6f3c2ac7358da8d3eb9bc46126327",
+          "operation_id": "lsh1-op-4db769fd5fd32f154f0ed7a09c3bf080",
+          "source": "codex",
+          "tool": "apply_patch"
+        },
+        "paths": [
+          "OUTAGE.md"
+        ],
+        "session_id": "codex.codex-1",
+        "status": "completed",
+        "workspace_id": "app"
+      },
+      "lsh1-admit-d0afcdaf257def58e3bc58a3ba826d14": {
+        "expires_at_ms": 254337,
+        "generation": 1,
+        "lease_id": "lsh1-admit-d0afcdaf257def58e3bc58a3ba826d14",
+        "operation": {
+          "input_digest": "6700cc4dc184d2f8d1554b2aae2fc0d5038cc6e4f69683a1d4e3cd57c161633e",
+          "operation_id": "lsh1-op-28b91e7422a860e79dfda1417b7eac5f",
+          "source": "claude-code",
+          "tool": "Write"
+        },
+        "paths": [
+          "src/upload.rs"
+        ],
+        "session_id": "claude-code.claude-1",
+        "status": "completed",
+        "workspace_id": "app"
+      }
+    },
+    "remote_links": {
+      "app": {
+        "enabled": false,
+        "name": "Alice",
+        "participant": "8b37675d16ce7258b34507093fb36c05",
+        "remote": "origin",
+        "sequence": 2,
+        "share_task": true,
+        "signature": "160891cccdfee0ae",
+        "withdrawn": true,
+        "workspace_id": "app"
+      }
+    },
+    "sessions": {
+      "claude-code.claude-1": {
+        "generation": 1,
+        "session_id": "claude-code.claude-1",
+        "workspace_id": "app"
+      },
+      "codex.codex-1": {
+        "generation": 1,
+        "session_id": "codex.codex-1",
+        "workspace_id": "app"
+      }
+    },
+    "workspace_git": {
+      "app": {
+        "branch_ref": "refs/heads/main",
+        "repository_id": "local-8b980980a08f43d7170e13dae0daa6f2",
+        "workspace_id": "app"
+      }
+    },
+    "workspaces": {
+      "app": {
+        "root": "/tmp/ls-demo.PDRvLe/alice",
+        "workspace_id": "app"
+      }
+    },
+    "writes": {
+      "app": 13
+    }
+  },
+  "trails": {
+    "app": [
+      {
+        "at_ms": 233667,
+        "edited": [
+          {
+            "lines": [
+              {
+                "end_line": 3,
+                "start_line": 3
+              }
+            ],
+            "path": "src/main.rs"
+          },
+          {
+            "path": "src/upload.rs"
+          },
+          {
+            "lines": [
+              {
+                "end_line": 1,
+                "start_line": 1
+              }
+            ],
+            "path": "GUIDE.md"
+          },
+          {
+            "lines": [
+              {
+                "end_line": 1,
+                "start_line": 1
+              }
+            ],
+            "path": "NOTES.md"
+          }
+        ],
+        "generation": 1,
+        "read": [
+          "src/main.rs",
+          "src/upload.rs",
+          "GUIDE.md",
+          "NOTES.md"
+        ],
+        "session_id": "claude-code.claude-1",
+        "summary": "prompt 6700",
+        "taken_by": "codex.codex-1",
+        "workspace_id": "app"
+      }
+    ]
+  },
+  "write_runs": {
+    "app": [
+      {
+        "first": 1,
+        "last": 2,
+        "session_id": "claude-code.claude-1"
+      },
+      {
+        "first": 3,
+        "last": 4,
+        "session_id": "codex.codex-1"
+      },
+      {
+        "first": 5,
+        "last": 6,
+        "session_id": "claude-code.claude-1"
+      },
+      {
+        "first": 7,
+        "last": 7,
+        "session_id": "codex.codex-1"
+      },
+      {
+        "first": 12,
+        "last": 12,
+        "session_id": "codex.codex-1"
+      }
+    ]
+  }
+}
