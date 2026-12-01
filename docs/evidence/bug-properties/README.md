@@ -17,8 +17,7 @@ code private to the crate is compiled into the library's own tests from a
 
 "Fails without the fix" means the test was run on a copy of `trunk` with the
 fix's logic reverted by hand in one place (the mutation named), and it failed.
-The pre-fix commit itself wasn't built: the code around each fix has changed
-since. "Not shown" means no such run was made.
+Most entries use that mutation alone. For #97 and #888 the same test also ran on the historical parent and fixed child. "Not shown" means no such run was made.
 
 ## What the status column means
 
@@ -112,3 +111,4 @@ since. "Not shown" means no such run was made.
 | #714 | dd4b9b1a | A session in an open reply is active. | Planned | The core dashboard view over generated prompts and stops. |
 | #726 | 9fe2f74b | A registration takes over a workspace only from a deleted root of the same repository. | Needs a process | A Git repository and a second checkout. |
 | #737 | b33f3891 | A commit that removes a live peer's line is held. | Needs a process | Two sessions in one Git repository. |
+| #888 | 54a62dd2 | Default status fits its byte budget and omitted scan diagnoses can be restored on request. | Property test and historical replay | [Historical replay and minimized cases](status-888.md). |
