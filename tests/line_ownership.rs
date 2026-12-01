@@ -605,7 +605,7 @@ fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decis
     let f = Fixture::new();
     // One shared parser for every host's shell tool.
     for vendor in ["claude-code", "codex", "cursor"] {
-        fs::write(f.path(), FILE);
+        fs::write(f.path(), FILE).unwrap();
         assert_eq!(f.read(ALICE).coverage, "read_recorded");
         assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
         let stale = f.shell(vendor, BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
