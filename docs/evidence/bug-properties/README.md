@@ -34,7 +34,7 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 
 | Bug | Fix | Property the bug violated | Status | Test, or why none |
 | --- | --- | --- | --- | --- |
-| #1 | dd3a4c76 | A shell command is credited only with the paths no other session's edit could have changed while it ran. | Planned | `langspan::shell::classify_edits` over generated edit marks. |
+| #1 | dd3a4c76 | A shell command is credited only with the paths no other session's edit could have changed while it ran. | Property test | `shell_edits::a_shell_run_is_credited_only_with_paths_no_other_edit_mark_touched`. Fails without the fix (mutation: contested edit mark not placed in `unknown`). |
 | #2 | 843da58b | — | None | Which host versions run hooks in a linked worktree is an observation of Codex 0.171.0, not a property. |
 | #3 | 135cfdf6 | Every inconclusive check result names its cause and next step. | Needs a process | A Git repository and a check command that leaves an untracked file. |
 | #4 | 135cfdf6 | A failed Git step's error keeps Git's own message. | Needs a process | A Git repository whose `.git` can't be written. |
@@ -47,22 +47,22 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #106 | 1321b16c | Splitting a hunk between two sessions' adjacent lines loses and duplicates no line. | Planned | `ownership::attribution::pieces` and `cut`, private to the crate. |
 | #107 | 011d9d28 | "Outside any reported edit" appears only when no change note explains the change. | Needs a process | A state directory with shell change notes. |
 | #108 | 8789d870 | — | None | A test read the machine's own install; the fix made the suite hermetic. |
-| #114 | d8ce38fb | Two live sessions whose prompts differ get different task lines. | Planned | `langspan_core::decide` with `SessionPrompt`. |
+| #114 | d8ce38fb | Two live sessions whose prompts differ get different task lines. | Property test | `core_bugs::two_live_sessions_with_differing_prompts_get_different_task_lines`. Fails without the fix (mutation: `shared_prompt_lines` returns `0`). |
 | #115 | c1649deb | — | None | Documentation tooling: the count is now generated. |
 | #118 | c7d35714 | Adding or removing copies of a same-named method reports which definitions came or went. | Property tests and historical replay | [Signature counts, the original failure and mutation results](interfaces-118.md). |
 | #124 | 1321b16c | A formatter's rewrite keeps each line's author, even when another session's command overlapped it. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: an overlapped command credits no session's lines). |
 | #126 | d8ce38fb | A formatter run on the whole tree says it may rewrite any file, whatever surrounds it in the line. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace`. |
-| #129 | 0c57514d | A file change no admitted edit explains produces a notice. | Planned | `langspan_core::decide` with the observation commands. |
+| #129 | 0c57514d | A file change no admitted edit explains produces a notice. | Property test | `core_bugs::unexplained_file_changes_produce_an_uncoordinated_notice`. Fails without the fix (mutation: `decide_observe_uncoordinated` filters out all unexplained files). |
 | #130 | ef973db7 | Two paths to one directory are one state directory. | Needs a process | A temporary directory with symbolic links. |
-| #131 | 3a80b89a | Installing then removing LangSpan's hooks gives back the original file. | Planned | `langspan::install::plan_user_for` round trip. |
+| #131 | 3a80b89a | Installing then removing LangSpan's hooks gives back the original file. | Property test | `install::installing_into_an_absent_file_then_removing_leaves_it_empty` and `installing_then_removing_preserves_existing_settings`. The first fails without the fix (mutation: `json_left_empty` returns `false`). |
 | #139 | d92b92b7 | A Git command that moves the checkout is seen whatever surrounds it. | Property test | `shell::git_push::properties::a_command_that_moves_the_checkout_is_seen`, and `a_commit_where_the_shell_runs_code_is_a_step` for one inside a substitution. The second fails without #625's part of the fix (mutation: substitutions not followed). |
 | #141 | a8113297 | Every line a formatter gives is credited to the authors of the lines it came from. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: a line joined from two sessions' lines credited to none). |
 | #143 | 7be0701a | A tool result always fits one MCP frame. | Planned | `mcp::frame::bounded_result`, private to the crate. |
 | #146 | 3bb8a30e | A workspace's scan request is served within a bound, however many workspaces there are. | Needs a process | A coordinator with many workspaces. |
 | #158 | 0c57514d | In Python, re-indenting a logical line changes its tokens; re-wrapping a call doesn't. | Property test | `reformat::properties::re_indenting_a_python_statement_changes_its_tokens` and `re_wrapping_a_python_call_inside_its_parentheses_keeps_its_tokens`. The first fails without the fix (mutation: Python's indentation not a token). |
-| #161 | 22e97353 | Adopting an ended session moves exactly its work to the adopter. | Planned | `langspan_core::decide` with `Adopt`. |
+| #161 | 22e97353 | Adopting an ended session moves exactly its work to the adopter. | Property test | `core_bugs::adopting_an_ended_session_moves_exactly_its_work`. Fails without the fix (mutation: `adopt` omits the `!finished` check in the `earlier` chain). |
 | #170 | a7d58bbb | Two paths that resolve to one directory are one checkout. | Needs a process | A temporary directory and a symbolic link. |
-| #187 | dc134bf8 | An Antigravity hook never answers `{}` to a tool call. | Planned | `langspan::antigravity::run` on arbitrary input. |
+| #187 | dc134bf8 | An Antigravity hook never answers `{}` to a tool call. | Property test | `hosts::antigravity_pre_tool_use_never_answers_empty_object`. Fails without the fix (mutation: `fallback` returns `{}` on `PreToolUse`). |
 | #188 | d6c9912e | — | None | Benchmark harness operation. |
 | #193 | d6c9912e | — | None | Benchmark harness design. |
 | #194 | 2f8b4789 | A briefing counts a peer's change to a symbol the session's files define or use. | Needs a process | A coordinator, the source index and two worktrees. |
@@ -73,19 +73,19 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #218 | 65723573 | — | None | Benchmark task design. |
 | #239 | a65ba50c | A coordinator exits once its state directory or owner is gone. | Needs a process | Child processes. |
 | #247 | 4a8c2b4d | — | None | GitHub workflow configuration. |
-| #262 | 70aac18e | A briefing's partial in-flight flag never changes what counts as news. | Planned | `langspan_core::decide` with `BriefPrepared`. |
+| #262 | 70aac18e | A briefing's partial in-flight flag never changes what counts as news. | Property test | `core_bugs::inflight_partial_never_changes_what_counts_as_news`. Fails without the fix (mutation: `inflight_partial` folded into the briefing signature). |
 | #265 | 43e00acb | Bounded findings are a prefix of the unbounded list, and the count of the rest is exact. | Planned | `definitions::compare`, private to the crate. |
 | #288 | 54a2d0d2 | The between-steps watcher exits 0 or 2 whatever its input. | Needs a process | The hook process. |
 | #303 | 6bdc370d | — | None | A flaky harness test's own fix. |
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | A coordinator with an injected panic. |
-| #331 | 9b84f231 | A page encoded for a client holds only event types that client reads. | Planned | `langspan::protocol::encode_for` with generated events. |
+| #331 | 9b84f231 | A page encoded for a client holds only event types that client reads. | Property test | `protocol::a_page_encoded_for_a_frozen_version_holds_only_event_types_it_reads` and `capability_filtering_is_monotone_and_counts_withheld_events`. The first fails without the fix (mutation: `NoteAnchorChanged` mapped to `OLDEST_PROTOCOL_VERSION`). |
 | #333 | ee0947ac | An older build on a newer store refuses with the newer build's name. | Needs a process | A temporary SQLite store. |
 | #392 | bece9dc6 | Bounded redaction fits every limit, including one shorter than the mark. | Property test | `tests/parser_properties.rs`: `bounded_redaction_fits_a_limit_shorter_than_the_mark` (issue #337). |
 | #397 | eacafa22 | — | None | Golden-file normalization in the tests. |
 | #518 | 2968eb15 | — | None | Release process helper in `tests/protocol.rs`. |
 | #524 | 2b15f068 | — | None | A CI Python script. |
-| #531 | b70394a0 | A briefing item counts as told only after the agent confirms receipt. | Planned | `langspan_core::decide` with `Brief` and `ConfirmTold`. |
-| #534 | 7d72abf1 | A between-steps hook outside the CLI entry point returns at once. | Planned | `langspan::between_steps::watch_within`. |
+| #531 | b70394a0 | A briefing item counts as told only after the agent confirms receipt. | Property test | `core_bugs::briefing_items_count_as_told_only_after_confirm_told`. Fails without the fix (mutation: `Brief { confirm: true }` records newly shown keys as told before `ConfirmTold`). |
+| #534 | 7d72abf1 | A between-steps hook outside the CLI entry point returns at once. | Property test | `hosts::between_steps_watcher_returns_at_once_outside_cli_entrypoint`. Fails without the fix (mutation: `foreground` returns `None`). |
 | #548 | 963a2475 | — | None | Coverage baseline rows. |
 | #560 | a4a8b09a | — | None | Coverage tests. |
 | #565 | 2b15f068 | — | None | A CI Python script and workflow. |
@@ -101,12 +101,12 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #659 | b2342a0c | — | None | Dashboard style lint. |
 | #662 | 82df05c1 | — | None | Release fixture helper in `tests/protocol.rs`. |
 | #685 | 5b1fd7c1 | `commit --mine PATH` never commits another session's line. | Needs a process | A Git repository and two sessions' journal entries. |
-| #686 | f531fbd5 | A session's own writes stay in its concern set. | Planned | `langspan_core::briefing_concern`. |
+| #686 | f531fbd5 | A session's own writes stay in its concern set. | Property test | `core_bugs::a_sessions_own_writes_stay_in_its_concern_set_past_the_horizon`. Fails without the fix (mutation: `own_paths` returns only within-horizon `work_paths`). |
 | #687 | 689dc815 | When the live records fit, briefing history and old workspaces cannot displace holders. | Property test | [Broken parent, fixed child, four regressions and mutation run](status-687.md). |
 | #688 | bf663f74 | One hunk `commit --mine` can't attribute doesn't block the session's other hunks. | Needs a process | A Git repository with a mixed hunk. |
 | #689 | f45a859a, caf36e39 | A golden update or tree-wide formatter is seen whatever surrounds it; a joined line is credited to both its authors. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace` and `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Both fail without the fix (mutations: `LANGSPAN_UPDATE_GOLDEN` not recognized; a joined line credited to none). |
 | #700 | 2509f52c | Chaining in batches gives the chain that folding every link gives. | Needs a process | A temporary SQLite store. |
-| #703 | 68581fc0 | A session whose file a build error names is told. | Planned | `langspan_core::decide` with `RecordCheck`. |
+| #703 | 68581fc0 | A session whose file a build error names is told. | Property test | `core_bugs::a_session_whose_file_a_build_error_names_is_told`. Fails without the fix (mutation: `add_editors` omitted in `report_events`). |
 | #706 | d8261d7f | The graph holds no rows of removed workspaces after compaction. | Needs a process | A graph database file. |
 | #714 | dd4b9b1a | An open reply extends the active window to two hours after the last step. | Property test and historical replay | [Idle boundaries, restart and moved-checkout reproduction](dashboard-714.md). |
 | #726 | 9fe2f74b | A registration takes over a workspace only from a deleted root of the same repository. | Needs a process | A Git repository and a second checkout. |
