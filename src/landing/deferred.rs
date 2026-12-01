@@ -263,15 +263,16 @@ pub(super) fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: St
 
 /// Run the waiting landings, oldest first, from the checkout at `root`,
 /// after a promotion passed. Each goes through the same gate as any landing
-/// and its session is told how it ended. One that finds the line stopped
-/// again stays queued, and so does everything behind it. Returns how many
-/// ran.
+/// and its session is told how it ended. A stopped line or a busy push
+/// turn leaves that landing and everything behind it queued.
 pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
     let mut ran = 0;
     for (path, entry) in waiting(state_dir) {
-        let id = crate::ids::wire_id(
+        // A later promotion must ask for the turn again after a busy receipt.
+        let id = super::fresh_id(
+            &entry.session,
             "queued-landing-run",
-            &[&entry.session, &path.to_string_lossy()],
+            &[&path.to_string_lossy()],
         );
         let outcome = gate::land_commits(
             state_dir,
@@ -281,7 +282,8 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
             Some(&entry.session),
             0,
         );
-        if matches!(&outcome, Ok(r) if matches!(r.landing, Landed::LineStopped { .. })) {
+        if matches!(&outcome, Ok(r) if matches!(r.landing, Landed::LineStopped { .. } | Landed::Busy { .. }))
+        {
             break;
         }
         let workspace = crate::client::status_from(state_dir, &["workspaces"])

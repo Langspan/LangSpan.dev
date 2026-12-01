@@ -303,6 +303,47 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
     );
 }
 
+#[test]
+fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
+    let mut w = World::new();
+    let head = w.hub_trunk();
+    assert_eq!(w.promotion(&head, "FAILURE").0, 0);
+    for file in ["first", "second"] {
+        let commit = w.commit(file, &format!("feat: {file}"));
+        assert_eq!(w.land(&commit).1["landing"]["queued"], true);
+    }
+    let held = w.request(
+        "holder",
+        json!({"op": "take_turn", "workspace_id": "app", "onto": "trunk",
+            "session_id": "s1", "ttl_ms": 60000}),
+    );
+    assert_eq!(held["outcome"]["turn"]["turn_id"], "holder", "{held}");
+    assert_eq!(w.promotion(&head, "SUCCESS").0, 0);
+    let queue = &w.live("/api/value")["queue"];
+    assert_eq!(queue["waiting"].as_array().unwrap().len(), 2, "{queue}");
+    assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
+    assert_eq!(w.hub_trunk(), head);
+
+    let released = w.request(
+        "release",
+        json!({"op": "release_turn", "workspace_id": "app", "onto": "trunk",
+            "turn_id": "holder", "attempts": []}),
+    );
+    assert_eq!(released["outcome"]["released"], true, "{released}");
+    assert_eq!(w.promotion(&head, "SUCCESS").0, 0);
+    let log = git(
+        &w.base.join("hub.git"),
+        &["log", "-2", "--format=%s", "trunk"],
+    );
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["feat: second", "feat: first"]
+    );
+    let queue = &w.live("/api/value")["queue"];
+    assert_eq!(queue["waiting"], json!([]), "{queue}");
+    assert_eq!(queue["last_24h"]["landed"], 2, "{queue}");
+}
+
 /// Issue #814: a landing held while the line is red is queued and returns at
 /// once; the promotion that passes runs the queue in order through the same
 /// gate, and each session is told how its landing ended, a conflict
