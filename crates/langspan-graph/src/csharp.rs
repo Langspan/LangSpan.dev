@@ -1,10 +1,8 @@
 //! C# (`.cs`, roadmap D6): definitions, the export rule, signatures and
 //! imports. Call sites and parameter counts are in `calls.rs`.
 
-use crate::{
-    FileGraph, NAME_BYTES, Reference, SIGNATURE_BYTES, Symbol, SymbolKind, between, end_line, line,
-    one_line, text,
-};
+use crate::calls::{child_of_kinds, make_symbol, push_import, valid_name};
+use crate::{FileGraph, SIGNATURE_BYTES, SymbolKind, between, has_child_kind, one_line, text};
 use tree_sitter::Node;
 
 /// C#'s imports and definitions. `None` when `node` is neither, so the
@@ -13,24 +11,18 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
     let kind = node.kind();
     match kind {
         "using_directive" => {
-            // The namespace or type as written after `using`, `using static`
-            // or an alias's `=`.
             let mut cursor = node.walk();
             let target = node
                 .named_children(&mut cursor)
                 .filter(|child| !child.kind().contains("comment"))
                 .last()?;
-            graph.imports.push(Reference {
-                name: one_line(text(target, source), SIGNATURE_BYTES),
-                line: line(node),
-            });
+            push_import(graph, text(target, source), node);
             // The imported names are still references.
             return None;
         }
-        // Not a symbol, as a Java package is not: every file in a namespace
-        // declares it. Its name is not a mention of a type of the same name.
+        // Not a symbol, as a Java package is not: its name is not a type mention.
         "namespace_declaration" | "file_scoped_namespace_declaration" => {
-            return Some(node.child_by_field_name("name").map(|name| name.id()));
+            return Some(node.child_by_field_name("name").map(|n| n.id()));
         }
         _ => {}
     }
@@ -49,44 +41,37 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
         _ => return None,
     };
     let name = node.child_by_field_name("name")?;
-    let name_text = text(name, source);
-    if name_text.is_empty() || name_text.len() > NAME_BYTES {
+    let Some(name_text) = valid_name(name, source) else {
         return Some(Some(name.id()));
-    }
+    };
     let whole = declaration(node);
     let start = start(whole);
-    graph.symbols.push(Symbol {
-        name: name_text.to_owned(),
-        kind: symbol_kind,
-        line: line(start),
-        end_line: end_line(whole),
-        signature: signature(node, source),
-        exported: exported(node, source),
-        bytes: start.start_byte()..whole.end_byte(),
-        // A method's or constructor's block or `=> expression`. A property
-        // has none, so two properties are linked as a rename only by their
-        // lines.
-        block: matches!(kind, "method_declaration" | "constructor_declaration")
-            .then(|| node.child_by_field_name("body"))
-            .flatten()
-            .map(|body| body.byte_range()),
-        block_digest: None,
-    });
+    // A property has no body block here, so two properties pair by lines only.
+    let block = matches!(kind, "method_declaration" | "constructor_declaration")
+        .then(|| node.child_by_field_name("body"))
+        .flatten();
+    graph.symbols.push(make_symbol(
+        name_text,
+        symbol_kind,
+        start,
+        whole,
+        signature(node, name_text, source),
+        exported(node, source),
+        block,
+    ));
     Some(Some(name.id()))
 }
 
-/// The declaration a definition's modifiers belong to: a constant is named
-/// by its declarator, inside its field's `variable_declaration`.
+/// The declaration a definition's modifiers belong to (for a constant, its field).
 fn declaration(node: Node) -> Node {
     if node.kind() == "variable_declarator"
-        && let Some(field) = node.parent().and_then(|declaration| declaration.parent())
+        && let Some(field) = node.parent().and_then(|d| d.parent())
     {
         return field;
     }
     node
 }
 
-/// The keywords of a declaration's own modifiers, as written.
 fn modifiers<'a>(declaration: Node, source: &'a [u8]) -> Vec<&'a str> {
     let mut cursor = declaration.walk();
     declaration
@@ -96,7 +81,7 @@ fn modifiers<'a>(declaration: Node, source: &'a [u8]) -> Vec<&'a str> {
         .collect()
 }
 
-/// A field declares constants when it is `const`, or `static readonly`.
+/// A field declares constants when it is `const` or `static readonly`.
 fn constant(declarator: Node, source: &[u8]) -> bool {
     let field = declaration(declarator);
     if field.kind() != "field_declaration" {
@@ -106,25 +91,15 @@ fn constant(declarator: Node, source: &[u8]) -> bool {
     keywords.contains(&"const") || (keywords.contains(&"static") && keywords.contains(&"readonly"))
 }
 
-/// C#'s own rule: what another assembly can reach. `public`, `protected`
-/// and `protected internal` are exported; `internal`, `private protected`,
-/// `private`, `file` and no modifier are not, since a type defaults to
-/// `internal` and a member to `private`. An interface's members default to
-/// `public`, and an enum's members are always public. An explicit interface
-/// implementation (`void IPlacer.Cancel()`) is reached only through its
-/// interface, whose own member is exported. Each declaration is judged
-/// alone, as in Rust and Java: a `public` method of an `internal` class is
-/// exported.
+/// What another assembly can reach: `public`, `protected` and
+/// `protected internal`, plus enum members and non-private/non-internal
+/// interface members. Explicit interface implementations are excluded.
 fn exported(node: Node, source: &[u8]) -> bool {
     if node.kind() == "enum_member_declaration" {
         return true;
     }
     let declaration = declaration(node);
-    let mut cursor = declaration.walk();
-    if declaration
-        .children(&mut cursor)
-        .any(|child| child.kind() == "explicit_interface_specifier")
-    {
+    if has_child_kind(declaration, "explicit_interface_specifier") {
         return false;
     }
     let modifiers = modifiers(declaration, source);
@@ -140,38 +115,25 @@ fn exported(node: Node, source: &[u8]) -> bool {
     has("public") || (has("protected") && !has("private"))
 }
 
-/// The first node of a declaration's own text: after the attributes and
-/// comments that lead it.
+/// The first node after leading attributes and comments.
 fn start(node: Node) -> Node {
     let mut cursor = node.walk();
-    let first = node
-        .children(&mut cursor)
-        .find(|child| child.kind() != "attribute_list" && !child.kind().contains("comment"));
-    first.unwrap_or(node)
+    node.children(&mut cursor)
+        .find(|child| child.kind() != "attribute_list" && !child.kind().contains("comment"))
+        .unwrap_or(node)
 }
 
-/// A C# definition's signature: the declaration up to its body, without the
-/// attributes before it. A constant's is its modifiers, type and name,
-/// without the value; an enum member's is its name. A constructor's ends
-/// before its `: base(...)` or `: this(...)` initializer, which runs as the
-/// body's first step. A property's is its declaration and accessors without
-/// their bodies or an initial value: `public int Count { get; private set; }`,
-/// and `{ get; }` for an expression-bodied property.
-fn signature(node: Node, source: &[u8]) -> String {
+/// The declaration up to its body (or `: base(...)`/`: this(...)` initializer),
+/// without leading attributes. Properties show their accessors without bodies.
+fn signature(node: Node, name: &str, source: &[u8]) -> String {
     let from = start(declaration(node)).start_byte();
     match node.kind() {
-        "enum_member_declaration" => node
-            .child_by_field_name("name")
-            .map(|name| text(name, source).to_owned())
-            .unwrap_or_default(),
+        "enum_member_declaration" => name.to_owned(),
         "variable_declarator" => {
             let kind_end = node
                 .parent()
-                .and_then(|declaration| declaration.child_by_field_name("type"))
-                .map_or(from, |kind| kind.end_byte());
-            let name = node
-                .child_by_field_name("name")
-                .map_or("", |name| text(name, source));
+                .and_then(|d| d.child_by_field_name("type"))
+                .map_or(from, |t| t.end_byte());
             one_line(
                 &format!("{} {name}", between(source, from, kind_end)),
                 SIGNATURE_BYTES,
@@ -181,47 +143,40 @@ fn signature(node: Node, source: &[u8]) -> String {
             let accessors = node.child_by_field_name("accessors");
             let arrow = node
                 .child_by_field_name("value")
-                .filter(|value| value.kind() == "arrow_expression_clause");
+                .filter(|v| v.kind() == "arrow_expression_clause");
             let end = accessors
                 .or(arrow)
-                .map_or(node.end_byte(), |part| part.start_byte());
-            let mut listed = Vec::new();
-            if let Some(accessors) = accessors {
-                let mut cursor = accessors.walk();
-                for accessor in accessors.named_children(&mut cursor) {
-                    if accessor.kind() != "accessor_declaration" {
-                        continue;
-                    }
-                    let mut words = modifiers(accessor, source);
-                    if let Some(name) = accessor.child_by_field_name("name") {
-                        words.push(text(name, source));
-                    }
-                    listed.push(format!("{};", words.join(" ")));
+                .map_or(node.end_byte(), |p| p.start_byte());
+            let listed: Vec<String> = match (accessors, arrow) {
+                (Some(accessors), _) => {
+                    let mut cursor = accessors.walk();
+                    accessors
+                        .named_children(&mut cursor)
+                        .filter(|a| a.kind() == "accessor_declaration")
+                        .map(|a| {
+                            let mut words = modifiers(a, source);
+                            words.extend(a.child_by_field_name("name").map(|n| text(n, source)));
+                            format!("{};", words.join(" "))
+                        })
+                        .collect()
                 }
-            } else if arrow.is_some() {
-                listed.push("get;".to_owned());
-            }
+                (None, Some(_)) => vec!["get;".to_owned()],
+                (None, None) => Vec::new(),
+            };
             let declared = between(source, from, end);
             if listed.is_empty() {
-                return declared;
+                declared
+            } else {
+                one_line(
+                    &format!("{declared} {{ {} }}", listed.join(" ")),
+                    SIGNATURE_BYTES,
+                )
             }
-            one_line(
-                &format!("{declared} {{ {} }}", listed.join(" ")),
-                SIGNATURE_BYTES,
-            )
         }
         _ => {
-            let mut cursor = node.walk();
-            let initializer = node
-                .children(&mut cursor)
-                .find(|child| child.kind() == "constructor_initializer")
-                .map(|initializer| initializer.start_byte());
-            let end = initializer
-                .or_else(|| {
-                    node.child_by_field_name("body")
-                        .map(|body| body.start_byte())
-                })
-                .unwrap_or(node.end_byte());
+            let end = child_of_kinds(node, &["constructor_initializer"])
+                .or_else(|| node.child_by_field_name("body"))
+                .map_or(node.end_byte(), |part| part.start_byte());
             between(source, from, end)
         }
     }

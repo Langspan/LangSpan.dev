@@ -1,23 +1,12 @@
 //! Swift (`.swift`, roadmap D6): definitions, the export rule, signatures,
 //! imports, call sites and parameter counts.
-//!
-//! A `func` at the top of a file is a function; a `func`, `init` or
-//! `subscript` in a type, an `extension` or a `protocol` is a method; a
-//! `func` inside another function is local and not a definition. A `class`,
-//! `struct`, `enum`, `actor` and `typealias` are types and a `protocol` an
-//! interface; an `extension` is not a type of its own, and its name is a
-//! mention of the type it extends. A `let` at the top of a file and each
-//! enum `case` are constants; any other property is not a definition.
-//!
-//! Swift's default access is `internal`, which the module's other files can
-//! use, so a definition is exported unless it, or a type or extension around
-//! it, is `private` or `fileprivate`. `import Module` names a module, not a
-//! file, and is recorded without being resolved. An attribute (`@objc`) is
-//! not part of a definition's signature or bytes; argument labels are.
 
-use crate::calls::{Arity, Call};
+use crate::calls::{
+    Arity, Call, child_of_kinds, enclosing_hidden, first_non_meta, has_child_text, is_field_child,
+    make_call, make_symbol, named_child_of_kinds, push_import, valid_name,
+};
 use crate::{
-    FileGraph, NAME_BYTES, Reference, SIGNATURE_BYTES, Symbol, SymbolKind, between, end_line, line,
+    FileGraph, SIGNATURE_BYTES, Symbol, SymbolKind, between, end_line, has_child_kind, line,
     one_line, text,
 };
 use tree_sitter::Node;
@@ -27,21 +16,27 @@ use tree_sitter::Node;
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     if kind == "import_declaration" {
-        import(node, source, graph);
-        // The imported names are still references, as in Java.
+        if let Some(path) = named_child_of_kinds(node, &["identifier"]) {
+            push_import(graph, text(path, source), node);
+        }
         return None;
     }
-    // A name a definition below gives is not also a mention of it.
     if matches!(kind, "simple_identifier" | "type_identifier") {
         return names_definition(node).then_some(None);
     }
-    let parent = node.parent().map_or("", |parent| parent.kind());
+    let parent = node.parent().map_or("", |p| p.kind());
     let top = parent == "source_file";
     let member = matches!(parent, "class_body" | "enum_class_body" | "protocol_body");
     let symbol_kind = match kind {
         "function_declaration" if top => SymbolKind::Function,
-        "function_declaration" | "protocol_function_declaration" if member => SymbolKind::Method,
-        "init_declaration" | "subscript_declaration" if member => SymbolKind::Method,
+        "function_declaration"
+        | "protocol_function_declaration"
+        | "init_declaration"
+        | "subscript_declaration"
+            if member =>
+        {
+            SymbolKind::Method
+        }
         "class_declaration" if declared_as(node, "extension") => return None,
         "class_declaration" | "typealias_declaration" => SymbolKind::Type,
         "protocol_declaration" => SymbolKind::Interface,
@@ -51,11 +46,10 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
         }
         "property_declaration" if top && declared_as(node, "let") => {
             let mut cursor = node.walk();
-            let patterns: Vec<Node> = node
+            for pattern in node
                 .children_by_field_name("name", &mut cursor)
-                .filter(|name| name.kind() == "pattern")
-                .collect();
-            for pattern in patterns {
+                .filter(|n| n.kind() == "pattern")
+            {
                 if let Some(name) = pattern.child_by_field_name("bound_identifier") {
                     push(graph, node, name, SymbolKind::Constant, source);
                 }
@@ -68,10 +62,9 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
         "init_declaration" => "init",
         "subscript_declaration" => "subscript",
         _ => {
-            let Some(name) = node.child_by_field_name("name") else {
-                return Some(None);
-            };
-            push(graph, node, name, symbol_kind, source);
+            if let Some(name) = node.child_by_field_name("name") {
+                push(graph, node, name, symbol_kind, source);
+            }
             return Some(None);
         }
     };
@@ -79,48 +72,41 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
     Some(None)
 }
 
-/// Record the definition `declaration` named by `name`, unless the name is
-/// not a plain identifier or is too long to record.
 fn push(graph: &mut FileGraph, declaration: Node, name: Node, kind: SymbolKind, source: &[u8]) {
-    let name_text = text(name, source);
-    if !matches!(name.kind(), "simple_identifier" | "type_identifier")
-        || name_text.is_empty()
-        || name_text.len() > NAME_BYTES
+    if matches!(name.kind(), "simple_identifier" | "type_identifier")
+        && let Some(name_text) = valid_name(name, source)
     {
-        return;
+        graph
+            .symbols
+            .push(symbol(declaration, name_text, kind, source));
     }
-    graph
-        .symbols
-        .push(symbol(declaration, name_text, kind, source));
 }
 
 fn symbol(declaration: Node, name: &str, kind: SymbolKind, source: &[u8]) -> Symbol {
-    let start = first_part(declaration);
-    let body = body(declaration);
-    Symbol {
-        name: name.to_owned(),
+    let start = first_non_meta(declaration, "attribute");
+    let body = (declaration.kind() != "typealias_declaration")
+        .then(|| {
+            declaration
+                .child_by_field_name("body")
+                .or_else(|| child_of_kinds(declaration, &["computed_property", "="]))
+        })
+        .flatten();
+    make_symbol(
+        name,
         kind,
-        line: line(start),
-        end_line: end_line(declaration),
-        signature: between(
+        start,
+        declaration,
+        between(
             source,
             start.start_byte(),
-            body.map_or(declaration.end_byte(), |body| body.start_byte()),
+            body.map_or(declaration.end_byte(), |b| b.start_byte()),
         ),
-        exported: exported(declaration, source),
-        bytes: start.start_byte()..declaration.end_byte(),
-        block: matches!(kind, SymbolKind::Function | SymbolKind::Method)
-            .then_some(body)
-            .flatten()
-            .filter(|body| body.kind() != "=")
-            .map(|body| body.byte_range()),
-        block_digest: None,
-    }
+        exported(declaration, source),
+        body.filter(|b| b.kind() != "="),
+    )
 }
 
-/// `case red, green` and `case blue(Int)`: one constant per name, whose
-/// signature is that name and what follows it up to the next comma (its
-/// associated values or raw value).
+/// `case red, green` and `case blue(Int)`: one constant per name up to the next comma.
 fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
     let mut cursor = entry.walk();
     let parts: Vec<Node> = entry.children(&mut cursor).collect();
@@ -128,15 +114,14 @@ fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
         if name.kind() != "simple_identifier" {
             continue;
         }
-        let name_text = text(*name, source);
-        if name_text.is_empty() || name_text.len() > NAME_BYTES {
+        let Some(name_text) = valid_name(*name, source) else {
             continue;
-        }
+        };
         let end = parts
             .iter()
             .skip(index + 1)
-            .find(|part| part.kind() == ",")
-            .map_or(entry.end_byte(), |comma| comma.start_byte());
+            .find(|p| p.kind() == ",")
+            .map_or(entry.end_byte(), |c| c.start_byte());
         graph.symbols.push(Symbol {
             name: name_text.to_owned(),
             kind: SymbolKind::Constant,
@@ -154,9 +139,6 @@ fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
     }
 }
 
-/// Whether `name` is the name a definition gives: a function's, a type's or
-/// protocol's, an enum case's or a top-level constant's. A local function's
-/// name is one too: it is not a mention of anything else.
 fn names_definition(name: Node) -> bool {
     let Some(parent) = name.parent() else {
         return false;
@@ -170,123 +152,44 @@ fn names_definition(name: Node) -> bool {
         | "typealias_declaration" => parent
             .child_by_field_name("name")
             .is_some_and(|first| first.id() == name.id()),
-        "pattern" => parent.parent().is_some_and(|property| {
-            property.kind() == "property_declaration"
-                && property
-                    .parent()
-                    .is_some_and(|file| file.kind() == "source_file")
-                && declared_as(property, "let")
+        "pattern" => parent.parent().is_some_and(|prop| {
+            prop.kind() == "property_declaration"
+                && prop.parent().is_some_and(|f| f.kind() == "source_file")
+                && declared_as(prop, "let")
         }),
         _ => false,
     }
 }
 
-/// Whether `declaration` is introduced by `keyword`: `extension`, `let`.
 fn declared_as(declaration: Node, keyword: &str) -> bool {
     let mut cursor = declaration.walk();
-    declaration.children(&mut cursor).any(|child| {
-        child.kind() == keyword
-            || (child.kind() == "value_binding_pattern"
-                && child
-                    .child_by_field_name("mutability")
-                    .is_some_and(|word| word.kind() == keyword))
+    declaration.children(&mut cursor).any(|c| {
+        c.kind() == keyword
+            || (c.kind() == "value_binding_pattern"
+                && c.child_by_field_name("mutability")
+                    .is_some_and(|w| w.kind() == keyword))
     })
 }
 
-/// Enclosing declarations looked at for a `private` or `fileprivate` one. A
-/// member nested deeper is judged by the nearest ones only: the depth is the
-/// source's to choose, and each step up costs a walk from the root.
-const ENCLOSING: usize = 16;
-
-/// Whether the module's other files can reach a definition: unless it, or a
-/// type, extension or protocol around it, is `private` or `fileprivate`.
-/// `private(set)` hides a setter only.
 fn exported(declaration: Node, source: &[u8]) -> bool {
-    let hidden = |node: Node| {
-        let mut cursor = node.walk();
-        let Some(modifiers) = node
-            .children(&mut cursor)
-            .find(|child| child.kind() == "modifiers")
-        else {
-            return false;
-        };
-        let mut inner = modifiers.walk();
-        modifiers.named_children(&mut inner).any(|modifier| {
-            modifier.kind() == "visibility_modifier"
-                && matches!(text(modifier, source), "private" | "fileprivate")
-        })
-    };
-    if hidden(declaration) {
-        return false;
-    }
-    let mut current = declaration;
-    for _ in 0..ENCLOSING {
-        let Some(parent) = current.parent() else {
-            break;
-        };
-        if matches!(parent.kind(), "class_declaration" | "protocol_declaration") && hidden(parent) {
-            return false;
-        }
-        current = parent;
-    }
-    true
+    !enclosing_hidden(
+        declaration,
+        &["class_declaration", "protocol_declaration"],
+        |node| {
+            child_of_kinds(node, &["modifiers"]).is_some_and(|mods| {
+                has_child_text(
+                    mods,
+                    "visibility_modifier",
+                    &["private", "fileprivate"],
+                    source,
+                )
+            })
+        },
+    )
 }
 
-/// The declaration's first part that is not an attribute (`@objc`), so a
-/// changed attribute is not a changed interface.
-fn first_part(declaration: Node) -> Node {
-    let mut cursor = declaration.walk();
-    for child in declaration.children(&mut cursor) {
-        if child.kind() != "modifiers" {
-            return child;
-        }
-        let mut inner = child.walk();
-        let first = child.children(&mut inner).find(|modifier| {
-            modifier.kind() != "attribute" && !modifier.kind().contains("comment")
-        });
-        if let Some(first) = first {
-            return first;
-        }
-    }
-    declaration
-}
-
-/// What follows a declaration's signature: a function's or type's body, a
-/// subscript's accessors, a constant's value. A `typealias` has none: the
-/// aliased type is its interface.
-fn body(declaration: Node) -> Option<Node> {
-    if declaration.kind() == "typealias_declaration" {
-        return None;
-    }
-    if let Some(body) = declaration.child_by_field_name("body") {
-        return Some(body);
-    }
-    let mut cursor = declaration.walk();
-    declaration
-        .children(&mut cursor)
-        .find(|child| matches!(child.kind(), "computed_property" | "="))
-}
-
-/// `import Foundation` and `import struct Shop.Cart`: the imported path.
-fn import(node: Node, source: &[u8], graph: &mut FileGraph) {
-    let mut cursor = node.walk();
-    let Some(path) = node
-        .named_children(&mut cursor)
-        .find(|child| child.kind() == "identifier")
-    else {
-        return;
-    };
-    graph.imports.push(Reference {
-        name: one_line(text(path, source), SIGNATURE_BYTES),
-        line: line(node),
-    });
-}
-
-/// A Swift call: `f(x)`, `a.f(x)`, `a?.f(x)`, a type's initializer `T(x)`,
-/// and a call with trailing closures, `f(x) { ... }`, `f { ... }` or
-/// `f { ... } done: { ... }`, each closure one more argument. A subscript
-/// (`items[0]`) is not a call, and a call of a computed callee names
-/// nothing and is left out.
+/// A Swift call (`f(x)`, `a.f(x)`, `a?.f(x)`, `T(x)`, trailing closures).
+/// Subscripts (`items[0]`) and computed callees are left out.
 pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
     if node.kind() != "call_expression" {
         return None;
@@ -302,14 +205,10 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
         ),
         _ => return None,
     };
-    let name_text = text(name, source);
-    if name.kind() != "simple_identifier" || name_text.is_empty() || name_text.len() > NAME_BYTES {
+    if name.kind() != "simple_identifier" {
         return None;
     }
-    let mut cursor = node.walk();
-    let suffix = node
-        .named_children(&mut cursor)
-        .find(|part| part.kind() == "call_suffix")?;
+    let suffix = named_child_of_kinds(node, &["call_suffix"])?;
     let mut count = 0u32;
     let mut inner = suffix.walk();
     for part in suffix.named_children(&mut inner) {
@@ -321,7 +220,7 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
                 let mut arguments = part.walk();
                 let given = part
                     .named_children(&mut arguments)
-                    .filter(|argument| argument.kind() == "value_argument")
+                    .filter(|a| a.kind() == "value_argument")
                     .count();
                 count += u32::try_from(given).unwrap_or(u32::MAX);
             }
@@ -329,42 +228,28 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
             _ => {}
         }
     }
-    Some(Call {
-        name: name_text.to_owned(),
-        line: line(name),
-        lines: (line(node), end_line(node)),
-        args: Some(count),
-        member,
-    })
+    make_call(name, node, node, Some(count), member, source)
 }
 
-/// The parameters of a function, `init` or `subscript`. A default
-/// (`= value`, which follows its parameter) makes one optional, and a
-/// variadic `T...` takes any number.
+/// The parameters of a function, `init` or `subscript`. Defaults make one
+/// optional and `T...` takes any number.
 pub(crate) fn arity(function: Node) -> Option<Arity> {
-    let mut arity = Arity {
-        min: 0,
-        max: Some(0),
-        receiver: false,
-    };
+    let mut arity = Arity::zero();
+    let (mut inside, mut required) = (false, false);
     let mut cursor = function.walk();
-    let mut inside = false;
-    // Whether the last parameter counted in `min` can take a default.
-    let mut required = false;
     for child in function.children(&mut cursor) {
         match child.kind() {
             "(" if !inside => inside = true,
             ")" if inside => return Some(arity),
             _ if !inside => {}
             "," => {}
-            kind if kind.contains("comment") => {}
-            "parameter" if has_child(child, "...") => {
+            k if k.contains("comment") => {}
+            "parameter" if has_child_kind(child, "...") => {
                 arity.max = None;
                 required = false;
             }
             "parameter" => {
-                arity.min += 1;
-                arity.max = arity.max.map(|max| max + 1);
+                arity.add(true);
                 required = true;
             }
             "=" => {
@@ -373,23 +258,9 @@ pub(crate) fn arity(function: Node) -> Option<Arity> {
                 }
                 required = false;
             }
-            // The default's value, after its `=`.
-            _ if child_is_default(function, child) => {}
-            // Anything else: the count would be a guess.
+            _ if is_field_child(function, "default_value", child) => {}
             _ => return None,
         }
     }
     None
-}
-
-fn has_child(node: Node, kind: &str) -> bool {
-    let mut cursor = node.walk();
-    node.children(&mut cursor).any(|child| child.kind() == kind)
-}
-
-fn child_is_default(function: Node, child: Node) -> bool {
-    let mut cursor = function.walk();
-    function
-        .children_by_field_name("default_value", &mut cursor)
-        .any(|value| value.id() == child.id())
 }
