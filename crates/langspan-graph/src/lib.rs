@@ -6,6 +6,7 @@
 //! named `open`; nothing here resolves scopes, types or modules. Callers must
 //! present results as name matches, never as proven uses.
 
+use std::collections::BTreeMap;
 use tree_sitter::{Node, Parser};
 
 mod c;
@@ -1010,44 +1011,40 @@ fn unnamed(signature: &str, name: &str) -> Option<String> {
     )))
 }
 
-/// Renames between `before` and `after`: old name and kind to the new name
-/// and what links them. See `Change::Renamed`.
-///
-/// A removed definition's candidates are the added ones of its kind whose
-/// signature equals its own but for the name and that have its block digest
-/// or its first and last line. A pair is linked only when each is the
-/// other's one candidate, so two that could each be either stay removals
-/// and additions. A line of 0 is one not recorded (a baseline stored before
-/// lines were kept): it matches nothing.
-fn renames(
-    before: &FileGraph,
-    after: &FileGraph,
-) -> std::collections::BTreeMap<(String, SymbolKind), (String, RenameEvidence)> {
-    use std::collections::BTreeMap;
-    type Only<'a> = BTreeMap<(String, SymbolKind), Option<&'a Symbol>>;
-    // Per name and kind: the only exported definition, `None` when several.
-    fn only(graph: &FileGraph) -> Only<'_> {
-        let mut map = Only::new();
-        for symbol in graph.symbols.iter().filter(|symbol| symbol.exported) {
-            map.entry((symbol.name.clone(), symbol.kind))
-                .and_modify(|seen| *seen = None)
-                .or_insert(Some(symbol));
-        }
-        map
+type Exports<'a> = BTreeMap<(&'a str, SymbolKind), Vec<&'a Symbol>>;
+
+fn exports(graph: &FileGraph) -> Exports<'_> {
+    let mut groups = Exports::new();
+    for symbol in graph.symbols.iter().filter(|s| s.exported) {
+        groups
+            .entry((&symbol.name, symbol.kind))
+            .or_default()
+            .push(symbol);
     }
-    let (old, new) = (only(before), only(after));
+    groups
+}
+
+/// Take the uniquely matched rename targets out of the new exports. Each
+/// rename is reported under its old name. Ambiguity in either direction
+/// leaves both sides unpaired. Line zero means no line was recorded.
+fn take_renames<'a>(
+    old: &Exports<'a>,
+    new: &mut Exports<'_>,
+) -> BTreeMap<(&'a str, SymbolKind), Change> {
     // The definitions that went (or came), grouped by what they are apart
     // from their name: kind and signature without the name. Only functions
     // and methods are linked.
     type Groups<'a> = BTreeMap<(SymbolKind, String), Vec<&'a Symbol>>;
-    fn gone_or_come<'a>(from: &Only<'a>, other: &Only) -> Groups<'a> {
+    fn gone_or_come<'a>(from: &Exports<'a>, other: &Exports) -> Groups<'a> {
         let mut groups = Groups::new();
-        for (key, symbol) in from.iter().filter(|(key, _)| !other.contains_key(*key)) {
-            let Some(symbol) = *symbol else { continue };
+        for (key, symbols) in from.iter().filter(|(key, _)| !other.contains_key(*key)) {
+            let &[symbol] = symbols.as_slice() else {
+                continue;
+            };
             if !matches!(symbol.kind, SymbolKind::Function | SymbolKind::Method) {
                 continue;
             }
-            if let Some(rest) = unnamed(&symbol.signature, &key.0) {
+            if let Some(rest) = unnamed(&symbol.signature, key.0) {
                 groups.entry((symbol.kind, rest)).or_default().push(symbol);
             }
         }
@@ -1062,31 +1059,101 @@ fn renames(
             None
         }
     }
-    fn candidates<'a>(of: &Symbol, among: &[&'a Symbol]) -> Vec<(&'a Symbol, RenameEvidence)> {
-        among
+    fn only_candidate<'a>(
+        of: &Symbol,
+        among: &[&'a Symbol],
+    ) -> Option<(&'a Symbol, RenameEvidence)> {
+        let mut matches = among
             .iter()
-            .filter_map(|other| evidence(of, other).map(|why| (*other, why)))
-            .collect()
+            .filter_map(|other| evidence(of, other).map(|why| (*other, why)));
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
     }
-    let (gone, come) = (gone_or_come(&old, &new), gone_or_come(&new, &old));
+    let (gone, come) = (gone_or_come(old, new), gone_or_come(new, old));
     let mut linked = BTreeMap::new();
     for (shape, removed) in &gone {
         let Some(added) = come.get(shape) else {
             continue;
         };
         for symbol in removed {
-            let [(target, why)] = candidates(symbol, added)[..] else {
+            let Some((target, why)) = only_candidate(symbol, added) else {
                 continue;
             };
-            if candidates(target, removed).len() == 1 {
+            if only_candidate(target, removed).is_some() {
+                new.remove(&(target.name.as_str(), target.kind));
                 linked.insert(
-                    (symbol.name.clone(), symbol.kind),
-                    (target.name.clone(), why),
+                    (symbol.name.as_str(), symbol.kind),
+                    Change::Renamed {
+                        to: target.name.clone(),
+                        before: symbol.signature.clone(),
+                        after: target.signature.clone(),
+                        evidence: why,
+                    },
                 );
             }
         }
     }
     linked
+}
+
+/// Compare signatures as a multiset. Show each declaration as written.
+fn signature_change(before: &[&Symbol], after: &[&Symbol]) -> Option<Change> {
+    type Signatures<'a> = Vec<(String, &'a str)>;
+    fn sorted<'a>(symbols: &[&'a Symbol]) -> Signatures<'a> {
+        let mut result: Vec<_> = symbols
+            .iter()
+            .map(|s| (comparable(&s.signature), s.signature.as_str()))
+            .collect();
+        result.sort_unstable();
+        result
+    }
+    // If every earlier signature remains, show only the extra ones, once per compared form.
+    fn extra(more: &Signatures, fewer: &Signatures) -> Option<String> {
+        if more.len() <= fewer.len() {
+            return None;
+        }
+        let mut pending = fewer.iter().peekable();
+        let mut rest = Vec::new();
+        let mut last = None;
+        for (form, text) in more {
+            if pending.next_if(|next| next.0 == *form).is_none() && last != Some(form) {
+                rest.push(*text);
+                last = Some(form);
+            }
+        }
+        pending.peek().is_none().then(|| rest.join(" | "))
+    }
+    let old = sorted(before);
+    let new = sorted(after);
+    if old.iter().map(|s| &s.0).eq(new.iter().map(|s| &s.0)) {
+        return None;
+    }
+    let count = |n| u32::try_from(n).unwrap_or(u32::MAX);
+    let (before, after) = (count(old.len()), count(new.len()));
+    let shown = |s: &Signatures| {
+        s.iter()
+            .map(|(_, text)| *text)
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+    Some(if let Some(signatures) = extra(&new, &old) {
+        Change::DefinitionsAdded {
+            signatures,
+            before,
+            after,
+        }
+    } else if let Some(signatures) = extra(&old, &new) {
+        Change::DefinitionsRemoved {
+            signatures,
+            before,
+            after,
+        }
+    } else {
+        Change::SignatureChanged {
+            before: shown(&old),
+            after: shown(&new),
+        }
+    })
 }
 
 /// Compare the exported symbols of two versions of one file, by name and
@@ -1097,113 +1164,30 @@ fn renames(
 /// addition, and nothing claims the two are the same thing. A notice shows
 /// each signature as written.
 pub fn diff(before: &FileGraph, after: &FileGraph) -> Vec<SymbolChange> {
-    use std::collections::BTreeMap;
-    // Per name and kind: (compared form, text as written), sorted.
-    type Signatures = Vec<(String, String)>;
-    let exported = |graph: &FileGraph| {
-        let mut map: BTreeMap<(String, SymbolKind), Signatures> = BTreeMap::new();
-        for symbol in graph.symbols.iter().filter(|symbol| symbol.exported) {
-            map.entry((symbol.name.clone(), symbol.kind))
-                .or_default()
-                .push((comparable(&symbol.signature), symbol.signature.clone()));
-        }
-        for signatures in map.values_mut() {
-            signatures.sort();
-        }
-        map
-    };
-    let (old, new) = (exported(before), exported(after));
-    let same = |a: &Signatures, b: &Signatures| a.iter().map(|s| &s.0).eq(b.iter().map(|s| &s.0));
-    let shown = |signatures: &Signatures| {
-        signatures
-            .iter()
-            .map(|s| s.1.as_str())
-            .collect::<Vec<_>>()
-            .join(" | ")
-    };
-    // The signatures of `more` left over once each of `fewer` is matched
-    // with one equal to it, or `None` when one of `fewer` has no match.
-    // Both are sorted by compared form.
-    fn beyond<'a>(more: &'a Signatures, fewer: &Signatures) -> Option<Vec<&'a (String, String)>> {
-        let mut rest = Vec::new();
-        let mut pending = fewer.iter().peekable();
-        for signature in more {
-            if pending.peek().is_some_and(|next| next.0 == signature.0) {
-                pending.next();
-            } else {
-                rest.push(signature);
-            }
-        }
-        pending.peek().is_none().then_some(rest)
-    }
-    // Each compared form once, as first written (input sorted).
-    fn distinct(signatures: Vec<&(String, String)>) -> String {
-        let mut seen: Vec<&(String, String)> = Vec::new();
-        for signature in signatures {
-            if seen.last().is_none_or(|last| last.0 != signature.0) {
-                seen.push(signature);
-            }
-        }
-        seen.iter()
-            .map(|s| s.1.as_str())
-            .collect::<Vec<_>>()
-            .join(" | ")
-    }
-    let count = |signatures: &Signatures| u32::try_from(signatures.len()).unwrap_or(u32::MAX);
-    let renamed = renames(before, after);
+    let old = exports(before);
+    let mut new = exports(after);
+    let mut renames = take_renames(&old, &mut new);
     let mut changes = Vec::new();
-    for (key, signatures) in &old {
-        let change = match new.get(key) {
-            None => match renamed.get(key) {
-                Some((to, evidence)) => Change::Renamed {
-                    to: to.clone(),
-                    before: shown(signatures),
-                    after: new.get(&(to.clone(), key.1)).map(shown).unwrap_or_default(),
-                    evidence: *evidence,
-                },
-                None => Change::Removed,
-            },
-            Some(current) if same(current, signatures) => continue,
-            // Only the number of same-named definitions changed, each
-            // earlier (or each remaining) signature still there: say so,
-            // never "changed from X to X | X".
-            Some(current) => match (beyond(current, signatures), beyond(signatures, current)) {
-                (Some(added), _) => Change::DefinitionsAdded {
-                    signatures: distinct(added),
-                    before: count(signatures),
-                    after: count(current),
-                },
-                (_, Some(removed)) => Change::DefinitionsRemoved {
-                    signatures: distinct(removed),
-                    before: count(signatures),
-                    after: count(current),
-                },
-                (None, None) => Change::SignatureChanged {
-                    before: shown(signatures),
-                    after: shown(current),
-                },
-            },
+    for (key, previous) in old {
+        let change = match new.remove(&key) {
+            Some(current) => {
+                let Some(change) = signature_change(&previous, &current) else {
+                    continue;
+                };
+                change
+            }
+            None => renames.remove(&key).unwrap_or(Change::Removed),
         };
         changes.push(SymbolChange {
-            name: key.0.clone(),
+            name: key.0.to_owned(),
             kind: key.1,
             change,
         });
     }
-    let target = |key: &(String, SymbolKind)| {
-        renamed
-            .iter()
-            .any(|(from, (to, _))| from.1 == key.1 && *to == key.0)
-    };
-    for key in new
-        .keys()
-        .filter(|key| !old.contains_key(*key) && !target(key))
-    {
-        changes.push(SymbolChange {
-            name: key.0.clone(),
-            kind: key.1,
-            change: Change::Added,
-        });
-    }
+    changes.extend(new.into_keys().map(|(name, kind)| SymbolChange {
+        name: name.to_owned(),
+        kind,
+        change: Change::Added,
+    }));
     changes
 }
