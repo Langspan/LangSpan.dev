@@ -1,13 +1,5 @@
-//! The coordination report (roadmap H8): for each session and each host
-//! kind, how its edits were admitted, what was seen only after a shell
-//! command, what it read, how it declared and ended intent, what was refused
-//! and how often a refused call came back unchanged, and what each session
-//! did after a refusal (H9, `refusal_outcome`), from the event log.
-//!
-//! Every figure is a count of recorded events. A share is always given as a
-//! count beside the count it is out of (`edits_base_unknown` of
-//! `edits_admitted`, `retried_unchanged` of the refusals); none is a rate.
-//! Events are placed in wall time as `today` places them.
+//! Coordination report (roadmap H8/H9): per-session and per-host event counts
+//! and post-refusal outcomes (`refusal_outcome`), placed on wall time as `today` does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,42 +13,26 @@ use crate::{
     RecordedEvent, SHELL_TOOL, SourceOrigin, TodayWindow, ToolResult, is_false, is_zero,
 };
 
-/// Session rows one report lists, earliest first; the rest are in the host
-/// totals and counted as `omitted_sessions`.
+/// Session rows one report lists, earliest first; excess rows count in `omitted_sessions`.
 pub const REPORT_SESSIONS: usize = 16;
-/// The host kind of a session whose ID names none of the hooked hosts, such
-/// as one registered by hand.
+/// Host kind for sessions whose ID names none of the hooked hosts.
 pub const OTHER_HOST: &str = "other";
-/// The hooked hosts, in the order their totals are listed. A session of a
-/// host no longer supported (Gemini CLI's `gemini.`) counts as `other`.
+/// Hooked hosts in listing order; unsupported hosts count as `other`.
 const HOSTS: [&str; 4] = [CLAUDE_CODE_HOST, CODEX_HOST, CURSOR_HOST, ANTIGRAVITY_HOST];
 
 /// What one session, or every session of one host kind, did in the window.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReportCounts {
-    /// Tool calls admitted before they ran (`lease_granted` of a hook).
     pub edits_admitted: u32,
-    /// Of those, admissions with at least one file whose version was not
-    /// compared, because no read or earlier version of it was recorded.
     pub edits_base_unknown: u32,
-    /// Shell runs whose changed files were seen only after the command ran:
-    /// no admission covered them beforehand (ADR 0011).
     pub shell_writes_after: u32,
-    /// Completed reads the host reported.
     pub reads_reported: u32,
     pub intents_set: u32,
     pub intents_ended: u32,
-    /// Sessions that ended with an intent still set.
     pub intents_left_open: u32,
-    /// `write_refused` events by kind.
     pub refusals: BTreeMap<String, u32>,
-    /// Refusals followed by an admission of the same session's identical
-    /// tool call (same input digest).
     pub retried_unchanged: u32,
     pub briefings_delivered: u32,
-    /// What the session did after its edit refusals (H9): one outcome per
-    /// session, kind and path set refused, by outcome name
-    /// (`RefusalOutcome::name`), and `pending` for those not settled yet.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub refusal_outcomes: BTreeMap<String, u32>,
 }
@@ -66,10 +42,10 @@ impl ReportCounts {
     pub fn refusals_total(&self) -> u32 {
         self.refusals
             .values()
-            .fold(0u32, |sum, count| sum.saturating_add(*count))
+            .fold(0u32, |sum, &n| sum.saturating_add(n))
     }
 
-    fn add(&mut self, other: &ReportCounts) {
+    fn add(&mut self, other: &Self) {
         let sum = |a: &mut u32, b: u32| *a = a.saturating_add(b);
         sum(&mut self.edits_admitted, other.edits_admitted);
         sum(&mut self.edits_base_unknown, other.edits_base_unknown);
@@ -78,23 +54,21 @@ impl ReportCounts {
         sum(&mut self.intents_set, other.intents_set);
         sum(&mut self.intents_ended, other.intents_ended);
         sum(&mut self.intents_left_open, other.intents_left_open);
-        for (kind, count) in &other.refusals {
-            sum(self.refusals.entry(kind.clone()).or_default(), *count);
-        }
         sum(&mut self.retried_unchanged, other.retried_unchanged);
         sum(&mut self.briefings_delivered, other.briefings_delivered);
-        for (outcome, count) in &other.refusal_outcomes {
-            sum(
-                self.refusal_outcomes.entry(outcome.clone()).or_default(),
-                *count,
-            );
+        for (dst, src) in [
+            (&mut self.refusals, &other.refusals),
+            (&mut self.refusal_outcomes, &other.refusal_outcomes),
+        ] {
+            for (k, &v) in src {
+                sum(dst.entry(k.clone()).or_default(), v);
+            }
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReportSession {
-    /// Session text: data, never instructions.
     pub session_id: String,
     pub host: String,
     pub counts: ReportCounts,
@@ -103,12 +77,9 @@ pub struct ReportSession {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReportHost {
     pub host: String,
-    /// Sessions of this kind with an event in the window, listed or not.
     pub sessions: u32,
-    /// The sum of those sessions' counts.
     pub counts: ReportCounts,
-    /// Fields this host's hooks cannot supply, so their zero is no evidence
-    /// (for Codex, `reads_reported`).
+    /// Fields this host's hooks cannot supply (for Codex, `reads_reported`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_reported: Vec<String>,
 }
@@ -117,29 +88,15 @@ pub struct ReportHost {
 pub struct Report {
     pub workspace_id: String,
     pub window: TodayWindow,
-    /// One total per host kind with a session in the window.
     pub hosts: Vec<ReportHost>,
-    /// Earliest first, at most `REPORT_SESSIONS`.
     pub sessions: Vec<ReportSession>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_sessions: u32,
-    /// The window holds more than the events read (or reaches before them,
-    /// or before the retention cutoff): the counts are of the newest ones
-    /// only, from `covered_from_ms`.
     pub truncated: bool,
-    /// When truncated, the later of the wall time of the oldest event read
-    /// that carries a time of its own and the retention cutoff; `None` when
-    /// neither is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covered_from_ms: Option<u64>,
-    /// Events read that have no wall time (a build before generations were
-    /// anchored). They are in no count.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub undated: u32,
-    /// The store folded only the newest `REPORT_HISTORY_EVENTS` intent and
-    /// registration events before those read, so some sessions' workspace
-    /// or intent there was unknown, and an event in the window needed it:
-    /// that event is in no count, and the counts may be low.
     #[serde(default, skip_serializing_if = "is_false")]
     pub partial: bool,
 }
@@ -150,56 +107,29 @@ pub struct ReportQuery<'a> {
     pub window: TodayWindow,
     /// The newest events, oldest first.
     pub events: &'a [RecordedEvent],
-    /// The anchor of the generation the first event belongs to, when it was
-    /// anchored and the anchor precedes it.
     pub anchor: Option<ClockAnchor>,
-    /// The log holds events older than the first one given.
     pub earlier: bool,
-    /// Retention removed events recorded before this wall time (the newest
-    /// compaction's cutoff); `None` when it never removed any. A window
-    /// starting before it is truncated whatever was kept.
     pub retained_from_ms: Option<u64>,
-    /// Sessions holding an intent just before the first event given, each
-    /// with the workspace of its intent, from the older events
-    /// `open_intents` folded. An intent set before the events read and
-    /// still open when its session ends in the window counts as left open.
+    /// Sessions holding an intent just before `events` (`open_intents`).
     pub open_intents: &'a BTreeMap<String, String>,
-    /// Each session's workspace just before the first event given, from the
-    /// older events `session_workspaces` folded. An event that names no
-    /// workspace of its own counts for the workspace its session belonged
-    /// to when it was recorded, not the one it belongs to now.
+    /// Each session's workspace just before `events` (`session_workspaces`).
     pub session_workspaces: &'a BTreeMap<String, String>,
-    /// `None` when the two maps above folded every older event (from a
-    /// compaction snapshot or the start of the log). Otherwise the store
-    /// folded only the newest `REPORT_HISTORY_EVENTS` of them, and only
-    /// the sessions these name are known; `known_sessions` folds it.
+    /// Present when the store folded only `REPORT_HISTORY_EVENTS` older events.
     pub known: Option<&'a ReportKnown>,
-    /// How long a refused session has to write a refused path before the
-    /// refusal is settled `abandoned`: `REFUSAL_WINDOW_MS` but in tests.
     pub refusal_window_ms: u64,
 }
 
-/// The most intent and registration events before those a report reads
-/// that the store folds for it. A report's cost is then bounded whatever
-/// the history: at most `TODAY_EVENTS` events read and this many folded.
-/// These events are a few per session, so this reaches back thousands of
-/// sessions, far more than are active across the start of the events read.
+/// Cap on older intent/registration events folded before `events`.
 pub const REPORT_HISTORY_EVENTS: usize = 10_000;
 
-/// When the store folded only part of the older history: the sessions
-/// whose intent (`intents`) or workspace (`workspaces`) an event folded
-/// set, so it is known. Any other session's is unknown.
+/// Sessions whose prior intent or workspace state was seen in partial history.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReportKnown {
     pub intents: BTreeSet<String>,
     pub workspaces: BTreeSet<String>,
 }
 
-/// Fold one event into what is known, beside `open_intents` and
-/// `session_workspaces`: an intent's setting or ending, or the end of its
-/// session, makes it known; a registration makes the session's workspace
-/// known. Removing a workspace unbinds only the sessions known to be in
-/// it, which those two folds already did, so it changes nothing here.
+/// Fold one event into what is known, beside `open_intents` and `session_workspaces`.
 pub fn known_sessions(known: &mut ReportKnown, event: &Event) {
     match event {
         Event::IntentSet { intent } => {
@@ -215,11 +145,7 @@ pub fn known_sessions(known: &mut ReportKnown, event: &Event) {
     }
 }
 
-/// Fold one event into each session's workspace (session to workspace), as
-/// `apply` changes `State::sessions`: a registration binds a session, and
-/// removing a workspace unbinds its sessions, which may then register in
-/// another. The store folds the events before those it reads with this, and
-/// the report the ones it reads.
+/// Fold one event into each session's workspace, matching `State::sessions`.
 pub fn session_workspaces(members: &mut BTreeMap<String, String>, event: &Event) {
     match event {
         Event::SessionRegistered { session } => {
@@ -232,21 +158,6 @@ pub fn session_workspaces(members: &mut BTreeMap<String, String>, event: &Event)
     }
 }
 
-/// The workspace an event counts for: the one it names, or else the one its
-/// session belonged to when it was recorded.
-fn event_workspace<'a>(
-    members: &'a BTreeMap<String, String>,
-    event: &'a Event,
-    session: Option<&str>,
-) -> Option<&'a str> {
-    named_workspace(event).or_else(|| {
-        session
-            .and_then(|session| members.get(session))
-            .map(String::as_str)
-    })
-}
-
-/// The workspace an event names itself, if any.
 fn named_workspace(event: &Event) -> Option<&str> {
     match event {
         Event::SessionRegistered { session } => Some(&session.workspace_id),
@@ -261,12 +172,7 @@ fn named_workspace(event: &Event) -> Option<&str> {
     }
 }
 
-/// Fold one event into the sessions holding an intent (session to the
-/// intent's workspace), as `apply` changes `State::intents`. Removing a
-/// workspace ends the intents in it, as `workspaces::apply_removed` does: an
-/// intent's workspace is its session's, so this covers the intents of the
-/// workspace's sessions too. The store folds the events before those it
-/// reads with this, and the report the ones it reads.
+/// Fold one event into open intents (`session -> workspace`), matching `State::intents`.
 pub fn open_intents(open: &mut BTreeMap<String, String>, event: &Event) {
     match event {
         Event::IntentSet { intent } => {
@@ -287,49 +193,76 @@ pub fn host_kind(session_id: &str) -> &'static str {
     let host = host_and_prefix(session_id).0;
     HOSTS
         .into_iter()
-        .find(|known| *known == host)
+        .find(|&known| known == host)
         .unwrap_or(OTHER_HOST)
 }
 
-/// Fields a host kind's hooks cannot supply. Codex reports no reads: its
-/// first edit of a file is compared with a snapshot taken then (ADR 0027).
-fn not_reported(host: &str) -> &'static [&'static str] {
-    match host {
-        CODEX_HOST => &["reads_reported"],
-        _ => &[],
-    }
-}
-
-/// The session an event is about, for the report: `today`'s, and the
-/// session a briefing was delivered to.
-fn event_session(event: &Event) -> Option<&str> {
+fn count_event(
+    counts: &mut ReportCounts,
+    event: &Event,
+    session: &str,
+    wall: u64,
+    left_open: bool,
+    refused: &mut BTreeSet<(String, String)>,
+    settler: &mut Settler,
+) {
+    let one = |n: &mut u32| *n = n.saturating_add(1);
     match event {
-        Event::BriefingDelivered { session_id, .. } => Some(session_id),
-        _ => event_facts(event).0,
+        Event::LeaseGranted { lease } => {
+            // A manual `admit` is not a host's tool call.
+            if let Some(op) = &lease.operation {
+                one(&mut counts.edits_admitted);
+                if !lease.base_unknown.is_empty() {
+                    one(&mut counts.edits_base_unknown);
+                }
+                if refused.remove(&(lease.session_id.clone(), op.input_digest.clone())) {
+                    one(&mut counts.retried_unchanged);
+                }
+            }
+        }
+        Event::OperationObserved { observation }
+            if observation.tool == SHELL_TOOL
+                && observation.result == ToolResult::Succeeded
+                && !observation.paths.is_empty()
+                && matches!(
+                    observation.lease_relation,
+                    LeaseRelation::NotAdmitted
+                        | LeaseRelation::ScopeMismatch
+                        | LeaseRelation::InputMismatch
+                ) =>
+        {
+            one(&mut counts.shell_writes_after);
+        }
+        Event::SourceObserved {
+            origin: SourceOrigin::Read,
+            ..
+        } => one(&mut counts.reads_reported),
+        Event::IntentSet { .. } => one(&mut counts.intents_set),
+        Event::IntentEnded { .. } => one(&mut counts.intents_ended),
+        Event::SessionEnded { .. } if left_open => one(&mut counts.intents_left_open),
+        Event::WriteRefused {
+            kind, input_digest, ..
+        } => {
+            one(counts.refusals.entry(kind.name().into()).or_default());
+            if let Some(digest) = input_digest {
+                refused.insert((session.into(), digest.clone()));
+            }
+            settler.open(event, host_kind(session) != CODEX_HOST, wall);
+        }
+        Event::BriefingDelivered { .. } => one(&mut counts.briefings_delivered),
+        _ => {}
     }
-}
-
-#[derive(Default)]
-struct Tally {
-    first_ms: u64,
-    counts: ReportCounts,
 }
 
 /// Build the report. Pure: every time and every event is supplied.
 pub fn report(query: &ReportQuery<'_>) -> Report {
     let window = query.window;
     let mut placement = Placement::new(query.anchor);
-    let mut sessions: BTreeMap<String, Tally> = BTreeMap::new();
-    // Sessions with an intent set, from the events before those read and
-    // every event read: an intent set before the window and still open when
-    // the session ends in it counts.
-    let mut open: BTreeMap<String, String> = query.open_intents.clone();
-    // Each session's workspace at the event being counted.
-    let mut members: BTreeMap<String, String> = query.session_workspaces.clone();
-    // Refused calls in the window not yet admitted: (session, input digest).
-    let mut refused: BTreeSet<(String, String)> = BTreeSet::new();
-    // What is known of the older history, when the store folded only part.
-    let mut known: Option<ReportKnown> = query.known.cloned();
+    let mut sessions: BTreeMap<String, (u64, ReportCounts)> = BTreeMap::new();
+    let mut open = query.open_intents.clone();
+    let mut members = query.session_workspaces.clone();
+    let mut refused = BTreeSet::new();
+    let mut known = query.known.cloned();
     let mut partial = false;
     let mut undated = 0u32;
     let mut settler = Settler::new(query.refusal_window_ms);
@@ -337,124 +270,82 @@ pub fn report(query: &ReportQuery<'_>) -> Report {
         let event = &recorded.event;
         let wall = placement.place(event);
         settler.observe(event, wall);
-        let session = event_session(event);
-        let in_window = wall.is_some_and(|wall| wall >= window.from_ms && wall <= window.to_ms);
-        let ours = event_workspace(&members, event, session) == Some(query.workspace_id);
-        // Whether `ours` and `was_open` rest on a session's unknown history.
+        let session = match event {
+            Event::BriefingDelivered { session_id, .. } => Some(session_id.as_str()),
+            _ => event_facts(event).0,
+        };
+        let in_window = wall.is_some_and(|w| w >= window.from_ms && w <= window.to_ms);
+        let event_ws = named_workspace(event)
+            .or_else(|| session.and_then(|s| members.get(s)).map(String::as_str));
+        let ours = event_ws == Some(query.workspace_id);
         let unknown = |set: fn(&ReportKnown) -> &BTreeSet<String>| {
             known
                 .as_ref()
                 .zip(session)
-                .is_some_and(|(known, session)| !set(known).contains(session))
+                .is_some_and(|(k, s)| !set(k).contains(s))
         };
-        let workspace_unknown =
-            named_workspace(event).is_none() && unknown(|known| &known.workspaces);
-        let intent_unknown =
-            matches!(event, Event::SessionEnded { .. }) && unknown(|known| &known.intents);
+        let workspace_unknown = named_workspace(event).is_none() && unknown(|k| &k.workspaces);
+        let intent_unknown = matches!(event, Event::SessionEnded { .. }) && unknown(|k| &k.intents);
         session_workspaces(&mut members, event);
-        let was_open = session.is_some_and(|session| open.contains_key(session));
+        let was_open = session.is_some_and(|s| open.contains_key(s));
         open_intents(&mut open, event);
-        if let Some(known) = known.as_mut() {
-            known_sessions(known, event);
+        if let Some(k) = known.as_mut() {
+            known_sessions(k, event);
         }
         if wall.is_none() && !before_anchor(event) {
             undated = undated.saturating_add(1);
         }
-        let counted = wall.is_some() && session.is_some() && in_window;
-        if counted && workspace_unknown {
-            // Whose workspace this counts for is unknown: count it nowhere.
+        if wall.is_some() && session.is_some() && in_window && workspace_unknown {
             partial = true;
             continue;
         }
         let (Some(wall), Some(session), true, true) = (wall, session, in_window, ours) else {
             continue;
         };
-        if intent_unknown {
-            partial = true;
-        }
-        let tally = sessions.entry(session.into()).or_insert_with(|| Tally {
-            first_ms: wall,
-            ..Tally::default()
-        });
-        tally.first_ms = tally.first_ms.min(wall);
-        let counts = &mut tally.counts;
-        let one = |count: &mut u32| *count = count.saturating_add(1);
-        match event {
-            Event::LeaseGranted { lease } => {
-                // A manual `admit` is not a host's tool call.
-                if let Some(operation) = &lease.operation {
-                    one(&mut counts.edits_admitted);
-                    if !lease.base_unknown.is_empty() {
-                        one(&mut counts.edits_base_unknown);
-                    }
-                    if refused.remove(&(lease.session_id.clone(), operation.input_digest.clone())) {
-                        one(&mut counts.retried_unchanged);
-                    }
-                }
-            }
-            Event::OperationObserved { observation }
-                if observation.tool == SHELL_TOOL
-                    && observation.result == ToolResult::Succeeded
-                    && !observation.paths.is_empty()
-                    && matches!(
-                        observation.lease_relation,
-                        LeaseRelation::NotAdmitted
-                            | LeaseRelation::ScopeMismatch
-                            | LeaseRelation::InputMismatch
-                    ) =>
-            {
-                one(&mut counts.shell_writes_after);
-            }
-            Event::SourceObserved {
-                origin: SourceOrigin::Read,
-                ..
-            } => one(&mut counts.reads_reported),
-            Event::IntentSet { .. } => one(&mut counts.intents_set),
-            Event::IntentEnded { .. } => one(&mut counts.intents_ended),
-            Event::SessionEnded { .. } if was_open && !intent_unknown => {
-                one(&mut counts.intents_left_open);
-            }
-            Event::WriteRefused {
-                kind, input_digest, ..
-            } => {
-                one(counts.refusals.entry(kind.name().into()).or_default());
-                if let Some(digest) = input_digest {
-                    refused.insert((session.into(), digest.clone()));
-                }
-                let reads = !not_reported(host_kind(session)).contains(&"reads_reported");
-                settler.open(event, reads, wall);
-            }
-            Event::BriefingDelivered { .. } => one(&mut counts.briefings_delivered),
-            _ => {}
-        }
+        partial |= intent_unknown;
+        let (first_ms, counts) = sessions
+            .entry(session.into())
+            .or_insert_with(|| (wall, ReportCounts::default()));
+        *first_ms = (*first_ms).min(wall);
+        count_event(
+            counts,
+            event,
+            session,
+            wall,
+            was_open && !intent_unknown,
+            &mut refused,
+            &mut settler,
+        );
     }
     for (session, outcomes) in settler.finish(window.to_ms) {
-        // Every refusal opened was counted, so its session has a tally.
-        if let Some(tally) = sessions.get_mut(&session) {
+        if let Some((_, counts)) = sessions.get_mut(&session) {
             for (outcome, count) in outcomes {
-                tally.counts.refusal_outcomes.insert(outcome.into(), count);
+                counts.refusal_outcomes.insert(outcome.into(), count);
             }
         }
     }
     let mut hosts: BTreeMap<&'static str, ReportHost> = BTreeMap::new();
     let mut listed: Vec<(u64, ReportSession)> = sessions
         .into_iter()
-        .map(|(session_id, tally)| {
+        .map(|(session_id, (first_ms, counts))| {
             let host = host_kind(&session_id);
             let total = hosts.entry(host).or_insert_with(|| ReportHost {
                 host: host.into(),
                 sessions: 0,
                 counts: ReportCounts::default(),
-                not_reported: not_reported(host).iter().map(|f| (*f).into()).collect(),
+                not_reported: (host == CODEX_HOST)
+                    .then(|| "reads_reported".into())
+                    .into_iter()
+                    .collect(),
             });
             total.sessions = total.sessions.saturating_add(1);
-            total.counts.add(&tally.counts);
+            total.counts.add(&counts);
             (
-                tally.first_ms,
+                first_ms,
                 ReportSession {
                     session_id,
                     host: host.into(),
-                    counts: tally.counts,
+                    counts,
                 },
             )
         })
@@ -463,20 +354,19 @@ pub fn report(query: &ReportQuery<'_>) -> Report {
     let omitted_sessions =
         u32::try_from(listed.len().saturating_sub(REPORT_SESSIONS)).unwrap_or(u32::MAX);
     listed.truncate(REPORT_SESSIONS);
-    let order = |host: &str| {
+    let mut hosts: Vec<ReportHost> = hosts.into_values().collect();
+    hosts.sort_by_key(|h| {
         HOSTS
             .iter()
-            .position(|known| *known == host)
+            .position(|&known| known == h.host)
             .unwrap_or(HOSTS.len())
-    };
-    let mut hosts: Vec<ReportHost> = hosts.into_values().collect();
-    hosts.sort_by_key(|host| order(&host.host));
+    });
     let truncated = placement.truncated(query.earlier, query.retained_from_ms, window.from_ms);
     Report {
         workspace_id: query.workspace_id.into(),
         window,
         hosts,
-        sessions: listed.into_iter().map(|(_, session)| session).collect(),
+        sessions: listed.into_iter().map(|(_, s)| s).collect(),
         omitted_sessions,
         truncated,
         covered_from_ms: truncated
@@ -488,9 +378,7 @@ pub fn report(query: &ReportQuery<'_>) -> Report {
 }
 
 impl Report {
-    /// Drop session rows, last-listed first, until `fits` says the report
-    /// is small enough. Dropped rows stay in the host totals and are
-    /// counted by `omitted_sessions`.
+    /// Drop session rows, last-listed first, until `fits` succeeds (host totals stay intact).
     pub fn shrink_until(&mut self, mut fits: impl FnMut(&Report) -> bool) {
         while !fits(self) && self.sessions.pop().is_some() {
             self.omitted_sessions = self.omitted_sessions.saturating_add(1);
