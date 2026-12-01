@@ -713,11 +713,12 @@ type AdmissionInputs<'a> = (
     &'a [WrittenLines],
     &'a [crate::KeyedWrite],
     &'a [String],
+    &'a [String],
 );
 
 /// What an admission command carries beyond its paths: the tool call, the
-/// files as the adapter saw them, regions, others' lines, keys and the
-/// names the write calls.
+/// files as the adapter saw them, regions, others' lines, keys, the names
+/// the write calls, and the paths it rewrites whole.
 fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError> {
     match command {
         Command::AdmitTool {
@@ -727,6 +728,7 @@ fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError>
             overwrites,
             keys,
             called,
+            whole_file,
             ..
         } => {
             validate_tool_identity(operation)?;
@@ -738,6 +740,7 @@ fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError>
                 overwrites,
                 keys,
                 called,
+                whole_file,
             ))
         }
         Command::AdmitExpected { base, .. } => Ok((
@@ -747,10 +750,12 @@ fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError>
             Default::default(),
             Default::default(),
             Default::default(),
+            Default::default(),
         )),
         _ => Ok((
             None,
             None,
+            Default::default(),
             Default::default(),
             Default::default(),
             Default::default(),
@@ -802,7 +807,8 @@ pub(crate) fn decide_admit(
     let Some((session_id, paths, ttl_ms)) = admission_request(command) else {
         return Err(error("invalid_command", "Not an admission request"));
     };
-    let (operation, base, regions, overwrites, keys, called) = admission_inputs(command)?;
+    let (operation, base, regions, overwrites, keys, called, whole_file) =
+        admission_inputs(command)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let expected = expected_versions(command, &paths)?;
@@ -899,6 +905,13 @@ pub(crate) fn decide_admit(
         let mut stale = stale_files(state, session, base, &expected);
         // A path the write names keys in is decided per key instead.
         stale.retain(|file| !check.paths.contains(&file.path));
+        // A whole-file write over a file on disk that this session has no
+        // recorded version of is refused once, whoever else wrote it. The
+        // refusal records that version, so the retry is admitted (ADR 0022).
+        stale.extend(unseen_whole_files(
+            state, session, base, &paths, &expected, whole_file,
+        ));
+        stale.retain(|file| !check.paths.contains(&file.path));
         if !stale.is_empty() || !check.stale.is_empty() {
             // One refusal per change. The session is told; what it was
             // told about becomes its known version, so a host with no
@@ -985,6 +998,48 @@ pub(crate) fn decide_admit(
         events: [Some(granted), first_seen].into_iter().flatten().collect(),
         outcome: Outcome::Admitted { lease },
     })
+}
+
+/// Whole-file paths on disk that `session` has no recorded version of.
+/// A missing path, a path the session already read or wrote, and a path
+/// the call does not mark are left to the ordinary rules.
+fn unseen_whole_files(
+    state: &State,
+    session: &Session,
+    base: &[ObservedFile],
+    paths: &[String],
+    expected: &[ObservedFile],
+    whole_file: &[String],
+) -> Vec<StaleFile> {
+    let known = known_versions(state, &session.session_id);
+    let mut stale: Vec<StaleFile> = Vec::new();
+    for path in whole_file {
+        if paths.binary_search(path).is_err() {
+            continue;
+        }
+        if stale.iter().any(|file| &file.path == path) {
+            continue;
+        }
+        let Some(file) = base.iter().find(|file| &file.path == path) else {
+            continue;
+        };
+        if !matches!(file.state, crate::FileState::Present { .. }) {
+            continue;
+        }
+        if known.iter().any(|version| &version.path == path) {
+            continue;
+        }
+        if expected.iter().any(|claim| &claim.path == path) {
+            continue;
+        }
+        stale.push(StaleFile {
+            path: path.clone(),
+            read: crate::FileState::Missing,
+            current: file.state.clone(),
+            changed_by: None,
+        });
+    }
+    stale
 }
 
 /// What a stale-base refusal records: each stale file's version on disk and

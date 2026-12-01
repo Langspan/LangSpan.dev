@@ -112,6 +112,7 @@ fn admit_with(
         }],
         regions,
         overwrites: Vec::new(),
+        whole_file: Vec::new(),
         keys,
         called: Vec::new(),
     }

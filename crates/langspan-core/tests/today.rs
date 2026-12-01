@@ -198,6 +198,7 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
         base: Vec::new(),
         regions: Vec::new(),
         overwrites: Vec::new(),
+        whole_file: Vec::new(),
         keys: Vec::new(),
         ttl_ms: 30_000,
         called: Vec::new(),

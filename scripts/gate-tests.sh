@@ -31,7 +31,7 @@ case $1 in
         if (status ~ /FLAKY|PASS|SKIP|SLOW/) next
         line = $0
         sub(/^[^]]*\] +/, "", line)
-        sub(/^\([0-9]+\/[0-9]+\) +/, "", line)
+        sub(/^\( *[0-9]+\/[0-9]+\) +/, "", line)
         print line
       }
     ' "$2" | sort -u

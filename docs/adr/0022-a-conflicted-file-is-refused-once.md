@@ -23,8 +23,12 @@ differs from the session's recorded version is refused once with
 A file in conflict gets no special exemption. The ordinary rule applies, and
 it already bounds the cost:
 
-- A session with no earlier read of the file is admitted. Resolving the
-  conflict is never held up by the version record.
+- A session with no earlier read of the file is admitted, unless the write
+  replaces the whole file: `admit_tool` marks such paths in `whole_file`, and
+  one that is on disk with no recorded version is refused once as
+  `stale_base` naming its current version, whoever else wrote it. The retry
+  is admitted. A path that does not exist is unaffected, and a call without
+  the field behaves as before. Edits and other writes are held up by nothing.
 - A session that read the file before the conflict is refused once, with
   `stale_base` naming the file. The refusal is what makes it read the markers
   it has to resolve, instead of writing over them from its old copy.

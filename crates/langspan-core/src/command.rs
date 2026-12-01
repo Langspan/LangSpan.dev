@@ -209,6 +209,11 @@ pub enum Command {
         /// in the base version, from the hook's line journal.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         overwrites: Vec<WrittenLines>,
+        /// Paths this call rewrites whole (a write tool that replaces the
+        /// file). One the session has no recorded version of, and that is
+        /// on disk, is refused once as `stale_base`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        whole_file: Vec<String>,
         /// Per-key bases and kinds of change (ADR 0043, "The unit"). A path
         /// with a key is decided per key instead of per file. Capability
         /// `versioned_keys`.

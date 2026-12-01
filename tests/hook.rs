@@ -376,6 +376,7 @@ fn a_matching_independently_committed_admission_is_completed_by_the_post_event()
             base: Vec::new(),
             regions: Vec::new(),
             overwrites: Vec::new(),
+            whole_file: Vec::new(),
             keys: Vec::new(),
             called: Vec::new(),
         },

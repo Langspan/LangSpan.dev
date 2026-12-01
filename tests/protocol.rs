@@ -317,6 +317,22 @@ fn v3_overwritten_lines_and_unread_lines_match_the_committed_golden_vectors() {
 }
 
 #[test]
+fn a_whole_file_admission_matches_its_golden_vector_and_older_ones_omit_it() {
+    let wire = include_bytes!("../fixtures/admit-whole-file-request-v10.json");
+    let request: Request = serde_json::from_slice(wire).unwrap();
+    let Command::AdmitTool { whole_file, .. } = &request.command else {
+        panic!("{request:?}");
+    };
+    assert_eq!(whole_file, &["src/api.rs"]);
+    assert_eq!(encode(&request).unwrap(), wire);
+    let old = include_bytes!("../fixtures/admit-tool-command-v10.json");
+    let request: Request = serde_json::from_slice(old).unwrap();
+    assert!(
+        matches!(&request.command, Command::AdmitTool { whole_file, .. } if whole_file.is_empty())
+    );
+}
+
+#[test]
 fn v3_code_context_request_and_response_match_the_committed_golden_vectors() {
     let wire = include_bytes!("../fixtures/graph-context-request-v3.json");
     let request: Request = serde_json::from_slice(wire).unwrap();

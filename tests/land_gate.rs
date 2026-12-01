@@ -422,6 +422,26 @@ fn this_repositorys_gate_names_nextests_failures_and_selects_only_those() {
         String::from_utf8_lossy(&filter.stdout),
         "(binary_id(=demo) & test(=tests::bad)) | (binary_id(=langspan::graph) & test(=tests::also_bad))\n"
     );
+    // nextest right-aligns the position to the width of the suite total.
+    // The first failure below came from the 3,227-test landing in #1001.
+    let mut padded = String::from(
+        "     Summary [1948.522s]\n  TRY 3 FAIL [  21.480s] (  43/3227) langspan::benchmark_harness dry_run_with_stagger_tells_dependents_before_their_first_write\n",
+    );
+    for total in [9, 10, 99, 100, 999, 1000, 9999] {
+        let width = total.to_string().len();
+        for position in [1, total / 2, total] {
+            padded.push_str(&format!(
+                "  TRY 3 FAIL [   0.001s] ({position:width$}/{total}) demo tests::bad\n"
+            ));
+        }
+    }
+    fs::write(&log, padded).unwrap();
+    let names = run(&[Path::new("names"), &log]);
+    assert!(names.status.success(), "{}", text(&names));
+    assert_eq!(
+        String::from_utf8_lossy(&names.stdout),
+        "demo tests::bad\nlangspan::benchmark_harness dry_run_with_stagger_tells_dependents_before_their_first_write\n"
+    );
     for bad in ["demo tests::x) | all()", "one-word", ""] {
         fs::write(&file, bad).unwrap();
         let refused = run(&[Path::new("filter"), &file]);

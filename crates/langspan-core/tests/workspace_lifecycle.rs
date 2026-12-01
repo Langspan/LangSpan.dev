@@ -378,6 +378,7 @@ fn admit(state: &mut State, now: u64) -> String {
             base: Vec::new(),
             regions: Vec::new(),
             overwrites: Vec::new(),
+            whole_file: Vec::new(),
             keys: Vec::new(),
             called: Vec::new(),
         },

@@ -116,6 +116,11 @@ the current state.
 - [ADR 0005](adr/0005-source-versions-and-stale-writes.md) records source
   comparisons: stale edits are refused once per changed version, while
   unrecorded versions can proceed.
+- [ADR 0022](adr/0022-a-conflicted-file-is-refused-once.md) is the exception
+  for a write that replaces a whole file: a file on disk that the session
+  has no recorded version of is refused once as `stale_base`, and the retry
+  is admitted. A missing file, and a call that does not mark the path, are
+  unchanged.
 - [ADR 0006](adr/0006-remote-awareness-through-git-refs.md) adds opt-in
   cross-machine awareness through LangSpan-owned refs on the Git remote.
 - [ADR 0007](adr/0007-check-evidence-integration-and-landing.md) binds checks

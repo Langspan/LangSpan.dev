@@ -120,6 +120,7 @@ impl Log {
                 }],
                 regions: Vec::new(),
                 overwrites: Vec::new(),
+                whole_file: Vec::new(),
                 keys: Vec::new(),
                 ttl_ms: 30_000,
                 called: Vec::new(),

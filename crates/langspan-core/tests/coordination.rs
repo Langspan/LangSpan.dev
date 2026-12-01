@@ -853,6 +853,7 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
                 base: Vec::new(),
                 regions: Vec::new(),
                 overwrites: Vec::new(),
+                whole_file: Vec::new(),
                 keys: Vec::new(),
                 called: Vec::new(),
             },
