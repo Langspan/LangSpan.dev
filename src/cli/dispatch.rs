@@ -89,7 +89,8 @@ fn setup(
     let kind = match options.remove("--host").as_deref() {
         None | Some("claude-code") => Host::ClaudeCode,
         Some("codex") => Host::Codex,
-        Some(_) => return Err("--host takes claude-code or codex".into()),
+        Some("cursor") => Host::Cursor,
+        Some(_) => return Err("--host takes claude-code, codex or cursor".into()),
     };
     let host = crate::wake::on_path(kind.program()).ok_or_else(|| {
         format!(

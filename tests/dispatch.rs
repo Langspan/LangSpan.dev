@@ -161,6 +161,7 @@ impl World {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("CODEX_HOME")
+            .env_remove("CURSOR_HOME")
             .arg("--state-dir")
             .arg(self.state())
             .args(words)
@@ -169,6 +170,7 @@ impl World {
         if let Some(config) = config {
             command.env("CLAUDE_CONFIG_DIR", config);
             command.env("CODEX_HOME", config);
+            command.env("CURSOR_HOME", config);
         }
         command.output().unwrap()
     }
@@ -368,6 +370,103 @@ esac
     assert_eq!(records[1]["host"], "codex");
     assert_eq!(records[1]["model"], "test-strong-model");
     assert_eq!(records[1]["attempt"], 2);
+}
+
+#[test]
+fn cursor_dispatch_selects_cursor_agent_and_starts_only_a_signed_in_config() {
+    let world = World::new("cursor", "exit");
+    let executable = world.base.join("bin/cursor-agent");
+    let stub = r#"#!/bin/sh
+case "$1" in
+  status)
+    if [ -f "$HOME/signed-in" ]; then
+      printf 'Logged in\n'
+    else
+      printf 'Not logged in\n'
+    fi
+    exit 0
+    ;;
+esac
+out="$DISPATCH_TEST_RECORD/agent-$$"
+mkdir -p "$out"
+for arg in "$@"; do printf '%s\n' "$arg"; done > "$out/args"
+printf '%s' "$HOME" > "$out/config"
+last=
+for arg in "$@"; do last=$arg; done
+printf '%s\n' "$last" > "$out/prompt"
+if [ "$DISPATCH_TEST_MODE" = hold ]; then while :; do sleep 1; done; fi
+echo done
+"#;
+    fs::write(&executable, stub).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    world.issues(&[(1, &[])]);
+    let queue = world.queue("1 -\n");
+    let run = [
+        "dispatch",
+        "run",
+        "--once",
+        "--queue",
+        queue.to_str().unwrap(),
+        "--host",
+        "cursor",
+        "--model",
+        "test-cursor-model",
+    ];
+    let dry = world.langspan(
+        &[
+            "dispatch",
+            "run",
+            "--dry-run",
+            "--queue",
+            queue.to_str().unwrap(),
+            "--host",
+            "cursor",
+            "--model",
+            "test-cursor-model",
+        ],
+        &[],
+    );
+    assert!(dry.status.success(), "{dry:?}");
+    let said = String::from_utf8_lossy(&dry.stdout);
+    assert!(
+        said.contains(
+            "Would start #1 (test-cursor-model, effort medium, attempt 1) on cursor-agent"
+        ),
+        "{said}"
+    );
+
+    world.grant(true);
+    let refused = world.langspan(&run, &[]);
+    assert!(!refused.status.success(), "{refused:?}");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(said.contains("CURSOR_HOME"), "{said}");
+    assert!(world.agents(0).is_empty());
+    assert!(world.records().is_empty());
+
+    fs::write(world.base.join("agents/signed-in"), "").unwrap();
+    let output = world.langspan(&run, &[]);
+    assert!(output.status.success(), "{output:?}");
+    let agent = world.agents(1).pop().unwrap().1;
+    let args = fs::read_to_string(agent.join("args")).unwrap();
+    assert!(args.starts_with("-p\n"), "{args}");
+    assert!(
+        args.contains("--output-format\ntext\n--model\ntest-cursor-model\n"),
+        "{args}"
+    );
+    assert!(args.contains("Resolve issue #1"), "{args}");
+    for flag in ["--force", "--yolo", "--trust", "--approve-mcps"] {
+        assert!(!args.contains(flag), "{flag} in {args}");
+    }
+    assert_eq!(
+        fs::read_to_string(agent.join("config")).unwrap(),
+        world.base.join("agents").to_str().unwrap()
+    );
+    assert_eq!(world.records()[0]["host"], "cursor");
+    assert_eq!(world.records()[0]["model"], "test-cursor-model");
 }
 
 #[test]

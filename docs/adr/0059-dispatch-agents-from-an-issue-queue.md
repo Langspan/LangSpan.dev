@@ -118,5 +118,13 @@ The historical start records belong to Claude Code. New records name the
 host used. A worker start records the process launched, not task completion.
 
 - Another host can be started headless with a real-host capture.
+  Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with
+  `--output-format text`, `--model`, and the rendered prompt as one
+  argument, because that CLI's print mode does not read standard input.
+  `CURSOR_HOME` is the worker's process home, because a separate
+  `CURSOR_CONFIG_DIR` still reports the owner's account. `cursor-agent
+  status` in that home is checked before a worker starts. The command never passes
+  `--force`, `--yolo`, `--trust` or `--approve-mcps`. Workspace trust and
+  per-tool approval stay with the owner. A missing sign-in starts nothing.
 - Areas or classes need more than one agent each in practice: the
   work-mix policy's `per_area` already sets that.
