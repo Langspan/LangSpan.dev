@@ -17,7 +17,7 @@ code private to the crate is compiled into the library's own tests from a
 
 "Fails without the fix" means the test was run on a copy of `trunk` with the
 fix's logic reverted by hand in one place (the mutation named), and it failed.
-Most entries use that mutation alone. For #97 and #888 the same test also ran on the historical parent and fixed child. "Not shown" means no such run was made.
+Most entries use that mutation alone. For #97, #687 and #888 the same test also ran on the historical parent and fixed child. "Not shown" means no such run was made.
 
 ## What the status column means
 
@@ -102,7 +102,7 @@ Most entries use that mutation alone. For #97 and #888 the same test also ran on
 | #662 | 82df05c1 | — | None | Release fixture helper in `tests/protocol.rs`. |
 | #685 | 5b1fd7c1 | `commit --mine PATH` never commits another session's line. | Needs a process | A Git repository and two sessions' journal entries. |
 | #686 | f531fbd5 | A session's own writes stay in its concern set. | Planned | `langspan_core::briefing_concern`. |
-| #687 | 689dc815 | A shrunk status fits its bound whenever its untrimmed part does. | Planned | `langspan_core::shrink_status`. |
+| #687 | 689dc815 | When the live records fit, briefing history and old workspaces cannot displace holders. | Property test | [Broken parent, fixed child, four regressions and mutation run](status-687.md). |
 | #688 | bf663f74 | One hunk `commit --mine` can't attribute doesn't block the session's other hunks. | Needs a process | A Git repository with a mixed hunk. |
 | #689 | f45a859a, caf36e39 | A golden update or tree-wide formatter is seen whatever surrounds it; a joined line is credited to both its authors. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace` and `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Both fail without the fix (mutations: `LANGSPAN_UPDATE_GOLDEN` not recognized; a joined line credited to none). |
 | #700 | 2509f52c | Chaining in batches gives the chain that folding every link gives. | Needs a process | A temporary SQLite store. |

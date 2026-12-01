@@ -520,3 +520,6 @@ fn every_status_projection_through_three_admissions_and_two_owners() {
     }
     assert_eq!(checked, 585);
 }
+
+#[path = "status/holding.rs"]
+mod holding;
