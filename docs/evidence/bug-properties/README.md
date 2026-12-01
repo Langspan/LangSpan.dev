@@ -17,7 +17,7 @@ code private to the crate is compiled into the library's own tests from a
 
 "Fails without the fix" means the test was run on a copy of `trunk` with the
 fix's logic reverted by hand in one place (the mutation named), and it failed.
-Most entries use that mutation alone. For #97, #687 and #888 the same test also ran on the historical parent and fixed child. "Not shown" means no such run was made.
+Most entries use that mutation alone. For #97, #118, #687 and #888 the same test also ran on the historical parent and fixed child. "Not shown" means no such run was made.
 
 ## What the status column means
 
@@ -49,7 +49,7 @@ Most entries use that mutation alone. For #97, #687 and #888 the same test also 
 | #108 | 8789d870 | — | None | A test read the machine's own install; the fix made the suite hermetic. |
 | #114 | d8ce38fb | Two live sessions whose prompts differ get different task lines. | Planned | `langspan_core::decide` with `SessionPrompt`. |
 | #115 | c1649deb | — | None | Documentation tooling: the count is now generated. |
-| #118 | c7d35714 | An interface notice never shows a definition unchanged as changed. | Planned | `langspan_graph::diff` over generated same-named definitions. |
+| #118 | c7d35714 | Adding or removing copies of a same-named method reports which definitions came or went. | Property tests and historical replay | [Signature counts, the original failure and mutation results](interfaces-118.md). |
 | #124 | 1321b16c | A formatter's rewrite keeps each line's author, even when another session's command overlapped it. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: an overlapped command credits no session's lines). |
 | #126 | d8ce38fb | A formatter run on the whole tree says it may rewrite any file, whatever surrounds it in the line. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace`. |
 | #129 | 0c57514d | A file change no admitted edit explains produces a notice. | Planned | `langspan_core::decide` with the observation commands. |

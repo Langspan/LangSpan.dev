@@ -11,4 +11,5 @@
 
 #[allow(dead_code)]
 mod generators;
+mod interfaces;
 mod redact;
