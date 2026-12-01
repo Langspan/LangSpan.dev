@@ -76,6 +76,8 @@ export interface AdmitToolCommand {
   base?: ObservedFile[];
   regions?: PathRegions[];
   overwrites?: WrittenLines[];
+  /** Paths whose entire contents the tool replaces. */
+  whole_file?: string[];
   /** Per-key bases and kinds of change; capability `versioned_keys`. */
   keys?: KeyedWrite[];
   /** The names the written text calls; capability `interface_calls`. */
