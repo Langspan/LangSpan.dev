@@ -11,7 +11,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -21,7 +20,6 @@ mod support;
 use secret_shape::secret_shape;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
 struct Developer {
@@ -236,13 +234,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-remote-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("remote");
         fs::create_dir(&base).unwrap();
         let hub = base.join("hub.git");
         git(

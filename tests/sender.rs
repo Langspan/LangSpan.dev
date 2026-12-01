@@ -11,14 +11,11 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 const BOB: &str = "00000000-0000-4000-8000-0000000000b2";
 
@@ -33,15 +30,8 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-sender-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("sender");
+        support::private_dir(&base);
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "alpha\n").unwrap();

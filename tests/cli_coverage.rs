@@ -11,25 +11,15 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// An owner-only temporary directory, removed when dropped.
 struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-cli-coverage-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("cli-coverage");
+        support::private_dir(&base);
         Self(base)
     }
     fn state(&self) -> PathBuf {

@@ -7,13 +7,11 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn git(root: &Path, args: &[&str]) -> String {
     let output = Process::new("git")
@@ -43,13 +41,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-land-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("land");
         fs::create_dir(&base).unwrap();
         let hub = base.join("hub.git");
         git(
@@ -93,8 +85,7 @@ impl World {
         }
         git(&work, &["checkout", "--quiet", "main"]);
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let mut world = Self { base, daemon: None };
         world.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -2798,8 +2789,7 @@ impl World {
         use std::io::{BufRead, BufReader, Write};
         use std::os::unix::net::{UnixListener, UnixStream};
         let older = self.base.join("older");
-        fs::create_dir(&older).unwrap();
-        fs::set_permissions(&older, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&older);
         let socket = older.join("daemon.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();

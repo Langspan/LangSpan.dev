@@ -20,7 +20,6 @@ use std::{
 
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
@@ -29,15 +28,8 @@ const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
 const INPUT: &str = include_str!("../fixtures/claude-code-statusline-constructed.json");
 
 fn base(name: &str) -> PathBuf {
-    let base = fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "ls-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-    fs::create_dir(&base).unwrap();
-    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+    let base = support::scratch_path(name);
+    support::private_dir(&base);
     base
 }
 
@@ -383,8 +375,7 @@ fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
 
     // A coordinator socket that accepts and never answers: the command gives
     // up at its deadline instead of the client's 5 s default.
-    fs::create_dir(&state).unwrap();
-    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&state);
     let socket = state.join("daemon.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();

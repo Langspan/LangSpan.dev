@@ -37,8 +37,7 @@ impl Base {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base);
         let base = Base(fs::canonicalize(base).unwrap());
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         // Where Claude Code keeps it with `--home`, and with

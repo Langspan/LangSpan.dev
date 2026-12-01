@@ -8,7 +8,6 @@
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
     time::Duration,
@@ -62,8 +61,7 @@ impl World {
         git(&work, &["commit", "-q", "-m", "base"]);
         git(&work, &["push", "-q", "origin", "trunk"]);
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let daemon = support::coordinator(&state);
         let world = Self { base, daemon };
         let add = [

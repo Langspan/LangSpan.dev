@@ -7,28 +7,18 @@
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
 mod support;
-use support::{asks_for_credentials, running};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
+use support::{asks_for_credentials, git, running};
 
 struct Repository(PathBuf);
 
 impl Repository {
     fn new(name: &str) -> Self {
-        let root = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-net-{name}-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let root = support::scratch_path(&format!("net-{name}"));
         fs::create_dir(&root).unwrap();
         git(&root, &["init", "--quiet", "--initial-branch=main"]);
         Self(root)
@@ -45,20 +35,6 @@ impl Drop for Repository {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 #[test]

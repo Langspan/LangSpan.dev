@@ -85,8 +85,7 @@ impl Home {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base);
         let base = fs::canonicalize(base).unwrap();
         fs::create_dir(base.join("home")).unwrap();
         Self { base, daemon: None }
@@ -1568,8 +1567,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     fs::create_dir(home.home().join(".cursor")).unwrap();
     home.write(".gemini/settings.json", "{}\n");
     home.write(".gemini/config/hooks.json", "{}\n");
-    fs::create_dir(home.state_dir()).unwrap();
-    fs::set_permissions(home.state_dir(), fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&home.state_dir());
     let config = home.state_dir().join("config.json");
     fs::write(&config, r#"{"host_check_ms": 200}"#).unwrap();
     fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
@@ -1705,8 +1703,7 @@ impl Home {
     /// A daemon in this home checking its hosts every 200 ms, logging to
     /// `daemon.log` in the base directory.
     fn start_host_check(&mut self) {
-        fs::create_dir(self.state_dir()).unwrap();
-        fs::set_permissions(self.state_dir(), fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&self.state_dir());
         let config = self.state_dir().join("config.json");
         fs::write(&config, r#"{"host_check_ms": 200}"#).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
@@ -2011,8 +2008,7 @@ fn uninstall_signals_no_process_when_no_coordinator_holds_the_lock() {
     let home = Home::new();
     fs::create_dir(home.home().join(".claude")).unwrap();
     let state = home.state_dir();
-    fs::create_dir(&state).unwrap();
-    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&state);
     let socket = state.join("daemon.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
@@ -2055,8 +2051,7 @@ fn uninstall_signals_no_process_when_no_coordinator_holds_the_lock() {
 fn held_lock(home: &Home) -> (PathBuf, fs::File) {
     fs::create_dir(home.home().join(".claude")).unwrap();
     let state = home.state_dir();
-    fs::create_dir(&state).unwrap();
-    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&state);
     let lock = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -2119,8 +2114,7 @@ fn uninstall_stops_nothing_without_a_state_directory_or_its_lock() {
     let said = home.ok(&["uninstall", "--apply"]);
     assert!(!said.contains("coordinator"), "{said}");
     let state = home.state_dir();
-    fs::create_dir(&state).unwrap();
-    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&state);
     let said = home.ok(&["uninstall", "--purge", "--apply"]);
     assert!(!said.contains("coordinator"), "{said}");
     assert!(!state.exists(), "{said}");

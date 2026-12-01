@@ -78,8 +78,7 @@ impl World {
         let config = json!({"version": 1, "onto": "trunk", "gate": ["true"]});
         fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let daemon = support::coordinator(&state);
         let world = Self {
             base,

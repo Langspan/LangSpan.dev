@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -99,8 +98,7 @@ impl Home {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base);
         let base = fs::canonicalize(base).unwrap();
         fs::create_dir(base.join("home")).unwrap();
         Self { base, daemon: None }

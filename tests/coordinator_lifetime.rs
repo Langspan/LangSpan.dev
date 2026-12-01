@@ -32,8 +32,7 @@ impl Root {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&root);
         Self(root)
     }
 }
@@ -146,8 +145,7 @@ fn a_coordinator_exits_when_its_state_directory_is_replaced() {
     let root = Root::new();
     let mut daemon = start(&root.0, None);
     fs::rename(root.0.join("state"), root.0.join("moved")).unwrap();
-    fs::create_dir(root.0.join("state")).unwrap();
-    fs::set_permissions(root.0.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&root.0.join("state"));
     let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
     assert_eq!(
         stopping_line(&log)["reason"],
@@ -454,8 +452,7 @@ fn a_panic_in_the_host_worker_stops_the_coordinator() {
 /// home: what `doctor` sees of a stuck coordinator.
 fn stuck_socket(root: &Root) -> (PathBuf, PathBuf, std::os::unix::net::UnixListener) {
     let state_dir = root.0.join("state");
-    fs::create_dir(&state_dir).unwrap();
-    fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&state_dir);
     let home = root.0.join("home");
     fs::create_dir(&home).unwrap();
     let socket = state_dir.join("daemon.sock");

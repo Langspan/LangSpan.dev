@@ -11,16 +11,13 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Output, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SESSION: &str = "00000000-0000-4000-8000-0000000000e1";
 /// The line the retired hook prints, from its start.
 const NOTICE: &str = "LangSpan: Gemini CLI support was removed";
@@ -35,15 +32,8 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-gemini-removed-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("gemini-removed");
+        support::private_dir(&base);
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("notes.txt"), "alpha\nbeta\n").unwrap();

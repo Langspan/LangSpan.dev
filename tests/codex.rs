@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -39,8 +38,7 @@ impl Fixture {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base);
         fs::create_dir_all(base.join("work/src")).unwrap();
         for file in ["a.txt", "b.txt", "src/c.txt"] {
             fs::write(base.join("work").join(file), "old\n").unwrap();

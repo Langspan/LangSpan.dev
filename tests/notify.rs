@@ -20,7 +20,6 @@ use std::{
 
 mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 // Distinct from their first character, as host session IDs are.
 const ALICE: &str = "a11ce000-0000-4000-8000-000000000001";
 const BOB: &str = "b0b00000-0000-4000-8000-000000000002";
@@ -66,16 +65,9 @@ impl Fixture {
     /// A daemon with `config` in its `config.json` (none when `None`) and
     /// the stand-in first on its `PATH`.
     fn new(config: Option<Value>) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-notify-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("notify");
         for dir in ["", "work", "bin", "calls", "state"] {
-            fs::create_dir(base.join(dir)).unwrap();
-            fs::set_permissions(base.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+            support::private_dir(&base.join(dir));
         }
         fs::write(base.join("work/a.txt"), "line 1\nline 2\nline 3\n").unwrap();
         // Each call writes its arguments, NUL-separated, to its own file,

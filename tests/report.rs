@@ -9,10 +9,8 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -23,8 +21,6 @@ use rmcp::transport::TokioChildProcess;
 use rmcp::{ServiceExt, model::ContentBlock};
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn recorded(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
@@ -37,17 +33,10 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-report-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("report");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let world = Self { base, daemon: None };
         for file in ["src/lib.rs", "src/api.rs"] {
             fs::write(world.work().join(file), "old\n").unwrap();

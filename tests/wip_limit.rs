@@ -29,8 +29,7 @@ impl Fixture {
             .unwrap()
             .join(format!("ls-wip-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base);
         let work = base.join("work");
         fs::create_dir_all(&work).unwrap();
         fs::write(work.join("README.md"), "x\n").unwrap();

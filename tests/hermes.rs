@@ -15,13 +15,10 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const FIXTURE_ROOT: &str = "/work/demo";
 
@@ -60,15 +57,8 @@ fn load(folder: &str, placeholder: &str, name: &str, root: &Path) -> Value {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-hermes-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("hermes");
+        support::private_dir(&base);
         let root = base.join("work");
         fs::create_dir(&root).unwrap();
         git(&root, &["init", "--quiet", "-b", "main"]);
