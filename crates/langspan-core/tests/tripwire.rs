@@ -213,14 +213,24 @@ fn edit_in(state: &mut State, session: &str, lease_id: &str, now: u64) {
 #[test]
 fn a_symbol_tripwire_fires_only_on_an_edit_inside_that_definition() {
     let mut state = ready();
-    remember(&mut state, &["tripwire"]);
-    state.notes.get_mut("main").unwrap()[0].anchor = Some(NoteAnchor {
+    let mut note = {
+        remember(&mut state, &["tripwire"]);
+        state.notes()["main"][0].clone()
+    };
+    note.anchor = Some(NoteAnchor {
         name: "verify_token".into(),
         path: Some("src/auth.rs".into()),
         kind: Some("function".into()),
         line: Some(1),
         body_digest: Some("a".repeat(64)),
     });
+    let mut state = ready();
+    langspan_core::StatusRecord::Note {
+        key: "main".into(),
+        note,
+    }
+    .apply(&mut state)
+    .unwrap();
     lease(
         &mut state,
         "l1",

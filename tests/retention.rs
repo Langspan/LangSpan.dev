@@ -420,7 +420,7 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     let full = wall.open(&untouched);
     assert_same_state(compacted.state(), full.state());
     assert_eq!(compacted.state().generation, before.generation + 2);
-    assert_eq!(compacted.state().notes, before.notes);
+    assert_eq!(compacted.state().notes(), before.notes());
     assert_eq!(compacted.state().messages, before.messages);
 
     // And they stay equal as more history arrives and is compacted again.

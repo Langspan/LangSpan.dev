@@ -112,8 +112,8 @@ fn step(state: &mut State, model: &mut Reference, action: Step, depth: usize) {
             }
         }
     }
-    let slot = state.turns.get("work:main");
-    assert_eq!(state.turns.len(), usize::from(model.holder.is_some()));
+    let slot = state.turns().get("work:main");
+    assert_eq!(state.turns().len(), usize::from(model.holder.is_some()));
     assert_eq!(
         slot.map(|turn| (&turn.turn_id, turn.expires_at_ms)),
         model.holder.as_ref().map(|(id, end)| (id, *end))

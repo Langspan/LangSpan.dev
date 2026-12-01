@@ -33,7 +33,7 @@ fn record(
     tests: Option<TestResults>,
     sessions: &[&str],
 ) -> Outcome {
-    let writes = state.writes.get("work").copied().unwrap_or(0);
+    let writes = state.writes().get("work").copied().unwrap_or(0);
     let result = match &tests {
         Some(tests) if tests.all_passed => CheckResult::Passed {},
         _ => CheckResult::Failed { exit_code: 101 },
@@ -93,7 +93,7 @@ fn write(state: &mut State, session: &str, id: &str) {
 }
 
 fn notice<'a>(state: &'a State, session: &str) -> &'a CheckNotice {
-    &state.check_notices[session][0]
+    &state.check_notices()[session][0]
 }
 
 fn classes(notice: &CheckNotice) -> Vec<(String, Option<FailureClass>)> {
@@ -236,7 +236,7 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
         );
     }
     // A write after the tree was taken is not in it.
-    let writes = state.writes["work"];
+    let writes = state.writes()["work"];
     write(&mut state, "carol", "w4");
     run(
         &mut state,
@@ -490,7 +490,7 @@ fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
     write(&mut state, "alice", "w1");
     write(&mut state, "bob", "w2");
     // The run is for alice's change; bob works on a file that mentions it.
-    let writes = state.writes["work"];
+    let writes = state.writes()["work"];
     run(
         &mut state,
         "c1",

@@ -182,10 +182,10 @@ fn delivered(state: &mut State, session: &str, id: &str) -> Vec<String> {
 #[test]
 fn automatic_checks_are_off_until_enabled_and_off_again_when_disabled() {
     let mut state = ready();
-    assert!(state.auto_checks.is_empty());
+    assert!(state.auto_checks().is_empty());
     let outcome = enable(&mut state, &["cargo", "test"], 600);
     assert!(matches!(outcome, Outcome::AutoCheck { .. }), "{outcome:?}");
-    let check = &state.auto_checks["work"];
+    let check = &state.auto_checks()["work"];
     assert_eq!((check.name.as_str(), check.timeout_s), ("test", 600));
     assert_eq!(check.argv, ["cargo", "test"]);
     // The same configuration again records nothing new.
@@ -211,7 +211,7 @@ fn automatic_checks_are_off_until_enabled_and_off_again_when_disabled() {
         3,
     );
     assert!(matches!(off, Outcome::AutoCheckDisabled { .. }), "{off:?}");
-    assert!(state.auto_checks.is_empty());
+    assert!(state.auto_checks().is_empty());
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn an_automatic_check_needs_a_command_a_time_limit_and_a_known_workspace() {
         1,
     );
     assert!(matches!(unknown, Outcome::Error { .. }), "{unknown:?}");
-    assert!(state.auto_checks.is_empty());
+    assert!(state.auto_checks().is_empty());
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn a_store_written_before_automatic_checks_still_opens() {
     let old = r#"{"generation":3,"workspaces":{},"sessions":{},"intents":{},"leases":{},
                   "activity":{"alice":{"session_id":"alice","generation":3,"last_ms":1}}}"#;
     let state: State = serde_json::from_str(old).unwrap();
-    assert!(state.auto_checks.is_empty() && state.check_notices.is_empty());
+    assert!(state.auto_checks().is_empty() && state.check_notices().is_empty());
     assert!(!state.activity["alice"].wrote_since_boundary);
 }
 
@@ -317,7 +317,7 @@ fn a_reported_result_is_a_check_record_and_is_delivered_once_to_each_session() {
     assert_eq!(delivered(&mut state, "alice", "d1"), ["auto-1"]);
     assert!(delivered(&mut state, "alice", "d2").is_empty(), "once");
     assert_eq!(delivered(&mut state, "bob", "d3"), ["auto-1"]);
-    assert!(state.check_notices.is_empty());
+    assert!(state.check_notices().is_empty());
 }
 
 #[test]

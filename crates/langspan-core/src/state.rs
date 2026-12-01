@@ -38,7 +38,7 @@ pub struct State {
     pub(crate) replying: BTreeMap<String, u64>,
     /// Workspaces the owner chose to publish, by workspace ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub remote_links: BTreeMap<String, RemoteLink>,
+    pub(crate) remote_links: BTreeMap<String, RemoteLink>,
     /// Latest publication per teammate, keyed `workspace:participant`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) remote_peers: BTreeMap<String, RemotePeer>,
@@ -55,10 +55,10 @@ pub struct State {
     pub checks: BTreeMap<String, Vec<CheckRecord>>,
     /// Landings per workspace, newest first, at most `MAX_LANDINGS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub landings: BTreeMap<String, Vec<Landing>>,
+    pub(crate) landings: BTreeMap<String, Vec<Landing>>,
     /// Push turns held now, keyed `workspace:onto`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub turns: BTreeMap<String, Turn>,
+    pub(crate) turns: BTreeMap<String, Turn>,
     /// Landings waiting for each push turn, keyed `workspace:onto`, first in
     /// line first, at most `MAX_TURN_QUEUE` each.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -68,7 +68,7 @@ pub struct State {
     pub(crate) interface_notices: BTreeMap<String, Vec<InterfaceNotice>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub notes: BTreeMap<String, Vec<Note>>,
+    pub(crate) notes: BTreeMap<String, Vec<Note>>,
     /// Standing decisions per workspace, newest first, at most
     /// `MAX_DECISIONS` (roadmap B11).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -108,17 +108,17 @@ pub struct State {
     /// Uncoordinated changes per workspace, newest first, at most
     /// `MAX_UNCOORDINATED`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub uncoordinated: BTreeMap<String, Vec<UncoordinatedChange>>,
+    pub(crate) uncoordinated: BTreeMap<String, Vec<UncoordinatedChange>>,
     /// The automatic check per workspace, for the workspaces where the owner
     /// turned one on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub auto_checks: BTreeMap<String, AutoCheck>,
+    pub(crate) auto_checks: BTreeMap<String, AutoCheck>,
     /// Wake per workspace (ADR 0049): off unless the owner turned it on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) wakes: BTreeMap<String, WakeWorkspace>,
     /// Automatic check results not yet delivered, per session, newest first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub check_notices: BTreeMap<String, Vec<CheckNotice>>,
+    pub(crate) check_notices: BTreeMap<String, Vec<CheckNotice>>,
     /// Tests that flip on unchanged code, learned per workspace.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub test_learning: BTreeMap<String, TestLearning>,
@@ -129,11 +129,11 @@ pub struct State {
     pub(crate) uninstalled_hosts: BTreeMap<String, UninstalledHost>,
     /// Sessions whose presence setting is not the default, by session ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub presence: BTreeMap<String, PresenceSetting>,
+    pub(crate) presence: BTreeMap<String, PresenceSetting>,
     /// Ended sessions whose uncommitted work another session took over, by
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub adoptions: BTreeMap<String, Adoption>,
+    pub(crate) adoptions: BTreeMap<String, Adoption>,
     /// Reserved numbers per repository, then key (ADR 0044); not in `status`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) reservations: BTreeMap<String, BTreeMap<String, Counter>>,
@@ -174,7 +174,7 @@ pub struct State {
     /// in the status reply, one count per workspace, so that `check run`
     /// can read it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub writes: BTreeMap<String, u64>,
+    pub(crate) writes: BTreeMap<String, u64>,
     /// Per workspace, then check ID: the per-test results of the records it
     /// holds, for comparing a later run with them (issue #69). Derived on
     /// replay; not part of the status reply.
@@ -317,6 +317,46 @@ impl State {
 
     pub fn retracted_notices(&self) -> &BTreeMap<String, Vec<RetractedMessage>> {
         &self.retracted_notices
+    }
+
+    pub fn remote_links(&self) -> &BTreeMap<String, RemoteLink> {
+        &self.remote_links
+    }
+
+    pub fn landings(&self) -> &BTreeMap<String, Vec<Landing>> {
+        &self.landings
+    }
+
+    pub fn turns(&self) -> &BTreeMap<String, Turn> {
+        &self.turns
+    }
+
+    pub fn notes(&self) -> &BTreeMap<String, Vec<Note>> {
+        &self.notes
+    }
+
+    pub fn uncoordinated(&self) -> &BTreeMap<String, Vec<UncoordinatedChange>> {
+        &self.uncoordinated
+    }
+
+    pub fn auto_checks(&self) -> &BTreeMap<String, AutoCheck> {
+        &self.auto_checks
+    }
+
+    pub fn check_notices(&self) -> &BTreeMap<String, Vec<CheckNotice>> {
+        &self.check_notices
+    }
+
+    pub fn presence(&self) -> &BTreeMap<String, PresenceSetting> {
+        &self.presence
+    }
+
+    pub fn adoptions(&self) -> &BTreeMap<String, Adoption> {
+        &self.adoptions
+    }
+
+    pub fn writes(&self) -> &BTreeMap<String, u64> {
+        &self.writes
     }
 }
 

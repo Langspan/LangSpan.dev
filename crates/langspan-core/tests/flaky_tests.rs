@@ -41,7 +41,7 @@ fn record(
     rerun: Option<TestResults>,
     now: u64,
 ) -> Outcome {
-    let writes = state.writes.get("work").copied().unwrap_or(0);
+    let writes = state.writes().get("work").copied().unwrap_or(0);
     record_marked(state, id, tree, tests, rerun, Some(writes), now)
 }
 
@@ -150,7 +150,7 @@ fn history(state: &State, test: &str) -> Option<(usize, usize)> {
 
 /// The failures the newest notice for alice carries.
 fn notice_failures(state: &State) -> Vec<TestFailure> {
-    state.check_notices["alice"][0].failures.clone()
+    state.check_notices()["alice"][0].failures.clone()
 }
 
 fn flaky(state: &mut State, name: Option<&str>) -> Vec<langspan_core::FlakyTest> {
@@ -229,7 +229,7 @@ fn a_failure_then_a_pass_after_a_write_is_no_flip() {
 #[test]
 fn a_rerun_after_a_write_recorded_since_its_first_run_is_not_compared() {
     let mut state = ready();
-    let mark = state.writes.get("work").copied().unwrap_or(0);
+    let mark = state.writes().get("work").copied().unwrap_or(0);
     // Written and put back while the rerun ran: the tree is the same, the
     // writes were recorded, and both results arrive together afterwards.
     write(&mut state, "w1");
@@ -830,12 +830,14 @@ fn the_wire_forms_of_flaky_test_commands_outcomes_and_events_are_fixed() {
         ]})
     );
     assert_eq!(
-        serde_json::to_value(&state.check_notices["alice"][0].failures).unwrap(),
+        serde_json::to_value(&state.check_notices()["alice"][0].failures).unwrap(),
         json!([{"test": "net::times_out", "flaky": {"flips": 2, "runs": 2}, "class": "already_failing"}])
     );
     // It failed in c1, from before alice's first write (issue #69).
     assert_eq!(
-        state.check_notices["alice"][0].baseline_check_id.as_deref(),
+        state.check_notices()["alice"][0]
+            .baseline_check_id
+            .as_deref(),
         Some("c1")
     );
 }

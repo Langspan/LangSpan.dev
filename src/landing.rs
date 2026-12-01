@@ -995,7 +995,7 @@ pub fn land(
     // A retry of a request that already landed reports that landing.
     let replayed = |state: &State| {
         state
-            .landings
+            .landings()
             .get(&target.workspace_id)
             .and_then(|landings| landings.iter().find(|l| l.landing_id == request_id))
             .map(|landing| Landed::Landed {

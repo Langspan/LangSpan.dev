@@ -1501,7 +1501,7 @@ fn presence_off_hides_a_sessions_reads_and_searches_from_every_peer() {
         },
         2_100,
     ));
-    assert!(state.presence.is_empty(), "the default is not stored");
+    assert!(state.presence().is_empty(), "the default is not stored");
     assert!(brief(&mut state, "bob", "b2", 2_200).peers.is_empty());
     // The reads are still versions for the session's own stale checks.
     assert!(

@@ -894,7 +894,7 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
         .unwrap();
     assert!(!text.contains("publish_as_branch"), "{text}");
     let mut store = Store::open(&database.path()).expect("an old store opens");
-    let link = &store.state().remote_links["workspace"];
+    let link = &store.state().remote_links()["workspace"];
     assert!(
         !link.publish_as_branch,
         "an old link publishes where it did"

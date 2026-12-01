@@ -215,8 +215,8 @@ fn notes_are_bounded_single_line_and_validated() {
             &[],
         );
     }
-    assert_eq!(state.notes["work"].len(), 64);
-    assert_eq!(state.notes["work"][0].text, "note 69", "newest kept");
+    assert_eq!(state.notes()["work"].len(), 64);
+    assert_eq!(state.notes()["work"][0].text, "note 69", "newest kept");
 }
 
 #[test]

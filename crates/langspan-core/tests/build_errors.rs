@@ -112,7 +112,7 @@ fn failed() -> CheckResult {
 }
 
 fn told<'a>(state: &'a State, session: &str) -> &'a [ErrorBlame] {
-    &state.check_notices[session][0].errors
+    &state.check_notices()[session][0].errors
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn the_editor_of_the_broken_file_is_told_first_and_the_writer_that_it_is_not_the
     assert!(!bob[0].yours, "{bob:?}");
     assert_eq!(bob[0].by, ["alice"]);
     // Carol neither wrote before the run nor edited an error's file.
-    assert!(!state.check_notices.contains_key("carol"));
+    assert!(!state.check_notices().contains_key("carol"));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn an_ended_editor_is_named_but_not_told() {
         },
     );
     record(&mut state, &["bob"], failed(), vec![error_at("src/run.rs")]);
-    assert!(!state.check_notices.contains_key("alice"));
+    assert!(!state.check_notices().contains_key("alice"));
     assert_eq!(told(&state, "bob")[0].by, ["alice"]);
 }
 
@@ -180,7 +180,7 @@ fn an_error_in_a_file_no_session_edited_blames_nobody() {
     record(&mut state, &["bob"], failed(), vec![error_at("src/lib.rs")]);
     let bob = told(&state, "bob");
     assert!(!bob[0].yours && bob[0].by.is_empty(), "{bob:?}");
-    assert!(!state.check_notices.contains_key("alice"));
+    assert!(!state.check_notices().contains_key("alice"));
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn build_errors_are_refused_unless_bounded_and_on_a_failure() {
 fn a_notice_without_build_errors_keeps_its_older_shape() {
     let mut state = ready();
     record(&mut state, &["bob"], failed(), Vec::new());
-    let notice: &CheckNotice = &state.check_notices["bob"][0];
+    let notice: &CheckNotice = &state.check_notices()["bob"][0];
     let json = serde_json::to_value(notice).unwrap();
     assert!(json.get("errors").is_none(), "{json}");
     let parsed: CheckNotice = serde_json::from_value(json).unwrap();

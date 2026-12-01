@@ -428,10 +428,10 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
             },
         );
     }
-    state.notes.insert(
-        "work".into(),
-        (0..64)
-            .map(|n| Note {
+    for n in 0..64 {
+        langspan_core::StatusRecord::Note {
+            key: "work".into(),
+            note: Note {
                 note_id: format!("note-{n}"),
                 workspace_id: "work".into(),
                 author: None,
@@ -440,9 +440,11 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
                 anchor: None,
                 anchor_state: None,
                 tags: Vec::new(),
-            })
-            .collect(),
-    );
+            },
+        }
+        .apply(&mut state)
+        .unwrap();
+    }
     state.messages.insert(
         "work".into(),
         (0..64)
@@ -561,7 +563,7 @@ fn workspace(state: &mut State, workspace: &str, repository: &str) {
 }
 
 fn heard(state: &mut State, participant: &str, name: &str, session: &str, recent: &str, now: u64) {
-    if !state.remote_links.contains_key("work") {
+    if !state.remote_links().contains_key("work") {
         run(
             state,
             "remote",

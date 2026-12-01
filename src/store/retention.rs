@@ -93,7 +93,7 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
             );
         }
     }
-    for turn in state.turns.values() {
+    for turn in state.turns().values() {
         open.insert(
             ("turn", turn.turn_id.clone()),
             format!("the push turn {} onto {}", turn.turn_id, turn.onto),

@@ -272,7 +272,7 @@ fn remember(state: &mut State, id: &str, paths: &[&str]) {
 }
 
 fn notes(state: &State) -> Vec<Note> {
-    state.notes.get("work").cloned().unwrap_or_default()
+    state.notes().get("work").cloned().unwrap_or_default()
 }
 
 #[test]

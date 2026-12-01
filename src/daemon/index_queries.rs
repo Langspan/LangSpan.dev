@@ -241,7 +241,7 @@ fn add_notes_and_checks(
     workspace_id: &str,
     symbols: &mut [langspan_core::SymbolRef],
 ) {
-    let notes = state.notes.get(workspace_id).map(Vec::as_slice);
+    let notes = state.notes().get(workspace_id).map(Vec::as_slice);
     let files: std::collections::BTreeMap<String, String> = symbols
         .iter()
         .map(|symbol| (symbol.path.clone(), symbol.digest.clone()))

@@ -440,7 +440,7 @@ impl Run {
 
     /// The ID of the push turn held for `onto` in `workspace`, if one is.
     fn held(&self, workspace: &str, onto: &str) -> Option<String> {
-        let mut turns = self.state.turns.values();
+        let mut turns = self.state.turns().values();
         turns
             .find(|turn| turn.workspace_id == workspace && turn.onto == onto)
             .map(|turn| turn.turn_id.clone())
@@ -451,7 +451,7 @@ impl Run {
     /// each line within its bound, once each, of the current generation.
     fn turns(&self) -> Result<(), TestCaseError> {
         let mut targets = BTreeMap::new();
-        for turn in self.state.turns.values() {
+        for turn in self.state.turns().values() {
             let target = (&turn.workspace_id, &turn.onto);
             prop_assert!(
                 targets.insert(target, &turn.turn_id).is_none(),
@@ -583,7 +583,7 @@ impl Run {
             due.is_empty(),
             "leases past their deadline stay active: {due:?}"
         );
-        let mut turns = self.state.turns.values();
+        let mut turns = self.state.turns().values();
         let late = turns.find(|turn| turn.expires_at_ms <= self.now_ms);
         prop_assert!(late.is_none(), "a turn outlives its deadline: {late:?}");
         let again = expiry_events(&self.state, self.now_ms);
@@ -594,7 +594,7 @@ impl Run {
     /// Property 6 at the end: at the latest deadline, every lease has ended.
     fn all_end(&mut self) -> Result<(), TestCaseError> {
         let leases = self.state.leases.values().map(|lease| lease.expires_at_ms);
-        let turns = self.state.turns.values().map(|turn| turn.expires_at_ms);
+        let turns = self.state.turns().values().map(|turn| turn.expires_at_ms);
         self.now_ms = self.now_ms.max(leases.chain(turns).max().unwrap_or(0));
         for event in expiry_events(&self.state, self.now_ms) {
             self.record(event)?;
@@ -607,7 +607,7 @@ impl Run {
             .map(|lease| lease.lease_id.as_str())
             .collect();
         prop_assert!(held.is_empty(), "leases never end: {held:?}");
-        let turns = &self.state.turns;
+        let turns = &self.state.turns();
         prop_assert!(turns.is_empty(), "turns never end: {turns:?}");
         Ok(())
     }

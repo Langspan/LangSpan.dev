@@ -358,7 +358,7 @@ fn invalid_observations_are_rejected_without_events_and_events_replay() {
     assert!(wire.contains(r#""uncoordinated_changed""#), "{wire}");
     let mut replay = state.clone();
     apply(&mut replay, &serde_json::from_str(&wire).unwrap()).unwrap();
-    assert_eq!(replay.uncoordinated["work"].len(), 1);
+    assert_eq!(replay.uncoordinated()["work"].len(), 1);
     let mut invalid = serde_json::to_value(&decision.events[0]).unwrap();
     invalid["change"]["generation"] = json!(2);
     let mut other = state.clone();

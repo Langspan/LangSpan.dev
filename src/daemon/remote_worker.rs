@@ -445,8 +445,8 @@ pub(super) fn remote_worker(
         else {
             continue;
         };
-        linked.retain(|workspace_id, _| state.remote_links.contains_key(workspace_id));
-        for (workspace_id, link) in &state.remote_links {
+        linked.retain(|workspace_id, _| state.remote_links().contains_key(workspace_id));
+        for (workspace_id, link) in state.remote_links() {
             let Some(workspace) = state.workspaces.get(workspace_id) else {
                 continue;
             };

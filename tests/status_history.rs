@@ -557,7 +557,7 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
 
     // And the pages put back exactly what the coordinator holds.
     let whole = client::full_state(&f.state_dir()).unwrap();
-    assert_eq!(whole.auto_checks["w"].argv, largest_auto_check());
+    assert_eq!(whole.auto_checks()["w"].argv, largest_auto_check());
     let known = &whole.activity["big"].known;
     assert_eq!(known.len(), 128);
     assert!(known.iter().all(|version| version.path.len() > 490));
@@ -608,7 +608,7 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     })
     .unwrap();
     assert!(pages > 3, "the check was read in one page");
-    assert_eq!(whole.auto_checks["w"].argv, changed);
+    assert_eq!(whole.auto_checks()["w"].argv, changed);
     assert_eq!(whole.activity["big"].known.len(), 128);
 }
 

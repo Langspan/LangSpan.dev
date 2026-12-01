@@ -61,7 +61,7 @@ impl Told {
                 .filter(|intent| current(intent.generation))
                 .cloned()
                 .collect(),
-            notes: (state.notes.iter())
+            notes: (state.notes().iter())
                 .filter(|(workspace, _)| here(workspace))
                 .flat_map(|(_, notes)| notes.iter().cloned())
                 .collect(),
