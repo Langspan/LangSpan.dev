@@ -1,7 +1,7 @@
 use super::*;
 use langspan_core::{Briefing, Note, PeerWork, PresencePath, RecentPath, StaleRead};
 
-fn peer(id: &str, paths: &[String]) -> PeerWork {
+pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
     PeerWork {
         session_id: format!("codex.{id}"),
         workspace_id: "w".into(),
@@ -34,7 +34,7 @@ fn peer(id: &str, paths: &[String]) -> PeerWork {
     }
 }
 
-fn briefing(peers: Vec<PeerWork>) -> Briefing {
+pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
     Briefing {
         session_id: "claude-code.me".into(),
         changed: true,
@@ -228,24 +228,7 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
 #[test]
 fn peer_lines_left_out_for_a_check_result_are_not_placed() {
     let mut delivered = briefing(vec![peer("bob", &paths("a", 2, 4))]);
-    delivered.checks = vec![langspan_core::CheckNotice {
-        check_id: "lsh1-auto-check-1".into(),
-        name: "tests".into(),
-        tree_oid: "a".repeat(40),
-        result: langspan_core::CheckResult::Failed { exit_code: 101 },
-        duration_ms: 2300,
-        timed_out_s: None,
-        tail: "failed".into(),
-        failures: Vec::new(),
-        more_failures: false,
-        baseline_check_id: None,
-        fixed: Vec::new(),
-        writers: Vec::new(),
-        interface_grade: None,
-        interface: None,
-        index_incomplete: false,
-        errors: Vec::new(),
-    }];
+    delivered.checks = vec![super::code_briefing_text::failed_check("failed")];
     let (text, placed) = render_briefing_placed(&delivered, PEERS_MINIMUM, None);
     assert!(text.contains(PEERS_NOT_SHOWN), "{text}");
     assert!(placed.peers.is_empty());
