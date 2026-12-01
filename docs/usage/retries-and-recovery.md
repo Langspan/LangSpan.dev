@@ -144,6 +144,10 @@ upgrade the client to read them all.
 | 0.26.0 | 98 | adds `collision_resolved` |
 | 0.27.0 | 98 | none |
 | 0.28.0 | 98 | none |
+| 0.29.0 | 98 | none |
+| 0.29.1 | 98 | none |
+| 0.29.2 | 98 | none |
+| 0.30.0 | 98 | none |
 
 <!-- end generated -->
 

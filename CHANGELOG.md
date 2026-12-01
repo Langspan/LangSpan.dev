@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.30.0](https://github.com/Langspan/LangSpan.dev/compare/v0.29.2...v0.30.0) (2026-12-01)
+
+
+### Features
+
+* land 6 change(s) from trunk ([#989](https://github.com/Langspan/LangSpan.dev/issues/989)) ([333bb48](https://github.com/Langspan/LangSpan.dev/commit/333bb481c9ecb30ca25ee3f1a172d320f7251273))
+
+## [0.29.2](https://github.com/Langspan/LangSpan.dev/compare/v0.29.1...v0.29.2) (2026-12-01)
+
+
+### Bug fixes
+
+* land 4 change(s) from trunk ([#987](https://github.com/Langspan/LangSpan.dev/issues/987)) ([0afc2b4](https://github.com/Langspan/LangSpan.dev/commit/0afc2b4415485659e302d5a80d8f077798ffd6d2))
+
+## [0.29.1](https://github.com/Langspan/LangSpan.dev/compare/v0.29.0...v0.29.1) (2026-12-01)
+
+
+### Bug fixes
+
+* land 1 change(s) from trunk ([#984](https://github.com/Langspan/LangSpan.dev/issues/984)) ([8863991](https://github.com/Langspan/LangSpan.dev/commit/8863991647c7934f8362088fd9f1a249f9859950))
+
+## [0.29.0](https://github.com/Langspan/LangSpan.dev/compare/v0.28.0...v0.29.0) (2026-12-01)
+
+
+### Features
+
+* dispatch an issue through the selected Codex host ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+
+
+### Bug fixes
+
+* a landing waiting for the push turn keeps its place when one poll times out ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* catch-up's deadline is 600 s and --timeout-s sets it ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* hold a write by called name only for a change its session wasn't told ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* keep passive Codex hook sightings quiet before session registration ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* promote --merge counts only the checks the default branch requires ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+* the landing gate refuses only failures the base doesn't have ([671c672](https://github.com/Langspan/LangSpan.dev/commit/671c672fed43af0e2eefa8eb4920c4c14fb34624))
+
 ## [0.28.0](https://github.com/Langspan/LangSpan.dev/compare/v0.27.0...v0.28.0) (2026-11-30)
 
 
