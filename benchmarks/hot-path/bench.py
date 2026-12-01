@@ -27,6 +27,7 @@ Run: python3 -I -B benchmarks/hot-path/bench.py --langspan target/release/langsp
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import platform
@@ -48,14 +49,14 @@ def run(args, cwd=None, data=None):
 
 def build_repo(root, files, dirty):
     os.makedirs(root)
-    run(GIT + ["init", "-q", "--initial-branch=main", root])
+    run(GIT + ["init", "-q", "--initial-branch=main", root]).check_returncode()
     paths = ["src/d%03d/f%05d.rs" % (i % 200, i) for i in range(files)]
     for i, path in enumerate(paths):
         os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
         with open(os.path.join(root, path), "w") as out:
             out.write("pub fn f%d() -> u32 {\n    %d\n}\n" % (i, i))
-    run(GIT + ["add", "."], cwd=root)
-    run(GIT + ["commit", "-q", "-m", "init"], cwd=root)
+    run(GIT + ["add", "."], cwd=root).check_returncode()
+    run(GIT + ["commit", "-q", "-m", "init"], cwd=root).check_returncode()
     for path in paths[:dirty]:
         with open(os.path.join(root, path), "a") as out:
             out.write("// dirty\n")
@@ -90,14 +91,14 @@ def coverage(stderr):
 class Arm:
     """One build under test: its repository, state directory and coordinator."""
 
-    def __init__(self, langspan, base, options):
+    def __init__(self, langspan, base, options, repo_builder=build_repo):
         self.langspan = os.path.abspath(langspan)
         self.base = tempfile.mkdtemp(prefix="hp", dir=base)
         self.root = os.path.join(self.base, "r")
         self.state = os.path.join(self.base, "s")
         self.daemon = None
         os.makedirs(self.state, mode=0o700)
-        self.paths = build_repo(self.root, options.files, options.dirty)
+        self.paths = repo_builder(self.root, options.files, options.dirty)
         self.clean = self.paths[options.dirty:]
         self.daemon = subprocess.Popen(
             [self.langspan, "daemon", "--state-dir", self.state],
@@ -110,15 +111,69 @@ class Arm:
             if run(self.cli + ["status"]).returncode == 0:
                 break
             time.sleep(0.05)
+        else:
+            self.close()
+            raise RuntimeError("fixture coordinator did not become ready")
         self.hook = [self.langspan, "hook", "claude-code", "--state-dir", self.state]
         self.hook += ["--workspace", "bench", "--root", self.root]
         self.results = {name: [] for name in PATHS}
         self.timeouts = {name: 0 for name in PATHS}
-        # Busy: peer sessions each hold an edit on a dirty file.
-        for peer in range(options.peers):
-            session = "peer-%d" % peer
-            run(self.hook, data=self.event(session, "UserPromptSubmit"))
-            run(self.hook, data=self.event(session, "PreToolUse", "Write", self.paths[peer], "p%d" % peer))
+        self.last_coverage = {}
+        self.peers = {"claude-code.peer-%d" % i: self.paths[i] for i in range(options.peers)}
+        self.peer_round = 0
+        self.refresh_after = 0.0
+
+    def peer_grants(self):
+        result = run(self.cli + ["status", "--json"])
+        result.check_returncode()
+        outcome = json.loads(result.stdout)["outcome"]
+        if outcome["type"] != "status" or outcome["summary"].get("omitted_open", 0):
+            raise ValueError("status did not return a complete list of open admissions")
+        grants = {}
+        for key, lease in outcome["state"]["leases"].items():
+            owner = lease["session_id"]
+            if owner in self.peers and lease["status"] == "active":
+                if owner in grants or lease["paths"] != [self.peers[owner]]:
+                    raise ValueError("peer holds more than its one declared file: " + owner)
+                grants[owner] = key
+        return grants
+
+    def mutation(self, args, request, expected):
+        result = run(self.cli + args + ["--request-id", request, "--json"])
+        result.check_returncode()
+        outcome = json.loads(result.stdout)["outcome"]
+        if outcome["type"] != expected:
+            raise ValueError(f"{request}: expected {expected}, saw {outcome['type']}")
+
+    def ready_peers(self, fresh=False):
+        grants = self.peer_grants()
+        if not fresh and grants.keys() == self.peers.keys() and time.monotonic() < self.refresh_after:
+            return grants
+        # Renew outside the timer, while the old grants still have ample time.
+        # Checking their IDs after the sample catches even an unexpected expiry.
+        started = time.monotonic()
+        self.peer_round += 1
+
+        def hold(owner):
+            if owner in grants:
+                lease = grants[owner]
+                self.mutation(["complete", owner, lease], "bench-finish-" + lease, "completed")
+            args = ["admit", owner, self.peers[owner], "--ttl-ms", "60000"]
+            self.mutation(args, f"bench-hold-{self.peer_round}-{owner}", "admitted")
+
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            list(workers.map(hold, sorted(self.peers)))
+        grants = self.peer_grants()
+        if grants.keys() != self.peers.keys():
+            raise ValueError(f"expected {len(self.peers)} active peer grants, saw {len(grants)}")
+        self.refresh_after = started + 20
+        return grants
+
+    def start_peers(self):
+        self.mutation(["workspace", "add", "bench", self.root], "bench-workspace", "workspace")
+        for owner in self.peers:
+            self.mutation(["session", "start", owner, "bench"], "bench-register-" + owner, "session")
+        return self.ready_peers()
 
     def event(self, session, name, tool=None, path=None, call=None):
         body = {"session_id": session, "cwd": self.root, "hook_event_name": name, "prompt": "benchmark"}
@@ -145,9 +200,11 @@ class Arm:
             self.timeouts[path] += 1
         elif expect and found not in expect:
             raise SystemExit("%s: coverage %r, wanted one of %s" % (path, found, expect))
+        self.last_coverage[path] = found or "ok"
         self.results[path].append(elapsed)
 
     def sample(self, i):
+        peers = self.ready_peers()
         target = self.clean[i % len(self.clean)]
         self.timed("process_floor", [self.langspan, "--version"])
         self.timed("prompt", self.hook, self.event(ME, "UserPromptSubmit"), ("briefed", "no_briefing"))
@@ -161,6 +218,9 @@ class Arm:
         self.timed("write_done", self.hook, self.event(ME, "PostToolUse", "Write", target, "w%d" % i), finished)
         self.timed("status", self.cli + ["status"])
         self.timed("status_mine", self.cli + ["status", "--mine", "--session", "claude-code." + ME, "--root", self.root])
+
+        if self.peer_grants() != peers:
+            raise ValueError(f"active peer grants changed during sample {i}")
 
     def report(self):
         return {
@@ -192,13 +252,16 @@ def main():
     try:
         # A Unix socket path is limited to about 100 bytes: keep --base short.
         for langspan in options.langspan:
-            arms.append(Arm(langspan, options.base, options))
+            arm = Arm(langspan, options.base, options)
+            arms.append(arm)
+            arm.start_peers()
         for i in range(options.samples):
             for number, arm in enumerate(arms):
                 arm.sample(i)
                 if options.rows:
                     for name in PATHS:
                         row = {"build": number, "path": name, "sample": i, "ms": round(arm.results[name][-1], 3)}
+                        row["coverage"] = arm.last_coverage[name]
                         print(json.dumps(row), file=sys.stderr)
         report = {
             "machine": platform.machine(),

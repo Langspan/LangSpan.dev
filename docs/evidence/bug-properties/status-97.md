@@ -33,3 +33,9 @@ PROPTEST_RNG_SEED=761 PROPTEST_CASES=256 cargo mutants -p langspan-core -j 1 \
   --test-package langspan-core --cargo-test-arg=--test --cargo-test-arg=status \
   -- default_status_projects_open_admissions_and_counts_closed_ones
 ```
+
+## Scope of the projection rule
+
+There is also a source-level induction for the projection at `b65d3f87`, in `crates/langspan-core/src/status.rs` lines 147–160. After any prefix of the immutable lease map, the open map has exactly the active keys in that prefix and the count for each owner equals its number of closed entries. Both maps start empty. Each source key occurs once. For an active entry, insertion under that key preserves every earlier key and every count. For each other disposition, the implementation increments only that owner's count and leaves every key alone. The result follows at the end of the finite map. This argument assumes successful allocation and per-owner counts representable in a u64. It imposes no bound on sequence length beyond those representation limits. It is a manual proof about the pinned loop, with no machine-checked proof claimed.
+
+Default wire replies can later shed parts of a large view. Admission enforcement and any later write occur outside this projection. Actual restart and expiry are reachable in the store integration tests `restart_retains_history_and_intent_but_never_revives_a_grant` and `expiry_is_durable_and_retry_keeps_the_original_outcome`. Both passed in the same gate. The 585-input check and the generated cases remain bounded evidence.
