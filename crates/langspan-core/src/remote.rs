@@ -2,6 +2,7 @@
 //! records, rules, decisions and state changes. `decide` and `apply` in
 //! `lib.rs` call the `decide_*` and `apply_*` functions here.
 
+use crate::observation::ensure;
 use crate::*;
 
 /// One session's work as its owner's daemon publishes it to teammates.
@@ -212,11 +213,19 @@ fn remote_key(workspace_id: &str, participant: &str) -> String {
     format!("{workspace_id}:{participant}")
 }
 
-fn remote_link<'a>(state: &'a State, workspace_id: &str) -> Result<&'a RemoteLink, CoreError> {
-    validate_id(workspace_id, "workspace ID")?;
+fn existing_link<'a>(state: &'a State, workspace: &str) -> Result<&'a RemoteLink, CoreError> {
+    validate_id(workspace, "workspace ID")?;
     state
         .remote_links
-        .get(workspace_id)
+        .get(workspace)
+        .ok_or_else(|| error("remote_not_enabled", "This workspace has never published"))
+}
+
+fn remote_link<'a>(state: &'a State, workspace: &str) -> Result<&'a RemoteLink, CoreError> {
+    validate_id(workspace, "workspace ID")?;
+    state
+        .remote_links
+        .get(workspace)
         .filter(|link| link.enabled)
         .ok_or_else(|| {
             error(
@@ -228,102 +237,84 @@ fn remote_link<'a>(state: &'a State, workspace_id: &str) -> Result<&'a RemoteLin
 
 fn validate_remote_link(state: &State, link: &RemoteLink) -> Result<(), CoreError> {
     validate_id(&link.workspace_id, "workspace ID")?;
-    if !state.workspaces.contains_key(&link.workspace_id) {
-        return Err(error(
-            "workspace_not_found",
-            "Register the workspace before enabling publication",
-        ));
-    }
+    ensure(
+        state.workspaces.contains_key(&link.workspace_id),
+        "workspace_not_found",
+        "Register the workspace before enabling publication",
+    )?;
     validate_id(&link.remote, "Git remote name")?;
-    if link.remote.starts_with(['-', '.']) {
-        return Err(error(
-            "invalid_remote",
-            "A Git remote name starts with a letter, digit or underscore",
-        ));
-    }
+    ensure(
+        !link.remote.starts_with(['-', '.']),
+        "invalid_remote",
+        "A Git remote name starts with a letter, digit or underscore",
+    )?;
     validate_participant(&link.participant, &link.name)?;
-    if link.remote.len() > 64 || link.signature.len() > 64 {
-        return Err(error(
-            "invalid_remote",
-            "A Git remote name is at most 64 characters",
-        ));
-    }
-    Ok(())
+    ensure(
+        link.remote.len() <= 64 && link.signature.len() <= 64,
+        "invalid_remote",
+        "A Git remote name is at most 64 characters",
+    )
 }
 
 fn validate_participant(participant: &str, name: &str) -> Result<(), CoreError> {
-    if !is_hex_digest(participant, 32) || participant.bytes().any(|b| b.is_ascii_uppercase()) {
-        return Err(error(
-            "invalid_participant",
-            "A participant ID is 32 lowercase hexadecimal characters",
-        ));
-    }
-    if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
-        return Err(error(
-            "invalid_participant",
-            "A participant name is 1 to 64 bytes without control characters",
-        ));
-    }
-    Ok(())
+    ensure(
+        is_hex_digest(participant, 32) && !participant.bytes().any(|b| b.is_ascii_uppercase()),
+        "invalid_participant",
+        "A participant ID is 32 lowercase hexadecimal characters",
+    )?;
+    ensure(
+        !name.is_empty() && name.len() <= 64 && !name.chars().any(char::is_control),
+        "invalid_participant",
+        "A participant name is 1 to 64 bytes without control characters",
+    )
 }
 
 /// Everything in a publication came from another machine. Reject the whole
 /// publication rather than keep part of one.
 fn validate_publication(publication: &Publication) -> Result<(), CoreError> {
     validate_participant(&publication.participant, &publication.name)?;
-    if publication.withdrawn && !publication.work.is_empty() {
-        return Err(error(
-            "invalid_publication",
-            "A withdrawn publication lists no sessions",
-        ));
-    }
-    if publication.work.len() > REMOTE_WORK {
-        return Err(error(
-            "invalid_publication",
-            "A publication lists at most 8 sessions",
-        ));
-    }
+    ensure(
+        !publication.withdrawn || publication.work.is_empty(),
+        "invalid_publication",
+        "A withdrawn publication lists no sessions",
+    )?;
+    ensure(
+        publication.work.len() <= REMOTE_WORK,
+        "invalid_publication",
+        "A publication lists at most 8 sessions",
+    )?;
     for work in &publication.work {
         validate_id(&work.host, "host name")?;
         validate_id(&work.session, "session label")?;
-        if work.host.len() > 32
-            || work.session.len() > 16
-            || work.editing.len() > BRIEF_PATHS
-            || work.recent.len() > BRIEF_PATHS
-        {
-            return Err(error(
-                "invalid_publication",
-                "A published session exceeds its size bounds",
-            ));
-        }
+        ensure(
+            work.host.len() <= 32
+                && work.session.len() <= 16
+                && work.editing.len() <= BRIEF_PATHS
+                && work.recent.len() <= BRIEF_PATHS,
+            "invalid_publication",
+            "A published session exceeds its size bounds",
+        )?;
         for path in work.editing.iter().chain(&work.recent) {
             validate_relative_path(path)?;
         }
         if let Some(summary) = &work.summary {
             validate_prompt_summary(summary)?;
         }
-        if let Some(reference) = &work.branch_ref
-            && (reference.len() > 512
-                || reference.chars().any(char::is_control)
-                || !reference
-                    .strip_prefix("refs/heads/")
-                    .is_some_and(|name| !name.is_empty()))
-        {
-            return Err(error(
-                "invalid_branch_ref",
-                "A published branch is a refs/heads/ name without control characters",
-            ));
-        }
+        ensure(
+            work.branch_ref
+                .as_deref()
+                .is_none_or(observation::is_branch_ref),
+            "invalid_branch_ref",
+            "A published branch is a refs/heads/ name without control characters",
+        )?;
     }
-    if publication.messages.len() > REMOTE_MESSAGES
-        || (publication.withdrawn && !publication.messages.is_empty())
-        || messages_bytes(&publication.messages) > REMOTE_MESSAGES_BYTES
-    {
-        return Err(error(
-            "invalid_publication",
-            "A publication carries at most 8 messages in 6 KiB",
-        ));
-    }
+    ensure(
+        publication.messages.len() <= REMOTE_MESSAGES
+            && (!publication.withdrawn || publication.messages.is_empty())
+            && messages_bytes(&publication.messages) <= REMOTE_MESSAGES_BYTES,
+        "invalid_publication",
+        "A publication carries at most 8 messages in 6 KiB",
+    )?;
     for message in &publication.messages {
         validate_remote_message(message)?;
     }
@@ -332,17 +323,15 @@ fn validate_publication(publication: &Publication) -> Result<(), CoreError> {
 
 fn validate_remote_message(message: &RemoteMessage) -> Result<(), CoreError> {
     validate_request_id(&message.message_id)?;
-    if message.text.trim().is_empty()
-        || message.text.len() > MESSAGE_BYTES
-        || message.text.chars().any(char::is_control)
-        || message.paths.len() > BRIEF_PATHS
-        || message.from.as_ref().is_some_and(|from| from.len() > 41)
-    {
-        return Err(error(
-            "invalid_publication",
-            "A published message is one line of 1 to 400 bytes about at most 8 files",
-        ));
-    }
+    ensure(
+        !message.text.trim().is_empty()
+            && message.text.len() <= MESSAGE_BYTES
+            && !message.text.chars().any(char::is_control)
+            && message.paths.len() <= BRIEF_PATHS
+            && message.from.as_ref().is_none_or(|from| from.len() <= 41),
+        "invalid_publication",
+        "A published message is one line of 1 to 400 bytes about at most 8 files",
+    )?;
     if let Some(from) = &message.from {
         validate_id(from, "session label")?;
     }
@@ -371,52 +360,48 @@ fn json_string_bytes(text: &str) -> usize {
 /// The encoded size of a `messages` array, as `serde_json` writes it.
 pub fn messages_bytes(messages: &[RemoteMessage]) -> usize {
     // `[a,b]` and `{a,b}`: the items, a comma between each two, two brackets.
-    let list = |sizes: Vec<usize>| 2 + sizes.iter().sum::<usize>() + sizes.len().saturating_sub(1);
+    fn list(sizes: impl Iterator<Item = usize>) -> usize {
+        let (count, sum) = sizes.fold((0usize, 0usize), |(n, s), v| (n + 1, s + v));
+        2 + sum + count.saturating_sub(1)
+    }
     // `"name":value`
     let field = |name: &str, value: usize| name.len() + 3 + value;
-    list(
-        messages
-            .iter()
-            .map(|message| {
-                let mut fields = vec![field("message_id", json_string_bytes(&message.message_id))];
-                fields.extend(
-                    message
-                        .from
-                        .as_deref()
-                        .map(|from| field("from", json_string_bytes(from))),
-                );
-                fields.extend(
-                    message
-                        .to
-                        .as_deref()
-                        .map(|to| field("to", json_string_bytes(to))),
-                );
-                fields.push(field("text", json_string_bytes(&message.text)));
-                if !message.paths.is_empty() {
-                    let paths = message
-                        .paths
-                        .iter()
-                        .map(|path| json_string_bytes(path))
-                        .collect();
-                    fields.push(field("paths", list(paths)));
-                }
-                list(fields)
-            })
-            .collect(),
-    )
+    list(messages.iter().map(|m| {
+        let paths = (!m.paths.is_empty())
+            .then(|| field("paths", list(m.paths.iter().map(|p| json_string_bytes(p)))));
+        list(
+            [
+                Some(field("message_id", json_string_bytes(&m.message_id))),
+                m.from
+                    .as_deref()
+                    .map(|s| field("from", json_string_bytes(s))),
+                m.to.as_deref().map(|s| field("to", json_string_bytes(s))),
+                Some(field("text", json_string_bytes(&m.text))),
+                paths,
+            ]
+            .into_iter()
+            .flatten(),
+        )
+    }))
+}
+
+impl RemoteSent {
+    fn in_window(&self, at_ms: u64) -> bool {
+        self.at_ms <= at_ms && at_ms - self.at_ms < REMOTE_MESSAGE_MS
+    }
 }
 
 /// The enabled link that publishes for `workspace_id`: its own, or the one
 /// of another worktree of its repository, which covers it
 /// (`already_published`).
-fn publishing_link<'a>(state: &'a State, workspace_id: &str) -> Option<&'a RemoteLink> {
+fn publishing_link<'a>(state: &'a State, workspace: &str) -> Option<&'a RemoteLink> {
     state
         .remote_links
-        .get(workspace_id)
+        .get(workspace)
         .filter(|link| link.enabled)
         .or_else(|| {
             state.remote_links.values().find(|link| {
-                link.enabled && related_workspace(state, workspace_id, &link.workspace_id)
+                link.enabled && related_workspace(state, workspace, &link.workspace_id)
             })
         })
 }
@@ -426,17 +411,13 @@ fn publishing_link<'a>(state: &'a State, workspace_id: &str) -> Option<&'a Remot
 /// or counted: sent within `REMOTE_MESSAGE_MS` on this clock, newest first.
 /// One stamped later than now (the clock restarted with the machine) counts
 /// as gone.
-fn live_sent<'a>(state: &'a State, workspace_id: &str, now_ms: u64) -> Vec<&'a RemoteSent> {
+fn live_sent<'a>(state: &'a State, workspace: &str, now_ms: u64) -> Vec<&'a RemoteSent> {
     let mut sent: Vec<&RemoteSent> = state
         .remote_sent
         .iter()
-        .filter(|(id, _)| related_workspace(state, workspace_id, id))
+        .filter(|(id, _)| related_workspace(state, workspace, id))
         .flat_map(|(_, sent)| sent)
-        .filter(|sent| {
-            sent.wall_ms.is_none()
-                && sent.at_ms <= now_ms
-                && now_ms - sent.at_ms < REMOTE_MESSAGE_MS
-        })
+        .filter(|sent| sent.wall_ms.is_none() && sent.in_window(now_ms))
         .collect();
     sent.sort_by_key(|sent| core::cmp::Reverse(sent.at_ms));
     sent
@@ -473,6 +454,16 @@ pub(crate) fn apply_clock_anchored(state: &mut State, anchor: &ClockAnchor) {
     }
 }
 
+fn to_remote_message(message: &Message) -> RemoteMessage {
+    RemoteMessage {
+        message_id: message.message_id.clone(),
+        from: message.from.as_deref().map(session_label),
+        to: None,
+        text: message.text.clone(),
+        paths: message.paths.clone(),
+    }
+}
+
 /// The send checks of ADR 0041 for a message sent with `--remote`, in its
 /// order. Returns the message as it would leave the machine.
 pub(crate) fn remote_send(
@@ -486,85 +477,62 @@ pub(crate) fn remote_send(
             "This workspace publishes nothing to a remote. To send messages to other machines, the owner runs `langspan remote enable WORKSPACE --name NAME --share-messages on`.",
         )
     })?;
-    if !link.share_messages {
-        return Err(error(
-            "remote_messages_off",
-            "Message sharing is off for this workspace. The owner turns it on with `langspan remote enable ... --share-messages on`. Send without `--remote` to keep the message on this machine.",
-        ));
-    }
-    if !matches!(message.to, Recipient::Everyone {}) {
-        return Err(error(
-            "invalid_message",
-            "A message to other machines goes to every session there; leave out the recipient",
-        ));
-    }
+    ensure(
+        link.share_messages,
+        "remote_messages_off",
+        "Message sharing is off for this workspace. The owner turns it on with `langspan remote enable ... --share-messages on`. Send without `--remote` to keep the message on this machine.",
+    )?;
+    ensure(
+        matches!(message.to, Recipient::Everyone {}),
+        "invalid_message",
+        "A message to other machines goes to every session there; leave out the recipient",
+    )?;
     // Clients redact the text before sending, so a redaction mark is a
     // secret shape the client found. Paths are not rewritten: the daemon
     // refuses a secret-shaped one before this runs (`refuse_secret`).
-    if message.text.contains("[redacted]") || message.paths.iter().any(|p| p.contains("[redacted]"))
-    {
-        return Err(error(
-            "message_secret_shape",
-            "The message holds text that looks like a secret, so it was not sent. Remove that text, or send without `--remote`.",
-        ));
-    }
+    ensure(
+        !message.text.contains("[redacted]")
+            && !message.paths.iter().any(|p| p.contains("[redacted]")),
+        "message_secret_shape",
+        "The message holds text that looks like a secret, so it was not sent. Remove that text, or send without `--remote`.",
+    )?;
     let sent = live_sent(state, &message.workspace_id, now_ms);
+    let oldest_wait = |items: &[&RemoteSent]| {
+        let oldest = items.iter().map(|s| s.at_ms).min().unwrap_or(now_ms);
+        (oldest + REMOTE_MESSAGE_MS)
+            .saturating_sub(now_ms)
+            .div_ceil(60_000)
+    };
     if sent.len() >= REMOTE_MESSAGES {
-        let oldest = sent.iter().map(|sent| sent.at_ms).min().unwrap_or(now_ms);
         return Err(error(
             "remote_messages_quota",
             &format!(
                 "8 messages were sent from this workspace to other machines in the last 30 minutes. A retracted message still counts. The next can be sent in {} minutes.",
-                minutes_until(oldest, now_ms)
+                oldest_wait(&sent)
             ),
         ));
     }
-    let remote = RemoteMessage {
-        message_id: message.message_id.clone(),
-        from: message.from.as_deref().map(session_label),
-        to: None,
-        text: message.text.clone(),
-        paths: message.paths.clone(),
-    };
-    let mut published: Vec<RemoteMessage> = sent
-        .iter()
-        .filter(|sent| !sent.retracted)
-        .map(|sent| sent.message.clone())
-        .collect();
-    published.insert(0, remote.clone());
+    let remote = to_remote_message(message);
+    let active: Vec<&RemoteSent> = sent.iter().copied().filter(|s| !s.retracted).collect();
+    let mut published = Vec::with_capacity(active.len() + 1);
+    published.push(remote.clone());
+    published.extend(active.iter().map(|s| s.message.clone()));
     if messages_bytes(&published) > REMOTE_MESSAGES_BYTES {
-        let oldest = sent
-            .iter()
-            .filter(|sent| !sent.retracted)
-            .map(|sent| sent.at_ms)
-            .min()
-            .unwrap_or(now_ms);
         return Err(error(
             "remote_messages_full",
             &format!(
                 "The messages already published from this workspace leave no room for this one. Send a shorter message, or wait until the oldest leaves the publication in {} minutes.",
-                minutes_until(oldest, now_ms)
+                oldest_wait(&active)
             ),
         ));
     }
     Ok(remote)
 }
 
-/// Whole minutes, rounded up, until a message sent at `at_ms` leaves.
-fn minutes_until(at_ms: u64, now_ms: u64) -> u64 {
-    (at_ms + REMOTE_MESSAGE_MS)
-        .saturating_sub(now_ms)
-        .div_ceil(60_000)
-}
-
 /// A session as a publication names it: host kind and an 8-character prefix.
-fn session_label(session_id: &str) -> String {
-    let (host, id) = session_id.split_once('.').unwrap_or(("agent", session_id));
-    format!(
-        "{}.{}",
-        host.chars().take(32).collect::<String>(),
-        id.chars().take(8).collect::<String>()
-    )
+fn session_label(session: &str) -> String {
+    let (host, id) = dashboard::host_and_prefix(session);
+    format!("{host}.{id}")
 }
 
 pub(crate) fn apply_remote_sent(state: &mut State, message: &Message, at_ms: u64) {
@@ -572,21 +540,11 @@ pub(crate) fn apply_remote_sent(state: &mut State, message: &Message, at_ms: u64
         .remote_sent
         .entry(message.workspace_id.clone())
         .or_default();
-    sent.retain(|held| {
-        held.message.message_id != message.message_id
-            && held.at_ms <= at_ms
-            && at_ms - held.at_ms < REMOTE_MESSAGE_MS
-    });
+    sent.retain(|held| held.message.message_id != message.message_id && held.in_window(at_ms));
     sent.insert(
         0,
         RemoteSent {
-            message: RemoteMessage {
-                message_id: message.message_id.clone(),
-                from: message.from.as_deref().map(session_label),
-                to: None,
-                text: message.text.clone(),
-                paths: message.paths.clone(),
-            },
+            message: to_remote_message(message),
             at_ms,
             retracted: false,
             wall_ms: None,
@@ -607,10 +565,7 @@ pub(crate) fn published_ids<'a>(
         .map(Vec::as_slice)
         .unwrap_or(&[])
         .iter()
-        .filter(|sent| {
-            !sent.retracted
-                && at_ms.is_none_or(|at| sent.at_ms <= at && at - sent.at_ms < REMOTE_MESSAGE_MS)
-        })
+        .filter(|sent| !sent.retracted && at_ms.is_none_or(|at| sent.in_window(at)))
         .map(|sent| sent.message.message_id.as_str())
         .collect()
 }
@@ -627,16 +582,20 @@ pub(crate) fn apply_remote_retracted(state: &mut State, workspace_id: &str, mess
 /// Teammates' messages still owed to `me`, each publication's newest
 /// first: from a fresh publication of a related workspace, addressed to
 /// every machine or to this one, not yet given to this session.
-pub(crate) fn remote_owed(state: &State, me: &Session, now_ms: u64) -> Vec<RemoteMessageView> {
+fn remote_owed<'a>(
+    state: &'a State,
+    me: &'a Session,
+    now_ms: u64,
+) -> impl Iterator<Item = RemoteMessageView> + 'a {
     state
         .remote_peers
         .values()
-        .filter(|peer| {
+        .filter(move |peer| {
             peer.generation == state.generation
                 && now_ms.saturating_sub(peer.received_ms) <= REMOTE_HORIZON_MS
                 && related_workspace(state, &me.workspace_id, &peer.workspace_id)
         })
-        .flat_map(|peer| {
+        .flat_map(move |peer| {
             let key = remote_key(&peer.workspace_id, &peer.publication.participant);
             let mine = state
                 .remote_links
@@ -661,7 +620,6 @@ pub(crate) fn remote_owed(state: &State, me: &Session, now_ms: u64) -> Vec<Remot
                     message: message.clone(),
                 })
         })
-        .collect()
 }
 
 /// An upper bound on the bytes an adapter renders for one remote message,
@@ -716,7 +674,6 @@ pub(crate) fn brief_remote(
         + briefing.trail.as_ref().map_or(0, |_| TRAIL_BYTES);
     let mut room = MESSAGE_BRIEF_BYTES.saturating_sub(used);
     Ok(remote_owed(state, me, now_ms)
-        .into_iter()
         .take(BRIEF_REMOTE_MESSAGES.min(BRIEF_MESSAGES.saturating_sub(briefing.messages.len())))
         .take_while(|view| {
             let cost = remote_cost(view);
@@ -778,17 +735,13 @@ pub(crate) fn apply_remote_message_delivered(
     validate_request_id(message_id)?;
     validate_id(session_id, "session ID")?;
     let key = remote_key(workspace_id, participant);
-    let held: Vec<String> = state
+    let held: BTreeSet<&str> = state
         .remote_peers
         .get(&key)
-        .map(|peer| {
-            peer.publication
-                .messages
-                .iter()
-                .map(|message| message.message_id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+        .into_iter()
+        .flat_map(|peer| &peer.publication.messages)
+        .map(|message| message.message_id.as_str())
+        .collect();
     let delivered = state.remote_delivered.entry(key).or_default();
     match delivered
         .iter_mut()
@@ -807,10 +760,10 @@ pub(crate) fn apply_remote_message_delivered(
     // others the oldest go first, past `REMOTE_DELIVERED_HISTORY`.
     let mut gone = delivered
         .iter()
-        .filter(|entry| !held.contains(&entry.message_id))
+        .filter(|entry| !held.contains(entry.message_id.as_str()))
         .count();
     delivered.retain(|entry| {
-        if gone > REMOTE_DELIVERED_HISTORY && !held.contains(&entry.message_id) {
+        if gone > REMOTE_DELIVERED_HISTORY && !held.contains(entry.message_id.as_str()) {
             gone -= 1;
             return false;
         }
@@ -834,50 +787,30 @@ fn publication(state: &State, link: &RemoteLink, now_ms: u64) -> (Publication, S
         {
             continue;
         }
-        let editing: Vec<String> = state
-            .leases
-            .values()
-            .filter(|lease| {
-                lease.session_id == session.session_id && live_lease(state, lease, now_ms)
-            })
-            .flat_map(|lease| lease.paths.iter().cloned())
-            .collect::<BTreeSet<_>>()
+        let (mut editing, recent_paths, _) = work_paths(state, &session.session_id, now_ms);
+        editing.truncate(BRIEF_PATHS);
+        let recent: Vec<String> = recent_paths
             .into_iter()
             .take(BRIEF_PATHS)
+            .map(|touch| touch.path)
             .collect();
-        let activity = state
+        let summary = state
             .activity
             .get(&session.session_id)
-            .filter(|activity| activity.generation == state.generation);
-        let recent: Vec<String> = activity
-            .map(|activity| {
-                activity
-                    .touched
-                    .iter()
-                    .filter(|touch| now_ms.saturating_sub(touch.at_ms) <= BRIEF_HORIZON_MS)
-                    .map(|touch| touch.path.clone())
-                    .take(BRIEF_PATHS)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ended = activity.is_some_and(|activity| activity.ended);
-        let summary = activity
-            .filter(|activity| {
+            .filter(|a| {
                 link.share_task
-                    && !activity.ended
-                    && now_ms.saturating_sub(activity.last_seen_ms()) <= BRIEF_HORIZON_MS
+                    && a.generation == state.generation
+                    && !a.ended
+                    && now_ms.saturating_sub(a.last_seen_ms()) <= BRIEF_HORIZON_MS
             })
-            .and_then(|activity| activity.summary.clone());
-        if editing.is_empty() && recent.is_empty() && (summary.is_none() || ended) {
+            .and_then(|a| a.summary.clone());
+        if editing.is_empty() && recent.is_empty() && summary.is_none() {
             continue;
         }
-        let (host, id) = session
-            .session_id
-            .split_once('.')
-            .unwrap_or(("agent", &session.session_id));
+        let (host, session_prefix) = dashboard::host_and_prefix(&session.session_id);
         work.push(RemoteWork {
-            host: host.chars().take(32).collect(),
-            session: id.chars().take(8).collect(),
+            host,
+            session: session_prefix,
             branch_ref: state
                 .workspace_git
                 .get(&session.workspace_id)
@@ -902,32 +835,32 @@ fn publication(state: &State, link: &RemoteLink, now_ms: u64) -> (Publication, S
             item.recent.join(",")
         ));
     }
-    let mut publication = Publication {
+    // The adapter publishes the work alone when work and messages together
+    // pass `PUBLICATION_BYTES`: messages never cut the work summary.
+    let messages: Vec<RemoteMessage> = if link.share_messages {
+        live_sent(state, &link.workspace_id, now_ms)
+            .into_iter()
+            .filter(|sent| !sent.retracted)
+            .take(REMOTE_MESSAGES)
+            .map(|sent| sent.message.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for message in &messages {
+        text.push_str(&format!("message|{}\n", message.message_id));
+    }
+    let publication = Publication {
         participant: link.participant.clone(),
         name: link.name.clone(),
         sequence: link.sequence + 1,
         work,
         withdrawn: false,
-        messages: Vec::new(),
+        messages,
     };
-    // The adapter publishes the work alone when work and messages together
-    // pass `PUBLICATION_BYTES`: messages never cut the work summary.
-    if link.share_messages {
-        publication.messages = live_sent(state, &link.workspace_id, now_ms)
-            .into_iter()
-            .filter(|sent| !sent.retracted)
-            .take(REMOTE_MESSAGES)
-            .map(|sent| sent.message.clone())
-            .collect();
-        for message in &publication.messages {
-            text.push_str(&format!("message|{}\n", message.message_id));
-        }
-    }
     (publication, fingerprint(&text))
 }
 
-// The body clones the matched `String`s, as the arm did, and takes each
-// field the arm bound.
 #[allow(clippy::ptr_arg, clippy::too_many_arguments)]
 pub(crate) fn decide_remote_enable(
     state: &State,
@@ -984,11 +917,10 @@ pub(crate) fn decide_remote_enable(
             ),
         ));
     }
-    let events = if previous == Some(&link) {
-        Vec::new()
-    } else {
-        vec![Event::RemoteEnabled { link: link.clone() }]
-    };
+    let events = (previous != Some(&link))
+        .then(|| Event::RemoteEnabled { link: link.clone() })
+        .into_iter()
+        .collect();
     Ok(Decision {
         events,
         outcome: Outcome::RemoteLink { link },
@@ -1000,17 +932,15 @@ pub(crate) fn decide_remote_disable(
     workspace_id: &String,
 ) -> Result<Decision, CoreError> {
     validate_id(workspace_id, "workspace ID")?;
-    let events = if state
+    let events = state
         .remote_links
         .get(workspace_id)
         .is_some_and(|link| link.enabled)
-    {
-        vec![Event::RemoteDisabled {
+        .then(|| Event::RemoteDisabled {
             workspace_id: workspace_id.clone(),
-        }]
-    } else {
-        Vec::new()
-    };
+        })
+        .into_iter()
+        .collect();
     Ok(Decision {
         events,
         outcome: Outcome::RemoteDisabled {
@@ -1036,7 +966,6 @@ pub(crate) fn decide_remote_outbox(
     })
 }
 
-// The body clones the matched `String`s, as the arm did.
 #[allow(clippy::ptr_arg)]
 pub(crate) fn decide_remote_published(
     state: &State,
@@ -1049,23 +978,17 @@ pub(crate) fn decide_remote_published(
 ) -> Result<Decision, CoreError> {
     // A disabled workspace records too: its final "withdrawn"
     // publication, sent where the host refused to delete its ref.
-    validate_id(workspace_id, "workspace ID")?;
-    let link = state
-        .remote_links
-        .get(workspace_id)
-        .ok_or_else(|| error("remote_not_enabled", "This workspace has never published"))?;
-    if *sequence != link.sequence + 1 || signature.len() > 64 {
-        return Err(error(
-            "invalid_sequence",
-            "A publication record must carry the next sequence for its workspace",
-        ));
-    }
-    if payload.len() > PUBLICATION_BYTES {
-        return Err(error(
-            "invalid_payload",
-            "A publication record holds at most 16 KiB of payload",
-        ));
-    }
+    let link = existing_link(state, workspace_id)?;
+    ensure(
+        *sequence == link.sequence + 1 && signature.len() <= 64,
+        "invalid_sequence",
+        "A publication record must carry the next sequence for its workspace",
+    )?;
+    ensure(
+        payload.len() <= PUBLICATION_BYTES,
+        "invalid_payload",
+        "A publication record holds at most 16 KiB of payload",
+    )?;
     // A push to a destination the owner has since left still uses up
     // its sequence, but does not stand for the current one: the
     // signature stays unset so the next pass publishes there.
@@ -1088,7 +1011,6 @@ pub(crate) fn decide_remote_published(
     })
 }
 
-// The body clones the matched `String`s, as the arm did.
 #[allow(clippy::ptr_arg)]
 pub(crate) fn decide_observe_remote(
     state: &State,
@@ -1098,12 +1020,11 @@ pub(crate) fn decide_observe_remote(
 ) -> Result<Decision, CoreError> {
     let link = remote_link(state, workspace_id)?;
     validate_publication(publication)?;
-    if publication.participant == link.participant {
-        return Err(error(
-            "own_publication",
-            "A workspace does not observe its own publication",
-        ));
-    }
+    ensure(
+        publication.participant != link.participant,
+        "own_publication",
+        "A workspace does not observe its own publication",
+    )?;
     let key = remote_key(workspace_id, &publication.participant);
     // A sender's sequence only rises. Within one generation an equal
     // or lower one is a replay or a reordering and changes nothing.
@@ -1111,69 +1032,56 @@ pub(crate) fn decide_observe_remote(
         held.generation != state.generation || held.publication.sequence < publication.sequence
     });
     // A teammate who left, whose host kept the ref: shown as gone.
-    if publication.withdrawn {
-        let held = state.remote_peers.contains_key(&key);
-        return Ok(Decision {
-            events: if held && newer {
-                vec![Event::RemoteForgotten {
-                    workspace_id: workspace_id.clone(),
-                    participant: publication.participant.clone(),
-                }]
-            } else {
-                Vec::new()
-            },
-            outcome: Outcome::RemoteObserved {
-                participant: publication.participant.clone(),
-                accepted: held && newer,
-            },
-        });
-    }
-    let events = if newer {
-        vec![Event::RemoteObserved {
-            peer: RemotePeer {
+    let (accepted, event) = if publication.withdrawn {
+        let accepted = newer && state.remote_peers.contains_key(&key);
+        (
+            accepted,
+            accepted.then(|| Event::RemoteForgotten {
                 workspace_id: workspace_id.clone(),
-                publication: publication.clone(),
-                received_ms: now_ms,
-                generation: state.generation,
-            },
-        }]
+                participant: publication.participant.clone(),
+            }),
+        )
     } else {
-        Vec::new()
+        (
+            newer,
+            newer.then(|| Event::RemoteObserved {
+                peer: RemotePeer {
+                    workspace_id: workspace_id.clone(),
+                    publication: publication.clone(),
+                    received_ms: now_ms,
+                    generation: state.generation,
+                },
+            }),
+        )
     };
     Ok(Decision {
-        events,
+        events: event.into_iter().collect(),
         outcome: Outcome::RemoteObserved {
             participant: publication.participant.clone(),
-            accepted: newer,
+            accepted,
         },
     })
 }
 
 pub(crate) fn decide_remote_withdrawn(
     state: &State,
-    workspace_id: &String,
+    workspace: &str,
 ) -> Result<Decision, CoreError> {
-    validate_id(workspace_id, "workspace ID")?;
-    let link = state
-        .remote_links
-        .get(workspace_id)
-        .ok_or_else(|| error("remote_not_enabled", "This workspace has never published"))?;
-    let pending = !link.enabled && !link.withdrawn;
+    let link = existing_link(state, workspace)?;
+    let events = (!link.enabled && !link.withdrawn)
+        .then(|| Event::RemoteWithdrawn {
+            workspace_id: workspace.to_owned(),
+        })
+        .into_iter()
+        .collect();
     Ok(Decision {
-        events: if pending {
-            vec![Event::RemoteWithdrawn {
-                workspace_id: workspace_id.clone(),
-            }]
-        } else {
-            Vec::new()
-        },
+        events,
         outcome: Outcome::RemoteDisabled {
-            workspace_id: workspace_id.clone(),
+            workspace_id: workspace.to_owned(),
         },
     })
 }
 
-// The body clones the matched `String`s, as the arm did.
 #[allow(clippy::ptr_arg)]
 pub(crate) fn decide_forget_remote(
     state: &State,
@@ -1186,14 +1094,13 @@ pub(crate) fn decide_forget_remote(
         .remote_peers
         .contains_key(&remote_key(workspace_id, participant));
     Ok(Decision {
-        events: if held {
-            vec![Event::RemoteForgotten {
+        events: held
+            .then(|| Event::RemoteForgotten {
                 workspace_id: workspace_id.clone(),
                 participant: participant.clone(),
-            }]
-        } else {
-            Vec::new()
-        },
+            })
+            .into_iter()
+            .collect(),
         outcome: Outcome::RemoteObserved {
             participant: participant.clone(),
             accepted: held,
@@ -1229,7 +1136,6 @@ pub(crate) fn apply_remote_disabled(
     Ok(())
 }
 
-// The body clones the matched `String`, as the arm did.
 #[allow(clippy::ptr_arg)]
 pub(crate) fn apply_remote_published(
     state: &mut State,
@@ -1243,12 +1149,11 @@ pub(crate) fn apply_remote_published(
             "A publication record names a workspace that does not publish",
         )
     })?;
-    if *sequence != link.sequence + 1 || signature.len() > 64 {
-        return Err(error(
-            "invalid_event",
-            "A publication record must carry the next sequence",
-        ));
-    }
+    ensure(
+        *sequence == link.sequence + 1 && signature.len() <= 64,
+        "invalid_event",
+        "A publication record must carry the next sequence",
+    )?;
     link.sequence = *sequence;
     link.signature = signature.clone();
     Ok(())
@@ -1256,17 +1161,15 @@ pub(crate) fn apply_remote_published(
 
 pub(crate) fn apply_remote_observed(state: &mut State, peer: &RemotePeer) -> Result<(), CoreError> {
     validate_publication(&peer.publication)?;
-    if peer.generation != state.generation
-        || !state
-            .remote_links
-            .get(&peer.workspace_id)
-            .is_some_and(|link| link.enabled)
-    {
-        return Err(error(
-            "invalid_event",
-            "A received publication belongs to a publishing workspace in the current generation",
-        ));
-    }
+    ensure(
+        peer.generation == state.generation
+            && state
+                .remote_links
+                .get(&peer.workspace_id)
+                .is_some_and(|link| link.enabled),
+        "invalid_event",
+        "A received publication belongs to a publishing workspace in the current generation",
+    )?;
     state.remote_peers.insert(
         remote_key(&peer.workspace_id, &peer.publication.participant),
         peer.clone(),

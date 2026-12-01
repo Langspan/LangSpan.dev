@@ -8,7 +8,7 @@ use crate::{
     InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
     RemoteLink, RemotePeer, RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity,
     SessionId, SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
-    WorkspaceGit, error,
+    WorkspaceGit, error, is_zero_u64,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -31,14 +31,14 @@ pub struct StatusSummary {
     pub closed_admissions: BTreeMap<String, u64>,
     /// Closed admissions of sessions left out of `closed_admissions` to keep
     /// the answer within one frame.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub other_closed: u64,
     /// Sessions not shown: nothing open and no activity in the last
     /// `STATUS_RECENT_MS`, or left out to keep the answer within one frame.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub omitted_sessions: u64,
     /// Open admissions left out because they alone exceed one frame.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub omitted_open: u64,
     /// Parts of the state left out to keep the answer within one frame, by
     /// field name. Every record is still readable with `status --all`.
@@ -51,25 +51,18 @@ pub struct StatusSummary {
     pub last_hook_age_ms: BTreeMap<String, u64>,
 }
 
-fn is_zero(value: &u64) -> bool {
-    *value == 0
-}
-
-/// `activity` without the keys of what each session was told: bookkeeping
-/// for its next briefing (issue #222); `status --all` has them.
-fn untold(mut activity: BTreeMap<String, SessionActivity>) -> BTreeMap<String, SessionActivity> {
-    for row in activity.values_mut() {
-        row.told = Vec::new();
-    }
-    activity
-}
-
 /// The bounded view: every open admission, the sessions that hold one, were
 /// active within `STATUS_RECENT_MS`, are seen alive, or registered in this
 /// generation and have done nothing yet, and the rest of the current state.
 /// Closed admissions are counted per session in the summary.
 pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
     // Exhaustive, so that a new field must be placed in the view or out of it.
+    // Excluded fields are either `status --all` history (message_history,
+    // retracted_notices), per-request bookkeeping (replying, dropped_messages,
+    // remote_sent, remote_delivered), or derived caches read via their own
+    // commands (reservations, clock_anchor, refusals, path_refusals,
+    // workspace_revisions, renames, trails, kept_tests, first_writes,
+    // write_runs, conflict_waits, unsettled, units, examples, example_offers).
     let State {
         generation,
         workspaces,
@@ -79,7 +72,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         session_liveness,
         workspace_git,
         activity,
-        replying: _,
         remote_links,
         remote_peers,
         checks,
@@ -100,46 +92,28 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         check_notices,
         test_learning,
         uninstalled_hosts,
-        // Recap, the dashboard and briefings show withdrawn messages; the
-        // bounded view shows what is held, and `status --all` has these.
-        message_history: _,
-        retracted_notices: _,
-        // Read by a message status query only.
-        dropped_messages: _,
-        // The outbox shows what would leave; the delivered set is
-        // bookkeeping for the next briefing.
-        remote_sent: _,
-        remote_delivered: _,
         presence,
         adoptions,
-        // Briefings carry other sessions' claims (ADR 0044); the snapshot
-        // keeps the counters. Never part of the status reply.
+        writes,
+        replying: _,
+        message_history: _,
+        retracted_notices: _,
+        dropped_messages: _,
+        remote_sent: _,
+        remote_delivered: _,
         reservations: _,
-        // Derived for the status line; never part of the status reply.
         clock_anchor: _,
         refusals: _,
-        // Derived for a starting session's recent section; likewise.
         path_refusals: _,
-        // Derived for the source index; never part of the status reply.
         workspace_revisions: _,
-        // Derived for `graph symbol --renamed`; likewise.
         renames: _,
         trails: _,
-        // The write generation check runs carry: one count per workspace,
-        // never trimmed.
-        writes,
-        // Derived for comparing check results (issue #69); never part of
-        // the status reply.
         kept_tests: _,
         first_writes: _,
         write_runs: _,
-        // Derived for coordination policies (roadmap B28); read through
-        // their own requests, never part of the status reply.
         conflict_waits: _,
         unsettled: _,
-        // Decided against in admission; never part of the status reply.
         units: _,
-        // Offered in briefings and listed on request (roadmap C11).
         examples: _,
         example_offers: _,
     } = state;
@@ -157,40 +131,38 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
                 .or_default() += 1;
         }
     }
-    let shown = |id: &str, session: &Session| {
+    let shown_sessions = keep(sessions, |id, session| {
+        let id = id.as_str();
         holding.contains(id)
-            || session_liveness.get(id).is_some_and(|liveness| {
-                liveness.status == LivenessStatus::Alive && liveness.generation == *generation
-            })
+            || session_liveness
+                .get(id)
+                .is_some_and(|l| l.status == LivenessStatus::Alive && l.generation == *generation)
             || match activity.get(id) {
-                Some(activity) => {
-                    activity.last_seen_ms().saturating_add(STATUS_RECENT_MS) >= now_ms
-                }
+                Some(a) => a.last_seen_ms().saturating_add(STATUS_RECENT_MS) >= now_ms,
                 None => session.generation == *generation,
             }
-    };
-    let shown_sessions: BTreeMap<SessionId, Session> = sessions
-        .iter()
-        .filter(|(id, session)| shown(id.as_str(), session))
-        .map(|(id, session)| (id.clone(), session.clone()))
-        .collect();
+    });
     summary.omitted_sessions = (sessions.len() - shown_sessions.len()) as u64;
-    let of_shown = |id: &String| shown_sessions.contains_key(id);
     summary.last_hook_age_ms = activity
         .iter()
-        .filter(|(id, activity)| {
-            of_shown(id) && activity.generation == *generation && activity.last_hook_ms > 0
+        .filter(|(id, a)| {
+            shown_sessions.contains_key(*id) && a.generation == *generation && a.last_hook_ms > 0
         })
-        .map(|(id, activity)| (id.clone(), now_ms.saturating_sub(activity.last_hook_ms)))
+        .map(|(id, a)| (id.clone(), now_ms.saturating_sub(a.last_hook_ms)))
         .collect();
+    // Drop `told` (briefing bookkeeping, issue #222); `status --all` has it.
+    let mut view_activity = keep_keys(activity, &shown_sessions);
+    for row in view_activity.values_mut() {
+        row.told = Vec::new();
+    }
     let view = State {
         generation: *generation,
         workspaces: workspaces.clone(),
-        intents: keep(intents, of_shown),
+        intents: keep_keys(intents, &shown_sessions),
         leases: open,
-        session_liveness: keep(session_liveness, of_shown),
+        session_liveness: keep_keys(session_liveness, &shown_sessions),
         workspace_git: workspace_git.clone(),
-        activity: untold(keep(activity, of_shown)),
+        activity: view_activity,
         remote_links: remote_links.clone(),
         remote_peers: remote_peers.clone(),
         checks: checks.clone(),
@@ -208,16 +180,11 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         uncoordinated: uncoordinated.clone(),
         auto_checks: auto_checks.clone(),
         wakes: wakes.clone(),
-        check_notices: keep(check_notices, of_shown),
+        check_notices: keep_keys(check_notices, &shown_sessions),
         test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
-        presence: keep(presence, of_shown),
-        // An adoption is shown with either of its sessions.
-        adoptions: adoptions
-            .iter()
-            .filter(|(from, adoption)| of_shown(from) || of_shown(&adoption.session_id))
-            .map(|(from, adoption)| (from.clone(), adoption.clone()))
-            .collect(),
+        presence: keep_keys(presence, &shown_sessions),
+        adoptions: keep_adoptions(adoptions, &shown_sessions),
         sessions: shown_sessions,
         writes: writes.clone(),
         ..State::default()
@@ -225,14 +192,31 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
     (view, summary)
 }
 
-fn keep<V: Clone>(
-    map: &BTreeMap<String, V>,
-    wanted: impl Fn(&String) -> bool,
-) -> BTreeMap<String, V> {
+fn keep<K: Ord + Clone, V: Clone>(
+    map: &BTreeMap<K, V>,
+    wanted: impl Fn(&K, &V) -> bool,
+) -> BTreeMap<K, V> {
     map.iter()
-        .filter(|(key, _)| wanted(key))
+        .filter(|(key, value)| wanted(key, value))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
+}
+
+fn keep_keys<V: Clone>(
+    map: &BTreeMap<String, V>,
+    sessions: &BTreeMap<SessionId, Session>,
+) -> BTreeMap<String, V> {
+    keep(map, |id, _| sessions.contains_key(id))
+}
+
+/// An adoption is shown with either of its sessions.
+fn keep_adoptions(
+    adoptions: &BTreeMap<String, Adoption>,
+    sessions: &BTreeMap<SessionId, Session>,
+) -> BTreeMap<String, Adoption> {
+    keep(adoptions, |from, adoption| {
+        sessions.contains_key(from) || sessions.contains_key(&adoption.session_id)
+    })
 }
 
 /// One part of the view that may be left out: `trim` empties it in a view
@@ -304,35 +288,16 @@ const TRIMS: [Trim; 27] = [
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
     activity!("activity.looking", looking),
-    // Only the shown sessions' notices are in the view.
+    // Only the shown sessions' notices and adoptions are in the view.
     Trim {
         name: "check_notices",
         trim: |state| take(&mut state.check_notices),
-        restore: |view, full| {
-            view.check_notices = full
-                .check_notices
-                .iter()
-                .filter(|(id, _)| view.sessions.contains_key(*id))
-                .map(|(id, notices)| (id.clone(), notices.clone()))
-                .collect();
-        },
+        restore: |view, full| view.check_notices = keep_keys(&full.check_notices, &view.sessions),
     },
-    // One session can adopt any number of independent ended sessions. Only
-    // the adoptions of sessions in the view are given back.
     Trim {
         name: "adoptions",
         trim: |state| take(&mut state.adoptions),
-        restore: |view, full| {
-            view.adoptions = full
-                .adoptions
-                .iter()
-                .filter(|(from, adoption)| {
-                    view.sessions.contains_key(*from)
-                        || view.sessions.contains_key(&adoption.session_id)
-                })
-                .map(|(from, adoption)| (from.clone(), adoption.clone()))
-                .collect();
-        },
+        restore: |view, full| view.adoptions = keep_adoptions(&full.adoptions, &view.sessions),
     },
     field!("messages", messages),
     field!("workspace_git", workspace_git),
@@ -347,16 +312,7 @@ const TRIMS: [Trim; 27] = [
     // and scan coverage; `workspace list` pages every one.
     Trim {
         name: "workspaces",
-        trim: |state| {
-            let used = referenced_workspaces(state);
-            let before = state.workspaces.len() + state.writes.len() + state.scan_coverage.len();
-            state.workspaces.retain(|id, _| used.contains(id.as_str()));
-            state.writes.retain(|id, _| used.contains(id.as_str()));
-            state
-                .scan_coverage
-                .retain(|id, _| used.contains(id.as_str()));
-            state.workspaces.len() + state.writes.len() + state.scan_coverage.len() < before
-        },
+        trim: trim_unused_workspaces,
         restore: |view, full| {
             view.workspaces = full.workspaces.clone();
             view.writes = full.writes.clone();
@@ -365,18 +321,27 @@ const TRIMS: [Trim; 27] = [
     },
 ];
 
-/// The workspaces a session, open admission, link, turn or landing queue in
-/// `view` belongs to.
-fn referenced_workspaces(view: &State) -> BTreeSet<String> {
-    let sessions = view.sessions.values().map(|session| &session.workspace_id);
-    let leases = view.leases.values().map(|lease| &lease.workspace_id);
-    sessions
-        .chain(leases)
-        .chain(view.remote_links.keys())
-        .chain(view.turns.keys())
-        .chain(view.turn_queues.keys())
+/// Drop workspaces nothing in `view` refers to, along with their write counts
+/// and scan coverage; returns whether anything was dropped.
+fn trim_unused_workspaces(state: &mut State) -> bool {
+    let used: BTreeSet<String> = state
+        .sessions
+        .values()
+        .map(|s| &s.workspace_id)
+        .chain(state.leases.values().map(|l| &l.workspace_id))
+        .chain(state.remote_links.keys())
+        .chain(state.turns.keys())
+        .chain(state.turn_queues.keys())
         .cloned()
-        .collect()
+        .collect();
+    let count = |s: &State| s.workspaces.len() + s.writes.len() + s.scan_coverage.len();
+    let before = count(state);
+    state.workspaces.retain(|id, _| used.contains(id.as_str()));
+    state.writes.retain(|id, _| used.contains(id.as_str()));
+    state
+        .scan_coverage
+        .retain(|id, _| used.contains(id.as_str()));
+    count(state) < before
 }
 
 fn take<T: Default + PartialEq>(value: &mut T) -> bool {
@@ -441,13 +406,11 @@ pub fn shrink_status(
     // Sessions whose admissions were left out hold nothing in the view now,
     // and their workspaces may no longer be referred to.
     shed_idle_sessions(view, summary, &mut fits);
-    for part in TRIMS.iter().filter(|part| part.name == "workspaces") {
-        if !fits(view, summary)
-            && (part.trim)(view)
-            && !summary.omitted.iter().any(|name| name == part.name)
-        {
-            summary.omitted.push(part.name.into());
-        }
+    if !fits(view, summary)
+        && trim_unused_workspaces(view)
+        && !summary.omitted.iter().any(|name| name == "workspaces")
+    {
+        summary.omitted.push("workspaces".into());
     }
 }
 
@@ -458,10 +421,10 @@ fn shed_idle_sessions(
     summary: &mut StatusSummary,
     fits: &mut impl FnMut(&State, &StatusSummary) -> bool,
 ) {
-    let holding: BTreeSet<String> = view
+    let holding: BTreeSet<&str> = view
         .leases
         .values()
-        .map(|lease| lease.session_id.clone())
+        .map(|lease| lease.session_id.as_str())
         .collect();
     let mut idle: Vec<(u64, String)> = view
         .sessions
@@ -475,9 +438,8 @@ fn shed_idle_sessions(
             (last, id.to_string())
         })
         .collect();
-    // Newest last, so that the oldest are popped from the front in chunks.
-    idle.sort();
-    idle.reverse();
+    // Newest first, so the oldest pop from the back in chunks.
+    idle.sort_by(|a, b| b.cmp(a));
     // A chunk is an eighth of what is left, so that a large view needs few
     // measurements and a small one loses no more than it must.
     while !fits(view, summary) && !idle.is_empty() {
@@ -495,227 +457,111 @@ fn shed_idle_sessions(
     }
 }
 
-/// One entry of the state, as `status --all` pages it. `key` is the entry's
-/// key in its state map; list entries are given in their order.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum StatusRecord {
-    Workspace {
-        key: String,
-        workspace: Workspace,
-    },
-    Session {
-        key: String,
-        session: Session,
-    },
-    Intent {
-        key: String,
-        intent: Intent,
-    },
-    Lease {
-        key: String,
-        lease: Lease,
-    },
-    SessionLiveness {
-        key: String,
-        liveness: SessionLiveness,
-    },
-    WorkspaceGit {
-        key: String,
-        git: WorkspaceGit,
-    },
-    Activity {
-        key: String,
-        activity: SessionActivity,
-    },
-    RemoteLink {
-        key: String,
-        link: RemoteLink,
-    },
-    RemotePeer {
-        key: String,
-        peer: RemotePeer,
-    },
-    Check {
-        key: String,
-        check: CheckRecord,
-    },
-    Landing {
-        key: String,
-        landing: Landing,
-    },
-    Turn {
-        key: String,
-        turn: Turn,
-    },
-    TurnWaiter {
-        key: String,
-        waiter: TurnWaiter,
-    },
-    InterfaceNotice {
-        key: String,
-        notice: InterfaceNotice,
-    },
-    Note {
-        key: String,
-        note: Note,
-    },
-    Message {
-        key: String,
-        message: Message,
-    },
-    ScanFailure {
-        key: String,
-        failure: ScanFailure,
-    },
-    ScanCoverage {
-        key: String,
-        coverage: ScanCoverage,
-    },
-    Checkout {
-        key: String,
-        change: CheckoutChange,
-    },
-    AutoCheck {
-        key: String,
-        check: AutoCheck,
-    },
-    CheckNotice {
-        key: String,
-        notice: CheckNotice,
-    },
-    TestLearning {
-        key: String,
-        learning: TestLearning,
-    },
-    UninstalledHost {
-        key: String,
-        host: UninstalledHost,
-    },
-    /// One of the latest messages sent in workspace `key`, with its readers.
-    SentMessage {
-        key: String,
-        message: Message,
-    },
-    /// A withdrawal session `key` has not yet been told about.
-    RetractedNotice {
-        key: String,
-        notice: RetractedMessage,
-    },
-    Presence {
-        key: String,
-        setting: PresenceSetting,
-    },
-    /// Another session took over ended session `key`'s uncommitted lines.
-    Adoption {
-        key: String,
-        adoption: Adoption,
-    },
-    /// A command run in workspace `key` that may explain a checkout change.
-    CheckoutRun {
-        key: String,
-        run: CheckoutRun,
-    },
-    /// Part of one record too large for a page: `text` is its JSON from
-    /// byte `offset`. The parts of a record come in order, the last with
-    /// `last`, and joined they are that record's JSON. A part at offset 0
-    /// starts the record again: it changed while it was being read.
-    Part {
-        text: String,
-        offset: u64,
-        last: bool,
-    },
+/// Single table of record kinds in page order: defines `StatusRecord`,
+/// `KINDS`, `StatusRecord::apply`, and `status_records` so their variants,
+/// wire names, indices, and state fields cannot drift apart.
+macro_rules! status_table {
+    ($( $(#[$meta:meta])* $kind:literal => $variant:ident { $vfield:ident : $vty:ty } : $mode:ident ( $sfield:ident $(, $conv:ident)? ) ),+ $(,)?) => {
+        /// One entry of the state, as `status --all` pages it. `key` is the entry's
+        /// key in its state map; list entries are given in their order.
+        #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        pub enum StatusRecord {
+            $(
+                $(#[$meta])*
+                $variant {
+                    key: String,
+                    $vfield: $vty,
+                },
+            )+
+            /// Part of one record too large for a page: `text` is its JSON from
+            /// byte `offset`. The parts of a record come in order, the last with
+            /// `last`, and joined they are that record's JSON. A part at offset 0
+            /// starts the record again: it changed while it was being read.
+            Part {
+                text: String,
+                offset: u64,
+                last: bool,
+            },
+        }
+
+        const KINDS: &[&str] = &[$($kind),+];
+
+        impl StatusRecord {
+            /// Place this record in `state`, as it was in the state it was read from.
+            /// Applying every page in order rebuilds the state's maps and lists. A
+            /// part is refused: its record is applied once its parts are joined.
+            pub fn apply(self, state: &mut State) -> Result<(), CoreError> {
+                match self {
+                    Self::Part { .. } => {
+                        return Err(error(
+                            "status_part",
+                            "a record part is applied only as the whole record its parts make",
+                        ));
+                    }
+                    $(
+                        Self::$variant { key, $vfield } => {
+                            status_table!(@apply $mode, state.$sfield, key, $vfield $(, $conv)?);
+                        }
+                    )+
+                }
+                Ok(())
+            }
+        }
+
+        fn all_pages<'a>(state: &'a State, after: Option<&Cursor>) -> Vec<Page<'a>> {
+            let mut kind = 0usize;
+            let mut pages = Vec::with_capacity(KINDS.len());
+            $(
+                pages.push(status_table!(@page $mode, kind, &state.$sfield, after, |key, $vfield| {
+                    StatusRecord::$variant { key, $vfield }
+                }));
+                kind += 1;
+            )+
+            let _ = kind;
+            pages
+        }
+    };
+    (@apply map, $field:expr, $key:expr, $val:expr) => { let _ = $field.insert($key, $val); };
+    (@apply map, $field:expr, $key:expr, $val:expr, into) => { let _ = $field.insert($key.into(), $val); };
+    (@apply list, $field:expr, $key:expr, $val:expr) => { $field.entry($key).or_default().push($val); };
+    (@page map, $kind:expr, $field:expr, $after:expr, $make:expr) => { entries($kind, $field, $after, $make) };
+    (@page list, $kind:expr, $field:expr, $after:expr, $make:expr) => { lists($kind, $field, $after, $make) };
 }
 
-/// Record kinds in page order. The cursor names one of these.
-const KINDS: [&str; 28] = [
-    "workspace",
-    "session",
-    "intent",
-    "lease",
-    "session_liveness",
-    "workspace_git",
-    "activity",
-    "remote_link",
-    "remote_peer",
-    "check",
-    "landing",
-    "turn",
-    "turn_waiter",
-    "interface_notice",
-    "note",
-    "message",
-    "scan_failure",
-    "scan_coverage",
-    "checkout",
-    "auto_check",
-    "check_notice",
-    "test_learning",
-    "uninstalled_host",
-    "sent_message",
-    "retracted_notice",
-    "presence",
-    "adoption",
-    "checkout_run",
-];
-
-impl StatusRecord {
-    /// Place this record in `state`, as it was in the state it was read from.
-    /// Applying every page in order rebuilds the state's maps and lists. A
-    /// part is refused: its record is applied once its parts are joined.
-    pub fn apply(self, state: &mut State) -> Result<(), CoreError> {
-        match self {
-            Self::Part { .. } => {
-                return Err(error(
-                    "status_part",
-                    "a record part is applied only as the whole record its parts make",
-                ));
-            }
-            Self::Workspace { key, workspace } => {
-                drop(state.workspaces.insert(key.into(), workspace))
-            }
-            Self::Session { key, session } => drop(state.sessions.insert(key.into(), session)),
-            Self::Intent { key, intent } => drop(state.intents.insert(key, intent)),
-            Self::Lease { key, lease } => drop(state.leases.insert(key, lease)),
-            Self::SessionLiveness { key, liveness } => {
-                drop(state.session_liveness.insert(key, liveness))
-            }
-            Self::WorkspaceGit { key, git } => drop(state.workspace_git.insert(key, git)),
-            Self::Activity { key, activity } => drop(state.activity.insert(key, activity)),
-            Self::RemoteLink { key, link } => drop(state.remote_links.insert(key, link)),
-            Self::RemotePeer { key, peer } => drop(state.remote_peers.insert(key, peer)),
-            Self::Check { key, check } => state.checks.entry(key).or_default().push(check),
-            Self::Landing { key, landing } => state.landings.entry(key).or_default().push(landing),
-            Self::Turn { key, turn } => drop(state.turns.insert(key, turn)),
-            Self::TurnWaiter { key, waiter } => {
-                state.turn_queues.entry(key).or_default().push(waiter)
-            }
-            Self::InterfaceNotice { key, notice } => {
-                state.interface_notices.entry(key).or_default().push(notice)
-            }
-            Self::Note { key, note } => state.notes.entry(key).or_default().push(note),
-            Self::Message { key, message } => state.messages.entry(key).or_default().push(message),
-            Self::ScanFailure { key, failure } => drop(state.scan_failures.insert(key, failure)),
-            Self::ScanCoverage { key, coverage } => drop(state.scan_coverage.insert(key, coverage)),
-            Self::Checkout { key, change } => state.checkouts.entry(key).or_default().push(change),
-            Self::AutoCheck { key, check } => drop(state.auto_checks.insert(key, check)),
-            Self::CheckNotice { key, notice } => {
-                state.check_notices.entry(key).or_default().push(notice)
-            }
-            Self::TestLearning { key, learning } => drop(state.test_learning.insert(key, learning)),
-            Self::UninstalledHost { key, host } => drop(state.uninstalled_hosts.insert(key, host)),
-            Self::SentMessage { key, message } => {
-                state.message_history.entry(key).or_default().push(message)
-            }
-            Self::RetractedNotice { key, notice } => {
-                state.retracted_notices.entry(key).or_default().push(notice)
-            }
-            Self::Presence { key, setting } => drop(state.presence.insert(key, setting)),
-            Self::Adoption { key, adoption } => drop(state.adoptions.insert(key, adoption)),
-            Self::CheckoutRun { key, run } => state.checkout_runs.entry(key).or_default().push(run),
-        }
-        Ok(())
-    }
+status_table! {
+    "workspace"        => Workspace { workspace: Workspace }:          map(workspaces, into),
+    "session"          => Session { session: Session }:                map(sessions, into),
+    "intent"           => Intent { intent: Intent }:                   map(intents),
+    "lease"            => Lease { lease: Lease }:                      map(leases),
+    "session_liveness" => SessionLiveness { liveness: SessionLiveness }: map(session_liveness),
+    "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
+    "activity"         => Activity { activity: SessionActivity }:      map(activity),
+    "remote_link"      => RemoteLink { link: RemoteLink }:             map(remote_links),
+    "remote_peer"      => RemotePeer { peer: RemotePeer }:             map(remote_peers),
+    "check"            => Check { check: CheckRecord }:                list(checks),
+    "landing"          => Landing { landing: Landing }:                list(landings),
+    "turn"             => Turn { turn: Turn }:                         map(turns),
+    "turn_waiter"      => TurnWaiter { waiter: TurnWaiter }:           list(turn_queues),
+    "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
+    "note"             => Note { note: Note }:                         list(notes),
+    "message"          => Message { message: Message }:                list(messages),
+    "scan_failure"     => ScanFailure { failure: ScanFailure }:        map(scan_failures),
+    "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
+    "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
+    "auto_check"       => AutoCheck { check: AutoCheck }:              map(auto_checks),
+    "check_notice"     => CheckNotice { notice: CheckNotice }:         list(check_notices),
+    "test_learning"    => TestLearning { learning: TestLearning }:     map(test_learning),
+    "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
+    /// One of the latest messages sent in workspace `key`, with its readers.
+    "sent_message"     => SentMessage { message: Message }:            list(message_history),
+    /// A withdrawal session `key` has not yet been told about.
+    "retracted_notice" => RetractedNotice { notice: RetractedMessage }: list(retracted_notices),
+    "presence"         => Presence { setting: PresenceSetting }:       map(presence),
+    /// Another session took over ended session `key`'s uncommitted lines.
+    "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),
+    /// A command run in workspace `key` that may explain a checkout change.
+    "checkout_run"     => CheckoutRun { run: CheckoutRun }:            list(checkout_runs),
 }
 
 /// Where one record is in the page order: its kind, its key and, for a
@@ -728,11 +574,15 @@ pub struct StatusPosition {
 }
 
 impl StatusPosition {
+    fn kind_name(&self) -> &'static str {
+        KINDS.get(self.kind).copied().unwrap_or("")
+    }
+
     /// The cursor that resumes after this record: `KIND:INDEX:KEY`. Cursors
     /// are opaque to readers, and only meaningful to the coordinator that
     /// gave them.
     pub fn after(&self) -> String {
-        format!("{}:{}:{}", KINDS[self.kind], self.index, self.key)
+        format!("{}:{}:{}", self.kind_name(), self.index, self.key)
     }
 
     /// The cursor that resumes inside this record, at byte `offset` of its
@@ -741,7 +591,9 @@ impl StatusPosition {
     pub fn within(&self, offset: usize, digest: u64) -> String {
         format!(
             "{}:{}+{offset}+{digest}:{}",
-            KINDS[self.kind], self.index, self.key
+            self.kind_name(),
+            self.index,
+            self.key
         )
     }
 }
@@ -775,9 +627,10 @@ fn parse_cursor(text: &str) -> Result<Cursor, CoreError> {
         return Err(invalid());
     };
     let number = |text: &str| text.parse::<usize>().map_err(|_| invalid());
-    let (index, within) = match index.split('+').collect::<Vec<_>>()[..] {
-        [index] => (number(index)?, None),
-        [index, offset, digest] => (
+    let mut sub = index.split('+');
+    let (index, within) = match (sub.next(), sub.next(), sub.next(), sub.next()) {
+        (Some(index), None, None, None) => (number(index)?, None),
+        (Some(index), Some(offset), Some(digest), None) => (
             number(index)?,
             Some(StatusResume {
                 offset: number(offset)?,
@@ -818,22 +671,24 @@ fn entries<'a, K: Ord + Borrow<str> + Clone + Into<String> + 'a, V: Clone + 'a>(
         Some(after) if after.position.kind == kind => {
             let key = after.position.key.as_str();
             // Resuming inside a record gives that record again.
-            let from = match after.within {
-                Some(_) => Bound::Included(key),
-                None => Bound::Excluded(key),
+            let from = if after.within.is_some() {
+                Bound::Included(key)
+            } else {
+                Bound::Excluded(key)
             };
             map.range::<str, _>((from, Bound::Unbounded))
         }
         _ => map.range::<str, _>(..),
     };
     Box::new(range.map(move |(key, value)| {
+        let key: String = key.clone().into();
         (
             StatusPosition {
                 kind,
                 index: 0,
-                key: key.clone().into(),
+                key: key.clone(),
             },
-            record(key.clone().into(), value.clone()),
+            record(key, value.clone()),
         )
     }))
 }
@@ -898,96 +753,6 @@ pub fn status_records<'a>(
     let resume = after
         .as_ref()
         .and_then(|after| Some((after.position.clone(), after.within?)));
-    let after = after.as_ref();
-    let pages: [Page<'a>; 28] = [
-        entries(0, &state.workspaces, after, |key, workspace| {
-            StatusRecord::Workspace { key, workspace }
-        }),
-        entries(1, &state.sessions, after, |key, session| {
-            StatusRecord::Session { key, session }
-        }),
-        entries(2, &state.intents, after, |key, intent| {
-            StatusRecord::Intent { key, intent }
-        }),
-        entries(3, &state.leases, after, |key, lease| StatusRecord::Lease {
-            key,
-            lease,
-        }),
-        entries(4, &state.session_liveness, after, |key, liveness| {
-            StatusRecord::SessionLiveness { key, liveness }
-        }),
-        entries(5, &state.workspace_git, after, |key, git| {
-            StatusRecord::WorkspaceGit { key, git }
-        }),
-        entries(6, &state.activity, after, |key, activity| {
-            StatusRecord::Activity { key, activity }
-        }),
-        entries(7, &state.remote_links, after, |key, link| {
-            StatusRecord::RemoteLink { key, link }
-        }),
-        entries(8, &state.remote_peers, after, |key, peer| {
-            StatusRecord::RemotePeer { key, peer }
-        }),
-        lists(9, &state.checks, after, |key, check| StatusRecord::Check {
-            key,
-            check,
-        }),
-        lists(10, &state.landings, after, |key, landing| {
-            StatusRecord::Landing { key, landing }
-        }),
-        entries(11, &state.turns, after, |key, turn| StatusRecord::Turn {
-            key,
-            turn,
-        }),
-        lists(12, &state.turn_queues, after, |key, waiter| {
-            StatusRecord::TurnWaiter { key, waiter }
-        }),
-        lists(13, &state.interface_notices, after, |key, notice| {
-            StatusRecord::InterfaceNotice { key, notice }
-        }),
-        lists(14, &state.notes, after, |key, note| StatusRecord::Note {
-            key,
-            note,
-        }),
-        lists(15, &state.messages, after, |key, message| {
-            StatusRecord::Message { key, message }
-        }),
-        entries(16, &state.scan_failures, after, |key, failure| {
-            StatusRecord::ScanFailure { key, failure }
-        }),
-        entries(17, &state.scan_coverage, after, |key, coverage| {
-            StatusRecord::ScanCoverage { key, coverage }
-        }),
-        lists(18, &state.checkouts, after, |key, change| {
-            StatusRecord::Checkout { key, change }
-        }),
-        entries(19, &state.auto_checks, after, |key, check| {
-            StatusRecord::AutoCheck { key, check }
-        }),
-        lists(20, &state.check_notices, after, |key, notice| {
-            StatusRecord::CheckNotice { key, notice }
-        }),
-        entries(21, &state.test_learning, after, |key, learning| {
-            StatusRecord::TestLearning { key, learning }
-        }),
-        entries(22, &state.uninstalled_hosts, after, |key, host| {
-            StatusRecord::UninstalledHost { key, host }
-        }),
-        lists(23, &state.message_history, after, |key, message| {
-            StatusRecord::SentMessage { key, message }
-        }),
-        lists(24, &state.retracted_notices, after, |key, notice| {
-            StatusRecord::RetractedNotice { key, notice }
-        }),
-        entries(25, &state.presence, after, |key, setting| {
-            StatusRecord::Presence { key, setting }
-        }),
-        entries(26, &state.adoptions, after, |key, adoption| {
-            StatusRecord::Adoption { key, adoption }
-        }),
-        lists(27, &state.checkout_runs, after, |key, run| {
-            StatusRecord::CheckoutRun { key, run }
-        }),
-    ];
+    let pages = all_pages(state, after.as_ref());
     Ok((resume, pages.into_iter().flatten()))
 }
