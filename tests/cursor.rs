@@ -1,8 +1,8 @@
 #![cfg(unix)]
 //! The Cursor adapter through the real hook executable, a real daemon and a
-//! real Git repository. The events are the constructed fixtures in
-//! `fixtures/cursor-constructed`: built from Cursor's documentation and the
-//! installed CLI, not captured from a Cursor run (see their README).
+//! real Git repository. Events prefer the real `cursor-agent` capture in
+//! `fixtures/cursor-cli-2026.12.01-2cce722/`, falling back to constructed
+//! fixtures that capture did not replace.
 
 mod support;
 use support::git;
@@ -33,11 +33,17 @@ struct Run {
     reply: Option<Value>,
 }
 
-/// A constructed fixture with its placeholder root replaced by `root`.
+/// A capture or constructed fixture with its placeholder root replaced by `root`.
 fn event(name: &str, root: &Path) -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures/cursor-constructed")
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let captured = base
+        .join("fixtures/cursor-cli-2026.12.01-2cce722")
         .join(name);
+    let path = if captured.is_file() {
+        captured
+    } else {
+        base.join("fixtures/cursor-constructed").join(name)
+    };
     let text = fs::read_to_string(&path).unwrap();
     serde_json::from_str(&text.replace(FIXTURE_ROOT, root.to_str().unwrap())).unwrap()
 }
@@ -486,7 +492,11 @@ fn doctor_reports_the_project_cursor_install() {
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.starts_with("ok "), "{line}");
     assert!(line.contains("6 event(s)"), "{line}");
-    assert!(line.contains("not yet verified on a real Cursor"), "{line}");
+    assert!(
+        line.contains("Cursor CLI verified on cursor-agent 2026.12.01-2cce722"),
+        "{line}"
+    );
+    assert!(line.contains("the editor is not yet verified"), "{line}");
     assert!(
         text.lines().any(|line| line.starts_with("ok ")
             && line.contains("cursor: MCP server `langspan` registered in")),

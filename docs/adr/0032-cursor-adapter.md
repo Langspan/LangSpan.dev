@@ -86,11 +86,17 @@ Both reuse the existing guarded writer:
 
 The ownership marker is a leading `LANGSPAN_MANAGED=cursor:v1 ` variable assignment, not the trailing `# langspan-managed:…` comment the other hosts use. Cursor appends the event to the command as a heredoc, and a trailing comment would swallow that redirection: the event's JSON, which includes a Write's file content, would then run as shell code. A test runs the installed command the way the CLI does, under `sh`, `bash` and `zsh`, with `$(touch …)` in the content, and checks that it is read as data.
 
-`doctor --root` reports Cursor hooks and the project MCP entry when they are installed. It says nothing about Cursor when they are not. Every installer and doctor message says "built from documentation, not yet verified on a real Cursor".
+`doctor --root` reports Cursor hooks and the project MCP entry when they are installed. It says nothing about Cursor when they are not. Installer and doctor messages say the CLI is verified on cursor-agent 2026.12.01-2cce722 and that the editor is not yet verified.
 
 ### Taking a real capture
 
-The capture needs a signed-in Cursor CLI and a workspace Cursor trusts. On 24 November 2026 the CLI was signed in, but the headless run stopped at "Workspace Trust Required". Passing `--trust` to answer for the owner was declined, so no capture exists. The owner takes it:
+A CLI capture for cursor-agent 2026.12.01-2cce722 lives in
+`fixtures/cursor-cli-2026.12.01-2cce722/`. It used `bash scripts/capture-cursor.sh DIR --trust`
+with a signed-in account. `beforeSubmitPrompt` did not fire on those `-p` turns;
+`Delete` was not exercised; Shell was `ls` only. The editor still needs its own capture.
+
+Earlier note (24 November 2026): a headless run stopped at "Workspace Trust Required"
+before `--trust` was allowed. To repeat a CLI capture:
 
 1. Sign in, if not already: `cursor-agent login`. The owner runs this, not LangSpan.
 2. Start the coordinator: `langspan daemon`.
@@ -100,8 +106,8 @@ The capture needs a signed-in Cursor CLI and a workspace Cursor trusts. On 24 No
    - allows only `Shell(ls)` in that repository's `.cursor/cli.json`.
 
    It also prints the trust step. Either open `cursor-agent` in that repository once and choose to trust it, or rerun the script with `--trust`, which passes `--trust` for that one directory.
-4. The script runs one minimal headless turn: `cursor-agent -p --output-format text "Read notes.txt, then change the line 'beta' to 'gamma' in it, then run the shell command ls. Reply with one word: done."`. This should produce `sessionStart`, `beforeSubmitPrompt`, `postToolUse` for `Read`, `preToolUse` and `postToolUse` for `Write`, `preToolUse` and `postToolUse` for `Shell`, and `sessionEnd`.
-5. For a denial, it then holds `notes.txt` from a second session through the CLI and runs a second turn that asks for another edit. That turn should produce a `preToolUse` the adapter denies, and whatever Cursor reports next.
+4. The script runs one minimal headless turn: `cursor-agent -p --output-format text "Read notes.txt, then change the line 'beta' to 'gamma' in it, then run the shell command ls. Reply with one word: done."`. On 2026.12.01-2cce722 this produced `sessionStart`, `postToolUse` for `Read`, `preToolUse` and `postToolUse` for `Write` and `Shell`, and `sessionEnd`. `beforeSubmitPrompt` did not fire under `-p` (see the capture README); keep the hook installed and re-check interactively or in the editor.
+5. For a denial, it then holds `notes.txt` from a second session through the CLI and runs a second turn that asks for another edit. That turn should produce a `preToolUse` the adapter denies, and whatever Cursor reports next. To prove the model saw the refusal or a peer task, use a follow-up prompt that asks for a quote (capture README); the stock `done` reply does not.
 
 The raw events are left in `DIR/capture`, mode `0600`. Before any of them is committed, remove the home path, `user_email`, `transcript_path` and any model text beyond the test prompt. Commit them as `fixtures/cursor-cli-<version>/` with a README, and delete the constructed files they replace.
 
@@ -128,5 +134,5 @@ A capture must confirm:
 - Cursor joins Claude Code and Codex on the same daemon, ID scheme, briefing renderer, spool and installer. Adapter-specific code is the envelope parser and the reply translation.
 - The supported tools give whole-file admission only. Cursor's Write states a whole file, so two sessions editing different functions of one file conflict where Claude Code's `Edit` would not.
 - If Cursor changes its transport, ID format or reply schema, the adapter fails toward no decision. It never fails toward a denial or an approval, except where Cursor itself blocks a reply it cannot read, and the adapter sends only documented fields.
-- Until a capture exists, the README, usage guide, installer and `doctor` all qualify Cursor as "built from documentation, not yet verified on a real Cursor".
+- With the CLI capture in place, the README, usage guide, installer and `doctor` qualify the CLI as verified on cursor-agent 2026.12.01-2cce722 and keep the editor unverified.
 - No between-step delivery (issue #214): the hooks above run at a session's start, a prompt and a tool call, so an interface notice reaches a Cursor session at its next hook call. Claude Code's between-step watcher, which Cursor runs from Claude Code's settings files, ends at once on a Cursor event.

@@ -70,8 +70,10 @@ ok cursor: user-level hooks installed in ~/.cursor/hooks.json for 6 event(s), st
 ok cursor: MCP server `langspan` registered in ~/.cursor/mcp.json, state directory ~/.local/state/langspan.
 ```
 
-These lines show the files are in place, not that Cursor runs the hooks. No
-real Cursor run is recorded yet.
+These lines show the files are in place. A real Cursor CLI capture for
+cursor-agent 2026.12.01-2cce722 is in
+[fixtures/cursor-cli-2026.12.01-2cce722](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md);
+the editor is not yet verified.
 
 ## Remove it
 
@@ -87,8 +89,11 @@ own settings keeps them byte for byte.
 
 ## Limits
 
-- The full hook payloads and Cursor's handling of a refused edit still need
-  a real-host capture. [Cursor adapter verification](https://github.com/Langspan/LangSpan.dev/issues/12)
+- The CLI capture covers held `Write` refusal and Read/Write/Shell lifecycle
+  hooks. Still open: `beforeSubmitPrompt` under `-p`, model quotes of
+  briefings and refusals, a live dual Claude Code + Cursor host turn, and
+  the editor. [Capture README](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md);
+  [issue #12](https://github.com/Langspan/LangSpan.dev/issues/12).
 - The skill is a project rule, so each project needs its own
   `hooks install cursor --skill`.
 

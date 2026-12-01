@@ -453,14 +453,14 @@ fn a_file_that_differs_from_its_indexed_version_is_read_without_refusal() {
     }
 }
 
-/// Cursor's `preToolUse` on `Read`, from its constructed fixture
-/// (`fixtures/cursor-constructed/post-read.json` before the tool ran),
-/// answered in Cursor's `permission` shape. Not yet run on a real host.
+/// Cursor's `preToolUse` on `Read`, from the captured CLI fixture
+/// (`fixtures/cursor-cli-2026.12.01-2cce722/post-read.json` rewritten as a
+/// pre-tool event), answered in Cursor's `permission` shape.
 #[test]
 fn cursor_is_outlined_once_in_its_own_shape() {
     let world = World::new();
     let mut event: Value = serde_json::from_str(include_str!(
-        "../fixtures/cursor-constructed/post-read.json"
+        "../fixtures/cursor-cli-2026.12.01-2cce722/post-read.json"
     ))
     .unwrap();
     event["hook_event_name"] = json!("preToolUse");
