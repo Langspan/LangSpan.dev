@@ -720,16 +720,23 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
         panic!("{response:?}");
     };
     briefing.delta = true;
-    let wire = |granted, named: Option<&[String]>| {
-        String::from_utf8(encode_with(granted, named, &response).unwrap()).unwrap()
+    let check = |label: &str, version, names: Option<&[&str]>| {
+        let expected = names
+            .is_some_and(|names| names.contains(&"delta_briefings"))
+            .then_some(serde_json::Value::Bool(true));
+        let (granted, named) = release_grant(version, names);
+        let bytes = encode_with(granted, named.as_deref(), &response).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            wire.pointer("/outcome/briefing/delta"),
+            expected.as_ref(),
+            "{label}"
+        );
     };
-    let named = ["delta_briefings".to_string()];
-    let sent = wire(Capabilities::negotiate(10, Some(&named)), Some(&named));
-    assert!(sent.contains(r#""delta":true"#), "{sent}");
-    for (release, version, named, _) in RELEASES {
-        let (granted, named) = release_grant(version, named);
-        let sent = wire(granted, named.as_deref());
-        assert!(!sent.contains(r#""delta""#), "{release}: {sent}");
+    check("advertised", 10, Some(&["delta_briefings"]));
+    check("unadvertised", 10, Some(&[]));
+    for (release, version, names, _) in RELEASES {
+        check(release, version, names);
     }
 }
 
