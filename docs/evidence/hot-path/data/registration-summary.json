@@ -1,0 +1,112 @@
+{
+  "blocks": [
+    {
+      "baseline": {
+        "n": 50,
+        "median_ms": 448.6126455,
+        "success_median_ms": 427.62062449999996,
+        "outcomes": {
+          "briefed": 1,
+          "timeout": 2,
+          "no_briefing": 47
+        }
+      },
+      "candidate": {
+        "n": 50,
+        "median_ms": 354.90566650000005,
+        "success_median_ms": 326.220125,
+        "outcomes": {
+          "no_briefing": 46,
+          "timeout": 3,
+          "briefed": 1
+        }
+      }
+    },
+    {
+      "baseline": {
+        "n": 50,
+        "median_ms": 451.08916650000003,
+        "success_median_ms": 440.113959,
+        "outcomes": {
+          "no_briefing": 46,
+          "timeout": 3,
+          "briefed": 1
+        }
+      },
+      "candidate": {
+        "n": 50,
+        "median_ms": 291.281375,
+        "success_median_ms": 289.650292,
+        "outcomes": {
+          "briefed": 1,
+          "no_briefing": 48,
+          "timeout": 1
+        }
+      }
+    }
+  ],
+  "overall": {
+    "baseline": {
+      "n": 100,
+      "median_ms": 451.08916650000003,
+      "success_median_ms": 435.155542,
+      "outcomes": {
+        "briefed": 2,
+        "timeout": 5,
+        "no_briefing": 93
+      }
+    },
+    "candidate": {
+      "n": 100,
+      "median_ms": 305.54875000000004,
+      "success_median_ms": 294.55797900000005,
+      "outcomes": {
+        "no_briefing": 94,
+        "timeout": 4,
+        "briefed": 2
+      }
+    }
+  },
+  "rows": 200,
+  "verified_holders": 200,
+  "speedup_ratio_of_medians": 1.4763246994137595,
+  "paired_stratified_bootstrap_descriptive_95": [
+    1.2501862019472447,
+    1.725649373768958
+  ],
+  "identical_stdout_in_success_pairs": 87,
+  "both_success": 91,
+  "same_coverage_all_pairs": 87,
+  "hyperfine_median_s": {
+    "0-baseline": 0.19933208400000002,
+    "0-candidate": 0.289013416,
+    "1-baseline": 0.7118863750000001,
+    "1-candidate": 0.457594125
+  },
+  "restarts": {
+    "0-baseline": {
+      "coverage": "no_briefing",
+      "ready_s": 0.3476618747226894,
+      "ms": 484.899292,
+      "peers_after_restart": 0
+    },
+    "0-candidate": {
+      "coverage": "no_briefing",
+      "ready_s": 0.11525599984452128,
+      "ms": 604.502625,
+      "peers_after_restart": 0
+    },
+    "1-baseline": {
+      "coverage": "no_briefing",
+      "ready_s": 0.359184083994478,
+      "ms": 689.319458,
+      "peers_after_restart": 0
+    },
+    "1-candidate": {
+      "coverage": "timeout",
+      "ready_s": 1.1079058330506086,
+      "ms": 1508.894125,
+      "peers_after_restart": 0
+    }
+  }
+}

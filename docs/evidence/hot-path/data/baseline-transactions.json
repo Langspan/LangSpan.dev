@@ -1,0 +1,586 @@
+[
+  {
+    "ms": 1504.6131662093103,
+    "counts": {
+      "store_clone": 2,
+      "store_apply": 2,
+      "store_sql": 2,
+      "sqlite_commit": 1,
+      "store_publish": 1,
+      "client_workspace": 1
+    },
+    "times_ms": {
+      "store_clone": 0.032,
+      "store_apply": 0.0,
+      "store_sql": 0.138,
+      "sqlite_commit": 1167.287,
+      "store_publish": 0.142,
+      "client_workspace": 1168.042
+    }
+  },
+  {
+    "ms": 439.19491581618786,
+    "counts": {
+      "store_clone": 8,
+      "store_apply": 8,
+      "store_sql": 8,
+      "sqlite_commit": 8,
+      "store_publish": 8,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 2,
+      "client_graph": 1,
+      "client_brief": 1,
+      "client_other": 1
+    },
+    "times_ms": {
+      "store_clone": 0.082,
+      "store_apply": 0.002,
+      "store_sql": 0.779,
+      "sqlite_commit": 376.725,
+      "store_publish": 0.151,
+      "client_workspace": 41.547,
+      "client_session": 101.085,
+      "client_presence": 38.61,
+      "client_prompt": 41.474,
+      "client_context": 118.549,
+      "client_graph": 2.154,
+      "client_brief": 22.049,
+      "client_other": 18.43
+    }
+  },
+  {
+    "ms": 838.6649158783257,
+    "counts": {
+      "store_clone": 8,
+      "store_apply": 8,
+      "store_sql": 8,
+      "sqlite_commit": 8,
+      "store_publish": 8,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.149,
+      "store_apply": 0.002,
+      "store_sql": 0.527,
+      "sqlite_commit": 653.819,
+      "store_publish": 0.138,
+      "client_workspace": 42.746,
+      "client_session": 208.417,
+      "client_presence": 149.287,
+      "client_prompt": 35.678,
+      "client_context": 172.664,
+      "client_graph": 128.092,
+      "client_brief": 55.44
+    }
+  },
+  {
+    "ms": 761.8042496033013,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.093,
+      "store_apply": 0.002,
+      "store_sql": 0.263,
+      "sqlite_commit": 341.08299999999997,
+      "store_publish": 0.152,
+      "client_workspace": 40.629,
+      "client_session": 57.739,
+      "client_presence": 56.207,
+      "client_prompt": 79.201,
+      "client_context": 55.638,
+      "client_graph": 372.039,
+      "client_brief": 54.302
+    }
+  },
+  {
+    "ms": 1126.0730000212789,
+    "counts": {
+      "store_clone": 8,
+      "store_apply": 8,
+      "store_sql": 8,
+      "sqlite_commit": 8,
+      "store_publish": 8,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.104,
+      "store_apply": 0.002,
+      "store_sql": 0.396,
+      "sqlite_commit": 1038.597,
+      "store_publish": 0.132,
+      "client_workspace": 47.633,
+      "client_session": 52.08,
+      "client_presence": 56.903,
+      "client_prompt": 42.19,
+      "client_context": 583.349,
+      "client_graph": 157.729,
+      "client_brief": 56.631
+    }
+  },
+  {
+    "ms": 1500.4307497292757,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.124,
+      "store_apply": 0.005,
+      "store_sql": 0.503,
+      "sqlite_commit": 1110.019,
+      "store_publish": 0.20800000000000002,
+      "client_workspace": 277.399,
+      "client_session": 0.824,
+      "client_presence": 306.634,
+      "client_prompt": 74.617,
+      "client_context": 751.641,
+      "client_graph": 1.988,
+      "client_brief": 50.5
+    }
+  },
+  {
+    "ms": 365.6564583070576,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.101,
+      "store_apply": 0.002,
+      "store_sql": 0.324,
+      "sqlite_commit": 301.381,
+      "store_publish": 0.506,
+      "client_workspace": 49.307,
+      "client_session": 34.629,
+      "client_presence": 37.029,
+      "client_prompt": 40.568,
+      "client_context": 54.271,
+      "client_graph": 1.327,
+      "client_brief": 93.827
+    }
+  },
+  {
+    "ms": 1506.1525842174888,
+    "counts": {
+      "store_clone": 5,
+      "store_apply": 5,
+      "store_sql": 5,
+      "sqlite_commit": 4,
+      "store_publish": 4,
+      "client_workspace": 1,
+      "client_session": 1
+    },
+    "times_ms": {
+      "store_clone": 0.124,
+      "store_apply": 0.0,
+      "store_sql": 0.195,
+      "sqlite_commit": 1489.5829999999999,
+      "store_publish": 0.105,
+      "client_workspace": 53.298,
+      "client_session": 1444.477
+    }
+  },
+  {
+    "ms": 1510.0282090716064,
+    "counts": {
+      "store_clone": 3,
+      "store_apply": 3,
+      "store_sql": 3,
+      "sqlite_commit": 2,
+      "store_publish": 2,
+      "client_workspace": 1,
+      "client_session": 1
+    },
+    "times_ms": {
+      "store_clone": 0.039,
+      "store_apply": 0.0,
+      "store_sql": 0.045,
+      "sqlite_commit": 82.129,
+      "store_publish": 0.14400000000000002,
+      "client_workspace": 47.18,
+      "client_session": 36.243
+    }
+  },
+  {
+    "ms": 318.20766581222415,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.073,
+      "store_apply": 0.002,
+      "store_sql": 0.246,
+      "sqlite_commit": 227.04899999999998,
+      "store_publish": 0.167,
+      "client_workspace": 198.179,
+      "client_session": 8.521,
+      "client_presence": 4.961,
+      "client_prompt": 6.89,
+      "client_context": 7.02,
+      "client_graph": 5.781,
+      "client_brief": 8.042
+    }
+  },
+  {
+    "ms": 161.16437502205372,
+    "counts": {
+      "store_clone": 8,
+      "store_apply": 8,
+      "store_sql": 8,
+      "sqlite_commit": 8,
+      "store_publish": 8,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.117,
+      "store_apply": 0.002,
+      "store_sql": 1.114,
+      "sqlite_commit": 82.952,
+      "store_publish": 0.48900000000000005,
+      "client_workspace": 10.211,
+      "client_session": 4.376,
+      "client_presence": 3.568,
+      "client_prompt": 14.586,
+      "client_context": 49.862,
+      "client_graph": 2.962,
+      "client_brief": 6.809
+    }
+  },
+  {
+    "ms": 497.30462534353137,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.112,
+      "store_apply": 0.002,
+      "store_sql": 0.47000000000000003,
+      "sqlite_commit": 52.866,
+      "store_publish": 0.103,
+      "client_workspace": 11.025,
+      "client_session": 15.227,
+      "client_presence": 9.286,
+      "client_prompt": 97.657,
+      "client_context": 5.807,
+      "client_graph": 111.362,
+      "client_brief": 11.712
+    }
+  },
+  {
+    "ms": 311.05974968522787,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.125,
+      "store_apply": 0.004,
+      "store_sql": 0.246,
+      "sqlite_commit": 58.752,
+      "store_publish": 0.22999999999999998,
+      "client_workspace": 7.415,
+      "client_session": 27.19,
+      "client_presence": 187.905,
+      "client_prompt": 18.278,
+      "client_context": 7.609,
+      "client_graph": 1.676,
+      "client_brief": 8.335
+    }
+  },
+  {
+    "ms": 423.82516665384173,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.102,
+      "store_apply": 0.001,
+      "store_sql": 0.294,
+      "sqlite_commit": 379.907,
+      "store_publish": 0.438,
+      "client_workspace": 69.558,
+      "client_session": 52.861,
+      "client_presence": 68.815,
+      "client_prompt": 51.794,
+      "client_context": 51.641,
+      "client_graph": 1.187,
+      "client_brief": 88.558
+    }
+  },
+  {
+    "ms": 1506.6935420036316,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 5,
+      "store_publish": 5,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1
+    },
+    "times_ms": {
+      "store_clone": 0.088,
+      "store_apply": 0.001,
+      "store_sql": 0.221,
+      "sqlite_commit": 814.851,
+      "store_publish": 0.068,
+      "client_workspace": 76.862,
+      "client_session": 195.915,
+      "client_presence": 101.576,
+      "client_prompt": 364.003
+    }
+  },
+  {
+    "ms": 1434.0980001725256,
+    "counts": {
+      "store_clone": 8,
+      "store_apply": 8,
+      "store_sql": 8,
+      "sqlite_commit": 8,
+      "store_publish": 8,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.163,
+      "store_apply": 0.002,
+      "store_sql": 0.374,
+      "sqlite_commit": 835.2239999999999,
+      "store_publish": 0.14300000000000002,
+      "client_workspace": 123.322,
+      "client_session": 237.33,
+      "client_presence": 87.454,
+      "client_prompt": 91.541,
+      "client_context": 71.197,
+      "client_graph": 545.147,
+      "client_brief": 232.461
+    }
+  },
+  {
+    "ms": 965.8679580315948,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.095,
+      "store_apply": 0.001,
+      "store_sql": 0.32299999999999995,
+      "sqlite_commit": 456.767,
+      "store_publish": 0.08299999999999999,
+      "client_workspace": 73.341,
+      "client_session": 59.594,
+      "client_presence": 125.202,
+      "client_prompt": 77.175,
+      "client_context": 99.572,
+      "client_graph": 391.116,
+      "client_brief": 24.514
+    }
+  },
+  {
+    "ms": 1110.914292279631,
+    "counts": {
+      "store_clone": 8,
+      "store_apply": 8,
+      "store_sql": 8,
+      "sqlite_commit": 8,
+      "store_publish": 8,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.158,
+      "store_apply": 0.003,
+      "store_sql": 0.381,
+      "sqlite_commit": 619.493,
+      "store_publish": 0.146,
+      "client_workspace": 79.493,
+      "client_session": 282.434,
+      "client_presence": 56.35,
+      "client_prompt": 37.447,
+      "client_context": 33.999,
+      "client_graph": 412.741,
+      "client_brief": 147.893
+    }
+  },
+  {
+    "ms": 345.15758277848363,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.101,
+      "store_apply": 0.001,
+      "store_sql": 0.274,
+      "sqlite_commit": 286.631,
+      "store_publish": 0.16,
+      "client_workspace": 41.849,
+      "client_session": 58.706,
+      "client_presence": 41.168,
+      "client_prompt": 51.973,
+      "client_context": 45.329,
+      "client_graph": 2.793,
+      "client_brief": 53.115
+    }
+  },
+  {
+    "ms": 514.0244578942657,
+    "counts": {
+      "store_clone": 6,
+      "store_apply": 6,
+      "store_sql": 6,
+      "sqlite_commit": 6,
+      "store_publish": 6,
+      "client_workspace": 1,
+      "client_session": 1,
+      "client_presence": 1,
+      "client_prompt": 1,
+      "client_context": 1,
+      "client_graph": 1,
+      "client_brief": 1
+    },
+    "times_ms": {
+      "store_clone": 0.1,
+      "store_apply": 0.001,
+      "store_sql": 0.224,
+      "sqlite_commit": 406.474,
+      "store_publish": 0.20600000000000002,
+      "client_workspace": 195.945,
+      "client_session": 42.471,
+      "client_presence": 48.14,
+      "client_prompt": 73.756,
+      "client_context": 30.752,
+      "client_graph": 41.338,
+      "client_brief": 20.198
+    }
+  }
+]

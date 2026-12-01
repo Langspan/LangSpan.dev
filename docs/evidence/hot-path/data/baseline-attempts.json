@@ -1,0 +1,102 @@
+[
+  {
+    "ms": 414.48479100000003,
+    "cpu_ms": 33.230999999999995,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 398.51625,
+    "cpu_ms": 34.916,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 501.0475830000001,
+    "cpu_ms": 39.998999999999995,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 991.2642500000001,
+    "cpu_ms": 49.691,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 767.1247920000001,
+    "cpu_ms": 36.773,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 694.3902500000002,
+    "cpu_ms": 44.61999999999999,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 581.670458,
+    "cpu_ms": 45.004999999999995,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 1506.7241250000002,
+    "cpu_ms": 29.223,
+    "coverage": "timeout"
+  },
+  {
+    "ms": 1506.7506660000001,
+    "cpu_ms": 26.608999999999998,
+    "coverage": "timeout"
+  },
+  {
+    "ms": 1387.5516670000002,
+    "cpu_ms": 26.949,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 1507.112833,
+    "cpu_ms": 42.283,
+    "coverage": "timeout"
+  },
+  {
+    "ms": 1090.349167,
+    "cpu_ms": 33.995,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 283.083791,
+    "cpu_ms": 45.032,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 485.18333300000006,
+    "cpu_ms": 34.38099999999999,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 407.59879200000006,
+    "cpu_ms": 35.236999999999995,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 333.276292,
+    "cpu_ms": 28.790999999999997,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 354.209666,
+    "cpu_ms": 43.02,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 499.074,
+    "cpu_ms": 40.938,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 476.121167,
+    "cpu_ms": 32.339999999999996,
+    "coverage": "no_briefing"
+  },
+  {
+    "ms": 321.118458,
+    "cpu_ms": 30.044999999999998,
+    "coverage": "no_briefing"
+  }
+]

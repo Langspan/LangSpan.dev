@@ -17,8 +17,7 @@ code private to the crate is compiled into the library's own tests from a
 
 "Fails without the fix" means the test was run on a copy of `trunk` with the
 fix's logic reverted by hand in one place (the mutation named), and it failed.
-The pre-fix commit itself wasn't built: the code around each fix has changed
-since. "Not shown" means no such run was made.
+Most entries use that mutation alone. For #97, #687 and #888 the same test also ran on the historical parent and fixed child. "Not shown" means no such run was made.
 
 ## What the status column means
 
@@ -41,7 +40,7 @@ since. "Not shown" means no such run was made.
 | #4 | 135cfdf6 | A failed Git step's error keeps Git's own message. | Needs a process | A Git repository whose `.git` can't be written. |
 | #8 | 3aad52bf | A check's recorded command line holds no secret once stored, nor when a record stored earlier is read. | Property test | `redact::a_bounded_field_holds_no_secret_and_stays_within_its_bound` and `a_stored_check_command_is_redacted_when_read`. Each fails without the fix (mutations: a check's command line not redacted; a stored one not redacted when read). |
 | #95 | a7e21f69 | Redacting a bounded field keeps it within its bound and is a fixed point. | Property test | `redact::a_bounded_field_holds_no_secret_and_stays_within_its_bound`, for prompt and intent summaries and check and checkout command lines. Fails without the fix (mutation: redaction not bounded). |
-| #97 | a7e21f69 | A status reply's size doesn't grow with completed history. | Planned | `langspan_core::status_view` and `status_records` paging. |
+| #97 | a7e21f69 | Default status lists open admissions and counts closed ones by owner. | Property test and historical replay | See [the projection check](status-97.md). Full paging and frame limits have separate integration tests. |
 | #98 | 75ecd1f5 | A formatter's rewrite keeps each line's author. | Property test | `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Fails without the fix (mutation: an overlapped command credits no session's lines). |
 | #99 | 75ecd1f5 | A hunk's owner depends on who wrote its lines, not on the rest of the file. | Needs a process | `file_owners` reads the reflog; a Git repository with two sessions' journal entries. |
 | #101 | bb75626f | A file a session created stays that session's. | Needs a process | Same cause and fix as #98; a Git repository and a state directory. |
@@ -103,7 +102,7 @@ since. "Not shown" means no such run was made.
 | #662 | 82df05c1 | — | None | Release fixture helper in `tests/protocol.rs`. |
 | #685 | 5b1fd7c1 | `commit --mine PATH` never commits another session's line. | Needs a process | A Git repository and two sessions' journal entries. |
 | #686 | f531fbd5 | A session's own writes stay in its concern set. | Planned | `langspan_core::briefing_concern`. |
-| #687 | 689dc815 | A shrunk status fits its bound whenever its untrimmed part does. | Planned | `langspan_core::shrink_status`. |
+| #687 | 689dc815 | When the live records fit, briefing history and old workspaces cannot displace holders. | Property test | [Broken parent, fixed child, four regressions and mutation run](status-687.md). |
 | #688 | bf663f74 | One hunk `commit --mine` can't attribute doesn't block the session's other hunks. | Needs a process | A Git repository with a mixed hunk. |
 | #689 | f45a859a, caf36e39 | A golden update or tree-wide formatter is seen whatever surrounds it; a joined line is credited to both its authors. | Property test | `shell::git_push::properties::a_tree_wide_rewrite_reaches_the_workspace` and `reformat::properties::a_reformat_is_credited_to_the_authors_of_the_lines_it_replaces`. Both fail without the fix (mutations: `LANGSPAN_UPDATE_GOLDEN` not recognized; a joined line credited to none). |
 | #700 | 2509f52c | Chaining in batches gives the chain that folding every link gives. | Needs a process | A temporary SQLite store. |
@@ -112,3 +111,4 @@ since. "Not shown" means no such run was made.
 | #714 | dd4b9b1a | A session in an open reply is active. | Planned | The core dashboard view over generated prompts and stops. |
 | #726 | 9fe2f74b | A registration takes over a workspace only from a deleted root of the same repository. | Needs a process | A Git repository and a second checkout. |
 | #737 | b33f3891 | A commit that removes a live peer's line is held. | Needs a process | Two sessions in one Git repository. |
+| #888 | 54a62dd2 | Default status fits its byte budget and omitted scan diagnoses can be restored on request. | Property test and historical replay | [Historical replay and minimized cases](status-888.md). |
