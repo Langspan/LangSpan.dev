@@ -223,15 +223,21 @@ fn transfer(
     }
 }
 
-/// For tests only: `LANGSPAN_TEST_INDEX_REPORT_DELAY_MS`, at most 5 s,
-/// holds an index pass's notices that long before they are reported, so
-/// a test can move or remove the workspace in between. Not a setting: it
-/// is undocumented for users and only delays what the indexer reports.
-fn report_delay() -> Duration {
-    std::env::var("LANGSPAN_TEST_INDEX_REPORT_DELAY_MS")
-        .ok()
-        .and_then(|text| text.parse::<u64>().ok())
-        .map_or(Duration::ZERO, |ms| Duration::from_millis(ms.min(5000)))
+/// A fixture can hold reports after a pass and release them by removing
+/// the gate file. Stop the worker if the fixture never releases it.
+fn wait_to_report(gate: Option<&Path>) -> bool {
+    let Some(gate) = gate else {
+        return true;
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while gate.exists() {
+        if Instant::now() >= deadline {
+            eprintln!(r#"{{"level":"error","event":"index_report_gate_timed_out"}}"#);
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 /// The indexer's index, opened with its schema complete. The daemon calls
@@ -274,6 +280,8 @@ pub(super) fn index_worker(
         }
     };
     index.set_files_per_pass(files_per_pass());
+    let report_gate = std::env::var_os("LANGSPAN_TEST_INDEX_REPORT_GATE");
+    let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut anchor_checks: u64 = 0;
     let mut next_retain = Instant::now();
@@ -327,8 +335,8 @@ pub(super) fn index_worker(
         ) {
             Ok(notices) => {
                 last_failure = None;
-                if !notices.is_empty() {
-                    std::thread::sleep(report_delay());
+                if !notices.is_empty() && !wait_to_report(report_gate) {
+                    return;
                 }
                 for notice in notices {
                     // One request per transition of the file in one index

@@ -94,6 +94,7 @@ impl World {
     fn start_daemon(&mut self) {
         self.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
+                .current_dir(&self.base)
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
                 .args(["daemon", "--state-dir"])
@@ -1795,16 +1796,13 @@ fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_i
     assert!(notices.get("app").is_none(), "{notices:#}");
 }
 
-/// How long the daemon holds the indexer's notices after a pass, for the
-/// tests below: far longer than the switch or removal they make meanwhile,
-/// a clone and one or two CLI calls.
-const REPORT_DELAY_MS: u64 = 750;
+const REPORT_GATE: &str = "hold-index-report";
 
-/// A world whose indexer reports `REPORT_DELAY_MS` after each pass.
-fn slow_reporting_world() -> World {
+/// A world whose indexer can hold notices after committing an index pass.
+fn gated_reporting_world() -> World {
     let w = World::with_daemon_env(vec![(
-        "LANGSPAN_TEST_INDEX_REPORT_DELAY_MS",
-        REPORT_DELAY_MS.to_string(),
+        "LANGSPAN_TEST_INDEX_REPORT_GATE",
+        REPORT_GATE.to_owned(),
     )]);
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
@@ -1855,10 +1853,10 @@ fn a_delayed_notice_is_recorded(w: &World) {
 /// checkout the workspace no longer is, and the state owner refuses it.
 #[test]
 fn an_index_pass_reporting_after_a_switch_records_no_notice() {
-    let w = slow_reporting_world();
+    let w = gated_reporting_world();
     a_delayed_notice_is_recorded(&w);
-    // Prepare the target checkout before triggering the delayed index pass so
-    // `git clone` does not race the indexer's report delay.
+    fs::write(w.base.join(REPORT_GATE), "").unwrap();
+    change_upload(&w, "stale: u16");
     let clone = w.base.join("clone");
     git(
         &w.base,
@@ -1869,7 +1867,6 @@ fn an_index_pass_reporting_after_a_switch_records_no_notice() {
             clone.to_str().unwrap(),
         ],
     );
-    change_upload(&w, "stale: u16");
     let (code, text) = w.cli(&[
         "workspace",
         "move",
@@ -1883,25 +1880,26 @@ fn an_index_pass_reporting_after_a_switch_records_no_notice() {
     no_stale_notice(&w);
 }
 
-/// Past the time the stale pass reports in, no notice of it is recorded.
+/// Export runs on the indexer after it reports the previous pass. A
+/// successful export also confirms that it indexed the new registration.
 fn no_stale_notice(w: &World) {
-    support::holds_for(
-        "no notice from the stale pass",
-        Duration::from_millis(REPORT_DELAY_MS + 1500),
-        || {
-            let notices = noticed(w);
-            assert!(!notices.contains("stale: u16"), "{notices}");
-            true
-        },
-    );
+    fs::remove_file(w.base.join(REPORT_GATE)).unwrap();
+    let file = w.base.join("after-switch.jsonl");
+    support::wait_for("an export of the new registration", WAIT, || {
+        let (code, text) = w.cli(&["graph", "export", "app", "--out", file.to_str().unwrap()]);
+        if code == 0 { Ok(()) } else { Err(text) }
+    });
+    let notices = noticed(w);
+    assert!(!notices.contains("stale: u16"), "{notices}");
 }
 
 /// The same for a workspace removed and registered again at the same root:
 /// the pass was of its earlier lifetime.
 #[test]
 fn an_index_pass_reporting_after_removal_and_registration_again_records_no_notice() {
-    let w = slow_reporting_world();
+    let w = gated_reporting_world();
     a_delayed_notice_is_recorded(&w);
+    fs::write(w.base.join(REPORT_GATE), "").unwrap();
     change_upload(&w, "stale: u16");
     let (code, text) = w.cli(&[
         "workspace",
