@@ -84,7 +84,8 @@ def main():
     base = tempfile.mkdtemp(prefix="nl", dir=options.base)
     root, state = os.path.join(base, "r"), os.path.join(base, "s")
     os.makedirs(os.path.join(root, "src"))
-    os.makedirs(state, mode=0o700)
+    # Let `langspan daemon` create `state` owner-only rather than pre-creating
+    # it with `os.makedirs(..., mode=0o700)`, which ignores `mode` on Windows.
     for name, text in (("api.rs", "pub fn resize(width: u32) -> u32 {\n    width\n}\n"),
                        ("main.rs", "mod api;\nfn main() {\n    api::resize(1);\n}\n")):
         with open(os.path.join(root, "src", name), "w") as out:
@@ -97,6 +98,8 @@ def main():
             if subprocess.run(cli + ["status"], env=ENV, capture_output=True).returncode == 0:
                 break
             time.sleep(0.05)
+        else:
+            raise RuntimeError("fixture coordinator did not become ready")
         for step, args in enumerate((["workspace", "add", "bench", root], ["session", "start", "changer", "bench"],
                                      ["session", "start", "dependent", "bench"])):
             done = subprocess.run(cli + args + ["--request-id", "setup-%d" % step], env=ENV, capture_output=True)

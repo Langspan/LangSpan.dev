@@ -22,7 +22,12 @@ pub(crate) fn file_content(root: &Path, key: &str) -> Option<Option<Vec<u8>>> {
 /// link at the path itself is not read.
 pub(crate) fn read_within(root: &Path, key: &str, limit: u64) -> Option<Option<Vec<u8>>> {
     use std::io::Read;
-    let path = root.join(key);
+    // Build component by component: on Windows a verbatim canonical root
+    // (`\\?\...`) rejects `/` separators left inside a repo-relative key.
+    let mut path = root.to_path_buf();
+    for part in key.split('/') {
+        path.push(part);
+    }
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(None),

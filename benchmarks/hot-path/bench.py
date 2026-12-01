@@ -97,7 +97,10 @@ class Arm:
         self.root = os.path.join(self.base, "r")
         self.state = os.path.join(self.base, "s")
         self.daemon = None
-        os.makedirs(self.state, mode=0o700)
+        # Let `langspan daemon` create `self.state` owner-only (mode 0700 on
+        # Unix, protected owner-only ACL on Windows); `os.makedirs(..., 0o700)`
+        # ignores `mode` on Windows and leaves inherited entries that fail the
+        # owner-only check.
         self.paths = repo_builder(self.root, options.files, options.dirty)
         self.clean = self.paths[options.dirty:]
         self.daemon = subprocess.Popen(

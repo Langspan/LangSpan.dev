@@ -26,7 +26,12 @@ use std::{
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = PathBuf::from(format!("/tmp/lsg-{name}-{}", std::process::id()));
+        #[cfg(unix)]
+        let root = PathBuf::from("/tmp");
+        // A named pipe's name doesn't depend on the path's length.
+        #[cfg(not(unix))]
+        let root = std::env::temp_dir();
+        let path = root.join(format!("lsg-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -269,10 +274,19 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     let state = scratch.0.join("state");
     // `remote enable` reads this machine's participant ID there first.
     support::private_dir(&state);
+    #[cfg(unix)]
     let mut cases: Vec<Vec<String>> = USAGE_ERRORS
         .iter()
         .map(|args| args.iter().map(|arg| (*arg).into()).collect())
         .collect();
+    #[cfg(not(unix))]
+    let cases: Vec<Vec<String>> = USAGE_ERRORS
+        .iter()
+        .map(|args| args.iter().map(|arg| (*arg).into()).collect())
+        .collect();
+    // Unix only: Windows CreateProcessW caps a command line at 32,767 UTF-16
+    // code units (os error 206), so a 64 KiB argv cannot be spawned there.
+    #[cfg(unix)]
     cases.push(vec![
         "request".into(),
         "x".repeat(langspan::protocol::MAX_FRAME_BYTES),

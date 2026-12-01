@@ -671,23 +671,92 @@ pub(crate) fn number(
 pub(crate) fn state_dir(
     options: &mut BTreeMap<String, String>,
 ) -> Result<PathBuf, langspan::Error> {
-    Ok(options
-        .remove("--state-dir")
+    state_dir_from(
+        options.remove("--state-dir"),
+        |name| std::env::var_os(name),
+        cfg!(windows),
+    )
+}
+
+fn state_dir_from(
+    option: Option<String>,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    windows: bool,
+) -> Result<PathBuf, langspan::Error> {
+    let var = |name: &str| env(name).filter(|value| !value.is_empty());
+    option
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LANGSPAN_STATE_DIR").map(PathBuf::from))
-        .or_else(|| std::env::var_os("XDG_STATE_HOME").map(|p| PathBuf::from(p).join("langspan")))
+        .or_else(|| var("LANGSPAN_STATE_DIR").map(PathBuf::from))
+        .or_else(|| var("XDG_STATE_HOME").map(|p| PathBuf::from(p).join("langspan")))
+        .or_else(|| var("HOME").map(|p| PathBuf::from(p).join(".local/state/langspan")))
         .or_else(|| {
-            std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state/langspan"))
+            windows
+                .then(|| var("LOCALAPPDATA").map(|p| PathBuf::from(p).join("langspan")))
+                .flatten()
         })
-        .ok_or("choose --state-dir; no state directory environment is available")?)
+        .or_else(|| {
+            windows
+                .then(|| var("USERPROFILE").map(|p| PathBuf::from(p).join(".local/state/langspan")))
+                .flatten()
+        })
+        .ok_or_else(|| "choose --state-dir; no state directory environment is available".into())
 }
 
 #[cfg(test)]
 mod option_tests {
+    use std::{ffi::OsString, path::PathBuf};
+
     fn parsed(input: &[&str]) -> std::collections::BTreeMap<String, String> {
         super::parse_options(input.iter().map(|s| s.to_string()).collect())
             .unwrap()
             .options
+    }
+
+    #[test]
+    fn state_dir_falls_back_through_options_and_environment() {
+        fn lookup<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(value))
+            }
+        }
+        assert_eq!(
+            super::state_dir_from(Some("/opt/s".into()), lookup(&[("HOME", "/h")]), false).unwrap(),
+            PathBuf::from("/opt/s")
+        );
+        assert_eq!(
+            super::state_dir_from(
+                None,
+                lookup(&[("HOME", "/h"), ("LOCALAPPDATA", "/la")]),
+                true
+            )
+            .unwrap(),
+            PathBuf::from("/h").join(".local/state/langspan")
+        );
+        assert_eq!(
+            super::state_dir_from(
+                None,
+                lookup(&[("LOCALAPPDATA", r"C:\Users\u\AppData\Local")]),
+                true,
+            )
+            .unwrap(),
+            PathBuf::from(r"C:\Users\u\AppData\Local").join("langspan")
+        );
+        assert_eq!(
+            super::state_dir_from(None, lookup(&[("USERPROFILE", r"C:\Users\u")]), true).unwrap(),
+            PathBuf::from(r"C:\Users\u").join(".local/state/langspan")
+        );
+        assert!(
+            super::state_dir_from(
+                None,
+                lookup(&[("LOCALAPPDATA", r"C:\Users\u\AppData\Local")]),
+                false,
+            )
+            .is_err()
+        );
+        assert!(super::state_dir_from(None, lookup(&[]), true).is_err());
     }
 
     #[test]

@@ -6,10 +6,14 @@
 //! output says something, and nothing is logged. The bytes of each outcome
 //! on the wire are pinned once, in `tests/outcome_vectors.rs`.
 
+#[cfg(unix)]
 mod support;
 
+#[cfg(unix)]
 use langspan_core::Outcome;
+#[cfg(unix)]
 use serde_json::{Value, json};
+#[cfg(unix)]
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
@@ -18,19 +22,19 @@ use std::{
 
 /// A coordinator, its state directory and a repository, all under one
 /// short directory of the test's own (a Unix socket path must fit).
+/// Unix only: the transcript tests wait for the Git observer and source-graph
+/// scan (`wait_for_scan`), and `observer::scan_with_limits` currently requires
+/// Unix (issue #962).
+#[cfg(unix)]
 struct Transcript {
     base: PathBuf,
     daemon: support::Owned,
 }
 
+#[cfg(unix)]
 impl Transcript {
     fn new(name: &str) -> Self {
-        #[cfg(unix)]
-        let root = PathBuf::from("/tmp");
-        // A named pipe's name doesn't depend on the path's length.
-        #[cfg(windows)]
-        let root = std::env::temp_dir();
-        let base = root.join(format!("lst-{name}-{}", std::process::id()));
+        let base = PathBuf::from(format!("/tmp/lst-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("work/src")).unwrap();
         std::fs::create_dir_all(base.join("home")).unwrap();
@@ -40,8 +44,6 @@ impl Transcript {
         // publications at a time of its own.
         let config = base.join("state/config.json");
         std::fs::write(&config, "{\"remote_pass_ms\":600000}\n").unwrap();
-        // On Windows the file inherits the state directory's access list.
-        #[cfg(unix)]
         std::fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600))
             .unwrap();
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_langspan"));
@@ -54,13 +56,23 @@ impl Transcript {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let daemon = support::Owned::spawn(&mut daemon);
-        let transcript = Self { daemon, base };
+        let mut transcript = Self { daemon, base };
         transcript.git(&["init", "-q", "-b", "main"]);
         transcript.git(&["add", "."]);
         transcript.git(&["commit", "-q", "-m", "start"]);
         let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while transcript.run(&["status"]).0 != Some(0) {
-            assert!(Instant::now() < deadline, "the coordinator did not start");
+        loop {
+            let (code, _, stderr) = transcript.run(&["status"]);
+            if code == Some(0) {
+                break;
+            }
+            if let Ok(Some(exit)) = transcript.daemon.child().try_wait() {
+                panic!("the coordinator exited before it answered ({exit}): {stderr}");
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the coordinator did not start: {stderr}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
         transcript
@@ -181,6 +193,7 @@ impl Transcript {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Transcript {
     fn drop(&mut self) {
         self.daemon.stop();
@@ -196,6 +209,7 @@ impl Drop for Transcript {
 /// variant.
 macro_rules! cases {
     ($($variant:ident => $title:literal,)*) => {
+        #[cfg(unix)]
         fn case_of(outcome: &Outcome) -> &'static str {
             match outcome {
                 $(Outcome::$variant { .. } => $title,)*
@@ -345,6 +359,7 @@ fn every_outcome_has_a_transcript_case() {
 /// The exit code `langspan` gives an answer: 1 for an error, 2 for a
 /// conflict, 3 for an admission whose lease is no longer valid, 4 for a
 /// stale base or unread lines, else 0.
+#[cfg(unix)]
 fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
         Some("error") => 1,
@@ -357,6 +372,7 @@ fn exit_code_of(response: &Value) -> i32 {
 
 /// The SHA-256 of `file` in hex, from the system's tool (`sha256sum` on
 /// Linux, `shasum` on macOS).
+#[cfg(unix)]
 fn sha256_hex(file: &std::path::Path) -> String {
     let output = Command::new("sha256sum")
         .arg(file)
@@ -373,8 +389,10 @@ fn sha256_hex(file: &std::path::Path) -> String {
 }
 
 /// The repository's one source file.
+#[cfg(unix)]
 const LIB: &str = "pub fn parse(input: &str) -> usize {\n    input.len()\n}\n";
 
+#[cfg(unix)]
 fn string<'a>(value: &'a Value, path: &[&str]) -> &'a str {
     let mut value = value;
     for key in path {
@@ -387,6 +405,9 @@ fn string<'a>(value: &'a Value, path: &[&str]) -> &'a str {
 
 /// Workspaces and sessions, admission, observation, messages and notes,
 /// and the projections (issue #324).
+// Unix only: waits for the Git observer and source-graph scan (`wait_for_scan`),
+// and `observer::scan_with_limits` currently requires Unix (issue #962).
+#[cfg(unix)]
 #[test]
 fn transcript_of_the_coordination_commands() {
     let mut t = Transcript::new("one");
@@ -741,6 +762,9 @@ fn transcript_of_the_coordination_commands() {
 
 /// Graph queries, checks and landing turns, interface notices, the scan's
 /// and hosts' observations, remote awareness and the dashboard (issue #325).
+// Unix only: waits for the Git observer and source-graph scan (`wait_for_scan`),
+// and `observer::scan_with_limits` currently requires Unix (issue #962).
+#[cfg(unix)]
 #[test]
 fn transcript_of_the_remaining_outcomes() {
     let mut t = Transcript::new("two");
