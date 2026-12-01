@@ -33,14 +33,17 @@
 //!     waiting landings stays within its bound, each ticket once.
 //! 11. A turn taken while landings wait goes to the first of them.
 //! 12. A reserved number is above every earlier one of its key.
+//! 13. Each kept list stays within its bound (C11).
 //!
 //! [docs/invariants.md](../../../docs/invariants.md) lists each invariant and
 //! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
 //! replayed first on every later run; commit that file with the fix.
 
 use langspan_core::{
-    Command, Decision, Event, Lease, LeaseStatus, MAX_TURN_QUEUE, Outcome, Reservation,
-    SnapshotRecord, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
+    CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus,
+    MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_MESSAGES, MAX_NOTES,
+    MAX_TURN_QUEUE, MAX_UNSETTLED, ObservedFile, Outcome, Reservation, SnapshotRecord,
+    SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -241,6 +244,31 @@ impl Run {
             self.record(event)?;
         }
         self.last = Some((command, id, before, self.now_ms, decision));
+        Ok(())
+    }
+
+    /// Lightweight variant of `decide` for checks that do not replay `log` or
+    /// issue `Step::Retry`: avoids cloning the whole `State` on every step.
+    fn decide_fast(&mut self, command: Command) -> Result<(), TestCaseError> {
+        self.next_id += 1;
+        let id = format!("r{}", self.next_id);
+        for event in expiry_events(&self.state, self.now_ms) {
+            apply(&mut self.state, &event).map_err(|error| {
+                TestCaseError::fail(format!(
+                    "apply refused an expiry event: {}: {}: {event:?}",
+                    error.code, error.message
+                ))
+            })?;
+        }
+        let decision = decide(&self.state, &command, &id, self.now_ms);
+        for event in &decision.events {
+            apply(&mut self.state, event).map_err(|error| {
+                TestCaseError::fail(format!(
+                    "apply refused a decided event: {}: {}: {event:?}",
+                    error.code, error.message
+                ))
+            })?;
+        }
         Ok(())
     }
 
@@ -819,4 +847,550 @@ fn a_boot_must_advance_the_generation() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Property 13 (C11): every kept list stays within its stated bound.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+enum BoundStep {
+    SendMessage {
+        workspace: usize,
+        from: Option<usize>,
+        to: Option<usize>,
+    },
+    AckMessage {
+        session: usize,
+        index: usize,
+    },
+    RetractMessage {
+        workspace: usize,
+        index: usize,
+    },
+    Remember {
+        workspace: usize,
+    },
+    Forget {
+        workspace: usize,
+        index: usize,
+    },
+    RecordCheck {
+        workspace: usize,
+        promotion: bool,
+    },
+    RecordLanding {
+        workspace: usize,
+    },
+    JoinTurnQueue {
+        session: usize,
+        onto: usize,
+    },
+    ReleaseTurn {
+        workspace: usize,
+        onto: usize,
+    },
+    RefuseWrite {
+        session: usize,
+    },
+    SettleRefusals {
+        session: usize,
+    },
+    ObserveSource {
+        session: usize,
+        start: usize,
+        count: usize,
+    },
+    Advance {
+        ms: u64,
+    },
+    Boot,
+}
+
+fn bound_step() -> impl Strategy<Value = BoundStep> {
+    let ws = 0..WORKSPACES.len();
+    let sess = 0..SESSIONS.len();
+    prop_oneof![
+        6 => (ws.clone(), prop::option::of(sess.clone()), prop::option::of(sess.clone()))
+            .prop_map(|(workspace, from, to)| BoundStep::SendMessage { workspace, from, to }),
+        2 => (sess.clone(), 0_usize..16)
+            .prop_map(|(session, index)| BoundStep::AckMessage { session, index }),
+        2 => (ws.clone(), 0_usize..16)
+            .prop_map(|(workspace, index)| BoundStep::RetractMessage { workspace, index }),
+        6 => ws.clone().prop_map(|workspace| BoundStep::Remember { workspace }),
+        1 => (ws.clone(), 0_usize..16)
+            .prop_map(|(workspace, index)| BoundStep::Forget { workspace, index }),
+        6 => (ws.clone(), any::<bool>())
+            .prop_map(|(workspace, promotion)| BoundStep::RecordCheck { workspace, promotion }),
+        5 => ws.clone().prop_map(|workspace| BoundStep::RecordLanding { workspace }),
+        4 => (sess.clone(), 0..ONTO.len())
+            .prop_map(|(session, onto)| BoundStep::JoinTurnQueue { session, onto }),
+        1 => (ws, 0..ONTO.len())
+            .prop_map(|(workspace, onto)| BoundStep::ReleaseTurn { workspace, onto }),
+        4 => (0_usize..3).prop_map(|session| BoundStep::RefuseWrite { session }),
+        1 => sess.clone().prop_map(|session| BoundStep::SettleRefusals { session }),
+        6 => (sess, 0_usize..192, 1_usize..=16)
+            .prop_map(|(session, start, count)| BoundStep::ObserveSource { session, start, count }),
+        2 => (1_u64..=200).prop_map(|ms| BoundStep::Advance { ms }),
+        1 => Just(BoundStep::Boot),
+    ]
+}
+
+fn bound_steps() -> impl Strategy<Value = Vec<BoundStep>> {
+    prop::collection::vec(bound_step(), 80..180)
+}
+
+fn hex_oid(seed: u64) -> String {
+    format!("{seed:040x}")
+}
+
+fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
+    for (ws, list) in &state.messages {
+        prop_assert!(
+            list.len() <= MAX_MESSAGES,
+            "workspace {ws} holds {} messages, above {MAX_MESSAGES}",
+            list.len()
+        );
+    }
+    for (ws, list) in state.dropped_messages() {
+        prop_assert!(
+            list.len() <= MAX_MESSAGES,
+            "workspace {ws} holds {} dropped messages, above {MAX_MESSAGES}",
+            list.len()
+        );
+    }
+    for (session, list) in state.retracted_notices() {
+        prop_assert!(
+            list.len() <= MAX_MESSAGES,
+            "session {session} holds {} retracted notices, above {MAX_MESSAGES}",
+            list.len()
+        );
+    }
+    for (ws, list) in &state.notes {
+        prop_assert!(
+            list.len() <= MAX_NOTES,
+            "workspace {ws} holds {} notes, above {MAX_NOTES}",
+            list.len()
+        );
+    }
+    for (ws, list) in &state.checks {
+        prop_assert!(
+            list.len() <= MAX_CHECKS,
+            "workspace {ws} holds {} checks, above {MAX_CHECKS}",
+            list.len()
+        );
+    }
+    for (ws, list) in &state.landings {
+        prop_assert!(
+            list.len() <= MAX_LANDINGS,
+            "workspace {ws} holds {} landings, above {MAX_LANDINGS}",
+            list.len()
+        );
+    }
+    for (key, line) in state.turn_queues() {
+        prop_assert!(
+            line.len() <= MAX_TURN_QUEUE,
+            "turn queue {key} holds {} waiters, above {MAX_TURN_QUEUE}",
+            line.len()
+        );
+    }
+    for (session, list) in state.unsettled() {
+        prop_assert!(
+            list.len() <= MAX_UNSETTLED,
+            "session {session} holds {} unsettled refusals, above {MAX_UNSETTLED}",
+            list.len()
+        );
+    }
+    for (session, activity) in &state.activity {
+        prop_assert!(
+            activity.known.len() <= MAX_KNOWN,
+            "session {session} holds {} known source versions, above {MAX_KNOWN}",
+            activity.known.len()
+        );
+    }
+    for (session, notices) in &state.check_notices {
+        prop_assert!(
+            notices.len() <= MAX_CHECK_NOTICES,
+            "session {session} holds {} check notices, above {MAX_CHECK_NOTICES}",
+            notices.len()
+        );
+    }
+    Ok(())
+}
+
+fn record_check_command(workspace_id: &str, name: &str, oid: String) -> Command {
+    Command::RecordCheck {
+        workspace_id: workspace_id.into(),
+        name: name.into(),
+        command: "cargo test".into(),
+        tree_oid: oid,
+        head_oid: None,
+        inputs: Vec::new(),
+        result: CheckResult::Passed {},
+        duration_ms: 10,
+        report: None,
+        tests: None,
+        rerun: None,
+        writes_before: None,
+        command_id: None,
+        symbol_findings: None,
+    }
+}
+
+fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> {
+    match *step {
+        BoundStep::SendMessage {
+            workspace,
+            from,
+            to,
+        } => {
+            let ws = WORKSPACES[workspace].0;
+            let from_id = from
+                .filter(|&s| SESSIONS[s].1 == ws)
+                .map(|s| SESSIONS[s].0.to_owned());
+            let to_id = to
+                .filter(|&s| SESSIONS[s].1 == ws)
+                .map(|s| SESSIONS[s].0.to_owned());
+            let n = run.next_id + 1;
+            run.decide_fast(Command::SendMessage {
+                workspace_id: ws.into(),
+                from: from_id,
+                to: to_id,
+                text: format!("message {n}"),
+                paths: Vec::new(),
+                to_paths: Vec::new(),
+                to_symbol: None,
+                remote: false,
+                sender_source: None,
+                now: false,
+            })?;
+        }
+        BoundStep::AckMessage { session, index } => {
+            let (session_id, ws) = SESSIONS[session];
+            if let Some(id) = run
+                .state
+                .messages
+                .get(ws)
+                .and_then(|list| list.get(index % list.len().max(1)))
+                .map(|m| m.message_id.clone())
+            {
+                run.decide_fast(Command::AckMessage {
+                    session_id: session_id.into(),
+                    message_id: id,
+                    pushed: false,
+                })?;
+            }
+        }
+        BoundStep::RetractMessage { workspace, index } => {
+            let ws = WORKSPACES[workspace].0;
+            if let Some(msg) = run
+                .state
+                .messages
+                .get(ws)
+                .and_then(|list| list.get(index % list.len().max(1)))
+                .cloned()
+            {
+                run.decide_fast(Command::RetractMessage {
+                    workspace_id: ws.into(),
+                    from: msg.from,
+                    message_id: Some(msg.message_id),
+                })?;
+            }
+        }
+        BoundStep::Remember { workspace } => {
+            let ws = WORKSPACES[workspace].0;
+            let n = run.next_id + 1;
+            run.decide_fast(Command::Remember {
+                workspace_id: ws.into(),
+                author: None,
+                text: format!("note {n}"),
+                paths: vec!["src/a.rs".into()],
+                symbol: None,
+                tags: Vec::new(),
+            })?;
+        }
+        BoundStep::Forget { workspace, index } => {
+            let ws = WORKSPACES[workspace].0;
+            if let Some(id) = run
+                .state
+                .notes
+                .get(ws)
+                .and_then(|list| list.get(index % list.len().max(1)))
+                .map(|note| note.note_id.clone())
+            {
+                run.decide_fast(Command::Forget {
+                    workspace_id: ws.into(),
+                    note_id: id,
+                })?;
+            }
+        }
+        BoundStep::RecordCheck {
+            workspace,
+            promotion,
+        } => {
+            let ws = WORKSPACES[workspace].0;
+            let n = run.next_id + 1;
+            let name = if promotion { "promotion" } else { "test" };
+            run.decide_fast(record_check_command(ws, name, hex_oid(n)))?;
+        }
+        BoundStep::RecordLanding { workspace } => {
+            let ws = WORKSPACES[workspace].0;
+            let evidence = run.state.checks.get(ws).and_then(|records| {
+                records
+                    .iter()
+                    .find(|record| record.result == (CheckResult::Passed {}))
+                    .map(|record| (record.check_id.clone(), record.tree_oid.clone()))
+            });
+            let (check_id, tree_oid) = match evidence {
+                Some(found) => found,
+                None => {
+                    let oid = hex_oid(run.next_id + 1);
+                    run.decide_fast(record_check_command(ws, "test", oid.clone()))?;
+                    let id = run.state.checks[ws][0].check_id.clone();
+                    (id, oid)
+                }
+            };
+            let commit_oid = hex_oid(run.next_id + 10_000);
+            run.decide_fast(Command::RecordLanding {
+                workspace_id: ws.into(),
+                onto: "trunk".into(),
+                commit_oid,
+                tree_oid,
+                inputs: Vec::new(),
+                check_id,
+                rebased: Vec::new(),
+                adapted: Vec::new(),
+            })?;
+        }
+        BoundStep::JoinTurnQueue { session, onto } => {
+            let (session_id, ws) = SESSIONS[session];
+            let ticket = format!("t{}", run.next_id + 1);
+            run.decide_fast(Command::TakeTurn {
+                workspace_id: ws.into(),
+                onto: ONTO[onto].into(),
+                session_id: Some(session_id.into()),
+                ttl_ms: 500,
+                turn_id: None,
+                queue: Some(TurnQueueing {
+                    ticket,
+                    wait_ms: 500,
+                    joined: false,
+                }),
+            })?;
+        }
+        BoundStep::ReleaseTurn { workspace, onto } => {
+            let ws = WORKSPACES[workspace].0;
+            if let Some(turn_id) = run.held(ws, ONTO[onto]) {
+                run.decide_fast(Command::ReleaseTurn {
+                    workspace_id: ws.into(),
+                    onto: ONTO[onto].into(),
+                    turn_id,
+                    attempts: Vec::new(),
+                })?;
+            }
+        }
+        BoundStep::RefuseWrite { session } => {
+            // Ensure a peer in `w1` holds `src/a.rs`, then request a tool
+            // admission for `session` so it records an unsettled refusal.
+            let holder = (session + 1) % 3;
+            run.decide_fast(Command::Admit {
+                session_id: SESSIONS[holder].0.into(),
+                paths: vec!["src/a.rs".into()],
+                ttl_ms: 500,
+            })?;
+            let n = run.next_id + 1;
+            run.decide_fast(Command::AdmitTool {
+                session_id: SESSIONS[session].0.into(),
+                paths: vec!["src/a.rs".into()],
+                ttl_ms: 500,
+                operation: ToolIdentity {
+                    operation_id: format!("refuse-op-{n}"),
+                    source: "test".into(),
+                    tool: "Edit".into(),
+                    input_digest: "b".repeat(64),
+                },
+                base: Vec::new(),
+                regions: Vec::new(),
+                overwrites: Vec::new(),
+                whole_file: Vec::new(),
+                keys: Vec::new(),
+                called: Vec::new(),
+            })?;
+        }
+        BoundStep::SettleRefusals { session } => {
+            run.decide_fast(Command::SessionStop {
+                session_id: SESSIONS[session].0.into(),
+                failure: None,
+                prompt_id: None,
+            })?;
+        }
+        BoundStep::ObserveSource {
+            session,
+            start,
+            count,
+        } => {
+            let files: Vec<ObservedFile> = (0..count)
+                .map(|offset| {
+                    let index = (start + offset) % 192;
+                    ObservedFile {
+                        path: format!("src/f{index:03}.rs"),
+                        state: FileState::Present {
+                            digest: format!("{:064x}", index + 1),
+                            kind: FileKind::Regular,
+                        },
+                    }
+                })
+                .collect();
+            run.decide_fast(Command::ObserveSource {
+                session_id: SESSIONS[session].0.into(),
+                files,
+                origin: SourceOrigin::Read,
+            })?;
+        }
+        BoundStep::Advance { ms } => {
+            run.now_ms += ms;
+        }
+        BoundStep::Boot => {
+            let generation = run.state.generation + 1;
+            apply(&mut run.state, &Event::Booted { generation }).map_err(|error| {
+                TestCaseError::fail(format!(
+                    "apply refused Booted: {}: {}",
+                    error.code, error.message
+                ))
+            })?;
+            for session in 0..SESSIONS.len() {
+                run.decide_fast(register(session))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/proptest-regressions/properties.txt"
+        )))),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn kept_lists_stay_within_their_bounds(steps in bound_steps()) {
+        let mut run = Run::new(Check::ApplyAccepts)?;
+        assert_kept_bounds(&run.state)?;
+        for step in &steps {
+            run_bound_step(&mut run, step)?;
+            assert_kept_bounds(&run.state)?;
+        }
+    }
+}
+
+/// Property 13 (C11) deterministic overflow check: every kept list is driven
+/// past its cap, reaches its exact bound, and never exceeds it.
+#[test]
+fn kept_lists_cap_at_exact_limits_when_overflowed() {
+    let mut run = Run::new(Check::ApplyAccepts).expect("run starts");
+
+    // 1. Unacknowledged messages: 80 > MAX_MESSAGES (64).
+    for _ in 0..(MAX_MESSAGES + 16) {
+        run_bound_step(
+            &mut run,
+            &BoundStep::SendMessage {
+                workspace: 0,
+                from: Some(0),
+                to: None,
+            },
+        )
+        .expect("send message");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    assert_eq!(run.state.messages["w1"].len(), MAX_MESSAGES);
+
+    // 2. Notes: 80 > MAX_NOTES (64).
+    for _ in 0..(MAX_NOTES + 16) {
+        run_bound_step(&mut run, &BoundStep::Remember { workspace: 0 }).expect("remember");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    assert_eq!(run.state.notes["w1"].len(), MAX_NOTES);
+
+    // 3. Check records (including a promotion check pushed past index 64):
+    //    80 > MAX_CHECKS (64).
+    run_bound_step(
+        &mut run,
+        &BoundStep::RecordCheck {
+            workspace: 0,
+            promotion: true,
+        },
+    )
+    .expect("promotion check");
+    for _ in 0..(MAX_CHECKS + 16) {
+        run_bound_step(
+            &mut run,
+            &BoundStep::RecordCheck {
+                workspace: 0,
+                promotion: false,
+            },
+        )
+        .expect("ordinary check");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    assert_eq!(run.state.checks["w1"].len(), MAX_CHECKS);
+    assert!(
+        run.state.checks["w1"]
+            .iter()
+            .any(|check| check.name == "promotion"),
+        "promotion check stays kept within MAX_CHECKS"
+    );
+
+    // 4. Landings: 48 > MAX_LANDINGS (32).
+    for _ in 0..(MAX_LANDINGS + 16) {
+        run_bound_step(&mut run, &BoundStep::RecordLanding { workspace: 0 }).expect("landing");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    assert_eq!(run.state.landings["w1"].len(), MAX_LANDINGS);
+
+    // 5. Push-turn waiters: 12 attempts after a turn is held > MAX_TURN_QUEUE (8).
+    for _ in 0..(MAX_TURN_QUEUE + 5) {
+        run_bound_step(
+            &mut run,
+            &BoundStep::JoinTurnQueue {
+                session: 0,
+                onto: 0,
+            },
+        )
+        .expect("turn queue");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    let waiters: usize = run
+        .state
+        .turn_queues()
+        .values()
+        .map(Vec::len)
+        .max()
+        .unwrap_or(0);
+    assert_eq!(waiters, MAX_TURN_QUEUE);
+
+    // 6. Unsettled refusals: 16 > MAX_UNSETTLED (8).
+    for _ in 0..(MAX_UNSETTLED + 8) {
+        run_bound_step(&mut run, &BoundStep::RefuseWrite { session: 0 }).expect("refuse write");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    assert_eq!(run.state.unsettled()["s0"].len(), MAX_UNSETTLED);
+
+    // 7. Known source versions: 160 distinct files > MAX_KNOWN (128).
+    for chunk in 0..10 {
+        run_bound_step(
+            &mut run,
+            &BoundStep::ObserveSource {
+                session: 0,
+                start: chunk * 16,
+                count: 16,
+            },
+        )
+        .expect("observe source");
+        assert_kept_bounds(&run.state).expect("bounds hold");
+    }
+    assert_eq!(run.state.activity["s0"].known.len(), MAX_KNOWN);
 }
