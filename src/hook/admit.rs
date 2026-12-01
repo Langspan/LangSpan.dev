@@ -258,6 +258,9 @@ impl Session<'_> {
         if wait_ms == 0 {
             return WaitEnd::NotWaited;
         }
+        // Release this hook's batched connection before sleeping so the
+        // current holder can complete its admission on the single writer.
+        self.flush_connection();
         let left = self.deadline.saturating_duration_since(started);
         let until = started + Duration::from_millis(u64::from(wait_ms)).min(left / 2);
         let mut holders = holders.to_vec();
@@ -268,7 +271,7 @@ impl Session<'_> {
                 break;
             }
             std::thread::sleep(WAIT_POLL.min(until - now));
-            match self.call(
+            match self.call_once(
                 "read".into(),
                 Command::Holders {
                     session_id: ids.session_id.clone(),

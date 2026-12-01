@@ -45,9 +45,9 @@ mod ipc {
         net::{self, AddressFamily, SocketAddrUnix, SocketType},
     };
     #[cfg(unix)]
-    use std::{io::Read, os::unix::net::UnixStream};
+    use std::os::unix::net::UnixStream;
     use std::{
-        io::{self, Write},
+        io::{self, BufRead, BufReader, Read, Write},
         path::Path,
         time::{Duration, Instant},
     };
@@ -78,29 +78,7 @@ mod ipc {
         let mut request = request.clone();
         crate::text::redact::redact_command(&mut request.command);
         let (mut response, granted) = exchange(state_dir, &request, deadline)?;
-        // A daemon refuses a request it cannot read before it reads the
-        // command (ADR 0037), so the same request asked again cannot take
-        // effect twice. A daemon of an earlier build refuses this version,
-        // or the `capabilities` it does not know, in its own version: it is
-        // asked again in that version, naming none. One of this version
-        // that cannot read the request names the capabilities it granted:
-        // it is asked again with those. Either way the command is reshaped
-        // to what that daemon reads (`protocol::for_capabilities`), and one
-        // that would lose its meaning is not sent at all (`protocol::fits_with`).
-        let refused = matches!(&response.outcome, Outcome::Error { code, .. }
-            if code == ErrorCode::UnsupportedVersion.as_str()
-                || code == ErrorCode::InvalidRequest.as_str());
-        let again = if !refused || request.version != PROTOCOL_VERSION {
-            None
-        } else if response.version < PROTOCOL_VERSION && crate::protocol::answers(response.version)
-        {
-            Some((response.version, None))
-        } else if response.version == PROTOCOL_VERSION && granted.is_some() {
-            Some((response.version, granted))
-        } else {
-            None
-        };
-        if let Some((version, named)) = again {
+        if let Some((version, named)) = fallback_target(&request, &response, granted) {
             let capabilities = Capabilities::negotiate(version, named.as_deref());
             if !crate::protocol::fits_with(capabilities, &request.command) {
                 return Err(ClientError::Refused(crate::protocol::unfit(
@@ -119,6 +97,62 @@ mod ipc {
             ));
         }
         Ok(response)
+    }
+
+    /// A daemon refuses a request it cannot read before it reads the
+    /// command (ADR 0037), so the same request asked again cannot take
+    /// effect twice. A daemon of an earlier build refuses this version,
+    /// or the `capabilities` it does not know, in its own version: it is
+    /// asked again in that version, naming none. One of this version
+    /// that cannot read the request names the capabilities it granted:
+    /// it is asked again with those.
+    fn fallback_target(
+        request: &Request,
+        response: &Response,
+        granted: Option<Vec<String>>,
+    ) -> Option<(u16, Option<Vec<String>>)> {
+        let refused = matches!(&response.outcome, Outcome::Error { code, .. }
+            if code == ErrorCode::UnsupportedVersion.as_str()
+                || code == ErrorCode::InvalidRequest.as_str());
+        if !refused || request.version != PROTOCOL_VERSION {
+            None
+        } else if response.version < PROTOCOL_VERSION && crate::protocol::answers(response.version)
+        {
+            Some((response.version, None))
+        } else if response.version == PROTOCOL_VERSION && granted.is_some() {
+            Some((response.version, granted))
+        } else {
+            None
+        }
+    }
+
+    fn decode_response(
+        frame: &[u8],
+        request_id: &str,
+    ) -> Result<(Response, Option<Vec<String>>), ClientError> {
+        let mut value: serde_json::Value = serde_json::from_slice(frame).map_err(corrupt)?;
+        // A response's fields this build does not know, such as how many
+        // events a later daemon left out (`withheld`), are ignored as it is
+        // read (`tolerant_responses`).
+        let granted = match value
+            .as_object_mut()
+            .and_then(|f| f.shift_remove("capabilities"))
+        {
+            Some(names) => Some(serde_json::from_value::<Vec<String>>(names).map_err(corrupt)?),
+            None => None,
+        };
+        let response: Response = serde_json::from_value(value).map_err(corrupt)?;
+        // A daemon answers a request it could not read (or a frame it did
+        // not take) without the request ID, as an error: it never reached
+        // the command, so nothing took effect and the error is the answer.
+        let unread =
+            response.request_id.is_empty() && matches!(response.outcome, Outcome::Error { .. });
+        if response.request_id != request_id && !unread {
+            return Err(corrupt(
+                "daemon response does not match the request identity or protocol version",
+            ));
+        }
+        Ok((response, granted))
     }
 
     /// One request and its answer, in the request's version, with the
@@ -157,30 +191,219 @@ mod ipc {
                 );
                 lost(&error, message)
             })?;
-        let mut value: serde_json::Value = serde_json::from_slice(&frame).map_err(corrupt)?;
-        // A response's fields this build does not know, such as how many
-        // events a later daemon left out (`withheld`), are ignored as it is
-        // read (`tolerant_responses`).
-        let granted = match value
-            .as_object_mut()
-            .and_then(|f| f.shift_remove("capabilities"))
-        {
-            Some(names) => Some(serde_json::from_value::<Vec<String>>(names).map_err(corrupt)?),
-            None => None,
-        };
-        let response: Response = serde_json::from_value(value).map_err(corrupt)?;
-        // A daemon answers a request it could not read (or a frame it did
-        // not take) without the request ID, as an error: it never reached
-        // the command, so nothing took effect and the error is the answer.
-        let unread =
-            response.request_id.is_empty() && matches!(response.outcome, Outcome::Error { .. });
-        if response.request_id != request.request_id && !unread {
-            return Err(corrupt(
-                "daemon response does not match the request identity or protocol version",
+        let decoded = decode_response(&frame, &request.request_id)?;
+        remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
+        Ok(decoded)
+    }
+
+    #[cfg(unix)]
+    type BatchStream = DeadlineStream;
+    #[cfg(windows)]
+    type BatchStream = langspan_windows::PipeStream;
+
+    #[cfg(unix)]
+    fn set_stream_deadline(stream: &mut BatchStream, deadline: Instant) {
+        stream.deadline = deadline;
+    }
+
+    #[cfg(windows)]
+    fn set_stream_deadline(_stream: &mut BatchStream, _deadline: Instant) {}
+
+    fn read_buffered_frame<R: Read>(reader: &mut BufReader<R>) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        loop {
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() {
+                break;
+            }
+            let limit = (crate::protocol::MAX_FRAME_BYTES + 1).saturating_sub(bytes.len());
+            let take = chunk.len().min(limit);
+            let window = chunk.get(..take).unwrap_or_default();
+            if let Some(pos) = window.iter().position(|&b| b == b'\n') {
+                let end = pos + 1;
+                bytes.extend_from_slice(window.get(..end).unwrap_or_default());
+                reader.consume(end);
+                break;
+            }
+            bytes.extend_from_slice(window);
+            reader.consume(take);
+            if bytes.len() > crate::protocol::MAX_FRAME_BYTES {
+                break;
+            }
+        }
+        if bytes.len() > crate::protocol::MAX_FRAME_BYTES || bytes.last() != Some(&b'\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "expected one newline-terminated JSON frame of at most 64 KiB",
             ));
         }
-        remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
-        Ok((response, granted))
+        Ok(bytes)
+    }
+
+    /// Result of opening a single-transaction batched connection (#963).
+    pub(crate) enum BatchOpen {
+        Ready(Batch),
+        /// An earlier daemon rejected `begin_batch`; fall back to one
+        /// connection per request.
+        Unsupported,
+    }
+
+    /// One open coordinator connection whose requests share a single SQLite
+    /// transaction committed once by [`Batch::commit`] (or rolled back on drop).
+    pub(crate) struct Batch {
+        endpoint: String,
+        reader: BufReader<BatchStream>,
+    }
+
+    impl Batch {
+        pub(crate) fn open(state_dir: &Path, deadline: Instant) -> Result<BatchOpen, ClientError> {
+            remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
+            crate::local::check_endpoint(state_dir).map_err(|error| {
+                ClientError::Unavailable(format!(
+                    "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
+                ))
+            })?;
+            let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+            let stream = stream.map_err(|error| {
+                let message = format!(
+                    "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
+                );
+                lost(&error, message)
+            })?;
+            let stream = with_deadline(stream, deadline).map_err(|error| {
+                let message = format!(
+                    "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
+                );
+                lost(&error, message)
+            })?;
+            let mut reader = BufReader::new(stream);
+            let frame = reader
+                .get_mut()
+                .write_all(b"{\"type\":\"begin_batch\"}\n")
+                .and_then(|()| read_buffered_frame(&mut reader))
+                .map_err(|error| {
+                    let message = format!(
+                        "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
+                    );
+                    lost(&error, message)
+                })?;
+            let value: serde_json::Value = serde_json::from_slice(&frame).map_err(corrupt)?;
+            match value.get("type").and_then(serde_json::Value::as_str) {
+                Some("batch_ready") => Ok(BatchOpen::Ready(Self { endpoint, reader })),
+                Some("batch_error") => Err(batch_error_from(&value)),
+                _ => {
+                    let unsupported = value
+                        .pointer("/outcome/code")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|code| {
+                            code == ErrorCode::InvalidRequest.as_str()
+                                || code == ErrorCode::UnsupportedVersion.as_str()
+                        });
+                    if unsupported {
+                        Ok(BatchOpen::Unsupported)
+                    } else {
+                        Err(corrupt("unexpected coordinator reply to begin_batch"))
+                    }
+                }
+            }
+        }
+
+        pub(crate) fn call_until(
+            &mut self,
+            request: &Request,
+            deadline: Instant,
+        ) -> Result<Response, ClientError> {
+            remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
+            let mut request = request.clone();
+            crate::text::redact::redact_command(&mut request.command);
+            let (mut response, granted) = self.exchange_one(&request, deadline)?;
+            if let Some((version, named)) = fallback_target(&request, &response, granted) {
+                let capabilities = Capabilities::negotiate(version, named.as_deref());
+                if !crate::protocol::fits_with(capabilities, &request.command) {
+                    return Err(ClientError::Refused(crate::protocol::unfit(
+                        version,
+                        &request.command,
+                    )));
+                }
+                request.version = version;
+                request.capabilities = named;
+                crate::protocol::for_capabilities(capabilities, &mut request.command);
+                response = self.exchange_one(&request, deadline)?.0;
+            }
+            if response.version != request.version {
+                return Err(corrupt(
+                    "daemon response does not match the request identity or protocol version",
+                ));
+            }
+            Ok(response)
+        }
+
+        fn exchange_one(
+            &mut self,
+            request: &Request,
+            deadline: Instant,
+        ) -> Result<(Response, Option<Vec<String>>), ClientError> {
+            let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
+            set_stream_deadline(self.reader.get_mut(), deadline);
+            let frame = self
+                .reader
+                .get_mut()
+                .write_all(&bytes)
+                .and_then(|()| read_buffered_frame(&mut self.reader))
+                .map_err(|error| {
+                    let message = format!(
+                        "coordination unavailable at {}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id",
+                        self.endpoint
+                    );
+                    lost(&error, message)
+                })?;
+            let decoded = decode_response(&frame, &request.request_id)?;
+            remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
+            Ok(decoded)
+        }
+
+        pub(crate) fn commit(mut self, deadline: Instant) -> Result<u64, ClientError> {
+            remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
+            set_stream_deadline(self.reader.get_mut(), deadline);
+            let frame = self
+                .reader
+                .get_mut()
+                .write_all(b"{\"type\":\"commit_batch\"}\n")
+                .and_then(|()| read_buffered_frame(&mut self.reader))
+                .map_err(|error| {
+                    let message = format!(
+                        "coordination unavailable at {}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id",
+                        self.endpoint
+                    );
+                    lost(&error, message)
+                })?;
+            let value: serde_json::Value = serde_json::from_slice(&frame).map_err(corrupt)?;
+            match value.get("type").and_then(serde_json::Value::as_str) {
+                Some("batch_committed") => value
+                    .get("commits")
+                    .and_then(serde_json::Value::as_u64)
+                    .ok_or_else(|| corrupt("batch_committed reply missing commit count")),
+                Some("batch_error") => Err(batch_error_from(&value)),
+                _ => Err(corrupt("unexpected coordinator reply to commit_batch")),
+            }
+        }
+    }
+
+    fn batch_error_from(value: &serde_json::Value) -> ClientError {
+        let code = value
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("storage_error");
+        let message = value
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("batch failed")
+            .to_owned();
+        if code == ErrorCode::CoordinationUnavailable.as_str() {
+            ClientError::Unavailable(message)
+        } else {
+            ClientError::Refused(format!("{code}: {message}"))
+        }
     }
 
     fn timed_out() -> io::Error {
@@ -951,6 +1174,7 @@ mod ipc {
     }
 }
 
+pub(crate) use ipc::{Batch, BatchOpen};
 pub use ipc::{accepts, call, call_until};
 
 /// Pages `full_state` reads before it gives up: far more than any real

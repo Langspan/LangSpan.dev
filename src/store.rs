@@ -8,7 +8,7 @@ use langspan_core::{
     ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
     expiry_events, shrink_status,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -43,6 +43,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
+mod batch;
 pub mod chain;
 mod collisions;
 mod event_reader;
@@ -156,6 +157,10 @@ pub struct Store {
     /// The older intent and registration events a report folds at most:
     /// `REPORT_HISTORY_EVENTS`, which a test lowers likewise.
     report_history_events: usize,
+    /// Open connection-scoped transaction batch, if any (issue #963).
+    batch: Option<batch::BatchState>,
+    /// SQLite write transactions committed by this store since opening.
+    commits: u64,
 }
 
 /// Events committed since the tap was last drained that its filter keeps,
@@ -328,6 +333,8 @@ impl Store {
             head,
             today_events: TODAY_EVENTS,
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
+            batch: None,
+            commits: 0,
         };
         // The generation's clock against the wall clock, so times can be
         // placed on a day (the status line and `today`). The same wall clock
@@ -544,7 +551,16 @@ impl Store {
                 })
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
-            Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
+            Command::Compact { keep_days, apply } => {
+                if *apply && self.in_batch() {
+                    Outcome::Error {
+                        code: "invalid_request".into(),
+                        message: "compaction cannot run inside a batched connection".into(),
+                    }
+                } else {
+                    self.compact(*keep_days, *apply)?
+                }
+            }
             Command::Today {
                 workspace_id,
                 from_ms,
@@ -633,53 +649,24 @@ impl Store {
             apply(&mut next_state, event)?;
         }
         let recorded_at = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
+        if self.batch.is_some() {
+            return self.write_batch_step(events, receipt, snapshot, recorded_at, next_state);
+        }
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         // While older rows wait to be chained, new rows wait after them.
         let mut head = self.head.chained().map(str::to_owned);
-        for event in events {
-            let json = serde_json::to_string(event)?;
-            head = head.map(|head| chain::link(&head, &json));
-            transaction.execute(
-                "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
-                params![json, recorded_at, head],
-            )?;
-            // The last scan was of the old checkout: the next scan of the
-            // new root starts a fresh baseline, so files that differ between
-            // the two checkouts are not reported as changes.
-            if let Event::WorkspaceMoved {
-                workspace: langspan_core::Workspace { workspace_id, .. },
-                ..
-            }
-            | Event::WorkspaceRemoved { workspace_id } = event
-            {
-                transaction.execute(
-                    "DELETE FROM git_snapshots WHERE workspace_id = ?1",
-                    [workspace_id],
-                )?;
-            }
-        }
-        if let Some((request_id, command, outcome)) = receipt {
-            transaction.execute(
-                "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    request_id,
-                    serde_json::to_string(command)?,
-                    serde_json::to_string(outcome)?,
-                    recorded_at,
-                ],
-            )?;
-        }
-        if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
-            transaction.execute(
-                "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
-                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
-                params![workspace_id, snapshot_json, summary_json],
-            )?;
-        }
+        batch::write_rows(
+            &transaction,
+            events,
+            receipt,
+            snapshot,
+            recorded_at,
+            &mut head,
+        )?;
         transaction.commit()?;
+        self.commits += 1;
         self.state = next_state;
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);

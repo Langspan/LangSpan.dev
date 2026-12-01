@@ -140,6 +140,55 @@ enum BreakCheck {
     Now,
 }
 
+#[derive(Default)]
+struct SessionLink {
+    reached: std::cell::Cell<bool>,
+    state: std::cell::RefCell<LinkState>,
+}
+
+#[derive(Default)]
+enum LinkState {
+    #[default]
+    Idle,
+    Open {
+        batch: client::Batch,
+        deadline: Instant,
+    },
+    Fallback,
+    Aborted,
+}
+
+impl SessionLink {
+    fn get(&self) -> bool {
+        self.reached.get()
+    }
+
+    fn set(&self, value: bool) {
+        self.reached.set(value);
+    }
+
+    fn flush(&self) {
+        let state = std::mem::take(&mut *self.state.borrow_mut());
+        if let LinkState::Open { batch, deadline } = state {
+            let commit_by = deadline.max(Instant::now() + Duration::from_millis(250));
+            if let Err(error) = batch.commit(commit_by) {
+                eprintln!(
+                    "{}",
+                    json!({"level":"warn","event":"batch_commit_failed","detail":error.to_string()})
+                );
+            }
+        } else {
+            *self.state.borrow_mut() = state;
+        }
+    }
+}
+
+impl Drop for SessionLink {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 struct Session<'a> {
     config: &'a Config,
     deadline: Instant,
@@ -150,9 +199,9 @@ struct Session<'a> {
     /// A call did not reach the daemon, or its answer did not arrive in
     /// time: what this run reported may not be recorded.
     unreachable: std::cell::Cell<bool>,
-    /// A call of this run was answered: the daemon has noted the session's
-    /// hook run from it (roadmap J12).
-    reached: std::cell::Cell<bool>,
+    /// Connection state for this run's single-transaction batch (#963) and
+    /// whether a call of this run was answered (roadmap J12).
+    reached: SessionLink,
 }
 
 enum Failure {
@@ -165,14 +214,28 @@ impl Session<'_> {
         self.call_by(request_id, command, self.deadline)
     }
 
-    /// `call`, answered `by` then: a step before the admission leaves it time.
-    fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
+    /// Commits and closes any open batched connection so the coordinator is
+    /// free to serve other sessions (for example before waiting on a holder).
+    fn flush_connection(&self) {
+        self.reached.flush();
+    }
+
+    /// One standalone request outside any batched connection.
+    fn call_once(&self, id: String, command: Command) -> Result<Response, Failure> {
         let request = Request::new(id, command);
+        self.call_standalone(&request, self.deadline)
+    }
+
+    fn call_standalone(&self, request: &Request, by: Instant) -> Result<Response, Failure> {
         let response =
-            client::call_until(&self.config.state_dir, &request, by).map_err(|error| {
+            client::call_until(&self.config.state_dir, request, by).map_err(|error| {
                 self.unreachable.set(true);
                 Failure::Transport(coverage(&error), error.to_string())
             })?;
+        self.classify_response(response)
+    }
+
+    fn classify_response(&self, response: Response) -> Result<Response, Failure> {
         match &response.outcome {
             Outcome::Error { code, message }
                 if code == ErrorCode::CoordinationUnavailable.as_str() =>
@@ -188,6 +251,53 @@ impl Session<'_> {
                 Ok(response)
             }
         }
+    }
+
+    /// `call`, answered `by` then: a step before the admission leaves it time.
+    fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
+        let request = Request::new(id, command);
+        if matches!(&*self.reached.state.borrow(), LinkState::Idle) {
+            match client::Batch::open(&self.config.state_dir, by) {
+                Ok(client::BatchOpen::Ready(batch)) => {
+                    *self.reached.state.borrow_mut() = LinkState::Open {
+                        batch,
+                        deadline: self.deadline,
+                    };
+                }
+                Ok(client::BatchOpen::Unsupported) => {
+                    *self.reached.state.borrow_mut() = LinkState::Fallback;
+                }
+                Err(error) => {
+                    self.unreachable.set(true);
+                    return Err(Failure::Transport(coverage(&error), error.to_string()));
+                }
+            }
+        }
+        let mut state = self.reached.state.borrow_mut();
+        if let LinkState::Open { batch, .. } = &mut *state {
+            return match batch.call_until(&request, by) {
+                Ok(response) => {
+                    let unavailable = matches!(
+                        &response.outcome,
+                        Outcome::Error { code, .. }
+                            if code == ErrorCode::CoordinationUnavailable.as_str()
+                    );
+                    if unavailable {
+                        *state = LinkState::Aborted;
+                    }
+                    drop(state);
+                    self.classify_response(response)
+                }
+                Err(error) => {
+                    *state = LinkState::Aborted;
+                    drop(state);
+                    self.unreachable.set(true);
+                    Err(Failure::Transport(coverage(&error), error.to_string()))
+                }
+            };
+        }
+        drop(state);
+        self.call_standalone(&request, by)
     }
 
     fn attach(&self, ids: &Identities) -> Result<(), Failure> {
