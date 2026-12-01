@@ -62,3 +62,5 @@ record's new number and isn't listed.
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
 - [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures
 - [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue
+- [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Land throughput under a fat gate
+- [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Land-gate matches CI's full lane as CI runs it
