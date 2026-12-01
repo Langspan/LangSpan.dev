@@ -141,11 +141,21 @@ impl World {
         }));
     }
     /// A Write's pre- or post-tool event; whether it was denied.
+    /// A present file is read first on PreToolUse so this is the write
+    /// itself, not the one-time refusal of a file never seen.
     fn write(&self, session: &str, call: &str, file: &str, stage: &str) -> bool {
+        let path = self.work().join(file);
+        if stage == "PreToolUse" && path.is_file() {
+            self.hook(json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+        }
         let reply = self.hook(json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": stage,
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file), "content": "x"},
+            "tool_input": {"file_path": path, "content": "x"},
         }));
         reply["hookSpecificOutput"]["permissionDecision"] == "deny"
     }

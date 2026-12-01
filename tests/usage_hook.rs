@@ -325,6 +325,15 @@ fn a_subagent_stop_reads_the_subagents_own_transcript() {
     // A subagent's session begins at its first tool call.
     let file = fixture.base.join("work/a.txt");
     fs::write(&file, "hello\n").unwrap();
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    fixture.event(
+        true,
+        json!({"session_id": SESSION, "cwd": fixture.base.join("work"),
+            "hook_event_name": "PostToolUse", "agent_id": "a1", "agent_type": "Explore",
+            "tool_name": "Read", "tool_use_id": "toolu_1-read",
+            "tool_input": {"file_path": file}}),
+    );
     fixture.event(
         true,
         json!({"session_id": SESSION, "cwd": fixture.base.join("work"),

@@ -11,7 +11,7 @@ var LangSpanLive = (function () {
     "Edit", "Write", "MultiEdit", "NotebookEdit", // Claude Code
     "apply_patch", // Codex
     "Delete", // Cursor, with Write
-    "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", // Antigravity
+    "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content", // Antigravity
   ]);
   // The hero's `group_edits_within_s` and `idle_after_s`.
   const MERGE_MS = 20 * 1000;

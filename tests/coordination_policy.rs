@@ -161,6 +161,22 @@ impl Fixture {
     /// Alice's Claude Code write of `a.txt`, admitted and still open, as at
     /// a permission prompt.
     fn alice_holds(&self, call: &str) {
+        let path = self.work().join("a.txt");
+        assert_eq!(
+            self.hook(
+                "claude-code",
+                None,
+                &self.claude_event(
+                    ALICE,
+                    &format!("{call}-read"),
+                    "PostToolUse",
+                    "Read",
+                    json!({"file_path": path}),
+                ),
+            )
+            .coverage,
+            "read_recorded"
+        );
         let input = self.write_input("a.txt", "alice\n");
         let pre = self.hook(
             "claude-code",
@@ -197,6 +213,8 @@ impl Fixture {
         }
         self.hook("codex", budget, &event)
     }
+    /// A Claude Code `Write` PreToolUse (no automatic Read: callers that
+    /// need an admitted write of a present file record a Read themselves).
     fn claude_write(
         &self,
         session: &str,
@@ -681,6 +699,9 @@ fn a_write_of_a_file_nobody_holds_never_waits() {
     // Alice and Bob are both at work; Bob then writes a file Alice is not
     // editing while she holds hers.
     f.alice_holds("alice-1");
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    f.read(BOB, "b.txt");
     let bob = f.claude_write(BOB, "bob-1", "b.txt", "bob\n", None);
     assert_eq!(bob.coverage, "admitted", "{bob:?}");
     assert!(!bob.detail.contains("waiting"), "{}", bob.detail);

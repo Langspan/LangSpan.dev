@@ -211,6 +211,7 @@ fn a_dry_run_lists_every_site_and_the_mentions_it_leaves_and_changes_no_file() {
 #[test]
 fn an_apply_while_a_peer_holds_one_file_changes_nothing() {
     let w = World::new();
+    w.reads("bob", "b0", "src/cli.rs");
     // Bob's write of src/cli.rs is admitted and has not finished.
     let held = w.write_event("b1", "src/cli.rs", CLI, "PreToolUse");
     assert_eq!(w.claude("bob", held).0, "admitted");
@@ -233,6 +234,7 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
     let w = World::new();
     // Bob works on the file that calls upload first; Alice reads it after.
     let bob = CLI.replace("fn main() {\n", "fn main() {\n    let _ = 1;\n");
+    w.reads("bob", "b0", "src/cli.rs");
     for phase in ["PreToolUse", "PostToolUse"] {
         let event = w.write_event("b1", "src/cli.rs", &bob, phase);
         if phase == "PostToolUse" {
@@ -242,6 +244,7 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
     }
     w.wait_for_index();
     w.reads("alice", "a0", "src/cli.rs");
+    w.reads("alice", "a1", "src/net.rs");
 
     let (code, out) = w.rename(&["--apply", "--session", "claude-code.alice"]);
     assert_eq!(code, 0, "{out}");
@@ -324,6 +327,8 @@ fn add_parameter_passes_the_default_in_every_call_and_a_peer_is_told_the_new_sig
     assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
     // Bob reads the caller, as a peer working on it.
     w.reads("bob", "b0", "src/cli.rs");
+    w.reads("alice", "a0", "src/cli.rs");
+    w.reads("alice", "a1", "src/net.rs");
 
     let (code, out) = add(&["--apply", "--session", "claude-code.alice"]);
     assert_eq!(code, 0, "{out}");
@@ -393,8 +398,12 @@ fn a_move_rewrites_the_caller_s_path_and_a_peer_holding_the_destination_refuses_
     assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
 
     // Bob's write of the destination is admitted and has not finished.
+    w.reads("bob", "b0", "src/transfer.rs");
     let held = w.write_event("b1", "src/transfer.rs", transfer, "PreToolUse");
     assert_eq!(w.claude("bob", held).0, "admitted");
+    w.reads("alice", "a0", "src/cli.rs");
+    w.reads("alice", "a1", "src/net.rs");
+    w.reads("alice", "a2", "src/transfer.rs");
     let (code, out) = relocate(&["--apply", "--session", "claude-code.alice"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("held by session claude-code.bob"), "{out}");
@@ -465,6 +474,8 @@ fn a_recipe_renames_then_adds_a_parameter_under_the_new_name_in_two_admitted_ste
         assert!(out.contains(line), "{line:?} missing from {out}");
     }
     assert_eq!(w.file("src/net.rs"), NET);
+    w.reads("alice", "a0", "src/cli.rs");
+    w.reads("alice", "a1", "src/net.rs");
 
     let (code, out) = run(&[
         "--name",
@@ -589,6 +600,8 @@ async fn the_mcp_tool_plans_a_rename_and_applies_it_as_the_session_s_change() {
         "{value}"
     );
 
+    w.reads("alice", "a0", "src/cli.rs");
+    w.reads("alice", "a1", "src/net.rs");
     let applied = call(
         "r-apply",
         json!({"apply": true, "session_id": "claude-code.alice"}),

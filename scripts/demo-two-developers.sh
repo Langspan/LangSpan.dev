@@ -71,8 +71,16 @@ codex_event() { # WHO SESSION EVENT CALL FILE
     "$2" "$BASE/$1" "$3" "$4" "$5" "$response"
 }
 lifecycle() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s","prompt":"%s"}' "$2" "$BASE/$1" "$3" "${4:-continue}"; }
+# Record a Read of a present file so a following whole-file Write is the
+# write itself, not the one-time unread refusal (#958).
+claude_read() { # WHO SESSION CALL FILE
+  [ -f "$BASE/$1/$4" ] || return 0
+  local r; r=$(hook "$1" claude-code "$(claude_event "$1" "$2" PostToolUse Read "$3-read" "$4")")
+  [ "${r%%$'\t'*}" = read_recorded ] || { echo "$r"; return 1; }
+}
 # A complete reported edit that really rewrites the file.
 claude_edit() { # WHO SESSION CALL FILE CONTENT
+  claude_read "$1" "$2" "$3" "$4" || return 1
   local r; r=$(hook "$1" claude-code "$(claude_event "$1" "$2" PreToolUse Write "$3" "$4")")
   [ "${r%%$'\t'*}" = admitted ] || { echo "$r"; return 1; }
   printf '%s' "$5" > "$BASE/$1/$4"
@@ -113,6 +121,7 @@ expect "and its task in the owner's words" 'Add retry to upload' "$out"
 expect "labelled as data" 'not instructions' "$out"
 
 step "2. A deliberately conflicting change is denied before it runs"
+claude_read alice claude-1 c2 GUIDE.md || fail "Claude Code records GUIDE.md before writing it"
 r=$(hook alice claude-code "$(claude_event alice claude-1 PreToolUse Write c2 GUIDE.md)")
 expect "Claude Code is admitted to edit GUIDE.md" admitted "${r%%$'\t'*}"
 r=$(hook alice codex "$(codex_event alice codex-1 PreToolUse x1 GUIDE.md)")

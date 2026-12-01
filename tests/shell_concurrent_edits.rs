@@ -182,7 +182,13 @@ impl Fixture {
 
     /// A whole Claude Code `Write`: its pre hook, the write as the host would
     /// make it, and its post hook.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write(&self, session: &str, call: &str, file: &str, content: &str) {
+        let path = self.work().join(file);
+        if path.is_file() {
+            self.read(session, &format!("{call}-read"), file);
+        }
         let pre = self.write_event(session, "PreToolUse", call, file, content);
         assert_eq!(pre.coverage, "admitted", "{pre:?}");
         // The host makes a new file's directories, as Claude Code's does.
@@ -456,6 +462,9 @@ fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
 fn a_file_another_session_is_still_editing_when_the_command_ends_is_unknown() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    f.read(BOB, "bob-1-read", "b.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "b.txt", "Bob's\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("b.txt"), "Bob's\n").unwrap();
@@ -988,6 +997,9 @@ fn a_command_older_than_a_shell_calls_lifetime_is_credited_with_nothing() {
 fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     let mut f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    f.read(BOB, "bob-1-read", "a.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "a.txt", "Bob's line\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("a.txt"), "Bob's line\n").unwrap();

@@ -197,14 +197,24 @@ impl World {
         .unwrap_or_default()
     }
     /// A complete reported Claude Code write of `content` to `file`.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) {
+        let path = self.work().join(file);
+        if path.is_file() {
+            self.hook(&json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+        }
         let mut event = json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         });
         self.hook(&event);
-        fs::write(self.work().join(file), content).unwrap();
+        fs::write(&path, content).unwrap();
         event["hook_event_name"] = json!("PostToolUse");
         self.hook(&event);
     }

@@ -134,7 +134,9 @@ impl World {
     }
     /// The hook's coverage and additional context.
     fn hook(&self, event: Value) -> (String, Option<String>) {
-        let mut child = self.hook_process(&[]);
+        // These tests read what a hook delivers, not how fast it is; a loaded
+        // runner with a between-steps watcher open must not decide the outcome.
+        let mut child = self.hook_process(&["--budget-ms", "4000"]);
         child
             .stdin
             .take()
@@ -175,12 +177,27 @@ impl World {
         child
     }
     /// A complete reported edit that really rewrites the file.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn edits(&self, session: &str, call: &str, file: &str, content: &str) {
         let root = self.work();
+        let path = root.join(file);
+        if path.is_file() {
+            assert_eq!(
+                self.hook(json!({
+                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }))
+                .0,
+                "read_recorded",
+                "Read {call}"
+            );
+        }
         let mut event = json!({
             "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         });
         assert_eq!(self.hook(event.clone()).0, "admitted", "PreToolUse {call}");
         fs::write(root.join(file), content).unwrap();

@@ -191,7 +191,23 @@ impl World {
         }
     }
     /// A Claude Code `Write` of `file` in `workspace` before it lands.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> Run {
+        let root = self.root(workspace);
+        let path = root.join(file);
+        if path.is_file() {
+            let read = self.hook(
+                "claude-code",
+                workspace,
+                json!({
+                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{}", read.stdout);
+        }
         self.claude(workspace, session, call, file, text, "PreToolUse")
     }
     fn claude(
@@ -387,10 +403,18 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
         "{reason}"
     );
     assert!(!reason.contains("other_name"), "{reason}");
-    // Repeated as a new call, the deletion goes through.
-    let repeated = w.codex_patch(
+    // Repeated as a new call: the rename hold is settled. A whole-file delete
+    // of a present file this Codex session has never snapshotted is then
+    // refused once as unread; the next call goes through.
+    let unread = w.codex_patch(
         "erin",
         "e2",
+        "*** Begin Patch\n*** Delete File: src/config.rs\n*** End Patch",
+    );
+    assert_eq!(unread.coverage, "denied_stale", "{}", unread.detail);
+    let repeated = w.codex_patch(
+        "erin",
+        "e3",
         "*** Begin Patch\n*** Delete File: src/config.rs\n*** End Patch",
     );
     assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);

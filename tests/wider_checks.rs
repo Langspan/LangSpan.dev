@@ -294,9 +294,20 @@ impl Fixture {
         }
     }
     /// One Claude Code Write of `path` by `session`, admitted and observed.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write(&self, session: &str, call: &str, path: &str, content: &str) -> Value {
         let file = self.root().join(path);
         let input = json!({"file_path": file, "content": content});
+        if file.is_file() {
+            let read = self.run(
+                "claude-code",
+                json!({"session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                       "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                       "tool_input": {"file_path": file}}),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{}", read.detail);
+        }
         let tool = |name: &str| {
             json!({"session_id": session, "cwd": self.root(), "hook_event_name": name,
                    "tool_name": "Write", "tool_use_id": call, "tool_input": input})

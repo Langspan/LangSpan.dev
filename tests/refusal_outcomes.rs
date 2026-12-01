@@ -108,10 +108,16 @@ impl Fixture {
         )
     }
     /// A whole Claude Code write: admitted, written to disk, reported.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn claude_writes(&self, call: &str, file: &str, content: &str) -> String {
+        let path = self.file(file);
+        if path.is_file() {
+            assert_eq!(self.claude_read(file), "read_recorded");
+        }
         let pre = self.claude_write("PreToolUse", call, file, content);
         if pre == "admitted" {
-            fs::write(self.file(file), content).unwrap();
+            fs::write(path, content).unwrap();
             self.claude_write("PostToolUse", call, file, content);
         }
         pre
@@ -257,8 +263,14 @@ fn a_stale_refusal_followed_by_a_read_and_an_edit_is_adapted() {
 fn a_refusal_followed_by_the_identical_retry_is_retried_unchanged() {
     let f = Fixture::new();
     stale_refusal(&f);
-    // The same write under a new tool-call ID is let through once.
-    assert_eq!(f.claude_writes("a-2", "a.txt", "mine\n"), "admitted");
+    // The same write under a new tool-call ID is let through once, with no
+    // Read in between (a Read would settle the refusal as adapted).
+    assert_eq!(
+        f.claude_write("PreToolUse", "a-2", "a.txt", "mine\n"),
+        "admitted"
+    );
+    fs::write(f.file("a.txt"), "mine\n").unwrap();
+    f.claude_write("PostToolUse", "a-2", "a.txt", "mine\n");
     let counts = f.counts(&alice());
     assert_eq!(
         outcomes(&counts),

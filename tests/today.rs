@@ -120,8 +120,16 @@ impl World {
         }))
     }
     fn edits(&self, session: &str, call: &str, file: &str) {
+        let path = self.work().join(file);
+        if path.is_file() {
+            self.hook(json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+        }
         self.write_call(session, call, file, "PreToolUse");
-        fs::write(self.work().join(file), format!("// {session} {call}\n")).unwrap();
+        fs::write(path, format!("// {session} {call}\n")).unwrap();
         self.write_call(session, call, file, "PostToolUse");
     }
 }
@@ -155,6 +163,7 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     w.lifecycle("bob", "SessionStart");
     // Yesterday: alice edits one file and is refused once.
     w.edits("alice", "y1", "src/old.rs");
+    // held.rs is new: Bob's hold is admitted without a prior Read.
     assert!(!denied(&w.write_call(
         "bob",
         "y-hold",
@@ -179,8 +188,14 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     w.lifecycle("alice", "UserPromptSubmit");
     w.edits("alice", "t3", "src/c.rs");
     w.edits("alice", "t4", "src/a.rs");
-    // Bob holds a file, unfinished; alice is refused, and the host delivers
-    // the same refused call again: one refusal, counted once.
+    // Bob holds a present file, unfinished; a prior Read makes this the
+    // hold itself, not the one-time unread refusal. Alice is refused, and
+    // the host delivers the same refused call again: one refusal, counted once.
+    w.hook(json!({
+        "session_id": "bob", "cwd": w.work(), "hook_event_name": "PostToolUse",
+        "tool_name": "Read", "tool_use_id": "t-hold-read",
+        "tool_input": {"file_path": w.work().join("src/lib.rs")},
+    }));
     assert!(!denied(&w.write_call(
         "bob",
         "t-hold",

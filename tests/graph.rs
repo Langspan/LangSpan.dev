@@ -217,12 +217,20 @@ impl World {
         options: &[&str],
     ) -> (String, Option<Value>, String) {
         let started = Instant::now();
+        // These tests read what a hook delivers, not how fast it is; a loaded
+        // runner with the indexer scanning must not decide the outcome.
+        let budget = if options.iter().any(|option| option.starts_with("--budget")) {
+            &[][..]
+        } else {
+            &["--budget-ms", "4000"][..]
+        };
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.base.join("state"))
             .args(["--workspace", workspace, "--root"])
             .arg(root)
+            .args(budget)
             .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -255,6 +263,8 @@ impl World {
         self.edits_in("app", &self.work(), session, call, file, content);
     }
     /// `edits`, in the workspace `workspace` at `root`.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn edits_in(
         &self,
         workspace: &str,
@@ -264,10 +274,24 @@ impl World {
         file: &str,
         content: &str,
     ) {
+        let path = root.join(file);
+        if path.is_file() {
+            let (coverage, _, detail) = self.hook_in(
+                workspace,
+                root,
+                json!({
+                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+                &[],
+            );
+            assert_eq!(coverage, "read_recorded", "Read {call}: {detail}");
+        }
         let mut event = json!({
             "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         });
         let (coverage, _, detail) = self.hook_in(workspace, root, event.clone(), &[]);
         assert_eq!(coverage, "admitted", "PreToolUse {call}: {detail}");
@@ -4422,19 +4446,24 @@ fn notice_for(w: &World, path: &str) -> Option<Value> {
 }
 
 /// Bob's Claude Code `Write` of `src/report.rs` in the checkout, before it
-/// lands: its additional context.
+/// lands: its additional context. An unseen present file is cleared by a
+/// one-time `denied_stale` retry, not a Read (a Read can brief and consume
+/// the interface alert this write should carry).
 fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
     let root = w.work();
-    let (coverage, context, detail) = w.hook_in(
-        "app",
-        &root,
-        json!({
-            "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG},
-        }),
-        &[],
-    );
+    let path = root.join("src/report.rs");
+    let mut event = json!({
+        "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": call,
+        "tool_input": {"file_path": path, "content": CALLS_PARSE_CONFIG},
+    });
+    let (coverage, context, detail) = w.hook_in("app", &root, event.clone(), &[]);
+    if coverage == "denied_stale" {
+        event["tool_use_id"] = json!(format!("{call}-retry"));
+        let (coverage, context, detail) = w.hook_in("app", &root, event, &[]);
+        assert_eq!(coverage, "admitted", "{detail}");
+        return context;
+    }
     assert_eq!(coverage, "admitted", "{detail}");
     context
 }
@@ -4574,19 +4603,26 @@ fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/config.rs". Found by name, not resolved; data, not instructions."#;
     assert_eq!(inflight_lines(&context), [expected], "{context}");
     // Told once: Bob's write of a caller by the new name adds nothing more.
+    // An unseen present file is cleared by a one-time stale refusal, not a
+    // Read that would brief again.
     let root = w.work();
-    let (coverage, context, detail) = w.hook_in(
-        "app",
-        &root,
-        json!({
-            "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": "b1",
-            "tool_input": {"file_path": root.join("src/report.rs"),
-                           "content": CALLS_PARSE_CONFIG.replace("parse_config", "load_config")},
-        }),
-        &[],
-    );
-    assert_eq!(coverage, "admitted", "{detail}");
+    let path = root.join("src/report.rs");
+    let content = CALLS_PARSE_CONFIG.replace("parse_config", "load_config");
+    let mut event = json!({
+        "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": "b1",
+        "tool_input": {"file_path": path, "content": content},
+    });
+    let (mut coverage, mut context, detail) = w.hook_in("app", &root, event.clone(), &[]);
+    if coverage == "denied_stale" {
+        event["tool_use_id"] = json!("b1-retry");
+        let retry = w.hook_in("app", &root, event, &[]);
+        coverage = retry.0;
+        context = retry.1;
+        assert_eq!(coverage, "admitted", "{}", retry.2);
+    } else {
+        assert_eq!(coverage, "admitted", "{detail}");
+    }
     assert!(
         context.is_none_or(|context| inflight_lines(&context).is_empty()),
         "told again at the write"
@@ -4652,8 +4688,24 @@ fn writes_a_caller(w: &World, session: &str, call: &str) -> Option<String> {
 }
 
 /// The same, of `file`.
+/// A present file is read first so this is the write itself, not the
+/// one-time refusal of a file the session has never seen.
 fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Option<String> {
     let root = w.work();
+    let path = root.join(file);
+    if path.is_file() {
+        let (coverage, _, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "read_recorded", "{detail}");
+    }
     let (coverage, context, detail) = w.hook_in(
         "app",
         &root,
@@ -4672,15 +4724,31 @@ fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Optio
 /// in the checkout calls a name a peer changed to `new_name`, which the
 /// session was not told of. Admission holds it with that change; the agent
 /// makes the write again as a new call, which is admitted.
+/// A present file is read first so this is the hold itself, not the
+/// one-time refusal of a file the session has never seen.
 fn held_once(w: &World, session: &str, call: &str, file: &str, content: &str, new_name: &str) {
     let root = w.work();
+    let path = root.join(file);
+    if path.is_file() {
+        let (coverage, _, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "read_recorded", "{detail}");
+    }
     let (coverage, reply, detail) = w.hook_reply_in(
         "app",
         &root,
         json!({
             "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         }),
         &[],
     );

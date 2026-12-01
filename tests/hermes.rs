@@ -147,15 +147,22 @@ impl Fixture {
     }
     /// Bob, a Claude Code session, starts writing `a.txt` and keeps it.
     fn bob_holds_a(&self) {
-        let pre = self.run(
-            "claude-code",
-            &json!({
-                "session_id": BOB, "cwd": self.root(), "hook_event_name": "PreToolUse",
-                "tool_name": "Write", "tool_use_id": "bob-1",
-                "tool_input": {"file_path": self.root().join("a.txt"), "content": "bob\n"},
-            }),
-        );
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
+        let write = |id: &str| {
+            self.run(
+                "claude-code",
+                &json!({
+                    "session_id": BOB, "cwd": self.root(), "hook_event_name": "PreToolUse",
+                    "tool_name": "Write", "tool_use_id": id,
+                    "tool_input": {"file_path": self.root().join("a.txt"), "content": "bob\n"},
+                }),
+            )
+        };
+        let first = write("bob-1");
+        if first.coverage == "admitted" {
+            return;
+        }
+        assert_eq!(first.coverage, "denied_stale", "{first:?}");
+        assert_eq!(write("bob-2").coverage, "admitted");
     }
 }
 
@@ -196,15 +203,29 @@ fn a_write_held_by_another_session_is_refused_with_langspans_labelled_reason() {
 }
 
 #[test]
-fn an_unheld_write_gets_no_decision_and_its_completion_is_observed() {
+fn an_unheld_write_of_an_unseen_file_is_refused_once_and_its_completion_is_observed() {
     let f = Fixture::new();
     let pre = f.hermes("pre-write.json");
-    assert_eq!(pre.coverage, "admitted", "{pre:?}");
-    assert!(pre.stdout.is_empty(), "no decision: {}", pre.stdout);
+    assert_eq!(pre.coverage, "denied_stale", "{pre:?}");
+    let reason = block_reason(pre);
+    assert!(reason.contains("Read the file again and merge"), "{reason}");
+    let mut retry = event("pre-write.json", &f.root());
+    retry["extra"]["tool_call_id"] = json!("call_0002");
+    let admitted = f.run("hermes", &retry);
+    assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
+    assert!(
+        admitted.stdout.is_empty(),
+        "no decision: {}",
+        admitted.stdout
+    );
     fs::write(f.root().join("a.txt"), "replacement\n").unwrap();
-    assert_eq!(f.hermes("post-write.json").coverage, "observed");
+    let mut posted = event("post-write.json", &f.root());
+    posted["extra"]["tool_call_id"] = json!("call_0002");
+    assert_eq!(f.run("hermes", &posted).coverage, "observed");
 
-    // A failed call (`status: error`) ends its admission too.
+    // A failed call (`status: error`) ends its admission too. The read
+    // records the version, so this write is not the unseen-file refusal.
+    assert_eq!(f.hermes("post-read.json").coverage, "read_recorded");
     let mut again = event("pre-write.json", &f.root());
     again["extra"]["tool_call_id"] = json!("call_0009");
     assert_eq!(f.run("hermes", &again).coverage, "admitted");
@@ -287,15 +308,28 @@ fn a_real_hermes_runs_events_are_briefed_admitted_and_refused() {
     let parser = f.root().join("src/parser.rs");
     let original = "pub fn parse(input: &str) -> Vec<&str> {\n    input.split(',').collect()\n}\n";
     fs::write(&parser, original).unwrap();
-    let held = f.run(
-        "claude-code",
-        &json!({
-            "session_id": BOB, "cwd": f.root(), "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": "bob-parser",
-            "tool_input": {"file_path": parser, "content": "bob\n"},
-        }),
-    );
-    assert_eq!(held.coverage, "admitted", "{held:?}");
+    let held = {
+        let write = |id: &str| {
+            f.run(
+                "claude-code",
+                &json!({
+                    "session_id": BOB, "cwd": f.root(), "hook_event_name": "PreToolUse",
+                    "tool_name": "Write", "tool_use_id": id,
+                    "tool_input": {"file_path": parser, "content": "bob\n"},
+                }),
+            )
+        };
+        let first = write("bob-parser");
+        if first.coverage == "admitted" {
+            first
+        } else {
+            assert_eq!(first.coverage, "denied_stale", "{first:?}");
+            let second = write("bob-parser-retry");
+            assert_eq!(second.coverage, "admitted", "{second:?}");
+            second
+        }
+    };
+    assert_eq!(held.coverage, "admitted");
     let replay = |name: &str| f.run("hermes", &captured(name, &f.root()));
 
     let turn = replay("first-turn.json");

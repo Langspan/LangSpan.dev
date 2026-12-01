@@ -46,11 +46,17 @@ each with a 5-second timeout:
 | --- | --- | --- |
 | `SessionStart` | | Registers the session and adds the briefing as a system message. |
 | `PreInvocation` | | Before each model call, adds news from peers since the session was last told. |
-| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Answers `deny` with a labeled reason for a conflict or stale source, and `allow` otherwise. |
+| `PreToolUse` | `edit_file`, `write_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Answers `deny` with a labeled reason for a conflict or stale source, and `allow` otherwise. |
 | `PostToolUse` | the same, and `read_file`, `view_file` | Records the version read or written and a shell command's changes. |
 
 `allow` passes the call on to Antigravity's own permission policy; the hook
 never approves a call by itself.
+
+A `write_file` or `write_to_file` of a file that is already on disk, and that
+this session has not read, is refused once. The reason says to read the file
+again and merge. The same write sent again is allowed through to Antigravity's
+own policy. A `read_file` or `view_file` of the current file admits the write;
+if the file changes after that read, the write is refused.
 
 ## Check that it works
 

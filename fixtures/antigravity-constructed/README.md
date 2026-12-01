@@ -14,7 +14,8 @@ lists what it leaves unclear.
 - Tool events: `toolCall` (`name`, `args`) and `stepIdx`; `PostToolUse` adds
   `error`, empty when the call worked.
 - `PreInvocation`: `invocationNum` and `initialNumSteps`.
-- Tool argument keys as the page lists them: `write_to_file` `TargetFile`,
+- Tool argument keys as 1.5.14 and the page list them: `write_file` `Path`,
+  `Content`, `Overwrite`, `Description`; `write_to_file` `TargetFile`,
   `Overwrite`, `CodeContent`, `Description`; `replace_file_content`
   `TargetFile`, `Instruction`, `Description`, `AllowMultiple`,
   `TargetContent`, `ReplacementContent`, `StartLine`, `EndLine`;
@@ -42,6 +43,7 @@ Values that are placeholders, not observed:
 | `session-start.json` | `SessionStart` | registration and the start briefing |
 | `pre-invocation.json` | `PreInvocation` | the prompt summary, briefing and code briefing |
 | `pre-write-to-file.json` | `PreToolUse` for `write_to_file` | admission of a whole file |
+| `pre-write-file.json` | `PreToolUse` for `write_file` (1.5.14) | admission of a whole file |
 | `pre-replace.json`, `post-replace.json` | `PreToolUse`, `PostToolUse` for `replace_file_content` | region admission and observation |
 | `pre-multi-replace.json` | `PreToolUse` for `multi_replace_file_content` | admission of a whole file |
 | `post-view-file.json` | `PostToolUse` for `view_file` | the read version |

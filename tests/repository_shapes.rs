@@ -227,6 +227,9 @@ impl World {
     }
     /// A complete Write by `session`: admitted, written to disk, reported.
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) {
+        if self.work().join(file).is_file() {
+            self.read(session, &format!("{call}-read"), file);
+        }
         let pre = self.tool(session, "PreToolUse", "Write", call, file);
         assert_eq!(pre.coverage, "admitted", "{:?}", pre.reason);
         fs::write(self.work().join(file), content).unwrap();
@@ -749,10 +752,13 @@ fn a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read(
     w.wait_for_scan_of_head();
     let (merged, _) = git(&w.work(), &["merge", "--quiet", "theirs"]);
     assert!(!merged, "the merge stops on the conflict");
-    // Bob never read it: resolving it is not held.
+    // Bob never read it: a whole-file write of a present file is refused
+    // once (unread), then resolving the conflict goes through.
     let bob = w.tool(BOB, "PreToolUse", "Write", "bob-1", "shared.txt");
-    assert_eq!(bob.coverage, "admitted", "{:?}", bob.reason);
-    w.tool(BOB, "PostToolUse", "Write", "bob-1", "shared.txt");
+    assert_eq!(bob.coverage, "denied_stale", "{:?}", bob.reason);
+    let bob_retry = w.tool(BOB, "PreToolUse", "Write", "bob-2", "shared.txt");
+    assert_eq!(bob_retry.coverage, "admitted", "{:?}", bob_retry.reason);
+    w.tool(BOB, "PostToolUse", "Write", "bob-2", "shared.txt");
     // Alice read the version from before the merge: refused once...
     let alice = w.tool(ALICE, "PreToolUse", "Write", "alice-1", "shared.txt");
     assert_eq!(alice.coverage, "denied_stale", "{alice:?}");

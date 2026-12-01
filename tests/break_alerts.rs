@@ -196,18 +196,30 @@ impl World {
     /// A hook call as the agent goes through it. A write held until its
     /// session is told of a change (issue #881) is made again as a new call,
     /// as the agent would; `held` keeps the hold's reason, and the call's
-    /// later events go to the new call.
+    /// later events go to the new call. A whole-file write of a present file
+    /// this session has never seen is refused once (`denied_stale`); that
+    /// retry is automatic here too, without a Read that would brief and
+    /// consume an interface notice this write is meant to hold for.
     fn hook(&self, vendor: &str, event: &Value) -> Run {
         let mut event = event.clone();
         let id = event["tool_use_id"].as_str().unwrap_or_default().to_owned();
         if let Some(again) = self.retried.borrow().get(&id) {
             event["tool_use_id"] = again.as_str().into();
         }
-        let first = self.hook_once(vendor, &event);
+        let mut first = self.hook_once(vendor, &event);
+        if first.coverage == "denied_stale" && event["hook_event_name"] == "PreToolUse" {
+            let seen = format!("{}-seen", event["tool_use_id"].as_str().unwrap_or_default());
+            event["tool_use_id"] = seen.as_str().into();
+            self.retried.borrow_mut().insert(id.clone(), seen);
+            first = self.hook_once(vendor, &event);
+        }
         if first.coverage != "denied_interface" {
             return first;
         }
-        let again = format!("{id}-again");
+        let again = format!(
+            "{}-again",
+            event["tool_use_id"].as_str().unwrap_or_default()
+        );
         event["tool_use_id"] = again.as_str().into();
         self.retried.borrow_mut().insert(id, again);
         Run {
@@ -232,7 +244,11 @@ impl World {
         let stdout = String::from_utf8(output.stdout).unwrap();
         let reply: Option<Value> = serde_json::from_str(&stdout).ok();
         if let Some(reply) = reply.as_ref().filter(|_| {
-            event["hook_event_name"] == "PreToolUse" && diagnostic["coverage"] != "denied_interface"
+            event["hook_event_name"] == "PreToolUse"
+                && diagnostic["coverage"] != "denied_interface"
+                // A whole-file write of an unseen present file is also a deny
+                // (`denied_stale`); the retry below clears it.
+                && diagnostic["coverage"] != "denied_stale"
         }) {
             // An alert is never a decision: the host's own permission flow
             // is untouched. Only the hold (issue #881) refuses.
@@ -268,16 +284,22 @@ impl World {
         )
     }
     /// A Claude Code `Write` before it lands, then reported failed, so the
-    /// file is not changed and its admission ends.
+    /// file is not changed and its admission ends. Unseen present files are
+    /// cleared by `hook`'s one-time `denied_stale` retry, not a Read (a Read
+    /// can brief and consume an interface notice this write should hold).
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) -> Run {
-        let input = json!({"file_path": self.work().join(file), "content": content});
+        let path = self.work().join(file);
+        let input = json!({"file_path": path, "content": content});
         let pre = self.claude(session, call, "Write", input.clone(), "PreToolUse");
         self.claude(session, call, "Write", input, "PostToolUseFailure");
         pre
     }
     /// A complete reported Claude Code write that really rewrites the file.
+    /// Unseen present files are cleared by `hook`'s one-time `denied_stale`
+    /// retry, not a Read.
     fn rewrites(&self, session: &str, call: &str, file: &str, content: &str) {
-        let input = json!({"file_path": self.work().join(file), "content": content});
+        let path = self.work().join(file);
+        let input = json!({"file_path": path, "content": content});
         let pre = self.claude(session, call, "Write", input.clone(), "PreToolUse");
         assert_eq!(pre.coverage, "admitted", "{}", pre.detail);
         fs::write(self.work().join(file), content).unwrap();
@@ -1241,5 +1263,7 @@ fn a_break_alert_admits_the_write_with_the_wait_policy_on() {
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("interface_alerted"), "{events}");
     assert!(!events.contains("write_waited"), "{events}");
-    assert!(!events.contains("write_refused"), "{events}");
+    // A whole-file write of an unread present file is refused once as
+    // stale; that refusal is not a conflict. The admitted retry alerts.
+    assert!(!events.contains("\"kind\":\"conflict\""), "{events}");
 }

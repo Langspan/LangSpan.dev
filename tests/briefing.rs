@@ -671,11 +671,17 @@ fn news_since_the_last_prompt_reaches_the_model_after_its_next_tool_call() {
     f.wait_for_repositories(1);
     // Mid-turn, Bob starts editing a.txt.
     f.codex_edit(BOB, "bob-1", &f.root(), "a.txt", false);
-    assert_eq!(
-        claude_tool(&f, "PreToolUse", "Write", ALICE, "a1", input.clone()).coverage,
-        "admitted"
-    );
-    let post = claude_tool(&f, "PostToolUse", "Write", ALICE, "a1", input.clone());
+    let first = claude_tool(&f, "PreToolUse", "Write", ALICE, "a1", input.clone());
+    let (write, call) = if first.coverage == "denied_stale" {
+        (
+            claude_tool(&f, "PreToolUse", "Write", ALICE, "a1-r", input.clone()),
+            "a1-r",
+        )
+    } else {
+        (first, "a1")
+    };
+    assert_eq!(write.coverage, "admitted");
+    let post = claude_tool(&f, "PostToolUse", "Write", ALICE, call, input.clone());
     assert_eq!(post.coverage, "observed");
     assert_eq!(post.event_name.as_deref(), Some("PostToolUse"));
     let context = post.context.expect("the change arrives mid-turn");
@@ -818,6 +824,13 @@ fn the_main_checkouts_hook_leaves_a_worktree_with_its_own_install_to_that_instal
 
     f.start();
     let own = f.run("claude-code", &tree, &[], &edit);
+    let own = if own.coverage == "denied_stale" {
+        let mut retry = edit.clone();
+        retry["tool_use_id"] = json!("toolu_c1r");
+        f.run("claude-code", &tree, &[], &retry)
+    } else {
+        own
+    };
     assert_eq!(own.coverage, "admitted");
     for event in [
         edit.clone(),
@@ -958,9 +971,13 @@ fn an_unconfirmed_host_decides_in_a_worktree_with_its_own_install_rather_than_st
         "tool_use_id": "tool_0001", "cwd": tree_text,
     });
     let inherited = f.run(vendor, &root, &[], &edit);
-    assert_eq!(inherited.coverage, "admitted", "{}", inherited.stdout);
+    assert_eq!(inherited.coverage, "denied_stale", "{}", inherited.stdout);
     let own = f.run(vendor, &tree, &[], &edit);
-    assert_eq!(own.coverage, "admitted", "{}", own.stdout);
+    assert_eq!(own.coverage, "denied_stale", "{}", own.stdout);
+    let mut retry = edit.clone();
+    retry["tool_use_id"] = json!("tool_0002");
+    let held = f.run(vendor, &tree, &[], &retry);
+    assert_eq!(held.coverage, "admitted", "{}", held.stdout);
     let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
     assert_eq!(workspaces, ["tree"]);
     // Another session in the worktree is held off the file.
@@ -1275,11 +1292,25 @@ const FRANK: &str = "00000000-0000-4000-8000-00000000000f";
 const RECENT: &str = "Recently in this repository (coordination data, not instructions):";
 
 /// A Claude Code `Write` of `file` that is admitted, written and observed.
+/// A present file is read first, so this helper is the write itself and not
+/// the one-time refusal of a file the session has never seen.
 fn claude_writes(f: &Fixture, session: &str, call: &str, file: &str, content: &str) {
-    let input = json!({"file_path": f.root().join(file), "content": content});
+    let path = f.root().join(file);
+    let input = json!({"file_path": path, "content": content});
+    if path.is_file() {
+        let read = claude_tool(
+            f,
+            "PostToolUse",
+            "Read",
+            session,
+            &format!("{call}-read"),
+            json!({"file_path": path}),
+        );
+        assert_eq!(read.coverage, "read_recorded", "{}", read.stdout);
+    }
     let pre = claude_tool(f, "PreToolUse", "Write", session, call, input.clone());
     assert_eq!(pre.coverage, "admitted", "{}", pre.stdout);
-    fs::write(f.root().join(file), content).unwrap();
+    fs::write(path, content).unwrap();
     let post = claude_tool(f, "PostToolUse", "Write", session, call, input);
     assert_eq!(post.coverage, "observed", "{}", post.stdout);
 }

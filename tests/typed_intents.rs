@@ -148,18 +148,62 @@ impl World {
             "hook_event_name": "UserPromptSubmit", "prompt": text,
         }))
     }
+    /// Coverage and additionalContext from one hook run.
+    fn hook_run(&self, event: &Value) -> (String, String) {
+        let output = support::hook_call(
+            &self.base.join("state"),
+            "claude-code",
+            "app",
+            &self.work(),
+            &[],
+            event,
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        let coverage = diagnostic["coverage"].as_str().unwrap().to_owned();
+        let context = serde_json::from_slice::<Value>(&output.stdout)
+            .ok()
+            .and_then(|reply| {
+                reply["hookSpecificOutput"]["additionalContext"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        (coverage, context)
+    }
     /// A complete reported Claude Code write of `content` to `file`.
-    /// Returns what the hooks told the session around the write.
+    /// Returns what the hooks told the session around the write (including a
+    /// prior Read's briefing, which may carry a peer's declared intent).
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) -> String {
+        let path = self.work().join(file);
+        let mut told = String::new();
+        if path.is_file() {
+            let (coverage, context) = self.hook_run(&json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+            assert_eq!(coverage, "read_recorded");
+            told.push_str(&context);
+        }
         let mut event = json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         });
-        let before = self.call_hook(&event);
+        told.push_str(&self.call_hook(&event));
         fs::write(self.work().join(file), content).unwrap();
         event["hook_event_name"] = json!("PostToolUse");
-        before + &self.call_hook(&event)
+        told.push_str(&self.call_hook(&event));
+        told
     }
     fn declare(&self, session: &str, id: &str, kind: &str, symbol: &str, to: Option<&str>) {
         let session = format!("claude-code.{session}");

@@ -205,13 +205,27 @@ impl Fixture {
     }
 
     /// A Claude Code `Write` of `file` that is admitted and not finished.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn hold(&self, session: &str, call: &str, file: &str) -> Run {
+        let path = self.work().join(file);
+        if path.is_file() {
+            let read = self.run(
+                "claude-code",
+                json!({
+                    "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         self.run(
             "claude-code",
             json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
                 "tool_name": "Write", "tool_use_id": call,
-                "tool_input": {"file_path": self.work().join(file), "content": "held\n"},
+                "tool_input": {"file_path": path, "content": "held\n"},
             }),
         )
     }
@@ -418,12 +432,12 @@ fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     assert!(post.detail.contains("admission current"), "{}", post.detail);
     assert_eq!(fs::read_to_string(f.work().join("b.txt")).unwrap(), "x");
 
-    // The admission was completed, so a peer is not held off b.txt...
-    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
-    // ...and is told who changed it.
+    // Told who changed it before a hold's Read would acknowledge the edit.
     let context = f.prompt(BOB).unwrap();
     assert!(context.contains(&ALICE[..8]), "{context}");
     assert!(context.contains(r#"edited: "b.txt" ("#), "{context}");
+    // The admission was completed, so a peer is not held off b.txt.
+    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
 #[test]
@@ -718,14 +732,15 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
     // Once recorded, a further delivery records nothing more.
     let again = f.bash(ALICE, "PostToolUse", "alice-1", command);
     assert!(again.detail.contains("already handled"), "{again:?}");
-    // The admission was completed, and a peer is told about the change once.
-    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
+    // A peer is told about the change once before a hold's Read acknowledges it.
     let context = f.prompt(BOB).unwrap();
     assert_eq!(
         context.matches(r#"edited: "b.txt" ("#).count(),
         1,
         "{context}"
     );
+    // The admission was completed, so a peer is not held off b.txt.
+    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
 /// A Claude Code subagent's `Bash` call is its own session, like its edits:

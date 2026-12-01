@@ -10,9 +10,11 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
-use support::{coordinator, git, hook_call};
+use support::{coordinator, git, hook_call, private_dir};
 
+static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const LIB: &str = "pub struct State {\n    pub a: u32,\n}\n\npub fn helper() -> u32 {\n    1\n}\n";
 
@@ -24,13 +26,23 @@ struct Fixture {
 impl Fixture {
     /// `work` on branch `feat`, made from `main`, and `main-tree`, a worktree
     /// on `main` where the upstream commits are made.
-    fn new(name: &str) -> Self {
+    ///
+    /// The directory name stays short: under a long `TMPDIR` (the land-gate
+    /// orchestrator uses one), embedding the test name and a 9-digit pid made
+    /// `state/daemon.sock` longer than a Unix socket address, so the
+    /// coordinator exited before answering.
+    fn new(_name: &str) -> Self {
         let base = fs::canonicalize(std::env::temp_dir())
             .unwrap()
-            .join(format!("ls-mm-{name}-{}", std::process::id()));
+            .join(format!(
+                "ls-mm-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir(&base).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        private_dir(&base.join("state"));
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/lib.rs"), LIB).unwrap();

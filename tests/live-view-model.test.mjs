@@ -299,7 +299,7 @@ test("the model of the golden events page equals fixtures/live-view-model.json",
 
 test("every host's file-edit tool draws as an edit, and as a save after a hold", () => {
   const tools = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "Delete",
-    "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"];
+    "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content"];
   for (const tool of tools) {
     seq = 0;
     const m = model(STATE, [anchor(), op(A, 2000, F, tool), held(B, A, 3000), read(B, 3500), op(B, 4000, F, tool)]);
