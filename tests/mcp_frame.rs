@@ -455,7 +455,7 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
 
     // Register enough removed workspaces that `doctor --json`, doubled into
     // MCP structured + text content, exceeds one 64 KiB frame.
-    let pad = "w".repeat(64);
+    let pad = "w".repeat(160);
     for index in 0..260 {
         let dir = world.base.join(format!("gone-{pad}-{index:03}"));
         fs::create_dir(&dir).unwrap();
@@ -465,6 +465,20 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
         });
         fs::remove_dir(&dir).unwrap();
     }
+
+    let Outcome::Status {
+        summary: Some(summary),
+        ..
+    } = world.call(Command::Status)
+    else {
+        panic!("expected a bounded status view");
+    };
+    assert!(
+        summary
+            .omitted
+            .iter()
+            .any(|section| section == "workspaces")
+    );
 
     // Install project Claude Code hooks in `work` and remove `Stop`, placing
     // an actionable non-workspace problem after all the workspace findings.
@@ -522,6 +536,14 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
             )
         })
         .collect();
+    assert_eq!(
+        expected
+            .iter()
+            .filter(|(_, detail)| detail.contains("no longer exists"))
+            .count(),
+        260,
+        "doctor must recover every registered root omitted from status",
+    );
     assert!(
         cli_out.stdout.len() > 35_000,
         "fixture must exceed one doubled MCP frame: {} bytes",
