@@ -12,11 +12,13 @@ legacy landing script. It measures a script, not a LangSpan command.
 
 Every classified invocation in the window is a row in [rows.tsv](rows.tsv): its
 UTC-6 day and the outcome class (`landed`, `refused_conflict`,
-`refused_tests:<gate>`, and the unfinished or unreadable ones). Reproduce the
-figures with:
+`refused_tests:<gate>`, and the unfinished or unreadable ones). From this directory,
+count the two days and the full window with Git.
 
 ```sh
-python3 -I -B count.py rows.tsv
+git grep -hc "^2026-11-28[[:space:]]refused_tests:" -- rows.tsv
+git grep -hc "^2026-11-29[[:space:]]refused_tests:" -- rows.tsv
+git grep -hc "[[:space:]]refused_tests:" -- rows.tsv
 ```
 
 By gate, the 279 are: architecture ratchets 88, fast lane of `check.sh` 72,
