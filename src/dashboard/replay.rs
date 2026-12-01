@@ -21,30 +21,22 @@ const MAX_DIRS: usize = 200;
 /// `dir/*/record.json`. Always an object: `available` says whether a pair
 /// was found, and `error` what to do when it was not.
 pub(super) fn read(dir: &Path) -> Value {
-    let mut paths: Vec<PathBuf> = vec![dir.join("record.json")];
-    match fs::read_dir(dir) {
-        Ok(entries) => {
-            let mut subdirs: Vec<PathBuf> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.is_dir())
-                .collect();
-            subdirs.sort();
-            paths.extend(
-                subdirs
-                    .into_iter()
-                    .take(MAX_DIRS)
-                    .map(|d| d.join("record.json")),
-            );
-        }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
         Err(error) => return unavailable(format!("cannot read {}: {error}", dir.display())),
-    }
-    let records: Vec<Value> = paths.iter().filter_map(|path| load(path)).collect();
-    let arm = |arm: &str| -> Vec<&Value> {
-        let mut found: Vec<&Value> = records
-            .iter()
-            .filter(|r| r.get("arm").and_then(Value::as_str) == Some(arm))
-            .collect();
+    };
+    let mut subdirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    subdirs.sort();
+    let records: Vec<Value> = std::iter::once(dir.to_path_buf())
+        .chain(subdirs.into_iter().take(MAX_DIRS))
+        .filter_map(|d| load(&d.join("record.json")))
+        .collect();
+    let arm = |name: &str| -> Vec<&Value> {
+        let mut found: Vec<&Value> = records.iter().filter(|r| text(r, "arm") == name).collect();
         // Newest first; an RFC 3339 UTC time sorts as text.
         found.sort_by(|a, b| text(b, "started_at").cmp(text(a, "started_at")));
         found
@@ -58,12 +50,7 @@ pub(super) fn read(dir: &Path) -> Value {
     let pair = langspan
         .iter()
         .find_map(|l| worktrees.iter().find(|w| same_task(w, l)).map(|w| (*w, *l)))
-        .or_else(|| {
-            worktrees
-                .first()
-                .zip(langspan.first())
-                .map(|(w, l)| (*w, *l))
-        });
+        .or_else(|| worktrees.first().copied().zip(langspan.first().copied()));
     match pair {
         Some((w, l)) => json!({"available": true, "worktrees": w, "langspan": l}),
         None => unavailable(format!(
@@ -86,17 +73,17 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 /// The record at `path`, or `None` when there is no file, it is too large,
 /// or it is not a JSON object.
 fn load(path: &Path) -> Option<Value> {
-    let file = fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
-    file.take(MAX_RECORD_BYTES + 1)
+    fs::File::open(path)
+        .ok()?
+        .take(MAX_RECORD_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() as u64 > MAX_RECORD_BYTES {
-        return None;
-    }
-    serde_json::from_slice::<Value>(&bytes)
-        .ok()
-        .filter(Value::is_object)
+    (bytes.len() as u64 <= MAX_RECORD_BYTES).then(|| {
+        serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .filter(Value::is_object)
+    })?
 }
 
 #[cfg(test)]
