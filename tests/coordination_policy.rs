@@ -165,7 +165,7 @@ impl Fixture {
         assert_eq!(
             self.hook(
                 "claude-code",
-                None,
+                Some(4000),
                 &self.claude_event(
                     ALICE,
                     &format!("{call}-read"),
@@ -180,7 +180,7 @@ impl Fixture {
         let input = self.write_input("a.txt", "alice\n");
         let pre = self.hook(
             "claude-code",
-            None,
+            Some(4000),
             &self.claude_event(ALICE, call, "PreToolUse", "Write", input),
         );
         assert_eq!(pre.coverage, "admitted", "{pre:?}");
@@ -196,7 +196,7 @@ impl Fixture {
         };
         let post = self.hook(
             "claude-code",
-            None,
+            Some(4000),
             &self.claude_event(ALICE, call, phase, "Write", input),
         );
         assert_eq!(post.coverage, "observed", "{post:?}");
@@ -435,6 +435,16 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
         let f = Fixture::new();
         f.wait_policy(&["--wait-ms", "2000"]);
         f.alice_holds("alice-1");
+        // Prepare auxiliary files before Bob starts waiting so disk writes do
+        // not consume Bob's 2 s conflict wait window.
+        if reason == "symlink" {
+            fs::write(f.work().join("elsewhere.txt"), "other\n").unwrap();
+        }
+        let oversized = (reason == "over the size bound").then(|| {
+            let path = f.base.join("oversized.bin");
+            fs::write(&path, vec![b'x'; 4 * 1024 * 1024 + 1]).unwrap();
+            path
+        });
         let bob = std::thread::scope(|scope| {
             let bob = scope.spawn(|| f.codex(BOB, "bob-1", "PreToolUse", Some(4000)));
             f.waits(&format!("codex.{BOB}"), &bob);
@@ -445,18 +455,19 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
                     fs::create_dir(&file).unwrap();
                 }
                 "symlink" => {
-                    fs::write(f.work().join("elsewhere.txt"), "other\n").unwrap();
                     fs::remove_file(&file).unwrap();
                     std::os::unix::fs::symlink("elsewhere.txt", &file).unwrap();
                 }
-                "over the size bound" => fs::write(&file, vec![b'x'; 4 * 1024 * 1024 + 1]).unwrap(),
+                "over the size bound" => {
+                    fs::rename(oversized.as_ref().unwrap(), &file).unwrap();
+                }
                 _ => fs::remove_file(&file).unwrap(),
             }
             // Alice's write fails; her report may not be `observed`, but it
             // ends her admission all the same.
             let input = f.write_input("a.txt", "alice\n");
             let event = f.claude_event(ALICE, "alice-1", "PostToolUseFailure", "Write", input);
-            f.hook("claude-code", None, &event);
+            f.hook("claude-code", Some(4000), &event);
             bob.join().unwrap()
         });
         assert_eq!(bob.coverage, "denied_stale", "{reason}: {bob:?}");
@@ -476,12 +487,12 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
 
         // The host delivers the same call again: the kept refusal, not a
         // historical conflict.
-        let again = f.codex(BOB, "bob-1", "PreToolUse", None);
+        let again = f.codex(BOB, "bob-1", "PreToolUse", Some(4000));
         assert_eq!(again.coverage, "denied_stale", "{reason}: {again:?}");
         assert_eq!(again.reason, bob.reason, "{reason}");
         assert_eq!(f.events(&["write_waited"]).len(), 1, "{reason}");
         // A retry is a new call, and is not refused for this change again.
-        let retry = f.codex(BOB, "bob-2", "PreToolUse", None);
+        let retry = f.codex(BOB, "bob-2", "PreToolUse", Some(4000));
         assert_ne!(retry.coverage, "denied_stale", "{reason}: {retry:?}");
     }
 }

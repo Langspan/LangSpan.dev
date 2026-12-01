@@ -14,11 +14,13 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 const PREFIX: &[u8] = b"langspan-binary-version=";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     base: PathBuf,
@@ -27,7 +29,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let base = std::env::temp_dir().join(format!("ls-ver-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!(
+            "ls-ver-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("home")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
@@ -473,15 +479,21 @@ fn run_installed_hook(
 ) -> std::process::Output {
     use std::io::Write;
     let parsed: Value = serde_json::from_str(&fs::read_to_string(settings).unwrap()).unwrap();
-    let command = parsed["hooks"][event][0]["hooks"][0]["command"]
+    let raw = parsed["hooks"][event][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
+    // Insert the test budget before the trailing `# langspan-hook` comment so
+    // `sh -c` passes it to the installed binary instead of commenting it out.
+    let command = match raw.split_once(" #") {
+        Some((body, comment)) => format!("{body} --budget-ms 4000 #{comment}"),
+        None => format!("{raw} --budget-ms 4000"),
+    };
     let mut shell = Process::new("sh");
     support::in_home(&mut shell, home);
     let mut child = shell
         .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-        .args(["-c", command])
+        .args(["-c", &command])
         .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -542,6 +554,14 @@ fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_a
     let upgraded = fixture.base.join("keg/bin/langspan.upgraded");
     fs::copy(env!("CARGO_BIN_EXE_langspan"), &upgraded).unwrap();
     fs::rename(&upgraded, &keg).unwrap();
+    // Warm the replaced binary once so first-execution OS verification does
+    // not run inside the hook's budget (and handle transient ETXTBSY).
+    let warmed = support::output_once_not_busy(|| {
+        let mut command = Process::new(&keg);
+        command.arg("--version");
+        command
+    });
+    assert!(warmed.status.success(), "warm upgraded binary: {warmed:?}");
     if let Some(mut daemon) = fixture.daemon.take() {
         let _ = daemon.kill();
         let _ = daemon.wait();

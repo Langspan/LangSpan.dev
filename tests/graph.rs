@@ -1857,7 +1857,8 @@ fn a_delayed_notice_is_recorded(w: &World) {
 fn an_index_pass_reporting_after_a_switch_records_no_notice() {
     let w = slow_reporting_world();
     a_delayed_notice_is_recorded(&w);
-    change_upload(&w, "stale: u16");
+    // Prepare the target checkout before triggering the delayed index pass so
+    // `git clone` does not race the indexer's report delay.
     let clone = w.base.join("clone");
     git(
         &w.base,
@@ -1868,6 +1869,7 @@ fn an_index_pass_reporting_after_a_switch_records_no_notice() {
             clone.to_str().unwrap(),
         ],
     );
+    change_upload(&w, "stale: u16");
     let (code, text) = w.cli(&[
         "workspace",
         "move",
