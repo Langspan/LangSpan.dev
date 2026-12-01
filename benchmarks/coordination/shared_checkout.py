@@ -188,12 +188,25 @@ def runs_git_push(command):
 
 
 def runs_land(command):
-    """Whether the shell COMMAND runs `langspan land --apply`, the landing a
-    push to the default branch is routed to."""
+    """Whether COMMAND attempts a commit landing or applies a branch landing."""
     def land(program, rest):
-        while program == "langspan" and rest and rest[0].startswith("-"):
+        if program != "langspan":
+            return False
+        while rest and rest[0].startswith("-"):
+            if rest[0] in ("--help", "-h", "--version"):
+                return False
             rest = rest[2:] if rest[0] == "--state-dir" else rest[1:]
-        return program == "langspan" and rest[:1] == ["land"] and "--apply" in rest
+        if rest[:1] != ["land"]:
+            return False
+        # The check after -- has its own arguments.
+        options = rest[1:rest.index("--")] if "--" in rest else rest[1:]
+        if any(flag in options for flag in ("--help", "-h", "--dry-run")):
+            return False
+        if "--onto" in options:
+            return "--apply" in options
+        # The commit form lands immediately, including when it infers commits
+        # from the session. It accepts no separate check command.
+        return "--" not in rest
     return runs(command, land)
 
 
@@ -208,8 +221,7 @@ def landing_command(reason):
 
 
 def lands(block):
-    """Whether a transcript BLOCK is a Bash call that runs `git push` or
-    `langspan land --apply`, a compound command's too."""
+    """Whether a transcript BLOCK is a Bash call that pushes or attempts a landing."""
     tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
     command = tool_input.get("command")
     return block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str) \
