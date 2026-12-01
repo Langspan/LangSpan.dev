@@ -173,3 +173,8 @@ todo = "deny"
 [[test]]
 name = "claude_live_view_scenes"
 path = "tests/live/claude_live_view_scenes.rs"
+
+# Issue #959: a stale whole-file write by Antigravity over a peer's commit is refused; ignored.
+[[test]]
+name = "antigravity_whole_file_write"
+path = "tests/live/antigravity_whole_file_write.rs"

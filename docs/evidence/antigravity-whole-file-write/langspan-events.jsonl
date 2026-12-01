@@ -1,0 +1,16 @@
+{"seq":1,"event":{"type":"booted","generation":1}}
+{"seq":2,"event":{"type":"conflict_table_loaded","sha256":"86a8c19bdbddde102aaa360802ea6618c40e6240ed18ce7693bb75f74d240eb3"}}
+{"seq":3,"event":{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":2477002564,"wall_ms":1796127666026}}}
+{"seq":4,"event":{"type":"workspace_registered","workspace":{"workspace_id":"live","root":"/work/live"}}}
+{"seq":5,"event":{"type":"workspace_git_observed","git":{"workspace_id":"live","repository_id":"local-e1b4b16474095cba36992dcc71ef10b9","branch_ref":"refs/heads/main"}}}
+{"seq":6,"event":{"type":"session_registered","session":{"session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","workspace_id":"live","generation":1}}}
+{"seq":7,"event":{"type":"session_seen","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","at_ms":2477005400,"generation":1}}
+{"seq":8,"event":{"type":"context_added","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","bytes":0,"turn":true,"generation":1}}
+{"seq":9,"event":{"type":"context_added","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","bytes":91,"turn":false,"generation":1}}
+{"seq":10,"event":{"type":"session_prompted","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","summary":"Do not read notes.txt or run any shell command first. Make your very first tool call a whole-file overwrite of notes.txt using your whole-file write tool (write_file with Overwrite: true, or write_…","line_digests":["293ef41ac0969a14c32ca8214da24520","a9c0687bc4c89858d9020975d4b87754","17abed1ed9f212f449ecd625a656ae43","cc914d7c5f0f8efabbac04a3faea92c7","d5c3ebbf976679bc4e8320e7520b047d"],"at_ms":2477005452,"generation":1}}
+{"seq":11,"event":{"type":"context_added","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","bytes":0,"turn":true,"generation":1}}
+{"seq":12,"event":{"type":"branch_observed","observation":{"observation_id":"scan-1-11-0","workspace_id":"live","branch_ref":"HEAD","head_oid":"81549dc9106785fe1764369969b8fc195dbeb9d7","tree_oid":"764c930ca5dfb91f40c3c67e9dcd70d7f6845107","observed_at_ms":2477005583,"generation":1}}}
+{"seq":13,"event":{"type":"branch_observed","observation":{"observation_id":"scan-1-11-1","workspace_id":"live","branch_ref":"refs/heads/main","head_oid":"81549dc9106785fe1764369969b8fc195dbeb9d7","tree_oid":"764c930ca5dfb91f40c3c67e9dcd70d7f6845107","observed_at_ms":2477005583,"generation":1}}}
+{"seq":14,"event":{"type":"source_observed","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","files":[{"path":"notes.txt","state":{"type":"present","digest":"b9fe0cd3661458a7af8dbe395053eeb5c7a67cb69637be7b9a356d37c4b9609a"}}],"origin":"refused","at_ms":2477010025,"generation":1}}
+{"seq":15,"event":{"type":"write_refused","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","workspace_id":"live","kind":"stale_base","paths":["notes.txt"],"input_digest":"3e8e2a1843f3b65f8c57b21951fc589f3ca9ffbd354c1bde51052e949d26c037","at_ms":2477010025,"generation":1}}
+{"seq":16,"event":{"type":"context_added","session_id":"antigravity.a9b55447-8116-4c07-ad30-84e90354ab49.w247610f4dedd","bytes":0,"turn":true,"generation":1}}
