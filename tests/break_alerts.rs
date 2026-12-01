@@ -196,18 +196,33 @@ impl World {
     /// A hook call as the agent goes through it. A write held until its
     /// session is told of a change (issue #881) is made again as a new call,
     /// as the agent would; `held` keeps the hold's reason, and the call's
-    /// later events go to the new call.
+    /// later events go to the new call. A whole-file write of a present file
+    /// this session has never seen is refused once (`denied_stale`); that
+    /// retry is automatic here too, without a Read that would brief and
+    /// consume an interface notice this write is meant to hold for.
     fn hook(&self, vendor: &str, event: &Value) -> Run {
         let mut event = event.clone();
         let id = event["tool_use_id"].as_str().unwrap_or_default().to_owned();
         if let Some(again) = self.retried.borrow().get(&id) {
             event["tool_use_id"] = again.as_str().into();
         }
-        let first = self.hook_once(vendor, &event);
+        let mut first = self.hook_once(vendor, &event);
+        if first.coverage == "denied_stale" && event["hook_event_name"] == "PreToolUse" {
+            let seen = format!(
+                "{}-seen",
+                event["tool_use_id"].as_str().unwrap_or_default()
+            );
+            event["tool_use_id"] = seen.as_str().into();
+            self.retried.borrow_mut().insert(id.clone(), seen);
+            first = self.hook_once(vendor, &event);
+        }
         if first.coverage != "denied_interface" {
             return first;
         }
-        let again = format!("{id}-again");
+        let again = format!(
+            "{}-again",
+            event["tool_use_id"].as_str().unwrap_or_default()
+        );
         event["tool_use_id"] = again.as_str().into();
         self.retried.borrow_mut().insert(id, again);
         Run {
@@ -268,41 +283,21 @@ impl World {
         )
     }
     /// A Claude Code `Write` before it lands, then reported failed, so the
-    /// file is not changed and its admission ends.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
+    /// file is not changed and its admission ends. Unseen present files are
+    /// cleared by `hook`'s one-time `denied_stale` retry, not a Read (a Read
+    /// can brief and consume an interface notice this write should hold).
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) -> Run {
         let path = self.work().join(file);
-        if path.is_file() {
-            let read = self.claude(
-                session,
-                &format!("{call}-read"),
-                "Read",
-                json!({"file_path": path}),
-                "PostToolUse",
-            );
-            assert_eq!(read.coverage, "read_recorded", "{}", read.detail);
-        }
         let input = json!({"file_path": path, "content": content});
         let pre = self.claude(session, call, "Write", input.clone(), "PreToolUse");
         self.claude(session, call, "Write", input, "PostToolUseFailure");
         pre
     }
     /// A complete reported Claude Code write that really rewrites the file.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
+    /// Unseen present files are cleared by `hook`'s one-time `denied_stale`
+    /// retry, not a Read.
     fn rewrites(&self, session: &str, call: &str, file: &str, content: &str) {
         let path = self.work().join(file);
-        if path.is_file() {
-            let read = self.claude(
-                session,
-                &format!("{call}-read"),
-                "Read",
-                json!({"file_path": path}),
-                "PostToolUse",
-            );
-            assert_eq!(read.coverage, "read_recorded", "{}", read.detail);
-        }
         let input = json!({"file_path": path, "content": content});
         let pre = self.claude(session, call, "Write", input.clone(), "PreToolUse");
         assert_eq!(pre.coverage, "admitted", "{}", pre.detail);

@@ -255,6 +255,8 @@ impl World {
         self.edits_in("app", &self.work(), session, call, file, content);
     }
     /// `edits`, in the workspace `workspace` at `root`.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn edits_in(
         &self,
         workspace: &str,
@@ -264,10 +266,24 @@ impl World {
         file: &str,
         content: &str,
     ) {
+        let path = root.join(file);
+        if path.is_file() {
+            let (coverage, _, detail) = self.hook_in(
+                workspace,
+                root,
+                json!({
+                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+                &[],
+            );
+            assert_eq!(coverage, "read_recorded", "Read {call}: {detail}");
+        }
         let mut event = json!({
             "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join(file), "content": content},
+            "tool_input": {"file_path": path, "content": content},
         });
         let (coverage, _, detail) = self.hook_in(workspace, root, event.clone(), &[]);
         assert_eq!(coverage, "admitted", "PreToolUse {call}: {detail}");

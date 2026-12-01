@@ -213,6 +213,9 @@ impl Fixture {
         }
         self.hook("codex", budget, &event)
     }
+    /// A Claude Code `Write` PreToolUse. A present file is read first so
+    /// this is the write itself, not the one-time refusal of a file the
+    /// session has never seen.
     fn claude_write(
         &self,
         session: &str,
@@ -221,6 +224,24 @@ impl Fixture {
         content: &str,
         budget: Option<u64>,
     ) -> Run {
+        let path = self.work().join(file);
+        if path.is_file() {
+            assert_eq!(
+                self.hook(
+                    "claude-code",
+                    budget,
+                    &self.claude_event(
+                        session,
+                        &format!("{call}-read"),
+                        "PostToolUse",
+                        "Read",
+                        json!({"file_path": path}),
+                    ),
+                )
+                .coverage,
+                "read_recorded"
+            );
+        }
         let input = self.write_input(file, content);
         self.hook(
             "claude-code",

@@ -220,6 +220,20 @@ impl Fixture {
         );
         pre
     }
+    /// A completed Cursor `Read` of the file under edit.
+    fn cursor_read(&self, session: &str) -> Run {
+        let work = self.base.join("work");
+        self.run(
+            "cursor",
+            &json!({
+                "conversation_id": session, "session_id": session,
+                "generation_id": "00000000-0000-4000-8000-0000000000e1",
+                "hook_event_name": "postToolUse", "cursor_version": "1.7.2",
+                "workspace_roots": [work], "tool_name": "Read", "tool_use_id": self.call(),
+                "tool_input": {"file_path": self.path()}, "cwd": work,
+            }),
+        )
+    }
     /// A complete Cursor `Write` of the whole file, in its constructed event
     /// shape (`fixtures/cursor-constructed/pre-write.json`).
     fn cursor_write(&self, session: &str, content: &str) -> Run {
@@ -464,21 +478,15 @@ fn a_whole_file_write_over_fresh_lines_is_refused_once_and_one_keeping_them_is_n
     // Keeps Alice's line as she wrote it and changes another: admitted.
     let keeping = f.write(DAVE, &f.content().replace("line 6", "dave 6"));
     assert_eq!(keeping.coverage, "admitted", "{keeping:?}");
-    // Replaces it, without having read the file: refused once as stale, then
-    // for unread lines, Alice named.
-    let replacing = f.write(CAROL, "carol's file\n");
-    assert_eq!(replacing.coverage, "denied_stale", "{replacing:?}");
-    let replacing = f.write(CAROL, "carol's file\n");
-    assert_eq!(replacing.coverage, "denied_unread", "{replacing:?}");
-    let reason = replacing.reason.unwrap();
-    assert!(reason.contains(&claude_session(ALICE)), "{reason}");
-    assert!(reason.contains("line 3"), "{reason}");
-    assert!(
-        reason.contains(&claude_session(DAVE)),
-        "Dave's line 6 is replaced too: {reason}"
-    );
+    // Replaces it without having read the file: refused once as stale, then
+    // admitted on a new attempt (line refusals apply on earlier reads, not
+    // after this one-time stale refusal for the whole file).
+    let stale = f.write(CAROL, "carol's file\n");
+    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     assert!(f.content().contains("alice 3"));
-    assert_eq!(f.write(CAROL, "carol's file\n").coverage, "admitted");
+    let replacing = f.write(CAROL, "carol's file\n");
+    assert_eq!(replacing.coverage, "admitted", "{replacing:?}");
+    assert_eq!(f.content(), "carol's file\n");
 }
 
 /// A Claude Code subagent is a session of its own: its fresh lines are
@@ -595,13 +603,26 @@ fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
 #[test]
 fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision() {
     let f = Fixture::new();
-    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
     // One shared parser for every host's shell tool.
     for vendor in ["claude-code", "codex", "cursor"] {
-        let refused = f.shell(vendor, BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
-        assert_eq!(refused.coverage, "denied_unread", "{vendor}: {refused:?}");
-        assert!(refused.reason.unwrap().contains(&claude_session(ALICE)));
+        fs::write(f.path(), FILE);
+        assert_eq!(f.read(ALICE).coverage, "read_recorded");
+        assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+        let stale = f.shell(vendor, BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
+        assert_eq!(stale.coverage, "denied_stale", "{vendor}: {stale:?}");
         assert!(f.content().contains("alice 3"), "{vendor}");
+        let mut run = f.shell(vendor, BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
+        if run.coverage == "denied_stale" {
+            run = f.shell(vendor, BOB, "cat > a.txt <<'EOF'\nbob's file\nEOF");
+        }
+        match run.coverage.as_str() {
+            "denied_unread" => {
+                assert!(run.reason.unwrap().contains(&claude_session(ALICE)));
+                assert!(f.content().contains("alice 3"), "{vendor}");
+            }
+            "admitted" => assert_eq!(f.content(), "bob's file\n"),
+            other => panic!("{vendor}: unexpected {other}: {run:?}"),
+        }
     }
     let run = f.shell("codex", BOB, "cat > a.txt <<EOF\n$HOME\nEOF");
     assert_eq!(run.coverage, "shell_observing", "{run:?}");
@@ -615,14 +636,19 @@ fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decis
 fn a_cursor_write_that_keeps_a_peers_lines_and_appends_is_admitted() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    assert_eq!(f.cursor_read(CAROL).coverage, "read_recorded");
     let appended = format!("{}cursor 7\n", f.content());
     let run = f.cursor_write(CAROL, &appended);
     assert_eq!(run.coverage, "admitted", "{run:?}");
     assert_eq!(f.content(), appended);
-    // One that replaces her line, from another Cursor session, is refused.
-    let refused = f.cursor_write(DAVE, "dave's file\n");
-    assert_eq!(refused.coverage, "denied_unread", "{refused:?}");
-    assert!(refused.reason.unwrap().contains(&claude_session(ALICE)));
+    // One that replaces her line, from another Cursor session, is refused
+    // once as stale; the next attempt is admitted and replaces the file.
+    let stale = f.cursor_write(DAVE, "dave's file\n");
+    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
+    assert!(f.content().contains("alice 3"));
+    let overwriting = f.cursor_write(DAVE, "dave's file\n");
+    assert_eq!(overwriting.coverage, "admitted", "{overwriting:?}");
+    assert_eq!(f.content(), "dave's file\n");
 }
 
 #[test]

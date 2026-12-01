@@ -448,8 +448,9 @@ fn tool_call(
 
 /// The string replacement an `edit_file` (`Target`, `Replacement`) or a
 /// `replace_file_content` (`TargetContent`, `ReplacementContent`) call
-/// states. `None` for the other tools, whose file is held whole:
-/// `multi_replace_file_content`'s chunk fields are not documented.
+/// states. `Edit::Write` for `write_file` and `write_to_file`. `None` for the
+/// other tools whose file is held whole when their fields are not documented,
+/// including `multi_replace_file_content`.
 fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Edit> {
     // 1.5.14's `write_file` states `Content`; the documented `write_to_file`
     // states `CodeContent`. Either replaces the whole file.
@@ -657,13 +658,14 @@ mod tests {
         let ids = hook::identities_for(SOURCE, &pre.host_session, &pre.tool_use_id);
         assert_eq!(ids.session_id, format!("antigravity.{}", pre.host_session));
         langspan_core::validate_request_id(&ids.session_id).unwrap();
-        // A whole-file write, and a multi-chunk replace whose chunk fields
-        // are not documented, hold the file whole.
-        for name in ["pre-write-to-file.json", "pre-multi-replace.json"] {
-            let whole = s.parse(&s.event(name), true).unwrap();
-            assert!(whole.edits.is_empty(), "{name}");
-            assert_eq!(whole.paths, ["a.txt"], "{name}");
-        }
+        // A whole-file write states what it changes; a multi-chunk replace
+        // whose chunk fields are not documented holds the file whole.
+        let write = s.parse(&s.event("pre-write-to-file.json"), true).unwrap();
+        assert_eq!(write.edits.len(), 1, "write_to_file states what it changes");
+        assert_eq!(write.paths, ["a.txt"]);
+        let whole = s.parse(&s.event("pre-multi-replace.json"), true).unwrap();
+        assert!(whole.edits.is_empty(), "pre-multi-replace.json");
+        assert_eq!(whole.paths, ["a.txt"]);
     }
 
     #[test]

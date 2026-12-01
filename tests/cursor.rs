@@ -158,11 +158,16 @@ fn a_write_held_by_another_session_is_denied_in_cursors_permission_shape() {
 fn an_unheld_write_gets_no_decision_and_its_completion_is_observed() {
     let f = Fixture::new();
     let pre = f.cursor("pre-write.json");
+    assert_eq!(pre.coverage, "denied_stale", "{pre:?}");
+    let mut retry = event("pre-write.json", &f.root());
+    retry["tool_use_id"] = json!("tool_0002");
+    let pre = f.run("cursor", &retry);
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     assert!(pre.stdout.is_empty(), "no decision: {}", pre.stdout);
     fs::write(f.root().join("a.txt"), "replacement\n").unwrap();
-    let post = f.cursor("post-write.json");
-    assert_eq!(post.coverage, "observed", "{post:?}");
+    let mut post = event("post-write.json", &f.root());
+    post["tool_use_id"] = json!("tool_0002");
+    assert_eq!(f.run("cursor", &post).coverage, "observed");
 
     // A failed call with no cwd falls back to the workspace root and ends
     // the admission rather than leaving it held.
