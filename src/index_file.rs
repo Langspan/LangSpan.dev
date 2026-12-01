@@ -1,10 +1,5 @@
-//! The file format of an exported source index (roadmap D5, ADR 0008).
-//!
-//! JSON Lines: one header line, then one line per indexed file. An import
-//! reads a file someone else may have written, so every line is parsed into
-//! typed structures within the same bounds the extractor keeps, and nothing
-//! in it is trusted until the importer has compared its digest with the
-//! file on disk. No I/O here beyond reading lines from a reader it is given.
+//! The JSON Lines file format of an exported source index (roadmap D5, ADR 0008):
+//! one header line, then one bounded, validated record line per indexed file.
 
 use langspan_graph::{
     MAX_CALLS, MAX_IMPORTS, MAX_REFERENCES, MAX_SYMBOLS, NAME_BYTES, SIGNATURE_BYTES, SymbolKind,
@@ -12,38 +7,25 @@ use langspan_graph::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::BufRead};
 
-/// The `format` of every header this build writes and reads.
-pub const FORMAT: &str = "langspan-source-index";
-/// The largest file an import reads, and an export writes.
-pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
-/// The longest line read. A file at every parse bound, with JSON escapes,
-/// fits well inside it; a longer line is skipped without being held.
+pub(crate) const FORMAT: &str = "langspan-source-index";
+pub(crate) const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
-/// A repository-relative path longer than this is malformed.
 const PATH_BYTES: usize = 4096;
-/// A signature or import target cut at its bound ends with this.
 const CUT: &str = "…";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Header {
     pub format: String,
-    /// The index schema the rows were written in. Only the same schema is
-    /// read.
     pub schema: i64,
-    /// The last component of the exporting workspace's root, for the owner
-    /// to recognize. Never used to decide anything.
     pub workspace_root: String,
-    /// Wall-clock milliseconds since the Unix epoch, for the owner to read.
     pub created_at: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileRecord {
-    /// Repository-relative, `/`-separated, in a supported language.
     pub path: String,
-    /// SHA-256 of the exact content the rows were extracted from.
     pub digest: String,
     pub partial: bool,
     pub symbols: Vec<SymbolRow>,
@@ -81,24 +63,20 @@ pub struct ImportRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CallRow {
-    /// The innermost definition the call is in, if any.
     pub caller: Option<String>,
     pub callee: String,
     pub line: u32,
     pub args: Option<u32>,
 }
 
-/// Why a file line was not used. Both are counted; neither stops the import.
+/// Why a file line was skipped during import.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Skip {
-    /// More rows, or a longer name, signature or line, than the extractor
-    /// would ever produce.
     OverLimits(String),
-    /// Not a file record this build understands.
     Malformed(String),
 }
 
-/// A header, or the reason the whole import is refused.
+/// Parse and validate an export header, or return why the import is refused.
 pub fn parse_header(line: &[u8], schema: i64) -> Result<Header, String> {
     let header: Header = serde_json::from_slice(line)
         .map_err(|error| format!("the first line is not an index export header: {error}"))?;
@@ -122,19 +100,19 @@ pub fn parse_header(line: &[u8], schema: i64) -> Result<Header, String> {
     Ok(header)
 }
 
-/// One file line, checked against every parse bound and field rule.
+/// Parse one file record line against every parse bound and field rule.
 pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
     let record: FileRecord = serde_json::from_slice(line)
         .map_err(|error| Skip::Malformed(format!("not a file record: {error}")))?;
-    let over = |what: &str, count: usize, max: usize| {
-        (count > max).then(|| Skip::OverLimits(format!("{count} {what}, more than {max}")))
-    };
-    if let Some(skip) = over("symbols", record.symbols.len(), MAX_SYMBOLS)
-        .or_else(|| over("references", record.refs.len(), MAX_REFERENCES))
-        .or_else(|| over("imports", record.imports.len(), MAX_IMPORTS))
-        .or_else(|| over("calls", record.calls.len(), MAX_CALLS))
-    {
-        return Err(skip);
+    for (what, count, max) in [
+        ("symbols", record.symbols.len(), MAX_SYMBOLS),
+        ("references", record.refs.len(), MAX_REFERENCES),
+        ("imports", record.imports.len(), MAX_IMPORTS),
+        ("calls", record.calls.len(), MAX_CALLS),
+    ] {
+        if count > max {
+            return Err(Skip::OverLimits(format!("{count} {what}, more than {max}")));
+        }
     }
     if !valid_path(&record.path) {
         return Err(Skip::Malformed(
@@ -144,19 +122,14 @@ pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
     if !is_digest(&record.digest) {
         return Err(Skip::Malformed("the digest is not a SHA-256 in hex".into()));
     }
-    let names = record
+    for name in record
         .symbols
         .iter()
-        .map(|symbol| symbol.name.as_str())
-        .chain(record.refs.iter().map(|reference| reference.name.as_str()))
-        .chain(record.calls.iter().map(|call| call.callee.as_str()))
-        .chain(
-            record
-                .calls
-                .iter()
-                .filter_map(|call| call.caller.as_deref()),
-        );
-    for name in names {
+        .map(|s| s.name.as_str())
+        .chain(record.refs.iter().map(|r| r.name.as_str()))
+        .chain(record.calls.iter().map(|c| c.callee.as_str()))
+        .chain(record.calls.iter().filter_map(|c| c.caller.as_deref()))
+    {
         if name.len() > NAME_BYTES {
             return Err(Skip::OverLimits(format!(
                 "a name of {} bytes, more than {NAME_BYTES}",
@@ -169,13 +142,15 @@ pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
             ));
         }
     }
-    let texts = record
+    for text in record
         .symbols
         .iter()
-        .map(|symbol| symbol.signature.as_str())
-        .chain(record.imports.iter().map(|import| import.target.as_str()));
-    for text in texts {
-        if !within_signature_bound(text) {
+        .map(|s| s.signature.as_str())
+        .chain(record.imports.iter().map(|i| i.target.as_str()))
+    {
+        let fits = text.len() <= SIGNATURE_BYTES
+            || (text.len() <= SIGNATURE_BYTES + CUT.len() && text.ends_with(CUT));
+        if !fits {
             return Err(Skip::OverLimits(format!(
                 "a signature or import of {} bytes, more than {SIGNATURE_BYTES}",
                 text.len()
@@ -203,28 +178,22 @@ pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
             ));
         }
     }
-    let lines = record
+    if record
         .refs
         .iter()
-        .map(|reference| reference.line)
-        .chain(record.imports.iter().map(|import| import.line))
-        .chain(record.calls.iter().map(|call| call.line));
-    if lines.into_iter().any(|line| line == 0) {
+        .map(|r| r.line)
+        .chain(record.imports.iter().map(|i| i.line))
+        .chain(record.calls.iter().map(|c| c.line))
+        .any(|line| line == 0)
+    {
         return Err(Skip::Malformed("a line number is 0".into()));
     }
     Ok(record)
 }
 
-/// What the extractor can write: at most `SIGNATURE_BYTES`, or a text cut
-/// there that ends with `…`.
-fn within_signature_bound(text: &str) -> bool {
-    text.len() <= SIGNATURE_BYTES
-        || (text.len() <= SIGNATURE_BYTES + CUT.len() && text.ends_with(CUT))
-}
-
-/// A path the observer could have listed: relative, `/`-separated, with no
-/// empty, `.` or `..` component, and in a language the index parses.
-pub fn valid_path(path: &str) -> bool {
+/// Relative, `/`-separated path without empty/`.`/`..` components in a
+/// supported language.
+pub(crate) fn valid_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= PATH_BYTES
         && !path.chars().any(|c| c.is_control() || c == '\\')
@@ -239,11 +208,8 @@ fn is_digest(text: &str) -> bool {
 }
 
 fn truncate(text: &str) -> &str {
-    let mut end = text.len().min(64);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    text.get(..text.floor_char_boundary(text.len().min(64)))
+        .unwrap_or("")
 }
 
 /// One line read by `read_line`.
@@ -263,18 +229,15 @@ pub fn read_line(
     max: usize,
 ) -> std::io::Result<Line> {
     buffer.clear();
-    let mut too_long = false;
-    let mut any = false;
+    let (mut too_long, mut any) = (false, false);
     loop {
         let available = reader.fill_buf()?;
         if available.is_empty() {
             break;
         }
         any = true;
-        let (chunk, done) = match available.iter().position(|&b| b == b'\n') {
-            Some(at) => (&available[..at], Some(at + 1)),
-            None => (available, None),
-        };
+        let newline = available.iter().position(|&b| b == b'\n');
+        let (chunk, _) = available.split_at(newline.unwrap_or(available.len()));
         if !too_long {
             if buffer.len() + chunk.len() > max {
                 too_long = true;
@@ -283,9 +246,9 @@ pub fn read_line(
                 buffer.extend_from_slice(chunk);
             }
         }
-        let used = done.unwrap_or(available.len());
+        let used = chunk.len() + usize::from(newline.is_some());
         reader.consume(used);
-        if done.is_some() {
+        if newline.is_some() {
             break;
         }
     }
@@ -298,13 +261,11 @@ pub fn read_line(
     })
 }
 
-/// Paths already seen in one import, so a second line for a path is
-/// malformed instead of replacing the first.
+/// Paths already seen in one import, rejecting duplicates.
 #[derive(Default)]
 pub struct Seen(BTreeSet<String>);
 
 impl Seen {
-    /// True the first time `path` is offered.
     pub fn first(&mut self, path: &str) -> bool {
         self.0.insert(path.to_owned())
     }
@@ -457,45 +418,35 @@ mod tests {
         assert_eq!(read_line(&mut reader, &mut buffer, 10).unwrap(), Line::End);
     }
 
-    /// A deterministic generator, so a failure names its seed.
-    struct Lcg(u64);
-    impl Lcg {
-        fn next(&mut self, below: usize) -> usize {
-            self.0 = self
-                .0
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            ((self.0 >> 33) as usize) % below.max(1)
-        }
-    }
-
-    /// Property: any bytes, including valid records with random edits,
-    /// truncations and splices, parse to a record within every bound or
-    /// are refused; nothing panics, and a record that parses serializes
-    /// back to a line that parses to the same record.
     #[test]
     fn any_bytes_parse_within_bounds_or_are_refused() {
         let base = line(&record());
         let alphabet = b"{}[]\":,0123456789-.eE truefalsnul\\u\x00\xff\n/abc";
         for seed in 0..20_000u64 {
-            let mut random = Lcg(seed);
+            let mut state = seed;
+            let mut next = |below: usize| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((state >> 33) as usize) % below.max(1)
+            };
             let mut bytes = base.clone();
-            for _ in 0..1 + random.next(4) {
-                match random.next(4) {
+            for _ in 0..1 + next(4) {
+                match next(4) {
                     0 | 3 if bytes.is_empty() => {}
                     0 => {
-                        let at = random.next(bytes.len());
-                        bytes[at] = alphabet[random.next(alphabet.len())];
+                        let at = next(bytes.len());
+                        bytes[at] = alphabet[next(alphabet.len())];
                     }
-                    1 => bytes.truncate(random.next(bytes.len() + 1)),
+                    1 => bytes.truncate(next(bytes.len() + 1)),
                     2 => {
-                        let at = random.next(bytes.len() + 1);
-                        let from = random.next(base.len());
-                        let to = from + random.next(base.len() - from);
+                        let at = next(bytes.len() + 1);
+                        let from = next(base.len());
+                        let to = from + next(base.len() - from);
                         bytes.splice(at..at, base[from..to].iter().copied());
                     }
                     _ => {
-                        let at = random.next(bytes.len());
+                        let at = next(bytes.len());
                         bytes.remove(at);
                     }
                 }

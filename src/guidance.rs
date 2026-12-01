@@ -1,15 +1,9 @@
 //! The LangSpan block for `AGENTS.md` and rules files
 //! (roadmap I7, [ADR 0018](../docs/adr/0018-other-hosts-after-launch.md)).
 //!
-//! An agent on a host without LangSpan's hooks, or whose hooks are not yet
-//! trusted, reads the repository's guidance file but is told nothing else.
-//! This block tells it that LangSpan coordinates the repository and which
-//! MCP tools to call. It is advice: nothing is held or refused through it.
-//!
-//! `langspan guidance` prints it; `guidance install` writes it into a file
-//! of the owner's repository between two marker lines, and `guidance
-//! remove` takes exactly those lines out again. Every other byte of the file
-//! is the owner's and is kept as it is.
+//! `langspan guidance` prints it; `guidance install` inserts it between two
+//! marker lines, and `guidance remove` takes exactly those lines out again,
+//! preserving every other byte of the owner's file.
 
 use crate::install;
 use std::{
@@ -17,31 +11,24 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-/// The block's text between its markers.
-pub const BODY: &str = include_str!("guidance.md");
-pub const BEGIN: &str = "<!-- langspan:begin -->";
-pub const END: &str = "<!-- langspan:end -->";
-/// The most the block, markers included, may hold, so that it costs little
-/// of a host's instruction budget (Codex reads 32 KiB of its combined
-/// AGENTS files by default).
-pub const MAX_BYTES: usize = 1500;
-/// Cursor's rule front matter, before the block, for `--format cursor-rules`.
+const BODY: &str = include_str!("guidance.md");
+const BEGIN: &str = "<!-- langspan:begin -->";
+const END: &str = "<!-- langspan:end -->";
+#[cfg(test)]
+const MAX_BYTES: usize = 1500;
 const CURSOR_RULE: &str = "---\ndescription: \"LangSpan coordinates the agent sessions working in this repository.\"\nalwaysApply: true\n---\n";
 
 /// The forms `langspan guidance --format` prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    /// `AGENTS.md`, read by Codex, Cursor and other hosts.
+pub(crate) enum Format {
     Agents,
-    /// A Cursor project rule (`.cursor/rules/*.mdc`): front matter, then
-    /// the block.
     CursorRules,
 }
 
 impl Format {
-    pub const USAGE: &str = "agents|cursor-rules";
+    pub(crate) const USAGE: &str = "agents|cursor-rules";
 
-    pub fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
             "agents" => Some(Self::Agents),
             "cursor-rules" => Some(Self::CursorRules),
@@ -50,13 +37,12 @@ impl Format {
     }
 }
 
-/// The block, markers included, exactly as `install` writes it.
-pub fn block() -> String {
+fn block() -> String {
     format!("{BEGIN}\n{BODY}{END}\n")
 }
 
 /// The text `langspan guidance --format` prints.
-pub fn render(format: Format) -> String {
+pub(crate) fn render(format: Format) -> String {
     match format {
         Format::Agents => block(),
         Format::CursorRules => format!("{CURSOR_RULE}{}", block()),
@@ -72,13 +58,10 @@ pub fn tools() -> Vec<&'static str> {
         .collect()
 }
 
-/// Where LangSpan's block is in a file, by line index (end inclusive).
-/// A marker without its partner, a second block, a marker line LangSpan
-/// does not write, or a block whose text is not LangSpan's stops here, with
-/// the line numbers, before anything is written.
+/// Locate LangSpan's block by inclusive line index, refusing malformed,
+/// duplicate, or hand-edited blocks.
 fn find(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
-    let mut open: Option<usize> = None;
-    let mut found: Option<(usize, usize)> = None;
+    let (mut open, mut found) = (None, None);
     for (index, line) in lines.iter().enumerate() {
         let number = index + 1;
         let trimmed = line.trim();
@@ -97,14 +80,12 @@ fn find(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
             }
             open = Some(index);
         } else if trimmed == END {
-            match open.take() {
-                Some(start) => found = Some((start, index)),
-                None => {
-                    return Err(format!(
-                        "line {number} ends a LangSpan block that no line begins"
-                    ));
-                }
-            }
+            let Some(start) = open.take() else {
+                return Err(format!(
+                    "line {number} ends a LangSpan block that no line begins"
+                ));
+            };
+            found = Some((start, index));
         } else if trimmed.starts_with("<!--")
             && (trimmed.contains("langspan:begin") || trimmed.contains("langspan:end"))
         {
@@ -120,8 +101,11 @@ fn find(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
         ));
     }
     if let Some((start, end)) = found {
-        // A checkout that turned line endings into CRLF has not edited it.
-        let text = lines[start..=end].concat().replace("\r\n", "\n");
+        let text = lines
+            .get(start..=end)
+            .unwrap_or(&[])
+            .concat()
+            .replace("\r\n", "\n");
         if text != block() {
             return Err(format!(
                 "lines {}-{} hold a LangSpan block whose text LangSpan did not write (edited by hand, or from another version). Replace those lines with what `langspan guidance` prints, or delete them, and run this again",
@@ -133,38 +117,27 @@ fn find(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
     Ok(found)
 }
 
-/// How many leading lines are YAML front matter: a first line `---`, up to
-/// and including the next `---` line. A rule file's host reads its settings
-/// (`globs`, `alwaysApply`) only there, so the block goes after it. A closing
-/// line without a newline cannot be followed by the block without changing
-/// the owner's bytes, and is refused.
+/// Number of leading lines belonging to YAML front matter (`---` ... `---`).
 fn front_matter(lines: &[&str]) -> Result<usize, String> {
     let fence = |line: &&str| line.trim_end_matches(['\n', '\r']) == "---";
     if !lines.first().is_some_and(fence) {
         return Ok(0);
     }
-    match lines.iter().skip(1).position(fence) {
+    match lines.iter().enumerate().skip(1).find(|(_, l)| fence(l)) {
         None => Ok(0),
-        Some(index) if !lines[index + 1].ends_with('\n') => Err(format!(
+        Some((index, line)) if !line.ends_with('\n') => Err(format!(
             "the front matter's closing line {} has no newline after it; add one so the block can follow the front matter",
-            index + 2
+            index + 1
         )),
-        Some(index) => Ok(index + 2),
+        Some((index, _)) => Ok(index + 1),
     }
 }
 
-/// The file's content with the block written (`install`) or removed, from
-/// what it holds now (`None`: absent). `Ok(None)` means the file should not
-/// exist. Outside LangSpan's block nothing changes.
-///
-/// A new block goes at the top, after any front matter, followed by one
-/// blank line, so that an agent reads it first, the host still finds the
-/// front matter first, and removing it gives back the owner's bytes
-/// exactly, whatever the file's last line was.
-pub fn plan(existing: Option<&str>, install: bool) -> Result<Option<String>, String> {
+/// Content with the block installed or removed; `Ok(None)` deletes the file.
+fn plan(existing: Option<&str>, install: bool) -> Result<Option<String>, String> {
     let text = existing.unwrap_or("");
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let found = find(&lines).map_err(|error| format!("{error}; nothing was changed"))?;
+    let found = find(&lines).map_err(|e| format!("{e}; nothing was changed"))?;
     let planned = match (found, install) {
         (Some(_), true) | (None, false) => return Ok(existing.map(str::to_owned)),
         (None, true) if text.is_empty() => block(),
@@ -175,58 +148,63 @@ pub fn plan(existing: Option<&str>, install: bool) -> Result<Option<String>, Str
         }
         (Some((start, end)), false) => {
             let mut after = end + 1;
-            // The blank line install put after a block at the top.
-            let top = front_matter(&lines[..start]).unwrap_or(0);
-            if start == top && matches!(lines.get(after), Some(&"\n" | &"\r\n")) {
+            let head = lines.get(..start).unwrap_or(&[]);
+            if start == front_matter(head).unwrap_or(0)
+                && matches!(lines.get(after), Some(&"\n" | &"\r\n"))
+            {
                 after += 1;
             }
-            format!("{}{}", lines[..start].concat(), lines[after..].concat())
+            format!(
+                "{}{}",
+                head.concat(),
+                lines.get(after..).unwrap_or(&[]).concat()
+            )
         }
     };
-    // A file that held only LangSpan's block goes with it.
     Ok((!planned.is_empty()).then_some(planned))
 }
 
-/// The lines that differ between `old` and `new`, as `- ` and `+ ` lines.
-/// The change is always one run of lines, so the common lines at each end
-/// are left out.
-pub fn diff(old: &str, new: &str) -> String {
+/// Lines that differ between `old` and `new`, as `- ` and `+ ` lines.
+fn diff(old: &str, new: &str) -> String {
     let old: Vec<&str> = old.split_inclusive('\n').collect();
     let new: Vec<&str> = new.split_inclusive('\n').collect();
     let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let suffix = old[prefix..]
+    let (old_rest, new_rest) = (
+        old.get(prefix..).unwrap_or(&[]),
+        new.get(prefix..).unwrap_or(&[]),
+    );
+    let suffix = old_rest
         .iter()
         .rev()
-        .zip(new[prefix..].iter().rev())
+        .zip(new_rest.iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
     let mut out = String::new();
-    let mut line = |sign: char, text: &str| {
-        let text = text.trim_end_matches(['\n', '\r']);
-        out.push(sign);
-        if !text.is_empty() {
-            out.push(' ');
-            out.push_str(text);
+    for (sign, slice) in [
+        ('-', old_rest.get(..old_rest.len() - suffix).unwrap_or(&[])),
+        ('+', new_rest.get(..new_rest.len() - suffix).unwrap_or(&[])),
+    ] {
+        for text in slice {
+            let text = text.trim_end_matches(['\n', '\r']);
+            out.push(sign);
+            if !text.is_empty() {
+                out.push(' ');
+                out.push_str(text);
+            }
+            out.push('\n');
         }
-        out.push('\n');
-    };
-    for text in &old[prefix..old.len() - suffix] {
-        line('-', text);
-    }
-    for text in &new[prefix..new.len() - suffix] {
-        line('+', text);
     }
     out
 }
 
-/// The file `--file` names under `root`: a relative path inside the root,
-/// whose folder exists and is inside the root once symlinks are resolved.
-pub fn target(root: &Path, file: &str) -> Result<PathBuf, crate::Error> {
+/// Resolve relative `file` under `root`, requiring its parent to exist inside
+/// canonicalized `root`.
+pub(crate) fn target(root: &Path, file: &str) -> Result<PathBuf, crate::Error> {
     let relative = Path::new(file);
     if file.is_empty()
         || !relative
             .components()
-            .all(|component| matches!(component, Component::Normal(_)))
+            .all(|c| matches!(c, Component::Normal(_)))
     {
         return Err(format!(
             "--file {file:?} must be a path inside --root, such as AGENTS.md, without `..`; nothing was changed"
@@ -262,20 +240,19 @@ pub fn target(root: &Path, file: &str) -> Result<PathBuf, crate::Error> {
 }
 
 /// One file's planned change, made from the bytes it held when planned.
-pub struct FilePlan {
-    pub path: PathBuf,
-    pub install: bool,
-    pub original: Option<Vec<u8>>,
-    pub planned: Option<String>,
+pub(crate) struct FilePlan {
+    path: PathBuf,
+    install: bool,
+    original: Option<Vec<u8>>,
+    pub(crate) planned: Option<String>,
 }
 
 impl FilePlan {
-    pub fn unchanged(&self) -> bool {
+    pub(crate) fn unchanged(&self) -> bool {
         self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
     }
 
-    /// The change as `- ` and `+ ` lines.
-    pub fn diff(&self) -> String {
+    pub(crate) fn diff(&self) -> String {
         let old = self
             .original
             .as_deref()
@@ -285,11 +262,11 @@ impl FilePlan {
     }
 
     /// Write or remove the file, unless it changed since it was planned.
-    pub fn apply(&self) -> Result<(), crate::Error> {
+    pub(crate) fn apply(&self) -> Result<(), crate::Error> {
         let path = &self.path;
         if self.planned.is_some() {
             let install = self.install;
-            let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+            return install::write_planned(path, self.original.as_deref(), &|now| {
                 let existing = install::parse_text(path, now)?;
                 match plan(existing.as_deref(), install)
                     .map_err(|e| format!("{}: {e}", path.display()))?
@@ -301,9 +278,8 @@ impl FilePlan {
                     )
                     .into()),
                 }
-            };
-            install::write_planned(path, self.original.as_deref(), &replan)?;
-            return Ok(());
+            })
+            .map(|_| ());
         }
         if self.original.is_none() {
             return Ok(());
@@ -315,17 +291,18 @@ impl FilePlan {
             )
             .into());
         }
-        fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()))?;
-        Ok(())
+        fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()).into())
     }
 }
 
-/// Plan the block's change to the file at `path`. Every refusal is raised
-/// here, before anything is written: a symlink or other non-regular file,
-/// more than 1 MiB, not UTF-8, broken or edited markers, and a missing file
-/// to install into without `create`.
-pub fn plan_file(path: &Path, install: bool, create: bool) -> Result<FilePlan, crate::Error> {
-    if fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.is_file()) {
+/// Plan the block's change to `path`, refusing symlinks, oversized/non-UTF-8
+/// files, broken/edited markers, and missing files without `create`.
+pub(crate) fn plan_file(
+    path: &Path,
+    install: bool,
+    create: bool,
+) -> Result<FilePlan, crate::Error> {
+    if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
         return Err(format!(
             "{} is a symlink or not a regular file; LangSpan never writes through one. Nothing was changed",
             path.display()
