@@ -642,3 +642,62 @@ fn a_reused_path_keeps_each_files_history_to_its_own_lifetime() {
         "{left:#?}"
     );
 }
+
+#[test]
+fn an_interface_change_observed_during_an_active_lease_names_its_holder() {
+    let mut state = ready();
+    for (id, command) in [
+        (
+            "s-alice",
+            Command::SessionRegister {
+                session_id: "alice".into(),
+                workspace_id: "work".into(),
+                parent: None,
+                headless: false,
+            },
+        ),
+        (
+            "admit-alice",
+            Command::Admit {
+                session_id: "alice".into(),
+                paths: vec!["src/users.py".into()],
+                ttl_ms: 1000,
+            },
+        ),
+    ] {
+        for event in decide(&state, &command, id, 10).events {
+            apply(&mut state, &event).unwrap();
+        }
+    }
+    let observed = decide(
+        &state,
+        &Command::ObserveInterface {
+            workspace_id: "work".into(),
+            path: "src/users.py".into(),
+            changes: vec![renamed()],
+            dependents: vec!["src/api.py".into()],
+        },
+        "iface-while-active",
+        20,
+    );
+    let Outcome::InterfaceObserved { notice } = observed.outcome else {
+        panic!("expected InterfaceObserved, got {:?}", observed.outcome);
+    };
+    assert_eq!(notice.by_session.as_deref(), Some("alice"));
+    // Once the lease has expired and no edit was reported, attribution falls back to None.
+    let after_expiry = decide(
+        &state,
+        &Command::ObserveInterface {
+            workspace_id: "work".into(),
+            path: "src/users.py".into(),
+            changes: vec![renamed()],
+            dependents: vec!["src/api.py".into()],
+        },
+        "iface-after-expiry",
+        2000,
+    );
+    let Outcome::InterfaceObserved { notice } = after_expiry.outcome else {
+        panic!("expected InterfaceObserved, got {:?}", after_expiry.outcome);
+    };
+    assert_eq!(notice.by_session, None);
+}

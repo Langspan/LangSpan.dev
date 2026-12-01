@@ -1946,7 +1946,8 @@ fn a_shell_command_that_reads_files_is_presence_on_every_host() {
     }
 }
 
-/// Wait until the index holds an exported `name` in `path`.
+/// Wait until every source file is indexed at its current content and the
+/// index holds an exported `name` in `path`.
 fn indexed(f: &Fixture, name: &str, path: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -1967,9 +1968,14 @@ fn indexed(f: &Fixture, name: &str, path: &str) {
             ),
         );
         if let Ok(Response {
-            outcome: Outcome::Graph { symbols, .. },
+            outcome: Outcome::Graph {
+                symbols, coverage, ..
+            },
             ..
         }) = &answer
+            && coverage.scanned
+            && coverage.indexable_files > 0
+            && coverage.current_files == coverage.indexable_files
             && symbols.iter().any(|symbol| symbol.path == path)
         {
             return;
