@@ -642,6 +642,7 @@ fn a_new_tool_attempt_can_register_after_a_parent_lease_delayed_its_worktree() {
 #[cfg(target_os = "linux")]
 #[test]
 fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
+    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let executable = f.base.join("codex");
     fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
