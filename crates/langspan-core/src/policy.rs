@@ -11,7 +11,7 @@
 use crate::{
     CoreError, Decision, Event, ObservedFile, Outcome, REFUSAL_PATHS, RefusalKind, SessionId,
     SourceOrigin, State, WorkspaceId, error, is_hex_digest, is_zero, known_session,
-    normalized_files, normalized_paths, validate_id, validate_known_workspace,
+    normalized_files, normalized_paths, validate::ensure, validate_id, validate_known_workspace,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -23,7 +23,7 @@ pub const MAX_WAIT_MS: u32 = 2_000;
 /// budget allows, up to `MAX_WAIT_MS`.
 pub const DEFAULT_WAIT_MS: u32 = MAX_WAIT_MS;
 /// A recorded wait is at most this long; a hook's budget is at most 4 s.
-pub const MAX_WAITED_MS: u64 = 60_000;
+const MAX_WAITED_MS: u64 = 60_000;
 /// Refusals kept per session until they are settled; an older one is
 /// dropped unsettled.
 pub const MAX_UNSETTLED: usize = 8;
@@ -78,9 +78,10 @@ impl PolicyCase {
     /// The policy a case has when nobody set one, and the only one a fixed
     /// case can have.
     fn fixed(&self) -> Policy {
-        match self {
-            Self::Advisory => Policy::Advisory,
-            _ => Policy::Refuse,
+        if *self == Self::Advisory {
+            Policy::Advisory
+        } else {
+            Policy::Refuse
         }
     }
 }
@@ -165,37 +166,33 @@ pub struct UnsettledRefusal {
 }
 
 /// The policy table in effect for `workspace_id`.
-pub fn table(state: &State, workspace_id: &str) -> Vec<PolicyRow> {
+pub(crate) fn table(state: &State, workspace_id: &str) -> Vec<PolicyRow> {
     rows(conflict_wait_ms(state, workspace_id))
 }
 
 fn rows(wait_ms: u32) -> Vec<PolicyRow> {
     PolicyCase::ALL
         .into_iter()
-        .map(|case| match case {
-            PolicyCase::Conflict => PolicyRow {
+        .map(|case| {
+            let configurable = case == PolicyCase::Conflict;
+            let (policy, wait_ms) = if configurable && wait_ms > 0 {
+                (Policy::Wait, wait_ms)
+            } else {
+                (case.fixed(), 0)
+            };
+            PolicyRow {
                 case,
-                policy: if wait_ms > 0 {
-                    Policy::Wait
-                } else {
-                    Policy::Refuse
-                },
-                configurable: true,
+                policy,
+                configurable,
                 wait_ms,
-            },
-            _ => PolicyRow {
-                case,
-                policy: case.fixed(),
-                configurable: false,
-                wait_ms: 0,
-            },
+            }
         })
         .collect()
 }
 
 /// The bound of a wait for a current holder in `workspace_id`; zero when a
 /// holder is refused at once.
-pub fn conflict_wait_ms(state: &State, workspace_id: &str) -> u32 {
+pub(crate) fn conflict_wait_ms(state: &State, workspace_id: &str) -> u32 {
     state.conflict_waits.get(workspace_id).copied().unwrap_or(0)
 }
 
@@ -259,14 +256,6 @@ pub(crate) fn decide_set(
     })
 }
 
-fn set(state: &mut State, workspace_id: &str, wait_ms: u32) {
-    if wait_ms == 0 {
-        state.conflict_waits.remove(workspace_id);
-    } else {
-        state.conflict_waits.insert(workspace_id.into(), wait_ms);
-    }
-}
-
 pub(crate) fn apply_set(
     state: &mut State,
     workspace_id: &str,
@@ -275,20 +264,22 @@ pub(crate) fn apply_set(
     wait_ms: u32,
 ) -> Result<(), CoreError> {
     validate_known_workspace(state, workspace_id)?;
-    let valid = case == PolicyCase::Conflict
-        && wait_ms <= MAX_WAIT_MS
-        && match policy {
-            Policy::Wait => wait_ms > 0,
-            Policy::Refuse => wait_ms == 0,
-            Policy::Advisory => false,
-        };
-    if !valid {
-        return Err(error(
-            "invalid_event",
-            "A policy record sets conflict to refuse, or to wait for 1 to 2000 milliseconds",
-        ));
+    ensure(
+        case == PolicyCase::Conflict
+            && wait_ms <= MAX_WAIT_MS
+            && match policy {
+                Policy::Wait => wait_ms > 0,
+                Policy::Refuse => wait_ms == 0,
+                Policy::Advisory => false,
+            },
+        "invalid_event",
+        "A policy record sets conflict to refuse, or to wait for 1 to 2000 milliseconds",
+    )?;
+    if wait_ms == 0 {
+        state.conflict_waits.remove(workspace_id);
+    } else {
+        state.conflict_waits.insert(workspace_id.into(), wait_ms);
     }
-    set(state, workspace_id, wait_ms);
     Ok(())
 }
 
@@ -315,48 +306,38 @@ pub(crate) fn decide_wait(
 ) -> Result<Decision, CoreError> {
     let session = known_session(state, report.session_id)?;
     let paths = normalized_paths(report.paths)?;
-    if paths.is_empty() {
-        return Err(error("invalid_paths", "A wait names at least one path"));
-    }
     if let Some(holder) = report.holder_session_id {
         validate_id(holder, "holder session ID")?;
     }
-    if report.waited_ms > MAX_WAITED_MS {
-        return Err(error(
-            "invalid_wait",
-            "A recorded wait is at most 60000 milliseconds",
-        ));
-    }
-    if report
-        .input_digest
-        .is_some_and(|digest| !is_hex_digest(digest, 64))
-    {
-        return Err(error(
-            "invalid_digest",
-            "An input digest is a SHA-256 in lowercase hex",
-        ));
-    }
+    ensure(
+        report.waited_ms <= MAX_WAITED_MS,
+        "invalid_wait",
+        "A recorded wait is at most 60000 milliseconds",
+    )?;
+    ensure(
+        report
+            .input_digest
+            .is_none_or(|digest| is_hex_digest(digest, 64)),
+        "invalid_digest",
+        "An input digest is a SHA-256 in lowercase hex",
+    )?;
     let changed = normalized_files(report.changed)?;
-    if changed
-        .iter()
-        .any(|file| paths.binary_search(&file.path).is_err())
-    {
-        return Err(error(
-            "invalid_base",
-            "A changed file must be one of the paths waited for",
-        ));
-    }
-    if !changed.is_empty()
-        && !matches!(
-            report.result,
-            WaitResult::RefusedStale | WaitResult::RefusedUnreadable
-        )
-    {
-        return Err(error(
-            "invalid_wait",
-            "Changed files are reported only with a stale refusal",
-        ));
-    }
+    ensure(
+        changed
+            .iter()
+            .all(|file| paths.binary_search(&file.path).is_ok()),
+        "invalid_base",
+        "A changed file must be one of the paths waited for",
+    )?;
+    ensure(
+        changed.is_empty()
+            || matches!(
+                report.result,
+                WaitResult::RefusedStale | WaitResult::RefusedUnreadable
+            ),
+        "invalid_wait",
+        "Changed files are reported only with a stale refusal",
+    )?;
     let paths: Vec<String> = paths.into_iter().take(REFUSAL_PATHS).collect();
     let refused = |kind| Event::WriteRefused {
         session_id: report.session_id.into(),
@@ -381,21 +362,10 @@ pub(crate) fn decide_wait(
     }];
     match report.result {
         WaitResult::RefusedConflict => events.push(refused(RefusalKind::Conflict)),
-        // Found by the hook during the wait. One found by the admission
-        // after it was recorded by that admission.
-        WaitResult::RefusedStale if !changed.is_empty() => {
-            events.push(Event::SourceObserved {
-                session_id: report.session_id.into(),
-                files: changed,
-                origin: SourceOrigin::Refused,
-                at_ms: now_ms,
-                generation: state.generation,
-            });
-            events.push(refused(RefusalKind::StaleBase));
-        }
-        // Found by the hook only: a file it can no longer read has no
-        // version to keep, so only the files it could read are observed.
-        WaitResult::RefusedUnreadable => {
+        // Stale changes found during the wait (not by a later admission),
+        // or files that became unreadable during the wait.
+        WaitResult::RefusedStale if changed.is_empty() => {}
+        WaitResult::RefusedStale | WaitResult::RefusedUnreadable => {
             if !changed.is_empty() {
                 events.push(Event::SourceObserved {
                     session_id: report.session_id.into(),
@@ -425,21 +395,16 @@ pub(crate) fn validate_waited(
     holder_session_id: Option<&String>,
     waited_ms: u64,
 ) -> Result<(), CoreError> {
-    let (session_id, workspace_id) = (session_id.as_str(), workspace_id.as_str());
-    known_session(state, session_id)?;
-    validate_known_workspace(state, workspace_id)?;
+    known_session(state, session_id.as_str())?;
+    validate_known_workspace(state, workspace_id.as_str())?;
     normalized_paths(paths)?;
-    if paths.is_empty()
-        || paths.len() > REFUSAL_PATHS
-        || waited_ms > MAX_WAITED_MS
-        || holder_session_id.is_some_and(|holder| holder.len() > 200)
-    {
-        return Err(error(
-            "invalid_event",
-            "A wait record names 1 to 8 paths, at most one holder and at most 60000 milliseconds",
-        ));
-    }
-    Ok(())
+    ensure(
+        paths.len() <= REFUSAL_PATHS
+            && waited_ms <= MAX_WAITED_MS
+            && holder_session_id.is_none_or(|holder| holder.len() <= 200),
+        "invalid_event",
+        "A wait record names 1 to 8 paths, at most one holder and at most 60000 milliseconds",
+    )
 }
 
 /// Keep a refusal of a write until the session's next admitted write or
@@ -505,14 +470,10 @@ pub(crate) fn settle(state: &State, events: &[Event], now_ms: u64) -> Vec<Event>
         if !done.insert(session_id.clone()) {
             continue;
         }
-        let Some(kept) = state.unsettled.get(session_id) else {
-            continue;
-        };
-        let Some(workspace_id) = state
-            .sessions
-            .get(session_id)
-            .map(|session| session.workspace_id.clone())
-        else {
+        let (Some(kept), Some(session)) = (
+            state.unsettled.get(session_id),
+            state.sessions.get(session_id),
+        ) else {
             continue;
         };
         for refusal in kept {
@@ -526,7 +487,7 @@ pub(crate) fn settle(state: &State, events: &[Event], now_ms: u64) -> Vec<Event>
             };
             settled.push(Event::RefusalSettled {
                 session_id: session_id.clone(),
-                workspace_id: workspace_id.clone(),
+                workspace_id: session.workspace_id.clone(),
                 kind: refusal.kind,
                 paths: refusal.paths.clone(),
                 refused_at_ms: refusal.at_ms,
