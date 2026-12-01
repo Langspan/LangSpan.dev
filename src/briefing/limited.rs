@@ -1,11 +1,8 @@
-//! The words of a peer's briefing line for a session that stopped on a usage
-//! or rate limit (issue #93). The times are UTC, as the briefing's other
-//! wall-clock values are told without a local zone.
+//! Briefing text for a peer that stopped on a usage or rate limit (issue #93, UTC).
 
 use langspan_core::{LimitKind, Limited};
 
-/// ` (stopped on a usage limit at 14:10 UTC, resets 19:00 UTC; ...)`,
-/// to follow a peer's name. Fixed words only: nothing from the host.
+/// ` (stopped on a usage limit at 14:10 UTC, resets 19:00 UTC; ...)`, fixed words only.
 pub(crate) fn text(limited: Option<&Limited>) -> String {
     let Some(limited) = limited else {
         return String::new();
@@ -24,7 +21,7 @@ pub(crate) fn text(limited: Option<&Limited>) -> String {
     )
 }
 
-/// A peer whose only news is that it ended, may have ended or is limited.
+/// A peer whose only news is that it ended, may have ended, or is limited.
 pub(crate) fn status_only(peer: &langspan_core::PeerWork) -> bool {
     peer.ended
         || peer.limited.is_some()

@@ -1,9 +1,6 @@
-//! The Git `pre-commit` hook: holds a commit made outside an agent shell once when it takes a live session's lines (roadmap B8).
-//!
-//! The agent shell's own guard (`commit::guard_hook`) covers an agent's
-//! commands. This covers every other committer in the checkout: a terminal,
-//! an IDE or a script. It never unstages, stashes or rewrites anything, and
-//! any failure to decide lets the commit through with one line saying so.
+//! The Git `pre-commit` hook: holds a commit made outside an agent shell once
+//! when it takes a live session's lines (roadmap B8). Never modifies Git state;
+//! any failure lets the commit through with one stderr line.
 
 use super::commit::{Held, diff, live_at, live_lines};
 use super::commit_mine::{checkout_paths, git_in};
@@ -16,25 +13,23 @@ use std::{
 
 /// The hook file's second line; a `pre-commit` without it is the owner's.
 const MARKER: &str = "# langspan-git-hook v1";
-/// The exit code of `git-hook run` that means "hold the commit"; any other
-/// code, an error included, lets it through.
+/// Exit code of `git-hook run` that means "hold the commit"; any other code passes.
 pub const HOLD_EXIT: u8 = 10;
-/// How long the check may take before the commit goes through unchecked.
+/// Maximum check time before the commit passes unchecked.
 const DEADLINE: Duration = Duration::from_secs(2);
-/// The longest message the hook prints, in bytes.
+/// Maximum bytes printed by the hook.
 const MESSAGE_BYTES: usize = 1200;
-/// Stands for the person at a terminal: no session's lines are theirs.
+/// Synthetic session ID for a terminal committer (owns no session lines).
 const COMMITTER: &str = "\u{0}terminal";
-/// The session the held-once fingerprints are kept under.
+/// Session bucket for held-once fingerprints.
 const TOLD_AS: &str = "git-hook";
-/// A private index of `commit --mine` is named with this prefix.
+/// Prefix of private index files used by `commit --mine`.
 const MINE_INDEX: &str = "langspan-mine-";
 
 /// What `git-hook run pre-commit` decided.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The commit goes through; the line, when there is one, says the check
-    /// did not run.
+    /// The commit goes through; an optional note says the check did not run.
     Pass(Option<String>),
     /// The commit is held, with the message for the committer.
     Hold(String),
@@ -59,22 +54,23 @@ impl HookChange {
             (false, false) => "Would remove",
         };
         let mut out = format!("{verb} the Git pre-commit hook {}.", self.path.display());
-        if let (Some(content), false) = (&self.content, self.applied) {
-            out.push_str(&format!("\n{content}\nAdd --apply to write it."));
-        } else if !self.applied {
-            out.push_str("\nAdd --apply to remove it.");
+        if !self.applied {
+            match &self.content {
+                Some(content) => out.push_str(&format!("\n{content}\nAdd --apply to write it.")),
+                None => out.push_str("\nAdd --apply to remove it."),
+            }
         }
         out
     }
 }
 
-/// The directory Git runs hooks from in the checkout at `root`, which
-/// follows `core.hooksPath`.
-fn hooks_dir(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Error> {
+/// Path to `pre-commit` in Git's hooks directory for `root` (respecting `core.hooksPath`).
+fn hook_path(root: &Path) -> Result<PathBuf, crate::Error> {
+    let deadline = Instant::now() + Duration::from_secs(10);
     let (top, _) = checkout_paths(root, deadline)?;
     let out = git_in(&top, &["rev-parse", "--git-path", "hooks"], None, deadline)?;
     let out = String::from_utf8(out).map_err(|_| "Git printed a path that is not UTF-8")?;
-    Ok(top.join(out.trim()))
+    Ok(top.join(out.trim()).join("pre-commit"))
 }
 
 fn quote(text: &str) -> String {
@@ -86,8 +82,7 @@ fn hook_text(binary: &Path, state_dir: &Path) -> String {
         quote(&binary.to_string_lossy()),
         quote(&state_dir.to_string_lossy()),
     );
-    // Only exit code 10 holds the commit: a missing binary or any error in
-    // LangSpan lets it through.
+    // Only exit code 10 holds the commit: a missing binary or any error lets it through.
     format!(
         "#!/bin/sh\n{MARKER}\n\
          # Written by `langspan git-hook install`; remove it with `langspan git-hook remove --apply`.\n\
@@ -98,15 +93,14 @@ fn hook_text(binary: &Path, state_dir: &Path) -> String {
     )
 }
 
-/// Write (with `apply`) or print the `pre-commit` hook for the checkout at
-/// `root`. Refuses when a hook LangSpan did not write is there.
+/// Write (with `apply`) or preview the `pre-commit` hook for `root`; refuses foreign hooks.
 pub fn install(
     root: &Path,
     binary: &Path,
     state_dir: &Path,
     apply: bool,
 ) -> Result<HookChange, crate::Error> {
-    let path = hooks_dir(root, Instant::now() + Duration::from_secs(10))?.join("pre-commit");
+    let path = hook_path(root)?;
     if let Ok(existing) = fs::read_to_string(&path)
         && !existing.contains(MARKER)
     {
@@ -119,7 +113,15 @@ pub fn install(
     }
     let content = hook_text(binary, state_dir);
     if apply {
-        write_executable(&path, &content)?;
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(&path, &content)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        }
     }
     Ok(HookChange {
         path,
@@ -128,31 +130,9 @@ pub fn install(
     })
 }
 
-#[cfg(unix)]
-fn write_executable(path: &Path, content: &str) -> Result<(), crate::Error> {
-    use std::os::unix::fs::PermissionsExt;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(path, content)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
-    Ok(())
-}
-
-/// Git for Windows runs a hook through its own shell whatever the file's
-/// permissions, so the file is only written.
-#[cfg(windows)]
-fn write_executable(path: &Path, content: &str) -> Result<(), crate::Error> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(path, content)?;
-    Ok(())
-}
-
 /// Remove the hook LangSpan wrote; leaves any other `pre-commit` alone.
 pub fn remove(root: &Path, apply: bool) -> Result<HookChange, crate::Error> {
-    let path = hooks_dir(root, Instant::now() + Duration::from_secs(10))?.join("pre-commit");
+    let path = hook_path(root)?;
     match fs::read_to_string(&path) {
         Ok(existing) if existing.contains(MARKER) => {
             if apply {
@@ -173,9 +153,9 @@ pub fn remove(root: &Path, apply: bool) -> Result<HookChange, crate::Error> {
     }
 }
 
-/// The check, for the commit in progress in the checkout at `root`.
+/// Run the pre-commit check in the checkout at `root`.
 pub fn pre_commit(state_dir: &Path, root: &Path) -> Verdict {
-    let not_run = |why: String| {
+    let not_run = |why: crate::Error| {
         Verdict::Pass(Some(format!(
             "langspan: the commit check did not run ({why})"
         )))
@@ -192,16 +172,13 @@ pub fn pre_commit(state_dir: &Path, root: &Path) -> Verdict {
     }
     let top = match checkout_paths(root, deadline) {
         Ok((top, _)) => top,
-        Err(error) => return not_run(error.to_string()),
+        Err(error) => return not_run(error),
     };
     // An agent's own `git commit` was decided by its shell guard already.
     if crate::shell::commit_command_running(state_dir, &crate::shell::workspace_identity(&top)) {
         return Verdict::Pass(None);
     }
-    match decide(state_dir, &top, deadline) {
-        Ok(verdict) => verdict,
-        Err(why) => not_run(why.to_string()),
-    }
+    decide(state_dir, &top, deadline).unwrap_or_else(not_run)
 }
 
 fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, crate::Error> {
@@ -216,12 +193,14 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
         return Ok(Verdict::Pass(None));
     };
     let (found, evidence) = live_lines(COMMITTER, top, &mut files, &entries, &live, deadline);
-    if found.is_empty() {
-        return Ok(Verdict::Pass(None));
-    }
     let fields: Vec<&str> = evidence.iter().map(String::as_str).collect();
-    let fingerprint = crate::ids::wire_id("git-hook-held", &fields);
-    if journal::told(state_dir, TOLD_AS, &fingerprint) {
+    if found.is_empty()
+        || journal::told(
+            state_dir,
+            TOLD_AS,
+            &crate::ids::wire_id("git-hook-held", &fields),
+        )
+    {
         return Ok(Verdict::Pass(None));
     }
     Ok(Verdict::Hold(message(&found)))
@@ -229,34 +208,30 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
 
 /// What the committer sees, at most `MESSAGE_BYTES`.
 fn message(found: &Held) -> String {
-    let mut named = Vec::new();
-    let mut first_path = String::new();
-    for (session, paths) in found {
-        for (path, where_) in paths {
-            if first_path.is_empty() {
-                first_path.clone_from(path);
-            }
-            let where_: Vec<&str> = where_.iter().map(String::as_str).take(3).collect();
-            named.push(format!(
-                "{path:?} {} (session {session})",
-                where_.join(", ")
-            ));
-        }
-    }
+    let first_path = found
+        .values()
+        .flat_map(|paths| paths.keys())
+        .next()
+        .map_or("", String::as_str);
+    let named: Vec<String> = found
+        .iter()
+        .flat_map(|(session, paths)| {
+            paths.iter().map(move |(path, where_)| {
+                let spans: Vec<&str> = where_.iter().map(String::as_str).take(3).collect();
+                format!("{path:?} {} (session {session})", spans.join(", "))
+            })
+        })
+        .collect();
     let head = "langspan: this commit takes changes a live session made: ";
     let tail = format!(
         ". Run it again to commit anyway, or unstage with: git restore --staged {}, or commit only a session's lines with: langspan commit --mine --session ID",
-        quote(&first_path)
+        quote(first_path)
     );
-    // The options stay whole; the list of what is taken gives way.
+    // Keep the options whole; truncate the list of taken paths if needed.
     let mut list = named.join("; ");
     let room = MESSAGE_BYTES.saturating_sub(head.len() + tail.len() + 3);
     if list.len() > room {
-        let mut end = room;
-        while !list.is_char_boundary(end) {
-            end -= 1;
-        }
-        list.truncate(end);
+        list.truncate(list.floor_char_boundary(room));
         list.push_str("...");
     }
     format!("{head}{list}{tail}")

@@ -1,13 +1,8 @@
 //! A session's trail (roadmap C9,
 //! [ADR 0023](../docs/adr/0023-messages-presence-and-session-continuity-after-launch.md)):
 //! what the end hook reads from the line journal on this machine, and the
-//! words a briefing or `langspan trail` shows.
-//!
-//! At a session's end the hook reads the journal entries of the session and
-//! its subagents: where the lines they wrote are in each file now, and which
-//! files still hold those lines uncommitted. Paths and line numbers only;
-//! never a line's text. The coordinator builds the trail from these and its
-//! own recorded events.
+//! words a briefing or `langspan trail` shows. Paths and line numbers only;
+//! never a line's text.
 
 use crate::{
     commit::is_own,
@@ -20,10 +15,7 @@ use langspan_core::{
 };
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
-/// The journal facts for `session_id`'s trail, read until `deadline` and cut
-/// to `FACTS_BYTES`. Past either, what was read is sent with `partial` set:
-/// the trail then has the edited paths the coordinator recorded, without
-/// the rest.
+/// Journal facts for `session_id`'s trail, bounded by `deadline` and `FACTS_BYTES`.
 pub(crate) fn facts(
     state_dir: &Path,
     root: &Path,
@@ -41,7 +33,7 @@ pub(crate) fn facts(
         .into_iter()
         .filter(|entry| is_own(session_id, &entry.session_id))
         .collect();
-    // Files by their newest own write, newest first.
+    // Files by newest own write, newest first.
     let mut paths: Vec<(u64, &str)> = Vec::new();
     for entry in &entries {
         match paths.iter_mut().find(|(_, path)| *path == entry.path) {
@@ -64,25 +56,23 @@ pub(crate) fn facts(
     .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
     .filter(|head| !head.is_empty());
     for (index, (_, path)) in paths.iter().enumerate() {
-        // Line ranges are read for the files a trail shows; whether a file
-        // is uncommitted, for every journaled file in the time left.
         if Instant::now() >= deadline {
             facts.partial = true;
             break;
         }
         let own: Vec<&journal::Entry> = entries.iter().filter(|e| e.path == *path).collect();
-        let content = journal::read_file(root, path).flatten();
-        let lines = match (&content, index < TRAIL_FILES) {
-            (Some(content), true) => {
-                let numbers: BTreeSet<usize> = journal::written_lines(&entries, path, content)
+        let lines = (index < TRAIL_FILES)
+            .then(|| journal::read_file(root, path).flatten())
+            .flatten()
+            .map(|content| {
+                let numbers: BTreeSet<usize> = journal::written_lines(&entries, path, &content)
                     .into_iter()
                     .filter(|line| is_own(session_id, &line.session_id))
                     .map(|line| line.line)
                     .collect();
                 ranges(&numbers)
-            }
-            _ => Vec::new(),
-        };
+            })
+            .unwrap_or_default();
         let more_lines = lines.len() > TRAIL_RANGES;
         facts.edited.push(TrailFile {
             path: (*path).to_owned(),
@@ -98,16 +88,12 @@ pub(crate) fn facts(
     facts
 }
 
-/// Serialized bytes of a session end's facts, at most: half a frame, which
-/// leaves the request ID, session ID and envelope room to spare.
+/// Serialized bytes of a session end's facts, at most half a protocol frame.
 const FACTS_BYTES: usize = crate::protocol::MAX_FRAME_BYTES / 2;
 
-/// Drop the oldest files from `facts` until they serialize within
-/// `FACTS_BYTES`, marking what is left partial: an end that does not fit a
-/// frame would not be sent at all.
+/// Drop the oldest files until `facts` serializes within `FACTS_BYTES`, marking it partial.
 fn fit(facts: &mut TrailFacts) {
-    let size = |facts: &TrailFacts| serde_json::to_vec(facts).map_or(usize::MAX, |b| b.len());
-    while size(facts) > FACTS_BYTES {
+    while serde_json::to_vec(facts).map_or(usize::MAX, |b| b.len()) > FACTS_BYTES {
         facts.partial = true;
         if let Some(file) = facts.edited.pop() {
             facts.uncommitted.retain(|path| *path != file.path);
@@ -119,25 +105,23 @@ fn fit(facts: &mut TrailFacts) {
 
 /// Consecutive line numbers as one-based ranges.
 fn ranges(numbers: &BTreeSet<usize>) -> Vec<LineRange> {
-    let mut ranges: Vec<LineRange> = Vec::new();
-    for number in numbers {
-        let Ok(line) = u32::try_from(*number) else {
+    let mut out: Vec<LineRange> = Vec::new();
+    for &number in numbers {
+        let Ok(line) = u32::try_from(number) else {
             break;
         };
-        match ranges.last_mut() {
+        match out.last_mut() {
             Some(range) if range.end_line + 1 == line => range.end_line = line,
-            _ => ranges.push(LineRange {
+            _ => out.push(LineRange {
                 start_line: line,
                 end_line: line,
             }),
         }
     }
-    ranges
+    out
 }
 
-/// Whether the session's journaled writes of a file may still be among
-/// `changed`, the file's changes from `HEAD` (`None`: not known, so it
-/// may). A write of unknown lines may be among any change.
+/// Whether own writes may still be among `changed` (`None`: unknown, so yes).
 fn left_uncommitted(own: &[&journal::Entry], changed: Option<&journal::Lines>) -> bool {
     let Some(changed) = changed else {
         return true;
@@ -148,11 +132,8 @@ fn left_uncommitted(own: &[&journal::Entry], changed: Option<&journal::Lines>) -
     own.iter().any(|entry| match &entry.lines {
         None => true,
         Some(lines) => {
-            lines.added.iter().any(|key| changed.added.contains(key))
-                || lines
-                    .removed
-                    .iter()
-                    .any(|key| changed.removed.contains(key))
+            lines.added.iter().any(|k| changed.added.contains(k))
+                || lines.removed.iter().any(|k| changed.removed.contains(k))
         }
     })
 }
@@ -162,13 +143,9 @@ const TASK_LIMIT: usize = 160;
 /// Bytes of one path quoted in a trail.
 const PATH_LIMIT: usize = 120;
 
-/// A trail in at most three lines and `TRAIL_BYTES`: who ended and when,
-/// with the task line and intent; what it read and edited; then checks,
-/// what it left and what it waited on. Paths that do not fit are counted.
-/// Every value from that session is cleaned and quoted: it is data.
+/// Render a trail in at most three lines and `TRAIL_BYTES`, cleaning and quoting peer data.
 pub(crate) fn text(view: &TrailView) -> String {
     let trail = &view.trail;
-    // How many of each list are shown: read, edited, uncommitted, held.
     let mut shown = [
         trail.read.len(),
         trail.edited.len(),
@@ -176,31 +153,29 @@ pub(crate) fn text(view: &TrailView) -> String {
         trail.held.len(),
     ];
     loop {
-        let rendered = render(view, &shown);
+        let rendered = render(view, shown);
         if rendered.len() <= TRAIL_BYTES {
             return rendered;
         }
-        // Drop a path from the longest list shown; with none left, cut.
-        let Some(longest) = (0..shown.len())
-            .filter(|index| shown[*index] > 0)
-            .max_by_key(|index| shown[*index])
-        else {
+        // Drop a path from the longest list shown; with none left, truncate.
+        let Some(longest) = shown.iter_mut().filter(|n| **n > 0).max_by_key(|n| **n) else {
             return truncate(&rendered, TRAIL_BYTES);
         };
-        shown[longest] -= 1;
+        *longest -= 1;
     }
 }
 
-fn render(view: &TrailView, shown: &[usize; 4]) -> String {
+fn render(view: &TrailView, [read_n, edited_n, uncommitted_n, held_n]: [usize; 4]) -> String {
     let trail = &view.trail;
     let quote = |text: &str, limit: usize| format!("{:?}", clean(text, limit));
     let list = |paths: &[String], count: usize, more: u32| {
-        let mut text = paths[..count]
+        let mut text = paths
             .iter()
+            .take(count)
             .map(|path| quote(path, PATH_LIMIT))
             .collect::<Vec<_>>()
             .join(", ");
-        let left = (paths.len() - count) as u64 + u64::from(more);
+        let left = paths.len().saturating_sub(count) as u64 + u64::from(more);
         if left > 0 {
             text.push_str(&format!(" and {left} more"));
         }
@@ -226,19 +201,24 @@ fn render(view: &TrailView, shown: &[usize; 4]) -> String {
     if !trail.read.is_empty() {
         work.push(format!(
             "read {}",
-            list(&trail.read, shown[0], trail.more_read)
+            list(&trail.read, read_n, trail.more_read)
         ));
     }
     if !trail.edited.is_empty() {
-        let mut files: Vec<String> = trail.edited[..shown[1]]
+        let mut files: Vec<String> = trail
+            .edited
             .iter()
+            .take(edited_n)
             .map(|file| {
-                let mut text = quote(&file.path, PATH_LIMIT);
-                text.push_str(&lines_text(&file.lines, file.more_lines));
-                text
+                format!(
+                    "{}{}",
+                    quote(&file.path, PATH_LIMIT),
+                    lines_text(&file.lines, file.more_lines)
+                )
             })
             .collect();
-        let left = (trail.edited.len() - shown[1]) as u64 + u64::from(trail.more_edited);
+        let left =
+            trail.edited.len().saturating_sub(edited_n) as u64 + u64::from(trail.more_edited);
         if left > 0 {
             files.push(format!("and {left} more"));
         }
@@ -247,26 +227,29 @@ fn render(view: &TrailView, shown: &[usize; 4]) -> String {
     if !work.is_empty() {
         text.push_str(&format!("\n  {}.", work.join("; ")));
     }
-    let mut left = Vec::new();
-    for check in &trail.checks {
-        let result = match check.result {
-            CheckResult::Passed {} => "passed".to_owned(),
-            CheckResult::Failed { exit_code } => format!("failed (exit {exit_code})"),
-            CheckResult::Inconclusive {} => "was inconclusive".to_owned(),
-        };
-        left.push(format!(
-            "check {} {result} after its last write",
-            quote(&check.name, 64)
-        ));
-    }
+    let mut left: Vec<String> = trail
+        .checks
+        .iter()
+        .map(|check| {
+            let result = match check.result {
+                CheckResult::Passed {} => "passed".to_owned(),
+                CheckResult::Failed { exit_code } => format!("failed (exit {exit_code})"),
+                CheckResult::Inconclusive {} => "was inconclusive".to_owned(),
+            };
+            format!(
+                "check {} {result} after its last write",
+                quote(&check.name, 64)
+            )
+        })
+        .collect();
     if !trail.uncommitted.is_empty() {
         left.push(format!(
             "left uncommitted: {}",
-            list(&trail.uncommitted, shown[2], trail.more_uncommitted)
+            list(&trail.uncommitted, uncommitted_n, trail.more_uncommitted)
         ));
     }
     if !trail.held.is_empty() {
-        left.push(format!("still held: {}", list(&trail.held, shown[3], 0)));
+        left.push(format!("still held: {}", list(&trail.held, held_n, 0)));
     }
     if !trail.waiting_on.is_empty() {
         let ids: Vec<String> = trail.waiting_on.iter().map(|id| clean(id, 64)).collect();
@@ -289,14 +272,14 @@ fn lines_text(lines: &[LineRange], more: bool) -> String {
     if lines.is_empty() {
         return String::new();
     }
-    let single = lines.len() == 1 && lines[0].start_line == lines[0].end_line && !more;
+    let single = matches!(lines, [r] if r.start_line == r.end_line) && !more;
     let parts: Vec<String> = lines
         .iter()
-        .map(|range| {
-            if range.start_line == range.end_line {
-                range.start_line.to_string()
+        .map(|r| {
+            if r.start_line == r.end_line {
+                r.start_line.to_string()
             } else {
-                format!("{}-{}", range.start_line, range.end_line)
+                format!("{}-{}", r.start_line, r.end_line)
             }
         })
         .collect();

@@ -33,35 +33,39 @@ pub(crate) fn is_own(me: &str, session: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('.'))
 }
 
+fn hunk_claims<'a, 'b>(
+    hunk: &'a Hunk,
+    path: Option<&'a journal::FileLines<'b>>,
+) -> impl Iterator<Item = Option<&'a BTreeSet<&'b str>>> {
+    let lookup = move |keys: &'a [String],
+                       map: Option<&'a BTreeMap<&'b str, BTreeSet<&'b str>>>| {
+        keys.iter()
+            .map(move |key| map.and_then(|m| m.get(key.as_str())))
+    };
+    lookup(&hunk.removed, path.map(|p| &p.removed))
+        .chain(lookup(&hunk.added, path.map(|p| &p.added)))
+}
+
 pub(super) fn hunk_owner(me: &str, hunk: &Hunk, path: Option<&journal::FileLines<'_>>) -> Owner {
-    let empty = BTreeSet::new();
-    let lines = hunk
-        .removed
-        .iter()
-        .map(|key| {
-            path.and_then(|p| p.removed.get(key.as_str()))
-                .unwrap_or(&empty)
-        })
-        .chain(hunk.added.iter().map(|key| {
-            path.and_then(|p| p.added.get(key.as_str()))
-                .unwrap_or(&empty)
-        }));
-    // A piece split off as other sessions' takes the lines this session
-    // wrote too with it (`split_hunk`).
+    // A piece split off as other sessions' takes lines this session also wrote (`split_hunk`).
     let theirs_piece = hunk.piece.is_some_and(|piece| piece.side == Side::Theirs);
     let (mut total, mut own, mut shared) = (0, 0, 0);
     let mut others = BTreeSet::new();
-    for claimants in lines {
+    for claimants in hunk_claims(hunk, path) {
         total += 1;
-        let theirs: Vec<&&str> = claimants.iter().filter(|s| !is_own(me, s)).collect();
-        let mine = claimants.iter().any(|s| is_own(me, s)) && !(theirs_piece && !theirs.is_empty());
-        if mine {
+        let Some(claimants) = claimants else { continue };
+        let has_own = claimants.iter().any(|s| is_own(me, s));
+        let has_theirs = claimants.iter().any(|s| !is_own(me, s));
+        if has_own && !(theirs_piece && has_theirs) {
             own += 1;
-            if !theirs.is_empty() {
-                shared += 1;
-            }
+            shared += usize::from(has_theirs);
         } else {
-            others.extend(theirs.into_iter().map(|s| (*s).to_owned()));
+            others.extend(
+                claimants
+                    .iter()
+                    .filter(|s| !is_own(me, s))
+                    .map(|s| (*s).to_owned()),
+            );
         }
     }
     let unknown_own = path.is_some_and(|p| p.unknown.iter().any(|s| is_own(me, s)));
@@ -84,8 +88,7 @@ pub(super) fn hunk_owner(me: &str, hunk: &Hunk, path: Option<&journal::FileLines
     Owner::Unknown("part of it was written by this session and part by another session or by none")
 }
 
-/// Why a hunk that holds this session's lines and another session's is not
-/// split between them.
+/// Why a hunk that holds this session's lines and another session's is not split between them.
 pub(super) const REPLACED: &str = "here a line of one session's replaced another session's, so this hunk cannot be split between them";
 
 /// Whose one line of a hunk is, for splitting it between sessions.
@@ -109,19 +112,17 @@ fn side(me: &str, claimants: Option<&BTreeSet<&str>>) -> Option<Side> {
 
 /// Runs of one side, by length.
 fn runs(sides: &[Side]) -> Vec<(Side, usize)> {
-    let mut runs: Vec<(Side, usize)> = Vec::new();
-    for side in sides {
-        match runs.last_mut() {
-            Some((last, count)) if last == side => *count += 1,
-            _ => runs.push((*side, 1)),
+    let mut out: Vec<(Side, usize)> = Vec::new();
+    for &side in sides {
+        match out.last_mut() {
+            Some((last, count)) if *last == side => *count += 1,
+            _ => out.push((side, 1)),
         }
     }
-    runs
+    out
 }
 
-/// Whether, by the journal, a line one of this session's writes added was
-/// removed by another session's, or the reverse. Lines are known by text,
-/// not place, so this holds for the whole file.
+/// Whether, by the journal, one session added a line another session removed in this file.
 fn replaced_across(me: &str, path: &journal::FileLines<'_>) -> bool {
     let mine = |set: &BTreeSet<&str>| set.iter().any(|s| is_own(me, s));
     let theirs = |set: &BTreeSet<&str>| set.iter().any(|s| !is_own(me, s));
@@ -132,28 +133,17 @@ fn replaced_across(me: &str, path: &journal::FileLines<'_>) -> bool {
     })
 }
 
-/// Why a hunk whose sessions' lines can be ordered more than one way is not
-/// split between them.
+/// Why a hunk whose sessions' lines can be ordered more than one way is not split between them.
 pub(super) const ORDER: &str = "here this session's lines and another session's could be in more than one order, so this hunk cannot be split between them";
 
-/// The most runs of removed lines times runs of added lines in one hunk
-/// that `pieces` orders; past it, the hunk is not split. It bounds the
-/// search's table (three entries per pair) to a few megabytes.
+/// Bound on `runs(removed) * runs(added)` so the DP table stays a few megabytes.
 const MAX_RUN_PAIRS: usize = 1 << 16;
 
-/// A hunk's pieces, in order: each piece's side and how many lines it
-/// removes and adds. A zero-context hunk lists every removed line before
-/// every added one, so where an added run goes among the other session's
-/// removed lines is not in the diff. Each piece takes one whole run of
-/// removed lines, one whole run of added lines of the same side, or both;
-/// pieces alternate between the sides. Of every such order, those where the
-/// most pieces both remove and add (an added run takes the place of its
-/// side's removed run) are the likely ones. Only when exactly one order is
-/// likeliest is the hunk split; otherwise `ORDER`. For example, when this
-/// session's added run could take the place of either of two of its removed
-/// runs, one before another session's removed line and one after it, the
-/// pairing has two answers, and which is right decides on which side of the
-/// other session's line this session's line goes.
+/// A hunk's pieces in order: each piece's side and removed/added counts.
+///
+/// Pieces alternate sides, each taking one removed run, one added run of the
+/// same side, or both. Only when a single alternating order maximizes the
+/// number of paired (remove+add) pieces is the hunk split; otherwise `ORDER`.
 pub(super) fn pieces(
     removed: &[Side],
     added: &[Side],
@@ -163,92 +153,87 @@ pub(super) fn pieces(
     if (rn + 1).saturating_mul(an + 1) > MAX_RUN_PAIRS {
         return Err(ORDER);
     }
-    // `best[(i, j, last)]`: from runs `r[i..]` and `a[j..]`, after a piece
-    // of side `last` (0: none yet, 1: Mine, 2: Theirs), the most pieces
-    // that both remove and add, how many orders reach it (2 meaning two or
-    // more), and the first piece of one of them. Filled from the end.
-    #[derive(Clone, Copy)]
+    // `best[at(i, j, last)]`: from `r[i..]` and `a[j..]` after side `last`
+    // (0: none, 1: Mine, 2: Theirs), max paired pieces, count of optimal orders
+    // (capped at 2), and first transition.
+    #[derive(Clone, Copy, Default)]
     struct Best {
         pairs: usize,
         orders: u8,
         next: Option<(Side, bool, bool)>,
     }
-    let none = Best {
-        pairs: 0,
-        orders: 0,
-        next: None,
-    };
     let at = |i: usize, j: usize, last: usize| (i * (an + 1) + j) * 3 + last;
-    let code = |side: Side| match side {
-        Side::Mine => 1,
-        Side::Theirs => 2,
-    };
-    let mut best = vec![none; (rn + 1) * (an + 1) * 3];
+    let code = |s| if s == Side::Mine { 1 } else { 2 };
+    let mut best = vec![Best::default(); (rn + 1) * (an + 1) * 3];
     for i in (0..=rn).rev() {
         for j in (0..=an).rev() {
             for last in 0..3 {
+                let mut here = Best::default();
                 if i == rn && j == an {
-                    best[at(i, j, last)] = Best {
-                        pairs: 0,
-                        orders: 1,
-                        next: None,
-                    };
-                    continue;
-                }
-                let mut here = none;
-                for side in [Side::Mine, Side::Theirs] {
-                    if code(side) == last {
-                        continue;
-                    }
-                    let can_remove = r.get(i).is_some_and(|run| run.0 == side);
-                    let can_add = a.get(j).is_some_and(|run| run.0 == side);
-                    for (take_r, take_a) in [(true, true), (true, false), (false, true)] {
-                        if (take_r && !can_remove) || (take_a && !can_add) {
+                    here.orders = 1;
+                } else {
+                    for side in [Side::Mine, Side::Theirs] {
+                        if code(side) == last {
                             continue;
                         }
-                        let then =
-                            best[at(i + usize::from(take_r), j + usize::from(take_a), code(side))];
-                        if then.orders == 0 {
-                            continue;
-                        }
-                        let pairs = then.pairs + usize::from(take_r && take_a);
-                        if here.orders == 0 || pairs > here.pairs {
-                            here = Best {
-                                pairs,
-                                orders: then.orders,
-                                next: Some((side, take_r, take_a)),
-                            };
-                        } else if pairs == here.pairs {
-                            here.orders = (here.orders + then.orders).min(2);
+                        let can_r = r.get(i).is_some_and(|run| run.0 == side);
+                        let can_a = a.get(j).is_some_and(|run| run.0 == side);
+                        for (take_r, take_a) in [(true, true), (true, false), (false, true)] {
+                            if (take_r && !can_r) || (take_a && !can_a) {
+                                continue;
+                            }
+                            let next_idx =
+                                at(i + usize::from(take_r), j + usize::from(take_a), code(side));
+                            let then = best.get(next_idx).copied().unwrap_or_default();
+                            if then.orders == 0 {
+                                continue;
+                            }
+                            let pairs = then.pairs + usize::from(take_r && take_a);
+                            if here.orders == 0 || pairs > here.pairs {
+                                here = Best {
+                                    pairs,
+                                    orders: then.orders,
+                                    next: Some((side, take_r, take_a)),
+                                };
+                            } else if pairs == here.pairs {
+                                here.orders = (here.orders + then.orders).min(2);
+                            }
                         }
                     }
                 }
-                best[at(i, j, last)] = here;
+                if let Some(slot) = best.get_mut(at(i, j, last)) {
+                    *slot = here;
+                }
             }
         }
     }
-    match best[at(0, 0, 0)].orders {
+    match best.first().map_or(0, |b| b.orders) {
         0 => return Err(REPLACED),
         1 => {}
         _ => return Err(ORDER),
     }
     let (mut i, mut j, mut last) = (0, 0, 0);
     let mut out = Vec::new();
-    while let Some((side, take_r, take_a)) = best[at(i, j, last)].next {
+    while let Some((side, take_r, take_a)) = best.get(at(i, j, last)).and_then(|b| b.next) {
         out.push((
             side,
-            if take_r { r[i].1 } else { 0 },
-            if take_a { a[j].1 } else { 0 },
+            if take_r {
+                r.get(i).map_or(0, |x| x.1)
+            } else {
+                0
+            },
+            if take_a {
+                a.get(j).map_or(0, |x| x.1)
+            } else {
+                0
+            },
         ));
         (i, j, last) = (i + usize::from(take_r), j + usize::from(take_a), code(side));
     }
     Ok(out)
 }
 
-/// Split each of `file`'s hunks that holds this session's lines and other
-/// sessions' lines, and no line no session wrote, at the boundaries between
-/// them (issue #106), as `git add -p` lets a person split a hunk. Per hunk
-/// after the split: why it was left whole although it holds both, if so.
+/// Split hunks holding both this session's and others' lines at side boundaries (#106).
 #[cfg(test)]
 pub(super) fn split_between_sessions(
     me: &str,
@@ -258,8 +243,7 @@ pub(super) fn split_between_sessions(
     split_counted(me, file, path, None)
 }
 
-/// Per line key, how many more copies this session's journaled writes of
-/// `path` added than removed.
+/// Per line key, net copies this session's journaled writes of `path` added minus removed.
 fn own_copies(me: &str, path: &str, entries: &[Entry]) -> BTreeMap<String, i64> {
     let mut net: BTreeMap<String, i64> = BTreeMap::new();
     for entry in entries
@@ -279,9 +263,7 @@ fn own_copies(me: &str, path: &str, entries: &[Entry]) -> BTreeMap<String, i64> 
     net
 }
 
-/// The copies of each line key a file's diff adds and removes, and how many
-/// of them have gone with other sessions' pieces: what tells whether a line
-/// both this session and another wrote may go with the other's lines.
+/// Remaining diff copies of each line key, guarding own copies when shared lines go to peers.
 struct Shared<'a> {
     own: &'a BTreeMap<String, i64>,
     added: BTreeMap<String, i64>,
@@ -290,77 +272,78 @@ struct Shared<'a> {
 
 impl<'a> Shared<'a> {
     fn new(own: &'a BTreeMap<String, i64>, hunks: &[Hunk]) -> Self {
-        let mut shared = Self {
-            own,
-            added: BTreeMap::new(),
-            removed: BTreeMap::new(),
+        let count = |side: fn(&Hunk) -> &Vec<String>| {
+            let mut map = BTreeMap::new();
+            for key in hunks.iter().flat_map(side) {
+                *map.entry(key.clone()).or_default() += 1;
+            }
+            map
         };
-        for hunk in hunks {
-            for key in &hunk.added {
-                *shared.added.entry(key.clone()).or_default() += 1;
-            }
-            for key in &hunk.removed {
-                *shared.removed.entry(key.clone()).or_default() += 1;
-            }
+        Self {
+            own,
+            added: count(|h| &h.added),
+            removed: count(|h| &h.removed),
         }
-        shared
     }
 
-    /// Give `added` and `removed` (keys of lines both wrote) to other
-    /// sessions' pieces, if every copy this session's writes account for is
-    /// still left for its own: `false`, and nothing given, if not.
+    /// Give shared `added`/`removed` keys to peers if every own copy remains accounted for.
     fn give(&mut self, added: &[&String], removed: &[&String]) -> bool {
         let own = |key: &str| self.own.get(key).copied().unwrap_or_default();
-        let mut added_left = self.added.clone();
-        let mut removed_left = self.removed.clone();
-        for key in added {
-            let left = added_left.entry((*key).clone()).or_default();
-            *left -= 1;
-            if *left < own(key) {
-                return false;
-            }
-        }
-        for key in removed {
-            let left = removed_left.entry((*key).clone()).or_default();
-            *left -= 1;
-            if *left < -own(key) {
-                return false;
-            }
-        }
+        let take =
+            |counts: &BTreeMap<String, i64>, keys: &[&String], floor: &dyn Fn(&str) -> i64| {
+                let mut left = counts.clone();
+                for key in keys {
+                    let n = left.entry((*key).clone()).or_default();
+                    *n -= 1;
+                    if *n < floor(key) {
+                        return None;
+                    }
+                }
+                Some(left)
+            };
+        let Some(added_left) = take(&self.added, added, &own) else {
+            return false;
+        };
+        let Some(removed_left) = take(&self.removed, removed, &|k| -own(k)) else {
+            return false;
+        };
         (self.added, self.removed) = (added_left, removed_left);
         true
     }
 }
 
-/// Each line's side where its claimants decide it: `None` for a line this
-/// session and another both wrote. Such a line takes the side of the lines
-/// next to it in its list (another line both wrote is skipped): the one
-/// side on both ends, or the only end there is. Lines between the two
-/// sides, or with none, stay this session's.
+/// Resolve `None` (shared) lines to their surrounding side if both neighbors agree
+/// (or the single neighbor at an edge); otherwise keep them `Side::Mine`.
 fn sides_around(claimed: &[Option<Side>]) -> Vec<Side> {
-    let mut before = Vec::with_capacity(claimed.len());
     let mut last = None;
-    for side in claimed {
-        before.push(last);
-        last = side.or(last);
-    }
-    let mut out = vec![Side::Mine; claimed.len()];
+    let before: Vec<_> = claimed
+        .iter()
+        .map(|&s| {
+            let next = s.or(last);
+            std::mem::replace(&mut last, next)
+        })
+        .collect();
     let mut next = None;
-    for index in (0..claimed.len()).rev() {
-        out[index] = match (claimed[index], before[index], next) {
-            (Some(side), _, _) => side,
-            (None, Some(a), Some(b)) if a == b => a,
-            (None, Some(a), None) | (None, None, Some(a)) => a,
-            (None, _, _) => Side::Mine,
-        };
-        next = claimed[index].or(next);
-    }
+    let mut out: Vec<_> = claimed
+        .iter()
+        .zip(before)
+        .rev()
+        .map(|(&cur, prev)| {
+            let side = match (cur, prev, next) {
+                (Some(s), _, _) => s,
+                (None, Some(a), Some(b)) if a == b => a,
+                (None, Some(a), None) | (None, None, Some(a)) => a,
+                (None, _, _) => Side::Mine,
+            };
+            next = cur.or(next);
+            side
+        })
+        .collect();
+    out.reverse();
     out
 }
 
-/// `split_between_sessions`; with `own`, the copies of each line this
-/// session's writes account for, a line both it and another session wrote
-/// may go with the other session's lines around it (issue #141).
+/// Split hunks between sessions, optionally reassigning shared lines using `own` counts (#141).
 fn split_counted(
     me: &str,
     file: &mut FileDiff,
@@ -376,7 +359,7 @@ fn split_counted(
     for (of, hunk) in std::mem::take(&mut file.hunks).into_iter().enumerate() {
         match split_hunk(me, of, &hunk, path, shared.as_mut()) {
             Ok(Some(split)) => {
-                why.extend(split.iter().map(|_| None));
+                why.extend(std::iter::repeat_n(None, split.len()));
                 hunks.extend(split);
             }
             Ok(None) => {
@@ -393,8 +376,7 @@ fn split_counted(
     why
 }
 
-/// One hunk's pieces, or `None` when it is not split. `of` is its index in
-/// its file's diff.
+/// One hunk's pieces, or `None` when it is not split. `of` is its index in its file's diff.
 fn split_hunk<'a>(
     me: &str,
     of: usize,
@@ -414,62 +396,46 @@ fn split_hunk<'a>(
     ) else {
         return Ok(None);
     };
-    // Lines both this session and another wrote go with the lines around
-    // them, while this session's own copies of them are left elsewhere.
+    // Lines both this session and another wrote go with surrounding lines while own copies remain.
     let mut given = false;
     if let Some(shared) = shared {
-        let both = |keys: &[String], claims: &BTreeMap<&str, BTreeSet<&str>>| -> Vec<bool> {
-            keys.iter()
-                .map(|key| {
-                    claims.get(key.as_str()).is_some_and(|c| {
-                        c.iter().any(|s| is_own(me, s)) && c.iter().any(|s| !is_own(me, s))
-                    })
-                })
-                .collect()
-        };
-        let resolve = |sides: &[Side], both: &[bool]| -> Vec<Side> {
-            let claimed: Vec<Option<Side>> = sides
+        let resolve = |keys: &'a [String], claims: &BTreeMap<&str, BTreeSet<&str>>, s: &[Side]| {
+            let claimed: Vec<Option<Side>> = keys
                 .iter()
-                .zip(both)
-                .map(|(side, both)| (!both).then_some(*side))
+                .zip(s)
+                .map(|(key, &side)| {
+                    let both = claims.get(key.as_str()).is_some_and(|c| {
+                        c.iter().any(|s| is_own(me, s)) && c.iter().any(|s| !is_own(me, s))
+                    });
+                    (!both).then_some(side)
+                })
                 .collect();
-            sides_around(&claimed)
+            let to = sides_around(&claimed);
+            let given: Vec<&'a String> = keys
+                .iter()
+                .zip(claimed.into_iter().zip(&to))
+                .filter_map(|(k, (c, &side))| (c.is_none() && side == Side::Theirs).then_some(k))
+                .collect();
+            (to, given)
         };
-        let (both_removed, both_added) = (
-            both(&hunk.removed, &path.removed),
-            both(&hunk.added, &path.added),
-        );
-        let (to_removed, to_added) = (
-            resolve(&removed, &both_removed),
-            resolve(&added, &both_added),
-        );
-        // The lines both wrote that go with other sessions' lines.
-        let given_of = |keys: &'a [String], both: &[bool], to: &[Side]| -> Vec<&'a String> {
-            keys.iter()
-                .zip(both.iter().zip(to))
-                .filter(|(_, (both, side))| **both && **side == Side::Theirs)
-                .map(|(key, _)| key)
-                .collect()
-        };
-        let given_removed = given_of(&hunk.removed, &both_removed, &to_removed);
-        let given_added = given_of(&hunk.added, &both_added, &to_added);
-        if shared.give(&given_added, &given_removed) {
-            given = !given_added.is_empty() || !given_removed.is_empty();
-            (removed, added) = (to_removed, to_added);
+        let (to_r, given_r) = resolve(&hunk.removed, &path.removed, &removed);
+        let (to_a, given_a) = resolve(&hunk.added, &path.added, &added);
+        if shared.give(&given_a, &given_r) {
+            given = !given_a.is_empty() || !given_r.is_empty();
+            (removed, added) = (to_r, to_a);
         }
     }
-    let all: Vec<Side> = removed.iter().chain(&added).copied().collect();
     let lines = body_lines(&hunk.body);
     let (minus, plus) = lines.split_at(hunk.removed.len().min(lines.len()));
-    let as_listed = lines.len() == all.len()
+    let as_listed = lines.len() == removed.len() + added.len()
         && minus.iter().all(|l| l.first() == Some(&b'-'))
         && plus.iter().all(|l| l.first() == Some(&b'+'));
     if !as_listed {
         return Ok(None);
     }
-    if !all.contains(&Side::Mine) {
-        // Wholly other sessions' once the lines both wrote go with them:
-        // one piece, so that those lines are not counted as this session's.
+    let has = |target| removed.iter().chain(&added).any(|&s| s == target);
+    if !has(Side::Mine) {
+        // Wholly peers' once shared lines go with them: emit one Theirs piece so they stay theirs.
         return Ok(given.then(|| {
             cut(
                 hunk,
@@ -478,7 +444,7 @@ fn split_hunk<'a>(
             )
         }));
     }
-    if !all.contains(&Side::Theirs) {
+    if !has(Side::Theirs) {
         return Ok(None);
     }
     if replaced_across(me, path) {
@@ -487,15 +453,13 @@ fn split_hunk<'a>(
     Ok(Some(cut(hunk, of, &pieces(&removed, &added)?)))
 }
 
-/// `hunk`, the `of`th of its file's diff, cut into `layout`'s pieces: each
-/// a side and how many of the hunk's removed and added lines it takes, in
-/// order. The hunk lists its removed lines, then its added ones.
+/// Cut `hunk` (the `of`th of its diff) into `layout`'s pieces (side, removed count, added count).
 pub(super) fn cut(hunk: &Hunk, of: usize, layout: &[(Side, usize, usize)]) -> Vec<Hunk> {
     let lines = body_lines(&hunk.body);
     let (minus, plus) = lines.split_at(hunk.removed.len().min(lines.len()));
     let new_first = hunk.new_start + u32::from(hunk.new_len == 0);
     let (mut rs, mut as_) = (0, 0);
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(layout.len());
     for &(side, rc, ac) in layout {
         let (old_at, new_at) = (old_first(hunk) + rs as u32, new_first + as_ as u32);
         out.push(Hunk {
@@ -504,11 +468,13 @@ pub(super) fn cut(hunk: &Hunk, of: usize, layout: &[(Side, usize, usize)]) -> Ve
             old_len: rc as u32,
             new_start: new_at - u32::from(ac == 0),
             new_len: ac as u32,
-            removed: hunk.removed[rs..rs + rc].to_vec(),
-            added: hunk.added[as_..as_ + ac].to_vec(),
-            body: minus[rs..rs + rc]
+            removed: hunk.removed.get(rs..rs + rc).unwrap_or_default().to_vec(),
+            added: hunk.added.get(as_..as_ + ac).unwrap_or_default().to_vec(),
+            body: minus
+                .get(rs..rs + rc)
+                .unwrap_or_default()
                 .iter()
-                .chain(&plus[as_..as_ + ac])
+                .chain(plus.get(as_..as_ + ac).unwrap_or_default())
                 .flat_map(|line| line.iter().copied())
                 .collect(),
         });
@@ -517,8 +483,7 @@ pub(super) fn cut(hunk: &Hunk, of: usize, layout: &[(Side, usize, usize)]) -> Ve
     out
 }
 
-/// The owner of a file attributed whole: the session whose journaled write
-/// left it as it is now.
+/// The owner of a file attributed whole: the session whose journaled write left it as it is now.
 fn whole_owner(
     me: &str,
     current: Option<&FileState>,
@@ -547,8 +512,7 @@ fn whole_owner(
 pub(super) struct FileOwners {
     /// Per hunk, or one entry for a file attributed whole.
     pub(super) owners: Vec<Owner>,
-    /// For each owner: other sessions that wrote some of it where this
-    /// session did not, whoever else did. What the guard holds a command for.
+    /// For each owner: other sessions that wrote some of it where this session did not.
     pub(super) foreign: Vec<BTreeSet<String>>,
     /// Attributed as one whole file.
     pub(super) whole: bool,
@@ -560,67 +524,47 @@ fn foreign_sessions(
     hunk: &Hunk,
     path: Option<&journal::FileLines<'_>>,
 ) -> BTreeSet<String> {
-    let Some(path) = path else {
-        return BTreeSet::new();
-    };
-    let removed = hunk
-        .removed
-        .iter()
-        .filter_map(|key| path.removed.get(key.as_str()));
-    let added = hunk
-        .added
-        .iter()
-        .filter_map(|key| path.added.get(key.as_str()));
-    removed
-        .chain(added)
-        .filter(|claimants| !claimants.iter().any(|s| is_own(me, s)))
+    hunk_claims(hunk, path)
         .flatten()
-        .map(|s| (*s).to_owned())
+        .filter(|claimants| !claimants.iter().any(|s| is_own(me, s)))
+        .flat_map(|claimants| claimants.iter().map(|s| (*s).to_owned()))
         .collect()
 }
 
-/// Why a hunk of this session's lines is not committed when another session
-/// also changed the file in lines that are not known.
+/// Why a hunk of this session's lines is not committed when another session also made unknown edits.
 const UNSEEN_COPY: &str = "another session changed this file in lines that are not known, and some of this hunk's lines appear more often than this session wrote them";
 const COMMITTED_COPY: &str = "another session changed this file in lines that are not known, and this session's writes of some of this hunk's lines may already be committed";
 const UNCOUNTED_COPY: &str = "another session changed this file in lines that are not known, and the file's changes since HEAD, or the commits made since this session wrote it, could not be read";
 
-/// The most moves of `HEAD` read back to find what was committed since this
-/// session's writes of a file.
+/// The most moves of `HEAD` read back to find what was committed since this session's writes.
 const MAX_MOVES: usize = 256;
 
-/// How one attribution reads Git: by when, and the commit `commit --mine`
-/// just made, if any, whose changes are this session's own.
+/// How one attribution reads Git: deadline, commit just made by `commit --mine`, and named paths.
 #[derive(Clone, Copy)]
 pub(super) struct Reading<'a> {
     pub(super) deadline: Instant,
     pub(super) made: Option<&'a str>,
-    /// The files `commit --mine PATH...` named: in them, lines no session
-    /// wrote are this session's when no other session has changes there
-    /// (issue #685).
+    /// Files named in `commit --mine PATH...`: unowned lines count as own when no peer edited (#685).
     pub(super) named: Option<&'a BTreeSet<String>>,
 }
 
-/// What decides whether this session's writes account for every copy of a
-/// hunk's lines, when another session changed the file in lines that are not
-/// known (issue #99 and its review).
-struct Copies {
-    /// Per line key: how many more copies this session's journaled writes
-    /// added than removed (negative when it removed more).
-    net: BTreeMap<String, i64>,
-    /// The file's whole diff from `HEAD` to the working tree, whatever part
-    /// of it a command would take. `None` when it could not be read.
+/// Decides whether this session's uncommitted writes account for every copy of a hunk's lines
+/// when another session changed unknown lines in the file (#99).
+struct Copies<'a> {
+    net: &'a BTreeMap<String, i64>,
     full: Option<FileDiff>,
-    /// Line keys this session's writes added (or removed) that a move of
-    /// `HEAD` since the first of those writes also added (or removed): a
-    /// commit through Git may have taken that copy, and the journal still
-    /// counts it. `None` when the moves could not be read.
     committed: Option<BTreeSet<String>>,
 }
 
-impl Copies {
-    fn read(me: &str, root: &Path, file: &FileDiff, entries: &[Entry], reading: Reading) -> Self {
-        let mut net: BTreeMap<String, i64> = BTreeMap::new();
+impl<'a> Copies<'a> {
+    fn read(
+        me: &str,
+        root: &Path,
+        file: &FileDiff,
+        entries: &[Entry],
+        net: &'a BTreeMap<String, i64>,
+        reading: Reading,
+    ) -> Self {
         let (mut added, mut removed) = (BTreeSet::new(), BTreeSet::new());
         let mut since: Option<u64> = None;
         for entry in entries
@@ -628,30 +572,30 @@ impl Copies {
             .filter(|e| e.path == file.path && is_own(me, &e.session_id))
         {
             since = Some(since.map_or(entry.at_ms, |at| at.min(entry.at_ms)));
-            for key in entry.lines.iter().flat_map(|lines| &lines.added) {
-                *net.entry(key.clone()).or_default() += 1;
-                added.insert(key.clone());
-            }
-            for key in entry.lines.iter().flat_map(|lines| &lines.removed) {
-                *net.entry(key.clone()).or_default() -= 1;
-                removed.insert(key.clone());
+            if let Some(lines) = &entry.lines {
+                added.extend(lines.added.iter().cloned());
+                removed.extend(lines.removed.iter().cloned());
             }
         }
         let full = if file.untracked {
             Some(file.clone())
         } else {
-            let literal = format!(":(literal){}", file.path);
-            diff(root, &["HEAD"], &[literal], reading.deadline)
-                .ok()
-                .map(|files| {
-                    files
-                        .into_iter()
-                        .find(|f| f.path == file.path)
-                        .unwrap_or_else(|| FileDiff {
-                            hunks: Vec::new(),
-                            ..file.clone()
-                        })
-                })
+            diff(
+                root,
+                &["HEAD"],
+                &[format!(":(literal){}", file.path)],
+                reading.deadline,
+            )
+            .ok()
+            .map(|files| {
+                files
+                    .into_iter()
+                    .find(|f| f.path == file.path)
+                    .unwrap_or_else(|| FileDiff {
+                        hunks: Vec::new(),
+                        ..file.clone()
+                    })
+            })
         };
         let committed = match since {
             Some(since) => committed_since(root, &file.path, since, (&added, &removed), reading),
@@ -664,11 +608,7 @@ impl Copies {
         }
     }
 
-    /// Whether this session's uncommitted writes account for every copy, in
-    /// the file's whole diff from `HEAD`, of each line `hunk` adds and
-    /// removes; if not, why. With another session's write of unknown lines
-    /// in the file, a line it may also have written is told apart only by
-    /// count.
+    /// Whether uncommitted own writes account for every copy of `hunk`'s lines in `file` and `full`.
     fn accounted(&self, file: &FileDiff, hunk: &Hunk) -> Result<(), &'static str> {
         let (Some(full), Some(committed)) = (&self.full, &self.committed) else {
             return Err(UNCOUNTED_COPY);
@@ -681,12 +621,10 @@ impl Copies {
         {
             return Err(COMMITTED_COPY);
         }
-        // The diff a command takes may be part of the whole (only the staged
-        // changes), or, rarely, hold a staged line the working tree has
-        // since lost: the larger count of the two.
+        // Take the larger count between the command's diff and HEAD..worktree.
         let count = |key: &str, side: fn(&Hunk) -> &Vec<String>| {
             [file, full]
-                .iter()
+                .into_iter()
                 .map(|f| {
                     f.hunks
                         .iter()
@@ -710,14 +648,8 @@ impl Copies {
     }
 }
 
-/// Of `added` and `removed` (line keys of `path` this session's writes
-/// added and removed, the first at `since_ms`), those that a move of `HEAD`
-/// at or after that write also added or removed. `HEAD`'s reflog gives the
-/// moves; its times are this machine's clock, as the journal's are, and in
-/// whole seconds, so a move in the same second as the write counts as after
-/// it. `None` when that cannot be told: no reflog, more moves than are read,
-/// or a version Git cannot give in time. The move to `reading.made`, the
-/// commit `commit --mine` just made of this session's own lines, is not one.
+/// Line keys from `added`/`removed` also added/removed by a `HEAD` reflog move at or after
+/// `since_ms` (excluding `reading.made`). `None` if the reflog cannot rule out a move.
 fn committed_since(
     root: &Path,
     path: &str,
@@ -744,34 +676,33 @@ fn committed_since(
     )
     .ok()?;
     let text = String::from_utf8(listed).ok()?;
-    // Newest first: each move's commit, and when it was made.
-    let mut moves: Vec<(&str, u64)> = Vec::new();
-    for line in text.lines() {
-        let (commit, selector) = line.split_once(' ')?;
-        let seconds = selector
-            .strip_prefix("HEAD@{")?
-            .strip_suffix('}')?
-            .parse::<u64>()
-            .ok()?;
-        moves.push((commit, seconds));
-    }
+    let moves: Vec<(&str, u64)> = text
+        .lines()
+        .map(|line| {
+            let (commit, selector) = line.split_once(' ')?;
+            let seconds = selector
+                .strip_prefix("HEAD@{")?
+                .strip_suffix('}')?
+                .parse()
+                .ok()?;
+            Some((commit, seconds))
+        })
+        .collect::<Option<_>>()?;
     // With no reflog, no move since the write can be ruled out.
     if moves.is_empty() {
         return None;
     }
     let mut found = BTreeSet::new();
-    for (index, (commit, seconds)) in moves.iter().enumerate() {
+    for (index, &(commit, seconds)) in moves.iter().enumerate() {
         if seconds.saturating_mul(1000).saturating_add(999) < since_ms {
             return Some(found);
         }
-        // The move before this one is where it came from; the oldest move
-        // read came from nothing only if the whole reflog was read.
         let from = match moves.get(index + 1) {
-            Some((from, _)) => Some(*from),
+            Some(&(from, _)) => Some(from),
             None if moves.len() > MAX_MOVES => return None,
             None => None,
         };
-        if from == Some(*commit) || reading.made == Some(*commit) {
+        if from == Some(commit) || reading.made == Some(commit) {
             continue;
         }
         let before = match from {
@@ -780,19 +711,13 @@ fn committed_since(
         };
         let after = journal::head_content(root, path, Some(commit), deadline)?;
         let lines = journal::diff_lines(&before, &after)?;
-        found.extend(lines.added.into_iter().filter(|key| added.contains(key)));
-        found.extend(
-            lines
-                .removed
-                .into_iter()
-                .filter(|key| removed.contains(key)),
-        );
+        found.extend(lines.added.into_iter().filter(|k| added.contains(k)));
+        found.extend(lines.removed.into_iter().filter(|k| removed.contains(k)));
     }
     Some(found)
 }
 
-/// Whose each of `file`'s hunks is, after splitting those that hold this
-/// session's lines and another's (so `file.hunks` may change).
+/// Whose each of `file`'s hunks is, after splitting hunks shared across sessions.
 pub(super) fn file_owners(
     me: &str,
     root: &Path,
@@ -803,24 +728,18 @@ pub(super) fn file_owners(
     reading: Reading,
 ) -> FileOwners {
     let path = claims.get(file.path.as_str());
-    // A file too large to journal by line, or one this session changed in
-    // lines that are not known, is attributable only whole. Another
-    // session's write of unknown lines is not a reason to: this session's
-    // hunks are still told apart by their lines (issue #99).
+    // Oversize files or own unknown-line edits are attributed whole; peers' unknown-line
+    // edits still allow per-hunk attribution guarded by copy counts (#99).
     let oversize = fs::symlink_metadata(root.join(&file.path))
         .is_ok_and(|m| m.len() > journal::MAX_FILE_BYTES);
     let unknown_own = path.is_some_and(|p| p.unknown.iter().any(|s| is_own(me, s)));
-    let whole = file.whole || oversize || unknown_own;
-    if whole {
+    if file.whole || oversize || unknown_own {
         let others: BTreeSet<String> = path
-            .map(|p| {
-                p.versions
-                    .iter()
-                    .filter(|(_, s, _)| !is_own(me, s))
-                    .map(|(_, s, _)| (*s).to_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+            .into_iter()
+            .flat_map(|p| &p.versions)
+            .filter(|(_, s, _)| !is_own(me, s))
+            .map(|(_, s, _)| (*s).to_owned())
+            .collect();
         let mut owner = whole_owner(me, current(root, &file.path).as_ref(), path);
         if owner == Owner::Own && !others.is_empty() {
             owner = Owner::Unknown(
@@ -838,17 +757,17 @@ pub(super) fn file_owners(
             whole: true,
         };
     }
-    // Other sessions that changed the file in lines that are not known: any
-    // hunk not wholly this session's may be theirs.
     let unseen: BTreeSet<String> = path
-        .map(|p| p.unknown.iter().map(|s| (*s).to_owned()).collect())
-        .unwrap_or_default();
+        .into_iter()
+        .flat_map(|p| &p.unknown)
+        .map(|s| (*s).to_owned())
+        .collect();
     let own = own_copies(me, &file.path, entries);
     let unsplit = split_counted(me, file, path, Some(&own));
     let file = &*file;
-    let mut copies: Option<Copies> = None;
-    let mut owners = Vec::new();
-    let mut foreign = Vec::new();
+    let mut copies: Option<Copies<'_>> = None;
+    let mut owners = Vec::with_capacity(file.hunks.len());
+    let mut foreign = Vec::with_capacity(file.hunks.len());
     for (hunk, unsplit) in file.hunks.iter().zip(unsplit) {
         let mut owner = match (hunk_owner(me, hunk, path), unsplit) {
             (Owner::Unknown(_), Some(why)) => Owner::Unknown(why),
@@ -857,9 +776,8 @@ pub(super) fn file_owners(
         let mut theirs = foreign_sessions(me, hunk, path);
         if !unseen.is_empty() {
             owner = match owner {
-                // Read once per file, and only for a hunk that needs it.
                 Owner::Own => match copies
-                    .get_or_insert_with(|| Copies::read(me, root, file, entries, reading))
+                    .get_or_insert_with(|| Copies::read(me, root, file, entries, &own, reading))
                     .accounted(file, hunk)
                 {
                     Ok(()) => Owner::Own,
@@ -886,7 +804,7 @@ pub(super) fn file_owners(
     }
 }
 
-/// Whether `session`, or the session it is a subagent of, is live.
+/// Whether `session`, or an ancestor session it is a subagent of, is live.
 pub(crate) fn is_live(live: &BTreeSet<String>, session: &str) -> bool {
     let mut name = session;
     loop {
@@ -901,8 +819,7 @@ pub(crate) fn is_live(live: &BTreeSet<String>, session: &str) -> bool {
     }
 }
 
-/// Where a hunk is: its first line and how many lines, in the working file,
-/// or where it was in `HEAD`'s when it only removes lines.
+/// First line and line count of a hunk in the working file (or in `HEAD` for pure removals).
 pub(super) fn span(hunk: &Hunk) -> (u32, u32) {
     if hunk.new_len == 0 {
         (hunk.old_start, hunk.old_len)
