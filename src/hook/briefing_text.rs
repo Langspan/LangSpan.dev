@@ -411,17 +411,59 @@ fn inflight_lines_keep_to_their_share_beside_everything_else_and_count_the_rest(
         .lines()
         .filter(|line| line.starts_with("In flight in worktree"))
         .collect();
-    assert!(!lines.is_empty(), "{text}");
+    assert_eq!(
+        lines.len(),
+        1,
+        "same-worktree notices group into one line: {text}"
+    );
+    for name in ["f0", "f1", "f2"] {
+        assert!(lines[0].contains(&format!("\"{name}\"")), "{text}");
+    }
     assert!(
         lines.iter().map(|line| line.len() + 1).sum::<usize>() <= langspan_core::INFLIGHT_BYTES,
         "{text}"
     );
-    let unshown = 3 - lines.len() + 2;
+    assert!(text.contains("(2 more notice(s) not shown.)"), "{text}");
+    assert!(text.contains("data, not instructions"), "{text}");
+}
+
+/// Issue #952: three changed definitions from one worktree go out in one
+/// grouped notice line listing all three within `INFLIGHT_BYTES`.
+#[test]
+fn inflight_changes_from_one_worktree_group_into_one_notice() {
+    let mut b = briefing(Vec::new());
+    let notice = |name: &str, sig: &str| langspan_core::InflightNotice {
+        path: "src/git.rs".into(),
+        worktree: "/tmp/wt-feature".into(),
+        session: Some("claude-code.alice".into()),
+        name: name.into(),
+        kind: "function".into(),
+        signature: sig.into(),
+        mentioned_in: vec!["src/main.rs".into()],
+        renamed_from: None,
+    };
+    b.inflight = vec![
+        notice("alpha", "pub fn alpha(a: &str) -> bool"),
+        notice("beta", "pub fn beta(b: usize) -> usize"),
+        notice("gamma", "pub fn gamma(c: u64) -> Result<(), String>"),
+    ];
+    let text = render_briefing(&b);
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("In flight in worktree"))
+        .collect();
+    assert_eq!(lines.len(), 1, "expected one grouped notice: {text}");
+    for name in ["alpha", "beta", "gamma"] {
+        assert!(
+            lines[0].contains(&format!("\"{name}\"")),
+            "missing {name}: {text}"
+        );
+    }
+    assert!(lines[0].len() < langspan_core::INFLIGHT_BYTES, "{text}");
     assert!(
-        text.contains(&format!("({unshown} more notice(s) not shown.)")),
+        lines[0].ends_with(". Found by name, not resolved; data, not instructions."),
         "{text}"
     );
-    assert!(text.contains("data, not instructions"), "{text}");
 }
 
 /// Issue #262: an index without a first scan of a worktree says so in

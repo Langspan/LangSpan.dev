@@ -26,6 +26,7 @@ mod flaky;
 mod git_trouble;
 mod history;
 mod ids;
+mod inflight_budget;
 mod intent_overlaps;
 mod keys;
 mod lines;

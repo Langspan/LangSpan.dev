@@ -692,21 +692,26 @@ symbol it offered, and wraps to the first symbol after the last. So a
 symbol past the first 256 is reached once those before it are told or not
 mentioned, and no one is read again before the others have had their turn.
 The place is kept in the daemon's memory only; a restart starts again from
-the first symbol. A symbol counts when one of the session's own
-files (edited, held, declared or read) mentions its name, or imports a path
-whose last part is the name or the file's module name: the file name without
-its extension, or the directory for Go and for `mod.rs`, `lib.rs`, `main.rs`,
-`index.*` and `__init__.py`. A symbol also counts when the session's own
-copy of the file that defines it is one of those files: a session writing a
-new caller reads the definition before any file of its own mentions the name
-(issue #194). Symbols already told to the session are left
-out, and at most 32 go to the core in a prepared command that only the
-daemon builds, like `WorkspaceRegisterVerified`. The core names the worktree
-root and the session that last reported editing the file, and selects at most
-3 within 600 bytes by `inflight_cost`, never more than what an adapter
-renders. It selects none for a briefing that carries a message, a withdrawal,
-an uncoordinated change or a check result: those take the briefing's room
-and are each delivered once, so the in-flight lines wait, counted. A
+the first symbol. A symbol counts when its name is specific in the asking
+workspace — defined or mentioned in at most 3 distinct files, the same bound
+issue #945 uses for prompt targets (issue #952; a more common name gives no
+briefing notice, though `graph inflight` still lists it) — and one of the
+session's own files (edited, held, declared or read) mentions its name, or
+imports a path whose last part is the name or the file's module name: the
+file name without its extension, or the directory for Go and for `mod.rs`,
+`lib.rs`, `main.rs`, `index.*` and `__init__.py`. A specific symbol also
+counts when the session's own copy of the file that defines it is one of
+those files: a session writing a new caller reads the definition before any
+file of its own mentions the name (issue #194). Symbols already told to the
+session are left out, and at most 32 go to the core in a prepared command
+that only the daemon builds, like `WorkspaceRegisterVerified`. The core names
+the worktree root and the session that last reported editing the file, and
+selects at most 3 within 600 bytes by `inflight_notices_cost`, grouping
+notices from the same worktree into one rendered notice line per delivery
+(issue #952), never more than what an adapter renders. It selects none for a
+briefing that carries a message, a withdrawal, an uncoordinated change or a
+check result: those take the briefing's room and are each delivered once, so
+the in-flight lines wait, counted. A
 delivered briefing records the keys of the signatures it told
 (`InflightDelivered`), at most 1,024 per session, so each signature is told
 once and a changed one again. A session told more than 1,024 signatures

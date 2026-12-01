@@ -1990,13 +1990,10 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
         })
         .collect();
     let told = brief_with(&mut state, "alice", "b1", 2_000, many.clone());
-    assert!((1..=3).contains(&told.inflight.len()), "{told:?}");
-    assert!(
-        told.inflight
-            .iter()
-            .map(langspan_core::inflight_cost)
-            .sum::<usize>()
-            <= langspan_core::INFLIGHT_BYTES
+    assert_eq!(
+        told.inflight.len(),
+        langspan_core::INFLIGHT_LINES,
+        "one worktree's changes group into one notice up to INFLIGHT_LINES: {told:?}"
     );
     assert_eq!(told.omitted_inflight as usize, 10 - told.inflight.len());
     // More than the daemon may offer is refused.

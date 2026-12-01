@@ -289,6 +289,29 @@ impl Index {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
+
+    /// Whether `name` is defined or mentioned in more than `max_files` distinct
+    /// files of `workspace_id` (issue #952, matching #945's prompt-target bound).
+    pub(crate) fn name_in_more_than(
+        &self,
+        workspace_id: &str,
+        name: &str,
+        max_files: usize,
+    ) -> Result<bool, Failure> {
+        let limit = i64::try_from(max_files.saturating_add(1)).unwrap_or(i64::MAX);
+        let count: i64 = self
+            .connection
+            .prepare_cached(
+                "SELECT COUNT(*) FROM (
+                     SELECT path FROM symbols WHERE workspace_id = ?1 AND name = ?2
+                     UNION
+                     SELECT path FROM refs WHERE workspace_id = ?1 AND name = ?2
+                     LIMIT ?3
+                 )",
+            )?
+            .query_row(params![workspace_id, name, limit], |row| row.get(0))?;
+        Ok(count >= limit)
+    }
 }
 
 /// The structure of `path`'s blob `object` at the worktree's `HEAD`, read

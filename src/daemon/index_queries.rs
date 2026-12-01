@@ -16,6 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod inflight;
+use inflight::inflight_mentioned;
+
 /// How long a detailed symbol lookup may spend comparing check trees
 /// with Git. What is not compared by then has no `last_check`.
 const LAST_CHECK_BUDGET: Duration = Duration::from_millis(300);
@@ -776,91 +779,6 @@ fn inflight_after(
         }
     }
     Ok((rows, true, unscanned))
-}
-
-/// Which of `offered` the asking workspace's files mention: the files in
-/// `among` for a briefing, any file for `graph inflight`. Each found
-/// item comes with its place in `offered`. `keep` decides which count
-/// toward `limit`; the flag says more were found. The coverage is the
-/// asking workspace's, and an asking workspace without a complete scan
-/// finds nothing.
-#[allow(clippy::type_complexity)]
-fn inflight_mentioned(
-    graph: &crate::graph::Index,
-    of: &Registration,
-    workspace_id: &str,
-    among: Option<&std::collections::BTreeSet<String>>,
-    offered: Vec<InflightAt>,
-    limit: usize,
-    keep: impl Fn(&langspan_core::InflightSymbol) -> bool,
-) -> Result<
-    (
-        Vec<(usize, langspan_core::InflightSymbol)>,
-        langspan_core::GraphCoverage,
-        bool,
-    ),
-    Box<dyn std::error::Error + Send + Sync>,
-> {
-    if offered.is_empty() {
-        // Nothing to look up, but the answer still says whether the
-        // asking workspace is indexed.
-        let ((), coverage) = graph.with_coverage(of, |_| Ok(()))?;
-        return Ok((Vec::new(), coverage, false));
-    }
-    let ((found, more), coverage) = graph.with_coverage(of, |graph| {
-        let imports = graph.imports_of(workspace_id, among)?;
-        let mut found = Vec::new();
-        for (place, (other, (path, name, kind, signature, renamed_from))) in
-            offered.into_iter().enumerate()
-        {
-            // A rename (roadmap D7) is told to files that still use the
-            // old name as well as to those that use the new one.
-            let mut mentioned_in = std::collections::BTreeSet::new();
-            for name in std::iter::once(&name).chain(renamed_from.as_ref()) {
-                mentioned_in.extend(graph.mentioning(
-                    workspace_id,
-                    (&path, name),
-                    &imports,
-                    among,
-                    langspan_core::INFLIGHT_MENTIONS,
-                )?);
-            }
-            // The session's copy of the changed file itself: a new caller
-            // reads the definition before its own file mentions the name
-            // (issue #194).
-            if among.is_some_and(|among| among.contains(&path)) {
-                mentioned_in.insert(path.clone());
-            }
-            let mentioned_in: Vec<String> = mentioned_in
-                .into_iter()
-                .take(langspan_core::INFLIGHT_MENTIONS)
-                .collect();
-            if mentioned_in.is_empty() {
-                continue;
-            }
-            let item = langspan_core::InflightSymbol {
-                workspace_id: other,
-                path,
-                name,
-                kind,
-                signature,
-                mentioned_in,
-                renamed_from,
-            };
-            if !keep(&item) {
-                continue;
-            }
-            if found.len() == limit {
-                return Ok((found, true));
-            }
-            found.push((place, item));
-        }
-        Ok((found, false))
-    })?;
-    if !coverage.scanned {
-        return Ok((Vec::new(), coverage, false));
-    }
-    Ok((found, coverage, more))
 }
 
 /// What other worktrees have in flight (roadmap C7) that the session's
