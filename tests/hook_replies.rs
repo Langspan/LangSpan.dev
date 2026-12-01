@@ -339,6 +339,9 @@ fn events(folder: &str) -> Vec<(String, String)> {
     let mut files: Vec<PathBuf> = fs::read_dir(fixtures().join(folder))
         .unwrap()
         .map(|entry| entry.unwrap().path())
+        // Capture packs keep a `raw/` tree of un-normalized events beside
+        // the pinned files; only files in this folder are replies to pin.
+        .filter(|path| path.is_file())
         .collect();
     files.sort();
     let mut events = Vec::new();
@@ -416,6 +419,7 @@ folders! {
     codex_0_171_0 => "codex-0.171.0",
     codex_2026_11_26 => "codex-2026-11-26",
     codex_contract => "codex-contract",
+    cursor_cli_2026_12_01_2cce722 => "cursor-cli-2026.12.01-2cce722",
     cursor_constructed => "cursor-constructed",
     hermes_0_23_5 => "hermes-0.23.5",
     hermes_constructed => "hermes-constructed",
