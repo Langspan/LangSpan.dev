@@ -265,7 +265,10 @@ fn a_refusal_followed_by_the_identical_retry_is_retried_unchanged() {
     stale_refusal(&f);
     // The same write under a new tool-call ID is let through once, with no
     // Read in between (a Read would settle the refusal as adapted).
-    assert_eq!(f.claude_write("PreToolUse", "a-2", "a.txt", "mine\n"), "admitted");
+    assert_eq!(
+        f.claude_write("PreToolUse", "a-2", "a.txt", "mine\n"),
+        "admitted"
+    );
     fs::write(f.file("a.txt"), "mine\n").unwrap();
     f.claude_write("PostToolUse", "a-2", "a.txt", "mine\n");
     let counts = f.counts(&alice());

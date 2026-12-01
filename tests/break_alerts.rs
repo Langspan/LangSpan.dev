@@ -1265,8 +1265,5 @@ fn a_break_alert_admits_the_write_with_the_wait_policy_on() {
     assert!(!events.contains("write_waited"), "{events}");
     // A whole-file write of an unread present file is refused once as
     // stale; that refusal is not a conflict. The admitted retry alerts.
-    assert!(
-        !events.contains("\"kind\":\"conflict\""),
-        "{events}"
-    );
+    assert!(!events.contains("\"kind\":\"conflict\""), "{events}");
 }
