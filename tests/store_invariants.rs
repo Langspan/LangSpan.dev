@@ -1262,7 +1262,15 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .expect("insert future event");
     }
     let future_events = event_count(&future_db);
-    for future_version in ["0.31.6", "0.32.0", "1.0.0", "99.0.0"] {
+    let this: Vec<u64> = env!("CARGO_PKG_VERSION")
+        .split('.')
+        .map(|part| part.parse().unwrap())
+        .collect();
+    let [major, minor, patch] = <[u64; 3]>::try_from(this).unwrap();
+    let next_patch = format!("{major}.{minor}.{}", patch + 1);
+    let next_minor = format!("{major}.{}.0", minor + 1);
+    let next_major = format!("{}.0.0", major + 1);
+    for future_version in [&*next_patch, &*next_minor, &*next_major, "99.0.0"] {
         Connection::open(&future_db)
             .expect("open")
             .execute(
