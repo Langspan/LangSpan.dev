@@ -297,6 +297,15 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
     // Her written version was not recorded (her session was from before the
     // restart). After she reads the present file, her next write is admitted
     // against that version rather than refused as stale.
+    let read = f.run(
+        json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
+            "tool_name": "Read", "tool_use_id": "alice-2-read",
+            "tool_input": {"file_path": f.work().join("b.txt")},
+        }),
+        2_000,
+    );
+    assert_eq!(read.coverage, "read_recorded", "{read:?}");
     let own = f.write(ALICE, "PreToolUse", "alice-2", "b.txt");
     assert_eq!(own.coverage, "admitted", "{own:?}");
     assert!(
