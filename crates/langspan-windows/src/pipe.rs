@@ -129,7 +129,10 @@ fn create(name: &str, first: bool) -> io::Result<NamedPipeServer> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{is_owner_only, pipe_client::connect_pipe};
+    use crate::{
+        is_owner_only,
+        pipe_client::{connect_pipe, connect_pipe_async},
+    };
     use std::{
         fs::OpenOptions,
         io::{Read, Write},
@@ -247,5 +250,64 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
         // A deadline can't pass early, whatever the load.
         assert!(waited >= Duration::from_millis(450), "{waited:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_async_client_exchanges_frames_through_an_owner_only_pipe() {
+        let name = unique_name("async-exchange");
+        let mut listener = PipeListener::bind(&name).unwrap();
+        let (done, finished) = tokio::sync::oneshot::channel();
+        let client_name = name.clone();
+        let client = tokio::spawn(async move {
+            let mut stream = connect_pipe_async(&client_name, soon()).await.unwrap();
+            stream.write_all(b"{\"ping\":1}\n").await.unwrap();
+            let mut reply = [0u8; 11];
+            stream.read_exact(&mut reply).await.unwrap();
+            done.send(()).unwrap();
+            let mut rest = Vec::new();
+            stream.read_to_end(&mut rest).await.unwrap();
+            (reply, rest)
+        });
+        let mut server = listener.accept().await.unwrap();
+        let mut request = [0u8; 11];
+        server.read_exact(&mut request).await.unwrap();
+        assert_eq!(&request, b"{\"ping\":1}\n");
+        server.write_all(b"{\"pong\":1}\n").await.unwrap();
+        finished.await.unwrap();
+        drop(server);
+        let (reply, rest) = client.await.unwrap();
+        assert_eq!(&reply, b"{\"pong\":1}\n");
+        assert!(rest.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_async_client_finds_no_coordinator_where_none_listens() {
+        let error = connect_pipe_async(&unique_name("async-absent"), soon())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound, "{error}");
+    }
+
+    /// `lsass` serves this pipe on every Windows version as SYSTEM, which the
+    /// test runner isn't: the async client applies the same server-owner check
+    /// as `connect_pipe` and refuses it.
+    #[tokio::test]
+    async fn an_async_client_refuses_a_pipe_served_by_another_user() {
+        let error = connect_pipe_async(r"\\.\pipe\lsass", soon())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        assert_eq!(error.raw_os_error(), None, "{error}");
+    }
+
+    #[tokio::test]
+    async fn an_async_client_stops_at_a_past_deadline() {
+        let error = connect_pipe_async(&unique_name("async-past"), Instant::now())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
     }
 }
