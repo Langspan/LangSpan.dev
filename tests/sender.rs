@@ -10,7 +10,8 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
+    io::{BufRead, BufReader, Write},
+    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Output, Stdio},
     time::{Duration, Instant},
@@ -390,4 +391,354 @@ fn codex_and_cursor_shell_calls_name_their_own_session() {
         assert_eq!(message["from"], expected, "{vendor}");
         assert_eq!(message["sender_source"], "shell_hook", "{vendor}");
     }
+}
+
+/// Issue #1013: an Antigravity command in the shared checkout that merely
+/// mentions `langspan` and `message` (such as `cargo test --test messages` or
+/// `langspan message-status`) must not mark a sender record or block Codex.
+#[test]
+fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_message() {
+    let f = Fixture::new();
+    let work = f.work();
+    let codex_raw = "00000000-0000-4000-8000-0000000000c3";
+    let codex = format!("codex.{codex_raw}");
+    let agy_conv = "00000000-0000-4000-8000-0000000000a9";
+    f.host_event_of(
+        "codex",
+        json!({
+            "session_id": codex_raw, "transcript_path": null,
+            "cwd": work, "hook_event_name": "SessionStart", "source": "startup",
+            "model": "example-model",
+        }),
+    );
+    let agy_pre = json!({
+        "conversationId": agy_conv,
+        "workspacePaths": [work],
+        "hookEventName": "PreToolUse",
+        "stepIdx": 1,
+        "toolCall": {
+            "name": "run_command",
+            "args": {
+                "CommandLine": "cargo test --test messages -p langspan",
+                "Cwd": work,
+            }
+        }
+    });
+    let mut agy = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args([
+            "hook",
+            "antigravity",
+            "--event",
+            "PreToolUse",
+            "--state-dir",
+        ])
+        .arg(f.state())
+        .args(["--workspace", "work", "--root"])
+        .arg(&work)
+        .args(["--budget-ms", "4000"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    agy.stdin
+        .take()
+        .unwrap()
+        .write_all(agy_pre.to_string().as_bytes())
+        .unwrap();
+    let agy_out = agy.wait_with_output().unwrap();
+    assert!(
+        agy_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&agy_out.stderr)
+    );
+    let output = f.terminal(&format!(
+        "message work 'follow-up' --from {codex} --request-id codex-follow-1 --json"
+    ));
+    let message = sent(&output);
+    assert_eq!(message["from"], codex);
+    let status = f.terminal("messages status work codex-follow-1 --json");
+    assert!(status.status.success(), "{status:?}");
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status["outcome"]["status"]["from"], codex, "{status}");
+}
+
+/// Issue #1013: two independent host processes in one shared checkout keep
+/// their own sender identities, a shared parent process does not conflate
+/// unrelated sender calls, and spoofing another session inside a host's own
+/// shell call is still refused with `sender_differs` without recording a
+/// message.
+#[test]
+fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders() {
+    let f = Fixture::new();
+    let work = f.work();
+    let codex_raw = "00000000-0000-4000-8000-0000000000c3";
+    let codex = format!("codex.{codex_raw}");
+    let agy_conv = "00000000-0000-4000-8000-0000000000a9";
+    f.host_event_of(
+        "codex",
+        json!({
+            "session_id": codex_raw, "transcript_path": null,
+            "cwd": work, "hook_event_name": "SessionStart", "source": "startup",
+            "model": "example-model",
+        }),
+    );
+    let agy_cmd = f.command("message work 'agy update' --request-id agy-msg-1 --json");
+    let agy_pre = json!({
+        "conversationId": agy_conv,
+        "workspacePaths": [work],
+        "hookEventName": "PreToolUse",
+        "stepIdx": 2,
+        "toolCall": {
+            "name": "run_command",
+            "args": {
+                "CommandLine": agy_cmd,
+                "Cwd": work,
+            }
+        }
+    });
+    let codex_cmd = f.command(&format!(
+        "message work 'codex follow-up' --from {codex} --request-id codex-msg-2 --json"
+    ));
+    let codex_pre = json!({
+        "session_id": codex_raw, "turn_id": "turn-1", "transcript_path": null, "cwd": work,
+        "hook_event_name": "PreToolUse", "model": "example-model", "permission_mode": "default",
+        "tool_name": "Bash", "tool_use_id": "codex-msg",
+        "tool_input": {"command": codex_cmd},
+    });
+    let hook_command = |vendor: &str, event: &Value| {
+        let name = format!("{vendor}.json");
+        fs::write(work.join(&name), event.to_string()).unwrap();
+        let event_flag = if vendor == "antigravity" {
+            "--event PreToolUse"
+        } else {
+            ""
+        };
+        // Trailing `status=$?; exit $status` prevents `/bin/sh -c` from
+        // exec-replacing itself, so `caller_host()` skips the inner shell
+        // wrapper and records the outer host process PID.
+        format!(
+            "'{}' hook {vendor} {event_flag} --state-dir '{}' --workspace work --root '{}' --budget-ms 4000 < {name} >/dev/null; status=$?; exit $status",
+            env!("CARGO_BIN_EXE_langspan"),
+            f.state().display(),
+            work.display()
+        )
+    };
+    // Host process 1 (live Antigravity host) keeps its outer process alive
+    // while its open sender record sits in `STATE/shell/`.
+    let mut agy = support::Owned::spawn(
+        Process::new("/bin/sh")
+            .args([
+                "-c",
+                "/bin/sh -c \"$1\" && printf 'ready\n' && read -r finished",
+                "antigravity",
+                &hook_command("antigravity", &agy_pre),
+            ])
+            .current_dir(&work)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    );
+    let mut agy_in = agy.child().stdin.take().unwrap();
+    let mut ready = String::new();
+    BufReader::new(agy.child().stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready, "ready\n");
+    assert!(agy.child().try_wait().unwrap().is_none());
+
+    let can_inspect_processes = langspan::process::identify(std::process::id()).is_ok();
+    let open_runs: Vec<Value> = fs::read_dir(f.state().join("shell"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("run"))
+        .map(|e| serde_json::from_slice(&fs::read(e.path()).unwrap()).unwrap())
+        .collect();
+    assert!(
+        open_runs.iter().any(|r| {
+            r["names_sender"] == true
+                && (!can_inspect_processes || r["caller"]["pid"] == agy.id())
+                && r["session_id"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with(&format!("antigravity.{agy_conv}")))
+        }),
+        "expected the live Antigravity host's open sender record: {open_runs:#?}"
+    );
+
+    // Host process 2 (independent Codex host) runs its own hook and sends its
+    // message while Antigravity's record is still open.
+    let codex_out = Process::new("/bin/sh")
+        .args([
+            "-c",
+            "/bin/sh -c \"$1\" && /bin/sh -c \"$2\"; status=$?; exit \"$status\"",
+            "codex",
+            &hook_command("codex", &codex_pre),
+            &codex_cmd,
+        ])
+        .current_dir(&work)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let message = sent(&codex_out);
+    assert_eq!(message["from"], codex);
+    assert_eq!(message["sender_source"], "shell_hook");
+    let lookup = f.terminal("messages status work codex-msg-2 --json");
+    assert!(lookup.status.success(), "{lookup:?}");
+    let lookup: Value = serde_json::from_slice(&lookup.stdout).unwrap();
+    assert_eq!(lookup["outcome"]["status"]["from"], codex, "{lookup}");
+
+    // An unhooked terminal call with an explicit `--from` also succeeds while
+    // Antigravity's open record belongs to another process tree.
+    let terminal_out = f.terminal(&format!(
+        "message work 'codex terminal' --from {codex} --request-id codex-msg-3 --json"
+    ));
+    let terminal_msg = sent(&terminal_out);
+    assert_eq!(terminal_msg["from"], codex);
+    assert_eq!(terminal_msg["sender_source"], "given");
+
+    agy_in.write_all(b"done\n").unwrap();
+    assert!(agy.child().wait().unwrap().success());
+
+    // Even when an open Antigravity sender record shares the same parent
+    // process (such as an integrated terminal inside the same IDE host), a
+    // distinct request ID from Codex is not attributed to Antigravity.
+    let shared_pre = json!({
+        "conversationId": agy_conv,
+        "workspacePaths": [work],
+        "hookEventName": "PreToolUse",
+        "stepIdx": 3,
+        "toolCall": {
+            "name": "run_command",
+            "args": {
+                "CommandLine": f.command("message work 'agy shared' --request-id agy-shared-1 --json"),
+                "Cwd": work,
+            }
+        }
+    });
+    let mut shared_hook = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args([
+            "hook",
+            "antigravity",
+            "--event",
+            "PreToolUse",
+            "--state-dir",
+        ])
+        .arg(f.state())
+        .args(["--workspace", "work", "--root"])
+        .arg(&work)
+        .args(["--budget-ms", "4000"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    shared_hook
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(shared_pre.to_string().as_bytes())
+        .unwrap();
+    let shared_hook_out = shared_hook.wait_with_output().unwrap();
+    assert!(
+        shared_hook_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&shared_hook_out.stderr)
+    );
+    let shared_out = f.terminal(&format!(
+        "message work 'same parent ok' --from {codex} --request-id codex-msg-4 --json"
+    ));
+    let shared_msg = sent(&shared_out);
+    assert_eq!(shared_msg["from"], codex);
+    assert_eq!(shared_msg["sender_source"], "given");
+
+    // A caller explicitly naming another session inside its own shell hook is
+    // still refused with `sender_differs`, and no message is recorded.
+    let spoof_cmd = f.command(&format!(
+        "message work 'spoof' --from {codex} --request-id spoof-1 --json"
+    ));
+    f.bash(ALICE, "PreToolUse", "spoof-call", &spoof_cmd);
+    let spoof_err = refused(&f.shell(&spoof_cmd));
+    f.bash(ALICE, "PostToolUse", "spoof-call", &spoof_cmd);
+    assert!(
+        spoof_err.contains("sender_differs")
+            && spoof_err.contains(&id(ALICE))
+            && spoof_err.contains(&codex),
+        "{spoof_err}"
+    );
+    let missing = f.terminal("messages status work spoof-1 --json");
+    assert!(!missing.status.success(), "{missing:?}");
+    assert!(
+        String::from_utf8_lossy(&missing.stdout).contains("unknown_message")
+            || String::from_utf8_lossy(&missing.stderr).contains("unknown_message"),
+        "{missing:?}"
+    );
+}
+
+/// Issue #1013: an opaque legacy open shell record (no caller identity and no
+/// parsed command metadata) cannot be proven to own a caller's message, so
+/// LangSpan refuses with `sender_unclear` both with and without `--from`
+/// instead of falsely attributing the command to that other session, and
+/// records no message.
+#[test]
+fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending() {
+    let f = Fixture::new();
+    let work = f.work();
+    let codex_raw = "00000000-0000-4000-8000-0000000000c3";
+    let codex = format!("codex.{codex_raw}");
+    f.host_event_of(
+        "codex",
+        json!({
+            "session_id": codex_raw, "transcript_path": null,
+            "cwd": work, "hook_event_name": "SessionStart", "source": "startup",
+            "model": "example-model",
+        }),
+    );
+    let runs_dir = f.state().join("shell");
+    fs::create_dir_all(&runs_dir).unwrap();
+    fs::set_permissions(&runs_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let legacy = json!({
+        "session_id": "antigravity.legacy-session",
+        "workspace": fs::canonicalize(&work).unwrap(),
+        "started_ms": 1,
+        "admitted": false,
+        "before": { "Err": "legacy" },
+        "finished_ms": null,
+        "changed": null,
+        "names_sender": true,
+    });
+    let record_file = runs_dir.join("legacy-open.run");
+    fs::write(&record_file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    fs::set_permissions(&record_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let err = refused(&f.terminal(&format!(
+        "message work 'follow-up' --from {codex} --request-id legacy-refused-1 --json"
+    )));
+    assert!(
+        err.contains("sender_unclear")
+            && !err.contains("sender_differs")
+            && err.contains("antigravity.legacy-session"),
+        "{err}"
+    );
+    let omitted = f.terminal("message work 'follow-up' --request-id legacy-refused-2 --json");
+    let omitted_err = refused(&omitted);
+    assert!(
+        omitted_err.contains("sender_unclear")
+            && !omitted_err.contains("sender_differs")
+            && omitted_err.contains("antigravity.legacy-session"),
+        "{omitted_err}"
+    );
+    assert_eq!(f.sent_messages(), 0);
+    let missing = f.terminal("messages status work legacy-refused-1 --json");
+    assert!(!missing.status.success(), "{missing:?}");
+    assert!(
+        String::from_utf8_lossy(&missing.stdout).contains("unknown_message")
+            || String::from_utf8_lossy(&missing.stderr).contains("unknown_message"),
+        "{missing:?}"
+    );
 }

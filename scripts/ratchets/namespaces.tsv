@@ -55,6 +55,7 @@ allow	autostart	fs
 allow	autostart	process
 allow	shell	fs
 allow	shell	git
+allow	shell	process
 allow	store	observer
 allow	graph	git
 allow	graph	index_file

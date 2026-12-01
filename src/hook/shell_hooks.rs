@@ -146,6 +146,45 @@ fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<Strin
     Ok(keys.into_iter().collect())
 }
 
+fn new_shell_record(
+    session_id: String,
+    root: &Path,
+    before: Result<crate::shell::Snapshot, String>,
+    named: Vec<String>,
+    background: bool,
+    call: Option<&ShellCall>,
+) -> crate::shell::Record {
+    let sender_calls = call
+        .map(|call| crate::shell::sender::sender_calls(&call.command))
+        .unwrap_or_default();
+    let names_sender = !sender_calls.is_empty();
+    crate::shell::Record {
+        session_id,
+        workspace: Some(crate::shell::workspace_identity(root)),
+        started_ms: crate::shell::now_ms(),
+        started_clock_ms: Some(crate::clock::now_ms()),
+        admitted: false,
+        before,
+        finished_ms: None,
+        changed: None,
+        unobserved: None,
+        contested: Vec::new(),
+        pending: false,
+        named,
+        background,
+        commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
+        names_sender,
+        caller: names_sender.then(crate::process::caller_host).flatten(),
+        sender_calls,
+        edited_elsewhere: Vec::new(),
+        reformatted: Vec::new(),
+        command: call.map(|call| crate::shell::kept_command(&call.command)),
+        moves_checkout: call.is_some_and(|call| crate::shell::moves_checkout(&call.command)),
+        checkout: None,
+        finished_clock_ms: None,
+    }
+}
+
 impl Session<'_> {
     /// The admission of a shell command's literal targets `keys`. A quoted
     /// heredoc states its file's whole new content, so a standing decision
@@ -233,33 +272,19 @@ impl Session<'_> {
             }
             rewrite = Some(hold.detail);
         }
-        let mut record = crate::shell::Record {
-            session_id: ids.session_id.clone(),
-            workspace: Some(crate::shell::workspace_identity(self.root)),
-            started_ms: crate::shell::now_ms(),
-            started_clock_ms: Some(crate::clock::now_ms()),
-            admitted: false,
-            before,
-            finished_ms: None,
-            changed: None,
-            unobserved: None,
-            contested: Vec::new(),
-            pending: false,
-            named: if unknown.is_none() {
-                keys.clone()
-            } else {
-                Vec::new()
-            },
-            background,
-            commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
-            names_sender: call.is_some_and(|call| crate::shell::runs_sender_command(&call.command)),
-            edited_elsewhere: Vec::new(),
-            reformatted: Vec::new(),
-            command: call.map(|call| crate::shell::kept_command(&call.command)),
-            moves_checkout: call.is_some_and(|call| crate::shell::moves_checkout(&call.command)),
-            checkout: None,
-            finished_clock_ms: None,
+        let named = if unknown.is_none() {
+            keys.clone()
+        } else {
+            Vec::new()
         };
+        let mut record = new_shell_record(
+            ids.session_id.clone(),
+            self.root,
+            before,
+            named,
+            background,
+            call,
+        );
         if let Ok(before) = &record.before {
             crate::journal::before_shell(
                 &self.config.state_dir,

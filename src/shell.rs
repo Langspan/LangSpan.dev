@@ -97,6 +97,14 @@ pub struct Record {
     /// it runs, that command takes its sender from this record (issue #64).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub names_sender: bool,
+    /// Host process that launched the pre-tool hook when `names_sender` is
+    /// set, so a CLI command in another independent host process in the same
+    /// checkout is not attributed to this session (issue #1013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) caller: Option<langspan_core::ProcessIdentity>,
+    /// Sender-taking `langspan` invocations parsed from `command` (issue #1013).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) sender_calls: Vec<sender::SenderCall>,
     /// Once finished: of `changed`, the paths another session's hooked edit
     /// tool made what they are now while this run was going. They are that
     /// session's (its own hooks recorded them), not this run's.
@@ -183,15 +191,6 @@ pub fn runs_commit_mine(command: &str) -> bool {
             || command.contains("adopt"))
 }
 
-/// Whether a shell command runs `langspan message`, `handoff` or
-/// `remember`, which take their sender from the running call (issue #64).
-pub(crate) fn runs_sender_command(command: &str) -> bool {
-    command.contains("langspan")
-        && ["message", "handoff", "remember"]
-            .iter()
-            .any(|word| command.contains(word))
-}
-
 /// The sessions with a `langspan commit --mine` (or `status --mine`)
 /// command running now in the physical workspace `workspace`, from their
 /// run records. A session's open
@@ -201,10 +200,19 @@ pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<Strin
     running_sessions(state_dir, workspace, |record| record.commit_mine)
 }
 
-/// The sessions with a `langspan message`, `handoff` or `remember` command
-/// running now in `workspace`, by the same records.
-pub(crate) fn sending_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
-    running_sessions(state_dir, workspace, |record| record.names_sender)
+/// Open shell records for sender-taking commands running now in `workspace`.
+pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
+    let now = now_ms();
+    listing(state_dir)
+        .into_iter()
+        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter_map(|(path, _, _)| read_json::<Record>(&path))
+        .filter(|record| {
+            record.names_sender
+                && record.finished_ms.is_none()
+                && record.workspace.as_deref() == Some(workspace)
+        })
+        .collect()
 }
 
 fn running_sessions(
@@ -1622,6 +1630,8 @@ mod diff {
             background: false,
             commit_mine: false,
             names_sender: false,
+            caller: None,
+            sender_calls: Vec::new(),
             edited_elsewhere: Vec::new(),
             reformatted: Vec::new(),
             command: None,
