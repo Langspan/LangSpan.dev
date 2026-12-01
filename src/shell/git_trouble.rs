@@ -26,11 +26,9 @@ pub(crate) fn git_trouble(command: &str, exit: Option<i32>, output: &str) -> Opt
     if verbs.is_empty() {
         return None;
     }
-    let mut end = output.len().min(MAX_TROUBLE_OUTPUT_BYTES);
-    while !output.is_char_boundary(end) {
-        end -= 1;
-    }
-    let output = output.get(..end).unwrap_or_default();
+    let output = output
+        .get(..output.floor_char_boundary(MAX_TROUBLE_OUTPUT_BYTES))
+        .unwrap_or_default();
     let lines = || output.lines().map(str::trim);
     let succeeded = exit == Some(0);
     let failed = matches!(exit, Some(code) if code != 0);

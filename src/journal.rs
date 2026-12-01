@@ -28,20 +28,21 @@
 
 use crate::file_state::version_of;
 use crate::sha256;
+use crate::shell::now_ms;
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    time::{Instant, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// A larger file's lines are not journaled; it is attributed whole.
-pub const MAX_FILE_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 512 * 1024;
 /// Line keys kept per side of one write; a write that changes more is
 /// recorded with its lines unknown.
-pub const MAX_KEYS: usize = 8192;
+pub(crate) const MAX_KEYS: usize = 8192;
 /// Entries kept per workspace, and file versions kept in all.
 const MAX_ENTRIES: usize = 4096;
 const MAX_BLOBS: usize = 4096;
@@ -57,12 +58,14 @@ const SHELL_KEEP_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The key of one line, terminator included, so that a last line that gains
 /// a newline is a changed line.
-pub fn line_key(line: &[u8]) -> String {
-    sha256::hex(&sha256::digest(line))[..16].to_owned()
+pub(crate) fn line_key(line: &[u8]) -> String {
+    let mut hex = sha256::hex(&sha256::digest(line));
+    hex.truncate(16);
+    hex
 }
 
 /// The keys of a file's lines, in order.
-pub fn line_keys(content: &[u8]) -> Vec<String> {
+pub(crate) fn line_keys(content: &[u8]) -> Vec<String> {
     content
         .split_inclusive(|byte| *byte == b'\n')
         .map(line_key)
@@ -72,9 +75,9 @@ pub fn line_keys(content: &[u8]) -> Vec<String> {
 /// The lines one write added and removed, by key, counted as multisets: a
 /// line moved within the file is neither.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Lines {
-    pub added: Vec<String>,
-    pub removed: Vec<String>,
+pub(crate) struct Lines {
+    pub(crate) added: Vec<String>,
+    pub(crate) removed: Vec<String>,
 }
 
 /// One session's write of one file.
@@ -83,38 +86,38 @@ pub struct Entry {
     pub session_id: String,
     pub path: String,
     /// Wall-clock milliseconds, for expiry and for the latest write.
-    pub at_ms: u64,
+    pub(crate) at_ms: u64,
     /// The file as the write left it.
-    pub after: FileState,
+    pub(crate) after: FileState,
     /// `None` when the file before the write is not known exactly, or the
     /// write changed more than the journal keeps: the session changed this
     /// file, in lines that are not known.
-    pub lines: Option<Lines>,
+    pub(crate) lines: Option<Lines>,
     /// Only part of the write is this session's: the lines its shell
     /// command reformatted while another session's command could also have
     /// written the file (issue #124). Its lines count; the version it left
     /// is not this session's alone, so it is not among the file's versions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub partial: bool,
+    pub(crate) partial: bool,
 }
 
 /// Who wrote which lines of one file, from its journal entries: the public
 /// reading of the journal (the commit guard, `commit --mine`, and line-level
 /// admission build on it).
 #[derive(Debug, Default)]
-pub struct FileLines<'a> {
+pub(crate) struct FileLines<'a> {
     /// Line key -> sessions whose writes added that line.
-    pub added: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    pub(crate) added: BTreeMap<&'a str, BTreeSet<&'a str>>,
     /// Line key -> sessions whose writes removed that line.
-    pub removed: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    pub(crate) removed: BTreeMap<&'a str, BTreeSet<&'a str>>,
     /// Sessions that changed the file in lines that are not known.
-    pub unknown: BTreeSet<&'a str>,
+    pub(crate) unknown: BTreeSet<&'a str>,
     /// Each write: when (wall-clock ms), by whom, and the version it left.
-    pub versions: Vec<(u64, &'a str, &'a FileState)>,
+    pub(crate) versions: Vec<(u64, &'a str, &'a FileState)>,
 }
 
 /// The entries of a workspace, by file.
-pub fn by_file(entries: &[Entry]) -> BTreeMap<&str, FileLines<'_>> {
+pub(crate) fn by_file(entries: &[Entry]) -> BTreeMap<&str, FileLines<'_>> {
     let mut files: BTreeMap<&str, FileLines<'_>> = BTreeMap::new();
     for entry in entries {
         let file = files.entry(entry.path.as_str()).or_default();
@@ -141,18 +144,18 @@ pub fn by_file(entries: &[Entry]) -> BTreeMap<&str, FileLines<'_>> {
 
 /// One line of a file version and a session whose journaled write added it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct WrittenLine {
+pub(crate) struct WrittenLine {
     /// One-based line number in the version asked about.
-    pub line: usize,
-    pub session_id: String,
+    pub(crate) line: usize,
+    pub(crate) session_id: String,
     /// When that session last wrote it (wall-clock ms).
-    pub at_ms: u64,
+    pub(crate) at_ms: u64,
 }
 
 /// The lines of `content` (a version of `path`) that journaled writes added,
 /// with who wrote each and when, in line order. A line several sessions
 /// added appears once per session. Lines no write added are absent.
-pub fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Vec<WrittenLine> {
+pub(crate) fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Vec<WrittenLine> {
     let mut writers: BTreeMap<&str, BTreeMap<&str, u64>> = BTreeMap::new();
     for entry in entries.iter().filter(|entry| entry.path == path) {
         for key in entry.lines.iter().flat_map(|lines| &lines.added) {
@@ -164,10 +167,11 @@ pub fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Vec<Writt
             *at = (*at).max(entry.at_ms);
         }
     }
-    line_keys(content)
-        .iter()
+    content
+        .split_inclusive(|byte| *byte == b'\n')
         .enumerate()
-        .flat_map(|(index, key)| {
+        .flat_map(|(index, line)| {
+            let key = line_key(line);
             writers
                 .get(key.as_str())
                 .into_iter()
@@ -182,13 +186,13 @@ pub fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Vec<Writt
 }
 
 /// The lines `after` has that `before` does not, and the reverse.
-pub fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
+pub(crate) fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
     let mut counts: BTreeMap<String, i64> = BTreeMap::new();
-    for key in line_keys(before) {
-        *counts.entry(key).or_default() -= 1;
+    for line in before.split_inclusive(|byte| *byte == b'\n') {
+        *counts.entry(line_key(line)).or_default() -= 1;
     }
-    for key in line_keys(after) {
-        *counts.entry(key).or_default() += 1;
+    for line in after.split_inclusive(|byte| *byte == b'\n') {
+        *counts.entry(line_key(line)).or_default() += 1;
     }
     let mut lines = Lines {
         added: Vec::new(),
@@ -200,15 +204,9 @@ pub fn diff_lines(before: &[u8], after: &[u8]) -> Option<Lines> {
         } else {
             &mut lines.removed
         };
-        for _ in 0..count.unsigned_abs() {
-            side.push(key.clone());
-        }
+        side.extend(std::iter::repeat_n(key, count.unsigned_abs() as usize));
     }
     (lines.added.len() <= MAX_KEYS && lines.removed.len() <= MAX_KEYS).then_some(lines)
-}
-
-fn now_ms() -> u64 {
-    crate::shell::now_ms()
 }
 
 fn root(state_dir: &Path) -> PathBuf {
@@ -275,6 +273,18 @@ fn read_entry(path: &Path) -> Option<Entry> {
     serde_json::from_slice(&read_private(path, ENTRY_LIMIT_BYTES)?).ok()
 }
 
+#[cfg(test)]
+fn entry_of(session: &str, path: &str, at_ms: u64) -> Entry {
+    Entry {
+        session_id: session.into(),
+        path: path.into(),
+        at_ms,
+        after: version_of(Some(b"x\n")),
+        lines: diff_lines(b"", b"x\n"),
+        partial: false,
+    }
+}
+
 /// Journal a write of `path` by `session` in the workspace at `root`, as
 /// the write hooks would: for the tests of the journal's readers.
 #[cfg(test)]
@@ -285,15 +295,12 @@ pub(crate) fn write_for_test(
     session: &str,
     path: &str,
 ) {
-    let entry = Entry {
-        session_id: session.into(),
-        path: path.into(),
-        at_ms: now_ms(),
-        after: version_of(Some(b"x\n")),
-        lines: diff_lines(b"", b"x\n"),
-        partial: false,
-    };
-    write_entry(&workspace_dir(state_dir, root), operation, &entry).unwrap();
+    write_entry(
+        &workspace_dir(state_dir, root),
+        operation,
+        &entry_of(session, path, now_ms()),
+    )
+    .unwrap();
 }
 
 /// Entry files this thread has read since the last call.
@@ -309,26 +316,22 @@ thread_local! {
     static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+fn err(error: impl std::fmt::Display) -> String {
+    format!("journal: {error}")
+}
+
 /// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
-    crate::local::private_directory(directory).map_err(|e| format!("journal: {e}"))?;
-    crate::local::replace_file(&directory.join(name), bytes, false)
-        .map_err(|e| format!("journal: {e}"))
+    crate::local::private_directory(directory).map_err(err)?;
+    crate::local::replace_file(&directory.join(name), bytes, false).map_err(err)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
     crate::local::read_private(path, limit).ok().flatten()
 }
 
-fn digest_of(state: &FileState) -> Option<&str> {
-    match state {
-        FileState::Present { digest, .. } => Some(digest),
-        FileState::Missing => None,
-    }
-}
-
 /// Keep a file version, by its SHA-256, unless it is kept already.
-fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<String, String> {
+fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     let digest = sha256::hex(&sha256::digest(content));
     let path = blobs(state_dir).join(&digest);
     if path.is_file() {
@@ -336,11 +339,14 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<String, String> {
         let _ = fs::File::options()
             .append(true)
             .open(&path)
-            .and_then(|file| file.set_modified(std::time::SystemTime::now()));
+            .and_then(|file| file.set_modified(SystemTime::now()));
     } else if content.len() as u64 <= MAX_FILE_BYTES {
         write_private(&blobs(state_dir), &digest, content)?;
     }
-    Ok(digest)
+    Ok(FileState::Present {
+        digest,
+        kind: langspan_core::FileKind::Regular,
+    })
 }
 
 /// The content of a kept version whose SHA-256 is `digest`, checked.
@@ -380,23 +386,20 @@ fn pre_dir(state_dir: &Path) -> PathBuf {
 
 /// Before an edit tool runs: keep the files it names as they are now.
 pub fn before_edit(state_dir: &Path, operation_id: &str, root: &Path, paths: &[String]) {
-    let mut before = Before {
+    let files = paths
+        .iter()
+        .map(|path| {
+            let state = read_file(root, path).and_then(|content| match content {
+                None => Some(FileState::Missing),
+                Some(bytes) => keep_blob(state_dir, &bytes).ok(),
+            });
+            (path.clone(), state)
+        })
+        .collect();
+    if let Ok(bytes) = serde_json::to_vec(&Before {
+        files,
         at_ms: now_ms(),
-        ..Before::default()
-    };
-    for path in paths {
-        let state = read_file(root, path).and_then(|content| match content {
-            None => Some(FileState::Missing),
-            Some(bytes) => keep_blob(state_dir, &bytes)
-                .ok()
-                .map(|digest| FileState::Present {
-                    digest,
-                    kind: langspan_core::FileKind::Regular,
-                }),
-        });
-        before.files.insert(path.clone(), state);
-    }
-    if let Ok(bytes) = serde_json::to_vec(&before) {
+    }) {
         let _ = write_private(&pre_dir(state_dir), operation_id, &bytes);
     }
 }
@@ -404,7 +407,7 @@ pub fn before_edit(state_dir: &Path, operation_id: &str, root: &Path, paths: &[S
 /// Before a shell command runs: keep the content of each changed file its
 /// snapshot lists that is not kept yet, within a byte bound and the deadline,
 /// so that the command's changes to it can be told line by line.
-pub fn before_shell(
+pub(crate) fn before_shell(
     state_dir: &Path,
     root: &Path,
     snapshot: &crate::shell::Snapshot,
@@ -412,7 +415,7 @@ pub fn before_shell(
 ) {
     let mut kept = 0_u64;
     for (path, entry) in &snapshot.files {
-        let Some(digest) = digest_of(&entry.state) else {
+        let FileState::Present { digest, .. } = &entry.state else {
             continue;
         };
         if Instant::now() >= deadline || kept > SHELL_KEEP_BYTES {
@@ -422,7 +425,7 @@ pub fn before_shell(
             continue;
         }
         if let Some(Some(bytes)) = read_file(root, path)
-            && sha256::hex(&sha256::digest(&bytes)) == digest
+            && sha256::hex(&sha256::digest(&bytes)) == *digest
         {
             kept += bytes.len() as u64;
             let _ = keep_blob(state_dir, &bytes);
@@ -481,44 +484,42 @@ pub fn record(
         {
             break;
         }
-        let Some(after) = read_file(root, path) else {
-            // Over the bound: attributed whole, by its version. A file that
-            // cannot be versioned at all is not recorded.
-            let Some(after) = crate::file_state::file_state(root, path) else {
-                continue;
-            };
-            let entry = Entry {
-                session_id: session_id.into(),
-                path: path.clone(),
-                at_ms: now_ms(),
-                after,
-                lines: None,
-                partial: false,
-            };
-            write_entry(&directory, &operation, &entry)?;
-            recorded += 1;
-            continue;
+        let (after, lines) = match read_file(root, path) {
+            None => {
+                // Over the bound: attributed whole, by its version. A file
+                // that cannot be versioned at all is not recorded.
+                let Some(after) = crate::file_state::file_state(root, path) else {
+                    continue;
+                };
+                (after, None)
+            }
+            Some(after) => {
+                let start = match &origin {
+                    Origin::Edit { .. } => match before.as_ref().and_then(|b| b.files.get(path)) {
+                        Some(Some(FileState::Missing)) => Some(Vec::new()),
+                        Some(Some(FileState::Present { digest, .. })) => blob(state_dir, digest),
+                        _ => None,
+                    },
+                    Origin::Shell {
+                        snapshot, deadline, ..
+                    } => shell_before(state_dir, root, snapshot, path, *deadline),
+                };
+                if let Some(bytes) = &after {
+                    let _ = keep_blob(state_dir, bytes);
+                }
+                let after_bytes = after.as_deref().unwrap_or_default();
+                (
+                    version_of(after.as_deref()),
+                    start.and_then(|start| diff_lines(&start, after_bytes)),
+                )
+            }
         };
-        let start: Option<Vec<u8>> = match &origin {
-            Origin::Edit { .. } => match before.as_ref().and_then(|b| b.files.get(path)) {
-                Some(Some(FileState::Missing)) => Some(Vec::new()),
-                Some(Some(FileState::Present { digest, .. })) => blob(state_dir, digest),
-                _ => None,
-            },
-            Origin::Shell {
-                snapshot, deadline, ..
-            } => shell_before(state_dir, root, snapshot, path, *deadline),
-        };
-        if let Some(bytes) = &after {
-            let _ = keep_blob(state_dir, bytes);
-        }
-        let after_bytes = after.as_deref().unwrap_or_default();
         let entry = Entry {
             session_id: session_id.into(),
             path: path.clone(),
             at_ms: now_ms(),
-            after: version_of(after.as_deref()),
-            lines: start.and_then(|start| diff_lines(&start, after_bytes)),
+            after,
+            lines,
             partial: false,
         };
         if entry.lines.is_some() && already_credited(&kept, &entry) {
@@ -584,7 +585,7 @@ pub(crate) fn shell_before(
 /// now, or in `HEAD`, is not known) is among them when another session wrote
 /// it. A file no other session wrote, or one the command only added to, is
 /// not.
-pub fn rewrites_others(
+pub(crate) fn rewrites_others(
     state_dir: &Path,
     root: &Path,
     session_id: &str,
@@ -610,13 +611,7 @@ pub fn rewrites_others(
                 return false;
             };
             let unknown = other(&file.unknown);
-            let theirs: BTreeSet<&str> = file
-                .added
-                .iter()
-                .filter(|(_, sessions)| other(sessions))
-                .map(|(key, _)| *key)
-                .collect();
-            if !unknown && theirs.is_empty() {
+            if !unknown && !file.added.values().any(other) {
                 return false;
             }
             let rewritten = || -> Option<bool> {
@@ -630,7 +625,8 @@ pub fn rewrites_others(
                 let uncommitted: BTreeSet<String> =
                     diff_lines(&head, &before)?.added.into_iter().collect();
                 Some(removed.iter().any(|key| {
-                    uncommitted.contains(key) && (unknown || theirs.contains(key.as_str()))
+                    uncommitted.contains(key)
+                        && (unknown || file.added.get(key.as_str()).is_some_and(other))
                 }))
             };
             rewritten().unwrap_or(true)
@@ -643,17 +639,17 @@ pub fn rewrites_others(
 /// reformatted (issues #124 and #141): files whose whole change is the
 /// command's session's, and the credited lines of the rest, by session.
 #[derive(Debug, Default)]
-pub struct Reformats {
-    pub whole: Vec<String>,
+pub(crate) struct Reformats {
+    pub(crate) whole: Vec<String>,
     /// Path, session, and the lines credited to that session.
-    pub partial: Vec<(String, String, Lines)>,
+    pub(crate) partial: Vec<(String, String, Lines)>,
 }
 
 /// One file a shell command changed that it is not simply credited with.
-pub struct Candidate {
-    pub path: String,
+pub(crate) struct Candidate {
+    pub(crate) path: String,
     /// Another session's command could also have written it.
-    pub overlapped: bool,
+    pub(crate) overlapped: bool,
 }
 
 /// Of `candidates`, files `session_id`'s shell command changed that are not
@@ -666,7 +662,7 @@ pub struct Candidate {
 /// as its parent's, the command's session); it is committed when no copy
 /// was. A file with a write whose lines are not known, or whose content
 /// before the command, now or in `HEAD` is not known, has none.
-pub fn reformat_authors(
+pub(crate) fn reformat_authors(
     state_dir: &Path,
     root: &Path,
     session_id: &str,
@@ -687,19 +683,16 @@ pub fn reformat_authors(
             break;
         }
         let path = &candidate.path;
-        let Some(file) = files.get(path.as_str()) else {
+        let Some(file) = files.get(path.as_str()).filter(|f| f.unknown.is_empty()) else {
             continue;
         };
-        if !file.unknown.is_empty() {
-            continue;
-        }
         let credited = || -> Option<crate::reformat::Credited> {
             let before = shell_before(state_dir, root, snapshot, path, deadline)?;
             let now = read_file(root, path)??;
             let head = head_content(root, path, snapshot.head.as_deref(), deadline)?;
             let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-            for key in line_keys(&before) {
-                counts.entry(key).or_default().0 += 1;
+            for line in before.split_inclusive(|byte| *byte == b'\n') {
+                counts.entry(line_key(line)).or_default().0 += 1;
             }
             for key in diff_lines(&head, &before)?.added {
                 counts.entry(key).or_default().1 += 1;
@@ -733,8 +726,9 @@ pub fn reformat_authors(
                         }
                     })
                     .collect();
-                match writers.into_iter().collect::<Vec<_>>()[..] {
-                    [writer] => Author::Session(writer.to_owned()),
+                let mut writers = writers.into_iter();
+                match (writers.next(), writers.next()) {
+                    (Some(writer), None) => Author::Session(writer.to_owned()),
                     _ => Author::Unknown,
                 }
             })
@@ -756,7 +750,7 @@ pub fn reformat_authors(
 /// Record each credited part of a shell write of the command started at
 /// `started_ms`, as `reformat_authors` found it: a partial entry for that
 /// session with those lines, unless an overlapping run credited it already.
-pub fn record_partial(
+pub(crate) fn record_partial(
     state_dir: &Path,
     root: &Path,
     parts: &[(String, String, Lines)],
@@ -815,7 +809,7 @@ pub(crate) fn uncommitted_lines(
 
 /// A file's version in `HEAD` (missing when `HEAD` does not have it), `None`
 /// when Git cannot say in time or the file is over the journal's bound.
-pub fn head_state(
+pub(crate) fn head_state(
     root: &Path,
     path: &str,
     head: Option<&str>,
@@ -844,8 +838,7 @@ fn head_blob(
     if listed.is_empty() {
         return Some(None);
     }
-    let text = std::str::from_utf8(&listed).ok()?;
-    let (meta, _) = text.split_once('\t')?;
+    let (meta, _) = std::str::from_utf8(&listed).ok()?.split_once('\t')?;
     let mut fields = meta.split(' ');
     let (_, kind, oid) = (fields.next()?, fields.next()?, fields.next()?);
     if kind != "blob" {
@@ -864,23 +857,27 @@ fn head_blob(
 fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), String> {
     // Named by the call and the path, so a repeated hook rewrites the same
     // entry; a shell entry is named by its content's time.
+    let time = if operation.is_empty() {
+        entry.at_ms.to_string()
+    } else {
+        String::new()
+    };
     let name = crate::ids::wire_id(
         "journal-entry",
-        &[
-            &entry.session_id,
-            operation,
-            &entry.path,
-            &if operation.is_empty() {
-                entry.at_ms.to_string()
-            } else {
-                String::new()
-            },
-        ],
+        &[&entry.session_id, operation, &entry.path, &time],
     );
-    let bytes = serde_json::to_vec(entry).map_err(|e| format!("journal: {e}"))?;
+    let bytes = serde_json::to_vec(entry).map_err(err)?;
     let directory = path_dir(directory, &entry.path);
     // Once more if pruning removed the path's directory as the write began.
     write_private(&directory, &name, &bytes).or_else(|_| write_private(&directory, &name, &bytes))
+}
+
+fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
+    meta.modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as u64)
 }
 
 /// Every kept entry file of a directory with its modification time.
@@ -892,17 +889,7 @@ fn listing(directory: &Path) -> Vec<(PathBuf, u64)> {
         .filter_map(Result::ok)
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
         .take(MAX_ENTRIES * 2)
-        .filter_map(|entry| {
-            let modified = entry
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_millis() as u64;
-            Some((entry.path(), modified))
-        })
+        .filter_map(|entry| Some((entry.path(), modified_ms(&entry.metadata().ok()?)?)))
         .collect()
 }
 
@@ -926,12 +913,10 @@ fn workspace_listing(directory: &Path) -> Vec<(PathBuf, u64)> {
 /// Drop what is older than a week, then the oldest past the count bounds.
 fn prune(state_dir: &Path, directory: &Path) {
     let now = now_ms();
-    let marker = root(state_dir).join(".pruned");
-    let recent = fs::metadata(&marker)
-        .and_then(|m| m.modified())
+    let recent = fs::metadata(root(state_dir).join(".pruned"))
         .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .is_some_and(|t| now.saturating_sub(t.as_millis() as u64) < PRUNE_EVERY_MS);
+        .and_then(|m| modified_ms(&m))
+        .is_some_and(|t| now.saturating_sub(t) < PRUNE_EVERY_MS);
     if recent {
         return;
     }
@@ -964,7 +949,11 @@ pub fn entries(state_dir: &Path, root: &Path) -> Vec<Entry> {
 
 /// The entries kept for the physical workspace at `root`, newest first, read
 /// until `deadline`. `false` with the entries read so far when it passed.
-pub fn entries_until(state_dir: &Path, root: &Path, deadline: Instant) -> (Vec<Entry>, bool) {
+pub(crate) fn entries_until(
+    state_dir: &Path,
+    root: &Path,
+    deadline: Instant,
+) -> (Vec<Entry>, bool) {
     let mut files = workspace_listing(&workspace_dir(state_dir, root));
     files.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
     let now = now_ms();
@@ -984,7 +973,7 @@ pub fn entries_until(state_dir: &Path, root: &Path, deadline: Instant) -> (Vec<E
 
 /// The entries kept for `paths` of the physical workspace at `root`: a write
 /// hook's lookup, which reads no other file's entries.
-pub fn entries_for(state_dir: &Path, root: &Path, paths: &[String]) -> Vec<Entry> {
+pub(crate) fn entries_for(state_dir: &Path, root: &Path, paths: &[String]) -> Vec<Entry> {
     let directory = workspace_dir(state_dir, root);
     let unique: BTreeSet<&String> = paths.iter().collect();
     unique
@@ -1007,7 +996,7 @@ fn read_entries(files: Vec<(PathBuf, u64)>) -> Vec<Entry> {
 }
 
 /// Remove the entries of `sessions` for `paths`: their lines are committed.
-pub fn forget(
+pub(crate) fn forget(
     state_dir: &Path,
     root: &Path,
     sessions: &BTreeSet<String>,
@@ -1016,9 +1005,9 @@ pub fn forget(
     let directory = workspace_dir(state_dir, root);
     for path in paths {
         for (file, _) in listing(&path_dir(&directory, path)) {
-            let committed = read_entry(&file)
-                .is_some_and(|entry| sessions.contains(&entry.session_id) && &entry.path == path);
-            if committed {
+            if read_entry(&file)
+                .is_some_and(|entry| sessions.contains(&entry.session_id) && &entry.path == path)
+            {
                 let _ = fs::remove_file(file);
             }
         }
@@ -1058,14 +1047,7 @@ pub(crate) fn discount(
             continue;
         }
         let kept = !lines.added.is_empty() || !lines.removed.is_empty();
-        let rewritten = kept
-            && file.file_name().is_some_and(|name| {
-                let at = UNIX_EPOCH + std::time::Duration::from_millis(modified);
-                serde_json::to_vec(&entry).is_ok_and(|bytes| {
-                    rewrite_private(&directory, &name.to_string_lossy(), &bytes, at).is_ok()
-                })
-            });
-        if !rewritten {
+        if !kept || rewrite_entry(&file, &entry, modified).is_err() {
             let _ = fs::remove_file(file);
         }
     }
@@ -1084,7 +1066,7 @@ fn take_out(keys: &mut Vec<String>, taken: &mut Vec<String>) {
 }
 
 /// The sessions that wrote `entries`, with the paths each wrote.
-pub fn writers(entries: &[Entry]) -> BTreeMap<&str, BTreeSet<&str>> {
+pub(crate) fn writers(entries: &[Entry]) -> BTreeMap<&str, BTreeSet<&str>> {
     let mut writers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for entry in entries {
         writers
@@ -1102,7 +1084,7 @@ pub fn writers(entries: &[Entry]) -> BTreeMap<&str, BTreeSet<&str>> {
 /// entry keeps its file name and modification time, so it expires when it
 /// would have, and a retry finds nothing left to move. Returns the paths of
 /// the entries moved.
-pub fn reassign(
+pub(crate) fn reassign(
     state_dir: &Path,
     root: &Path,
     from: &str,
@@ -1123,48 +1105,38 @@ pub fn reassign(
             continue;
         }
         entry.session_id = to.to_owned();
-        let (Some(directory), Some(name)) = (file.parent(), file.file_name()) else {
-            continue;
-        };
-        let bytes = serde_json::to_vec(&entry).map_err(|e| format!("journal: {e}"))?;
-        let at = UNIX_EPOCH + std::time::Duration::from_millis(modified);
-        rewrite_private(directory, &name.to_string_lossy(), &bytes, at)?;
+        rewrite_entry(&file, &entry, modified)?;
         moved.insert(entry.path);
     }
     Ok(moved)
 }
 
 /// Replace one entry file, keeping its modification time.
-fn rewrite_private(
-    directory: &Path,
-    name: &str,
-    bytes: &[u8],
-    modified: std::time::SystemTime,
-) -> Result<(), String> {
+fn rewrite_entry(file: &Path, entry: &Entry, modified_ms: u64) -> Result<(), String> {
     use std::io::Write;
-    let temporary = directory.join(format!(".{name}.tmp-{}", std::process::id()));
+    let (Some(directory), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err("journal: invalid entry path".into());
+    };
+    let bytes = serde_json::to_vec(entry).map_err(err)?;
+    let temporary = directory.join(format!(
+        ".{}.tmp-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
     let _ = fs::remove_file(&temporary);
-    let mut file =
-        crate::local::private_file(&temporary, true).map_err(|e| format!("journal: {e}"))?;
-    file.write_all(bytes).map_err(|e| format!("journal: {e}"))?;
-    file.set_modified(modified)
-        .map_err(|e| format!("journal: {e}"))?;
-    drop(file);
-    fs::rename(&temporary, directory.join(name)).map_err(|e| format!("journal: {e}"))
-}
-
-/// Held commits a session was told about, by fingerprint: each is held once.
-fn held_path(state_dir: &Path, session_id: &str) -> (PathBuf, String) {
-    (
-        root(state_dir).join("held"),
-        crate::ids::wire_id("journal-held", &[session_id]),
-    )
+    let mut out = crate::local::private_file(&temporary, true).map_err(err)?;
+    out.write_all(&bytes).map_err(err)?;
+    out.set_modified(UNIX_EPOCH + Duration::from_millis(modified_ms))
+        .map_err(err)?;
+    drop(out);
+    fs::rename(&temporary, file).map_err(err)
 }
 
 /// Whether `session_id` was already told about `fingerprint`; if not, it is
 /// remembered as told.
-pub fn told(state_dir: &Path, session_id: &str, fingerprint: &str) -> bool {
-    let (directory, name) = held_path(state_dir, session_id);
+pub(crate) fn told(state_dir: &Path, session_id: &str, fingerprint: &str) -> bool {
+    let directory = root(state_dir).join("held");
+    let name = crate::ids::wire_id("journal-held", &[session_id]);
     let mut known: Vec<String> = read_private(&directory.join(&name), 64 * 1024)
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
@@ -1250,21 +1222,6 @@ mod tests {
         }
     }
 
-    fn entry_of(session: &str, path: &str, at_ms: u64) -> Entry {
-        Entry {
-            session_id: session.into(),
-            path: path.into(),
-            at_ms,
-            after: version_of(Some(b"x\n")),
-            lines: diff_lines(b"", b"x\n"),
-            partial: false,
-        }
-    }
-
-    fn reads() -> usize {
-        entry_reads()
-    }
-
     #[test]
     fn an_adoption_credits_the_ended_sessions_and_its_subagents_entries_keeping_their_age() {
         let dirs = Dirs::new("reassign");
@@ -1326,10 +1283,10 @@ mod tests {
             let entry = entry_of("a", &format!("src/m{}.rs", index % 50), now);
             write_entry(&directory, &format!("op-{index}"), &entry).unwrap();
         }
-        reads();
+        entry_reads();
         // A fresh path: no other path's entry is opened.
         assert!(entries_for(&dirs.state, &dirs.root, &["src/fresh.rs".into()]).is_empty());
-        assert_eq!(reads(), 0);
+        assert_eq!(entry_reads(), 0);
         // A path with entries: exactly its own, however many others exist.
         for index in 0..2 {
             let entry = entry_of("b", "src/fresh.rs", now);
@@ -1343,7 +1300,7 @@ mod tests {
                 .iter()
                 .all(|e| e.path == "src/fresh.rs" && e.session_id == "b")
         );
-        assert_eq!(reads(), 2);
+        assert_eq!(entry_reads(), 2);
         // `commit --mine` forgets one path's entries reading only those.
         let sessions = BTreeSet::from(["b".to_owned()]);
         forget(
@@ -1352,7 +1309,7 @@ mod tests {
             &sessions,
             &BTreeSet::from(["src/fresh.rs".to_owned()]),
         );
-        assert_eq!(reads(), 2);
+        assert_eq!(entry_reads(), 2);
         assert!(entries_for(&dirs.state, &dirs.root, &paths[..1]).is_empty());
         // The whole journal is still there for the commit guard.
         assert_eq!(entries(&dirs.state, &dirs.root).len(), 300);
@@ -1367,17 +1324,17 @@ mod tests {
             let entry = entry_of("a", &format!("src/m{index}.rs"), now);
             write_entry(&directory, &format!("op-{index}"), &entry).unwrap();
         }
-        reads();
+        entry_reads();
         // Past its deadline the read opens no entry and says so.
         let (found, complete) = entries_until(&dirs.state, &dirs.root, Instant::now());
         assert!(found.is_empty() && !complete);
-        assert_eq!(reads(), 0);
+        assert_eq!(entry_reads(), 0);
         // In time, it reads every entry.
         let later = Instant::now() + std::time::Duration::from_secs(60);
         let (found, complete) = entries_until(&dirs.state, &dirs.root, later);
         assert!(complete);
         assert_eq!(found.len(), 40);
-        assert_eq!(reads(), 40);
+        assert_eq!(entry_reads(), 40);
     }
 
     #[test]

@@ -44,10 +44,13 @@ pub struct Snapshot {
     pub in_progress: bool,
 }
 
-fn git_line(bytes: &[u8]) -> Result<String, String> {
-    String::from_utf8(bytes.to_vec())
-        .map(|text| text.trim_end_matches('\n').to_owned())
-        .map_err(|_| "Git printed a path that is not UTF-8".into())
+const UNVERSIONED: &str =
+    "a changed file cannot be versioned (over 4 MiB, a symlink or not a regular file)";
+
+fn git_line(bytes: &[u8]) -> Result<&str, &'static str> {
+    std::str::from_utf8(bytes)
+        .map(|text| text.trim_end_matches('\n'))
+        .map_err(|_| "Git printed a path that is not UTF-8")
 }
 
 /// Snapshot the workspace at `root`, which must be the top level of a Git
@@ -69,8 +72,7 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         16 * 1024,
     )
     .map_err(|_| "the workspace is not a Git working tree".to_owned())?;
-    let text = git_line(&paths)?;
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = git_line(&paths)?.lines().collect();
     let [top, git_dir] = lines.as_slice() else {
         return Err("Git did not report the working tree's paths".into());
     };
@@ -95,7 +97,11 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         deadline,
         1024,
     )?;
-    let head = status.success().then(|| git_line(&oid)).transpose()?;
+    let head = if status.success() {
+        Some(git_line(&oid)?.to_owned())
+    } else {
+        None
+    };
     let listing = crate::git::output(
         root,
         &[
@@ -121,9 +127,8 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         let entry = std::str::from_utf8(entry).map_err(|_| "a changed path is not UTF-8")?;
         let (code, path) = entry
             .split_at_checked(3)
-            .filter(|(code, _)| code.ends_with(' '))
+            .and_then(|(code, path)| Some((code.strip_suffix(' ')?, path)))
             .ok_or("an unexpected git status entry")?;
-        let code = &code[..2];
         if matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU") {
             snapshot.in_progress = true;
         }
@@ -150,7 +155,7 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
         if bytes > MAX_SNAPSHOT_BYTES {
             return Err("the changed files are larger than the snapshot bound".into());
         }
-        let state = crate::file_state::file_state(root, path).ok_or_else(unversioned)?;
+        let state = crate::file_state::file_state(root, path).ok_or(UNVERSIONED)?;
         snapshot.files.insert(
             path.to_owned(),
             Entry {
@@ -174,10 +179,10 @@ fn checked_out_branch(git_dir: &Path) -> Option<String> {
         .read_to_string(&mut text)
         .ok()?;
     let reference = text.strip_prefix("ref: ")?.trim_end();
-    (reference.len() > "refs/heads/".len()
-        && reference.starts_with("refs/heads/")
-        && !reference.chars().any(char::is_control))
-    .then(|| reference.to_owned())
+    reference
+        .strip_prefix("refs/heads/")
+        .is_some_and(|name| !name.is_empty() && !name.chars().any(char::is_control))
+        .then(|| reference.to_owned())
 }
 
 /// The checkout a run's Git command left (`Record::checkout`).
@@ -208,10 +213,6 @@ pub fn checkout_left(
     })
 }
 
-fn unversioned() -> String {
-    "a changed file cannot be versioned (over 4 MiB, a symlink or not a regular file)".into()
-}
-
 /// The files whose content differs between two snapshots of one workspace.
 ///
 /// - Listed in both: their content versions are compared.
@@ -236,7 +237,7 @@ pub fn changed(
     for path in paths {
         let differs = match (before.files.get(path), after.files.get(path)) {
             (Some(old), Some(new)) => old.state != new.state,
-            (Some(old), None) => current(path).ok_or_else(unversioned)? != old.state,
+            (Some(old), None) => current(path).ok_or(UNVERSIONED)? != old.state,
             (None, Some(new)) => match new.codes.as_slice() {
                 [code] if code == "??" || code.starts_with(' ') || code.ends_with(' ') => true,
                 _ => {
