@@ -244,17 +244,27 @@ impl Fixture {
         self.bob_holds("a.txt");
     }
 
+    /// A first whole-file write of a file already on disk is refused once;
+    /// the retry is what holds it.
     fn bob_holds(&self, file: &str) {
-        let pre = self.run(
-            "claude-code",
-            None,
-            &json!({
-                "session_id": BOB, "cwd": self.root(), "hook_event_name": "PreToolUse",
-                "tool_name": "Write", "tool_use_id": format!("bob-{file}"),
-                "tool_input": {"file_path": self.root().join(file), "content": "bob\n"},
-            }),
-        );
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
+        let write = |id: &str| {
+            self.run(
+                "claude-code",
+                None,
+                &json!({
+                    "session_id": BOB, "cwd": self.root(), "hook_event_name": "PreToolUse",
+                    "tool_name": "Write", "tool_use_id": id,
+                    "tool_input": {"file_path": self.root().join(file), "content": "bob\n"},
+                }),
+            )
+        };
+        let first = write(&format!("bob-{file}"));
+        if first.coverage == "admitted" {
+            return;
+        }
+        assert_eq!(first.coverage, "denied_stale", "{first:?}");
+        let second = write(&format!("bob-{file}-retry"));
+        assert_eq!(second.coverage, "admitted", "{second:?}");
     }
 
     /// The repository of the captured run: `calc.py` and `main.py`.
@@ -333,7 +343,7 @@ fn an_unheld_edit_is_allowed_and_its_completion_is_observed() {
     assert_eq!(post.stdout, "{}");
 
     // A failed call ends its admission rather than leaving the file held.
-    let mut again = event("pre-write-to-file.json", &f.root());
+    let mut again = event("pre-replace.json", &f.root());
     again["stepIdx"] = json!(11);
     assert_eq!(
         f.run("antigravity", Some("PreToolUse"), &again).coverage,
@@ -342,6 +352,37 @@ fn an_unheld_edit_is_allowed_and_its_completion_is_observed() {
     again["error"] = json!("permission denied");
     let failure = f.run("antigravity", Some("PostToolUse"), &again);
     assert_eq!(failure.coverage, "observed", "{failure:?}");
+}
+
+#[test]
+fn a_write_to_file_of_an_unseen_present_file_is_refused_once() {
+    let f = Fixture::new();
+    let denied = f.agy("PreToolUse", "pre-write-to-file.json");
+    assert_eq!(denied.coverage, "denied_stale", "{denied:?}");
+    assert_eq!(denied.reply["decision"], "deny");
+    let reason = denied.reply["reason"].as_str().unwrap();
+    assert!(reason.contains("Read the file again and merge"), "{reason}");
+    let mut retry = event("pre-write-to-file.json", &f.root());
+    retry["stepIdx"] = json!(4);
+    assert_eq!(
+        f.run("antigravity", Some("PreToolUse"), &retry).coverage,
+        "admitted"
+    );
+
+    let f = Fixture::new();
+    assert_eq!(
+        f.agy("PostToolUse", "post-view-file.json").coverage,
+        "read_recorded"
+    );
+    assert_eq!(
+        f.agy("PreToolUse", "pre-write-to-file.json").coverage,
+        "admitted"
+    );
+    fs::write(f.root().join("a.txt"), "changed behind the read\n").unwrap();
+    let mut changed = event("pre-write-to-file.json", &f.root());
+    changed["stepIdx"] = json!(5);
+    let stale = f.run("antigravity", Some("PreToolUse"), &changed);
+    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
 }
 
 #[test]

@@ -176,6 +176,18 @@ fn patch(path: &str) -> String {
 }
 
 #[test]
+fn an_add_file_over_an_unseen_present_file_is_refused_once() {
+    let mut f = Fixture::new();
+    f.start();
+    let added = "*** Begin Patch\n*** Add File: a.txt\n+replacement\n*** End Patch";
+    let (denied, stdout) = f.hook("codex", &f.codex("PreToolUse", "add-1", added));
+    assert_eq!(denied["coverage"], "denied_stale", "{denied}");
+    assert!(stdout.contains("Read the file again and merge"), "{stdout}");
+    let (retry, _) = f.hook("codex", &f.codex("PreToolUse", "add-2", added));
+    assert_eq!(retry["coverage"], "admitted", "{retry}");
+}
+
+#[test]
 fn a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once() {
     let mut f = Fixture::new();
     f.start();

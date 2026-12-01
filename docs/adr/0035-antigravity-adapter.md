@@ -86,8 +86,12 @@ An `edit_file` names its replacement (`Target`, `Replacement`), as a
 `AllowMultiple`), so each holds a region where the file parses
 ([ADR 0012](0012-region-admission.md)). `write_to_file` states the whole
 file, and `multi_replace_file_content`'s chunk fields are not documented, so
-both hold the file whole. A `run_command` with `RunPersistent` is a background
-command. The call ID is `step-<stepIdx>`. The documented tool names stay in
+both hold the file whole. A `write_to_file` of a file that is on disk,
+and that this session has no recorded version of, is refused once as a stale
+source. The reason says to read the file again and merge, and the retry is
+admitted. A `read_file` or `view_file` of the file as it is now admits the
+write; a write after the file has changed is refused. A `run_command` with
+`RunPersistent` is a background command. The call ID is `step-<stepIdx>`. The documented tool names stay in
 the matchers beside the observed ones: they cost nothing where unused and
 cover a version that uses them.
 

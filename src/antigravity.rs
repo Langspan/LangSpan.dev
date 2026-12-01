@@ -450,6 +450,13 @@ fn tool_call(
 /// states. `None` for the other tools, whose file is held whole:
 /// `multi_replace_file_content`'s chunk fields are not documented.
 fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Edit> {
+    if tool == "write_to_file" {
+        let content = args
+            .get("CodeContent")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        return Some(crate::regions::Edit::Write(content.to_owned()));
+    }
     let (old, new) = match tool {
         "edit_file" => ("Target", "Replacement"),
         "replace_file_content" => ("TargetContent", "ReplacementContent"),

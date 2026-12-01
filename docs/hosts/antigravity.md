@@ -52,6 +52,12 @@ each with a 5-second timeout:
 `allow` passes the call on to Antigravity's own permission policy; the hook
 never approves a call by itself.
 
+A `write_to_file` of a file that is already on disk, and that this session
+has not read, is refused once. The reason says to read the file again and
+merge. The same write sent again is allowed through to Antigravity's own
+policy. A `read_file` or `view_file` of the current file admits the write;
+if the file changes after that read, the write is refused.
+
 ## Check that it works
 
 Run:

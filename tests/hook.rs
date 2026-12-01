@@ -192,6 +192,29 @@ fn granted(events: &[Event]) -> usize {
 }
 
 #[test]
+fn a_write_of_an_unseen_present_file_is_refused_once() {
+    let mut f = Fixture::new();
+    f.start();
+    let mut event = f.event("PreToolUse", ALICE, "toolu_w1", "a.txt");
+    event["tool_name"] = json!("Write");
+    event["tool_input"] = json!({
+        "file_path": f.root().join("a.txt"),
+        "content": "replacement\n",
+    });
+    let denied = f.hook(&event);
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.stdout);
+    let reason = denial(&denied)["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(reason.contains("Read the file again and merge"), "{reason}");
+    event["tool_use_id"] = json!("toolu_w2");
+    let retry = f.hook(&event);
+    assert_eq!(retry.coverage, "admitted", "{}", retry.stdout);
+    assert!(retry.stdout.is_empty(), "{}", retry.stdout);
+}
+
+#[test]
 fn conflicting_edit_is_denied_and_unrelated_edit_gets_no_decision() {
     let mut f = Fixture::new();
     f.start();
