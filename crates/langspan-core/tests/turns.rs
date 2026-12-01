@@ -623,3 +623,6 @@ fn the_dashboard_shows_each_push_turn_and_its_line() {
         ("b", 10)
     );
 }
+
+#[path = "turns/schedules.rs"]
+mod schedules;

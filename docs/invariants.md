@@ -63,3 +63,5 @@ For C8, consider `apply(Event::Booted)` at b65d3f87. If the supplied u64 is less
 The default status projection has a separate manual induction and a 585-input bounded check. The two-request receipt-ordering model explores safety and progress under an explicit one-crash bound, with counterexamples to early acknowledgement and waiting for a sequential client's next request. [Status projection](evidence/bug-properties/status-97.md) and [receipt ordering](evidence/hot-path/model/README.md).
 
 A separate Kani check covers the production push-waiter eligibility predicate for all representable numeric inputs to one unchanged ticket. Its expiry, generation and maximum-time cases are reachable. The inclusive-deadline mutation fails. [Harness and scope](evidence/hot-path/kani/README.md).
+
+The direct turn schedule check covers two clients sharing one branch, including a former holder's delayed release after restart and a competing acquisition at exact expiry. [Scope and replay](evidence/hot-path/turn-schedules.md).

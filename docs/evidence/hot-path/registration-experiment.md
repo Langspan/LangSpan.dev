@@ -28,3 +28,14 @@ cargo test --release --locked --test daemon confirming_registrations_preserves_d
 A follow-up restarted each disposable coordinator 20 times, alternating restart order within pairs. All 40 restarts had zero surviving peer grants. Baseline timed out on 13 of its 20 first prompts, with median latency 1,505.63 ms. The prototype timed out on 16, with median latency 1,506.06 ms. Median time until status succeeded was 802 ms for baseline and 2,821 ms for the prototype. These observations do not isolate a cause. They do prevent claiming a first-prompt improvement.
 
 Six release-mode integration binaries passed 35 tests when run serially, including crash-after-ack, framing, hook deadlines, liveness and the rollback/replay check. An earlier two-thread run failed the socket-readiness test before a request was sent. The failure and the serial result are both retained. The prototype stays on its review branch while first-prompt timeouts remain unresolved.
+
+A separate cold control seeded one database from the 20,000-file fixture after a successful prompt and 20 checked grants. Each of 32 restarts received a fresh byte-identical store, the same Git checkout and empty derived indexes. The seed SHA-256 was d70bed24a1d996d2498d9ff273a2f20203dbf836b1ceb320763d7be078cdd67f. Each of four client/server combinations occupied each test position twice. All coordinators exited cleanly and all old grants were invalidated.
+
+| Server | Client | First prompt median | Daemon-ready median | Timeouts / 8 |
+| --- | --- | ---: | ---: | ---: |
+| Baseline | Baseline | 546.66 ms | 262.88 ms | 1 |
+| Baseline | Prototype | 170.79 ms | 365.22 ms | 0 |
+| Prototype | Baseline | 487.63 ms | 428.59 ms | 1 |
+| Prototype | Prototype | 674.65 ms | 534.27 ms | 1 |
+
+Daemon-ready is the daemon's own readiness message, observed before the status probe and first prompt. Eight observations per cell on a busy host do not resolve the cause of the differences. The combined candidate still has no demonstrated first-prompt improvement.

@@ -1,0 +1,49 @@
+[
+  {
+    "server": "baseline",
+    "client": "baseline",
+    "samples": 8,
+    "outcomes": {
+      "no_briefing": 7,
+      "timeout": 1
+    },
+    "median_ready_ms": 262.879,
+    "median_status_ms": 41.621,
+    "median_ms": 546.656
+  },
+  {
+    "server": "baseline",
+    "client": "candidate",
+    "samples": 8,
+    "outcomes": {
+      "no_briefing": 8
+    },
+    "median_ready_ms": 365.224,
+    "median_status_ms": 25.218,
+    "median_ms": 170.787
+  },
+  {
+    "server": "candidate",
+    "client": "baseline",
+    "samples": 8,
+    "outcomes": {
+      "no_briefing": 7,
+      "timeout": 1
+    },
+    "median_ready_ms": 428.591,
+    "median_status_ms": 51.052,
+    "median_ms": 487.633
+  },
+  {
+    "server": "candidate",
+    "client": "candidate",
+    "samples": 8,
+    "outcomes": {
+      "no_briefing": 7,
+      "timeout": 1
+    },
+    "median_ready_ms": 534.271,
+    "median_status_ms": 75.123,
+    "median_ms": 674.653
+  }
+]
