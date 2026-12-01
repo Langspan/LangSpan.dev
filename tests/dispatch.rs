@@ -645,3 +645,25 @@ fn a_dry_run_changes_nothing_and_a_bypass_setting_is_refused() {
         "{said}"
     );
 }
+
+// Process and file behavior: the parked file is read again on every pass.
+#[test]
+fn an_issue_parked_between_two_passes_does_not_start() {
+    let world = World::new("parked", "hold");
+    world.grant(true);
+    world.issues(&[(1, &[])]);
+    let queue = world.queue("1 -\n2 -\n");
+    let parked = world.base.join("parked.tsv");
+    fs::write(&parked, "9\n").unwrap();
+    let extra = ["--max", "5", "--parked", parked.to_str().unwrap()];
+    assert_eq!(started(&world.pass(&queue, &extra)), [1]);
+
+    world.issues(&[(1, &[]), (2, &[])]);
+    fs::write(&parked, "2\n").unwrap();
+    let pass = world.pass(&queue, &extra);
+    assert!(started(&pass).is_empty(), "{pass}");
+    assert_eq!(skipped(&pass, 2), "parked");
+
+    fs::write(&parked, "9\n").unwrap();
+    assert_eq!(started(&world.pass(&queue, &extra)), [2], "unparked");
+}

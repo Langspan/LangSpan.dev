@@ -10,6 +10,9 @@ use std::path::PathBuf;
 
 mod in_use;
 
+// Doctor needs these parts even when the bounded status view omits them.
+const REQUIRED_STATUS_PARTS: &[&str] = &["workspace_git", "remote_peers", "scan_failures"];
+
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
 /// workspace being scanned and indexed, is publication working. Exit 0 only
@@ -50,9 +53,7 @@ pub(crate) fn findings(
     // Each executable an installed hook or MCP entry for this state
     // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
-    // What doctor judges a workspace by must be complete, even when the
-    // bounded view leaves it out to fit a frame.
-    match crate::client::status_from(state_dir, &["workspace_git", "remote_peers"]) {
+    match crate::client::status_from(state_dir, REQUIRED_STATUS_PARTS) {
         // A socket that accepts is a coordinator that runs but is stuck
         // (issue #329): starting another would find it holding the lock.
         Err(error) if accepts_connections(state_dir) => note(

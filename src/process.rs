@@ -382,12 +382,31 @@ pub fn probe_all(processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
 
 /// Whether a process name is the named host's. Cursor and Antigravity are
 /// added once their process names are recorded from a real host (roadmap
-/// J12).
+/// J12). Claude Code's native install runs the file
+/// `~/.local/share/claude/versions/VERSION`, so its process is named after
+/// its version, such as `2.1.332` (observed on 30 November 2026, issue #883).
 fn is_host(source: &str, name: &str) -> bool {
+    let version = name.split('.').count() == 3
+        && (name.split('.'))
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
-        "claude-code" => name == "claude" || name == "claude-code",
+        "claude-code" => name == "claude" || name == "claude-code" || version,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod host_name_tests {
+    #[test]
+    fn claude_code_is_known_by_its_name_or_its_installed_version() {
+        for name in ["claude", "claude-code", "2.1.332", "10.0.1"] {
+            assert!(super::is_host("claude-code", name), "{name}");
+        }
+        for name in ["2.1", "2.1.332.4", "2..3", "v2.1.332", "node", "sh"] {
+            assert!(!super::is_host("claude-code", name), "{name}");
+        }
+        assert!(!super::is_host("codex", "2.1.332"), "only Claude Code's");
     }
 }
 

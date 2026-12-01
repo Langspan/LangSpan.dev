@@ -130,6 +130,55 @@ impl Fixture {
         }
     }
 
+    /// A real store holding 400 workspaces whose last scan failed: about
+    /// 100 KiB of current state and no history, written as events.
+    fn fill_scan_failures(&self) {
+        let path = self.state_dir().join("state.sqlite3");
+        {
+            let mut store = Store::open(&path).unwrap();
+            for index in 0..400 {
+                let register = Command::WorkspaceRegister {
+                    workspace_id: format!("worktree-{index:03}"),
+                    root: self
+                        .root
+                        .join(format!("tree-{index:03}"))
+                        .to_str()
+                        .unwrap()
+                        .into(),
+                };
+                let outcome = store
+                    .execute(&format!("workspace-{index}"), &register, &register, 1)
+                    .unwrap()
+                    .outcome;
+                assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+            }
+        }
+        let mut connection = Connection::open(&path).unwrap();
+        let transaction = connection.transaction().unwrap();
+        for index in 0..400 {
+            let event = serde_json::json!({
+                "type": "scan_failed",
+                "failure": {
+                    "workspace_id": format!("worktree-{index:03}"),
+                    "detail": "x".repeat(200),
+                    "at_ms": 1,
+                    "generation": 0,
+                },
+            });
+            transaction
+                .execute(
+                    "INSERT INTO events (event_json) VALUES (?1)",
+                    params![event.to_string()],
+                )
+                .unwrap();
+        }
+        transaction.commit().unwrap();
+        drop(connection);
+        for entry in fs::read_dir(self.state_dir()).unwrap() {
+            fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
+
     fn start(&mut self) {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -339,6 +388,30 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
         }
     }
     assert_eq!(leases, SESSIONS * PER_SESSION + 2);
+}
+
+/// Issue #888, with the operating system and the command line in it: a
+/// real store whose live view, not its history, is larger than a frame.
+#[test]
+fn status_answers_when_the_live_view_alone_is_larger_than_a_frame() {
+    let mut f = Fixture::new();
+    f.fill_scan_failures();
+    f.start();
+    let (code, text) = f.cli(&["status"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("response_too_large"), "{text}");
+    let (code, json) = f.cli(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let response: Response = serde_json::from_str(&json).unwrap();
+    let Outcome::Status { state, summary } = response.outcome else {
+        panic!("status failed: {json}");
+    };
+    assert!(state.scan_failures().is_empty());
+    let omitted = summary.unwrap().omitted;
+    assert!(
+        omitted.iter().any(|name| name == "scan_failures"),
+        "{omitted:?}"
+    );
 }
 
 /// The largest automatic check the coordinator accepts: 64 arguments of

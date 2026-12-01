@@ -302,7 +302,7 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 26] = [
+const TRIMS: [Trim; 27] = [
     // What each session was told or given, kept for its next briefing; at
     // most a thousand in-flight signatures per session (issue #687).
     activity!("activity.inflight_told", inflight_told),
@@ -360,6 +360,9 @@ const TRIMS: [Trim; 26] = [
     // Only one at the limits of its command is larger than a frame.
     field!("auto_checks", auto_checks),
     field!("wakes", wakes),
+    // One per workspace whose last scan failed, so as many as old worktrees:
+    // `doctor` reads them back, and the dashboard has its own query.
+    field!("scan_failures", scan_failures),
     // Every worktree registered once stays registered (issue #687). A
     // workspace nothing in the view refers to goes, with its write count
     // and scan coverage; `workspace list` pages every one.
@@ -383,8 +386,8 @@ const TRIMS: [Trim; 26] = [
     },
 ];
 
-/// The workspaces a session, open admission, link, turn, landing queue or
-/// scan failure in `view` belongs to.
+/// The workspaces a session, open admission, link, turn or landing queue in
+/// `view` belongs to.
 fn referenced_workspaces(view: &State) -> BTreeSet<String> {
     let sessions = view.sessions.values().map(|session| &session.workspace_id);
     let leases = view.leases.values().map(|lease| &lease.workspace_id);
@@ -393,7 +396,6 @@ fn referenced_workspaces(view: &State) -> BTreeSet<String> {
         .chain(view.remote_links.keys())
         .chain(view.turns.keys())
         .chain(view.turn_queues.keys())
-        .chain(view.scan_failures.keys())
         .cloned()
         .collect()
 }
@@ -424,8 +426,7 @@ pub fn restore_status(
 /// in the summary: the histories in `TRIMS`, then sessions with nothing open,
 /// least recently active first, then per-session counts, and open admissions
 /// only if they alone are larger than a frame, then the sessions that held
-/// them. Links, turns and scan failures, and the workspaces they are in, are
-/// never left out.
+/// them. Links and turns, and the workspaces they are in, are never left out.
 pub fn shrink_status(
     view: &mut State,
     summary: &mut StatusSummary,
