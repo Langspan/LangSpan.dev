@@ -5,6 +5,7 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** One field as the wire sees it: optional, and its type in TypeScript. */
 export interface WireField {
@@ -61,7 +62,9 @@ function rustFiles(dir: string): string[] {
 
 /** The Rust source of `crates/langspan-core/src`, file by file. */
 export function coreSources(repo: URL): string[] {
-  return rustFiles(new URL("crates/langspan-core/src", repo).pathname).map((file) => readFileSync(file, "utf8"));
+  return rustFiles(fileURLToPath(new URL("crates/langspan-core/src", repo))).map((file) =>
+    readFileSync(file, "utf8").replaceAll("\r\n", "\n"),
+  );
 }
 
 /** The body of the item whose header line matches `header`, or undefined. */
@@ -154,7 +157,7 @@ export function rustEnum(
 
 /** This client's `export interface` declarations in `file`, by name. */
 export function tsInterfaces(file: URL): Map<string, Shape> {
-  const source = readFileSync(file, "utf8");
+  const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const found = new Map<string, Shape>();
   for (const [, name, text] of source.matchAll(/^export interface (\w+) \{\n([\s\S]*?)^\}/gm)) {
     const lines = text!.split("\n").map((line) => line.replace(/^ {2}/, ""));
@@ -181,7 +184,7 @@ type Union = { names?: string[]; variants?: Map<string, Shape> };
  * their fields by the tag's value. Other aliases are left out.
  */
 export function tsUnions(file: URL): Map<string, Union> {
-  const source = readFileSync(file, "utf8");
+  const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const found = new Map<string, Union>();
   for (const [, name, text] of source.matchAll(/^export type (\w+) =([\s\S]*?);$/gm)) {
     const members = text!.split(/\s*\|\s*(?![^{]*\})/).map((member) => member.trim()).filter(Boolean);

@@ -835,7 +835,7 @@ def load_baselines(root):
                 full = os.path.join(here, f)
                 path = os.path.relpath(full, base)[: -len(".tsv")].replace(os.sep, "/")
                 with open(full, encoding="utf-8") as fh:
-                    out[path] = parse_baseline(fh.read(), os.path.relpath(full, root))
+                    out[path] = parse_baseline(fh.read(), os.path.relpath(full, root).replace(os.sep, "/"))
     return out
 
 

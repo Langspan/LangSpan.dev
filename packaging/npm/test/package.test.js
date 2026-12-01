@@ -74,7 +74,9 @@ before(async () => {
   server = http.createServer((request, response) => {
     requests.push(request.url);
     fs.readFile(path.join(base, request.url), (error, bytes) => {
-      response.writeHead(error ? 404 : 200).end(error ? 'not found' : bytes);
+      // Tests block the event loop in `spawnSync` between requests; closing
+      // each response avoids a stale keep-alive socket returning ECONNRESET.
+      response.writeHead(error ? 404 : 200, { Connection: 'close' }).end(error ? 'not found' : bytes);
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

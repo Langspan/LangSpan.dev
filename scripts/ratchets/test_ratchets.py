@@ -835,7 +835,7 @@ class Interface(unittest.TestCase):
         self.ws.write("scripts/ratchets/baseline/src/lib.rs.tsv", "lines\t10\nlines 12\n")
         code, _, err = self.run_main("--check", self.ws.root)
         self.assertEqual(code, 2)
-        self.assertIn("src/lib.rs.tsv:2: expected", err)
+        self.assertIn("scripts/ratchets/baseline/src/lib.rs.tsv:2: expected", err)
 
     def test_usage_errors(self):
         self.assertEqual(self.run_main()[0], 2)

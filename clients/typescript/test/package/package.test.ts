@@ -18,12 +18,13 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { startCoordinator } from "../daemon.ts";
 
 const run = promisify(execFile);
-const packageDir = new URL("../../", import.meta.url).pathname;
+const packageDir = fileURLToPath(new URL("../../", import.meta.url));
 const tsc = join(packageDir, "node_modules/typescript/bin/tsc");
 
 // A project's use of both entry points. The expected error fails the type

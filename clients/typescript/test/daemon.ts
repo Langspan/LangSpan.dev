@@ -7,11 +7,12 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { TransportError, connect } from "../src/node.ts";
 
 const repo = new URL("../../../", import.meta.url);
-const bin = process.env.LANGSPAN_BIN ?? new URL("target/debug/langspan", repo).pathname;
+const bin = process.env.LANGSPAN_BIN ?? fileURLToPath(new URL("target/debug/langspan", repo));
 
 export interface Coordinator {
   stateDir: string;
@@ -46,7 +47,12 @@ export async function startCoordinator(): Promise<Coordinator> {
       await client.request({ op: "status" });
       return { stateDir, root, stop };
     } catch (error) {
-      if (!(error instanceof TransportError) || Date.now() > deadline || daemon.exitCode !== null) {
+      if (
+        !(error instanceof TransportError) ||
+        Date.now() > deadline ||
+        daemon.exitCode !== null ||
+        process.getuid === undefined
+      ) {
         await stop();
         throw error;
       }

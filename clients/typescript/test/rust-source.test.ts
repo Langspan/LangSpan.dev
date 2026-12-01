@@ -23,7 +23,7 @@ import type { Shape } from "./source.ts";
 const repo = new URL("../../../", import.meta.url);
 const src = new URL("../src/", import.meta.url);
 const sources = coreSources(repo);
-const read = (path: string) => readFileSync(new URL(path, repo), "utf8");
+const read = (path: string) => readFileSync(new URL(path, repo), "utf8").replaceAll("\r\n", "\n");
 
 const dir = (name: string) => new URL(`${name}/`, src);
 const files = (folder: URL, names: string[]) => names.map((name) => new URL(`${name}.ts`, folder));
