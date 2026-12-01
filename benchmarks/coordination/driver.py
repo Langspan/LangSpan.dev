@@ -40,6 +40,7 @@ import shared_checkout  # noqa: E402
 import stale_callers as stale  # noqa: E402
 import tasks as families  # noqa: E402
 import two_machines  # noqa: E402
+import variants  # noqa: E402
 
 # The compared arms, which the matrix runs by default.
 ARMS = ("worktrees", "awareness_only", "langspan")
@@ -52,6 +53,10 @@ REMOTE_ARMS = (two_machines.ARM,)
 OTHER_ARMS = SHARED_ARMS + REMOTE_ARMS
 # The arms whose sessions have LangSpan's hooks, skill and coordinator.
 LANGSPAN_ARMS = ("langspan", "langspan_shared") + REMOTE_ARMS
+# Context variants for LangSpan arms (issue #974).
+VARIANTS = variants.VARIANTS
+DEFAULT_VARIANT = variants.DEFAULT
+arm_label = variants.arm_label
 # The workspace of the one checkout every session of a shared arm uses.
 SHARED_WORKSPACE = "bench-trunk"
 AGENTS = ("standin", "claude", "codex")
@@ -319,15 +324,18 @@ def repair_prompt(plan, verdict, conflicted):
 
 
 def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, time_limit=None, model=None,
-              langspan_given=False, stagger=0, repair_time_limit=REPAIR_TIME_LIMIT):
+              langspan_given=False, stagger=0, repair_time_limit=REPAIR_TIME_LIMIT, variant=None):
     """The plan of one run. STANDIN_MODE is None when the option was not
     given; options the arm or agent does not use are listed, not dropped.
     TIME_LIMIT is None for the family's default. STAGGER is how many seconds
     the sessions other than the one whose task changes an interface wait to
     start. REPAIR_TIME_LIMIT bounds the repair session of a trial whose
-    combined result fails."""
+    combined result fails. VARIANT selects a LangSpan arm's context variant
+    (`full`, `skill_trim`, `compact_notice`, or `both`); None defaults to
+    `full` in LangSpan arms and is omitted in other arms."""
     if arm not in ARMS + OTHER_ARMS:
         raise ValueError("--arm must be one of " + ", ".join(ARMS + OTHER_ARMS))
+    variants.validate_variant(variant)
     in_backlog = family == families.BACKLOG
     most = BACKLOG_TIME_LIMIT if in_backlog else MAX_TIME_LIMIT
     if time_limit is None:
@@ -352,6 +360,8 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
     ignored = []
     if langspan_given and arm not in LANGSPAN_ARMS:
         ignored.append("--langspan")
+    if variant is not None and arm not in LANGSPAN_ARMS:
+        ignored.append("--variant")
     if agent != "standin" and standin_mode is not None:
         ignored.append("--standin-mode")
     if agent == "standin" and model:
@@ -369,6 +379,7 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
                          "%s has none" % family)
     plan = {
         "schema_version": SCHEMA_VERSION, "arm": arm, "family": family, "sessions": sessions, "seed": seed,
+        "variant": (variant or DEFAULT_VARIANT) if arm in LANGSPAN_ARMS else None,
         "agent": agent, "standin_mode": (standin_mode or "follow") if agent == "standin" else None,
         "model": model if agent != "standin" else None, "time_limit_s": time_limit,
         "repair_time_limit_s": repair_time_limit,
@@ -702,10 +713,11 @@ def langspan_cli(langspan, state_dir, *args, timeout=30, env=None):
     return done.stdout
 
 
-def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None):
+def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None, variant=DEFAULT_VARIANT):
     """LangSpan's project hooks in one checkout, for WORKSPACE (session
     INDEX's own by default), each run through `hook-log`,
-    which passes everything through unchanged and keeps what the hook said
+    which passes everything through unchanged (or compacts notices when
+    VARIANT enables compact notices) and keeps what the hook said
     and when, so a briefing can be checked against the session's actions.
     A background hook (`async` or `asyncRewake`, such as LangSpan's
     between-step watcher) is wrapped with `--background` and a bound past
@@ -716,26 +728,28 @@ def install_hooks(langspan, state_dir, index, clone, hook_log, workspace=None):
     path = clone / ".claude" / "settings.local.json"
     settings = json.loads(path.read_text(encoding="utf-8"))
     wrapper = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "hook-log"]
+    compact = variants.uses_compact_notice(variant)
     for entries in settings.get("hooks", {}).values():
         for entry in entries:
             for hook in entry.get("hooks", []):
                 if hook.get("type") != "command":
                     continue
-                options = []
+                options = ["--compact-notice"] if compact else []
                 if hook.get("async") or hook.get("asyncRewake"):
                     timeout = hook.get("timeout")
                     if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
                         timeout = HOOK_LOG_SECONDS
-                    options = ["--background", "--timeout", str(timeout + BACKGROUND_MARGIN_SECONDS)]
+                    options += ["--background", "--timeout", str(timeout + BACKGROUND_MARGIN_SECONDS)]
                 prefix = [*wrapper, *options, str(hook_log)]
                 hook["command"] = " ".join(shlex.quote(part) for part in prefix) + " " + shlex.quote(hook["command"])
     path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
 
-def install_skill(langspan, state_dir, clones, work):
+def install_skill(langspan, state_dir, clones, work, variant=DEFAULT_VARIANT):
     """The LangSpan skill beside each checkout's hooks. It is rendered through
     the real installer into a throwaway home, so neither the operator's home
-    nor their Claude Code configuration changes."""
+    nor their Claude Code configuration changes. When VARIANT trims the
+    skill, the trimmed form is written to each checkout."""
     home = work / "skill-home"
     (home / ".claude").mkdir(parents=True)
     env = {key: value for key, value in os.environ.items()
@@ -745,9 +759,13 @@ def install_skill(langspan, state_dir, clones, work):
     skill = home / SKILL_PATH
     if not skill.is_file():
         raise RuntimeError("langspan install --skill wrote no skill at " + str(skill))
+    trimmed = variants.trim_skill(skill.read_text(encoding="utf-8")) if variants.uses_skill_trim(variant) else None
     for path in clones:
         (path / SKILL_PATH).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(skill, path / SKILL_PATH)
+        if trimmed is not None:
+            (path / SKILL_PATH).write_text(trimmed, encoding="utf-8")
+        else:
+            shutil.copyfile(skill, path / SKILL_PATH)
 
 
 class StatusReader:
@@ -1026,9 +1044,10 @@ def tool_check(text):
     return {"status": "unknown", "unexpected": []}
 
 
-def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False):
+def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False, compact_notice=False):
     """Run one hook COMMAND exactly as the host would (stdin, stdout,
-    stderr and exit code passed through) and append what it said, when, and
+    stderr and exit code passed through, or with notices compacted when
+    COMPACT_NOTICE is true) and append what it said, when, and
     for which call to LOG. A foreground hook still running after TIMEOUT
     seconds, or given input past the bound, is refused (exit 2), as a
     failed safety control must be. A BACKGROUND hook there fails open
@@ -1097,6 +1116,10 @@ def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False):
             stderr = b"hook-log: the background hook ran past %d s; it was ended, exit 0\n" % timeout
         else:
             stderr = b"hook-log: the hook did not finish in time\n"
+    if compact_notice and not timed_out:
+        stdout = variants.compact_hook_stdout(stdout)
+        if background and code == 2 and stderr:
+            stderr = variants.compact_notice_text(stderr.decode("utf-8", "replace")).encode("utf-8")
     sys.stdout.buffer.write(stdout)
     sys.stdout.flush()
     sys.stderr.buffer.write(stderr)
@@ -1131,12 +1154,14 @@ def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False):
 
 
 def hook_log_args(args):
-    """`hook-log [--background] [--timeout SECONDS] LOG COMMAND`."""
-    usage = "usage: driver.py hook-log [--background] [--timeout SECONDS] LOG COMMAND"
-    background, timeout = False, HOOK_LOG_SECONDS
+    """`hook-log [--background] [--compact-notice] [--timeout SECONDS] LOG COMMAND`."""
+    usage = "usage: driver.py hook-log [--background] [--compact-notice] [--timeout SECONDS] LOG COMMAND"
+    background, compact_notice, timeout = False, False, HOOK_LOG_SECONDS
     while len(args) > 2:
         if args[0] == "--background":
             background, args = True, args[1:]
+        elif args[0] == "--compact-notice":
+            compact_notice, args = True, args[1:]
         elif args[0] == "--timeout" and re.fullmatch(r"[1-9][0-9]{0,5}", args[1]):
             timeout, args = int(args[1]), args[2:]
         else:
@@ -1144,7 +1169,7 @@ def hook_log_args(args):
     if len(args) != 2 or args[0].startswith("--"):
         print(usage + "; SECONDS is 1 to 999999", file=sys.stderr)
         return 2
-    return hook_log_main(args[0], args[1], timeout, background)
+    return hook_log_main(args[0], args[1], timeout, background, compact_notice)
 
 
 def unit_source(text, unit):
@@ -2256,6 +2281,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
     if repair_models:
         record["versions"]["models"] = sorted(models | repair_models)
     record["cost"] = cost_section(record, record["repair"])
+    if plan["arm"] in LANGSPAN_ARMS:
+        record["variant"] = plan.get("variant") or DEFAULT_VARIANT
     if plan["arm"] in REMOTE_ARMS:
         record["remote_exchange"] = plan.get("remote_exchange") or {name: None for name in two_machines.MACHINES}
     if plan["agent"] == "standin":
@@ -2313,7 +2340,20 @@ def load_schema():
 
 # --- The summary per arm -----------------------------------------------------
 
-SUMMARY_KEY = ("agent", "family", "sessions", "stagger_s", "arm")
+SUMMARY_KEY = ("agent", "family", "sessions", "stagger_s", "arm", "variant")
+
+
+def record_variant(record):
+    """The context variant of RECORD: `full` for a LangSpan-arm record that
+    names none, None outside LangSpan arms."""
+    if record.get("arm") not in LANGSPAN_ARMS:
+        return None
+    return record.get("variant") or DEFAULT_VARIANT
+
+
+def summary_key(record):
+    """The grouping key of RECORD or a summarize() group."""
+    return tuple(record_variant(record) if name == "variant" else record[name] for name in SUMMARY_KEY)
 
 
 def excluded_as(record):
@@ -2452,10 +2492,10 @@ def summarize(records):
     family, session count and stagger, so staggered trials stay apart."""
     groups = {}
     for record in records:
-        groups.setdefault(tuple(record[key] for key in SUMMARY_KEY), []).append(record)
+        groups.setdefault(summary_key(record), []).append(record)
     compared_in = {key: [r for r in trials if excluded_as(r) is None] for key, trials in groups.items()}
     summary = []
-    for key in sorted(groups, key=lambda key: tuple(str(part) for part in key)):
+    for key in sorted(groups, key=lambda key: tuple("" if part is None else str(part) for part in key)):
         trials = groups[key]
         kinds = [excluded_as(r) for r in trials]
         compared = compared_in[key]
@@ -2513,8 +2553,8 @@ def summarize(records):
             "saved_after_hold": sum(saved for _, saved in held) if held else None,
             "refusal_outcomes": None if not outcomes or None in outcomes else
             {name: sum(found.get(name, 0) for found in outcomes) for name in H9_OUTCOMES},
-            "rework": rework(compared, compared_in.get(key[:-1] + ("worktrees",), []))
-            if key[-1] in LANGSPAN_ARMS else None,
+            "rework": rework(compared, compared_in.get(key[:-2] + ("worktrees", None), []))
+            if key[-2] in LANGSPAN_ARMS else None,
             # Tasks accepted before any repair, where tasks_accepted is after it.
             "tasks_accepted_by_run": None if not by_run or None in by_run else sum(by_run),
             "elapsed_s": [r.get("elapsed_s") for r in compared],
@@ -2628,7 +2668,7 @@ def run(args):
     check_output_location(output)
     plan = make_plan(args.arm, args.family, args.sessions, args.seed, args.agent, args.standin_mode, args.time_limit,
                      model=os.environ.get(CLAUDE_MODEL_ENV) or None, langspan_given=args.langspan is not None,
-                     stagger=args.stagger, repair_time_limit=args.repair_time_limit)
+                     stagger=args.stagger, repair_time_limit=args.repair_time_limit, variant=getattr(args, "variant", None))
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     work = output / "work"
     runner_dir = output / "runner"
@@ -2673,13 +2713,14 @@ def run(args):
         state = next(iter(states.values()), None)
         if langspan and shared_log:
             # One checkout, one workspace: every session's hooks are the same.
-            install_hooks(langspan, state, None, checkouts[0], shared_log, workspace=SHARED_WORKSPACE)
+            install_hooks(langspan, state, None, checkouts[0], shared_log, workspace=SHARED_WORKSPACE,
+                          variant=plan["variant"])
         elif langspan:
             for index, checkout in enumerate(checkouts, 1):
                 install_hooks(langspan, states[two_machines.machine(index) if remote else None], index, checkout,
-                              output / ("hooks-s%d.jsonl" % index))
+                              output / ("hooks-s%d.jsonl" % index), variant=plan["variant"])
         if langspan:
-            install_skill(langspan, state, sorted(set(checkouts)), work)
+            install_skill(langspan, state, sorted(set(checkouts)), work, variant=plan["variant"])
             for name, path in states.items():
                 if remote:
                     two_machines.write_config(path, False)
@@ -2801,6 +2842,8 @@ def main(argv=None):
                         help="seconds for the repair session of a trial whose combined result fails (default %d, at "
                              "most %d)" % (REPAIR_TIME_LIMIT, MAX_TIME_LIMIT))
     parser.add_argument("--langspan", type=Path, help="the langspan binary, for the langspan arm")
+    parser.add_argument("--variant", choices=VARIANTS,
+                        help="LangSpan context variant: full (default), skill_trim, compact_notice, or both")
     parser.add_argument("--output", type=Path, help="a new result directory; required with --run")
     parser.add_argument("--run", action="store_true", help="prepare and run; without it, only print the plan")
     args = parser.parse_args(argv)
@@ -2811,8 +2854,8 @@ def main(argv=None):
             plan = make_plan(args.arm, args.family, args.sessions, args.seed, args.agent, args.standin_mode,
                              args.time_limit, model=os.environ.get(CLAUDE_MODEL_ENV) or None,
                              langspan_given=args.langspan is not None, stagger=args.stagger,
-                             repair_time_limit=args.repair_time_limit)
-            print(json.dumps({"mode": "plan_only", "executed_commands": 0,
+                             repair_time_limit=args.repair_time_limit, variant=args.variant)
+            print(json.dumps({"mode": "plan_only", "executed_commands": 0, "variant": plan["variant"],
                               "ignored_options": plan["ignored_options"], "success": plan["success"],
                               "sessions": [{"session": i, "branch": b, "task": t["id"], "prompt": p}
                                            for i, (b, t, p) in enumerate(zip(plan["branches"], plan["tasks"], plan["prompts"]), 1)]},

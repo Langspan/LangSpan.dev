@@ -45,18 +45,32 @@ MISSING = ("incomplete", "no_record", "timed_out", "agent_mismatch", "unusable_r
 STOP_SECONDS = 30
 
 
-def trials(family_list, session_counts, seeds, arms):
-    """Every trial in run order. Within one family, N and seed the arm order
-    rotates with the seed, so no arm always goes first."""
-    arms = list(dict.fromkeys(arms))
+def trials(family_list, session_counts, seeds, arms, variants=(driver.DEFAULT_VARIANT,)):
+    """Every trial in run order. Within one family, N and seed the condition
+    order rotates with the seed, so no condition always goes first. VARIANTS
+    expands only LangSpan arms; non-LangSpan arms run once."""
+    selected = list(dict.fromkeys(variants))
+    for variant in selected:
+        driver.variants.validate_variant(variant)
+    conditions = []
+    for arm in dict.fromkeys(arms):
+        if arm in driver.LANGSPAN_ARMS:
+            for variant in selected:
+                conditions.append((arm, variant))
+        else:
+            conditions.append((arm, None))
     found = []
     for family in dict.fromkeys(family_list):
         for sessions in dict.fromkeys(session_counts):
             for seed in dict.fromkeys(seeds):
-                offset = (seed - 1) % len(arms)
-                for order, arm in enumerate(arms[offset:] + arms[:offset], 1):
-                    found.append({"name": "%s-n%d-s%d-%s" % (family, sessions, seed, arm), "family": family,
-                                  "sessions": sessions, "seed": seed, "arm": arm, "arm_order": order})
+                offset = (seed - 1) % len(conditions)
+                for order, (arm, variant) in enumerate(conditions[offset:] + conditions[:offset], 1):
+                    label = driver.arm_label(arm, variant)
+                    entry = {"name": "%s-n%d-s%d-%s" % (family, sessions, seed, label), "family": family,
+                             "sessions": sessions, "seed": seed, "arm": arm, "arm_order": order}
+                    if variant is not None:
+                        entry["variant"] = variant
+                    found.append(entry)
     return found
 
 
@@ -64,8 +78,11 @@ def driver_argv(trial, output, agent, langspan):
     argv = [sys.executable, "-I", "-B", str(HERE / "driver.py"), "--arm", trial["arm"], "--family", trial["family"],
             "--sessions", str(trial["sessions"]), "--seed", str(trial["seed"]), "--agent", agent,
             "--run", "--output", str(output / trial["name"])]
-    if trial["arm"] in driver.LANGSPAN_ARMS and langspan is not None:
-        argv += ["--langspan", str(langspan)]
+    if trial["arm"] in driver.LANGSPAN_ARMS:
+        if trial.get("variant"):
+            argv += ["--variant", trial["variant"]]
+        if langspan is not None:
+            argv += ["--langspan", str(langspan)]
     return argv
 
 
@@ -148,14 +165,16 @@ def run_trial(argv, log, timeout=TRIAL_SECONDS):
             signal.signal(signum, handler)
 
 
-def kept_outcome(source, agent):
-    """`kept` when SOURCE is a record this version reads, made by AGENT;
-    otherwise why the trial cannot be reused."""
+def kept_outcome(source, agent, variant=None):
+    """`kept` when SOURCE is a record this version reads, made by AGENT
+    (and for VARIANT when given); otherwise why the trial cannot be reused."""
     try:
         found, _ = runner.bounded_json(source, driver.MAX_CONFIG_BYTES)
     except (OSError, ValueError):
         return "unusable_record"
     if not isinstance(found, dict) or found.get("schema_version") != driver.SCHEMA_VERSION:
+        return "unusable_record"
+    if variant is not None and driver.record_variant(found) != variant:
         return "unusable_record"
     return "kept" if found.get("agent") == driver.record_agent(agent) else "agent_mismatch"
 
@@ -172,7 +191,7 @@ def run_matrix(planned, output, agent, langspan):
             started_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
             started, exit_code = time.monotonic(), None
             if (directory / "record.json").is_file():
-                outcome = kept_outcome(directory / "record.json", agent)
+                outcome = kept_outcome(directory / "record.json", agent, trial.get("variant"))
             elif directory.exists():
                 outcome = "incomplete"
             else:
@@ -351,9 +370,9 @@ def report(named, missing):
     rows, compared = [], {}
     for record in records:
         if driver.excluded_as(record) is None:
-            compared.setdefault(tuple(record[name] for name in driver.SUMMARY_KEY), []).append(record)
+            compared.setdefault(driver.summary_key(record), []).append(record)
     for group in driver.summarize(records):
-        group_key = tuple(group[name] for name in driver.SUMMARY_KEY)
+        group_key = driver.summary_key(group)
         times = [correct_after(record) for record in compared.get(group_key, [])]
         excluded = ", ".join("%d %s" % (group[kind], kind) for kind in
                              ("refused", "tool_check_failed", "repair_tool_check_failed", "change_not_made")
@@ -361,7 +380,8 @@ def report(named, missing):
         fixed = ", ".join("none stale" if value is None else cell(value) for value in group["stale_fixed_after_s"])
         if group["stale_unfixed_trials"]:
             fixed += " (%d unfixed)" % group["stale_unfixed_trials"]
-        rows.append([group["agent"], group["family"], group["sessions"], group["stagger_s"], group["arm"],
+        rows.append([group["agent"], group["family"], group["sessions"], group["stagger_s"],
+                     driver.arm_label(group["arm"], group.get("variant")),
                      group["trials"], excluded, proportion(group["passed_without_repair"], group["compared"]),
                      proportion(group["correct_results"], group["compared"]), group["stale_writes_admitted"],
                      fixed or "none", tokens(group["run"]), tokens(group["repair"]), tokens(group["total"]),
@@ -440,6 +460,8 @@ def main(argv=None):
     run.add_argument("--arms", nargs="+", default=list(driver.ARMS), choices=driver.ARMS + driver.OTHER_ARMS,
                      help="default: the three compared arms; `shared` puts every session in one checkout; "
                           "`langspan_remote` splits them between two coordinators that share a Git remote")
+    run.add_argument("--variants", nargs="+", default=[driver.DEFAULT_VARIANT], choices=driver.VARIANTS,
+                     help="LangSpan context variants (default: full); non-LangSpan arms run once")
     run.add_argument("--agent", default="standin", choices=driver.AGENTS)
     run.add_argument("--langspan", type=Path, help="the langspan binary, for the langspan arm")
     run.add_argument("--output", type=Path, required=True, help="the matrix directory; reused to resume")
@@ -456,10 +478,11 @@ def main(argv=None):
             args.output.write_text(report(named, missing), encoding="utf-8")
             print(json.dumps({"report": str(args.output), "trials": len(named), "without_record": len(missing)}))
             return 0
-        planned = trials(args.families, args.sessions, args.seeds, args.arms)
+        planned = trials(args.families, args.sessions, args.seeds, args.arms, args.variants)
         for trial in planned:
             # A trial the driver cannot plan stops the matrix before any trial runs.
-            driver.make_plan(trial["arm"], trial["family"], trial["sessions"], trial["seed"])
+            driver.make_plan(trial["arm"], trial["family"], trial["sessions"], trial["seed"],
+                             variant=trial.get("variant"))
         if args.plan_only:
             print(json.dumps({"mode": "plan_only", "executed_commands": 0, "agent": args.agent,
                               "trials": len(planned), "sessions": sum(t["sessions"] for t in planned),
