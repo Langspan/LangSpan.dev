@@ -106,13 +106,21 @@ impl World {
             })
     }
     fn edits(&self, session: &str, call: &str, file: &str) {
+        let path = self.work().join(file);
+        if path.is_file() {
+            self.hook(json!({
+                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }));
+        }
         let mut event = json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file), "content": "x"},
+            "tool_input": {"file_path": path, "content": "x"},
         });
         self.hook(event.clone());
-        fs::write(self.work().join(file), format!("// {session}\n")).unwrap();
+        fs::write(&path, format!("// {session}\n")).unwrap();
         event["hook_event_name"] = json!("PostToolUse");
         self.hook(event);
     }

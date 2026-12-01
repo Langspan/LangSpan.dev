@@ -205,13 +205,27 @@ impl Fixture {
     }
 
     /// A Claude Code `Write` of `file` that is admitted and not finished.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn hold(&self, session: &str, call: &str, file: &str) -> Run {
+        let path = self.work().join(file);
+        if path.is_file() {
+            let read = self.run(
+                "claude-code",
+                json!({
+                    "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+        }
         self.run(
             "claude-code",
             json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
                 "tool_name": "Write", "tool_use_id": call,
-                "tool_input": {"file_path": self.work().join(file), "content": "held\n"},
+                "tool_input": {"file_path": path, "content": "held\n"},
             }),
         )
     }

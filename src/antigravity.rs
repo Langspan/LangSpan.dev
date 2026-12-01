@@ -36,12 +36,13 @@ pub use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
 /// What `install`, `hooks install` and `doctor` say was verified, and its
 /// limits: the real-host run on issue #110 (ADR 0035, "Evidence").
 pub const VERIFIED: &str = "verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
-/// Tools admitted before they run. `edit_file` is what 1.5.14 sends; the
-/// other three are the documented names, kept in case another version uses
-/// them. `write_to_file` states the whole file; `edit_file` and the replace
-/// tools state what they change.
-pub const EDIT_TOOLS: [&str; 4] = [
+/// Tools admitted before they run. `edit_file` and `write_file` are what
+/// 1.5.14 sends; the documented `write_to_file` and replace names stay in
+/// case another version uses them. `write_file` and `write_to_file` state
+/// the whole file; `edit_file` and the replace tools state what they change.
+pub const EDIT_TOOLS: [&str; 5] = [
     "edit_file",
+    "write_file",
     "write_to_file",
     "replace_file_content",
     "multi_replace_file_content",
@@ -67,12 +68,12 @@ pub fn fallback(event: Option<&str>) -> &'static str {
     }
 }
 
-/// The argument holding a file tool's path. 1.5.14's `edit_file` and
-/// `read_file` take `Path`; the documented tools take `TargetFile` or
-/// `AbsolutePath`.
+/// The argument holding a file tool's path. 1.5.14's `edit_file`,
+/// `write_file` and `read_file` take `Path`; the documented tools take
+/// `TargetFile` or `AbsolutePath`.
 fn path_key(tool: &str) -> &'static str {
     match tool {
-        "edit_file" | "read_file" => "Path",
+        "edit_file" | "write_file" | "read_file" => "Path",
         "view_file" => "AbsolutePath",
         _ => "TargetFile",
     }
@@ -350,7 +351,7 @@ fn tool_call(
     let reads = READ_TOOLS.contains(&tool);
     if !(EDIT_TOOLS.contains(&tool) || tool == SHELL_TOOL || reads) {
         return Err(unsupported(
-            "supported Antigravity tools are edit_file, write_to_file, replace_file_content, multi_replace_file_content, run_command, read_file and view_file",
+            "supported Antigravity tools are edit_file, write_file, write_to_file, replace_file_content, multi_replace_file_content, run_command, read_file and view_file",
         ));
     }
     if reads && (pre || event.failed()) {
@@ -450,11 +451,15 @@ fn tool_call(
 /// states. `None` for the other tools, whose file is held whole:
 /// `multi_replace_file_content`'s chunk fields are not documented.
 fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Edit> {
-    if tool == "write_to_file" {
-        let content = args
-            .get("CodeContent")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+    // 1.5.14's `write_file` states `Content`; the documented `write_to_file`
+    // states `CodeContent`. Either replaces the whole file.
+    if tool == "write_file" || tool == "write_to_file" {
+        let key = if tool == "write_file" {
+            "Content"
+        } else {
+            "CodeContent"
+        };
+        let content = args.get(key).and_then(Value::as_str).unwrap_or("");
         return Some(crate::regions::Edit::Write(content.to_owned()));
     }
     let (old, new) = match tool {

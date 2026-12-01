@@ -108,10 +108,16 @@ impl Fixture {
         )
     }
     /// A whole Claude Code write: admitted, written to disk, reported.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn claude_writes(&self, call: &str, file: &str, content: &str) -> String {
+        let path = self.file(file);
+        if path.is_file() {
+            assert_eq!(self.claude_read(file), "read_recorded");
+        }
         let pre = self.claude_write("PreToolUse", call, file, content);
         if pre == "admitted" {
-            fs::write(self.file(file), content).unwrap();
+            fs::write(path, content).unwrap();
             self.claude_write("PostToolUse", call, file, content);
         }
         pre

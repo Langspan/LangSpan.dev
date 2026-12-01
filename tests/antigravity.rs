@@ -308,6 +308,7 @@ fn a_write_held_by_another_session_is_denied_with_antigravitys_decision() {
     f.bob_holds_a();
     for name in [
         "pre-write-to-file.json",
+        "pre-write-file.json",
         "pre-replace.json",
         "pre-multi-replace.json",
         "pre-run-command.json",
@@ -356,18 +357,24 @@ fn an_unheld_edit_is_allowed_and_its_completion_is_observed() {
 
 #[test]
 fn a_write_to_file_of_an_unseen_present_file_is_refused_once() {
-    let f = Fixture::new();
-    let denied = f.agy("PreToolUse", "pre-write-to-file.json");
-    assert_eq!(denied.coverage, "denied_stale", "{denied:?}");
-    assert_eq!(denied.reply["decision"], "deny");
-    let reason = denied.reply["reason"].as_str().unwrap();
-    assert!(reason.contains("Read the file again and merge"), "{reason}");
-    let mut retry = event("pre-write-to-file.json", &f.root());
-    retry["stepIdx"] = json!(4);
-    assert_eq!(
-        f.run("antigravity", Some("PreToolUse"), &retry).coverage,
-        "admitted"
-    );
+    for fixture in ["pre-write-to-file.json", "pre-write-file.json"] {
+        let f = Fixture::new();
+        let denied = f.agy("PreToolUse", fixture);
+        assert_eq!(denied.coverage, "denied_stale", "{fixture}: {denied:?}");
+        assert_eq!(denied.reply["decision"], "deny", "{fixture}");
+        let reason = denied.reply["reason"].as_str().unwrap();
+        assert!(
+            reason.contains("Read the file again and merge"),
+            "{fixture}: {reason}"
+        );
+        let mut retry = event(fixture, &f.root());
+        retry["stepIdx"] = json!(4);
+        assert_eq!(
+            f.run("antigravity", Some("PreToolUse"), &retry).coverage,
+            "admitted",
+            "{fixture}"
+        );
+    }
 
     let f = Fixture::new();
     assert_eq!(
@@ -375,11 +382,11 @@ fn a_write_to_file_of_an_unseen_present_file_is_refused_once() {
         "read_recorded"
     );
     assert_eq!(
-        f.agy("PreToolUse", "pre-write-to-file.json").coverage,
+        f.agy("PreToolUse", "pre-write-file.json").coverage,
         "admitted"
     );
     fs::write(f.root().join("a.txt"), "changed behind the read\n").unwrap();
-    let mut changed = event("pre-write-to-file.json", &f.root());
+    let mut changed = event("pre-write-file.json", &f.root());
     changed["stepIdx"] = json!(5);
     let stale = f.run("antigravity", Some("PreToolUse"), &changed);
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
@@ -1479,6 +1486,7 @@ fn the_installed_matchers_name_the_tools_antigravity_1_5_14_sends() {
     for tool in [
         "edit_file",
         "run_command",
+        "write_file",
         "write_to_file",
         "replace_file_content",
     ] {

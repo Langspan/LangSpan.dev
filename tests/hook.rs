@@ -215,6 +215,23 @@ fn a_write_of_an_unseen_present_file_is_refused_once() {
 }
 
 #[test]
+fn a_first_write_of_a_missing_file_is_admitted() {
+    let mut f = Fixture::new();
+    f.start();
+    let path = f.root().join("brand-new.txt");
+    assert!(!path.exists());
+    let mut event = f.event("PreToolUse", ALICE, "toolu_new", "brand-new.txt");
+    event["tool_name"] = json!("Write");
+    event["tool_input"] = json!({
+        "file_path": path,
+        "content": "created\n",
+    });
+    let run = f.hook(&event);
+    assert_eq!(run.coverage, "admitted", "{}", run.stdout);
+    assert!(run.stdout.is_empty(), "{}", run.stdout);
+}
+
+#[test]
 fn conflicting_edit_is_denied_and_unrelated_edit_gets_no_decision() {
     let mut f = Fixture::new();
     f.start();

@@ -75,6 +75,7 @@ onto the lifecycle the other hosts share (`hook::lifecycle_parsed`,
 | `PreInvocation`, `invocationNum` 0 | the prompt: `lastUserInput`'s first line as the task (unless `--prompt-summary off`), the briefing if it changed, the code briefing |
 | `PreInvocation`, later | the briefing, only if it changed: peer news mid-turn |
 | `PreToolUse` for `edit_file` | admission of `args.Path` (1.5.14) |
+| `PreToolUse` for `write_file` | admission of `args.Path` (1.5.14) |
 | `PreToolUse` for `write_to_file`, `replace_file_content`, `multi_replace_file_content` | admission of `args.TargetFile` (documented) |
 | `PreToolUse` for `run_command` | shell admission and the before snapshot ([ADR 0011](0011-shell-writes.md)), in `args.Cwd`, else the workspace folder |
 | `PostToolUse` for those tools | completion, or failure when `error` is not empty; shell comparison |
@@ -84,14 +85,15 @@ onto the lifecycle the other hosts share (`hook::lifecycle_parsed`,
 An `edit_file` names its replacement (`Target`, `Replacement`), as a
 `replace_file_content` does (`TargetContent`, `ReplacementContent`,
 `AllowMultiple`), so each holds a region where the file parses
-([ADR 0012](0012-region-admission.md)). `write_to_file` states the whole
-file, and `multi_replace_file_content`'s chunk fields are not documented, so
-both hold the file whole. A `write_to_file` of a file that is on disk,
-and that this session has no recorded version of, is refused once as a stale
-source. The reason says to read the file again and merge, and the retry is
-admitted. A `read_file` or `view_file` of the file as it is now admits the
-write; a write after the file has changed is refused. A `run_command` with
-`RunPersistent` is a background command. The call ID is `step-<stepIdx>`. The documented tool names stay in
+([ADR 0012](0012-region-admission.md)). `write_file` (1.5.14, `Content`) and
+`write_to_file` (documented, `CodeContent`) state the whole file, and
+`multi_replace_file_content`'s chunk fields are not documented, so those hold
+the file whole. A whole-file write of a file that is on disk, and that this
+session has no recorded version of, is refused once as a stale source. The
+reason says to read the file again and merge, and the retry is admitted. A
+`read_file` or `view_file` of the file as it is now admits the write; a write
+after the file has changed is refused. A `run_command` with `RunPersistent` is
+a background command. The call ID is `step-<stepIdx>`. The documented tool names stay in
 the matchers beside the observed ones: they cost nothing where unused and
 cover a version that uses them.
 

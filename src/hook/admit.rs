@@ -43,24 +43,7 @@ impl Session<'_> {
         // Found once: admission holds a call to a name a peer changed that
         // this session was not told of (#917); the break check reads them.
         let calls = self.written_calls(&keys, edits, contents);
-        let mut called: Vec<String> = calls.iter().flatten().map(|c| c.name.clone()).collect();
-        called.sort_unstable();
-        called.dedup();
-        // A tool that states the whole file (`Write`, `write_to_file`,
-        // `write_file`, a Codex add or delete). A present file this session
-        // has no recorded version of is refused once (ADR 0022).
-        let mut whole_file: Vec<String> = edits
-            .iter()
-            .filter(|(_, edit)| matches!(edit, crate::regions::Edit::Write(_)))
-            .map(|(path, _)| path.clone())
-            .collect();
-        for (path, _) in contents {
-            if !whole_file.iter().any(|kept| kept == path) {
-                whole_file.push(path.clone());
-            }
-        }
-        whole_file.sort_unstable();
-        whole_file.dedup();
+        let (called, whole_file) = (called_names(&calls), whole_file_paths(edits, contents));
         let admit = |request_id: String| {
             self.call(
                 request_id,
@@ -584,6 +567,35 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
         }
     })
     .to_string();
+}
+
+/// The distinct call names a write puts in its files.
+fn called_names(calls: &Result<Vec<langspan_core::CallSite>, String>) -> Vec<String> {
+    let mut called: Vec<String> = calls.iter().flatten().map(|c| c.name.clone()).collect();
+    called.sort_unstable();
+    called.dedup();
+    called
+}
+
+/// Paths a write replaces whole: `Edit::Write`, or a Codex add/delete in
+/// `contents`. Marked on `AdmitTool` so an unread present file is refused.
+fn whole_file_paths(
+    edits: &[(String, crate::regions::Edit)],
+    contents: &[(String, String)],
+) -> Vec<String> {
+    let mut whole_file: Vec<String> = edits
+        .iter()
+        .filter(|(_, edit)| matches!(edit, crate::regions::Edit::Write(_)))
+        .map(|(path, _)| path.clone())
+        .collect();
+    for (path, _) in contents {
+        if !whole_file.iter().any(|kept| kept == path) {
+            whole_file.push(path.clone());
+        }
+    }
+    whole_file.sort_unstable();
+    whole_file.dedup();
+    whole_file
 }
 
 /// The files of `base` whose version on disk changed while the edit waited,

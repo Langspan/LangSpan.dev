@@ -191,7 +191,23 @@ impl World {
         }
     }
     /// A Claude Code `Write` of `file` in `workspace` before it lands.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> Run {
+        let root = self.root(workspace);
+        let path = root.join(file);
+        if path.is_file() {
+            let read = self.hook(
+                "claude-code",
+                workspace,
+                json!({
+                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+            );
+            assert_eq!(read.coverage, "read_recorded", "{}", read.stdout);
+        }
         self.claude(workspace, session, call, file, text, "PreToolUse")
     }
     fn claude(

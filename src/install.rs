@@ -57,9 +57,8 @@ const HERMES_LIFECYCLE_EVENTS: [&str; 2] = ["pre_llm_call", "on_session_finalize
 /// Antigravity 1.5.14 edits with `edit_file` and reads with `read_file`; the
 /// documented names stay in case another version uses them. These name the
 /// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
-pub const ANTIGRAVITY_MATCHER: &str =
-    "^(edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command)$";
-pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
+pub const ANTIGRAVITY_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command)$";
+pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
 /// Antigravity's `hooks.json` maps hook names to definitions. LangSpan's
 /// entries are kept in the definition of this name.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";

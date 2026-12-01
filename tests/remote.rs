@@ -173,20 +173,32 @@ impl Developer {
         )
     }
     /// One complete Claude Code edit of `file`, really written to disk.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
     fn edits(&self, session: &str, call: &str, file: &str, task: &str) -> String {
         self.hook(
             "claude-code",
             json!({"session_id": session, "cwd": self.clone,
                    "hook_event_name": "UserPromptSubmit", "prompt": task}),
         );
+        let path = self.clone.join(file);
+        if path.is_file() {
+            self.hook(
+                "claude-code",
+                json!({"session_id": session, "cwd": self.clone,
+                       "hook_event_name": "PostToolUse", "tool_name": "Read",
+                       "tool_use_id": format!("{call}-read"),
+                       "tool_input": {"file_path": path}}),
+            );
+        }
         let mut event = json!({
             "session_id": session, "cwd": self.clone, "hook_event_name": "PreToolUse",
             "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.clone.join(file), "content": "x"},
+            "tool_input": {"file_path": path, "content": "x"},
         });
         let (coverage, _) = self.hook("claude-code", event.clone());
         if coverage == "admitted" {
-            fs::write(self.clone.join(file), format!("{} was here\n", self.name)).unwrap();
+            fs::write(&path, format!("{} was here\n", self.name)).unwrap();
             event["hook_event_name"] = json!("PostToolUse");
             assert_eq!(self.hook("claude-code", event).0, "observed");
         }
