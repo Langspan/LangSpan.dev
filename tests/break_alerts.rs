@@ -244,7 +244,11 @@ impl World {
         let stdout = String::from_utf8(output.stdout).unwrap();
         let reply: Option<Value> = serde_json::from_str(&stdout).ok();
         if let Some(reply) = reply.as_ref().filter(|_| {
-            event["hook_event_name"] == "PreToolUse" && diagnostic["coverage"] != "denied_interface"
+            event["hook_event_name"] == "PreToolUse"
+                && diagnostic["coverage"] != "denied_interface"
+                // A whole-file write of an unseen present file is also a deny
+                // (`denied_stale`); the retry below clears it.
+                && diagnostic["coverage"] != "denied_stale"
         }) {
             // An alert is never a decision: the host's own permission flow
             // is untouched. Only the hold (issue #881) refuses.

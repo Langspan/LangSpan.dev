@@ -8,6 +8,8 @@ use support::git;
 
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     fs,
     io::Write,
     os::unix::fs::PermissionsExt,
@@ -25,6 +27,9 @@ const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 struct Fixture {
     base: PathBuf,
     child: Option<Child>,
+    /// Write call IDs remapped after a one-time `denied_stale` of an unseen
+    /// present file, so PostToolUse follows the admitted retry.
+    write_retries: RefCell<BTreeMap<String, String>>,
 }
 
 struct Run {
@@ -48,7 +53,11 @@ impl Fixture {
         for file in ["a.txt", "b.txt"] {
             fs::write(base.join("work").join(file), "hello\n").unwrap();
         }
-        let mut fixture = Self { base, child: None };
+        let mut fixture = Self {
+            base,
+            child: None,
+            write_retries: RefCell::default(),
+        };
         fixture.start();
         fixture
     }
@@ -150,30 +159,39 @@ impl Fixture {
             &lifecycle("UserPromptSubmit", session, &self.root()),
         )
     }
-    /// A Claude Code `Write` of `b.txt`. A present file is read first on
-    /// `PreToolUse` so this is the write itself, not the one-time refusal
-    /// of a file the session has never seen.
+    /// A Claude Code `Write` of `b.txt`. An unseen present file is cleared
+    /// on `PreToolUse` by a one-time `denied_stale` retry, not a Read (a
+    /// Read can deliver a mid-turn message this write's post should carry).
     fn write(&self, session: &str, call: &str, phase: &str) -> Run {
         let path = self.root().join("b.txt");
-        if phase == "PreToolUse" && path.is_file() {
-            assert_eq!(
-                self.run(
-                    "claude-code",
-                    &json!({
-                        "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
-                        "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                        "tool_input": {"file_path": path},
-                    }),
-                )
-                .coverage,
-                "read_recorded"
+        let call_id = if let Some(retry) = self.write_retries.borrow().get(call) {
+            retry.clone()
+        } else if phase == "PreToolUse" && path.is_file() {
+            let first = self.run(
+                "claude-code",
+                &json!({
+                    "session_id": session, "cwd": self.root(), "hook_event_name": "PreToolUse",
+                    "tool_name": "Write", "tool_use_id": call,
+                    "tool_input": {"file_path": path, "content": "x"},
+                }),
             );
-        }
+            if first.coverage == "denied_stale" {
+                let retry = format!("{call}-retry");
+                self.write_retries
+                    .borrow_mut()
+                    .insert(call.to_owned(), retry.clone());
+                retry
+            } else {
+                return first;
+            }
+        } else {
+            call.to_owned()
+        };
         self.run(
             "claude-code",
             &json!({
                 "session_id": session, "cwd": self.root(), "hook_event_name": phase,
-                "tool_name": "Write", "tool_use_id": call,
+                "tool_name": "Write", "tool_use_id": call_id,
                 "tool_input": {"file_path": path, "content": "x"},
             }),
         )

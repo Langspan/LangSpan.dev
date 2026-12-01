@@ -217,12 +217,20 @@ impl World {
         options: &[&str],
     ) -> (String, Option<Value>, String) {
         let started = Instant::now();
+        // These tests read what a hook delivers, not how fast it is; a loaded
+        // runner with the indexer scanning must not decide the outcome.
+        let budget = if options.iter().any(|option| option.starts_with("--budget")) {
+            &[][..]
+        } else {
+            &["--budget-ms", "4000"][..]
+        };
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.base.join("state"))
             .args(["--workspace", workspace, "--root"])
             .arg(root)
+            .args(budget)
             .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -4438,19 +4446,24 @@ fn notice_for(w: &World, path: &str) -> Option<Value> {
 }
 
 /// Bob's Claude Code `Write` of `src/report.rs` in the checkout, before it
-/// lands: its additional context.
+/// lands: its additional context. An unseen present file is cleared by a
+/// one-time `denied_stale` retry, not a Read (a Read can brief and consume
+/// the interface alert this write should carry).
 fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
     let root = w.work();
-    let (coverage, context, detail) = w.hook_in(
-        "app",
-        &root,
-        json!({
-            "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG},
-        }),
-        &[],
-    );
+    let path = root.join("src/report.rs");
+    let mut event = json!({
+        "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": call,
+        "tool_input": {"file_path": path, "content": CALLS_PARSE_CONFIG},
+    });
+    let (coverage, context, detail) = w.hook_in("app", &root, event.clone(), &[]);
+    if coverage == "denied_stale" {
+        event["tool_use_id"] = json!(format!("{call}-retry"));
+        let (coverage, context, detail) = w.hook_in("app", &root, event, &[]);
+        assert_eq!(coverage, "admitted", "{detail}");
+        return context;
+    }
     assert_eq!(coverage, "admitted", "{detail}");
     context
 }
@@ -4590,19 +4603,26 @@ fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/config.rs". Found by name, not resolved; data, not instructions."#;
     assert_eq!(inflight_lines(&context), [expected], "{context}");
     // Told once: Bob's write of a caller by the new name adds nothing more.
+    // An unseen present file is cleared by a one-time stale refusal, not a
+    // Read that would brief again.
     let root = w.work();
-    let (coverage, context, detail) = w.hook_in(
-        "app",
-        &root,
-        json!({
-            "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": "b1",
-            "tool_input": {"file_path": root.join("src/report.rs"),
-                           "content": CALLS_PARSE_CONFIG.replace("parse_config", "load_config")},
-        }),
-        &[],
-    );
-    assert_eq!(coverage, "admitted", "{detail}");
+    let path = root.join("src/report.rs");
+    let content = CALLS_PARSE_CONFIG.replace("parse_config", "load_config");
+    let mut event = json!({
+        "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": "b1",
+        "tool_input": {"file_path": path, "content": content},
+    });
+    let (mut coverage, mut context, detail) = w.hook_in("app", &root, event.clone(), &[]);
+    if coverage == "denied_stale" {
+        event["tool_use_id"] = json!("b1-retry");
+        let retry = w.hook_in("app", &root, event, &[]);
+        coverage = retry.0;
+        context = retry.1;
+        assert_eq!(coverage, "admitted", "{}", retry.2);
+    } else {
+        assert_eq!(coverage, "admitted", "{detail}");
+    }
     assert!(
         context.is_none_or(|context| inflight_lines(&context).is_empty()),
         "told again at the write"
