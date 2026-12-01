@@ -448,13 +448,17 @@ mod tests {
         let december = Month::parse("2011-12").unwrap();
         let expected_first = 1_322_733_600_000; // 2011-12-01T10:00:00Z
         let expected_end = 1_325_325_600_000; // 2012-01-01 00:00 at +14:00
-        for starts in [
-            december.day_starts(apia).unwrap(),
-            local_day::with_offsets(Some("Pacific/Apia"), |offset_at| {
-                december.day_starts(offset_at)
-            })
-            .unwrap(),
-        ] {
+        let cases = [
+            Some(december.day_starts(apia).unwrap()),
+            // Unix only: Windows has no zone files to read Apia's change from.
+            cfg!(unix).then(|| {
+                local_day::with_offsets(Some("Pacific/Apia"), |offset_at| {
+                    december.day_starts(offset_at)
+                })
+                .unwrap()
+            }),
+        ];
+        for starts in cases.into_iter().flatten() {
             assert_eq!(starts.len(), 31, "{starts:?}");
             assert_eq!(starts[0], expected_first);
             assert_eq!(starts[30], expected_end);

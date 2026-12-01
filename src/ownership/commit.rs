@@ -1051,6 +1051,8 @@ mod tests {
                 .unwrap();
             assert!(output.status.success(), "git {arguments:?}: {output:?}");
         };
+        // Journal digests and Git diffs must describe the same fixture bytes.
+        fs::write(root.join(".gitattributes"), "*.txt -text\n").unwrap();
         let files: Vec<String> = (0..42).map(|n| format!("f{n:02}.txt")).collect();
         for file in &files {
             fs::write(root.join(file), "one\ntwo\n").unwrap();

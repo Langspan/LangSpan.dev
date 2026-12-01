@@ -488,11 +488,12 @@ pub(crate) fn running(manager: Manager) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn no_env(_: &str) -> Option<String> {
         None
     }
 
-    #[cfg(unix)] // Unix only: it reads the file mode of a launchd or systemd unit.
+    #[cfg(unix)] // Unix only: checks the Unix mode of the service file.
     #[test]
     fn write_refuses_a_service_file_that_changed_after_the_plan() {
         let base = std::env::temp_dir().join(format!("ls-service-write-{}", std::process::id()));
@@ -520,6 +521,7 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
+    #[cfg(unix)] // Unix only: the launchd plist contains Unix paths.
     #[test]
     fn launch_agent_runs_the_daemon_at_login_and_after_a_failure() {
         let text = Manager::Launchd
@@ -566,6 +568,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)] // Unix only: the launchd plist contains Unix paths.
     #[test]
     fn launch_agent_escapes_markup_in_paths() {
         let text = Manager::Launchd
@@ -579,6 +582,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)] // Unix only: the systemd unit contains Unix paths.
     #[test]
     fn systemd_unit_names_the_binary_state_directory_and_log() {
         let text = Manager::Systemd
@@ -601,6 +605,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)] // Unix only: systemd interprets these Unix paths.
     #[test]
     fn systemd_unit_refuses_paths_systemd_would_change() {
         for dir in ["/a b", "/a%h", "/a$HOME", "/a\"b", "/a\\b", "/a\nb"] {
@@ -620,6 +625,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)] // Unix only: the service managers use a Unix search path.
     #[test]
     fn both_services_keep_the_tool_search_path_setup_ran_with() {
         let search = "/home/u/.cargo/bin:relative/bin:/opt/a b/bin:/x/%h:/y/$HOME:/usr/bin";
@@ -659,6 +665,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)] // Unix only: the service managers validate Unix paths.
     #[test]
     fn both_services_keep_the_host_directories_setup_installed_into() {
         let env = |name: &str| match name {
