@@ -43,27 +43,18 @@ impl Zone {
     /// The zone `tz` names (`None`: the inherited `TZ`), or `None` when it
     /// cannot be read.
     pub(crate) fn load(tz: Option<&str>) -> Option<Self> {
-        let inherited;
-        let tz = match tz {
-            Some(tz) => Some(tz),
-            None => {
-                inherited = std::env::var_os("TZ");
-                match &inherited {
-                    Some(value) => Some(value.to_str()?),
-                    None => None,
-                }
-            }
+        let inherited = match tz {
+            Some(_) => None,
+            None => match std::env::var_os("TZ") {
+                Some(value) => Some(value.into_string().ok()?),
+                None => return Self::system(),
+            },
         };
-        let Some(tz) = tz else {
-            return Self::system();
-        };
+        let tz = tz.or(inherited.as_deref())?;
         if tz.is_empty() {
             return Some(Self::utc());
         }
-        let (name, file_only) = match tz.strip_prefix(':') {
-            Some(name) => (name, true),
-            None => (tz, false),
-        };
+        let (name, file_only) = tz.strip_prefix(':').map_or((tz, false), |n| (n, true));
         if let Some(path) = zone_file(name) {
             return read_bounded(&path)
                 .ok()
@@ -72,10 +63,10 @@ impl Zone {
         if matches!(name, "UTC" | "UCT" | "GMT" | "Zulu" | "Etc/UTC" | "Etc/GMT") {
             return Some(Self::utc());
         }
-        if file_only {
-            return None;
-        }
-        parse_rule(tz).map(Self::ruled)
+        (!file_only)
+            .then(|| parse_rule(tz))
+            .flatten()
+            .map(Self::ruled)
     }
 
     /// The system's zone: `/etc/localtime`, UTC when that file does not
@@ -120,11 +111,15 @@ impl Zone {
 
     fn offset_seconds(&self, at: i64) -> i32 {
         let after = self.transitions.partition_point(|&(when, _)| when <= at);
-        match (after, &self.rule) {
-            (_, Some(rule)) if after == self.transitions.len() => rule.offset_at(at),
-            (0, _) => self.initial,
-            _ => self.transitions[after - 1].1,
+        if after == self.transitions.len()
+            && let Some(rule) = &self.rule
+        {
+            return rule.offset_at(at);
         }
+        after
+            .checked_sub(1)
+            .and_then(|index| self.transitions.get(index))
+            .map_or(self.initial, |&(_, offset)| offset)
     }
 }
 
@@ -143,8 +138,8 @@ fn zone_file(name: &str) -> Option<PathBuf> {
     if !safe {
         return None;
     }
-    let tzdir = std::env::var_os("TZDIR").map(PathBuf::from);
-    tzdir
+    std::env::var_os("TZDIR")
+        .map(PathBuf::from)
         .into_iter()
         .chain(ZONE_DIRS.iter().map(PathBuf::from))
         .map(|dir| dir.join(name))
@@ -166,15 +161,15 @@ fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// A TZif file's rules: its 64-bit data and footer rule when the version
 /// has them, else its 32-bit data.
-pub(crate) fn parse_tzif(bytes: &[u8]) -> Option<Zone> {
-    let first = header(bytes)?;
+fn parse_tzif(bytes: &[u8]) -> Option<Zone> {
+    let first = header(bytes, 4)?;
     if first.version == 0 {
-        return block(bytes.get(44..)?, &first, 4).map(|(zone, _)| zone);
+        return block(bytes.get(44..)?, &first, 4);
     }
-    let rest = bytes.get(44 + first.len_for(4)?..)?;
-    let second = header(rest)?;
-    let (mut zone, end) = block(rest.get(44..)?, &second, 8)?;
-    let footer = rest.get(44 + end..)?;
+    let rest = bytes.get(44usize.checked_add(first.data_len)?..)?;
+    let second = header(rest, 8)?;
+    let mut zone = block(rest.get(44..)?, &second, 8)?;
+    let footer = rest.get(44usize.checked_add(second.data_len)?..)?;
     if let Some(text) = footer
         .strip_prefix(b"\n")
         .and_then(|footer| footer.split(|&byte| byte == b'\n').next())
@@ -185,35 +180,14 @@ pub(crate) fn parse_tzif(bytes: &[u8]) -> Option<Zone> {
     Some(zone)
 }
 
-#[derive(Debug, Clone, Copy)]
 struct Header {
     version: u8,
-    isutcnt: usize,
-    isstdcnt: usize,
-    leapcnt: usize,
     timecnt: usize,
     typecnt: usize,
-    charcnt: usize,
+    data_len: usize,
 }
 
-impl Header {
-    /// The data block's length with `time_size`-byte times.
-    fn len_for(&self, time_size: usize) -> Option<usize> {
-        let parts = [
-            self.timecnt.checked_mul(time_size + 1)?,
-            self.typecnt.checked_mul(6)?,
-            self.charcnt,
-            self.leapcnt.checked_mul(time_size + 4)?,
-            self.isstdcnt,
-            self.isutcnt,
-        ];
-        parts
-            .iter()
-            .try_fold(0usize, |sum, &part| sum.checked_add(part))
-    }
-}
-
-fn header(bytes: &[u8]) -> Option<Header> {
+fn header(bytes: &[u8], time_size: usize) -> Option<Header> {
     if bytes.get(..4)? != b"TZif" {
         return None;
     }
@@ -222,30 +196,37 @@ fn header(bytes: &[u8]) -> Option<Header> {
         byte @ b'2'..=b'9' => byte - b'0',
         _ => return None,
     };
-    let count = |index: usize| -> Option<usize> {
+    let mut counts = [0usize; 6];
+    for (index, slot) in counts.iter_mut().enumerate() {
         let at = 20 + index * 4;
-        let raw = u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?);
-        usize::try_from(raw).ok()
-    };
-    let header = Header {
-        version,
-        isutcnt: count(0)?,
-        isstdcnt: count(1)?,
-        leapcnt: count(2)?,
-        timecnt: count(3)?,
-        typecnt: count(4)?,
-        charcnt: count(5)?,
-    };
-    if header.typecnt == 0 {
+        *slot =
+            usize::try_from(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?)).ok()?;
+    }
+    let [isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt] = counts;
+    if typecnt == 0 {
         return None;
     }
-    Some(header)
+    let data_len = [
+        timecnt.checked_mul(time_size + 1)?,
+        typecnt.checked_mul(6)?,
+        charcnt,
+        leapcnt.checked_mul(time_size + 4)?,
+        isstdcnt,
+        isutcnt,
+    ]
+    .into_iter()
+    .try_fold(0usize, usize::checked_add)?;
+    Some(Header {
+        version,
+        timecnt,
+        typecnt,
+        data_len,
+    })
 }
 
-/// The zone in one data block, and the block's length.
-fn block(data: &[u8], header: &Header, time_size: usize) -> Option<(Zone, usize)> {
-    let len = header.len_for(time_size)?;
-    let data = data.get(..len)?;
+/// The zone in one data block.
+fn block(data: &[u8], header: &Header, time_size: usize) -> Option<Zone> {
+    let data = data.get(..header.data_len)?;
     let times = data.get(..header.timecnt * time_size)?;
     let indices = data.get(times.len()..times.len() + header.timecnt)?;
     let types_at = times.len() + indices.len();
@@ -268,12 +249,11 @@ fn block(data: &[u8], header: &Header, time_size: usize) -> Option<(Zone, usize)
         }
         transitions.push((when, offset(usize::from(index))?));
     }
-    let zone = Zone {
+    Some(Zone {
         transitions,
         initial: offset(0)?,
         rule: None,
-    };
-    Some((zone, len))
+    })
 }
 
 /// A POSIX `TZ` rule: a standard offset and, optionally, daylight saving
@@ -389,9 +369,9 @@ fn parse_rule(text: &str) -> Option<Rule> {
 
 /// A zone abbreviation: three or more letters, or `<...>`.
 fn name(rest: &mut &[u8]) -> Option<()> {
-    let len = if rest.first() == Some(&b'<') {
-        let close = rest.iter().position(|&byte| byte == b'>')?;
-        let inner = &rest[1..close];
+    if let Some(after) = rest.strip_prefix(b"<") {
+        let close = after.iter().position(|&byte| byte == b'>')?;
+        let (inner, tail) = after.split_at_checked(close)?;
         if inner.len() < 3
             || !inner
                 .iter()
@@ -399,7 +379,7 @@ fn name(rest: &mut &[u8]) -> Option<()> {
         {
             return None;
         }
-        close + 1
+        *rest = tail.strip_prefix(b">")?;
     } else {
         let len = rest
             .iter()
@@ -408,38 +388,32 @@ fn name(rest: &mut &[u8]) -> Option<()> {
         if len < 3 {
             return None;
         }
-        len
-    };
-    *rest = &rest[len..];
+        *rest = rest.get(len..)?;
+    }
     Some(())
 }
 
 /// `[+-]hh[:mm[:ss]]` as seconds, hours at most `max_hours`.
 fn hms(rest: &mut &[u8], max_hours: i64) -> Option<i32> {
-    let sign = match rest.first() {
-        Some(b'-') => {
-            *rest = &rest[1..];
-            -1
-        }
-        Some(b'+') => {
-            *rest = &rest[1..];
-            1
-        }
-        _ => 1,
+    let (sign, tail) = match rest.split_first() {
+        Some((b'-', tail)) => (-1, tail),
+        Some((b'+', tail)) => (1, tail),
+        _ => (1, *rest),
     };
+    *rest = tail;
     let mut total = 0;
-    for (part, max, limit) in [(0, max_hours, 3), (1, 59, 2), (2, 59, 2)] {
-        if part > 0 {
-            match rest.strip_prefix(b":") {
-                Some(after) => *rest = after,
-                None => break,
-            }
+    for (scale, max, limit) in [(3600, max_hours, 3), (60, 59, 2), (1, 59, 2)] {
+        if scale < 3600 {
+            let Some(after) = rest.strip_prefix(b":") else {
+                break;
+            };
+            *rest = after;
         }
         let value = number(rest, limit)?;
         if value > max {
             return None;
         }
-        total += value * [3600, 60, 1][part];
+        total += value * scale;
     }
     i32::try_from(sign * total).ok()
 }
@@ -450,33 +424,30 @@ fn number(rest: &mut &[u8], limit: usize) -> Option<i64> {
     if len == 0 || len > limit {
         return None;
     }
-    let value = std::str::from_utf8(&rest[..len]).ok()?.parse().ok()?;
-    *rest = &rest[len..];
+    let (digits, tail) = rest.split_at_checked(len)?;
+    let value = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    *rest = tail;
     Some(value)
 }
 
 /// `date[/time]`, the time 02:00 when absent.
 fn transition(rest: &mut &[u8]) -> Option<(Date, i32)> {
-    let date = match rest.first()? {
-        b'J' => {
-            *rest = &rest[1..];
-            let n = number(rest, 3)?;
-            (1..=365).contains(&n).then_some(Date::Julian(n))?
-        }
-        b'M' => {
-            *rest = &rest[1..];
-            let month = number(rest, 2)?;
-            *rest = rest.strip_prefix(b".")?;
-            let week = number(rest, 1)?;
-            *rest = rest.strip_prefix(b".")?;
-            let weekday = number(rest, 1)?;
-            ((1..=12).contains(&month) && (1..=5).contains(&week) && weekday <= 6)
-                .then_some(Date::Month(month, week, weekday))?
-        }
-        _ => {
-            let n = number(rest, 3)?;
-            (n <= 365).then_some(Date::Ordinal(n))?
-        }
+    let date = if let Some(after) = rest.strip_prefix(b"J") {
+        *rest = after;
+        let n = number(rest, 3)?;
+        (1..=365).contains(&n).then_some(Date::Julian(n))?
+    } else if let Some(after) = rest.strip_prefix(b"M") {
+        *rest = after;
+        let month = number(rest, 2)?;
+        *rest = rest.strip_prefix(b".")?;
+        let week = number(rest, 1)?;
+        *rest = rest.strip_prefix(b".")?;
+        let weekday = number(rest, 1)?;
+        ((1..=12).contains(&month) && (1..=5).contains(&week) && weekday <= 6)
+            .then_some(Date::Month(month, week, weekday))?
+    } else {
+        let n = number(rest, 3)?;
+        (n <= 365).then_some(Date::Ordinal(n))?
     };
     let time = match rest.strip_prefix(b"/") {
         Some(after) => {

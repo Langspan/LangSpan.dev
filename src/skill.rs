@@ -19,10 +19,10 @@ use std::{
 /// The text every host's form carries unchanged.
 pub const SOURCE: &str = include_str!("skill.md");
 /// The skill's name, which is also its folder name for Claude Code.
-pub const NAME: &str = "langspan";
+const NAME: &str = "langspan";
 /// When a host should use it. No double quote or backslash: it is written
 /// as a YAML double-quoted string.
-pub const DESCRIPTION: &str = "How to respond to the briefings, refusals and alerts LangSpan sends while other agent sessions work in this repository.";
+const DESCRIPTION: &str = "How to respond to the briefings, refusals and alerts LangSpan sends while other agent sessions work in this repository.";
 const MARK: &str = "<!-- langspan-managed:skill:v1 -->";
 const BEGIN: &str = "<!-- langspan-managed:skill:v1 begin -->";
 const END: &str = "<!-- langspan-managed:skill:v1 end -->";
@@ -44,29 +44,20 @@ pub const MESSAGES: [&str; 12] = [
     crate::formatter::NOTICE,
 ];
 
-/// The most a host's form may hold. Claude Code's skill documentation and
-/// Cursor's rules documentation each advise under 500 lines; Codex reads at
-/// most 32 KiB of its combined AGENTS files (`project_doc_max_bytes`,
-/// [`CODEX_CHAIN_MAX_BYTES`]), which the owner's text shares; Antigravity's
-/// rules documentation allows 24,000 bytes per file. LangSpan keeps every
-/// form within all of them, and within 8 KiB of its own.
-pub const MAX_LINES: usize = 500;
-pub const MAX_BYTES: usize = 8 * 1024;
-
 /// The hosts `langspan install --skill` writes the skill for, at user level.
 /// Cursor's form is a project rule: `hooks install cursor --skill` writes it.
 /// Antigravity reads it as a rule at either level.
-pub const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
+pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
 
 /// The hosts `hooks install HOST --skill` writes the skill for, in the
 /// project.
-pub const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravity];
+pub(crate) const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravity];
 
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
 /// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, `~/.gemini` for
 /// a removed Gemini CLI section, or where the host's own variable moves
 /// it), or for Cursor the project root.
-/// For a project's Antigravity rule, see [`project_path`].
+/// For a project's Antigravity rule, see `project_path`.
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
         // The Hermes agent reads the same `skills/<name>/SKILL.md` layout.
@@ -84,7 +75,7 @@ pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
 }
 
 /// Where `vendor` reads the skill as a rule of the project at `root`.
-pub fn project_path(vendor: Vendor, root: &Path) -> PathBuf {
+pub(crate) fn project_path(vendor: Vendor, root: &Path) -> PathBuf {
     match vendor {
         Vendor::Antigravity => path(vendor, &root.join(".agents")),
         _ => path(vendor, root),
@@ -99,47 +90,37 @@ fn whole(vendor: Vendor) -> bool {
     )
 }
 
-fn note(vendor: Vendor) -> &'static str {
-    match vendor {
-        Vendor::ClaudeCode | Vendor::Hermes => {
-            "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->"
-        }
-        Vendor::Cursor => {
-            "<!-- Written by `langspan hooks install cursor --skill`; `langspan hooks remove cursor` removes this file. -->"
-        }
-        Vendor::Codex | Vendor::Gemini => {
-            "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this section. -->"
-        }
-        Vendor::Antigravity => {
-            "<!-- Written by `langspan install --skill` or `langspan hooks install antigravity --skill`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->"
-        }
-    }
-}
-
 /// The skill in `vendor`'s format: the whole file for Claude Code, Cursor
 /// and Antigravity, the marked section for Codex (and for the Gemini CLI
 /// section that `uninstall` removes).
 pub fn render(vendor: Vendor) -> String {
-    let note = note(vendor);
-    match vendor {
-        Vendor::ClaudeCode | Vendor::Hermes => format!(
-            "---\nname: {NAME}\ndescription: \"{DESCRIPTION}\"\n---\n{MARK}\n{note}\n\n{SOURCE}"
+    let (front, note) = match vendor {
+        Vendor::ClaudeCode | Vendor::Hermes => (
+            format!("name: {NAME}\ndescription: \"{DESCRIPTION}\""),
+            "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->",
         ),
-        Vendor::Cursor => format!(
-            "---\ndescription: \"{DESCRIPTION}\"\nalwaysApply: true\n---\n{MARK}\n{note}\n\n{SOURCE}"
+        Vendor::Cursor => (
+            format!("description: \"{DESCRIPTION}\"\nalwaysApply: true"),
+            "<!-- Written by `langspan hooks install cursor --skill`; `langspan hooks remove cursor` removes this file. -->",
         ),
-        Vendor::Codex | Vendor::Gemini => format!("{BEGIN}\n{note}\n\n{SOURCE}{END}\n"),
         // A rule file without valid frontmatter and a known `trigger` is
         // discarded silently; `always_on` puts it in every turn.
-        Vendor::Antigravity => format!(
-            "---\ntrigger: always_on\ndescription: \"{DESCRIPTION}\"\n---\n{MARK}\n{note}\n\n{SOURCE}"
+        Vendor::Antigravity => (
+            format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
+            "<!-- Written by `langspan install --skill` or `langspan hooks install antigravity --skill`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
         ),
-    }
+        Vendor::Codex | Vendor::Gemini => {
+            return format!(
+                "{BEGIN}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
+            );
+        }
+    };
+    format!("---\n{front}\n---\n{MARK}\n{note}\n\n{SOURCE}")
 }
 
 /// Whether the skill is in a file, as `doctor` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
+pub(crate) enum State {
     Absent,
     /// Exactly what this version writes.
     Current,
@@ -153,25 +134,23 @@ pub enum State {
 /// The state of the skill in a file holding `existing` (`None`: absent).
 /// A whole file without LangSpan's mark, or a section file whose markers
 /// are broken, is an error: it is not LangSpan's to change.
-pub fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, String> {
+pub(crate) fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, String> {
     let Some(text) = existing else {
         return Ok(State::Absent);
     };
     let ours = if whole(vendor) {
         if !text.lines().any(|line| line == MARK) {
-            return Err(foreign(vendor));
+            return Err(format!(
+                "this file exists and was not written by LangSpan, so {} would not be LangSpan's skill; nothing was changed. Rename or remove it, then run this again",
+                vendor.name()
+            ));
         }
         text
     } else {
-        let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        let Some((begin, end)) = section(&lines)? else {
+        let Some((_, ours, _)) = split_section(text)? else {
             return Ok(State::Absent);
         };
-        return Ok(if lines[begin..=end].concat() == render(vendor) {
-            State::Current
-        } else {
-            State::Outdated
-        });
+        ours
     };
     Ok(if ours == render(vendor) {
         State::Current
@@ -180,31 +159,25 @@ pub fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, String> {
     })
 }
 
-fn foreign(vendor: Vendor) -> String {
-    format!(
-        "this file exists and was not written by LangSpan, so {} would not be LangSpan's skill; nothing was changed. Rename or remove it, then run this again",
-        vendor.name()
-    )
-}
-
-/// LangSpan's section, by line index (end inclusive), if there is one.
-fn section(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
-    let mut begin = None;
-    let mut found = None;
-    for (index, line) in lines.iter().enumerate() {
+/// Splits `text` around LangSpan's section into `(before, section, after)`.
+fn split_section(text: &str) -> Result<Option<(&str, &str, &str)>, String> {
+    let (mut pos, mut begin, mut found) = (0, None, None);
+    for line in text.split_inclusive('\n') {
+        let next = pos + line.len();
         match line.trim_end_matches(['\n', '\r']).trim() {
             BEGIN if begin.is_some() || found.is_some() => {
                 return Err("the file has more than one LangSpan skill section; nothing was changed. Remove the extra one by hand".into());
             }
-            BEGIN => begin = Some(index),
+            BEGIN => begin = Some(pos),
             END => match begin.take() {
-                Some(start) => found = Some((start, index)),
+                Some(start) => found = Some((start, next)),
                 None => {
                     return Err("the file has a LangSpan skill end marker without its start; nothing was changed".into());
                 }
             },
             _ => {}
         }
+        pos = next;
     }
     if begin.is_some() {
         return Err(
@@ -212,54 +185,40 @@ fn section(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
                 .into(),
         );
     }
-    Ok(found)
+    Ok(found.and_then(|(s, e)| Some((text.get(..s)?, text.get(s..e)?, text.get(e..)?))))
 }
 
 /// The file's content with the skill written (`install`) or removed, from
 /// what it holds now (`existing`, `None`: absent). `None` means the file
 /// should not exist. Outside LangSpan's file or section nothing changes.
-pub fn plan(
-    vendor: Vendor,
-    existing: Option<&str>,
-    install: bool,
-) -> Result<Option<String>, String> {
-    let current = state(vendor, existing);
+fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<String>, String> {
     if whole(vendor) {
-        return match (current, install) {
+        return match (state(vendor, existing), install) {
             (Err(error), true) => Err(error),
             (Err(_), false) => Ok(existing.map(str::to_owned)),
             (Ok(_), true) => Ok(Some(render(vendor))),
             (Ok(_), false) => Ok(None),
         };
     }
-    current?;
     let text = existing.unwrap_or("");
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let planned = match (section(&lines)?, install) {
-        (Some((begin, end)), true) => format!(
-            "{}{}{}",
-            lines[..begin].concat(),
-            render(vendor),
-            lines[end + 1..].concat()
-        ),
-        (Some((begin, end)), false) => {
-            let mut before = lines[..begin].concat();
-            let after = lines[end + 1..].concat();
+    let planned = match (split_section(text)?, install) {
+        (Some((before, _, after)), true) => format!("{before}{}{after}", render(vendor)),
+        (Some((before, _, after)), false) => {
             // Undo the blank separator install adds before a section at the end.
-            if after.is_empty() && before.ends_with("\n\n") {
-                before.pop();
-            }
-            before + &after
+            let before = if after.is_empty() && before.ends_with("\n\n") {
+                before.strip_suffix('\n').unwrap_or(before)
+            } else {
+                before
+            };
+            format!("{before}{after}")
         }
         (None, true) => {
-            let mut out = text.to_owned();
-            if !out.is_empty() {
-                if !out.ends_with('\n') {
-                    out.push('\n');
-                }
-                out.push('\n');
-            }
-            out + &render(vendor)
+            let sep = match text {
+                "" => "",
+                t if t.ends_with('\n') => "\n",
+                _ => "\n\n",
+            };
+            format!("{text}{sep}{}", render(vendor))
         }
         (None, false) => return Ok(existing.map(str::to_owned)),
     };
@@ -268,21 +227,21 @@ pub fn plan(
 }
 
 /// One file's planned change, made from the bytes it held when planned.
-pub struct FilePlan {
-    pub vendor: Vendor,
-    pub path: PathBuf,
-    pub install: bool,
-    pub original: Option<Vec<u8>>,
-    pub planned: Option<String>,
+pub(crate) struct FilePlan {
+    pub(crate) vendor: Vendor,
+    pub(crate) path: PathBuf,
+    install: bool,
+    pub(crate) original: Option<Vec<u8>>,
+    pub(crate) planned: Option<String>,
 }
 
 impl FilePlan {
-    pub fn unchanged(&self) -> bool {
+    pub(crate) fn unchanged(&self) -> bool {
         self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
     }
 
     /// What a dry run prints for this change.
-    pub fn shown(&self) -> String {
+    pub(crate) fn shown(&self) -> String {
         match &self.planned {
             Some(text) => format!(
                 "{} would become ({} bytes):\n{}",
@@ -296,7 +255,7 @@ impl FilePlan {
 
     /// Write or remove the file, unless it changed since it was planned.
     /// Returns false when it already matched.
-    pub fn apply(&self) -> Result<bool, crate::Error> {
+    pub(crate) fn apply(&self) -> Result<bool, crate::Error> {
         let path = &self.path;
         if self.planned.is_some() {
             let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
@@ -347,20 +306,20 @@ fn unmanaged(path: &Path) -> bool {
 /// Plan the skill's file for `vendor` at `path`. Every refusal is raised
 /// here, before anything is written. Installing through a symlink is
 /// refused; removing leaves a symlink untouched.
-pub fn plan_file(vendor: Vendor, path: &Path, install: bool) -> Result<FilePlan, crate::Error> {
-    if !install && unmanaged(path) {
-        return Ok(FilePlan {
-            vendor,
-            path: path.to_owned(),
-            install,
-            original: None,
-            planned: None,
-        });
-    }
-    let original = install::read_bytes(path)?;
-    let existing = install::parse_text(path, original.as_deref())?;
-    let planned = plan(vendor, existing.as_deref(), install)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+pub(crate) fn plan_file(
+    vendor: Vendor,
+    path: &Path,
+    install: bool,
+) -> Result<FilePlan, crate::Error> {
+    let (original, planned) = if !install && unmanaged(path) {
+        (None, None)
+    } else {
+        let original = install::read_bytes(path)?;
+        let existing = install::parse_text(path, original.as_deref())?;
+        let planned = plan(vendor, existing.as_deref(), install)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        (original, planned)
+    };
     Ok(FilePlan {
         vendor,
         path: path.to_owned(),
@@ -371,7 +330,7 @@ pub fn plan_file(vendor: Vendor, path: &Path, install: bool) -> Result<FilePlan,
 }
 
 /// The state of the skill in the file at `path`, for `doctor`.
-pub fn file_state(vendor: Vendor, path: &Path) -> Result<State, String> {
+pub(crate) fn file_state(vendor: Vendor, path: &Path) -> Result<State, String> {
     if unmanaged(path) {
         return Ok(State::Unmanaged);
     }
@@ -383,14 +342,13 @@ pub fn file_state(vendor: Vendor, path: &Path) -> Result<State, String> {
 /// (`project_doc_max_bytes`). The limit is for the combined chain, every
 /// AGENTS file Codex reads together, so LangSpan's section shares it with
 /// the owner's own text.
-pub const CODEX_CHAIN_MAX_BYTES: usize = 32 * 1024;
+const CODEX_CHAIN_MAX_BYTES: usize = 32 * 1024;
 
 /// How many bytes of `text` come before the end of LangSpan's section, if
 /// it holds one.
-pub fn bytes_through_section(text: &str) -> Option<usize> {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let (_, end) = section(&lines).ok()??;
-    Some(lines[..=end].iter().map(|line| line.len()).sum())
+fn bytes_through_section(text: &str) -> Option<usize> {
+    let (before, ours, _) = split_section(text).ok()??;
+    Some(before.len() + ours.len())
 }
 
 /// Why Codex would not read all of LangSpan's section in its user
@@ -398,7 +356,7 @@ pub fn bytes_through_section(text: &str) -> Option<usize> {
 /// instead, or the text up to the section's end is past the chain's
 /// default limit on its own. Project files Codex adds to the chain share
 /// the same limit; this does not measure them.
-pub fn codex_unread(dir: &Path) -> Option<String> {
+pub(crate) fn codex_unread(dir: &Path) -> Option<String> {
     let path = path(Vendor::Codex, dir);
     let text = install::read_text(&path).ok()??;
     let through = bytes_through_section(&text)?;
@@ -437,20 +395,29 @@ pub fn tools() -> Vec<&'static str> {
         .collect()
 }
 
-/// The messages the skill quotes: each `"LangSpan…"` in double quotes.
-pub fn quotes() -> Vec<String> {
-    let flat = SOURCE.split_whitespace().collect::<Vec<_>>().join(" ");
-    flat.split('"')
-        .skip(1)
-        .step_by(2)
-        .filter(|quote| quote.starts_with("LangSpan"))
-        .map(str::to_owned)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The most a host's form may hold. Claude Code's skill documentation and
+    /// Cursor's rules documentation each advise under 500 lines; Codex reads at
+    /// most 32 KiB of its combined AGENTS files (`project_doc_max_bytes`),
+    /// which the owner's text shares; Antigravity's rules documentation allows
+    /// 24,000 bytes per file. LangSpan keeps every form within all of them, and
+    /// within 8 KiB of its own.
+    const MAX_LINES: usize = 500;
+    const MAX_BYTES: usize = 8 * 1024;
+
+    /// The messages the skill quotes: each `"LangSpan…"` in double quotes.
+    fn quotes() -> Vec<String> {
+        let flat = SOURCE.split_whitespace().collect::<Vec<_>>().join(" ");
+        flat.split('"')
+            .skip(1)
+            .step_by(2)
+            .filter(|quote| quote.starts_with("LangSpan"))
+            .map(str::to_owned)
+            .collect()
+    }
 
     const OWNER: &str = "# My notes\n\nUse tabs.\n";
     /// What to do when a form is over a host's limit. The limit comes from

@@ -42,15 +42,7 @@ pub const SKILLS: [TaskSkill; 3] = [
     },
 ];
 
-/// The most one task skill may hold.
-pub const MAX_BYTES: usize = 4 * 1024;
-
 const MARK: &str = "<!-- langspan-managed:task-skill:v1 -->";
-
-/// Where Claude Code reads `skill` under its configuration directory `dir`.
-pub fn path(skill: &TaskSkill, dir: &Path) -> PathBuf {
-    dir.join("skills").join(skill.name).join("SKILL.md")
-}
 
 /// The whole file this version writes.
 pub fn render(skill: &TaskSkill) -> String {
@@ -61,20 +53,20 @@ pub fn render(skill: &TaskSkill) -> String {
 }
 
 /// One file's planned change, made from the bytes it held when planned.
-pub struct Plan {
-    pub path: PathBuf,
-    pub original: Option<Vec<u8>>,
-    pub planned: Option<String>,
+pub(crate) struct Plan {
+    pub(crate) path: PathBuf,
+    pub(crate) original: Option<Vec<u8>>,
+    pub(crate) planned: Option<String>,
 }
 
 impl Plan {
-    pub fn unchanged(&self) -> bool {
+    pub(crate) fn unchanged(&self) -> bool {
         self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
     }
 
     /// What a dry run prints: the file's path and size, and with `full` its
     /// text, as `setup --verbose` shows every file.
-    pub fn shown(&self, full: bool) -> String {
+    pub(crate) fn shown(&self, full: bool) -> String {
         match &self.planned {
             Some(text) if full => format!(
                 "{} would become ({} bytes):\n{}",
@@ -93,7 +85,7 @@ impl Plan {
 
     /// Write or remove the file, unless it changed since it was planned.
     /// Returns false when it already matched.
-    pub fn apply(&self, skill: &TaskSkill) -> Result<bool, crate::Error> {
+    pub(crate) fn apply(&self, skill: &TaskSkill) -> Result<bool, crate::Error> {
         let path = &self.path;
         if self.planned.is_some() {
             let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
@@ -140,42 +132,42 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
 /// Plan `skill` at `path`. Every refusal is raised here, before anything is
 /// written. Installing over a file LangSpan did not write, or through a
 /// symlink, is refused; removing leaves such a file as it is.
-pub fn plan_file(skill: &TaskSkill, path: &Path, install: bool) -> Result<Plan, crate::Error> {
-    let untouched = Plan {
-        path: path.to_owned(),
+fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, crate::Error> {
+    let untouched = |path| Plan {
+        path,
         original: None,
         planned: None,
     };
-    if !install && fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
-        return Ok(untouched);
+    if !install && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+        return Ok(untouched(path));
     }
-    let original = install::read_bytes(path)?;
-    let existing = install::parse_text(path, original.as_deref())?;
-    let foreign = refuse_foreign(path, existing.as_deref());
-    let planned = if install {
-        foreign?;
-        Some(render(skill))
-    } else if foreign.is_err() {
+    let original = install::read_bytes(&path)?;
+    let existing = install::parse_text(&path, original.as_deref())?;
+    let planned = match (refuse_foreign(&path, existing.as_deref()), install) {
+        (Err(error), true) => return Err(error),
         // Not LangSpan's: left as it is.
-        return Ok(untouched);
-    } else {
-        None
+        (Err(_), false) => return Ok(untouched(path)),
+        (Ok(()), true) => Some(render(skill)),
+        (Ok(()), false) => None,
     };
     Ok(Plan {
-        path: path.to_owned(),
+        path,
         original,
         planned,
     })
 }
 
 /// Every task skill's plan under Claude Code's configuration directory `dir`.
-pub fn plan_all(
+pub(crate) fn plan_all(
     dir: &Path,
     install: bool,
 ) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
     SKILLS
         .iter()
-        .map(|skill| Ok((skill, plan_file(skill, &path(skill, dir), install)?)))
+        .map(|skill| {
+            let path = dir.join("skills").join(skill.name).join("SKILL.md");
+            Ok((skill, plan_file(skill, path, install)?))
+        })
         .collect()
 }
 
@@ -195,25 +187,28 @@ pub fn tools() -> Vec<&'static str> {
     spans().filter(|s| s.starts_with("langspan_")).collect()
 }
 
-/// The messages the task skills quote, in double quotes.
-pub fn quotes() -> Vec<String> {
-    SKILLS
-        .iter()
-        .flat_map(|skill| {
-            let flat = skill.body.split_whitespace().collect::<Vec<_>>().join(" ");
-            flat.split('"')
-                .skip(1)
-                .step_by(2)
-                .filter(|quote| quote.starts_with("LangSpan"))
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The most one task skill may hold.
+    const MAX_BYTES: usize = 4 * 1024;
+
+    /// The messages the task skills quote, in double quotes.
+    fn quotes() -> Vec<String> {
+        SKILLS
+            .iter()
+            .flat_map(|skill| {
+                let flat = skill.body.split_whitespace().collect::<Vec<_>>().join(" ");
+                flat.split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .filter(|quote| quote.starts_with("LangSpan"))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
 
     #[test]
     fn each_skill_is_small_and_labels_outside_text_as_data() {
