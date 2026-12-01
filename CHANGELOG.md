@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/Langspan/LangSpan.dev/compare/v0.31.6...v0.32.0) (2026-12-01)
+
+
+### Features
+
+* land 7 change(s) from trunk ([#1020](https://github.com/Langspan/LangSpan.dev/issues/1020)) ([3336706](https://github.com/Langspan/LangSpan.dev/commit/33367061df6169d53fa2a99772d3ea40b18e7730))
+
 ## [0.31.6](https://github.com/Langspan/LangSpan.dev/compare/v0.31.5...v0.31.6) (2026-12-01)
 
 
