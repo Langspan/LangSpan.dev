@@ -935,8 +935,22 @@ pull request from it; it closes a failed one with its branch through `gh`.
 | Tampering | The push is a plain `git push` of a commit to a new ref, never forced, never to the default or integration branch; a refused push opens nothing. The commit is one the integration branch already holds. |
 | Repudiation | Git and GitHub record the push, the pull request and the close under the owner's sign-in. |
 | Information disclosure | The branch carries only commits already on the pushed integration branch. |
-| Denial of service | At most one snapshot is open; a new one is pushed only when none is open or the open one failed. Spent branches are deleted with their merge or close. |
+| Denial of service | A new snapshot can replace a failed one. It can also replace a conflicting snapshot whose name matches its commit once the new integration head contains the fetched default branch. Closing or merging deletes the spent branch. |
 | Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The default branch still changes only by GitHub's merge under its rules. |
+
+**Merging the default branch back** (issue #877). When the integration
+branch lacks the default branch's head, `promote` merges it in, in the
+object database under the push turn, and pushes the merge to the integration
+branch with the owner's Git credentials.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | The push turn's holder is the label `promote`; like every turn it is cooperative. |
+| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
+| Repudiation | The merge commit names both parents; Git and the remote record the push. |
+| Information disclosure | The merge carries only commits both branches already hold on the remote. |
+| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. |
+| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. |
 
 ## Automatic checks after a session's writes
 

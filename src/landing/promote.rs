@@ -14,6 +14,16 @@
 //! landing that arrives meanwhile is never merged unchecked. GitHub is
 //! reached through the person's own `gh`, which keeps every credential.
 //!
+//! The default branch is merged back into the integration branch (issue
+//! #877) whenever the integration branch lacks it: before a snapshot is
+//! opened, and again after a promotion is merged, so the next promotion and
+//! every landing start from what the default branch has (its squash
+//! commits, releases and their fixtures). The merge is made in the object
+//! database under the push turn, and pushed without force. A conflict goes
+//! the integration branch's way, its content and its side of a change
+//! against a deletion, since what the default branch has came from it; any
+//! other conflict pushes nothing and is reported.
+//!
 //! Small batches (issue #740): nothing holds a green branch back to gather
 //! more landings, so `--merge` asks for the merge the first time every check
 //! has passed. Each run reports its batch, the landings it carries and the
@@ -23,7 +33,11 @@
 //! `max_batch` warns the person.
 
 use super::gate;
-use crate::{git, integrate, value::gh};
+use crate::{
+    git,
+    integrate::{self, Merge, Wins},
+    value::gh,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -43,6 +57,9 @@ const MAX_FIXES: usize = 100;
 /// The most recent pull requests merged into the default branch read for
 /// the heads they took.
 const MERGED_READ: &str = "100";
+/// How long merging the default branch back waits for the push turn; the
+/// next run tries again.
+const MERGE_BACK_WAIT_S: u64 = 120;
 
 /// What `promote` found and did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,6 +84,26 @@ pub struct Promotion {
     /// otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<Line>,
+    /// What merging the default branch back into the integration branch
+    /// did; absent when the integration branch already had it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merged_back: Option<MergedBack>,
+}
+
+/// Merging the default branch back into the integration branch (issue
+/// #877).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum MergedBack {
+    /// `commit`, the merge of the default branch at `main`, was pushed to
+    /// the integration branch.
+    Merged { commit: String, main: String },
+    /// A conflict neither side's content settles, such as a rename against
+    /// a rename; nothing was pushed.
+    Conflict { main: String, paths: Vec<String> },
+    /// Not this run: the push turn stayed busy, the branch moved, or the
+    /// coordinator could not be asked. The next run tries again.
+    NotNow { reason: String },
 }
 
 /// A promotion's batch. Its size is the promotion's `changes`.
@@ -204,6 +241,8 @@ struct Open {
     #[serde(default)]
     head_ref_name: String,
     #[serde(default)]
+    mergeable: Option<String>,
+    #[serde(default)]
     status_check_rollup: Vec<Check>,
 }
 
@@ -251,6 +290,27 @@ struct Pull<'a> {
     body: &'a str,
 }
 
+impl Pull<'_> {
+    fn update(&self, open: &Open, number: &str, deadline: Instant) -> Result<bool, crate::Error> {
+        let changed = open.title != self.title || open.body.trim_end() != self.body.trim_end();
+        if changed {
+            let args = [
+                "pr",
+                "edit",
+                number,
+                "-R",
+                self.repository,
+                "--title",
+                self.title,
+                "--body",
+                self.body,
+            ];
+            call(self.gh, &args, deadline)?;
+        }
+        Ok(changed)
+    }
+}
+
 /// Open the pull request from `branch`, first pushing `head` to it when
 /// `push`: a new snapshot branch, never forced, since it names one commit.
 /// Returns its URL.
@@ -290,6 +350,8 @@ fn open_pull(
 /// of one head of the integration branch, so landings that arrive meanwhile
 /// don't restart its checks. One open snapshot is kept until its checks end;
 /// a failed one is recorded, closed and replaced by the newest head, `tip`.
+/// A conflicting snapshot can also be replaced when the new tip contains
+/// the default branch whose changes conflicted with it.
 /// Returns the head to promote, its branch, and whether that branch is yet
 /// to be pushed.
 #[allow(clippy::too_many_arguments)]
@@ -300,22 +362,30 @@ fn snapshot(
     repository: &str,
     into: &str,
     tip: &str,
+    main: &str,
     dry_run: bool,
     deadline: Instant,
 ) -> Result<(String, String, bool), crate::Error> {
-    Ok(match open_snapshot(gh, repository, into, deadline)? {
-        Some(open) if open.head_ref_oid != tip && not_passed(&open.status_check_rollup).1 => {
+    let new = || (tip.to_owned(), snapshot_branch(tip), true);
+    let Some(open) = open_snapshot(gh, repository, into, deadline)? else {
+        return Ok(new());
+    };
+    let failed = not_passed(&open.status_check_rollup).1;
+    let repaired = open.mergeable.as_deref() == Some("CONFLICTING")
+        && open.head_ref_name == snapshot_branch(&open.head_ref_oid)
+        && integrate::is_ancestor(root, main, tip, deadline)?;
+    if open.head_ref_oid == tip || !(failed || repaired) {
+        return Ok((open.head_ref_oid, open.head_ref_name, false));
+    }
+    if !dry_run {
+        if failed {
             let _ = record_line(state_dir, root, &open.head_ref_oid, true, deadline);
-            if !dry_run {
-                let number = open.number.to_string();
-                let args = ["pr", "close", &number, "-R", repository, "--delete-branch"];
-                call(gh, &args, deadline)?;
-            }
-            (tip.to_owned(), snapshot_branch(tip), true)
         }
-        Some(open) => (open.head_ref_oid, open.head_ref_name, false),
-        None => (tip.to_owned(), snapshot_branch(tip), true),
-    })
+        let number = open.number.to_string();
+        let args = ["pr", "close", &number, "-R", repository, "--delete-branch"];
+        call(gh, &args, deadline)?;
+    }
+    Ok(new())
 }
 
 /// The open pull request into `into` from a snapshot branch, if there is
@@ -326,7 +396,7 @@ fn open_snapshot(
     into: &str,
     deadline: Instant,
 ) -> Result<Option<Open>, crate::Error> {
-    let fields = "number,url,title,body,headRefOid,headRefName,statusCheckRollup";
+    let fields = "number,url,title,body,headRefOid,headRefName,mergeable,statusCheckRollup";
     let args = [
         "pr", "list", "-R", repository, "--base", into, "--state", "open", "--json", fields, "-L",
         "50",
@@ -655,6 +725,102 @@ fn landed(
     Ok((total, changes, fixes, oldest))
 }
 
+/// Merge the default branch `into` back into the integration branch `onto`
+/// when `onto` lacks it, under the push turn. `None` when it has it.
+fn merge_back(
+    state_dir: &Path,
+    root: &Path,
+    remote: &str,
+    onto: &str,
+    into: &str,
+) -> Option<MergedBack> {
+    let not_now = |reason: String| Some(MergedBack::NotNow { reason });
+    let deadline = Instant::now() + BUDGET;
+    let lacks = || -> Result<Option<(String, String)>, crate::Error> {
+        let tip = integrate::remote_tip(root, remote, onto, deadline)?;
+        let main = integrate::remote_tip(root, remote, into, deadline)?;
+        Ok((!integrate::is_ancestor(root, &main, &tip, deadline)?).then_some((tip, main)))
+    };
+    match lacks() {
+        Ok(None) => return None,
+        Ok(Some(_)) => {}
+        Err(e) => return not_now(format!("could not compare {onto} with {into}: {e}")),
+    }
+    let target = match crate::client::status_from(state_dir, &["workspaces"])
+        .map_err(crate::Error::from)
+        .and_then(|(state, _)| gate::registered(&state, root, deadline))
+    {
+        Ok((_, workspace_id)) => super::Target {
+            workspace_id,
+            remote: remote.to_owned(),
+            onto: onto.to_owned(),
+            name: "promote".into(),
+            branches: Vec::new(),
+            shape: integrate::Shape::default(),
+        },
+        Err(e) => return not_now(format!("the push turn needs the coordinator: {e}")),
+    };
+    let request_id = super::fresh_id("promote", "merge-back", &[into]);
+    let turn = super::with_turn(
+        state_dir,
+        &request_id,
+        &target,
+        None,
+        None,
+        MERGE_BACK_WAIT_S,
+        1,
+        |root, _, _, _| {
+            let deadline = Instant::now() + BUDGET;
+            // Fetched again under the turn: whatever landed meanwhile.
+            let tip = integrate::remote_tip(root, remote, onto, deadline)?;
+            let main = integrate::remote_tip(root, remote, into, deadline)?;
+            if integrate::is_ancestor(root, &main, &tip, deadline)? {
+                return Ok(None);
+            }
+            let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
+            if let Some(red) = super::line::red(&state, root, &tip, deadline)? {
+                return Ok(not_now(format!("the promotion line is stopped at {red}")));
+            }
+            let tree = match integrate::side_wins(root, &tip, &main, Wins::Ours, deadline)? {
+                Merge::Clean(tree) => tree,
+                Merge::Conflict { paths, .. } => {
+                    return Ok(Some(MergedBack::Conflict { main, paths }));
+                }
+            };
+            let message = format!("Merge {into} into {onto}");
+            let args = [
+                "commit-tree",
+                &tree,
+                "-p",
+                &tip,
+                "-p",
+                &main,
+                "-m",
+                &message,
+            ];
+            let made = git::output(root, &args, deadline, 128).map_err(|e| {
+                format!("{e}; a merge commit needs your Git user.name and user.email")
+            })?;
+            let commit = String::from_utf8_lossy(&made).trim().to_owned();
+            if !integrate::push(root, remote, onto, &commit, deadline)? {
+                return Ok(Some(MergedBack::NotNow {
+                    reason: format!(
+                        "{remote} refused the push of {commit} to {onto}, which moved; nothing was pushed"
+                    ),
+                }));
+            }
+            Ok(Some(MergedBack::Merged { commit, main }))
+        },
+    );
+    match turn {
+        Ok(Ok((Ok(done), _))) => done,
+        Ok(Ok((Err(e), _))) | Err(e) => not_now(format!("merging {into} into {onto} failed: {e}")),
+        Ok(Err(_busy)) => not_now(format!(
+            "the push turn for {onto} stayed busy for {MERGE_BACK_WAIT_S} s"
+        )),
+    }
+}
+
 /// Record for `land` that a check on `head` `failed`, or every one passed.
 fn record_line(state_dir: &Path, root: &Path, head: &str, failed: bool, deadline: Instant) -> Line {
     match super::line::record(state_dir, root, head, !failed, deadline) {
@@ -672,6 +838,27 @@ fn record_line(state_dir: &Path, root: &Path, head: &str, failed: bool, deadline
     }
 }
 
+/// Resolve the default branch, GitHub repository, and CLI for this remote.
+fn destination(
+    root: &Path,
+    remote: &str,
+    onto: &str,
+    deadline: Instant,
+) -> Result<(String, String, std::path::PathBuf), crate::Error> {
+    let into = integrate::ship::default_branch(root, remote, deadline)?;
+    if into == onto {
+        return Err(format!(".langspan/land.json names {onto:?}, the default branch of {remote}, as the integration branch: there is nothing to promote").into());
+    }
+    let url_key = format!("remote.{remote}.url");
+    let url = git::output(root, &["config", "--get", &url_key], deadline, 4096).unwrap_or_default();
+    let repository = gh::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
+        format!("{remote} is not a github.com remote; promote opens its pull request on GitHub through gh")
+    })?;
+    let gh = gh::find(std::env::var_os("PATH").as_deref())
+        .ok_or("promote needs the GitHub CLI, gh, on PATH and signed in (`gh auth login`); nothing was opened or merged")?;
+    Ok((into, repository, gh))
+}
+
 /// Open, update and with `merge` merge the promotion pull request of the
 /// checkout at `root`; with `dry_run`, only say what it would contain. When
 /// a check on its head failed, or every one passed, that verdict is recorded
@@ -685,17 +872,15 @@ pub fn promote(
     let deadline = Instant::now() + BUDGET;
     let config = gate::read(root, "HEAD", deadline)?;
     let (remote, onto) = (config.remote.as_str(), config.onto.as_str());
-    let into = integrate::ship::default_branch(root, remote, deadline)?;
-    if into == onto {
-        return Err(format!(".langspan/land.json names {onto:?}, the default branch of {remote}, as the integration branch: there is nothing to promote").into());
-    }
-    let url_key = format!("remote.{remote}.url");
-    let url = git::output(root, &["config", "--get", &url_key], deadline, 4096).unwrap_or_default();
-    let repository = gh::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
-        format!("{remote} is not a github.com remote; promote opens its pull request on GitHub through gh")
-    })?;
-    let gh = gh::find(std::env::var_os("PATH").as_deref())
-        .ok_or("promote needs the GitHub CLI, gh, on PATH and signed in (`gh auth login`); nothing was opened or merged")?;
+    let (into, repository, gh) = destination(root, remote, onto, deadline)?;
+    // Before anything is opened: the integration branch takes what the
+    // default branch has.
+    let merged_back = match dry_run {
+        true => None,
+        false => merge_back(state_dir, root, remote, onto, &into),
+    };
+    // Waiting for another landing's push turn has its own time budget.
+    let deadline = Instant::now() + BUDGET;
     let tip = integrate::remote_tip(root, remote, onto, deadline)?;
     let main = integrate::remote_tip(root, remote, &into, deadline)?;
     let (head, branch, pushed) = match config.snapshot {
@@ -707,6 +892,7 @@ pub fn promote(
             &repository,
             &into,
             &tip,
+            &main,
             dry_run,
             deadline,
         )?,
@@ -740,6 +926,7 @@ pub fn promote(
         batch: batch.clone(),
         result,
         line: None,
+        merged_back: merged_back.clone(),
     };
     if total == 0 {
         return Ok(done(Promoted::NothingToPromote));
@@ -768,34 +955,20 @@ pub fn promote(
             format!("gh pr list gave an answer that is not a list of pull requests: {e}")
         })?,
     };
+    let pull = Pull {
+        gh: &gh,
+        repository: &repository,
+        into: &into,
+        title: &title,
+        body: &body,
+    };
     let Some(open) = open.into_iter().next() else {
-        let pull = Pull {
-            gh: &gh,
-            repository: &repository,
-            into: &into,
-            title: &title,
-            body: &body,
-        };
         let url = open_pull(root, remote, &pull, &branch, &head, pushed, deadline)?;
         return Ok(done(Promoted::Opened { url }));
     };
     let url = shown(&open.url);
     let number = open.number.to_string();
-    let changed = open.title != title || open.body.trim_end() != body.trim_end();
-    if changed {
-        let args = [
-            "pr",
-            "edit",
-            &number,
-            "-R",
-            &repository,
-            "--title",
-            &title,
-            "--body",
-            &body,
-        ];
-        call(&gh, &args, deadline)?;
-    }
+    let changed = pull.update(&open, &number, deadline)?;
     let verdict = verdict(&gh, &repository, &into, &open.status_check_rollup, deadline);
     let decided = open.head_ref_oid == head && (verdict.1 || verdict.0.is_empty());
     let line = decided.then(|| record_line(state_dir, root, &head, verdict.1, deadline));
@@ -821,7 +994,13 @@ pub fn promote(
         }
         _ => {
             merge_pull(&gh, &repository, &number, &head, config.snapshot, deadline)?;
-            Ok(done(Promoted::MergeRequested { url, checks }))
+            // The promotion's squash commit, back on the integration branch.
+            let merged_back =
+                merge_back(state_dir, root, remote, onto, &into).or_else(|| merged_back.clone());
+            Ok(Promotion {
+                merged_back,
+                ..done(Promoted::MergeRequested { url, checks })
+            })
         }
     }
 }
