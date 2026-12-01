@@ -42,7 +42,7 @@ const PROMPT_LIMIT: u64 = 256 << 10;
 const CURSOR_ARG_LIMIT: usize = 64 << 10;
 const SETTINGS_LIMIT: u64 = 1 << 20;
 /// A line of the prompt template that starts the part given only on a retry.
-pub(crate) const RETRY_MARKER: &str = "<!-- retry -->";
+const RETRY_MARKER: &str = "<!-- retry -->";
 /// Words in a title that make an untyped issue an enabler (tests, CI,
 /// refactoring), matched whole and without case.
 const ENABLER_WORDS: [&str; 8] = [
@@ -59,14 +59,14 @@ const LANDED_COMMITS: &str = "-300";
 
 /// One line of the queue file: an issue and the issues it waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Entry {
-    pub(crate) issue: u64,
-    pub(crate) needs: Vec<u64>,
+struct Entry {
+    issue: u64,
+    needs: Vec<u64>,
 }
 
 /// The class of work an issue is, as the work-mix policy names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Class {
+enum Class {
     Feature,
     Bug,
     Enabler,
@@ -74,32 +74,33 @@ pub(crate) enum Class {
 
 /// What a pass keeps of an open issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Issue {
-    pub(crate) labels: Vec<String>,
-    pub(crate) class: Class,
-    pub(crate) epic: bool,
+struct Issue {
+    labels: Vec<String>,
+    class: Class,
+    epic: bool,
 }
 
 impl Issue {
     /// From GitHub's label names and title; the title is not kept.
-    pub(crate) fn new(labels: Vec<String>, title: &str) -> Self {
+    fn new(labels: Vec<String>, title: &str) -> Self {
         let has = |name: &str| labels.iter().any(|label| label == name);
-        let words: Vec<String> = title
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .map(str::to_ascii_lowercase)
-            .collect();
+        let has_word = |words: &[&str]| {
+            title
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| words.iter().any(|k| w.eq_ignore_ascii_case(k)))
+        };
         let class = if has("bug") || has("type: bug") {
             Class::Bug
         } else if has("type: enabler") {
             Class::Enabler
         } else if has("type: story") {
             Class::Feature
-        } else if words.iter().any(|w| ENABLER_WORDS.contains(&w.as_str())) {
+        } else if has_word(&ENABLER_WORDS) {
             Class::Enabler
         } else {
             Class::Feature
         };
-        let epic = has("type: epic") || words.iter().any(|w| w == "epic");
+        let epic = has("type: epic") || has_word(&["epic"]);
         Self {
             labels,
             class,
@@ -112,8 +113,10 @@ impl Issue {
     }
 
     fn area(&self) -> Option<&str> {
-        let label = self.labels.iter().find(|l| l.starts_with("area:"))?;
-        Some(label.as_str())
+        self.labels
+            .iter()
+            .find(|l| l.starts_with("area:"))
+            .map(String::as_str)
     }
 }
 
@@ -126,22 +129,22 @@ pub struct Models {
 }
 
 /// What `choose` decides from.
-pub(crate) struct Input<'a> {
-    pub(crate) queue: &'a [Entry],
-    pub(crate) open: &'a BTreeMap<u64, Issue>,
+struct Input<'a> {
+    queue: &'a [Entry],
+    open: &'a BTreeMap<u64, Issue>,
     /// Issues a commit on the integration branch says it fixes.
-    pub(crate) landed: &'a BTreeSet<u64>,
+    landed: &'a BTreeSet<u64>,
     /// Issues the owner parked; none starts.
-    pub(crate) parked: &'a BTreeSet<u64>,
+    parked: &'a BTreeSet<u64>,
     /// The issue each working agent names, `None` for one that names none.
-    pub(crate) working: &'a [Option<u64>],
+    working: &'a [Option<u64>],
     /// Earlier starts of each issue.
-    pub(crate) attempts: &'a BTreeMap<u64, u32>,
-    pub(crate) max: usize,
+    attempts: &'a BTreeMap<u64, u32>,
+    max: usize,
     /// Feature, bug and enabler shares in percent.
-    pub(crate) mix: [u64; 3],
-    pub(crate) per_area: Option<u64>,
-    pub(crate) models: &'a Models,
+    mix: [u64; 3],
+    per_area: Option<u64>,
+    models: &'a Models,
 }
 
 /// An agent to start.
@@ -156,7 +159,7 @@ pub struct Pick {
 
 /// For each queued issue looked at, in queue order, the agent to start or
 /// why none starts. Looking stops once every slot is taken.
-pub(crate) fn choose(input: &Input) -> Vec<(u64, Result<Pick, String>)> {
+fn choose(input: &Input) -> Vec<(u64, Result<Pick, String>)> {
     let mut working: Vec<Option<u64>> = input.working.to_vec();
     let mut verdicts = Vec::new();
     for entry in input.queue {
@@ -239,7 +242,7 @@ fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick
 
 /// The queue file: one issue a line, `ISSUE [NEEDS]`, where NEEDS is `-` or
 /// issue numbers separated by commas; `#` starts a comment line.
-pub(crate) fn parse_queue(text: &str) -> Result<Vec<Entry>, Error> {
+fn parse_queue(text: &str) -> Result<Vec<Entry>, Error> {
     let number = |word: &str, line: usize| -> Result<u64, Error> {
         (word.parse::<u64>().ok())
             .filter(|n| *n > 0)
@@ -275,17 +278,12 @@ pub(crate) fn parse_queue(text: &str) -> Result<Vec<Entry>, Error> {
 /// The prompt for `pick` from `template`: `{issue}`, `{repo}`, `{attempt}`
 /// and `{log}` (the last attempt's output log) filled in, and the text from
 /// a `RETRY_MARKER` line on given only on a retry.
-pub(crate) fn render(template: &str, pick: &Pick, repo: &str, log: &str) -> String {
-    let mut text = String::new();
-    for line in template.split_inclusive('\n') {
-        if line.trim_end() == RETRY_MARKER {
-            if pick.attempt == 1 {
-                break;
-            }
-            continue;
-        }
-        text.push_str(line);
-    }
+fn render(template: &str, pick: &Pick, repo: &str, log: &str) -> String {
+    let text: String = template
+        .split_inclusive('\n')
+        .take_while(|line| pick.attempt > 1 || line.trim_end() != RETRY_MARKER)
+        .filter(|line| line.trim_end() != RETRY_MARKER)
+        .collect();
     text.replace("{issue}", &pick.issue.to_string())
         .replace("{repo}", repo)
         .replace("{attempt}", &pick.attempt.to_string())
@@ -294,32 +292,30 @@ pub(crate) fn render(template: &str, pick: &Pick, repo: &str, log: &str) -> Stri
 
 /// Up to `count` open issues not in `present`, highest priority first by
 /// their labels, then oldest first. Epics and held issues are left out.
-pub(crate) fn refill(
-    open: &BTreeMap<u64, Issue>,
-    present: &BTreeSet<u64>,
-    count: usize,
-) -> Vec<u64> {
-    let score = |issue: &Issue| {
-        [
-            ("P1", 40),
-            ("P2", 20),
-            ("moscow: must", 30),
-            ("moscow: should", 15),
-            ("roadmap", 10),
-            ("bug", 8),
-        ]
+fn refill(open: &BTreeMap<u64, Issue>, present: &BTreeSet<u64>, count: usize) -> Vec<u64> {
+    const WEIGHTS: [(&str, u32); 6] = [
+        ("P1", 40),
+        ("P2", 20),
+        ("moscow: must", 30),
+        ("moscow: should", 15),
+        ("roadmap", 10),
+        ("bug", 8),
+    ];
+    let mut ranked: Vec<(u32, u64)> = open
         .iter()
-        .filter(|(label, _)| issue.has(label))
-        .map(|(_, points)| points)
-        .sum::<u32>()
-    };
-    let mut ranked: Vec<(u32, u64)> = (open.iter())
         .filter(|(n, issue)| {
             !present.contains(n) && !issue.epic && !HELD_LABELS.iter().any(|l| issue.has(l))
         })
-        .map(|(n, issue)| (score(issue), *n))
+        .map(|(&n, issue)| {
+            let score = WEIGHTS
+                .iter()
+                .filter(|(label, _)| issue.has(label))
+                .map(|(_, pts)| *pts)
+                .sum();
+            (score, n)
+        })
         .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    ranked.sort_by_key(|&(score, n)| (std::cmp::Reverse(score), n));
     ranked.into_iter().take(count).map(|(_, n)| n).collect()
 }
 
@@ -355,26 +351,16 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
         .collect()
 }
 
-fn append(state_dir: &Path, started: &Started) -> Result<(), Error> {
-    let dir = state_dir.join(DIR);
-    local::private_directory(&dir)?;
-    let mut file = local::private_file(&dir.join(RECORDS), true)?;
-    std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))?;
-    let mut line = serde_json::to_vec(started)?;
-    line.push(b'\n');
-    file.write_all(&line)?;
-    Ok(())
-}
-
 /// The records whose host process still runs, or whose state could not be
 /// read, which counts as running.
 pub fn running(records: &[Started]) -> Vec<&Started> {
-    let live: Vec<&Started> = records.iter().filter(|r| r.process.is_some()).collect();
-    let processes: Vec<ProcessIdentity> = live.iter().filter_map(|r| r.process.clone()).collect();
-    let statuses = crate::process::probe_all(&processes);
-    (live.into_iter().zip(statuses))
-        .filter(|(_, status)| *status != LivenessStatus::Exited)
-        .map(|(record, _)| record)
+    let (live, processes): (Vec<_>, Vec<_>) = records
+        .iter()
+        .filter_map(|r| Some((r, r.process.clone()?)))
+        .unzip();
+    live.into_iter()
+        .zip(crate::process::probe_all(&processes))
+        .filter_map(|(r, status)| (status != LivenessStatus::Exited).then_some(r))
         .collect()
 }
 
@@ -455,15 +441,16 @@ pub struct Verdict {
 pub fn check_settings(setup: &Setup) -> Result<(), Error> {
     match setup.models.host {
         Host::ClaudeCode => {}
-        Host::Codex => {
+        Host::Codex | Host::Cursor => {
             if setup.host_settings.is_some() {
-                return Err("--host-settings is for Claude Code. Remove it for Codex.".into());
-            }
-            return Ok(());
-        }
-        Host::Cursor => {
-            if setup.host_settings.is_some() {
-                return Err("--host-settings is for Claude Code. Remove it for Cursor.".into());
+                let name = if setup.models.host == Host::Codex {
+                    "Codex"
+                } else {
+                    "Cursor"
+                };
+                return Err(
+                    format!("--host-settings is for Claude Code. Remove it for {name}.").into(),
+                );
             }
             return Ok(());
         }
@@ -479,10 +466,10 @@ pub fn check_settings(setup: &Setup) -> Result<(), Error> {
                 return Err(format!("{} exceeds {SETTINGS_LIMIT} bytes", path.display()).into());
             }
             Ok(_) => std::fs::read(path)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if Some(path) == setup.host_settings.as_ref() {
-                    return Err(format!("{}: {error}", path.display()).into());
-                }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && Some(path) != setup.host_settings.as_ref() =>
+            {
                 continue;
             }
             Err(error) => return Err(format!("{}: {error}", path.display()).into()),
@@ -529,7 +516,8 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
     let queue_text = read_text(&setup.queue, QUEUE_LIMIT)?;
     let queue = parse_queue(&queue_text)?;
     let parked: BTreeSet<u64> = match &setup.parked {
-        Some(path) => (parse_queue(&read_text(path, QUEUE_LIMIT)?)?.iter())
+        Some(path) => parse_queue(&read_text(path, QUEUE_LIMIT)?)?
+            .into_iter()
             .map(|e| e.issue)
             .collect(),
         None => BTreeSet::new(),
@@ -565,7 +553,7 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
     };
     let mut children = Vec::new();
     for (issue, verdict) in chosen {
-        match verdict {
+        let (start, skipped) = match verdict {
             Ok(pick) => {
                 if !dry_run {
                     let last = records.iter().rev().find(|r| r.issue == issue);
@@ -573,18 +561,15 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
                     pass.started.push(started);
                     children.push(child);
                 }
-                pass.verdicts.push(Verdict {
-                    issue,
-                    start: Some(pick),
-                    skipped: None,
-                });
+                (Some(pick), None)
             }
-            Err(why) => pass.verdicts.push(Verdict {
-                issue,
-                start: None,
-                skipped: Some(why),
-            }),
-        }
+            Err(why) => (None, Some(why)),
+        };
+        pass.verdicts.push(Verdict {
+            issue,
+            start,
+            skipped,
+        });
     }
     let free = setup.max.saturating_sub(working.len() + pass.started.len());
     if setup.refill > 0 && free > 2 {
@@ -595,13 +580,12 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
             let mut file = std::fs::OpenOptions::new()
                 .append(true)
                 .open(&setup.queue)?;
-            let lines: String = pass.queued.iter().map(|n| format!("{n} -\n")).collect();
-            let separator = if queue_text.is_empty() || queue_text.ends_with('\n') {
-                ""
-            } else {
-                "\n"
-            };
-            file.write_all(format!("{separator}{lines}").as_bytes())?;
+            if !queue_text.is_empty() && !queue_text.ends_with('\n') {
+                file.write_all(b"\n")?;
+            }
+            for n in &pass.queued {
+                writeln!(file, "{n} -")?;
+            }
         }
     }
     Ok((pass, children))
@@ -697,26 +681,22 @@ fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error
         .filter(|w| std::fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
         .map(|w| w.workspace_id.as_str())
         .collect();
-    let mut sessions = Vec::new();
-    for session in state.sessions.values() {
-        if !session.headless || !here.contains(session.workspace_id.as_str()) {
-            continue;
-        }
-        let Some(liveness) = state.session_liveness.get(&session.session_id) else {
-            continue;
-        };
-        let summary = state
-            .activity
-            .get(&session.session_id)
-            .and_then(|a| a.summary.as_deref());
-        sessions.push((
-            liveness.process.clone(),
-            summary.and_then(crate::issue_areas::issue_named),
-        ));
-    }
-    let processes: Vec<ProcessIdentity> = sessions.iter().map(|(p, _)| p.clone()).collect();
+    let (processes, issues): (Vec<ProcessIdentity>, Vec<Option<u64>>) = state
+        .sessions
+        .values()
+        .filter(|s| s.headless && here.contains(s.workspace_id.as_str()))
+        .filter_map(|s| {
+            let liveness = state.session_liveness.get(&s.session_id)?;
+            let issue = state
+                .activity
+                .get(&s.session_id)
+                .and_then(|a| a.summary.as_deref())
+                .and_then(crate::issue_areas::issue_named);
+            Some((liveness.process.clone(), issue))
+        })
+        .unzip();
     let statuses = crate::process::probe_all(&processes);
-    for ((process, issue), status) in sessions.into_iter().zip(statuses) {
+    for ((process, issue), status) in processes.into_iter().zip(issues).zip(statuses) {
         if status != LivenessStatus::Exited {
             let named = by_pid.entry(process.pid).or_insert(None);
             *named = named.or(issue);
@@ -779,7 +759,11 @@ fn start(
         at_ms,
         log: log_path.to_string_lossy().into_owned(),
     };
-    append(&setup.state_dir, &started)?;
+    let mut file = local::private_file(&dir.join(RECORDS), true)?;
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))?;
+    let mut line = serde_json::to_vec(&started)?;
+    line.push(b'\n');
+    file.write_all(&line)?;
     Ok((started, child))
 }
 
@@ -791,11 +775,10 @@ mod tests {
         Issue::new(labels.iter().map(|l| (*l).to_owned()).collect(), title)
     }
 
-    fn models() -> Models {
-        Models {
-            host: Host::ClaudeCode,
-            model: "sonnet".into(),
-            strong: "opus".into(),
+    fn entry(issue: u64, needs: &[u64]) -> Entry {
+        Entry {
+            issue,
+            needs: needs.to_vec(),
         }
     }
 
@@ -813,20 +796,18 @@ mod tests {
     impl World {
         fn new(open: &[(u64, Issue)]) -> Self {
             Self {
-                queue: open
-                    .iter()
-                    .map(|(n, _)| Entry {
-                        issue: *n,
-                        needs: Vec::new(),
-                    })
-                    .collect(),
+                queue: open.iter().map(|(n, _)| entry(*n, &[])).collect(),
                 open: open.iter().cloned().collect(),
                 landed: BTreeSet::new(),
                 working: Vec::new(),
                 attempts: BTreeMap::new(),
                 max: 10,
                 per_area: None,
-                models: models(),
+                models: Models {
+                    host: Host::ClaudeCode,
+                    model: "sonnet".into(),
+                    strong: "opus".into(),
+                },
             }
         }
 
@@ -846,8 +827,9 @@ mod tests {
         }
 
         fn started(&self) -> Vec<u64> {
-            (self.choose().into_iter())
-                .filter_map(|(n, verdict)| verdict.ok().map(|_| n))
+            self.choose()
+                .into_iter()
+                .filter_map(|(n, v)| v.ok().map(|_| n))
                 .collect()
         }
     }
@@ -877,25 +859,17 @@ mod tests {
             (4, issue(&[], "four")),
             (5, issue(&[], "five")),
         ]);
-        world.queue.insert(
-            0,
-            Entry {
-                issue: 9,
-                needs: Vec::new(),
-            },
-        );
+        world.queue.insert(0, entry(9, &[]));
         world.working = vec![Some(4), None];
         world.max = 4;
         let verdicts = world.choose();
-        let skipped: Vec<(u64, String)> = (verdicts.iter())
-            .filter_map(|(n, v)| v.as_ref().err().map(|why| (*n, why.clone())))
-            .collect();
         assert_eq!(world.started(), [1, 5], "two free slots, in queue order");
         let why = |n: u64| {
-            skipped
+            verdicts
                 .iter()
                 .find(|(m, _)| *m == n)
-                .map(|(_, why)| why.as_str())
+                .and_then(|(_, v)| v.as_ref().err())
+                .map(String::as_str)
         };
         assert_eq!(why(9), Some("not open"), "a closed or unknown issue");
         assert_eq!(why(2), Some("labeled blocked"));
@@ -911,16 +885,7 @@ mod tests {
     #[test]
     fn an_issue_waits_for_open_needs_unless_they_landed() {
         let mut world = World::new(&[(1, issue(&[], "one")), (2, issue(&[], "two"))]);
-        world.queue = vec![
-            Entry {
-                issue: 2,
-                needs: vec![1, 7],
-            },
-            Entry {
-                issue: 1,
-                needs: Vec::new(),
-            },
-        ];
+        world.queue = vec![entry(2, &[1, 7]), entry(1, &[])];
         assert_eq!(
             world.choose()[0].1,
             Err("waits for #1".into()),
@@ -970,27 +935,27 @@ mod tests {
         ]);
         world.attempts = BTreeMap::from([(6, 1), (7, 2)]);
         world.landed.insert(7);
-        let picks: Vec<(u64, String, &str, u32)> = (world.choose().into_iter())
-            .filter_map(|(_, v)| v.ok().map(|p| (p.issue, p.model, p.effort, p.attempt)))
-            .collect();
-        let want = [
-            (1, "sonnet", "medium", 1),
-            (2, "haiku", "medium", 1),
-            (3, "opus", "high", 1),
-            (4, "opus", "high", 1),
-            (5, "opus", "high", 1),
-            (6, "opus", "high", 2),
-        ];
-        let want: Vec<(u64, String, &str, u32)> = want
+        let verdicts = world.choose();
+        let picks: Vec<(u64, &str, &str, u32)> = verdicts
             .iter()
-            .map(|(n, m, e, a)| (*n, (*m).to_owned(), *e, *a))
+            .filter_map(|(_, v)| {
+                v.as_ref()
+                    .ok()
+                    .map(|p| (p.issue, p.model.as_str(), p.effort, p.attempt))
+            })
             .collect();
-        assert_eq!(picks, want);
-        let seven = world
-            .choose()
-            .into_iter()
-            .find(|(n, _)| *n == 7)
-            .map(|(_, v)| v);
+        assert_eq!(
+            picks,
+            [
+                (1, "sonnet", "medium", 1),
+                (2, "haiku", "medium", 1),
+                (3, "opus", "high", 1),
+                (4, "opus", "high", 1),
+                (5, "opus", "high", 1),
+                (6, "opus", "high", 2),
+            ]
+        );
+        let seven = verdicts.into_iter().find(|(n, _)| *n == 7).map(|(_, v)| v);
         assert_eq!(
             seven,
             Some(Err("landed; waits for the issue to close".into()))
@@ -1000,12 +965,14 @@ mod tests {
     #[test]
     fn the_queue_file_lists_issues_and_their_needs() {
         let text = "# a comment\n826 -\n829\n882 881,880\n\n826 -\n";
-        let entries = parse_queue(text).unwrap();
-        let want = [(826, vec![]), (829, vec![]), (882, vec![881, 880])];
-        let got: Vec<(u64, Vec<u64>)> = entries.into_iter().map(|e| (e.issue, e.needs)).collect();
+        let got: Vec<(u64, Vec<u64>)> = parse_queue(text)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.issue, e.needs))
+            .collect();
         assert_eq!(
             got,
-            want.map(|(n, needs)| (n, needs)),
+            [(826, vec![]), (829, vec![]), (882, vec![881, 880])],
             "a repeat is kept once"
         );
         for bad in ["x -", "1 2,y", "0"] {

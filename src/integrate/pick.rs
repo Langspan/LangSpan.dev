@@ -32,29 +32,25 @@ pub(crate) fn picks(
     commits: &[String],
     deadline: Instant,
 ) -> Result<Vec<Pick>, crate::Error> {
-    let mut picks = Vec::new();
-    for name in commits {
-        let commit = super::commit(root, name, deadline)?;
-        let parents = text(
-            root,
-            &["rev-list", "--parents", "-n", "1", &commit],
-            deadline,
-        )?;
-        match parents.split(' ').skip(1).collect::<Vec<_>>().as_slice() {
-            [parent] => picks.push(Pick {
-                parent: (*parent).to_owned(),
-                commit,
-            }),
-            [] => return Err(format!("{name} has no parent; nothing was pushed").into()),
-            _ => {
-                return Err(format!(
+    commits
+        .iter()
+        .map(|name| {
+            let commit = super::commit(root, name, deadline)?;
+            let line = text(root, &["rev-list", "--parents", "-n", "1", &commit], deadline)?;
+            let mut parents = line.split(' ').skip(1);
+            match (parents.next(), parents.next()) {
+                (Some(parent), None) => Ok(Pick {
+                    parent: parent.to_owned(),
+                    commit,
+                }),
+                (None, _) => Err(format!("{name} has no parent; nothing was pushed").into()),
+                (Some(_), Some(_)) => Err(format!(
                     "{name} is a merge commit, and only single commits are replayed; name the commits it merged instead. Nothing was pushed"
                 )
-                .into());
+                .into()),
             }
-        }
-    }
-    Ok(picks)
+        })
+        .collect()
 }
 
 /// Replay `picks`, oldest first, onto `base`.
