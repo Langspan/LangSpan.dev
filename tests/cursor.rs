@@ -259,11 +259,29 @@ fn a_shell_command_is_admitted_for_its_literal_write_and_its_change_observed() {
 #[test]
 fn an_identity_outside_the_grammar_is_replaced_by_a_digest_not_dropped() {
     let f = Fixture::new();
+    let path = f.root().join("a.txt");
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    assert_eq!(
+        f.run(
+            "cursor",
+            &json!({
+                "conversation_id": "00000000-0000-4000-8000-0000000000c1",
+                "generation_id": "00000000-0000-4000-8000-0000000000e1",
+                "hook_event_name": "postToolUse", "cursor_version": "1.7.2",
+                "workspace_roots": [f.root()], "tool_name": "Read",
+                "tool_use_id": "call_abc|fc_def-read", "cwd": f.root(),
+                "tool_input": {"file_path": path},
+            }),
+        )
+        .coverage,
+        "read_recorded"
+    );
     let mut odd = event("pre-write.json", &f.root());
     odd["tool_use_id"] = json!("call_abc|fc_def ghi");
     let pre = f.run("cursor", &odd);
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
-    fs::write(f.root().join("a.txt"), "replacement\n").unwrap();
+    fs::write(&path, "replacement\n").unwrap();
     odd["hook_event_name"] = json!("postToolUse");
     assert_eq!(f.run("cursor", &odd).coverage, "observed");
 }
@@ -494,6 +512,9 @@ fn the_installed_command_reads_its_event_when_cursor_appends_a_heredoc() {
         .unwrap()
         .to_owned();
     let pwned = f.base.join("pwned");
+    // A present file is read first so each heredoc write is the write
+    // itself, not the one-time refusal of a file the session has never seen.
+    assert_eq!(f.cursor("post-read.json").coverage, "read_recorded");
     let mut payload = event("pre-write.json", &f.root());
     payload["tool_input"]["content"] = json!(format!("$(touch {})\n", pwned.display()));
     for shell in ["sh", "bash", "zsh"] {

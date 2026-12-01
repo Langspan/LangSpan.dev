@@ -1263,5 +1263,10 @@ fn a_break_alert_admits_the_write_with_the_wait_policy_on() {
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("interface_alerted"), "{events}");
     assert!(!events.contains("write_waited"), "{events}");
-    assert!(!events.contains("write_refused"), "{events}");
+    // A whole-file write of an unread present file is refused once as
+    // stale; that refusal is not a conflict. The admitted retry alerts.
+    assert!(
+        !events.contains("\"kind\":\"conflict\""),
+        "{events}"
+    );
 }

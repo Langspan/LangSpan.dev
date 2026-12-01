@@ -415,8 +415,12 @@ fn a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_nam
             !reason.contains(BOB),
             "the change was Alice's own: {reason}"
         );
+        // After a lost Post and a daemon restart the generation may have
+        // cleared her read, so the refusal is either "outside any reported
+        // edit" or the one-time unread whole-file refusal.
         assert!(
-            reason.contains("changed outside any reported edit"),
+            reason.contains("changed outside any reported edit")
+                || reason.contains("no recorded version"),
             "{reason}"
         );
     }

@@ -432,12 +432,12 @@ fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     assert!(post.detail.contains("admission current"), "{}", post.detail);
     assert_eq!(fs::read_to_string(f.work().join("b.txt")).unwrap(), "x");
 
-    // The admission was completed, so a peer is not held off b.txt...
-    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
-    // ...and is told who changed it.
+    // Told who changed it before a hold's Read would acknowledge the edit.
     let context = f.prompt(BOB).unwrap();
     assert!(context.contains(&ALICE[..8]), "{context}");
     assert!(context.contains(r#"edited: "b.txt" ("#), "{context}");
+    // The admission was completed, so a peer is not held off b.txt.
+    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
 #[test]
@@ -732,14 +732,15 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
     // Once recorded, a further delivery records nothing more.
     let again = f.bash(ALICE, "PostToolUse", "alice-1", command);
     assert!(again.detail.contains("already handled"), "{again:?}");
-    // The admission was completed, and a peer is told about the change once.
-    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
+    // A peer is told about the change once before a hold's Read acknowledges it.
     let context = f.prompt(BOB).unwrap();
     assert_eq!(
         context.matches(r#"edited: "b.txt" ("#).count(),
         1,
         "{context}"
     );
+    // The admission was completed, so a peer is not held off b.txt.
+    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
 /// A Claude Code subagent's `Bash` call is its own session, like its edits:

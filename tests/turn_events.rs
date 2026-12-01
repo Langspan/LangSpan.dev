@@ -184,18 +184,17 @@ impl Fixture {
     ) -> Run {
         let path = self.root().join(file);
         if name == "PreToolUse" && path.is_file() {
-            assert_eq!(
-                self.run(
-                    "claude-code",
-                    json!({
-                        "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
-                        "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                        "tool_input": {"file_path": path},
-                    }),
-                )
-                .coverage,
-                "read_recorded"
-            );
+            let mut read = json!({
+                "session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            });
+            // A subagent's write is its own session: the Read must be too.
+            if let Some(agent) = agent {
+                read["agent_id"] = json!(agent);
+                read["agent_type"] = json!("Explore");
+            }
+            assert_eq!(self.run("claude-code", read).coverage, "read_recorded");
         }
         let mut event = json!({
             "session_id": session, "cwd": self.root(), "hook_event_name": name,

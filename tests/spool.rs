@@ -206,21 +206,12 @@ impl Fixture {
     }
 
     /// A Claude Code `Write` hook event of `file`.
-    /// A present file is read first on `PreToolUse` so this is the write
-    /// itself, not the one-time refusal of a file the session has never seen.
+    /// No automatic Read: these tests often run while the daemon is down, and
+    /// a Read kept to send again would inflate the superseded count. Callers
+    /// that need an admitted write of a present file record a Read themselves
+    /// (or accept the one-time unread refusal).
     fn write(&self, session: &str, phase: &str, call: &str, file: &str) -> Run {
         let path = self.work().join(file);
-        if phase == "PreToolUse" && path.is_file() {
-            let read = self.run(
-                json!({
-                    "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                    "tool_input": {"file_path": path},
-                }),
-                2_000,
-            );
-            assert_eq!(read.coverage, "read_recorded", "{read:?}");
-        }
         self.run(
             json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": phase,

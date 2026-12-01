@@ -462,6 +462,9 @@ fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
 fn a_file_another_session_is_still_editing_when_the_command_ends_is_unknown() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
+    // A present file is read first so this is the write itself, not the
+    // one-time refusal of a file the session has never seen.
+    f.read(BOB, "bob-1-read", "b.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "b.txt", "Bob's\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("b.txt"), "Bob's\n").unwrap();

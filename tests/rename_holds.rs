@@ -403,10 +403,18 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
         "{reason}"
     );
     assert!(!reason.contains("other_name"), "{reason}");
-    // Repeated as a new call, the deletion goes through.
-    let repeated = w.codex_patch(
+    // Repeated as a new call: the rename hold is settled. A whole-file delete
+    // of a present file this Codex session has never snapshotted is then
+    // refused once as unread; the next call goes through.
+    let unread = w.codex_patch(
         "erin",
         "e2",
+        "*** Begin Patch\n*** Delete File: src/config.rs\n*** End Patch",
+    );
+    assert_eq!(unread.coverage, "denied_stale", "{}", unread.detail);
+    let repeated = w.codex_patch(
+        "erin",
+        "e3",
         "*** Begin Patch\n*** Delete File: src/config.rs\n*** End Patch",
     );
     assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);
