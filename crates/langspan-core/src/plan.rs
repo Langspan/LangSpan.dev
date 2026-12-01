@@ -83,49 +83,29 @@ pub struct WorkPlan {
 }
 
 fn check(units: &[PlanUnit]) -> Result<(), CoreError> {
+    let invalid = |msg: String| error("invalid_plan", &msg);
     if units.is_empty() || units.len() > MAX_PLAN_UNITS {
-        return Err(error(
-            "invalid_plan",
-            &format!(
-                "a plan takes 1 to {MAX_PLAN_UNITS} units; this one has {}",
-                units.len()
-            ),
-        ));
+        return Err(invalid(format!(
+            "a plan takes 1 to {MAX_PLAN_UNITS} units; this one has {}",
+            units.len()
+        )));
     }
     let mut ids = BTreeSet::new();
     for unit in units {
         if unit.id.trim().is_empty() || !ids.insert(unit.id.as_str()) {
-            return Err(error(
-                "invalid_plan",
-                &format!("unit ids must be non-empty and unique; fix {:?}", unit.id),
-            ));
+            return Err(invalid(format!(
+                "unit ids must be non-empty and unique; fix {:?}",
+                unit.id
+            )));
         }
         if unit.paths.len() > MAX_PLAN_PATHS || unit.symbols.len() > MAX_PLAN_SYMBOLS {
-            return Err(error(
-                "invalid_plan",
-                &format!(
-                    "unit {:?} names more than {MAX_PLAN_PATHS} paths or {MAX_PLAN_SYMBOLS} symbols; split it",
-                    unit.id
-                ),
-            ));
+            return Err(invalid(format!(
+                "unit {:?} names more than {MAX_PLAN_PATHS} paths or {MAX_PLAN_SYMBOLS} symbols; split it",
+                unit.id
+            )));
         }
     }
     Ok(())
-}
-
-/// Merge the sets holding `a` and `b`.
-fn join<'a>(sets: &mut Vec<BTreeSet<&'a str>>, a: &'a str, b: &'a str) {
-    let at = sets.iter().position(|set| set.contains(a));
-    let other = sets.iter().position(|set| set.contains(b));
-    if let (Some(at), Some(other)) = (at, other)
-        && at != other
-    {
-        let (keep, gone) = (at.min(other), at.max(other));
-        let moved = sets.remove(gone);
-        if let Some(set) = sets.get_mut(keep) {
-            set.extend(moved);
-        }
-    }
 }
 
 /// Split `units` into groups with no shared file and no one-hop mention
@@ -149,28 +129,22 @@ pub fn plan_work(
         .iter()
         .map(|unit| BTreeSet::from([unit.id.as_str()]))
         .collect();
-    let mut found: Vec<(&str, &str, PlanReason, &str)> = Vec::new();
-    for (path, at) in &owners {
-        for (n, a) in at.iter().enumerate() {
-            for b in at.iter().skip(n + 1) {
-                found.push((a, b, PlanReason::SameFile, path));
-            }
-        }
-    }
-    for link in links {
-        for a in owners.get(link.from.as_str()).into_iter().flatten() {
-            for b in owners.get(link.to.as_str()).into_iter().flatten() {
-                found.push((a, b, PlanReason::Mentions, link.name.as_str()));
-            }
-        }
-    }
     let mut edges = Vec::new();
-    let mut seen = BTreeSet::new();
-    for (a, b, reason, name) in found {
+    let mut seen: BTreeSet<(&str, &str, u8, &str)> = BTreeSet::new();
+    let mut link_units = |a, b, reason: PlanReason, name| {
         if a == b {
-            continue;
+            return;
         }
-        join(&mut sets, a, b);
+        if let (Some(at), Some(other)) = (
+            sets.iter().position(|s| s.contains(a)),
+            sets.iter().position(|s| s.contains(b)),
+        ) && at != other
+        {
+            let moved = sets.remove(at.max(other));
+            if let Some(set) = sets.get_mut(at.min(other)) {
+                set.extend(moved);
+            }
+        }
         if seen.insert((a, b, reason as u8, name)) {
             edges.push(PlanEdge {
                 from: a.to_owned(),
@@ -179,24 +153,33 @@ pub fn plan_work(
                 name: name.to_owned(),
             });
         }
-    }
-    let mut groups: Vec<Vec<String>> = Vec::new();
-    let mut placed = BTreeSet::new();
-    for unit in units {
-        if placed.contains(unit.id.as_str()) {
-            continue;
+    };
+    for (path, at) in &owners {
+        for (n, a) in at.iter().enumerate() {
+            for b in at.iter().skip(n + 1) {
+                link_units(a, b, PlanReason::SameFile, path);
+            }
         }
-        let Some(set) = sets.iter().find(|set| set.contains(unit.id.as_str())) else {
-            continue;
-        };
-        let members: Vec<String> = units
-            .iter()
-            .filter(|other| set.contains(other.id.as_str()))
-            .map(|other| other.id.clone())
-            .collect();
-        placed.extend(set.iter().copied());
-        groups.push(members);
     }
+    for link in links {
+        for a in owners.get(link.from.as_str()).into_iter().flatten() {
+            for b in owners.get(link.to.as_str()).into_iter().flatten() {
+                link_units(a, b, PlanReason::Mentions, link.name.as_str());
+            }
+        }
+    }
+    // Merging always keeps the lower index, so `sets` stays ordered by each
+    // group's first unit.
+    let groups = sets
+        .into_iter()
+        .map(|set| {
+            units
+                .iter()
+                .filter(|unit| set.contains(unit.id.as_str()))
+                .map(|unit| unit.id.clone())
+                .collect()
+        })
+        .collect();
     let mut held = Vec::new();
     for unit in units {
         for path in &unit.paths {

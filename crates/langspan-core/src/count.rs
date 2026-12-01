@@ -89,14 +89,14 @@ pub struct CountQuery<'a> {
 /// The day starts a count accepts: strictly increasing, between two and
 /// `COUNT_DAYS + 1` of them.
 pub fn validate_count_days(days: &[u64]) -> Result<(), String> {
-    if days.len() < 2 || days.len() > COUNT_DAYS + 1 {
+    if !(2..=COUNT_DAYS + 1).contains(&days.len()) {
         return Err(format!(
             "a count needs between 2 and {} day starts, the last being the end; got {}",
             COUNT_DAYS + 1,
             days.len()
         ));
     }
-    if days.windows(2).any(|pair| pair[0] >= pair[1]) {
+    if !days.is_sorted_by(|a, b| a < b) {
         return Err("the day starts must be strictly increasing".into());
     }
     Ok(())
@@ -114,19 +114,17 @@ struct Key<'a> {
 
 /// Count the refusals in the window. `retried(session, workspace, after,
 /// paths)` (paths sorted, without repeats) says whether the session was
-/// admitted on exactly `paths` after
-/// the event at sequence number `after`; it is asked once per refusal
-/// counted, after its last repeat, and never for a held commit, which no
-/// admission follows. Pure: every time and event is supplied.
+/// admitted on exactly `paths` after the event at sequence number `after`;
+/// it is asked once per refusal counted, after its last repeat, and never
+/// for a held commit, which no admission follows. Pure: every time and
+/// event is supplied.
 pub fn count_refusals<E>(
     query: &CountQuery<'_>,
     mut retried: impl FnMut(&str, &str, u64, &[String]) -> Result<bool, E>,
 ) -> Result<RefusalCount, E> {
     let days = query.days;
-    let (from_ms, to_ms) = (
-        days.first().copied().unwrap_or(0),
-        days.last().copied().unwrap_or(0),
-    );
+    let from_ms = days.first().copied().unwrap_or(0);
+    let to_ms = days.last().copied().unwrap_or(0);
     let anchors: BTreeMap<u64, &ClockAnchor> = query
         .anchors
         .iter()
@@ -134,8 +132,7 @@ pub fn count_refusals<E>(
         .collect();
     // Each refusal counted, with the sequence number of its last repeat.
     let mut units: BTreeMap<Key<'_>, u64> = BTreeMap::new();
-    let mut repeats = 0u32;
-    let mut undated = 0u32;
+    let (mut repeats, mut undated) = (0u32, 0u32);
     // The wall time of the oldest refusal read: `None` when it has none.
     let mut oldest: Option<Option<u64>> = None;
     for recorded in query.refusals {
@@ -178,26 +175,17 @@ pub fn count_refusals<E>(
         .map(|kind| (kind.name().to_owned(), 0))
         .collect();
     let mut by_workspace: BTreeMap<String, u32> = BTreeMap::new();
-    let mut refusals = 0u32;
     let mut retried_through = 0u32;
-    for (key, seq) in &units {
-        refusals = refusals.saturating_add(1);
+    for (key, &seq) in &units {
         let count = by_kind.entry(key.kind.name().into()).or_default();
         *count = count.saturating_add(1);
         let count = by_workspace.entry(key.workspace_id.into()).or_default();
         *count = count.saturating_add(1);
-        if !key.kind.reported()
-            && retried(
-                key.session_id,
-                key.workspace_id,
-                *seq,
-                &key.paths
-                    .iter()
-                    .map(|path| (*path).to_owned())
-                    .collect::<Vec<_>>(),
-            )?
-        {
-            retried_through = retried_through.saturating_add(1);
+        if !key.kind.reported() {
+            let paths: Vec<String> = key.paths.iter().map(|&p| p.to_owned()).collect();
+            if retried(key.session_id, key.workspace_id, seq, &paths)? {
+                retried_through = retried_through.saturating_add(1);
+            }
         }
     }
     let mut omitted_workspaces = 0u32;
@@ -205,26 +193,21 @@ pub fn count_refusals<E>(
         let mut ranked: Vec<(String, u32)> = by_workspace.into_iter().collect();
         // The most refused first; ties by name.
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        for (_, count) in ranked.drain(COUNT_WORKSPACES..) {
-            omitted_workspaces = omitted_workspaces.saturating_add(count);
-        }
+        omitted_workspaces = ranked
+            .drain(COUNT_WORKSPACES..)
+            .fold(0u32, |sum, (_, count)| sum.saturating_add(count));
         by_workspace = ranked.into_iter().collect();
     }
-    let truncated = query.earlier
-        && match oldest {
-            Some(Some(first)) => first >= from_ms,
-            _ => true,
-        };
     Ok(RefusalCount {
         from_ms,
         to_ms,
-        refusals,
+        refusals: u32::try_from(units.len()).unwrap_or(u32::MAX),
         by_kind,
         by_workspace,
         omitted_workspaces,
         retried_through,
         repeats,
-        truncated,
+        truncated: query.earlier && !matches!(oldest, Some(Some(first)) if first < from_ms),
         undated,
         retained_since_ms: crate::today::retention_cut(query.retained_since_ms, from_ms),
     })

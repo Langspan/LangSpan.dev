@@ -87,19 +87,19 @@ pub(crate) fn wrote(state: &mut State, workspace_id: &str, session_id: Option<&s
         .entry(session_id.to_owned())
         .or_insert(before);
     let runs = state.write_runs.entry(workspace_id.to_owned()).or_default();
-    match runs.last_mut() {
-        Some(run) if run.session_id == session_id && run.last.saturating_add(1) == count => {
-            run.last = count;
-        }
-        _ => {
-            runs.push(WriteRun {
-                session_id: session_id.to_owned(),
-                first: count,
-                last: count,
-            });
-            if runs.len() > MAX_WRITE_RUNS {
-                runs.remove(0);
-            }
+    if let Some(run) = runs
+        .last_mut()
+        .filter(|r| r.session_id == session_id && r.last.saturating_add(1) == count)
+    {
+        run.last = count;
+    } else {
+        runs.push(WriteRun {
+            session_id: session_id.to_owned(),
+            first: count,
+            last: count,
+        });
+        if runs.len() > MAX_WRITE_RUNS {
+            runs.remove(0);
         }
     }
 }
@@ -140,21 +140,20 @@ pub(crate) fn compare(
     session_id: &SessionId,
 ) -> Option<Comparison> {
     let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
-    let (writes_before, command_id) = (now.writes_before, &now.command_id);
-    let now = &now.results;
     let first = *state.first_writes.get(session_id)?;
     let kept = state.kept_tests.get(workspace_id)?;
     let (baseline_check_id, baseline) = state
         .checks
         .get(workspace_id)?
         .iter()
-        .filter(|record| record.name == name && record.inputs.is_empty())
-        .find_map(|record| {
-            kept.get(&record.check_id)
-                .filter(|tests| tests.writes_before <= first && tests.command_id == *command_id)
-                .map(|tests| (record.check_id.clone(), tests))
+        .filter(|r| r.name == name && r.inputs.is_empty())
+        .find_map(|r| {
+            kept.get(&r.check_id)
+                .filter(|t| t.writes_before <= first && t.command_id == now.command_id)
+                .map(|t| (r.check_id.clone(), t))
         })?;
     let classes = now
+        .results
         .failed
         .iter()
         .map(|test| match baseline.results.passed(test) {
@@ -167,22 +166,23 @@ pub(crate) fn compare(
         .results
         .failed
         .iter()
-        .filter(|test| now.passed(test) == Some(true))
+        .filter(|test| now.results.passed(test) == Some(true))
         .take(MAX_FIXED_NAMED)
         .cloned()
         .collect();
     // Writes counted after the baseline took its tree and no later than
     // this run took its own.
-    let since = baseline.writes_before;
-    let writers: BTreeSet<&String> = state
+    let writers: BTreeSet<&str> = state
         .write_runs
         .get(workspace_id)
         .into_iter()
         .flatten()
         .filter(|run| {
-            run.session_id != session_id && run.last > since && run.first <= writes_before
+            run.session_id != session_id
+                && run.last > baseline.writes_before
+                && run.first <= now.writes_before
         })
-        .map(|run| &run.session_id)
+        .map(|run| run.session_id.as_str())
         .collect();
     Some(Comparison {
         baseline_check_id,
@@ -191,7 +191,7 @@ pub(crate) fn compare(
         writers: writers
             .into_iter()
             .take(MAX_WRITERS_NAMED)
-            .cloned()
+            .map(str::to_owned)
             .collect(),
     })
 }
@@ -206,12 +206,11 @@ pub(crate) fn group<K: Ord + Clone>(
     let mut index = BTreeMap::<K, usize>::new();
     for session in sessions {
         let comparison = told(session);
-        match index.get(&comparison) {
-            Some(&at) => groups[at].1.push(session.clone()),
-            None => {
-                index.insert(comparison.clone(), groups.len());
-                groups.push((comparison, vec![session.clone()]));
-            }
+        if let Some((_, members)) = index.get(&comparison).and_then(|&at| groups.get_mut(at)) {
+            members.push(session.clone());
+        } else {
+            index.insert(comparison.clone(), groups.len());
+            groups.push((comparison, vec![session.clone()]));
         }
     }
     groups

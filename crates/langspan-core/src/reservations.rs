@@ -44,9 +44,9 @@ pub(crate) struct Counter {
 pub(crate) fn validate_key(key: &str) -> Result<(), CoreError> {
     if key.is_empty()
         || key.len() > RESERVATION_KEY_BYTES
-        || !key.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
-        })
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
     {
         return Err(error(
             ErrorCode::InvalidKey.as_str(),
@@ -61,23 +61,29 @@ pub(crate) fn validate_key(key: &str) -> Result<(), CoreError> {
 /// until the first scan's outcome is recorded: counting before then could
 /// give two new worktrees of one repository the same number.
 fn known_scope(state: &State, workspace_id: &str) -> Option<String> {
-    match state.workspace_git.get(workspace_id) {
-        Some(git) => Some(git.repository_id.clone()),
-        None => state
+    if let Some(git) = state.workspace_git.get(workspace_id) {
+        Some(git.repository_id.clone())
+    } else {
+        state
             .scan_failures
             .contains_key(workspace_id)
-            .then(|| workspace_id.to_owned()),
+            .then(|| workspace_id.to_owned())
     }
-}
-
-fn scope(state: &State, workspace_id: &str) -> String {
-    known_scope(state, workspace_id).unwrap_or_else(|| workspace_id.to_owned())
 }
 
 /// Whether `session_id` is running in this generation: not ended, and its
 /// process not known to have exited.
 fn live(state: &State, session_id: &str) -> bool {
     current_session(state, session_id).is_ok() && !crate::sessions::finished(state, session_id)
+}
+
+fn counter_for<'a>(state: &'a State, scope: &str, key: &str) -> (Option<&'a Counter>, bool) {
+    let counters = state.reservations.get(scope);
+    let counter = counters.and_then(|c| c.get(key));
+    (
+        counter,
+        counter.is_none() && counters.is_some_and(|c| c.len() >= MAX_RESERVATION_KEYS),
+    )
 }
 
 pub(crate) fn decide_reserve(
@@ -95,17 +101,15 @@ pub(crate) fn decide_reserve(
             "LangSpan has not yet scanned this workspace, so it cannot tell which repository counts its numbers; reserve again in a few seconds",
         )
     })?;
-    let counters = state.reservations.get(&scope);
-    let counter = counters.and_then(|counters| counters.get(key));
-    if counter.is_none() && counters.is_some_and(|counters| counters.len() >= MAX_RESERVATION_KEYS)
-    {
+    let (counter, full) = counter_for(state, &scope, key);
+    if full {
         return Err(error(
             ErrorCode::TooManyKeys.as_str(),
             "This repository already counts 256 reservation keys; reserve under an existing key",
         ));
     }
     let number = after
-        .max(counter.map_or(0, |counter| counter.highest))
+        .max(counter.map_or(0, |c| c.highest))
         .checked_add(1)
         .ok_or_else(|| {
             error(
@@ -114,15 +118,11 @@ pub(crate) fn decide_reserve(
             )
         })?;
     let held = counter
-        .map(|counter| {
-            counter
-                .claims
-                .iter()
-                .filter(|claim| claim.session_id != session_id && live(state, &claim.session_id))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
+        .into_iter()
+        .flat_map(|c| &c.claims)
+        .filter(|c| c.session_id != session_id && live(state, &c.session_id))
+        .cloned()
+        .collect();
     let reservation = Reservation {
         scope,
         key: key.into(),
@@ -145,25 +145,18 @@ pub(crate) fn apply_reserved(
 ) -> Result<(), CoreError> {
     let session = current_session(state, &reservation.session_id)?;
     validate_key(&reservation.key)?;
+    let invalid = |msg| error(ErrorCode::InvalidEvent.as_str(), msg);
     if session.workspace_id != reservation.workspace_id {
-        return Err(error(
-            ErrorCode::InvalidEvent.as_str(),
-            "A reservation must name its session's workspace",
-        ));
+        return Err(invalid("A reservation must name its session's workspace"));
     }
     // Checked before the scope and key are created: a refused event changes
     // nothing.
-    let counters = state.reservations.get(&reservation.scope);
-    let counter = counters.and_then(|counters| counters.get(&reservation.key));
-    if counter.is_none() && counters.map_or(0, BTreeMap::len) >= MAX_RESERVATION_KEYS {
-        return Err(error(
-            ErrorCode::InvalidEvent.as_str(),
-            "A reservation exceeds the key bound",
-        ));
+    let (counter, full) = counter_for(state, &reservation.scope, &reservation.key);
+    if full {
+        return Err(invalid("A reservation exceeds the key bound"));
     }
-    if reservation.number <= counter.map_or(0, |counter| counter.highest) {
-        return Err(error(
-            ErrorCode::InvalidEvent.as_str(),
+    if reservation.number <= counter.map_or(0, |c| c.highest) {
+        return Err(invalid(
             "A reservation must take a number above every earlier one of its key",
         ));
     }
@@ -220,20 +213,17 @@ pub(crate) fn peer_claims(
     session_id: &SessionId,
     workspace_id: &WorkspaceId,
 ) -> Vec<Reservation> {
-    let (session_id, workspace_id) = (session_id.as_str(), workspace_id.as_str());
+    let scope =
+        known_scope(state, workspace_id.as_str()).unwrap_or_else(|| workspace_id.as_str().into());
     let mut claims: Vec<&Reservation> = state
         .reservations
-        .get(&scope(state, workspace_id))
-        .map(BTreeMap::values)
+        .get(&scope)
         .into_iter()
-        .flatten()
+        .flat_map(BTreeMap::values)
         .flat_map(|counter| &counter.claims)
-        .filter(|claim| claim.session_id != session_id && live(state, &claim.session_id))
+        .filter(|c| c.session_id != session_id.as_str() && live(state, &c.session_id))
         .collect();
     claims.sort_by(|a, b| (b.at_ms, b.number, &b.key).cmp(&(a.at_ms, a.number, &a.key)));
-    claims
-        .into_iter()
-        .take(BRIEF_RESERVATIONS)
-        .cloned()
-        .collect()
+    claims.truncate(BRIEF_RESERVATIONS);
+    claims.into_iter().cloned().collect()
 }

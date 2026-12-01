@@ -37,7 +37,7 @@ pub(crate) fn briefed_paths(briefing: &Briefing, shown: bool) -> Vec<String> {
     let mut paths: BTreeSet<&str> = briefing
         .stale_reads
         .iter()
-        .map(|stale| stale.path.as_str())
+        .map(|s| s.path.as_str())
         .collect();
     for peer in &briefing.peers {
         for kind in PEER_LISTS {
@@ -97,12 +97,9 @@ pub struct BriefingStats {
 }
 
 #[derive(Default)]
-struct Run {
-    /// Briefed paths, with whether the file was read and then written since
-    /// the first briefing that named it.
-    briefed: BTreeMap<String, Touch>,
-    /// Paths the session wrote, briefed or not.
-    written: BTreeSet<String>,
+struct Run<'a> {
+    briefed: BTreeMap<&'a str, Touch>,
+    written: BTreeSet<&'a str>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -115,8 +112,8 @@ struct Touch {
 /// The statistics of `workspace_id` from `events`, oldest first.
 pub fn briefing_stats(workspace_id: &WorkspaceId, events: &[RecordedEvent]) -> BriefingStats {
     let mut members = BTreeSet::new();
-    let mut runs: BTreeMap<&str, Run> = BTreeMap::new();
-    let mut settled: BTreeMap<&str, Run> = BTreeMap::new();
+    let mut runs: BTreeMap<&str, Run<'_>> = BTreeMap::new();
+    let mut settled: BTreeMap<&str, Run<'_>> = BTreeMap::new();
     for recorded in events {
         match &recorded.event {
             Event::SessionRegistered { session } if *workspace_id == session.workspace_id => {
@@ -127,7 +124,7 @@ pub fn briefing_stats(workspace_id: &WorkspaceId, events: &[RecordedEvent]) -> B
             } if members.contains(session_id.as_str()) => {
                 let run = runs.entry(session_id).or_default();
                 for path in paths {
-                    run.briefed.entry(path.clone()).or_default();
+                    run.briefed.entry(path.as_str()).or_default();
                 }
             }
             Event::SourceObserved {
@@ -138,20 +135,19 @@ pub fn briefing_stats(workspace_id: &WorkspaceId, events: &[RecordedEvent]) -> B
             } if members.contains(session_id.as_str()) => {
                 let run = runs.entry(session_id).or_default();
                 for file in files {
-                    match origin {
-                        SourceOrigin::Read => {
-                            if let Some(touch) = run.briefed.get_mut(&file.path) {
-                                touch.read = true;
-                            }
-                        }
-                        SourceOrigin::Write => {
-                            run.written.insert(file.path.clone());
-                            if let Some(touch) = run.briefed.get_mut(&file.path) {
+                    let path = file.path.as_str();
+                    if *origin == SourceOrigin::Write {
+                        run.written.insert(path);
+                    }
+                    if let Some(touch) = run.briefed.get_mut(path) {
+                        match origin {
+                            SourceOrigin::Read => touch.read = true,
+                            SourceOrigin::Write => {
                                 touch.wrote = true;
                                 touch.wrote_after_read |= touch.read;
                             }
+                            SourceOrigin::Refused | SourceOrigin::Snapshot => {}
                         }
-                        SourceOrigin::Refused | SourceOrigin::Snapshot => {}
                     }
                 }
             }
@@ -163,37 +159,27 @@ pub fn briefing_stats(workspace_id: &WorkspaceId, events: &[RecordedEvent]) -> B
             _ => {}
         }
     }
-    settle(workspace_id, settled.into_values().collect())
-}
-
-fn settle(workspace_id: &WorkspaceId, runs: Vec<Run>) -> BriefingStats {
-    let mut by_path: BTreeMap<String, PathOutcomes> = BTreeMap::new();
-    let mut unbriefed: BTreeMap<String, u32> = BTreeMap::new();
-    let mut sessions = 0;
-    let (mut briefed, mut used) = (0, 0);
-    for run in &runs {
-        sessions += u32::from(!run.briefed.is_empty());
-        for (path, touch) in &run.briefed {
-            let row = by_path.entry(path.clone()).or_insert_with(|| PathOutcomes {
-                path: path.clone(),
+    let mut by_path: BTreeMap<&str, PathOutcomes> = BTreeMap::new();
+    let mut unbriefed: BTreeMap<&str, u32> = BTreeMap::new();
+    let (mut sessions, mut briefed, mut used) = (0, 0, 0);
+    for run in settled.values().filter(|run| !run.briefed.is_empty()) {
+        sessions += 1;
+        for (&path, touch) in &run.briefed {
+            let row = by_path.entry(path).or_insert_with(|| PathOutcomes {
+                path: path.into(),
                 ..PathOutcomes::default()
             });
             briefed += 1;
             used += u32::from(touch.read || touch.wrote);
-            if touch.wrote_after_read {
-                row.written_after_read += 1;
-            } else if touch.wrote {
-                row.written_unread += 1;
-            } else if touch.read {
-                row.read_only += 1;
-            } else {
-                row.unopened += 1;
-            }
+            *match (touch.wrote_after_read, touch.wrote, touch.read) {
+                (true, _, _) => &mut row.written_after_read,
+                (false, true, _) => &mut row.written_unread,
+                (false, false, true) => &mut row.read_only,
+                (false, false, false) => &mut row.unopened,
+            } += 1;
         }
-        if !run.briefed.is_empty() {
-            for path in run.written.iter().filter(|p| !run.briefed.contains_key(*p)) {
-                *unbriefed.entry(path.clone()).or_default() += 1;
-            }
+        for &path in run.written.iter().filter(|p| !run.briefed.contains_key(*p)) {
+            *unbriefed.entry(path).or_default() += 1;
         }
     }
     let mut paths: Vec<PathOutcomes> = by_path.into_values().collect();
@@ -203,7 +189,10 @@ fn settle(workspace_id: &WorkspaceId, runs: Vec<Run>) -> BriefingStats {
     paths.truncate(BRIEFING_STATS_PATHS);
     let mut unbriefed_writes: Vec<UnbriefedWrite> = unbriefed
         .into_iter()
-        .map(|(path, sessions)| UnbriefedWrite { path, sessions })
+        .map(|(p, sessions)| UnbriefedWrite {
+            path: p.into(),
+            sessions,
+        })
         .collect();
     unbriefed_writes.sort_by(|a, b| b.sessions.cmp(&a.sessions).then(a.path.cmp(&b.path)));
     unbriefed_writes.truncate(BRIEFING_STATS_PATHS);
