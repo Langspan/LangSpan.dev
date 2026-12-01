@@ -110,6 +110,13 @@ shows what it started.**
 
 ## Revisit when
 
-- A second host can be started headless with a real-host capture.
+Issue #977 adds an explicit Codex choice for a queue. Each attempt invokes
+the same host. Codex uses the OpenAI provider and an operator-selected
+model, an agent-owned sign-in and its workspace sandbox. A check on the
+actual checkout covers the private Git files that `commit --mine` needs.
+The historical start records belong to Claude Code. New records name the
+host used. A worker start records the process launched, not task completion.
+
+- Another host can be started headless with a real-host capture.
 - Areas or classes need more than one agent each in practice: the
   work-mix policy's `per_area` already sets that.

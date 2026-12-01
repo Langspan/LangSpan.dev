@@ -206,6 +206,7 @@ const COMMANDS: &[Flags] = &[
             "--max",
             "--parked",
             "--prompt",
+            "--host",
             "--host-settings",
             "--model",
             "--strong-model",

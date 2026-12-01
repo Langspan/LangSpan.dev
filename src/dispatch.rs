@@ -14,6 +14,9 @@
 
 // layer: application
 
+mod host;
+pub use host::Host;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write as _,
@@ -114,6 +117,7 @@ impl Issue {
 /// The two models a pass chooses between.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Models {
+    pub host: Host,
     pub model: String,
     pub strong: String,
 }
@@ -138,6 +142,7 @@ pub(crate) struct Input<'a> {
 /// An agent to start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Pick {
+    pub host: Host,
     pub issue: u64,
     pub attempt: u32,
     pub model: String,
@@ -212,17 +217,11 @@ fn verdict(input: &Input, working: &[Option<u64>], entry: &Entry) -> Result<Pick
         || (issue.has("size: L") && issue.class != Class::Bug)
         || (issue.has("P1") && issue.class == Class::Bug);
     let labeled = (issue.labels.iter()).find_map(|l| l.strip_prefix("model: "));
-    let model = match labeled {
-        Some(model) if attempts == 0 => model.to_owned(),
-        _ if strong => input.models.strong.clone(),
-        _ => input.models.model.clone(),
-    };
-    let effort = if model == input.models.strong {
-        "high"
-    } else {
-        "medium"
-    };
+    let (model, effort) = input
+        .models
+        .select(labeled.filter(|_| attempts == 0), strong);
     Ok(Pick {
+        host: input.models.host,
         issue: n,
         attempt: attempts + 1,
         model,
@@ -320,6 +319,8 @@ pub(crate) fn refill(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Started {
+    #[serde(default)]
+    pub host: Host,
     pub issue: u64,
     pub attempt: u32,
     pub model: String,
@@ -444,6 +445,12 @@ pub struct Verdict {
 /// checkout's project and local Claude Code settings, which a dispatched
 /// agent loads, and the settings file given to it.
 pub fn check_settings(setup: &Setup) -> Result<(), Error> {
+    if setup.models.host == Host::Codex {
+        if setup.host_settings.is_some() {
+            return Err("--host-settings is for Claude Code. Remove it for Codex.".into());
+        }
+        return Ok(());
+    }
     let claude = setup.root.join(".claude");
     let files = [
         claude.join("settings.json"),
@@ -523,6 +530,9 @@ pub fn pass(setup: &Setup, dry_run: bool) -> Result<(Pass, Vec<Child>), Error> {
         models: &setup.models,
     };
     let chosen = choose(&input);
+    if !dry_run && chosen.iter().any(|(_, verdict)| verdict.is_ok()) {
+        setup.models.host.ready(setup)?;
+    }
     let mut pass = Pass {
         repository: repository.clone(),
         onto: branch,
@@ -725,13 +735,7 @@ fn start(
         .map_err(|e| format!("{}: {e}", prompt_path.display()))?;
     let log =
         local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
-    let mut command = std::process::Command::new(&setup.host);
-    command
-        .args(["-p", "--model", &pick.model, "--effort", pick.effort])
-        .args(["--setting-sources", "project,local"]);
-    if let Some(settings) = &setup.host_settings {
-        command.arg("--settings").arg(settings);
-    }
+    let mut command = setup.models.host.worker(setup, pick)?;
     command
         .current_dir(&setup.root)
         .stdin(std::fs::File::open(&prompt_path)?)
@@ -740,6 +744,7 @@ fn start(
     let (child, _group) = crate::process::group::spawn(&mut command)
         .map_err(|e| format!("cannot start {}: {e}", setup.host.display()))?;
     let started = Started {
+        host: setup.models.host,
         issue: pick.issue,
         attempt: pick.attempt,
         model: pick.model.clone(),
@@ -761,6 +766,7 @@ mod tests {
 
     fn models() -> Models {
         Models {
+            host: Host::ClaudeCode,
             model: "sonnet".into(),
             strong: "opus".into(),
         }
@@ -985,6 +991,7 @@ mod tests {
         let template =
             "Resolve #{issue} in {repo}.\n<!-- retry -->\nAttempt {attempt}; read {log}.\n";
         let pick = |attempt| Pick {
+            host: Host::ClaudeCode,
             issue: 7,
             attempt,
             model: "m".into(),

@@ -160,6 +160,7 @@ impl World {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CODEX_HOME")
             .arg("--state-dir")
             .arg(self.state())
             .args(words)
@@ -167,6 +168,7 @@ impl World {
             .stdin(Stdio::null());
         if let Some(config) = config {
             command.env("CLAUDE_CONFIG_DIR", config);
+            command.env("CODEX_HOME", config);
         }
         command.output().unwrap()
     }
@@ -282,6 +284,90 @@ fn dispatch_is_off_by_default_and_runs_only_on_the_agents_own_sign_in() {
     }
     assert!(world.agents(0).is_empty(), "nothing started");
     assert!(world.records().is_empty());
+}
+
+#[test]
+fn codex_dispatch_checks_its_sign_in_and_sandbox_before_starting_its_own_host() {
+    let world = World::new("codex", "exit");
+    world.grant(true);
+    world.issues(&[(1, &["model: opus"])]);
+    let queue = world.queue("1 -\n");
+    let run = [
+        "dispatch",
+        "run",
+        "--once",
+        "--json",
+        "--queue",
+        queue.to_str().unwrap(),
+        "--host",
+        "codex",
+        "--model",
+        "test-openai-model",
+    ];
+    let failed = world.langspan(&run, &[]);
+    assert!(!failed.status.success());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("codex"),
+        "{failed:?}"
+    );
+
+    let executable = world.base.join("bin/codex");
+    let stub = r#"#!/bin/sh
+case "$1" in
+  login) test -f "$CODEX_HOME/signed-in"; exit $? ;;
+  sandbox) test -f "$CODEX_HOME/sandbox-ready"; exit $? ;;
+  exec) ;;
+  *) exit 100 ;;
+esac
+"#;
+    let worker = CLAUDE.replace("$CLAUDE_CONFIG_DIR", "$CODEX_HOME");
+    fs::write(&executable, format!("{stub}\n{worker}")).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    let dir = world.base.join("agents");
+    for bad_home in [None, Some(Path::new("relative"))] {
+        let refused = world.langspan_in(&run, &[], bad_home);
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("CODEX_HOME"));
+    }
+    for (ready, message) in [(None, "CODEX_HOME"), (Some("signed-in"), "sandbox")] {
+        if let Some(ready) = ready {
+            fs::write(dir.join(ready), "").unwrap();
+        }
+        let refused = world.langspan(&run, &[]);
+        assert!(!refused.status.success());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains(message),
+            "{refused:?}"
+        );
+    }
+    assert!(world.agents(0).is_empty());
+    assert!(world.records().is_empty());
+    fs::write(dir.join("sandbox-ready"), "").unwrap();
+    let output = world.langspan(&run, &[]);
+    assert!(output.status.success(), "{output:?}");
+    let agent = world.agents(1).pop().unwrap().1;
+    let args = fs::read_to_string(agent.join("args")).unwrap();
+    assert_eq!(
+        fs::read_to_string(agent.join("config")).unwrap(),
+        dir.to_str().unwrap()
+    );
+    assert!(args.starts_with("exec\n"), "{args}");
+    assert!(
+        args.contains("model_provider=\"openai\"") && args.contains("features.network_proxy=true"),
+        "{args}"
+    );
+    assert!(
+        args.contains("test-openai-model") && !args.contains("opus"),
+        "{args}"
+    );
+    assert_eq!(world.records()[0]["host"], "codex");
+    let retry = world.langspan(&run, &["--strong-model", "test-strong-model"]);
+    assert!(retry.status.success(), "{retry:?}");
+    let records = world.records();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[1]["host"], "codex");
+    assert_eq!(records[1]["model"], "test-strong-model");
+    assert_eq!(records[1]["attempt"], 2);
 }
 
 #[test]
