@@ -40,6 +40,10 @@ Spec == /\ Init /\ [][Next]_vars
         /\ WF_vars(Flush)
         /\ \A id \in Ids : WF_vars(Receive(id)) /\ WF_vars(Reply(id))
 
+\* Reachability experiment. Only an interrupted unflushed request may crash.
+Interrupted == Init /\ [][(\E id \in Ids : Receive(id) \/ Reply(id)) \/ Flush
+                           \/ (Crash /\ pending # {} /\ durable = {})]_vars
+
 DurableAck == acked \subseteq durable
 Finishes == <>(acked = Ids)
 NeverFinishedAfterCrash == ~(crashed /\ acked = Ids)

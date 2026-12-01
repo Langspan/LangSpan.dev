@@ -1,0 +1,26 @@
+# Confirming an unchanged workspace and session
+
+The baseline is b65d3f87. The experimental implementation is 315f6a7a. Two unchanged, successful core decisions with no events can share one SQLite FULL transaction. A positive response is sent only after both original command/outcome receipts commit. On a change, retry, conflicting ID, error, or an older coordinator, the client sends the ordinary requests with their original IDs. This covers a pair of registrations. A hook still has other requests and transactions.
+
+The candidate costs 186 additional owned production lines under the frozen census, bringing production to 137,588. The same census reports 190,709 verification lines and no change to Cargo.lock. The milestone starts at 137,402 production lines. The 100× and 50% targets remain open.
+
+| Warm prompts | Baseline median | Candidate median | Baseline / candidate timeouts |
+| --- | ---: | ---: | ---: |
+| Baseline first, 50 pairs | 448.61 ms | 354.91 ms | 2 / 3 |
+| Candidate first, 50 pairs | 451.09 ms | 291.28 ms | 3 / 1 |
+| All 100 pairs | 451.09 ms | 305.55 ms | 5 / 4 |
+| Successful attempts only | 435.16 ms | 294.56 ms | 95 / 96 successes |
+
+The observed difference of the all-attempt medians is 145.54 ms or 1.48×. Every measured process exited zero, including the nine timeouts. The per-attempt diagnostic distinguishes these failures. All 200 measurements retained 20 peer grants. Independent five-run Hyperfine medians reversed direction across blocks (199/289 ms and 712/458 ms for baseline/candidate). There is no portable speedup or p99 claim.
+
+Of 91 pairs where both attempts succeeded, 87 returned byte-identical stdout. Each arm in each block delivered the same 777-byte briefing once, on a different iteration. The per-arm runs have independent clocks, Git observation and grant renewals. Those runs alone cannot establish identical delivery timing.
+
+A separate four-cell experiment ran both client versions on both server versions, using synthetic inputs with prompt IDs 1, 2, 2 and 3, two peers, a 24-file tree and three edits. All four cells returned identical stdout, stderr, exit codes and the same registration, presence, prompt, context, briefing and delivery-confirmation receipt counts after each step. The real-daemon regression in tests/daemon.rs at 315f6a7a aborts the second receipt insert, checks that neither receipt survived, checks the fallback on a new session, kills and restarts the daemon after a successful pair, replays both receipts independently and checks that changed content under the same ID is refused. The test passed.
+
+Initial single restarts invalidated all 20 grants in both arms. The two baseline first prompts took 485 and 689 ms. The candidate took 605 ms in one block and timed out at 1,509 ms in the other. These restart samples are separate from the warm measurement.
+
+Run benchmarks/hot-path/prompt_pairs.py as in profile.md. The binary digests for this run were c91f16b80cfc47b94fb86fa536dfdb404d42860c7be94290462bb707a7116ac9 and 0d7d2924dae16ab70ac86828cb64b0a7dd08271c1d4a9ba572d8039e5e5ee57c. The measured prototype differs from its recorded source commit only in the visibility of the crate-private type's validation method. Both releases used the same compiler flags.
+
+```sh
+cargo test --release --locked --test daemon confirming_registrations_preserves_durable_individual_receipts
+```

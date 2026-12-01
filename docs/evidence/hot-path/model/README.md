@@ -22,3 +22,5 @@ java -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -config Pipeline.cfg HookReceipts.tla
 | Pipeline | 16 distinct states. Both properties held when both requests could be offered before either reply. |
 
 For a reachability witness, replace the checked invariant in Durable.cfg or Pipeline.cfg with NeverFinishedAfterCrash. Both intentionally fail with crashed true and both IDs in durable and acked. This witness allows the crash after both replies. The deferred trace separately reaches a crash before persistence. The model leaves multiple clients, repeated crashes, finite deadlines and physical storage behavior open. The integration test in tests/storage_faults.rs and the receipt tests exercise separate parts of the implementation.
+
+Interrupted.cfg restricts the crash to a nonempty pending set before any receipt becomes durable. TLC found a trace that receives a request, crashes, receives both after restart, flushes and replies to both. The expected invariant failure proves that this recovery schedule is reachable within the model. Run it with the same command and -config Interrupted.cfg.
