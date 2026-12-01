@@ -77,12 +77,16 @@ typescript() (
     LANGSPAN_REQUIRE_TOOLS=1 node --test "test/package/*.test.ts"
 )
 
-# CI's full lane as CI runs it (ADR 0061): one build (archive + portable
-# checks + lint + demo), then N parallel time shards with dry runs skipped.
-# Each shard extracts to its own directory under the target so nextest state
-# does not race; leftovers run once after every shard finishes.
+# CI's full lane as CI runs it (ADR 0061): one build (portable checks +
+# lint + demo), then N parallel time shards with dry runs skipped. The
+# shards run the build in place from its nextest metadata: packing and
+# unpacking an archive of it six times took 20 minutes (1 December 2026).
+# Each shard keeps its lists in its own directory under the target;
+# leftovers run once after every shard finishes.
 ci_full_lane() {
-  archive=$target/land-gate-tests.tar.zst
+  archive=$target/land-gate-tests
+  rm -rf "$archive" "$target/land-gate-tests.tar.zst"
+  mkdir -p "$archive"
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
     NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \

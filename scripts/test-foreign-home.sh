@@ -20,7 +20,11 @@
 # LANGSPAN_TEST_SHARD (`K/N`) of its tests, without the doc tests. The
 # shard's tests come from scripts/ci-shards.py, which splits the measured
 # test time evenly; nextest must select exactly the count it expects, or
-# the shard fails. Unset, it builds and runs everything.
+# the shard fails. Unset, it builds and runs everything. A directory as
+# LANGSPAN_TEST_ARCHIVE keeps the build where it is instead, for shards on
+# the machine that built it (the landing gate): `archive` writes the build's
+# nextest metadata there, and `shard` runs from it, with nothing packed or
+# extracted.
 set -eu
 : "${CARGO_HOME:=${HOME}/.cargo}"
 : "${RUSTUP_HOME:=${HOME}/.rustup}"
@@ -55,23 +59,39 @@ case $stage in
     cargo nextest run --workspace --locked --no-run "$@"
     set -- --workspace --locked "$@"
     ;;
-  archive) cargo nextest archive --workspace --locked --archive-file "$archive" ;;
+  archive)
+    if [ -d "$archive" ]; then
+      cargo nextest run --workspace --locked --no-run
+      cargo nextest list --workspace --locked --list-type binaries-only \
+        --message-format json >"$archive/binaries-metadata.json"
+      cargo metadata --format-version 1 --locked >"$archive/cargo-metadata.json"
+    else
+      cargo nextest archive --workspace --locked --archive-file "$archive"
+    fi
+    ;;
   shard)
     # LANGSPAN_TEST_EXTRACT_TO (default `.`) is the extract root. The landing
     # gate gives each parallel shard its own directory so nextest metadata
     # and run state do not race. CI keeps the default and extracts in place.
     extract_to=${LANGSPAN_TEST_EXTRACT_TO:-.}
-    cargo nextest run --archive-file "$archive" --workspace-remap . \
-      --extract-to "$extract_to" --extract-overwrite --no-run
-    if [ "$extract_to" = . ]; then
-      nextest_dir=target/nextest
+    if [ -d "$archive" ]; then
+      nextest_dir=$extract_to/nextest
+      mkdir -p "$nextest_dir"
+      set -- --binaries-metadata "$archive/binaries-metadata.json" \
+        --cargo-metadata "$archive/cargo-metadata.json" "$@"
     else
-      nextest_dir=$extract_to/target/nextest
-    fi
-    set -- --binaries-metadata "$nextest_dir/binaries-metadata.json" \
-      --cargo-metadata "$nextest_dir/cargo-metadata.json" --workspace-remap . "$@"
-    if [ "$extract_to" != . ]; then
-      set -- "$@" --target-dir-remap "$extract_to/target"
+      cargo nextest run --archive-file "$archive" --workspace-remap . \
+        --extract-to "$extract_to" --extract-overwrite --no-run
+      if [ "$extract_to" = . ]; then
+        nextest_dir=target/nextest
+      else
+        nextest_dir=$extract_to/target/nextest
+      fi
+      set -- --binaries-metadata "$nextest_dir/binaries-metadata.json" \
+        --cargo-metadata "$nextest_dir/cargo-metadata.json" --workspace-remap . "$@"
+      if [ "$extract_to" != . ]; then
+        set -- "$@" --target-dir-remap "$extract_to/target"
+      fi
     fi
     # Every shard lists the same archive and computes the same assignment.
     skip=
