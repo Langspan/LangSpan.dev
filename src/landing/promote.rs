@@ -769,6 +769,7 @@ fn merge_back(
         None,
         MERGE_BACK_WAIT_S,
         1,
+        None,
         |root, _, _, _| {
             let deadline = Instant::now() + BUDGET;
             // Fetched again under the turn: whatever landed meanwhile.

@@ -406,25 +406,7 @@ pub fn land_commits(
     };
     // Before the turn, so a held landing keeps no one else waiting.
     if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
-        let mut held = held;
-        if let (
-            Some(session),
-            Landed::LineStopped {
-                undeclared, queued, ..
-            },
-        ) = (session_id, &mut held)
-        {
-            super::line::report(state_dir, &root, session, undeclared);
-            // Queued so the agent can take its next task; if the queue can't
-            // be written the hold stands as it did before, and says so.
-            match super::deferred::enqueue(state_dir, session, commits) {
-                Ok(()) => *queued = true,
-                Err(e) => eprintln!(
-                    "{}",
-                    serde_json::json!({"level": "warn", "message": format!("could not queue the held landing: {e}")})
-                ),
-            }
-        }
+        let held = defer(state_dir, &root, session_id, held, commits, None);
         return Ok(done(0, held));
     }
     // Checked alone first, so a conflict or an empty landing is said at
@@ -484,6 +466,38 @@ pub fn land_commits(
     Ok(result)
 }
 
+/// Show `held`, a landing of `commits` the stopped line holds, in its
+/// session's lane, and queue it for the promotion that passes, in its place
+/// since `queued_ms` when it already waited for the push turn.
+fn defer(
+    state_dir: &Path,
+    root: &Path,
+    session_id: Option<&str>,
+    mut held: Landed,
+    commits: &[String],
+    queued_ms: Option<u64>,
+) -> Landed {
+    if let (
+        Some(session),
+        Landed::LineStopped {
+            undeclared, queued, ..
+        },
+    ) = (session_id, &mut held)
+    {
+        super::line::report(state_dir, root, session, undeclared);
+        // Queued so the agent can take its next task; if the queue can't
+        // be written the hold stands as it did before, and says so.
+        match super::deferred::enqueue(state_dir, session, commits, queued_ms) {
+            Ok(()) => *queued = true,
+            Err(e) => eprintln!(
+                "{}",
+                serde_json::json!({"level": "warn", "message": format!("could not queue the held landing: {e}")})
+            ),
+        }
+    }
+    held
+}
+
 /// The landing's own inputs to [`land_in_batch`].
 struct Batch<'a> {
     base: &'a str,
@@ -539,6 +553,14 @@ fn land_in_batch(
     if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
         return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
     }
+    // While the line is stopped, a landing that may not land leaves the line
+    // for the push turn, so the one that fixes the failure gets it next, and
+    // the holder's batch carries only landings that may land.
+    let held_now = |commits: &[String]| {
+        super::line::held_now(state_dir, root, &local.remote, &local.onto, base, commits)
+    };
+    let held_out = || held_now(commits);
+    let keep = |entry: &super::batch::Entry| matches!(held_now(&entry.commits), Ok(None));
     let batched = super::land_batched(
         state_dir,
         request_id,
@@ -550,30 +572,45 @@ fn land_in_batch(
         session_id,
         wait_s,
         super::batch::RUNS,
+        Some(&held_out),
         |run| {
             if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
-                return Ok((None, Some(earlier)));
+                return Ok((None, Some(earlier), None));
             }
+            // Held since it took the turn: the turn still lands the batch
+            // that may, a fix first among it.
+            let held = held_out()?;
             // Oldest first, a batch at a time, until this landing's.
             let mut settled = Vec::new();
             for _ in 0..super::batch::BATCHES {
-                let more = super::batch::settle(state_dir, root, &template, request_id, run)?;
+                let more =
+                    super::batch::settle(state_dir, root, &template, request_id, run, &keep)?;
                 super::batch::report(state_dir, workspace_id, &more, &key);
                 let found = more.iter().any(|(entry, _)| entry.key == key);
                 let empty = more.is_empty();
                 settled.extend(more);
-                if found || empty {
+                if found || empty || held.is_some() {
                     break;
                 }
             }
-            Ok((Some(settled), None))
+            let own = settled.iter().any(|(entry, _)| entry.key == key);
+            Ok((Some(settled), None, held.filter(|_| !own)))
         },
     );
     let (settled, earlier) = match batched {
-        Ok(Ok(answer)) => answer,
-        // Not waiting any longer: canceled, as a single landing is.
-        Ok(Err(busy)) => {
+        Ok(Ok((settled, earlier, None))) => (settled, earlier),
+        // Held by the stopped line: queued in its place for the promotion
+        // that passes. Otherwise not waiting any longer: canceled, as a
+        // single landing is.
+        Ok(Ok((_, _, Some(busy)))) | Ok(Err(busy)) => {
+            let queued_ms = super::batch::queued_ms(state_dir, workspace_id, &key);
             super::batch::leave(state_dir, workspace_id, &key);
+            let busy = match busy {
+                held @ Landed::LineStopped { .. } => {
+                    defer(state_dir, root, session_id, held, commits, queued_ms)
+                }
+                busy => busy,
+            };
             return Ok((busy, Vec::new(), Vec::new()));
         }
         Err(e) => {

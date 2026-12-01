@@ -73,6 +73,26 @@ and cost another runner's setup, and on macOS another of the runners a run
 can hold at once. `hash` partitioning gives each test to a shard by its
 name, so the shards' sizes differ by up to about 7 percent.
 
+## Why six shards once dry runs are skipped
+
+`check.yml` now sets `LANGSPAN_BENCH_DRY_RUNS=skip` on every build and
+shard job; the dry runs live in `bench.yml`. Rebalancing
+`scripts/ci-test-times.tsv` with `--skip-dry-runs` (2026-12-01, local
+`ci-shards.py balance`) gives:
+
+| Shards | Linux slowest (s) | macOS slowest (s) |
+| --- | --- | --- |
+| 4 | 57.5 | 122.3 |
+| 6 | 38.3 | 81.5 |
+| 8 | 36.6 | 61.1 |
+
+Six cuts about 19 s of measured Linux test time and about 41 s on macOS
+versus four. Eight barely beats six on Linux (the remaining floor is
+`slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds`
+at 36.6 s) while adding two more runners per platform. The full lane
+therefore uses six shards; the build job remains the larger critical-path
+item.
+
 ## Against the targets
 
 | Target | Measured, after | Met |

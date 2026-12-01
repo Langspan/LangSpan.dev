@@ -56,6 +56,60 @@ fn required_check_workflows_run_on_merge_queue_commits() {
     }
 }
 
+/// Windows and the TypeScript client are signal only: they must not join the
+/// merge queue or the main ruleset, so promote from trunk never waits on them.
+#[test]
+fn windows_and_typescript_never_gate_merge_or_promote() {
+    for name in ["windows.yml", "typescript-client.yml"] {
+        let text = workflow(name);
+        let on = text
+            .split("\non:\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\npermissions:").next())
+            .unwrap_or_else(|| panic!("{name} has no top-level `on:` block"));
+        assert!(
+            !on.contains("merge_group"),
+            "{name} must not run on merge_group"
+        );
+    }
+    let desired = read(".github/desired-settings.json");
+    for context in [
+        "Windows",
+        "langspan-windows on Windows",
+        "TypeScript client",
+        "TypeScript client tests",
+    ] {
+        assert!(
+            !desired.contains(&format!("\"context\": \"{context}\"")),
+            "desired-settings.json must not require {context}"
+        );
+    }
+}
+
+/// The TypeScript client builds its coordinator beside npm, and never waits
+/// on check.yml's Rust jobs.
+#[test]
+fn typescript_client_overlaps_cargo_with_npm_and_stays_off_check_yml() {
+    let text = workflow("typescript-client.yml");
+    assert!(!text.contains("needs:"), "{text}");
+    assert!(
+        text.contains("cargo build --locked --bin langspan &"),
+        "cargo must run in the background beside npm"
+    );
+    assert!(
+        text.contains("npm ci --ignore-scripts --no-audit --no-fund"),
+        "npm ci must still run"
+    );
+    assert!(
+        text.contains("npx --no-install tsc -p ."),
+        "tsc must still run"
+    );
+    assert!(
+        !text.contains("\n      - name: Build the coordinator\n"),
+        "the old serial cargo-only step must be gone"
+    );
+}
+
 struct Repo(PathBuf);
 
 impl Drop for Repo {
@@ -304,7 +358,13 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             .unwrap_or_else(|| panic!("{tests} has no shard matrix"));
         let numbers: Vec<usize> = matrix.split(", ").map(|n| n.parse().unwrap()).collect();
         assert_eq!(numbers, (1..=numbers.len()).collect::<Vec<_>>(), "{matrix}");
-        assert!(numbers.len() > 1, "{tests} runs one shard");
+        // Six shards with dry runs skipped: measured balance beats four, and
+        // eight hits the longest remaining unit on Linux (docs/evidence/ci/shards.md).
+        assert_eq!(
+            numbers.len(),
+            6,
+            "{tests} should use six time shards, got {matrix}"
+        );
         // A shard neither restores nor saves the build cache.
         assert!(
             !shards.contains("actions/cache"),
@@ -762,10 +822,54 @@ fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr
-            .contains("LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard or lint"),
+        stderr.contains(
+            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard, lint or leftovers",
+        ),
         "{stderr}"
     );
+}
+
+/// The landing gate's join of its parallel shards and TypeScript client, run
+/// as written against children that exit with the given codes. The last code
+/// is the TypeScript client's. Returns what the block leaves in `status` and
+/// `named_only`.
+fn gate_join(codes: &[i32]) -> String {
+    let gate = read("scripts/land-gate.sh");
+    let start = gate
+        .find("\n  status=0\n")
+        .expect("the gate's join starts with status=0");
+    let end = gate[start..]
+        .find("\n  if [ \"$status\" != 0 ] || [ -n \"$named_only\" ]; then")
+        .expect("the gate prints the shard logs after its join")
+        + start;
+    let dir = temp_dir("gate-join");
+    let mut script = format!(
+        "target={}\nmkdir -p \"$target/land-gate-shards\"\n",
+        dir.display()
+    );
+    script.push_str(": >\"$target/land-gate-shards/typescript.log\"\npids=\n");
+    let (ts, shards) = codes.split_last().unwrap();
+    for code in shards {
+        script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
+    }
+    script.push_str(&format!("(exit {ts}) &\nts_pid=$!\n"));
+    script.push_str(&gate[start..end]);
+    script.push_str("\necho \"status=$status named_only=${named_only:-no}\"\n");
+    let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout.lines().last().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn the_landing_gate_fails_when_any_shard_or_the_typescript_client_fails() {
+    // 1 December 2026: `if ! wait "$pid"; then st=$?` read the negation's 0,
+    // so a failed shard or TypeScript client left the gate green.
+    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
+    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
+    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
+    assert_eq!(gate_join(&[0, 2, 0, 3]), "status=2 named_only=no");
+    assert_eq!(gate_join(&[0, 86, 0, 0]), "status=0 named_only=yes");
 }
 
 /// Runs check.sh outside the repository with `env`; returns (exit code,
@@ -1265,8 +1369,10 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
 #[test]
 fn measured_shards_balance_the_recorded_times_on_both_platforms() {
     // The threads of CI's standard runners: 4 on Linux, 3 on macOS.
+    // check.yml uses six shards with dry runs skipped; keep four as a
+    // regression that the balancer still balances the older layout.
     for (platform, threads) in [("linux", "4"), ("macos", "3")] {
-        for skip in [false, true] {
+        for (shards, skip) in [("4", false), ("4", true), ("6", true)] {
             let mut args: Vec<&std::ffi::OsStr> = vec![
                 "balance".as_ref(),
                 "--platform".as_ref(),
@@ -1274,7 +1380,7 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
                 "--threads".as_ref(),
                 threads.as_ref(),
                 "--shards".as_ref(),
-                "4".as_ref(),
+                shards.as_ref(),
             ];
             if skip {
                 args.push("--skip-dry-runs".as_ref());
@@ -1285,12 +1391,13 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
                 .lines()
                 .map(|l| l.split('\t').nth(1).unwrap().parse().unwrap())
                 .collect();
-            assert_eq!(seconds.len(), 4, "{stdout}");
-            let mean = seconds.iter().sum::<f64>() / 4.0;
+            let n: usize = shards.parse().unwrap();
+            assert_eq!(seconds.len(), n, "{stdout}");
+            let mean = seconds.iter().sum::<f64>() / n as f64;
             let slowest = seconds.iter().copied().fold(0.0, f64::max);
             assert!(
                 slowest <= mean * 1.2,
-                "{platform}, dry runs skipped {skip}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
+                "{platform}, shards {shards}, dry runs skipped {skip}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
             );
         }
     }
@@ -2987,11 +3094,13 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
         check.contains("RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked\n"),
         "{check}"
     );
-    // Every lane ends by looking for leftovers: the fast lane and a shard
-    // before they exit, the full and build lanes on the last line.
+    // Every lane ends by looking for leftovers: the fast lane before it
+    // exits, a shard unless LANGSPAN_CHECK_SKIP_LEFTOVERS is set (the gate
+    // sweeps once after every shard), and the full and build lanes on the
+    // last line.
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#time:} sh scripts/test-foreign-home.sh\n  leftovers\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#time:} sh scripts/test-foreign-home.sh\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }

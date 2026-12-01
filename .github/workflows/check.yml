@@ -363,10 +363,13 @@ jobs:
   # scripts/ci-shards.py gives each test to one shard by the measured times
   # in scripts/ci-test-times.tsv, so every test runs exactly once and each
   # shard gets an even share of the measured test time
-  # (docs/evidence/ci/balance.md). Four shards, from the measured test time
-  # (docs/evidence/ci/shards.md); a fifth would mostly wait on the slowest
-  # benchmark dry run. Each shard runs on its own standard runner, under the
-  # foreign home, with retries and reports as the unsharded run had.
+  # (docs/evidence/ci/balance.md). Six shards with dry runs skipped
+  # (LANGSPAN_BENCH_DRY_RUNS=skip): measured slowest-shard test time drops
+  # from 57.5 s at four to 38.3 s at six on Linux and from 122.3 s to 81.5 s
+  # on macOS; eight shards hit the longest remaining unit on Linux (~36.6 s)
+  # for almost no further gain (docs/evidence/ci/shards.md). Each shard runs
+  # on its own standard runner, under the foreign home, with retries and
+  # reports as the unsharded run had.
   linux-tests:
     name: Linux tests ${{ matrix.shard }}
     needs: [linux]
@@ -378,7 +381,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -592,8 +595,9 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-  # The macOS shards, as on Linux. Four, so a run holds at most four macOS
-  # runners at once (docs/evidence/ci/shards.md).
+  # The macOS shards, as on Linux. Six matches Linux so strategy.job-total
+  # and the time:K/N filter agree across platforms; macOS still gains the
+  # larger measured cut (docs/evidence/ci/shards.md).
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
     needs: [macos]
@@ -605,7 +609,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

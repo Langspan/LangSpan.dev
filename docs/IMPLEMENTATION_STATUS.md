@@ -14,7 +14,7 @@ track (L1 to L10 in the [roadmap](roadmap.md)) merged by 25 November, and
 PRs #57 and #58 fixed four of the five faults the launch validation found.
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
-Linux, and the whole suite on Linux and macOS, each in four shards, in the
+Linux, and the whole suite on Linux and macOS, each in six shards, in the
 merge queue, on `main` and every night; the nightly run also builds and runs
 the release binary ([engineering practice](engineering.md#commands)).
 
@@ -288,10 +288,11 @@ Fixed on `main` since the validation:
   branch, run on exactly the result; a failing gate prints its first error
   lines and the step that failed, and pushes nothing, and nothing lands
   without the coordinator. This repository's gate is `scripts/land-gate.sh`,
-  which runs every check CI runs on a pull request and CI's full lane (every
-  test of the workspace under nextest's default profile, and the workspace's
-  lint); `tests/land_gate_ci.rs` reads the workflows and fails when one gains
-  a check the gate lacks or the gate stops running the full lane. Tested with real Git, a
+  which runs every check CI runs on a pull request and CI's full lane as CI
+  runs it (build once, skip benchmark dry runs, six parallel time shards,
+  and the workspace's lint; [ADR 0061](adr/0061-land-gate-matches-ci-full-lane.md));
+  `tests/land_gate_ci.rs` reads the workflows and fails when one gains
+  a check the gate lacks or the gate stops matching that full lane. Tested with real Git, a
   bare remote, a real coordinator and a real gate script, including two
   landings queued for the turn, and the repository's `close_issue` command
   run once per issue the landed commits fix (`tests/land_gate.rs`; a script

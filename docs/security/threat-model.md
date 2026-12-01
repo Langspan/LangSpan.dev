@@ -1674,6 +1674,7 @@ Each job of `release.yml` and what its token may write:
 | `release-pr-refresh` | Nothing with `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`); only when the push merged a `release-fixtures/v…` branch, the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `gh api` to find the pull request the push merged, and `gh pr update-branch` on the open release pull request from this repository's fixed release branch. No checkout. |
 | `notices` | Nothing (`contents: read`). | `cargo about` from the tag. |
 | `build` | Nothing (`contents: read`). | The `--locked` build from the tag and the two-developer demonstration on each built binary. |
+| `sbom` | Nothing (`contents: read`). | `cargo cyclonedx` from the tag, for each target. |
 | `sbom-attestation` | `id-token: write` and `attestations: write`, to sign. | Nothing it compiles. |
 | `publish` | `contents: write`, `id-token: write` and `attestations: write`. | Upload of the built assets, signing, and publication of the draft. |
 | `release-pr-fixtures` | Nothing (`contents: read`). | When the release pull request's head lacks its fixtures, `scripts/release-fixtures.sh` on that head (ADR 0058): its `--locked` build, its demonstration and its `golden_stores` test; hands on a patch. |
