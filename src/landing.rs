@@ -1039,15 +1039,7 @@ pub fn land(
             }
         },
     )?;
-    match turned {
-        Err(busy) => Ok(busy),
-        Ok((result, waited_ms)) => result.map(|mut landed| {
-            if let Landed::Landed { waited_ms: w, .. } = &mut landed {
-                *w = waited_ms;
-            }
-            landed
-        }),
-    }
+    promote::repair::finish_turned(state_dir, target, session_id, turned)
 }
 
 /// Take the push turn, waiting in line for it for at most `wait` (zero: not

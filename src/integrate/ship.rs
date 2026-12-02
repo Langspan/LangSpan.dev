@@ -151,7 +151,7 @@ pub fn ship(
     let onto = format!("{remote}/{base_branch}");
     let base = remote_tip(root, remote, base_branch, deadline)?;
     let (tip, count) = match super::pick::pick_onto(root, &base, &picks, deadline)? {
-        Picked::Tip { tip, count } => (tip, count),
+        Picked::Tip { tip, count, .. } => (tip, count),
         Picked::Conflict { commit, paths, .. } => {
             return Ok(Shipped::Conflict {
                 branch: branch.into(),

@@ -732,6 +732,18 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
         Promoted::PreviousPromotionUnknown { url } => println!(
             "Not merged: a previous promotion could not be placed in {onto}'s history, so {url} may repeat changes already promoted. Review it, then promote again."
         ),
+        Promoted::RepairPending {
+            url,
+            failed_head,
+            check,
+            reason,
+        } => {
+            let pull = url
+                .as_deref()
+                .map(|u| format!(" ({u})"))
+                .unwrap_or_default();
+            println!("Repair pending: {check} failed on {failed_head}{pull}; {reason}.");
+        }
     }
     let batch = &promotion.batch;
     if let (Some(oldest), Some(age_s)) = (&batch.oldest, batch.oldest_age_s) {
@@ -760,6 +772,29 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
             "Not recorded for `langspan land`, which doesn't know whether {onto} is red: {error}"
         ),
         None => {}
+    }
+    if let Some(repair) = &promotion.repair {
+        let where_at = repair
+            .location
+            .as_deref()
+            .map(|loc| format!(" at {loc}"))
+            .unwrap_or_default();
+        let job_link = repair
+            .job_url
+            .as_deref()
+            .map(|url| format!(" ({url})"))
+            .unwrap_or_default();
+        println!(
+            "Repair routing ({}, {}): {} on {}{job_link}{where_at}; log data: {:?}.",
+            repair.kind, repair.routed_to, repair.job, repair.candidate, repair.diagnostic
+        );
+        if let Some(reason) = &repair.fallback_reason {
+            println!("Owner fallback: {reason}.");
+        }
+        if let Some(status) = &repair.focused_check {
+            println!("Focused repair check: {status}.");
+        }
+        println!("Next: {}", repair.next_step);
     }
 }
 

@@ -274,6 +274,7 @@ pub(super) fn settle(
     let mut runs = 0u32;
     let mut settled = Vec::new();
     try_together(
+        state_dir,
         root,
         template,
         request_id,
@@ -286,9 +287,38 @@ pub(super) fn settle(
     Ok(settled)
 }
 
+/// Record which session landed each replayed commit of a batch (issue #1044).
+fn record_batch_attribution(
+    state_dir: &Path,
+    workspace: &str,
+    session_by_orig: &std::collections::BTreeMap<String, String>,
+    replayed_map: &[(String, String)],
+    landing: &langspan_core::Landing,
+) {
+    let mut by_session: std::collections::BTreeMap<&str, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for (orig_oid, picked_oid) in replayed_map {
+        let Some(session) = session_by_orig.get(orig_oid) else {
+            continue;
+        };
+        let pushed = landing
+            .rebased
+            .iter()
+            .find(|r| r.from == *picked_oid)
+            .map(|r| r.to.clone())
+            .unwrap_or_else(|| landing.commit_oid.clone());
+        by_session.entry(session.as_str()).or_default().push(pushed);
+    }
+    for (session, commits) in by_session {
+        super::promote::repair::record_landed_commits(state_dir, workspace, session, &commits);
+    }
+}
+
 /// Land `entries` in one gate run; when that is refused for something one
 /// of them may cause, try each half on its own.
+#[allow(clippy::too_many_arguments)]
 fn try_together(
+    state_dir: &Path,
     root: &Path,
     template: &Target,
     request_id: &str,
@@ -302,23 +332,35 @@ fn try_together(
     }
     let deadline = Instant::now() + PICK_BUDGET;
     let mut picks = Vec::new();
+    let mut session_by_orig = std::collections::BTreeMap::new();
     for entry in &entries {
         match pick::picks(root, &entry.commits, deadline) {
-            Ok(more) => picks.extend(more),
+            Ok(more) => {
+                if let Some(session) = &entry.session {
+                    for p in &more {
+                        session_by_orig.insert(p.commit.clone(), session.clone());
+                    }
+                }
+                picks.extend(more);
+            }
             // A landing whose commits this checkout can't read fails alone.
             Err(_) if entries.len() > 1 => {
-                return split(root, template, request_id, entries, run, runs, settled);
+                return split(
+                    state_dir, root, template, request_id, entries, run, runs, settled,
+                );
             }
             Err(e) => return Err(e),
         }
     }
     let base = crate::integrate::remote_tip(root, &template.remote, &template.onto, deadline)?;
+    let mut replayed_map = Vec::new();
     let landed = match pick::pick_onto(root, &base, &picks, deadline)? {
         Picked::Tip { tip, .. } if tip == base => Landed::NothingToLand {
             target_oid: base,
             attempts: Vec::new(),
         },
-        Picked::Tip { tip, .. } => {
+        Picked::Tip { tip, replayed, .. } => {
+            replayed_map = replayed;
             *runs += 1;
             let target = Target {
                 branches: vec![tip],
@@ -344,13 +386,26 @@ fn try_together(
         Landed::CheckFailed { .. } | Landed::NotCombinable { .. } | Landed::NotRebased { .. }
     );
     if one_of_them && entries.len() > 1 {
-        return split(root, template, request_id, entries, run, runs, settled);
+        return split(
+            state_dir, root, template, request_id, entries, run, runs, settled,
+        );
+    }
+    if let Landed::Landed { landing, .. } = &landed {
+        record_batch_attribution(
+            state_dir,
+            &template.workspace_id,
+            &session_by_orig,
+            &replayed_map,
+            landing,
+        );
     }
     settled.extend(entries.into_iter().map(|entry| (entry, landed.clone())));
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn split(
+    state_dir: &Path,
     root: &Path,
     template: &Target,
     request_id: &str,
@@ -360,8 +415,12 @@ fn split(
     settled: &mut Settled,
 ) -> Result<(), crate::Error> {
     let second = entries.split_off(entries.len() / 2);
-    try_together(root, template, request_id, entries, run, runs, settled)?;
-    try_together(root, template, request_id, second, run, runs, settled)
+    try_together(
+        state_dir, root, template, request_id, entries, run, runs, settled,
+    )?;
+    try_together(
+        state_dir, root, template, request_id, second, run, runs, settled,
+    )
 }
 
 /// Record how each settled landing ended and tell its session, except

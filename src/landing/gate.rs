@@ -24,6 +24,7 @@ use crate::integrate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -40,6 +41,9 @@ const MAX_MAX_BATCH: usize = 10_000;
 /// Bounds on the gate command: words, and bytes in each.
 const MAX_WORDS: usize = 64;
 const MAX_WORD_BYTES: usize = 4096;
+/// Focused repair checks declared in `land.json`, at most.
+const MAX_REPAIR_CHECKS: usize = 32;
+const MAX_REPAIR_CHECK_KEY_BYTES: usize = 128;
 /// Reading the configuration, fetching and replaying, before the turn.
 const BUDGET: Duration = Duration::from_secs(120);
 /// GitHub's closing keywords: the word before `#N` that says a commit
@@ -66,6 +70,7 @@ struct File {
     snapshot: Option<bool>,
     commit_override: Option<bool>,
     promote: Option<bool>,
+    repair_checks: Option<BTreeMap<String, Vec<String>>>,
 }
 
 /// A repository's landing gate.
@@ -95,6 +100,11 @@ pub struct Config {
     /// After a batch lands, its holder runs `promote --merge`, so nobody
     /// has to before the default branch gets the change.
     pub promote: bool,
+    /// Optional focused verification commands keyed by check or platform name
+    /// (for example `"Linux"` or `"Linux build"`), run on a repaired candidate
+    /// before retrying full promotion (issue #1044).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub repair_checks: BTreeMap<String, Vec<String>>,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -178,6 +188,27 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         ))
         .into());
     }
+    let repair_checks = file.repair_checks.unwrap_or_default();
+    if repair_checks.len() > MAX_REPAIR_CHECKS {
+        return Err(bad(format!(
+            "has more than {MAX_REPAIR_CHECKS} repair_checks entries"
+        ))
+        .into());
+    }
+    for (name, words) in &repair_checks {
+        if name.trim().is_empty()
+            || name.len() > MAX_REPAIR_CHECK_KEY_BYTES
+            || name.chars().any(char::is_control)
+        {
+            return Err(bad(format!("has an invalid repair_checks key {name:?}")).into());
+        }
+        if !bounded(words) {
+            return Err(bad(format!(
+                "has a repair_checks command for {name:?} that is empty or has {too_large}"
+            ))
+            .into());
+        }
+    }
     Ok(Config {
         onto: file.onto,
         remote,
@@ -188,6 +219,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         snapshot: file.snapshot.unwrap_or(false),
         commit_override: file.commit_override.unwrap_or(false),
         promote: file.promote.unwrap_or(false),
+        repair_checks,
     })
 }
 
@@ -728,6 +760,7 @@ mod tests {
                 snapshot: false,
                 commit_override: false,
                 promote: false,
+                repair_checks: BTreeMap::new(),
             }
         );
         let config = parse(
@@ -826,6 +859,25 @@ mod tests {
                 r#"{{"version": 1, "onto": "t", "gate": ["make"], "timeout_s": {timeout}}}"#
             );
             assert!(error(&text).contains("timeout_s"), "{timeout}");
+        }
+    }
+
+    #[test]
+    fn repair_checks_are_parsed_and_bounded() {
+        let config = parse(
+            br#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux": ["sh", "check-linux.sh"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.repair_checks.get("Linux"),
+            Some(&vec!["sh".into(), "check-linux.sh".into()])
+        );
+        for bad in [
+            r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"": ["make"]}}"#,
+            r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux": []}}"#,
+            r#"{"version": 1, "onto": "trunk", "gate": ["make"], "repair_checks": {"Linux\n": ["make"]}}"#,
+        ] {
+            assert!(error(bad).contains("repair_checks"), "{bad}");
         }
     }
 }

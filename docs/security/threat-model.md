@@ -969,6 +969,17 @@ branch with the owner's Git credentials.
 | Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. While the gate runs it holds the turn, renewed as a landing's is, for at most the gate's `timeout_s`. |
 | Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The gate runs with the owner's privileges, as it does for `land`. |
 
+**Routing promotion failures and focused repair verification** (issue #1044). When a required check fails, `promote` reads the failing job's failed step logs through `gh run view --job ID --log-failed`, attributes the commits to a live session or falls back to the landing owner, keeps bounded repair state under `STATE_DIR/promote-repair/`, and runs any matching `repair_checks` command from `.langspan/land.json` in a temporary checkout of the repaired candidate without holding the push turn.
+
+| Concern | Behavior and remaining boundary |
+| --- | --- |
+| Spoofing | Job IDs are parsed strictly as ASCII digits from validated HTTP(S) Actions job URLs. Commit-to-session attribution is written locally by `land` in owner-only files (`0600`) and checked against live registered sessions in the coordinator; ended or ambiguous sessions fall back to the owner. |
+| Tampering | CI job logs are untrusted data. `promote` scans at most 512 KiB, strips ANSI escapes and control characters, redacts secrets, checks every extracted source path against the candidate commit's Git tree (`git cat-file -e`), labels the bounded excerpt as `log data`, and fits every coordinator notice within 400 bytes. `repair_checks` commands are parsed with the same word, byte, and NUL bounds as `gate` and run without a shell. |
+| Repudiation | Each repair notice uses a deterministic request ID keyed by workspace, candidate commit, and failing job, so coordinator receipts and local state deduplicate retries and follower restarts. Elapsed timings are kept on the local clock. |
+| Information disclosure | State files and verification logs live under `STATE_DIR/promote-repair/` with owner-only modes (`0700`/`0600`). Redaction runs before truncation so secrets in CI logs are not relayed in notices. |
+| Denial of service | `gh run view` shares the 20 s call timeout and 8 MiB output cap; log parsing caps at 512 KiB; persisted maps cap at 128 notices, 64 verified candidates, and 512 attributed commits. Focused verification runs outside the push turn within `timeout_s`. |
+| Elevation of privilege | `repair_checks` runs with the owner's privileges in a temporary checkout, as `gate` does. Normal required GitHub checks and `--match-head-commit` still govern every merge into the default branch. |
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the

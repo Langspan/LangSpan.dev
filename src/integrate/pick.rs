@@ -9,14 +9,19 @@ use std::{path::Path, time::Instant};
 
 /// A named commit and its one parent.
 pub(crate) struct Pick {
-    commit: String,
+    pub(crate) commit: String,
     parent: String,
 }
 
 /// How replaying the commits ended.
 pub(crate) enum Picked {
     /// `tip` holds every change; it is the base when none was new.
-    Tip { tip: String, count: usize },
+    /// `replayed` maps each replayed original commit OID to its picked OID.
+    Tip {
+        tip: String,
+        count: usize,
+        replayed: Vec<(String, String)>,
+    },
     /// `commit` conflicts with the tip in `paths`; nothing was made.
     Conflict {
         commit: String,
@@ -62,6 +67,7 @@ pub(crate) fn pick_onto(
 ) -> Result<Picked, crate::Error> {
     let scratch = crate::rewrite::Scratch::new()?;
     let (mut tip, mut count) = (base.to_owned(), 0);
+    let mut replayed = Vec::new();
     for pick in picks {
         let tree = match merge_tree(root, &tip, &pick.commit, Some(&pick.parent), deadline)? {
             Merge::Clean(tree) => tree,
@@ -79,7 +85,12 @@ pub(crate) fn pick_onto(
         let original = crate::rewrite::original(root, &pick.commit, deadline)?;
         let message = scratch.file("message", &original.message)?;
         tip = new_commit(root, &tree, &tip, &message, &original.author, deadline)?;
+        replayed.push((pick.commit.clone(), tip.clone()));
         count += 1;
     }
-    Ok(Picked::Tip { tip, count })
+    Ok(Picked::Tip {
+        tip,
+        count,
+        replayed,
+    })
 }
