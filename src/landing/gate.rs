@@ -65,6 +65,7 @@ struct File {
     max_batch: Option<usize>,
     snapshot: Option<bool>,
     commit_override: Option<bool>,
+    promote: Option<bool>,
 }
 
 /// A repository's landing gate.
@@ -91,6 +92,9 @@ pub struct Config {
     /// lists each landed conventional commit, for release tools that read
     /// the squash commit's message (release-please).
     pub commit_override: bool,
+    /// After a batch lands, its holder runs `promote --merge`, so nobody
+    /// has to before the default branch gets the change.
+    pub promote: bool,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -183,6 +187,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
         max_batch,
         snapshot: file.snapshot.unwrap_or(false),
         commit_override: file.commit_override.unwrap_or(false),
+        promote: file.promote.unwrap_or(false),
     })
 }
 
@@ -320,6 +325,18 @@ pub struct GatedLanding {
     pub closed: Vec<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_closed: Vec<u64>,
+    /// With `promote` in the configuration, what the batch's holder's
+    /// `promote --merge` did after it landed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub promotion: Option<AfterLand>,
+}
+
+/// `promote --merge` after a landing. A failure leaves the landing pushed.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AfterLand {
+    Promoted(Box<super::promote::Promotion>),
+    NotPromoted { error: String },
 }
 
 /// The top of the checkout at `root` and the ID of the workspace `state`
@@ -403,6 +420,7 @@ pub fn land_commits(
         landing,
         closed: Vec::new(),
         not_closed: Vec::new(),
+        promotion: None,
     };
     // Before the turn, so a held landing keeps no one else waiting.
     if let Some(held) = super::line::held(&state, &root, &base, commits, deadline)? {
@@ -440,7 +458,7 @@ pub fn land_commits(
             ));
         }
     };
-    let (landing, closed, not_closed) = land_in_batch(
+    let (landing, closed, not_closed, promotion) = land_in_batch(
         state_dir,
         &root,
         &workspace_id,
@@ -463,6 +481,7 @@ pub fn land_commits(
     };
     let mut result = done(count, landing);
     (result.closed, result.not_closed) = (closed, not_closed);
+    result.promotion = promotion;
     Ok(result)
 }
 
@@ -506,6 +525,10 @@ struct Batch<'a> {
     log: &'a Path,
 }
 
+/// A batch's result for one landing: it, the issues closed and not closed
+/// for it, and the holder's promotion.
+type BatchEnd = (Landed, Vec<u64>, Vec<u64>, Option<AfterLand>);
+
 /// Land this landing's commits in a batch (issue #886): recorded first,
 /// then landed by whoever holds the turn next, with every other landing
 /// waiting then. Returns how it ended and the issues closed or not closed.
@@ -520,7 +543,7 @@ fn land_in_batch(
     session_id: Option<&str>,
     wait_s: u64,
     request_id: &str,
-) -> Result<(Landed, Vec<u64>, Vec<u64>), crate::Error> {
+) -> Result<BatchEnd, crate::Error> {
     let Batch {
         base,
         commits,
@@ -551,7 +574,7 @@ fn land_in_batch(
         super::batch::read_back(&state, workspace_id, done)
     };
     if let Some(earlier) = super::batch::done(state_dir, workspace_id, &key) {
-        return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
+        return Ok((read_back(&earlier)?, Vec::new(), Vec::new(), None));
     }
     // While the line is stopped, a landing that may not land leaves the line
     // for the push turn, so the one that fixes the failure gets it next, and
@@ -611,7 +634,7 @@ fn land_in_batch(
                 }
                 busy => busy,
             };
-            return Ok((busy, Vec::new(), Vec::new()));
+            return Ok((busy, Vec::new(), Vec::new(), None));
         }
         Err(e) => {
             super::batch::leave(state_dir, workspace_id, &key);
@@ -619,7 +642,7 @@ fn land_in_batch(
         }
     };
     if let Some(earlier) = earlier {
-        return Ok((read_back(&earlier)?, Vec::new(), Vec::new()));
+        return Ok((read_back(&earlier)?, Vec::new(), Vec::new(), None));
     }
     let settled = settled.unwrap_or_default();
     let own = settled
@@ -629,26 +652,52 @@ fn land_in_batch(
     let landing = own.ok_or(
         "this landing's record left the batch queue before a batch ran it; nothing of it was pushed by this run: land again",
     )?;
+    let (closed, not_closed) = close_batch(root, config, &settled, &key, issues, log);
+    // The holder promotes once for the whole batch.
+    let landed = settled
+        .iter()
+        .any(|(_, landed)| matches!(landed, Landed::Landed { .. }));
+    let promotion = (config.promote && landed).then(|| {
+        match super::promote::promote(state_dir, root, true, false) {
+            Ok(promotion) => AfterLand::Promoted(Box::new(promotion)),
+            Err(error) => AfterLand::NotPromoted {
+                error: error.to_string(),
+            },
+        }
+    });
+    Ok((landing, closed, not_closed, promotion))
+}
+
+/// The holder closes what every landing of its batch fixes; returns what
+/// the landing `key` fixes that was closed, and what was not.
+fn close_batch(
+    root: &Path,
+    config: &Config,
+    settled: &[(super::batch::Entry, Landed)],
+    key: &str,
+    issues: &[u64],
+    log: &Path,
+) -> (Vec<u64>, Vec<u64>) {
     let (mut closed, mut not_closed) = (Vec::new(), Vec::new());
-    // The holder closes what every landing of its batch fixes.
-    if let Some(command) = &config.close_issue {
-        for (entry, landed) in &settled {
-            let Landed::Landed { landing, .. } = landed else {
-                continue;
-            };
-            let fixed = match entry.key == key {
-                true => issues.to_vec(),
-                false => {
-                    issues_fixed(root, &entry.commits, Instant::now() + BUDGET).unwrap_or_default()
-                }
-            };
-            let (shut, open) = close_issues(root, command, &fixed, &landing.commit_oid, log);
-            if entry.key == key {
-                (closed, not_closed) = (shut, open);
+    let Some(command) = &config.close_issue else {
+        return (closed, not_closed);
+    };
+    for (entry, landed) in settled {
+        let Landed::Landed { landing, .. } = landed else {
+            continue;
+        };
+        let fixed = match entry.key == key {
+            true => issues.to_vec(),
+            false => {
+                issues_fixed(root, &entry.commits, Instant::now() + BUDGET).unwrap_or_default()
             }
+        };
+        let (shut, open) = close_issues(root, command, &fixed, &landing.commit_oid, log);
+        if entry.key == key {
+            (closed, not_closed) = (shut, open);
         }
     }
-    Ok((landing, closed, not_closed))
+    (closed, not_closed)
 }
 
 #[cfg(test)]
@@ -673,15 +722,21 @@ mod tests {
                 max_batch: DEFAULT_MAX_BATCH,
                 snapshot: false,
                 commit_override: false,
+                promote: false,
             }
         );
         let config = parse(
-            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60, "max_batch": 5}"#,
+            br#"{"version": 1, "onto": "main", "remote": "up", "gate": ["make"], "timeout_s": 60, "max_batch": 5, "promote": true}"#,
         )
         .unwrap();
         assert_eq!(
-            (config.remote.as_str(), config.timeout_s, config.max_batch),
-            ("up", 60, 5)
+            (
+                config.remote.as_str(),
+                config.timeout_s,
+                config.max_batch,
+                config.promote
+            ),
+            ("up", 60, 5, true)
         );
         for max_batch in [0, MAX_MAX_BATCH + 1] {
             let text = format!(

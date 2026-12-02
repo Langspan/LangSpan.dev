@@ -156,7 +156,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  A failing gate prints the end of its output first.
                                  With no COMMIT, the session's commit --mine commits
                                  on HEAD that the branch has no copy of. Runs the
-                                 file's close_issue for each issue they fix.
+                                 file's close_issue for each issue they fix, then
+                                 promote --merge when the file sets "promote".
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-

@@ -869,6 +869,13 @@ the landing as it is and is reported as not closed (tampering with the
 tracker is bounded to closing an issue a commit's message names; repudiation
 is GitHub's own record of the close and its comment).
 
+**Promoting after a landing.** With `"promote": true`, the landing that
+pushed a batch runs the same `promote --merge` a person would, with the same
+`gh` sign-in, pins and checks, so it opens or merges nothing that a manual
+run would not. Whoever can change `.langspan/land.json` on the integration
+branch can turn it on, as they can change the gate. Its failure is reported
+and leaves the landing as it is.
+
 **The session's unlanded commits.** With no commits named, `land` reads
 `HEAD`'s reflog for the entries `commit --mine` wrote with the session's ID
 (at most 4 MiB, through `git log --walk-reflogs` and `git cherry`, no new

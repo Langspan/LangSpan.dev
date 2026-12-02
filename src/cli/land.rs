@@ -8,6 +8,7 @@ use langspan::cli::render::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
 };
+use langspan::landing::gate::AfterLand;
 use std::collections::BTreeMap;
 
 /// `integrate check` and `land`: the shared operations in
@@ -582,6 +583,13 @@ pub(crate) fn land_commits(
                     result.log.display()
                 );
             }
+            match &result.promotion {
+                Some(AfterLand::Promoted(promotion)) => print_promotion(promotion),
+                Some(AfterLand::NotPromoted { error }) => println!(
+                    "Not promoted: {error}. The landing stands; run `langspan promote --merge`."
+                ),
+                None => {}
+            }
         }
         Landed::CheckFailed { .. } => println!(
             "Nothing was pushed. The gate `{}` did not pass on top of {remote}/{onto}; its whole output is in {}. Fix it here, commit with --mine and land again.",
@@ -603,7 +611,7 @@ pub(crate) fn promote(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::promote::{self, Line, MergedBack, Promoted};
+    use langspan::landing::promote;
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -620,6 +628,13 @@ pub(crate) fn promote(
         println!("{}", serde_json::to_string(&promotion)?);
         return Ok(code);
     }
+    print_promotion(&promotion);
+    Ok(code)
+}
+
+/// What `promote` found and did, for a person.
+fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
+    use langspan::landing::promote::{Line, MergedBack, Promoted};
     let (onto, into) = (&promotion.onto, &promotion.into);
     match &promotion.merged_back {
         Some(MergedBack::Merged { commit, main }) => {
@@ -716,7 +731,6 @@ pub(crate) fn promote(
         ),
         None => {}
     }
-    Ok(code)
 }
 
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in

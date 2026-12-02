@@ -364,6 +364,40 @@ fn open_pull(
     Ok(shown(&url))
 }
 
+/// The pull request just opened at `url`. With `merge`, no check has
+/// reported on it yet, so GitHub is asked to merge it at `head` once the
+/// default branch's required checks pass, when those rules can be read and
+/// require some; otherwise a later `--merge` decides.
+fn opened(
+    pull: &Pull,
+    url: String,
+    head: &str,
+    snapshot: bool,
+    merge: bool,
+    deadline: Instant,
+) -> Result<Promoted, crate::Error> {
+    let required = merge
+        .then(|| required_checks(pull.gh, pull.repository, pull.into, deadline))
+        .flatten()
+        .filter(|names| !names.is_empty());
+    let Some(names) = required else {
+        return Ok(Promoted::Opened { url });
+    };
+    merge_pull(
+        pull.gh,
+        pull.repository,
+        &url,
+        head,
+        snapshot,
+        true,
+        deadline,
+    )?;
+    Ok(Promoted::AutoMergeRequested {
+        url,
+        checks: names.into_iter().collect(),
+    })
+}
+
 /// With `snapshot`, the pull request comes from `promote/<commit>`, a branch
 /// of one head of the integration branch, so landings that arrive meanwhile
 /// don't restart its checks. One open snapshot is kept until its checks end;
@@ -1030,7 +1064,8 @@ pub fn promote(
     };
     let Some(open) = open.into_iter().next() else {
         let url = open_pull(root, remote, &pull, &branch, &head, pushed, deadline)?;
-        return Ok(done(Promoted::Opened { url }));
+        let opened = opened(&pull, url, &head, config.snapshot, merge, deadline)?;
+        return Ok(done(opened));
     };
     let url = shown(&open.url);
     let number = open.number.to_string();

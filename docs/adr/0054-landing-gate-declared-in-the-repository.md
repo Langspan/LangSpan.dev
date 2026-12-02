@@ -171,6 +171,15 @@ repository asks for snapshots (below).**
 A person or a loop runs `promote`. Nothing runs it on a timer, and it
 doesn't merge the default branch back into the integration branch.
 
+- **After a landing** (1 December 2026). With `"promote": true` in
+  `.langspan/land.json`, the landing that pushes a batch runs
+  `promote --merge` itself once the batch's issues are closed, so a landed
+  commit no longer waits for someone to promote it: that wait was the
+  largest delay between trunk and a release. The rules above still decide
+  whether it merges. A promotion that fails is reported and leaves the
+  landing in place; a refused landing promotes nothing. The default stays
+  `false`, so a repository opts in.
+
 ## Stop the line
 
 Decided 29 November 2026 ([issue #739](https://github.com/Langspan/LangSpan.dev/issues/739),
