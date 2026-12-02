@@ -89,3 +89,18 @@ second run:
   file with `apply_patch`, whose hook input names the file inside the
   patch. The hook log now keeps the files a patch names, and the measure
   reads them.
+
+## Recheck on 2 December 2026
+
+The same two trials ran on trunk `a2f64149` with the restored driver
+before its commit `31e91b04`. The driver recorded the installed hook
+hashes and skill before starting the agents. Codex 0.172.0 used the
+dedicated agent sign-in. Both trials passed their integrated tests, all
+four tasks were accepted, and all four sessions passed their tool checks.
+Each session received a LangSpan briefing at prompt time. The shared
+checkout's hooks routed both sessions' pushes to landing.
+
+[Current-trunk evidence](current-trunk.jsonl) contains both trial records
+and the native hook entries for session start, prompt-time briefings and
+push routing. Each line names its source file. Local paths use the same
+placeholders as the November evidence.
