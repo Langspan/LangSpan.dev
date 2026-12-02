@@ -104,3 +104,10 @@ checkout's hooks routed both sessions' pushes to landing.
 and the native hook entries for session start, prompt-time briefings and
 push routing. Each line names its source file. Local paths use the same
 placeholders as the November evidence.
+
+[Two further trials](packed-refs-recheck.jsonl) checked the narrower Git
+write permissions in `e428b293`. The worktree trial began just before
+that commit and recorded `bbd544c4-dirty`; the shared-checkout trial
+recorded `e428b293`. Both passed their integrated tests. All four tasks
+were accepted, all four tool checks passed and all four hook logs show
+prompt-time briefings. The shared-checkout guard routed a push to landing.
