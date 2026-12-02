@@ -1,5 +1,6 @@
 //! Issue #97. The same oracle can run against revisions on both sides of the fix.
-use langspan_core::{Command, Event, Session, State, Workspace, apply, decide};
+use super::records;
+use langspan_core::{Command, Event, State, apply, decide};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,11 +10,7 @@ pub(super) fn check(rows: &[(u8, &str)]) {
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
     langspan_core::StatusRecord::Workspace {
         key: "w".into(),
-        workspace: Workspace {
-            workspace_id: "w".into(),
-            root: "/project".into(),
-            verified_overlaps: vec![],
-        },
+        workspace: records::Workspace::default().of("w", "/project"),
     }
     .apply(&mut state)
     .unwrap();
@@ -25,13 +22,7 @@ pub(super) fn check(rows: &[(u8, &str)]) {
         if !state.sessions().contains_key(session.as_str()) {
             langspan_core::StatusRecord::Session {
                 key: session.clone(),
-                session: Session {
-                    session_id: session.clone(),
-                    workspace_id: "w".into(),
-                    generation: 1,
-                    parent: None,
-                    headless: false,
-                },
+                session: records::Session::default().of(session.clone(), "w"),
             }
             .apply(&mut state)
             .unwrap();

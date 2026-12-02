@@ -7,18 +7,13 @@ use langspan_core::{
     Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, Outcome, RETRACTED_TEXT_BYTES, Recipient,
     State, apply, decide,
 };
-use records::Brief;
+use records::{Brief, SendMessage};
 
 /// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, 10);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-        log.push(event);
-    }
-    decision.outcome
+    let (outcome, events) = records::run_events(state, id, command, 10);
+    log.extend(events);
+    outcome
 }
 
 fn ready() -> (State, Vec<Event>) {
@@ -30,10 +25,7 @@ fn ready() -> (State, Vec<Event>) {
             &mut state,
             &mut log,
             &format!("w-{workspace}"),
-            Command::WorkspaceRegister {
-                workspace_id: workspace.into(),
-                root: root.into(),
-            },
+            records::workspace(workspace, root),
         );
     }
     for (session, workspace) in [
@@ -46,30 +38,20 @@ fn ready() -> (State, Vec<Event>) {
             &mut state,
             &mut log,
             &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: workspace.into(),
-                parent: None,
-                headless: false,
-            },
+            records::session(session, workspace),
         );
     }
     (state, log)
 }
 
 fn send(from: Option<&str>, to: Option<&str>, text: &str, paths: &[&str]) -> Command {
-    Command::SendMessage {
-        workspace_id: "work".into(),
+    SendMessage {
         from: from.map(str::to_owned),
         to: to.map(str::to_owned),
-        text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
-        to_paths: Vec::new(),
-        to_symbol: None,
-        remote: false,
-        sender_source: None,
-        now: false,
+        ..SendMessage::default()
     }
+    .of("work", text)
 }
 
 fn brief(session: &str, deliver: bool, mid_turn: bool) -> Command {

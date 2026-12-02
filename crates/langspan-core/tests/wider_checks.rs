@@ -1,31 +1,21 @@
 //! The wider check after an interface change (issue #71): the owner's
 //! second command, its grade from the result, and who is told.
-use langspan_core::{
-    Arity, CheckNotice, CheckReport, CheckResult, Command, Event, InterfaceCause, InterfaceChange,
-    InterfaceGrade, Outcome, State, ToolIdentity, ToolResult, WiderCheck, apply, decide,
-};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    decision.outcome
-}
+use langspan_core::{
+    Arity, CheckNotice, CheckReport, CheckResult, Command, Event, InterfaceCause, InterfaceGrade,
+    Outcome, State, ToolIdentity, ToolResult, WiderCheck, apply, decide,
+};
+use records::{Change, run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     for (id, workspace) in [("w", "work"), ("w2", "other")] {
         run(
             &mut state,
             id,
-            Command::WorkspaceRegister {
-                workspace_id: workspace.into(),
-                root: format!("/repos/{workspace}"),
-            },
+            records::workspace(workspace, format!("/repos/{workspace}")),
             0,
         );
     }
@@ -38,12 +28,7 @@ fn ready() -> State {
         run(
             &mut state,
             &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: workspace.into(),
-                parent: None,
-                headless: false,
-            },
+            records::session(session, workspace),
             0,
         );
     }
@@ -98,10 +83,7 @@ fn write(state: &mut State, session: &str, id: &str, path: &str) {
 fn cause(dependents: &[&str]) -> InterfaceCause {
     InterfaceCause {
         path: "core/src/lib.rs".into(),
-        change: InterfaceChange {
-            name: "parse_upload".into(),
-            kind: "function".into(),
-            change: "signature_changed".into(),
+        change: Change {
             before: Some("pub fn parse_upload(a: u32, b: u32) -> u32".into()),
             after: Some("pub fn parse_upload(a: u32) -> u32".into()),
             before_arity: Some(Arity {
@@ -114,14 +96,9 @@ fn cause(dependents: &[&str]) -> InterfaceCause {
                 max: Some(1),
                 receiver: false,
             }),
-            before_count: None,
-            after_count: None,
-            after_name: None,
-            before_name: None,
-            evidence: None,
-            before_path: None,
-            private: false,
-        },
+            ..Change::default()
+        }
+        .of("parse_upload", "function", "signature_changed"),
         more_changes: 0,
         dependents: dependents.iter().map(|path| (*path).to_owned()).collect(),
         more_dependents: 0,

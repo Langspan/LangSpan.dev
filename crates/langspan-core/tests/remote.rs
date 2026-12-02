@@ -7,54 +7,31 @@ use langspan_core::{
     Command, Event, Outcome, Publication, REMOTE_HORIZON_MS, RemoteWork, State, ToolResult, apply,
     decide,
 };
-use records::Brief;
+use records::{Brief, RemoteEnable, ok, run};
 
 const ME: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const THEM: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
-fn ok(outcome: Outcome) -> Outcome {
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    outcome
-}
 
 fn enable(state: &mut State, id: &str, share_task: bool) -> Outcome {
     run(
         state,
         id,
-        Command::RemoteEnable {
-            workspace_id: "work".into(),
-            remote: "origin".into(),
-            participant: ME.into(),
-            name: "Alice".into(),
+        RemoteEnable {
             share_task,
-            publish_as_branch: false,
-            share_messages: false,
-        },
+            ..RemoteEnable::default()
+        }
+        .of("work", "origin", ME, "Alice"),
         0,
     )
 }
 
 fn ready(share_task: bool) -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     for (id, root) in [("work", "/repos/work"), ("other", "/repos/other")] {
         ok(run(
             &mut state,
             &format!("w-{id}"),
-            Command::WorkspaceRegister {
-                workspace_id: id.into(),
-                root: root.into(),
-            },
+            records::workspace(id, root),
             0,
         ));
     }
@@ -65,12 +42,7 @@ fn ready(share_task: bool) -> State {
         ok(run(
             &mut state,
             &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: workspace.into(),
-                parent: None,
-                headless: false,
-            },
+            records::session(session, workspace),
             0,
         ));
     }
@@ -140,10 +112,7 @@ fn published(state: &mut State, id: &str, sequence: u64, signature: &str) -> Out
 }
 
 fn theirs(sequence: u64, path: &str) -> Publication {
-    Publication {
-        participant: THEM.into(),
-        name: "Bob".into(),
-        sequence,
+    records::Publication {
         work: vec![RemoteWork {
             host: "codex".into(),
             session: "0b0b0b0b".into(),
@@ -152,9 +121,9 @@ fn theirs(sequence: u64, path: &str) -> Publication {
             editing: vec![],
             recent: vec![path.into()],
         }],
-        withdrawn: false,
-        messages: Vec::new(),
+        ..records::Publication::default()
     }
+    .of(THEM, "Bob", sequence)
 }
 
 fn receive(state: &mut State, id: &str, publication: Publication, now: u64) -> Outcome {

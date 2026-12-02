@@ -8,45 +8,17 @@ use langspan_core::{
     CheckReport, CheckResult, Command, Event, Outcome, State, ToolIdentity, ToolResult, apply,
     decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    decision.outcome
-}
+use records::{Brief, run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    for (id, workspace) in [("w", "work"), ("w2", "other")] {
-        run(
-            &mut state,
-            id,
-            Command::WorkspaceRegister {
-                workspace_id: workspace.into(),
-                root: format!("/repos/{workspace}"),
-            },
-            0,
-        );
-    }
-    for (session, workspace) in [("alice", "work"), ("bob", "work"), ("carol", "other")] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: workspace.into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
+    run(
+        &mut state,
+        "w2",
+        records::workspace("other", "/repos/other"),
+        0,
+    );
+    run(&mut state, "s-carol", records::session("carol", "other"), 0);
     state
 }
 

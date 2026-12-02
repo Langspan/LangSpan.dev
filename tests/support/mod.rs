@@ -348,23 +348,54 @@ pub fn daemon_ready(state_dir: &std::path::Path) {
     );
 }
 
+#[allow(dead_code)]
+fn git_command(root: &std::path::Path, args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    command
+}
+
 /// Runs `git -C root ARGS` as user `t`, without the machine's system or
 /// global Git configuration, and returns its stdout. Fails the test, with
 /// Git's output, unless it succeeds.
 #[allow(dead_code)]
 #[track_caller]
 pub fn git(root: &std::path::Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    let output = git_command(root, args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// As [`git`], with fixed author and committer dates so commit IDs stay the
+/// same across runs.
+#[allow(dead_code)]
+#[track_caller]
+pub fn git_fixed_date(root: &std::path::Path, args: &[&str]) -> String {
+    let output = git_command(root, args)
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap()
+}
+
+/// As [`git`], returning whether Git succeeded and its trimmed stdout instead
+/// of failing the test on a non-zero exit (for tests that trigger a merge
+/// conflict).
+#[allow(dead_code)]
+pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
+    let output = git_command(root, args).output().unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+    )
 }
 
 /// Starts `langspan daemon` for `state_dir` with autostart off and its

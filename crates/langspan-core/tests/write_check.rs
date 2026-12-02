@@ -2,47 +2,19 @@
 //! claimed per path and per symbol from the coordinator's records, the
 //! index and the line journal, how one check is bounded, and that the core
 //! never records it.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, DefinitionFacts, Event, FileState, IndexFacts, InterfaceChange, InterfaceNotice,
     LineRange, ObservedFile, Outcome, PathFacts, SourceOrigin, State, SymbolRef,
     WRITE_CHECK_SYMBOLS, WRITE_CHECK_WRITERS, WriteCheckRequest, WrittenLines, apply, decide,
     write_check, write_check_request,
 };
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{Change, run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob", "carol"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob", "carol"])
 }
 
 fn version(text: &str) -> FileState {
@@ -56,22 +28,12 @@ fn version(text: &str) -> FileState {
 }
 
 fn changed(name: &str, change: &str, before: &str, after: Option<&str>) -> InterfaceChange {
-    InterfaceChange {
-        name: name.into(),
-        kind: "function".into(),
-        change: change.into(),
+    Change {
         before: Some(before.into()),
         after: after.map(Into::into),
-        after_name: None,
-        before_name: None,
-        evidence: None,
-        before_path: None,
-        private: false,
-        before_arity: None,
-        after_arity: None,
-        before_count: None,
-        after_count: None,
+        ..Change::default()
     }
+    .of(name, "function", change)
 }
 
 fn notice(

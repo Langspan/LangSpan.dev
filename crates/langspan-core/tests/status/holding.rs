@@ -1,6 +1,6 @@
 //! Default status must show every holder when the live records fit the budget.
-use super::{NOW, base, lease, session, size};
-use langspan_core::{LeaseStatus, Workspace, restore_status, shrink_status, status_view};
+use super::{NOW, base, lease, records, session, size};
+use langspan_core::{LeaseStatus, restore_status, shrink_status, status_view};
 use proptest::prelude::*;
 
 fn check_holders(holders: usize, signatures: usize, old_worktrees: usize, budget: Option<usize>) {
@@ -30,11 +30,8 @@ fn check_holders(holders: usize, signatures: usize, old_worktrees: usize, budget
         let id = format!("old-{index}");
         langspan_core::StatusRecord::Workspace {
             key: id.as_str().into(),
-            workspace: Workspace {
-                workspace_id: id.as_str().into(),
-                root: format!("/repos/worktrees/{id}"),
-                verified_overlaps: Vec::new(),
-            },
+            workspace: records::Workspace::default()
+                .of(id.as_str(), format!("/repos/worktrees/{id}")),
         }
         .apply(&mut state)
         .unwrap();

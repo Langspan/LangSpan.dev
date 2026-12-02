@@ -2,21 +2,14 @@
 //! the hook supplies them from the line journal; the core refuses once, and
 //! only a session with no recorded version of the file, and only for a live
 //! writer within the horizon.
-use langspan_core::{
-    Command, Event, FileState, LINE_HORIZON_MS, LineRange, LivenessStatus, MAX_WRITTEN,
-    ObservedFile, Outcome, ProcessIdentity, SourceOrigin, State, ToolIdentity, WrittenLines, apply,
-    decide,
-};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use langspan_core::{
+    Command, FileState, LINE_HORIZON_MS, LineRange, LivenessStatus, MAX_WRITTEN, ObservedFile,
+    Outcome, ProcessIdentity, SourceOrigin, State, WrittenLines,
+};
+use records::{AdmitTool, run};
 
 fn version(n: u32) -> FileState {
     FileState::Present {
@@ -26,31 +19,7 @@ fn version(n: u32) -> FileState {
 }
 
 fn ready(sessions: &[&str]) -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in sessions {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: (*session).into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", sessions)
 }
 
 fn written(writer: &str, start_line: u32, age_ms: u64) -> WrittenLines {
@@ -69,26 +38,20 @@ fn admit(state: &mut State, session: &str, id: &str, overwrites: Vec<WrittenLine
     run(
         state,
         id,
-        Command::AdmitTool {
-            session_id: session.into(),
-            paths: vec!["a.txt".into()],
-            ttl_ms: 1_000,
-            operation: ToolIdentity {
-                operation_id: format!("op-{id}"),
-                source: "test".into(),
-                tool: "apply_patch".into(),
-                input_digest: "a".repeat(64),
-            },
+        AdmitTool {
             base: vec![ObservedFile {
                 path: "a.txt".into(),
                 state: version(2),
             }],
-            regions: Vec::new(),
             overwrites,
-            whole_file: Vec::new(),
-            keys: Vec::new(),
-            called: Vec::new(),
-        },
+            ..AdmitTool::default()
+        }
+        .of(
+            session,
+            vec!["a.txt".into()],
+            1_000,
+            records::tool(format!("op-{id}"), "test", "apply_patch", "a".repeat(64)),
+        ),
         10,
     )
 }

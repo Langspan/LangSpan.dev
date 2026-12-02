@@ -1,35 +1,16 @@
 //! A check result is evidence about one exact tree and nothing else.
-use langspan_core::{
-    Applicability, CheckResult, Command, Event, FileState, Outcome, State, apply, decide,
-};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use langspan_core::{Applicability, CheckResult, Command, FileState, Outcome, State, decide};
+use records::{RecordCheck, run};
 
 fn oid(c: char) -> String {
     c.to_string().repeat(40)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    state
+    records::ready_with("work", "/repos/work", &[])
 }
 
 fn record(
@@ -42,22 +23,13 @@ fn record(
     run(
         state,
         id,
-        Command::RecordCheck {
-            workspace_id: "work".into(),
-            name: "test".into(),
-            command: "cargo test".into(),
-            tree_oid: oid(tree),
+        RecordCheck {
             head_oid: Some(oid('9')),
             inputs,
-            result,
             duration_ms: 1200,
-            symbol_findings: None,
-            report: None,
-            tests: None,
-            rerun: None,
-            writes_before: None,
-            command_id: None,
-        },
+            ..RecordCheck::default()
+        }
+        .of("work", "test", "cargo test", oid(tree), result),
         10,
     )
 }

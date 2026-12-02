@@ -1,4 +1,7 @@
 //! The read-only code-context query: its bounds and its wire form.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, Outcome, State, decide, is_graph_name,
     validate_graph_context,
@@ -84,9 +87,9 @@ fn the_wire_form_is_strict() {
 // Roadmap C2: the fixed ranking rules.
 
 use langspan_core::{
-    BRIEF_HORIZON_MS, Dependent, FileState, KnownVersion, Lease, LeaseStatus, LivenessStatus,
-    ProcessIdentity, RankReason, Session, SessionActivity, SessionLiveness, StatusRecord,
-    SymbolRef, TouchedPath, rank_definitions, rank_dependents, rank_inputs, validate_rank,
+    BRIEF_HORIZON_MS, Dependent, FileState, KnownVersion, LivenessStatus, ProcessIdentity,
+    RankReason, SessionActivity, SessionLiveness, StatusRecord, SymbolRef, TouchedPath,
+    rank_definitions, rank_dependents, rank_inputs, validate_rank,
 };
 
 const NOW: u64 = 10 * 60 * 60 * 1000;
@@ -107,13 +110,11 @@ fn definition(path: &str, exported: bool) -> SymbolRef {
 fn session(state: &mut State, id: &str) {
     StatusRecord::Session {
         key: id.into(),
-        session: Session {
-            session_id: id.into(),
-            workspace_id: "work".into(),
+        session: records::Session {
             generation: state.generation(),
-            parent: None,
-            headless: false,
-        },
+            ..records::Session::default()
+        }
+        .of(id, "work"),
     }
     .apply(state)
     .unwrap();
@@ -224,20 +225,12 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
     let mut held = world();
     StatusRecord::Lease {
         key: "lease-1".into(),
-        lease: Lease {
-            lease_id: "lease-1".into(),
-            session_id: "codex.bob".into(),
-            workspace_id: "work".into(),
+        lease: records::Lease {
             paths: vec!["b/upload.rs".into()],
-            generation: 1,
             expires_at_ms: NOW + 1000,
-            status: LeaseStatus::Active,
-            operation: None,
-            base_unknown: Vec::new(),
-            regions: Vec::new(),
-            renamed_to: Vec::new(),
-            rebased: Vec::new(),
-        },
+            ..records::Lease::default()
+        }
+        .of("lease-1", "codex.bob", "work"),
     }
     .apply(&mut held)
     .unwrap();

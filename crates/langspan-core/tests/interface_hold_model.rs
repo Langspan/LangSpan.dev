@@ -15,9 +15,12 @@
 //! IDs and times. Every command takes both from one counter, a millisecond
 //! apart, so a whole run lasts less than any window the core keeps.
 
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    Command, Event, FileState, InterfaceChange, InterfaceNotice, ObservedFile, Outcome,
-    SourceOrigin, State, ToolIdentity, ToolResult, apply, decide,
+    Command, Event, FileState, InterfaceNotice, ObservedFile, Outcome, SourceOrigin, State,
+    ToolIdentity, ToolResult, apply, decide,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -290,21 +293,13 @@ impl Node {
                     .enumerate()
                     .filter(|(bit, _)| deps & (1 << bit) != 0)
                     .map(|(_, file)| file);
-                let changes = called.clone().map(|file| InterfaceChange {
-                    name: CALLS[file].into(),
-                    kind: "function".into(),
-                    change: "signature_changed".into(),
-                    before: Some(format!("fn {}(x: &Item)", CALLS[file])),
-                    after: Some(format!("fn {}(x: &Item, sync: bool)", CALLS[file])),
-                    after_name: None,
-                    before_name: None,
-                    evidence: None,
-                    before_path: None,
-                    private: false,
-                    before_arity: None,
-                    after_arity: None,
-                    before_count: None,
-                    after_count: None,
+                let changes = called.clone().map(|file| {
+                    records::Change {
+                        before: Some(format!("fn {}(x: &Item)", CALLS[file])),
+                        after: Some(format!("fn {}(x: &Item, sync: bool)", CALLS[file])),
+                        ..records::Change::default()
+                    }
+                    .of(CALLS[file], "function", "signature_changed")
                 });
                 Command::ObserveInterface {
                     workspace_id: WORKSPACES[HOME[by]].into(),

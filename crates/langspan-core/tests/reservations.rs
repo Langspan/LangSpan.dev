@@ -9,23 +9,12 @@ use langspan_core::{
     Briefing, Command, Event, LivenessStatus, Outcome, ProcessIdentity, Reservation, State, apply,
     decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, at: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, at);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{Brief, run};
 
 /// Two worktrees of one repository and a third checkout of another, one
 /// session in each.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     for (workspace, repository, session) in [
         ("main", "repo-app", "alice"),
         ("tree", "repo-app", "bob"),
@@ -34,10 +23,7 @@ fn ready() -> State {
         run(
             &mut state,
             &format!("w-{workspace}"),
-            Command::WorkspaceRegister {
-                workspace_id: workspace.into(),
-                root: format!("/repos/{workspace}"),
-            },
+            records::workspace(workspace, format!("/repos/{workspace}")),
             0,
         );
         run(
@@ -53,12 +39,7 @@ fn ready() -> State {
         run(
             &mut state,
             &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: workspace.into(),
-                parent: None,
-                headless: false,
-            },
+            records::session(session, workspace),
             0,
         );
     }

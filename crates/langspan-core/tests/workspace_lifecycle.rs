@@ -7,17 +7,7 @@ use langspan_core::{
     CheckResult, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State,
     TestResults, ToolIdentity, apply, decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{Brief, RecordCheck, Remember, SendMessage, run};
 
 fn error_code(outcome: &Outcome) -> (&str, &str) {
     match outcome {
@@ -40,55 +30,23 @@ fn present(digest: char) -> FileState {
 /// `work` at /repos/work with alice and bob, a note, a message to bob, a
 /// check, a landing and an automatic check; `other` at /repos/other.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    for (id, root) in [("work", "/repos/work"), ("other", "/repos/other")] {
-        run(
-            &mut state,
-            &format!("w-{id}"),
-            Command::WorkspaceRegister {
-                workspace_id: id.into(),
-                root: root.into(),
-            },
-            0,
-        );
-    }
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     run(
         &mut state,
-        "s-carol",
-        Command::SessionRegister {
-            session_id: "carol".into(),
-            workspace_id: "other".into(),
-            parent: None,
-            headless: false,
-        },
+        "w-other",
+        records::workspace("other", "/repos/other"),
         0,
     );
+    run(&mut state, "s-carol", records::session("carol", "other"), 0);
     assert!(matches!(
         run(
             &mut state,
             "note",
-            Command::Remember {
-                workspace_id: "work".into(),
-                author: None,
-                text: "upload keeps its retry budget".into(),
+            Remember {
                 paths: vec!["src/upload.rs".into()],
-                symbol: None,
-                tags: Vec::new(),
-            },
+                ..Remember::default()
+            }
+            .of("work", "upload keeps its retry budget"),
             1,
         ),
         Outcome::Remembered { .. }
@@ -97,18 +55,12 @@ fn ready() -> State {
         run(
             &mut state,
             "message",
-            Command::SendMessage {
-                workspace_id: "work".into(),
+            SendMessage {
                 from: Some("alice".into()),
                 to: Some("bob".into()),
-                text: "I am changing upload".into(),
-                paths: Vec::new(),
-                to_paths: Vec::new(),
-                to_symbol: None,
-                remote: false,
-                sender_source: None,
-                now: false,
-            },
+                ..SendMessage::default()
+            }
+            .of("work", "I am changing upload"),
             2,
         ),
         Outcome::MessageSent { .. }
@@ -116,22 +68,18 @@ fn ready() -> State {
     let Outcome::CheckRecorded { check } = run(
         &mut state,
         "check",
-        Command::RecordCheck {
-            workspace_id: "work".into(),
-            name: "test".into(),
-            command: "cargo test".into(),
-            tree_oid: oid('1'),
+        RecordCheck {
             head_oid: Some(oid('2')),
-            inputs: Vec::new(),
-            result: CheckResult::Passed {},
             duration_ms: 10,
-            symbol_findings: None,
-            report: None,
-            tests: None,
-            rerun: None,
-            writes_before: None,
-            command_id: None,
-        },
+            ..RecordCheck::default()
+        }
+        .of(
+            "work",
+            "test",
+            "cargo test",
+            oid('1'),
+            CheckResult::Passed {},
+        ),
         3,
     ) else {
         panic!("check recorded")

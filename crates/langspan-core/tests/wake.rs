@@ -9,19 +9,9 @@ use serde_json::json;
 
 #[path = "support/records.rs"]
 mod records;
-use records::Brief;
+use records::{Brief, run};
 
 const MINUTE: u64 = 60_000;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    decision.outcome
-}
 
 fn boot(state: &mut State, generation: u64, clock_ms: u64) {
     apply(state, &Event::Booted { generation }).unwrap();

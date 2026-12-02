@@ -2,33 +2,18 @@
 //! move of a named symbol is told to the other session when its plan or its
 //! files meet the name, and each side hears of the other. Pure decisions and
 //! replay, in process; the index's answer is given in `TypedMentions`.
+#[path = "support/records.rs"]
+mod records;
+
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    Briefing, Command, Event, IntentPart, Outcome, PartKind, State, ToolResult, TypedMentions,
-    apply, decide,
+    Briefing, Command, IntentPart, Outcome, PartKind, State, ToolResult, TypedMentions,
 };
-
-fn run(state: &mut State, id: &str, command: Command, at: u64) -> Outcome {
-    let decision = decide(state, &command, id, at);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::run;
 
 fn two_sessions() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    );
+    let mut state = records::ready_with("main", "/repos/app", &["alice", "bob"]);
     run(
         &mut state,
         "g",
@@ -39,19 +24,6 @@ fn two_sessions() -> State {
         },
         0,
     );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            session,
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
     state
 }
 

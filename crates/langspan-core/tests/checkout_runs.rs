@@ -3,11 +3,8 @@
 #[path = "support/records.rs"]
 mod records;
 
-use langspan_core::{
-    CHECKOUT_RUN_GRACE_MS, CheckoutNotice, Command, Event, Outcome, State, ToolResult, apply,
-    decide,
-};
-use records::Brief;
+use langspan_core::{CHECKOUT_RUN_GRACE_MS, CheckoutNotice, Command, Outcome, State, ToolResult};
+use records::{Brief, run};
 
 const MAIN: &str = "refs/heads/main";
 const OTHER: &str = "refs/heads/other";
@@ -16,41 +13,10 @@ fn oid(digit: char) -> String {
     digit.to_string().repeat(40)
 }
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
 /// Alice and Bob in one checkout, each with an edit at time 10.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
         run(
             &mut state,
             &format!("o-{session}"),

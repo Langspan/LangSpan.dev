@@ -59,9 +59,9 @@ impl Fixture {
         for (path, text) in FILES {
             fs::write(root.join(path), text).unwrap();
         }
-        git(&root, &["init", "--quiet", "-b", "main"]);
-        git(&root, &["add", "."]);
-        git(&root, &["commit", "--quiet", "-m", "init"]);
+        support::git_fixed_date(&root, &["init", "--quiet", "-b", "main"]);
+        support::git_fixed_date(&root, &["add", "."]);
+        support::git_fixed_date(&root, &["commit", "--quiet", "-m", "init"]);
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut daemon, &fixture.base.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -278,21 +278,6 @@ fn without_timings(text: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-fn git(root: &Path, arguments: &[&str]) {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(arguments)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
-        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "git {arguments:?}: {output:?}");
 }
 
 fn fixtures() -> PathBuf {

@@ -1,6 +1,9 @@
 //! Observations record what a host reported after a tool ran. They never grant,
 //! renew, complete, expire or reactivate admission.
 
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Conflict, Decision, Event, LeaseRelation, LeaseStatus, Outcome, SnapshotRecord, State,
     ToolResult, apply, decide, expiry_events,
@@ -37,38 +40,7 @@ fn run(state: &mut State, command: Command, id: &str, now: u64) -> Decision {
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    for (command, id) in [
-        (
-            Command::WorkspaceRegister {
-                workspace_id: "work".into(),
-                root: "/repos/work".into(),
-            },
-            "w",
-        ),
-        (
-            Command::SessionRegister {
-                session_id: "alice".into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            "sa",
-        ),
-        (
-            Command::SessionRegister {
-                session_id: "bob".into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            "sb",
-        ),
-    ] {
-        run(&mut state, command, id, 0);
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn admit(state: &mut State, session: &str, id: &str, file: &str, now: u64, ttl_ms: u64) {

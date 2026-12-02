@@ -1,47 +1,16 @@
 //! Notes anchored to a definition, their staleness and their tags (roadmap
 //! E1). The index is the daemon's; here its answers are given directly, as
 //! the daemon prepares them.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     AnchorIndex, AnchorState, Command, Event, Note, NoteAnchor, Outcome, State, SymbolRef, apply,
-    decide,
 };
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    (decision.outcome, decision.events)
-}
+use records::run_events as run;
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "demo".into(),
-            root: "/repos/demo".into(),
-        },
-        0,
-    );
-    for session in ["alice", "carol"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "demo".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("demo", "/repos/demo", &["alice", "carol"])
 }
 
 fn def(path: &str, name: &str, line: u32, body: &str) -> SymbolRef {

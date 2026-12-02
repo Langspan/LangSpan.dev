@@ -12,12 +12,15 @@
 //! hold names only such notices, not told before. A failing case is saved under
 //! `proptest-regressions/interface_hold.txt`.
 
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    Command, Event, InterfaceChange, NoticeVia, Outcome, State, ToolIdentity, ToolResult, apply,
-    decide,
+    Command, Event, NoticeVia, Outcome, State, ToolIdentity, ToolResult, apply, decide,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
+use records::{BriefPrepared, Change};
 use std::collections::BTreeSet;
 
 const SESSIONS: [&str; 3] = ["s0", "s1", "s2"];
@@ -33,31 +36,7 @@ fn decided(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome,
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    decided(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    );
-    for session in SESSIONS {
-        decided(
-            &mut state,
-            &format!("r-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("main", "/repos/app", &SESSIONS)
 }
 
 /// `by` edits `path`, changing `name`, which `dependents` mention.
@@ -75,22 +54,14 @@ fn change(
         Command::ObserveInterface {
             workspace_id: "main".into(),
             path: path.into(),
-            changes: vec![InterfaceChange {
-                name: name.into(),
-                kind: "function".into(),
-                change: "signature_changed".into(),
-                before: Some(format!("fn {name}(x: &Item)")),
-                after: Some(format!("fn {name}(x: &Item, sync: bool)")),
-                after_name: None,
-                before_name: None,
-                evidence: None,
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
+            changes: vec![
+                Change {
+                    before: Some(format!("fn {name}(x: &Item)")),
+                    after: Some(format!("fn {name}(x: &Item, sync: bool)")),
+                    ..Change::default()
+                }
+                .of(name, "function", "signature_changed"),
+            ],
             dependents,
         },
         now,
@@ -282,17 +253,7 @@ fn a_change_told_in_flight_holds_no_write() {
             0,
         );
     }
-    decided(
-        &mut state,
-        "r-t0",
-        Command::SessionRegister {
-            session_id: "t0".into(),
-            workspace_id: "tree".into(),
-            parent: None,
-            headless: false,
-        },
-        0,
-    );
+    decided(&mut state, "r-t0", records::session("t0", "tree"), 0);
     observed(&mut state, "e-t0", "t0", vec!["src/a.rs".into()], None, 10);
     let signature = "fn save(x: &Item, sync: bool)";
     let (outcome, _) = decided(
@@ -301,22 +262,14 @@ fn a_change_told_in_flight_holds_no_write() {
         Command::ObserveInterface {
             workspace_id: "tree".into(),
             path: "src/a.rs".into(),
-            changes: vec![InterfaceChange {
-                name: "save".into(),
-                kind: "function".into(),
-                change: "signature_changed".into(),
-                before: Some("fn save(x: &Item)".into()),
-                after: Some(signature.into()),
-                after_name: None,
-                before_name: None,
-                evidence: None,
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
+            changes: vec![
+                Change {
+                    before: Some("fn save(x: &Item)".into()),
+                    after: Some(signature.into()),
+                    ..Change::default()
+                }
+                .of("save", "function", "signature_changed"),
+            ],
             dependents: Vec::new(),
         },
         20,
@@ -326,18 +279,9 @@ fn a_change_told_in_flight_holds_no_write() {
     let (outcome, events) = decided(
         &mut state,
         "b1",
-        Command::BriefPrepared {
-            session_id: "s1".into(),
+        BriefPrepared {
             max_peers: 8,
             deliver: true,
-            mid_turn: false,
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            changes_only: false,
-            confirm: false,
-            remote_messages: false,
-            left: Vec::new(),
             inflight: vec![langspan_core::InflightSymbol {
                 workspace_id: "tree".into(),
                 path: "src/a.rs".into(),
@@ -347,10 +291,9 @@ fn a_change_told_in_flight_holds_no_write() {
                 mentioned_in: vec!["src/c.rs".into()],
                 renamed_from: None,
             }],
-            inflight_partial: false,
-            mentioned: Default::default(),
-            typed: Default::default(),
-        },
+            ..BriefPrepared::default()
+        }
+        .of("s1"),
         40,
     );
     assert!(

@@ -1,9 +1,12 @@
 //! The dashboard view: every session on every machine heard from, what is
 //! held and what overlaps, bounded to one transport frame, and read-only.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     AgentState, Applicability, CheckResult, Command, DASHBOARD_AGENTS, DASHBOARD_ITEMS, Dashboard,
-    Event, Message, Note, Outcome, Publication, REMOTE_HORIZON_MS, Recipient, RemotePeer,
-    RemoteWork, SessionActivity, State, ToolResult, TouchedPath, apply, decide,
+    Event, Message, Outcome, REMOTE_HORIZON_MS, Recipient, RemotePeer, RemoteWork, SessionActivity,
+    State, ToolResult, TouchedPath, apply, decide,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,16 +17,7 @@ mod reply_age;
 const THEM: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    assert!(
-        !matches!(decision.outcome, Outcome::Error { .. }),
-        "{:?}",
-        decision.outcome
-    );
-    decision.outcome
+    records::run_ok(state, id, command, now)
 }
 
 fn view(state: &State, now: u64) -> Dashboard {
@@ -130,10 +124,7 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
         "heard",
         Command::ObserveRemote {
             workspace_id: "work".into(),
-            publication: Publication {
-                participant: THEM.into(),
-                name: "Carol".into(),
-                sequence: 1,
+            publication: records::Publication {
                 work: vec![RemoteWork {
                     host: "codex".into(),
                     session: "c0ffee00".into(),
@@ -142,9 +133,9 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
                     editing: vec![],
                     recent: vec!["src/upload.rs".into()],
                 }],
-                withdrawn: false,
-                messages: Vec::new(),
-            },
+                ..records::Publication::default()
+            }
+            .of(THEM, "Carol", 1),
         },
         4_000,
     );
@@ -319,22 +310,14 @@ fn evidence_and_risks_are_carried_with_their_applicability() {
         Command::ObserveInterface {
             workspace_id: "work".into(),
             path: "src/api.rs".into(),
-            changes: vec![langspan_core::InterfaceChange {
-                name: "upload".into(),
-                kind: "function".into(),
-                change: "signature_changed".into(),
-                before: Some("pub fn upload()".into()),
-                after: Some("pub fn upload(retries: u8)".into()),
-                after_name: None,
-                before_name: None,
-                evidence: None,
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
+            changes: vec![
+                records::Change {
+                    before: Some("pub fn upload()".into()),
+                    after: Some("pub fn upload(retries: u8)".into()),
+                    ..records::Change::default()
+                }
+                .of("upload", "function", "signature_changed"),
+            ],
             dependents: vec!["src/main.rs".into()],
         },
         200,
@@ -375,13 +358,7 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
         let session_id = format!("claude-code.{n:04}-{}", "s".repeat(100));
         langspan_core::StatusRecord::Session {
             key: session_id.clone(),
-            session: langspan_core::Session {
-                session_id: session_id.clone(),
-                workspace_id: "work".into(),
-                generation: 1,
-                parent: None,
-                headless: false,
-            },
+            session: records::Session::default().of(session_id.clone(), "work"),
         }
         .apply(&mut state)
         .unwrap();
@@ -410,10 +387,7 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
             format!("work:{participant}"),
             RemotePeer {
                 workspace_id: "work".into(),
-                publication: Publication {
-                    participant,
-                    name: "N".repeat(64),
-                    sequence: 1,
+                publication: records::Publication {
                     work: (0..8)
                         .map(|i| RemoteWork {
                             host: "codex".into(),
@@ -424,9 +398,9 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
                             recent: (8..16).map(quote_path).collect(),
                         })
                         .collect(),
-                    withdrawn: false,
-                    messages: Vec::new(),
-                },
+                    ..records::Publication::default()
+                }
+                .of(participant, "N".repeat(64), 1),
                 received_ms: 5,
                 generation: 1,
             },
@@ -435,16 +409,11 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
     for n in 0..64 {
         langspan_core::StatusRecord::Note {
             key: "work".into(),
-            note: Note {
-                note_id: format!("note-{n}"),
-                workspace_id: "work".into(),
-                author: None,
-                text: "\"".repeat(400),
+            note: records::Note {
                 paths: (0..8).map(quote_path).collect(),
-                anchor: None,
-                anchor_state: None,
-                tags: Vec::new(),
-            },
+                ..records::Note::default()
+            }
+            .of(format!("note-{n}"), "work", "\"".repeat(400)),
         }
         .apply(&mut state)
         .unwrap();
@@ -590,10 +559,7 @@ fn heard(state: &mut State, participant: &str, name: &str, session: &str, recent
         &format!("heard-{participant}-{now}"),
         Command::ObserveRemote {
             workspace_id: "work".into(),
-            publication: Publication {
-                participant: participant.into(),
-                name: name.into(),
-                sequence: now,
+            publication: records::Publication {
                 work: vec![RemoteWork {
                     host: "codex".into(),
                     session: session.into(),
@@ -602,9 +568,9 @@ fn heard(state: &mut State, participant: &str, name: &str, session: &str, recent
                     editing: vec![],
                     recent: vec![recent.into()],
                 }],
-                withdrawn: false,
-                messages: Vec::new(),
-            },
+                ..records::Publication::default()
+            }
+            .of(participant, name, now),
         },
         now,
     );

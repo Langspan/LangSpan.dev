@@ -57,9 +57,9 @@ impl Transcript {
             .stderr(Stdio::null());
         let daemon = support::Owned::spawn(&mut daemon);
         let mut transcript = Self { daemon, base };
-        transcript.git(&["init", "-q", "-b", "main"]);
-        transcript.git(&["add", "."]);
-        transcript.git(&["commit", "-q", "-m", "start"]);
+        support::git_fixed_date(&transcript.work(), &["init", "-q", "-b", "main"]);
+        support::git_fixed_date(&transcript.work(), &["add", "."]);
+        support::git_fixed_date(&transcript.work(), &["commit", "-q", "-m", "start"]);
         let deadline = Instant::now() + support::DAEMON_START_HANG;
         loop {
             let (code, _, stderr) = transcript.run(&["status"]);
@@ -80,20 +80,6 @@ impl Transcript {
 
     fn work(&self) -> PathBuf {
         self.base.join("work")
-    }
-
-    fn git(&self, args: &[&str]) {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(self.work())
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            // Fixed dates, so that commit IDs are the same on every run.
-            .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
-            .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {args:?}: {output:?}");
     }
 
     /// Runs the binary with `args`; its exit code, stdout and stderr.
@@ -937,7 +923,7 @@ fn transcript_of_the_remaining_outcomes() {
         .to_owned();
     // Another worktree of the same repository.
     let other = t.base.join("other").display().to_string();
-    t.git(&["worktree", "add", "-q", "-b", "topic", &other]);
+    support::git_fixed_date(&t.work(), &["worktree", "add", "-q", "-b", "topic", &other]);
     t.run(&["workspace", "add", "w2", &other, "--request-id", "r-ws2"]);
     t.wait_for_scan("w2");
     t.request(

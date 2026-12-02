@@ -1,22 +1,16 @@
 //! The person's status line (roadmap H2): sessions here, refusals today.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     BRIEF_HORIZON_MS, ClockAnchor, Command, Event, FileState, HeldRename, ObservedFile, Outcome,
     RefusalKind, SourceOrigin, State, StatusLine, ToolIdentity, ToolResult, apply, decide,
 };
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    (decision.outcome, decision.events)
-}
+use records::{SessionPrompt, SessionRegister, run_events as run};
 
 fn ok(state: &mut State, id: &str, command: Command, now: u64) -> Vec<Event> {
     let (outcome, events) = run(state, id, command, now);
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    records::ok(outcome);
     events
 }
 
@@ -50,10 +44,7 @@ fn ready() -> State {
         ok(
             &mut state,
             &format!("w-{id}"),
-            Command::WorkspaceRegister {
-                workspace_id: id.into(),
-                root: root.into(),
-            },
+            records::workspace(id, root),
             0,
         );
         ok(
@@ -74,12 +65,11 @@ fn register(state: &mut State, session: &str, workspace: &str, parent: Option<&s
     ok(
         state,
         &format!("s-{session}"),
-        Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: workspace.into(),
+        SessionRegister {
             parent: parent.map(str::to_owned),
-            headless: false,
-        },
+            ..SessionRegister::default()
+        }
+        .of(session, workspace),
         0,
     );
 }
@@ -88,11 +78,7 @@ fn prompt(state: &mut State, session: &str, now: u64) {
     ok(
         state,
         &format!("p-{session}-{now}"),
-        Command::SessionPrompt {
-            session_id: session.into(),
-            summary: "work".into(),
-            line_digests: Vec::new(),
-        },
+        SessionPrompt::default().of(session, "work"),
         now,
     );
 }

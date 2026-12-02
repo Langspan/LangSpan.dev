@@ -1,10 +1,14 @@
 //! Versioned keys with typed changes (ADR 0043, "The unit"): a write that
 //! names its keys is decided per key, not per file. Pure core decisions; no
 //! daemon, store or socket is involved.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     ChangeKind, Command, Event, FileState, KeyReport, KeyedWrite, ObservedFile, Outcome,
-    PathRegions, Region, StaleKey, State, ToolIdentity, UnitKey, apply, decide,
+    PathRegions, Region, StaleKey, State, UnitKey, apply,
 };
+use records::AdmitTool;
 
 const PATH: &str = "src/store.rs";
 const F1: &str = "f111111111111111111111111111111111111111111111111111111111111111";
@@ -16,39 +20,11 @@ const S1: &str = "51111111111111111111111111111111111111111111111111111111111111
 const S2: &str = "5222222222222222222222222222222222222222222222222222222222222222";
 
 fn run(state: &mut State, id: &str, command: Command) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, 10);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
+    records::run(state, id, command, 10)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn symbol(names: &[&str]) -> UnitKey {
@@ -93,29 +69,18 @@ fn admit_with(
     regions: Vec<PathRegions>,
     keys: Vec<KeyedWrite>,
 ) -> Command {
-    Command::AdmitTool {
-        session_id: session.into(),
-        paths: vec![PATH.into()],
-        ttl_ms: 1_000,
-        operation: ToolIdentity {
-            operation_id: format!("op-{id}"),
-            source: "test".into(),
-            tool: "Edit".into(),
-            input_digest: "a".repeat(64),
-        },
-        base: vec![ObservedFile {
-            path: PATH.into(),
-            state: FileState::Present {
-                digest: disk.into(),
-                kind: Default::default(),
-            },
-        }],
+    AdmitTool {
+        base: vec![records::present(PATH, disk)],
         regions,
-        overwrites: Vec::new(),
-        whole_file: Vec::new(),
         keys,
-        called: Vec::new(),
+        ..AdmitTool::default()
     }
+    .of(
+        session,
+        vec![PATH.into()],
+        1_000,
+        records::tool(format!("op-{id}"), "test", "Edit", "a".repeat(64)),
+    )
 }
 
 fn admit(state: &mut State, session: &str, id: &str, disk: &str, keys: Vec<KeyedWrite>) -> Outcome {

@@ -1,16 +1,10 @@
 //! Hosts present with no LangSpan install (roadmap A7): recorded once while
 //! nothing changes, cleared when covered, and kept across a restart.
-use langspan_core::{Command, Event, MAX_HOSTS, Outcome, State, apply, decide, status_records};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    (decision.outcome, decision.events)
-}
+use langspan_core::{Command, Event, MAX_HOSTS, Outcome, State, apply, decide, status_records};
+use records::run_events as run;
 
 fn observe(names: &[&str]) -> Command {
     Command::ObserveHosts {

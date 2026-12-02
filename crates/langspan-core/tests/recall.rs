@@ -1,53 +1,29 @@
 //! Searching remembered notes (roadmap E2): a read over the held notes of one
 //! workspace, matched word by word without case, never recorded.
-use langspan_core::{Command, Event, Outcome, Recall, State, apply, decide};
+#[path = "support/records.rs"]
+mod records;
+
+use langspan_core::{Command, Outcome, Recall, State, decide};
+use records::Remember;
 
 fn run(state: &mut State, id: &str, command: Command) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, 5);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
+    records::run(state, id, command, 5)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-    );
-    run(
-        &mut state,
-        "s-alice",
-        Command::SessionRegister {
-            session_id: "alice".into(),
-            workspace_id: "work".into(),
-            parent: None,
-            headless: false,
-        },
-    );
-    state
+    records::ready_with("work", "/repos/work", &["alice"])
 }
 
 fn remember(state: &mut State, id: &str, text: &str, paths: &[&str]) {
     let outcome = run(
         state,
         id,
-        Command::Remember {
-            workspace_id: "work".into(),
+        Remember {
             author: Some("alice".into()),
-            text: text.into(),
             paths: paths.iter().map(|path| (*path).into()).collect(),
-            symbol: None,
-            tags: Vec::new(),
-        },
+            ..Remember::default()
+        }
+        .of("work", text),
     );
     assert!(matches!(outcome, Outcome::Remembered { .. }), "{outcome:?}");
 }

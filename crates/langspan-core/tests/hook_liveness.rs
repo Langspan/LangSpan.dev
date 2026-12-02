@@ -8,23 +8,14 @@ use langspan_core::{
     BRIEF_HORIZON_MS, Briefing, Command, Event, Outcome, PRESENCE_WINDOW_MS, PresenceKind,
     SESSION_SEEN_INTERVAL_MS, State, acting_session, apply, decide, status_view,
 };
-use records::Brief;
+use records::{Brief, SessionPrompt};
 
 const MINUTE: u64 = 60 * 1000;
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    assert!(
-        !matches!(decision.outcome, Outcome::Error { .. }),
-        "{:?}",
-        decision.outcome
-    );
-    (decision.outcome, decision.events)
+    let (outcome, events) = records::run_events(state, id, command, now);
+    records::ok(outcome.clone());
+    (outcome, events)
 }
 
 fn seen(state: &mut State, session: &str, now: u64) -> Vec<Event> {
@@ -41,38 +32,11 @@ fn seen(state: &mut State, session: &str, now: u64) -> Vec<Event> {
 
 /// Alice and Bob in one checkout. Alice states her task at time zero.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("register-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     run(
         &mut state,
         "prompt-alice",
-        Command::SessionPrompt {
-            session_id: "alice".into(),
-            summary: "Trace the upload failure".into(),
-            line_digests: Vec::new(),
-        },
+        SessionPrompt::default().of("alice", "Trace the upload failure"),
         0,
     );
     state

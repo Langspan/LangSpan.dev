@@ -4,52 +4,18 @@
 mod records;
 
 use langspan_core::{
-    Briefing, Command, Event, InterfaceChange, NoticeVia, Outcome, State, ToolResult,
-    acting_session, apply, decide,
+    Briefing, Command, Event, NoticeVia, Outcome, State, ToolResult, acting_session, apply, decide,
 };
-use records::Brief;
+use records::{Brief, Change};
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    assert!(
-        !matches!(decision.outcome, Outcome::Error { .. }),
-        "{:?}",
-        decision.outcome
-    );
-    (decision.outcome, decision.events)
+    let (outcome, events) = records::run_events(state, id, command, now);
+    records::ok(outcome.clone());
+    (outcome, events)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("main", "/repos/app", &["alice", "bob"])
 }
 
 fn edited(state: &mut State, session: &str, path: &str, now: u64) {
@@ -83,22 +49,14 @@ fn notice_on(state: &mut State, id: &str, path: &str, dependents: &[&str], now: 
         Command::ObserveInterface {
             workspace_id: "main".into(),
             path: path.into(),
-            changes: vec![InterfaceChange {
-                name: "save".into(),
-                kind: "function".into(),
-                change: "signature_changed".into(),
-                before: Some("fn save(x: &Item)".into()),
-                after: Some("fn save(x: &Item, sync: bool)".into()),
-                after_name: None,
-                before_name: None,
-                evidence: None,
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
+            changes: vec![
+                Change {
+                    before: Some("fn save(x: &Item)".into()),
+                    after: Some("fn save(x: &Item, sync: bool)".into()),
+                    ..Change::default()
+                }
+                .of("save", "function", "signature_changed"),
+            ],
             dependents: dependents.iter().map(|path| (*path).into()).collect(),
         },
         now,

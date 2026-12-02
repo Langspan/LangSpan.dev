@@ -7,57 +7,33 @@
 mod records;
 
 use langspan_core::{
-    BRIEF_HORIZON_MS, Briefing, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin,
-    State, apply, decide,
+    BRIEF_HORIZON_MS, Briefing, Command, FileState, ObservedFile, Outcome, SourceOrigin, State,
+    apply, decide,
 };
-use records::Brief;
+use records::{Brief, ok, run};
 use serde_json::json;
 
 const CODEX: &str = "codex.0198c0de-0000-7000-8000-000000000001";
 const CLAUDE: &str = "claude-code.00000000-0000-4000-8000-00000000000a";
 const ELSEWHERE: &str = "claude-code.00000000-0000-4000-8000-00000000000b";
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
-fn ok(outcome: Outcome) -> Outcome {
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    outcome
-}
-
 fn register(state: &mut State, session: &str, workspace: &str) {
     ok(run(
         state,
         &format!("s-{}", session.len() + workspace.len()),
-        Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: workspace.into(),
-            parent: None,
-            headless: false,
-        },
+        records::session(session, workspace),
         0,
     ));
 }
 
 /// One checkout with a Codex and a Claude session, another with a Claude one.
 fn ready(codex: bool) -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     for (id, root) in [("work", "/repos/work"), ("other", "/repos/other")] {
         ok(run(
             &mut state,
             &format!("w-{id}"),
-            Command::WorkspaceRegister {
-                workspace_id: id.into(),
-                root: root.into(),
-            },
+            records::workspace(id, root),
             0,
         ));
     }

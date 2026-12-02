@@ -1,29 +1,19 @@
 //! Named contracts on an intent (issue #716, ADR 0047): two live intents in
 //! one repository conflict when one changes a contract the other changes or
 //! reads; two reads don't. Pure decisions and replay, in process.
-use langspan_core::{Command, Event, Outcome, OverlapKind, State, apply, decide};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, at: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, at);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use langspan_core::{Command, Outcome, OverlapKind, State};
+use records::run;
 
 /// Registers `workspace` of `repository` (scanned unless `repository` is
 /// empty) and a session in it.
 fn join(state: &mut State, workspace: &str, repository: &str, session: &str) {
-    let root = format!("/repos/{workspace}");
     run(
         state,
         &format!("w-{workspace}"),
-        Command::WorkspaceRegister {
-            workspace_id: workspace.into(),
-            root,
-        },
+        records::workspace(workspace, format!("/repos/{workspace}")),
         0,
     );
     if !repository.is_empty() {
@@ -41,12 +31,7 @@ fn join(state: &mut State, workspace: &str, repository: &str, session: &str) {
     run(
         state,
         &format!("s-{session}"),
-        Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: workspace.into(),
-            parent: None,
-            headless: false,
-        },
+        records::session(session, workspace),
         0,
     );
 }
@@ -69,8 +54,7 @@ fn plan(state: &mut State, id: &str, session: &str, changes: &[&str], reads: &[&
 }
 
 fn two_sessions() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     join(&mut state, "main", "repo", "alice");
     join(&mut state, "main2", "repo", "bob");
     state

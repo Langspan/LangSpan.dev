@@ -7,27 +7,11 @@ use langspan_core::{
     PresenceKind, ProcessIdentity, RECENT_WINDOW_MS, RecentChanges, SessionActivity, State,
     ToolIdentity, ToolResult, apply, decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
-fn ok(outcome: Outcome) -> Outcome {
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    outcome
-}
+use records::{Brief, Change, ok, run};
 
 /// Two worktrees of one repository, a third workspace in another repository.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     for (id, root, repository, branch) in [
         ("main", "/repos/app", "repo-app", "refs/heads/main"),
         ("tree", "/repos/app-tree", "repo-app", "refs/heads/feature"),
@@ -36,10 +20,7 @@ fn ready() -> State {
         ok(run(
             &mut state,
             &format!("w-{id}"),
-            Command::WorkspaceRegister {
-                workspace_id: id.into(),
-                root: root.into(),
-            },
+            records::workspace(id, root),
             0,
         ));
         ok(run(
@@ -62,12 +43,7 @@ fn ready() -> State {
         ok(run(
             &mut state,
             &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: workspace.into(),
-                parent: None,
-                headless: false,
-            },
+            records::session(session, workspace),
             0,
         ));
     }
@@ -2270,22 +2246,12 @@ fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Ou
 }
 
 fn signature_change(name: &str, before: &str, after: &str) -> InterfaceChange {
-    InterfaceChange {
-        name: name.into(),
-        kind: "function".into(),
-        change: "signature_changed".into(),
+    Change {
         before: Some(before.into()),
         after: Some(after.into()),
-        after_name: None,
-        before_name: None,
-        evidence: None,
-        before_path: None,
-        private: false,
-        before_arity: None,
-        after_arity: None,
-        before_count: None,
-        after_count: None,
+        ..Change::default()
     }
+    .of(name, "function", "signature_changed")
 }
 
 fn changed_paths(recent: &RecentChanges) -> Vec<String> {

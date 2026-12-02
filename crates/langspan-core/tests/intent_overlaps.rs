@@ -1,31 +1,19 @@
 //! What `intent set` answers with (issue #715, ADR 0047): the other running
 //! sessions' work that shares a path with the new intent, across the linked
 //! worktrees of one repository. Pure decisions and replay, in process.
-use langspan_core::{
-    Command, Event, IntentOverlap, MAX_INTENT_OVERLAPS, Outcome, OverlapKind, State, apply, decide,
-};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, at: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, at);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use langspan_core::{Command, IntentOverlap, MAX_INTENT_OVERLAPS, Outcome, OverlapKind, State};
+use records::run;
 
 /// Registers `workspace` of `repository` (scanned unless `repository` is
 /// empty) and a session in it.
 fn join(state: &mut State, workspace: &str, repository: &str, session: &str) {
-    let root = format!("/repos/{workspace}");
     run(
         state,
         &format!("w-{workspace}"),
-        Command::WorkspaceRegister {
-            workspace_id: workspace.into(),
-            root,
-        },
+        records::workspace(workspace, format!("/repos/{workspace}")),
         0,
     );
     if !repository.is_empty() {
@@ -43,20 +31,13 @@ fn join(state: &mut State, workspace: &str, repository: &str, session: &str) {
     run(
         state,
         &format!("s-{session}"),
-        Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: workspace.into(),
-            parent: None,
-            headless: false,
-        },
+        records::session(session, workspace),
         0,
     );
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    state
+    records::booted()
 }
 
 fn paths(values: &[&str]) -> Vec<String> {

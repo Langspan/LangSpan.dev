@@ -1,6 +1,10 @@
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, Lease, LeaseRelation, Outcome, SnapshotRecord, State, ToolResult, apply, decide,
 };
+use records::run;
 use serde_json::{Value, json};
 
 /// `state` as the stored snapshot holds it, without the named derived fields.
@@ -13,42 +17,8 @@ fn without(state: &State, derived: &[&str]) -> Value {
     record
 }
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before);
-    for event in decision.events {
-        apply(state, &event).expect("a valid decision must replay");
-    }
-    decision.outcome
-}
-
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("register-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn identity() -> Value {

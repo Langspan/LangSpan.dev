@@ -19,11 +19,15 @@ use std::{
     fs,
     io::{BufRead, BufReader},
     os::unix::fs::PermissionsExt,
-    path::Path,
     process::{Command, Stdio},
     sync::mpsc,
     time::{Duration, Instant},
 };
+
+#[path = "../support/mod.rs"]
+mod support;
+
+use support::git;
 
 /// How soon the turn must start (issue #534's criterion).
 const START: Duration = Duration::from_secs(5);
@@ -34,10 +38,6 @@ fn run(command: &mut Command) -> String {
     let output = command.output().unwrap();
     assert!(output.status.success(), "{command:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap()
-}
-
-fn git(root: &Path, args: &[&str]) {
-    run(Command::new("git").arg("-C").arg(root).args(args));
 }
 
 #[test]

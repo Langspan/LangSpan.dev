@@ -1,40 +1,35 @@
 //! The bounded status view and the paged record list, on states built in
 //! memory: no I/O is needed to decide what a status answer holds.
 
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    FileState, KnownVersion, Lease, LeaseStatus, Note, STATUS_RECENT_MS, Session, SessionActivity,
-    State, StatusRecord, TouchedPath, Workspace, shrink_status, status_records, status_view,
+    FileState, KnownVersion, Lease, LeaseStatus, STATUS_RECENT_MS, SessionActivity, State,
+    StatusRecord, TouchedPath, shrink_status, status_records, status_view,
 };
 
 const NOW: u64 = 10 * STATUS_RECENT_MS;
 
 fn lease(id: &str, session: &str, status: LeaseStatus) -> Lease {
-    Lease {
-        lease_id: id.into(),
-        session_id: session.into(),
-        workspace_id: "w".into(),
+    records::Lease {
         paths: vec![format!("src/{id}.rs")],
         generation: 2,
         expires_at_ms: NOW + 60_000,
         status,
-        operation: None,
-        base_unknown: Vec::new(),
-        regions: Vec::new(),
-        renamed_to: Vec::new(),
-        rebased: Vec::new(),
+        ..records::Lease::default()
     }
+    .of(id, session, "w")
 }
 
 fn session(state: &mut State, id: &str, last_ms: Option<u64>) {
     langspan_core::StatusRecord::Session {
         key: id.into(),
-        session: Session {
-            session_id: id.into(),
-            workspace_id: "w".into(),
+        session: records::Session {
             generation: 2,
-            parent: None,
-            headless: false,
-        },
+            ..records::Session::default()
+        }
+        .of(id, "w"),
     }
     .apply(state)
     .unwrap();
@@ -58,11 +53,7 @@ fn base() -> State {
     state.set_generation(2);
     langspan_core::StatusRecord::Workspace {
         key: "w".into(),
-        workspace: Workspace {
-            workspace_id: "w".into(),
-            root: "/w".into(),
-            verified_overlaps: Vec::new(),
-        },
+        workspace: records::Workspace::default().of("w", "/w"),
     }
     .apply(&mut state)
     .unwrap();
@@ -164,16 +155,7 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
     for index in 0..64 {
         StatusRecord::Note {
             key: "w".into(),
-            note: Note {
-                note_id: format!("note-{index}"),
-                workspace_id: "w".into(),
-                author: None,
-                text: "x".repeat(400),
-                paths: Vec::new(),
-                anchor: None,
-                anchor_state: None,
-                tags: Vec::new(),
-            },
+            note: records::Note::default().of(format!("note-{index}"), "w", "x".repeat(400)),
         }
         .apply(&mut state)
         .unwrap();
@@ -237,11 +219,8 @@ fn shared_checkout() -> State {
         let id = format!("old-worktree-{index:03}");
         langspan_core::StatusRecord::Workspace {
             key: id.as_str().into(),
-            workspace: Workspace {
-                workspace_id: id.as_str().into(),
-                root: format!("/Users/someone/worktrees/{id}"),
-                verified_overlaps: Vec::new(),
-            },
+            workspace: records::Workspace::default()
+                .of(id.as_str(), format!("/Users/someone/worktrees/{id}")),
         }
         .apply(&mut state)
         .unwrap();
@@ -315,18 +294,15 @@ fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
         let id = format!("session-{index:02}");
         langspan_core::StatusRecord::Intent {
             key: id.clone(),
-            intent: langspan_core::Intent {
-                session_id: id.clone(),
-                workspace_id: "w".into(),
+            intent: records::Intent {
                 paths: (0..64)
                     .map(|path| format!("src/{id}/{path:0120}.rs"))
                     .collect(),
                 summary: "refresh sessions".into(),
                 generation: 2,
-                changes: Vec::new(),
-                reads: Vec::new(),
-                parts: Vec::new(),
-            },
+                ..records::Intent::default()
+            }
+            .of(id.clone(), "w"),
         }
         .apply(&mut state)
         .unwrap();
@@ -364,16 +340,11 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
         for index in 0..3 {
             StatusRecord::Note {
                 key: workspace.into(),
-                note: Note {
-                    note_id: format!("{workspace}-{index}"),
-                    workspace_id: workspace.into(),
-                    author: None,
-                    text: format!("note {index}"),
-                    paths: Vec::new(),
-                    anchor: None,
-                    anchor_state: None,
-                    tags: Vec::new(),
-                },
+                note: records::Note::default().of(
+                    format!("{workspace}-{index}"),
+                    workspace,
+                    format!("note {index}"),
+                ),
             }
             .apply(&mut state)
             .unwrap();
@@ -431,16 +402,7 @@ fn a_cursor_position_at_the_integer_limit_is_refused_not_overflowed() {
     let mut state = base();
     StatusRecord::Note {
         key: "w".into(),
-        note: Note {
-            note_id: "n".into(),
-            workspace_id: "w".into(),
-            author: None,
-            text: "note".into(),
-            paths: Vec::new(),
-            anchor: None,
-            anchor_state: None,
-            tags: Vec::new(),
-        },
+        note: records::Note::default().of("n", "w", "note"),
     }
     .apply(&mut state)
     .unwrap();

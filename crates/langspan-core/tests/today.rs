@@ -1,5 +1,8 @@
 //! The daily account (roadmap H4), across a simulated midnight: every time
 //! is injected, on the daemon's clock and on the wall clock.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     AttemptResult, CheckResult, ClockAnchor, Command, Event, LandingAttempt, Outcome,
     RecordedEvent, RefusalKind, State, TODAY_SESSIONS, Today, TodayQuery, TodayWindow,
@@ -56,23 +59,11 @@ impl Log {
             events: Vec::new(),
         };
         log.boot(1, START, Some(MIDNIGHT - HOUR));
-        log.run(
-            "w",
-            Command::WorkspaceRegister {
-                workspace_id: "work".into(),
-                root: "/repos/work".into(),
-            },
-            START,
-        );
+        log.run("w", records::workspace("work", "/repos/work"), START);
         for session in ["claude-code.alice", "codex.bob"] {
             log.run(
                 &format!("s-{session}"),
-                Command::SessionRegister {
-                    session_id: session.into(),
-                    workspace_id: "work".into(),
-                    parent: None,
-                    headless: false,
-                },
+                records::session(session, "work"),
                 START,
             );
         }

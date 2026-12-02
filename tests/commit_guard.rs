@@ -15,6 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod support;
+
+use support::git;
+
 /// How long a test waits for a coordinator it started, at most: a guard
 /// against a hang, not a margin; on a busy machine a start can take far
 /// longer than any fixed margin, and no test here checks how long (#887).
@@ -34,22 +38,6 @@ struct Run {
     coverage: String,
     detail: String,
     reason: Option<String>,
-}
-
-fn git_command(root: &Path) -> Process {
-    let mut command = Process::new("git");
-    command
-        .arg("-C")
-        .arg(root)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    command
-}
-
-fn git(root: &Path, arguments: &[&str]) -> String {
-    let output = git_command(root).args(arguments).output().unwrap();
-    assert!(output.status.success(), "git {arguments:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap()
 }
 
 /// Twenty numbered lines, so that edits near the top and near the bottom

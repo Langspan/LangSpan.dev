@@ -1,17 +1,13 @@
 //! A whole-file write over a file on disk that the session has no version
 //! of is refused once as `stale_base` (ADR 0022), whoever else wrote it.
-use langspan_core::{
-    Command, Event, FileState, LINE_HORIZON_MS, LineRange, ObservedFile, Outcome, SourceOrigin,
-    State, ToolIdentity, WrittenLines, apply, decide,
-};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use langspan_core::{
+    Command, FileState, LINE_HORIZON_MS, LineRange, ObservedFile, Outcome, SourceOrigin, State,
+    WrittenLines,
+};
+use records::{AdmitTool, run};
 
 fn version(n: u32) -> FileState {
     FileState::Present {
@@ -21,23 +17,7 @@ fn version(n: u32) -> FileState {
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    let workspace = Command::WorkspaceRegister {
-        workspace_id: "work".into(),
-        root: "/repos/work".into(),
-    };
-    run(&mut state, "w", workspace, 0);
-    for session in ["alice", "bob"] {
-        let register = Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: "work".into(),
-            parent: None,
-            headless: false,
-        };
-        run(&mut state, session, register, 0);
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn read(state: &mut State, n: u32) {
@@ -58,26 +38,21 @@ fn write_whole(
     on_disk: FileState,
     overwrites: Vec<WrittenLines>,
 ) -> Outcome {
-    let admit = Command::AdmitTool {
-        session_id: "bob".into(),
-        paths: vec!["a.txt".into()],
-        ttl_ms: 1_000,
-        operation: ToolIdentity {
-            operation_id: format!("op-{id}"),
-            source: "test".into(),
-            tool: "Write".into(),
-            input_digest: "a".repeat(64),
-        },
+    let admit = AdmitTool {
         base: vec![ObservedFile {
             path: "a.txt".into(),
             state: on_disk,
         }],
-        regions: Vec::new(),
         overwrites,
         whole_file: vec!["a.txt".into()],
-        keys: Vec::new(),
-        called: Vec::new(),
-    };
+        ..AdmitTool::default()
+    }
+    .of(
+        "bob",
+        vec!["a.txt".into()],
+        1_000,
+        records::tool(format!("op-{id}"), "test", "Write", "a".repeat(64)),
+    );
     run(state, id, admit, 10)
 }
 
@@ -143,26 +118,19 @@ fn an_old_peer_write_does_not_let_it_through() {
 #[test]
 fn a_write_not_marked_whole_file_is_unchanged() {
     let mut state = ready();
-    let edit = Command::AdmitTool {
-        session_id: "bob".into(),
-        paths: vec!["a.txt".into()],
-        ttl_ms: 1_000,
-        operation: ToolIdentity {
-            operation_id: "op-e".into(),
-            source: "test".into(),
-            tool: "Edit".into(),
-            input_digest: "a".repeat(64),
-        },
+    let edit = AdmitTool {
         base: vec![ObservedFile {
             path: "a.txt".into(),
             state: version(2),
         }],
-        regions: Vec::new(),
-        overwrites: Vec::new(),
-        whole_file: Vec::new(),
-        keys: Vec::new(),
-        called: Vec::new(),
-    };
+        ..AdmitTool::default()
+    }
+    .of(
+        "bob",
+        vec!["a.txt".into()],
+        1_000,
+        records::tool("op-e", "test", "Edit", "a".repeat(64)),
+    );
     let outcome = run(&mut state, "e1", edit, 10);
     assert!(admitted(&outcome), "{outcome:?}");
 }
