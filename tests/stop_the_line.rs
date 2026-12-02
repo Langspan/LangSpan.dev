@@ -27,6 +27,12 @@ const URL: &str = "https://github.com/acme/shop.git";
 const GH: &str = r#"#!/bin/sh
 dir=$(dirname "$0")
 case "$1 $2" in
+  "pr view")
+    if [ -f "$dir/move-trunk" ]; then
+      git push -q origin "$(cat "$dir/move-trunk"):refs/heads/trunk" || exit 1
+    fi
+    cat "$dir/checks.json" ;;
+  "api "*) cat "$dir/rules.json" ;;
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
     cat "$dir/$state.json" 2>/dev/null || echo "[]" ;;
@@ -591,3 +597,6 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     assert_eq!(w.promotion(&red, "SUCCESS").0, 0);
     assert_eq!(w.hub_trunk(), trunk);
 }
+
+#[path = "stop_the_line/reconciliation.rs"]
+mod reconciliation;

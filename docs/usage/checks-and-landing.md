@@ -431,6 +431,9 @@ failure it fixes; a green promotion lifts the hold and lands the queue in
 order.*
 
 The hold lifts once `promote` finds every check passed on a later head.
+If GitHub already merged that head while the coordinator still showed red,
+run `langspan promote` again. It checks the merged promotion for the current
+integration head before recording green and running the queued landings.
 
 | Topic | Behavior |
 | --- | --- |
