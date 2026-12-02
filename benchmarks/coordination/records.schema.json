@@ -109,7 +109,10 @@
             "comparable_tool",
             "shared",
             "langspan_shared",
-            "langspan_remote"
+            "langspan_remote",
+            "broadcast",
+            "sequential",
+            "single_agent"
           ]
         },
         "repetition": {

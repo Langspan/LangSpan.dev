@@ -68,6 +68,15 @@
               },
               "langspan_remote": {
                 "$ref": "#/$defs/arm"
+              },
+              "broadcast": {
+                "$ref": "#/$defs/arm"
+              },
+              "sequential": {
+                "$ref": "#/$defs/arm"
+              },
+              "single_agent": {
+                "$ref": "#/$defs/arm"
               }
             }
           }
@@ -113,6 +122,12 @@
           "minimum": 1,
           "maximum": 67108864,
           "default": 4194304
+        },
+        "stage": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 0
         }
       }
     },

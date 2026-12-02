@@ -189,6 +189,48 @@ exchange; a run across two physical machines, with their own clocks and
 network, is not automated. The first live-model run of this arm, at N = 2,
 is in [the K1 evidence](../../docs/evidence/k1-benchmark/README.md).
 
+### Interface-change comparison arms (`broadcast`, `sequential`, `single_agent`)
+
+Issue [#966](https://github.com/Langspan/LangSpan.dev/issues/966) (part of
+[#933](https://github.com/Langspan/LangSpan.dev/issues/933)) adds three arms
+that keep the `worktrees` arm's tools, isolation rules, combined oracle and
+single repair attempt, differing only in what each condition names:
+
+- `broadcast`: runs sessions concurrently on the same schedule and `--stagger`
+  as `worktrees` and `langspan` (no producer-then-consumer serialization). As
+  the leader edits its clone, a lightweight project hook observes the leader's
+  real `git diff`, builds one bounded single-line notice (`old signature -> new
+  signature`, at most 240 UTF-8 bytes, labeled as data, eliding long paths
+  first to preserve both signatures), and delivers only that line once to each
+  dependent session in its own isolated clone. Records the notice in
+  `broadcast.json` and `record["broadcast"]`.
+- `sequential`: hands off each session's committed repository state to the
+  next session in order (leader first when the family has one), so later
+  sessions start from the earlier session's tree. Records the execution order
+  in `record["handoff_order"]`.
+- `single_agent`: runs one session in one clone given all task specifications
+  (both specs at N = 2) in one combined prompt.
+
+Every arm writes `attempts.jsonl` and `record["attempts"]` with one row per
+attempt (attempt 1 for the initial run, and attempt 2 when the single repair
+round runs or fails to launch). No trial or failure is dropped: each row keeps
+its exact `status`, `outcome`, `interface_change`, `excluded_as`, `reason`,
+verdict, tokens, turns and elapsed time, including `refused`, `failed`,
+`timed_out`, `tool_check_failed` and `change_not_made` attempts. For
+`change_not_made`, the two layers stay explicit and distinct:
+
+- `attempts.jsonl`, `record["attempts"]` and `cost_report.py` follow the
+  preregistered failure rule from #933: they keep `change_not_made` as a failed
+  attempt (`integrated_tests: "failed"`, `tasks_accepted: 0`,
+  `outcome: "change_not_made"`) with its full cost charged to the arm.
+- `driver.py summarize` and `matrix.py report` still list the trial in the
+  Trials table and count it in the `Excluded` (`change_not_made`) column apart
+  from `compared` (and skip the repair round) only when the initial run
+  completed (`status: "succeeded"`) without changing the interface. A trial
+  that crashed or timed out before changing the interface is never excluded as
+  `change_not_made`; it stays a failed or timed-out trial and keeps its single
+  repair round.
+
 ### The same limits in every arm
 
 Every session, in every arm, gets the same tools and the same denials, so in
@@ -255,6 +297,8 @@ lists its tools fails too.
 - `run-record.schema.json`: the driver's run record v8.
 - `two_machines.py`: the `langspan_remote` arm's two participants, their
   clones of one remote, and what crossed it.
+- `interface_arms.py`: the `broadcast`, `sequential` and `single_agent` arms,
+  real-diff single-line broadcast extraction and per-attempt rows.
 - `runner.py`: validate-only by default; opt-in real-process execution.
 - `manifest.schema.json`: command manifest v1.
 - `manifest.template.json`: owner-filled template for the three required arms.

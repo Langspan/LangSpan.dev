@@ -22,9 +22,10 @@ import uuid
 # no longer part of the required comparison (see README.md, "Arms"). `shared`
 # and `langspan_shared` put every session in one checkout (issue #543);
 # `langspan_remote` splits them between two coordinators that share only a
-# Git remote (issue #172).
+# Git remote (issue #172); `broadcast`, `sequential` and `single_agent` are
+# the interface-change comparison arms (issue #966).
 ARMS = ("worktrees", "awareness_only", "langspan", "no_tool", "coarse_claims", "comparable_tool", "shared",
-        "langspan_shared", "langspan_remote")
+        "langspan_shared", "langspan_remote", "broadcast", "sequential", "single_agent")
 REQUIRED_ARMS = set(ARMS[:3])
 COVERAGE_STATES = (
     "admitted", "denied", "unavailable", "timeout", "unsupported",
@@ -112,9 +113,15 @@ def load_manifest(path):
                 names = set()
                 for command in commands:
                     allowed = {"id", "argv", "cwd", "timeout_seconds", "max_output_bytes"}
+                    if phase == "agent":
+                        allowed.add("stage")
                     if phase == "check":
                         allowed.add("assesses")
                     object_fields(command, allowed, {"id", "argv", "cwd"}, phase)
+                    if "stage" in command:
+                        stage = command["stage"]
+                        if type(stage) is not int or not 0 <= stage <= 16:
+                            raise ValueError("stage must be an integer 0..16")
                     identifier(command["id"], "command.id")
                     if command["id"] in names:
                         raise ValueError("command IDs must be unique within each phase")
@@ -451,7 +458,13 @@ def run_manifest(manifest_path, output_dir, repetitions=1):
                         if not specs or phase == "agent" and not setup_ok:
                             continue
                         phase_started = time.monotonic_ns()
-                        groups = [specs] if phase == "agent" else [[spec] for spec in specs]
+                        if phase == "agent":
+                            by_stage = {}
+                            for spec in specs:
+                                by_stage.setdefault(spec.get("stage", 0), []).append(spec)
+                            groups = [by_stage[key] for key in sorted(by_stage)]
+                        else:
+                            groups = [[spec] for spec in specs]
                         for group in groups:
                             records, interrupted = run_group(group, phase, run_dir, output_dir, context)
                             commands.extend(records)
