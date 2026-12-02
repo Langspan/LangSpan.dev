@@ -38,6 +38,35 @@ If the coordinator stops answering, the page keeps the last view, dims it and
 says since when. The page follows the system's light or dark theme; the theme
 button switches it.
 
+## Open from a phone home screen
+
+To open the dashboard from a phone through a private VPN reverse proxy (such as
+Tailscale Serve, Caddy or nginx on the same machine), keep the listener on
+loopback (`127.0.0.1:7311`), allow the proxy's exact hostname, and keep the
+token in an owner-only (`0600`) file so a saved shortcut survives restarts:
+
+```sh
+langspan dashboard \
+  --allow-host mac.tailnet.example \
+  --token-file ~/.local/state/langspan/dashboard.token
+```
+
+- `--allow-host HOST` accepts that exact `Host` header (case-insensitive
+  hostname with an optional `:PORT`; pass the flag more than once for multiple
+  names) while rejecting other hosts with `421`.
+- `--token-file FILE` reads an existing 64-character hexadecimal token from an
+  owner-only (`0600`) regular file, or creates one atomically on first run.
+  LangSpan refuses symlinks, group- or world-readable files, and malformed
+  tokens.
+- The dashboard serves `/manifest.webmanifest`, `/icon.svg`, `/icon-512.png`
+  and `/apple-touch-icon.png` from its embedded LangSpan brand kit with no
+  token in any manifest field or icon URL.
+- Open the printed URL over your private proxy once, then add the page to your
+  phone's home screen. The page saves the token in same-origin `localStorage`
+  after the server accepts it, and prompts for the token once if a standalone
+  home-screen app launches `/` with isolated storage. Every `/api/*` endpoint
+  still requires the token.
+
 ## Moments
 
 **Moments** replays the scenes in the events the Live view already read. The

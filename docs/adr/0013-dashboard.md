@@ -246,12 +246,19 @@ and a test checks that it never contains them.
 **From a phone.** Keep the default and forward the port over an encrypted
 channel to the Mac: run `ssh -L 7311:127.0.0.1:7311 mac` in the phone's SSH
 client and open the printed URL on the phone; the request arrives at the Mac's
-loopback address, which the `Host` check accepts. With a VPN to the Mac (such
-as WireGuard or Tailscale), either forward over SSH through it, or bind only to
-the Mac's VPN address, `--listen 100.x.y.z:7311 --allow-network`, which only
-VPN peers can reach, and open `http://100.x.y.z:7311/?t=...`. Do not use
-`--allow-network` with `0.0.0.0` or a public or shared network's address: the
-page is plain HTTP, so anyone on the path can read the token and the view.
+loopback address, which the `Host` check accepts. With a private VPN reverse
+proxy on the Mac (such as Tailscale Serve, Caddy or nginx over WireGuard or
+Tailscale, issue #993), keep the listener on loopback and pass
+`--allow-host HOST` for the proxy's exact hostname (repeatable) and
+`--token-file FILE` for an owner-only (`0600`) token file so a saved phone
+home-screen shortcut survives restarts. The server also serves the embedded
+brand kit's `/manifest.webmanifest`, `/icon.svg`, `/icon-512.png` and
+`/apple-touch-icon.png` with no token in the manifest or icon URLs, under the
+same `Host` check and `img-src 'self'; manifest-src 'self'` policy; the page
+keeps an accepted token in same-origin `localStorage` and prompts once if a
+standalone shortcut opens `/` without it. Do not use `--allow-network` with
+`0.0.0.0` or a public or shared network's address: the page is plain HTTP, so
+anyone on the path can read the token and the view.
 
 ## Consequences
 

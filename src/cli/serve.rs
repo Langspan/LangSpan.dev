@@ -22,6 +22,11 @@ pub(crate) async fn dashboard(
     let open = options.remove("--open").is_some();
     let allow_network = options.remove("--allow-network").is_some();
     let demo = options.remove("--demo").is_some();
+    let allowed_hosts = options
+        .remove("--allow-host")
+        .map(|joined| joined.split('\n').map(str::to_owned).collect())
+        .unwrap_or_default();
+    let token_file = options.remove("--token-file").map(PathBuf::from);
     let root = match options.remove("--root") {
         Some(root) => PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -41,6 +46,8 @@ pub(crate) async fn dashboard(
         onto,
         claude_dir,
         replay,
+        allowed_hosts,
+        token_file,
     };
     if json {
         return Err("--json is not valid for `dashboard`; its JSON is served at /api/state".into());

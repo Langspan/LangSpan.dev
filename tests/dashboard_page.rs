@@ -292,3 +292,24 @@ fn the_views_are_live_and_value_with_problems_under_the_canvas() {
     // An old link to the Files view lands on Live.
     assert!(script.contains("files: 'live'"));
 }
+
+#[test]
+fn the_page_links_installable_manifest_icons_and_token_prompt_without_credentials() {
+    let head = &SHELL[..SHELL.find("<style>").unwrap()];
+    for expected in [
+        r##"<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">"##,
+        r##"<meta name="theme-color" content="#151513" media="(prefers-color-scheme: dark)">"##,
+        r#"<meta name="apple-mobile-web-app-capable" content="yes">"#,
+        r#"<link rel="manifest" href="/manifest.webmanifest">"#,
+        r#"<link rel="icon" type="image/svg+xml" href="/icon.svg">"#,
+        r#"<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">"#,
+        r#"<link rel="apple-touch-icon" sizes="512x512" href="/apple-touch-icon.png">"#,
+    ] {
+        assert!(head.contains(expected), "head missing {expected}");
+    }
+    assert!(!head.contains("?t="), "head must never carry a query token");
+    assert!(SHELL.contains(r#"id="token-prompt""#));
+    assert!(SHELL.contains(r#"<label for="token-input">Access token</label>"#));
+    assert!(SHELL.contains(r#"id="token-save""#));
+    assert!(!SHELL.contains("<form"), "CSP sets form-action 'none'");
+}

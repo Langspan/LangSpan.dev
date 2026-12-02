@@ -26,6 +26,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
   dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
+            [--allow-host HOST]... [--token-file FILE]
             [--root DIR] [--onto BRANCH] [--replay DIR]
                                  Serve a live, read-only page of every agent on this
                                  machine and every teammate heard from, on loopback.
@@ -33,6 +34,11 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  also opens it in the browser. A non-loopback address
                                  is refused without --allow-network; from a phone, use
                                  an SSH tunnel or a VPN to this machine instead.
+                                 --allow-host HOST accepts that exact Host header
+                                 behind a private reverse proxy while keeping the
+                                 listener on loopback (repeatable). --token-file FILE
+                                 reads or creates an owner-only (0600) token file so a
+                                 saved home-screen shortcut survives restarts.
                                  --demo serves the same page with fictional, labeled
                                  simulated data and reads nothing from the coordinator.
                                  The Value figures read the history of --onto (default:

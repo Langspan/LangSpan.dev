@@ -10,6 +10,7 @@
 
 use crate::{client, count, protocol::Request, value};
 
+mod mobile;
 mod replay;
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
 use std::{
@@ -88,6 +89,11 @@ pub struct Options {
     /// A benchmark results directory `/api/replay` reads two run records
     /// from; without it the Replay view is not offered.
     pub replay: Option<PathBuf>,
+    /// Extra `Host` header values accepted behind a private reverse proxy.
+    pub allowed_hosts: Vec<String>,
+    /// Owner-only file to read or create the access token from, so a saved
+    /// home-screen shortcut survives dashboard restarts.
+    pub token_file: Option<PathBuf>,
 }
 
 /// The kit's artwork as inline markup: every line after the header as the
@@ -166,6 +172,8 @@ fn check_listen(listen: SocketAddr, allow_network: bool) -> Result<bool, crate::
 struct Context {
     state_dir: PathBuf,
     token: String,
+    persistent_token: bool,
+    allowed_hosts: Vec<mobile::AllowedHost>,
     csp: String,
     page: String,
     demo: bool,
@@ -187,8 +195,13 @@ fn warn_log(event: &str, detail: &dyn std::fmt::Display) {
 
 /// Bind, print the URL, and serve until the process is stopped.
 pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
+    let allowed_hosts = mobile::parse_allowed_hosts(&options.allowed_hosts)?;
     let warn = check_listen(options.listen, options.allow_network)?;
-    let token = random_token()?;
+    let persistent_token = options.token_file.is_some();
+    let token = match &options.token_file {
+        Some(path) => mobile::load_or_create_token(path)?,
+        None => random_token()?,
+    };
     let page = page(options.demo)?;
     let csp = content_security_policy(&page)?;
     let listener = TcpListener::bind(options.listen)
@@ -214,9 +227,11 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     let url = format!("http://{visible}/?t={token}");
     println!("{url}");
     io::stdout().flush()?;
+    let allowed_names: Vec<String> = allowed_hosts.iter().map(ToString::to_string).collect();
     eprintln!(
         "{}",
         serde_json::json!({"level":"info","event":"dashboard_ready","address":bound.to_string(),
+            "allowed_hosts": allowed_names,
             "data": if options.demo { "simulated" } else { "coordinator" }})
     );
     if options.open
@@ -227,6 +242,8 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     let context = Arc::new(Context {
         state_dir: state_dir.clone(),
         token,
+        persistent_token,
+        allowed_hosts,
         csp,
         page,
         demo: options.demo,
@@ -461,12 +478,15 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
     }
     if !request
         .header("host")
-        .is_some_and(|host| host_allowed(host, arrived))
+        .is_some_and(|host| mobile::host_permitted(host, arrived, &context.allowed_hosts))
     {
         return Reply::text(
             421,
             "the Host header does not name this dashboard's address; open the URL langspan dashboard printed",
         );
+    }
+    if let Some((content_type, body)) = mobile::static_asset(&request.path) {
+        return Reply::new(200, content_type, body.to_vec());
     }
     if !matches!(
         request.path.as_str(),
@@ -479,20 +499,28 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
         .split('&')
         .find_map(|pair| pair.strip_prefix("t="))
         .or_else(|| request.header(TOKEN_HEADER));
-    match supplied {
-        None => {
-            return Reply::text(
-                401,
-                "this dashboard needs its access token: open the URL langspan dashboard printed",
-            );
+    // With --token-file, an installed home-screen shortcut launches `/` without
+    // `?t=`: serve the empty static shell (no data) so the page can reuse its
+    // saved same-origin token or ask for it once; every `/api/*` route still
+    // requires the token.
+    let shell_without_token =
+        request.path == "/" && context.persistent_token && !context.demo && supplied.is_none();
+    if !shell_without_token {
+        match supplied {
+            None => {
+                return Reply::text(
+                    401,
+                    "this dashboard needs its access token: open the URL langspan dashboard printed",
+                );
+            }
+            Some(token) if !same(token, &context.token) => {
+                return Reply::text(
+                    403,
+                    "wrong access token: open the URL this run of langspan dashboard printed",
+                );
+            }
+            Some(_) => {}
         }
-        Some(token) if !same(token, &context.token) => {
-            return Reply::text(
-                403,
-                "wrong access token: open the URL this run of langspan dashboard printed",
-            );
-        }
-        Some(_) => {}
     }
     match request.path.as_str() {
         "/" => Reply::new(
@@ -903,8 +931,8 @@ fn content_security_policy(page: &str) -> Result<String, crate::Error> {
         ))
     };
     Ok(format!(
-        "default-src 'none'; script-src {}; style-src {}; connect-src 'self'; img-src 'none'; \
-         base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'none'; script-src {}; style-src {}; connect-src 'self'; img-src 'self'; \
+         manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         inline("<script>", "</script>")?,
         inline("<style>", "</style>")?
     ))
@@ -1004,7 +1032,9 @@ mod tests {
             let csp = content_security_policy(&page(demo).unwrap()).unwrap();
             assert!(!csp.contains("unsafe"), "{csp}");
             assert!(csp.contains("default-src 'none'"), "{csp}");
-            assert!(csp.contains("img-src 'none'"), "{csp}");
+            assert!(csp.contains("img-src 'self'"), "{csp}");
+            assert!(csp.contains("manifest-src 'self'"), "{csp}");
+            assert!(!csp.contains("data:"), "{csp}");
             assert!(csp.contains("connect-src 'self'"), "{csp}");
             assert_eq!(csp.matches("'sha256-").count(), 2, "{csp}");
         }
