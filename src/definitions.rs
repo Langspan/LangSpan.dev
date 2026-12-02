@@ -610,6 +610,10 @@ pub fn lines(found: &SymbolFindings) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[path = "../tests/properties/definitions.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

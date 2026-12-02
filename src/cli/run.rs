@@ -10,11 +10,31 @@ use crate::local::{
 };
 use crate::request::request;
 use crate::serve::{daemon, dashboard, mcp};
-use langspan::cli::doctor::doctor;
+use langspan::cli::doctor::{doctor, restore as doctor_restore};
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
 use langspan::install::detect::UserHome;
 use std::path::PathBuf;
+
+fn run_doctor(
+    state_dir: &std::path::Path,
+    rest: &[&str],
+    home_option: Option<PathBuf>,
+    options: &mut std::collections::BTreeMap<String, String>,
+    apply: bool,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let root = options.remove("--root").map(PathBuf::from);
+    no_unused_options(options)?;
+    match rest {
+        [] => {
+            let home = UserHome::new(home_option)?;
+            doctor(state_dir, root.as_deref(), &home, json)
+        }
+        ["restore", paths @ ..] => doctor_restore(state_dir, root.as_deref(), paths, apply, json),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
+    }
+}
 
 #[cfg(test)]
 #[path = "run/option_matrix.rs"]
@@ -74,11 +94,10 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     let state_option = options.get("--state-dir").cloned();
     let state_dir = state_dir(&mut options)?;
     match before_command {
-        ["doctor"] => {
-            let root = options.remove("--root").map(PathBuf::from);
-            no_unused_options(&options)?;
-            let home = UserHome::new(home_option)?;
-            return doctor(&state_dir, root.as_deref(), &home, json);
+        ["doctor", rest @ ..]
+            if command.is_empty() && (rest.is_empty() || rest.first() == Some(&"restore")) =>
+        {
+            return run_doctor(&state_dir, rest, home_option, &mut options, apply, json);
         }
         ["hosts"] => {
             no_unused_options(&options)?;

@@ -1156,7 +1156,7 @@ fn run_command(
 /// The last lines of the output, redacted, without control characters other
 /// than line breaks and tabs, and within the reported bound. When the start
 /// of the kept bytes was cut, the partial first line is dropped before
-/// redaction: it could hold the end of a secret whose recognisable start
+/// redaction: it could hold the end of a secret whose recognizable start
 /// was cut off.
 fn tail(bytes: &[u8], cut: bool) -> String {
     let bytes = match bytes.iter().position(|byte| *byte == b'\n') {

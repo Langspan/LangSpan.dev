@@ -14,7 +14,7 @@ pub struct Hunk {
     pub removed: Vec<String>,
     pub added: Vec<String>,
     /// The hunk's lines as Git printed them, after its `@@` line.
-    pub(super) body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
     /// For a piece of a hunk split between sessions: which hunk of the
     /// file's diff it came from, and whose it is.
     pub(super) piece: Option<Piece>,
@@ -166,7 +166,7 @@ pub fn parse_diff(bytes: &[u8]) -> Result<Vec<FileDiff>, String> {
 
 /// A hunk's body, one entry per line it removes or adds, each as Git printed
 /// it: its sign, its text, and its "\ No newline" marker if it has one.
-pub(super) fn body_lines(body: &[u8]) -> Vec<&[u8]> {
+pub(crate) fn body_lines(body: &[u8]) -> Vec<&[u8]> {
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     for piece in body.split_inclusive(|byte| *byte == b'\n') {

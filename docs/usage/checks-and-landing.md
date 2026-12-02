@@ -207,6 +207,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
 | `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
+| `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then runs `promote --merge`, and its output and `--json` (`promotion`) say how that went. A promotion that fails leaves the landing in place and prints `Not promoted:` with the reason. |
 | Any other key | Refused. |
 
 ```json

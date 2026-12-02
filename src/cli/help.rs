@@ -156,7 +156,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  A failing gate prints the end of its output first.
                                  With no COMMIT, the session's commit --mine commits
                                  on HEAD that the branch has no copy of. Runs the
-                                 file's close_issue for each issue they fix.
+                                 file's close_issue for each issue they fix, then
+                                 promote --merge when the file sets "promote".
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
@@ -455,11 +456,19 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  a session may withdraw only its own
   doctor [--root DIR] [--home DIR]
                                  Say what is and is not working: coordinator, scans,
-                                 index, publication, the hooks installed in DIR, and
-                                 the user-level install under the home, each with
-                                 whether the LangSpan skill is installed and current,
-                                 and whether the coordinator's version matches the
-                                 binary each hook names (read, never run)
+                                 index, publication, working copies lacking lines
+                                 HEAD gained with no live owner, the hooks installed
+                                 in DIR, and the user-level install under the home,
+                                 each with whether the LangSpan skill is installed
+                                 and current, and whether the coordinator's version
+                                 matches the binary each hook names (read, never run)
+  doctor restore [--root DIR] [--apply] [PATH...]
+                                 Dry run: show flagged working copies that lack lines
+                                 HEAD gained. With --apply, save each leftover copy
+                                 and its diff against HEAD under STATE/backups/
+                                 before restoring HEAD. Skips files held by an active
+                                 lease, and skips files whose last writer is still
+                                 live unless PATH is named explicitly
   hosts [--home DIR]             List each agent host LangSpan knows (Claude Code,
                                  Codex, Cursor, Antigravity): whether its configuration
                                  directory exists, its user-level install (none,

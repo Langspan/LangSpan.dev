@@ -171,6 +171,15 @@ repository asks for snapshots (below).**
 A person or a loop runs `promote`. Nothing runs it on a timer, and it
 doesn't merge the default branch back into the integration branch.
 
+- **After a landing** (1 December 2026). With `"promote": true` in
+  `.langspan/land.json`, the landing that pushes a batch runs
+  `promote --merge` itself once the batch's issues are closed, so a landed
+  commit no longer waits for someone to promote it: that wait was the
+  largest delay between trunk and a release. The rules above still decide
+  whether it merges. A promotion that fails is reported and leaves the
+  landing in place; a refused landing promotes nothing. The default stays
+  `false`, so a repository opts in.
+
 ## Stop the line
 
 Decided 29 November 2026 ([issue #739](https://github.com/Langspan/LangSpan.dev/issues/739),
@@ -261,3 +270,13 @@ require a person to resolve them. A red line holds this write while the
 command can still read checks and record a new verdict. If a previous
 snapshot conflicts with the default branch, a new integration head that
 contains the default branch can replace it.
+
+The merge is gated (1 December 2026). Four of the six promotions whose head
+was such a merge failed their checks that day, and neither of the two whose head
+was a landing did, because the merge was the one commit on the integration branch
+that no gate had run on: a release's version bump and fixtures met new code
+there first. When the merge's tree differs from the integration branch's,
+the gate in `land.json` now runs on exactly that merge before it is pushed;
+when it fails, nothing is pushed and `promote` reports `gate_failed` with the
+gate's log. A merge that keeps the integration branch's tree, as merging back
+a snapshot promotion does, already passed that gate and is pushed without it.

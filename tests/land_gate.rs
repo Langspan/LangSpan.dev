@@ -297,6 +297,42 @@ fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
     assert!(!closed.exists(), "{}", text(&refused));
 }
 
+/// With `"promote": true`, the landing's holder runs `promote --merge` once
+/// it is pushed. Here the remote is not on GitHub, so the promotion fails:
+/// the landing still stands and says so, and a refused landing promotes
+/// nothing.
+#[test]
+fn with_promote_a_landing_promotes_once_pushed_and_a_failed_promotion_leaves_it_landed() {
+    let w = World::new();
+    let work = w.work();
+    let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"], "promote": true}"#;
+    fs::write(work.join(".langspan/land.json"), config).unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "promote after landing"]);
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let mine = w.commit("Alice", "mine.txt", "mine\n");
+    let landed = w.land_cli(&["land", &mine, "--json"], &[]);
+    assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
+    let said: serde_json::Value = serde_json::from_slice(&landed.stdout).unwrap();
+    assert_eq!(said["landing"]["result"], "landed", "{said}");
+    assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
+    let error = said["promotion"]["not_promoted"]["error"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no promotion was tried: {said}"));
+    assert!(!error.is_empty(), "{said}");
+    let next = w.commit("Alice", "next.txt", "next\n");
+    let printed = w.land_cli(&["land", &next], &[]);
+    let said = text(&printed);
+    assert_eq!(printed.status.code(), Some(0), "{said}");
+    assert!(said.contains("Not promoted: "), "{said}");
+    assert!(said.contains("The landing stands"), "{said}");
+    let broken = w.commit("Alice", "fail.txt", "broken\n");
+    let refused = w.land_cli(&["land", &broken, "--json"], &[]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    let said: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert!(said.get("promotion").is_none(), "{said}");
+}
+
 #[test]
 fn a_failing_gate_lands_nothing_and_prints_its_real_error_first() {
     let w = World::new();

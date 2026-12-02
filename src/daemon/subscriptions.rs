@@ -301,6 +301,9 @@ pub(super) fn resync_line(last_seq: u64, reason: ResyncReason) -> Vec<u8> {
     protocol::encode(&Frame::Resync { last_seq, reason }).unwrap_or_default()
 }
 
+#[cfg(all(test, unix))]
+mod queue_full_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

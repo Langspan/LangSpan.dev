@@ -6,7 +6,7 @@
 //! Conventional Commits type, an issue's from its `type:` label. The file is
 //! repository text: it is parsed into numbers and bounded, and an unknown key,
 //! another version or shares that don't add up to 100 are refused, so a
-//! misspelt key never passes unnoticed.
+//! misspelled key never passes unnoticed.
 
 use std::{path::Path, time::Instant};
 

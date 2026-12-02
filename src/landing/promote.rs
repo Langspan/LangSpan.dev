@@ -101,6 +101,14 @@ pub enum MergedBack {
     /// A conflict neither side's content settles, such as a rename against
     /// a rename; nothing was pushed.
     Conflict { main: String, paths: Vec<String> },
+    /// The merge's tree differs from the integration branch's, and the
+    /// gate failed or did not finish on it; nothing was pushed. Its output
+    /// is in `log`.
+    GateFailed {
+        commit: String,
+        main: String,
+        log: String,
+    },
     /// Not this run: the push turn stayed busy, the branch moved, or the
     /// coordinator could not be asked. The next run tries again.
     NotNow { reason: String },
@@ -354,6 +362,40 @@ fn open_pull(
         .trim()
         .to_owned();
     Ok(shown(&url))
+}
+
+/// The pull request just opened at `url`. With `merge`, no check has
+/// reported on it yet, so GitHub is asked to merge it at `head` once the
+/// default branch's required checks pass, when those rules can be read and
+/// require some; otherwise a later `--merge` decides.
+fn opened(
+    pull: &Pull,
+    url: String,
+    head: &str,
+    snapshot: bool,
+    merge: bool,
+    deadline: Instant,
+) -> Result<Promoted, crate::Error> {
+    let required = merge
+        .then(|| required_checks(pull.gh, pull.repository, pull.into, deadline))
+        .flatten()
+        .filter(|names| !names.is_empty());
+    let Some(names) = required else {
+        return Ok(Promoted::Opened { url });
+    };
+    merge_pull(
+        pull.gh,
+        pull.repository,
+        &url,
+        head,
+        snapshot,
+        true,
+        deadline,
+    )?;
+    Ok(Promoted::AutoMergeRequested {
+        url,
+        checks: names.into_iter().collect(),
+    })
 }
 
 /// With `snapshot`, the pull request comes from `promote/<commit>`, a branch
@@ -737,6 +779,24 @@ fn landed(
     Ok((total, changes, fixes, oldest))
 }
 
+/// Run `gate` on exactly `commit` in a temporary checkout, its output to
+/// `log`: whether it exited 0 within its timeout.
+fn gate_passes(
+    root: &Path,
+    commit: &str,
+    gate: &super::Check,
+    log: &Path,
+) -> Result<bool, crate::Error> {
+    let limit = std::time::Duration::from_secs(gate.timeout_s);
+    let file = crate::fs::local::private_file(log, true)
+        .and_then(|file| Ok(file.set_len(0).map(|()| file)?))
+        .map_err(|e| e.to_string())?;
+    let (ran, _) = integrate::with_checkout(root, commit, Instant::now() + BUDGET, |dir| {
+        integrate::run_command_logged(dir, &gate.argv, limit, &file, &[]).map_err(|e| e.to_string())
+    })?;
+    Ok(ran == integrate::Ran::Exited(0))
+}
+
 /// Merge the default branch `into` back into the integration branch `onto`
 /// when `onto` lacks it, under the push turn. `None` when it has it.
 fn merge_back(
@@ -753,11 +813,21 @@ fn merge_back(
         let main = integrate::remote_tip(root, remote, into, deadline)?;
         Ok((!integrate::is_ancestor(root, &main, &tip, deadline)?).then_some((tip, main)))
     };
-    match lacks() {
+    let tip = match lacks() {
         Ok(None) => return None,
-        Ok(Some(_)) => {}
+        Ok(Some((tip, _))) => tip,
         Err(e) => return not_now(format!("could not compare {onto} with {into}: {e}")),
-    }
+    };
+    let gate = match gate::read(root, &tip, deadline) {
+        Ok(config) => super::Check {
+            argv: config.gate,
+            timeout_s: config.timeout_s,
+            symbols: false,
+            log: None,
+            baseline: false,
+        },
+        Err(e) => return not_now(format!("could not read the gate on {onto}: {e}")),
+    };
     let target = match crate::client::status_from(state_dir, &["workspaces"])
         .map_err(crate::Error::from)
         .and_then(|(state, _)| gate::registered(&state, root, deadline))
@@ -772,12 +842,13 @@ fn merge_back(
         },
         Err(e) => return not_now(format!("the push turn needs the coordinator: {e}")),
     };
+    let log = state_dir.join(format!("land-gate-{}.log", target.workspace_id));
     let request_id = super::fresh_id("promote", "merge-back", &[into]);
     let turn = super::with_turn(
         state_dir,
         &request_id,
         &target,
-        None,
+        Some(&gate),
         None,
         MERGE_BACK_WAIT_S,
         1,
@@ -815,6 +886,22 @@ fn merge_back(
                 format!("{e}; a merge commit needs your Git user.name and user.email")
             })?;
             let commit = String::from_utf8_lossy(&made).trim().to_owned();
+            // A tree the integration branch already has passed its gate
+            // when it landed; any other, such as a release's version bump
+            // meeting new code, is gated here before it is pushed.
+            let tip_tree = git::output(
+                root,
+                &["rev-parse", &format!("{tip}^{{tree}}")],
+                deadline,
+                128,
+            )?;
+            if String::from_utf8_lossy(&tip_tree).trim() != tree
+                && !gate_passes(root, &commit, &gate, &log)?
+            {
+                let log = log.display().to_string();
+                return Ok(Some(MergedBack::GateFailed { commit, main, log }));
+            }
+            let deadline = Instant::now() + BUDGET;
             if !integrate::push(root, remote, onto, &commit, deadline)? {
                 return Ok(Some(MergedBack::NotNow {
                     reason: format!(
@@ -977,7 +1064,8 @@ pub fn promote(
     };
     let Some(open) = open.into_iter().next() else {
         let url = open_pull(root, remote, &pull, &branch, &head, pushed, deadline)?;
-        return Ok(done(Promoted::Opened { url }));
+        let opened = opened(&pull, url, &head, config.snapshot, merge, deadline)?;
+        return Ok(done(opened));
     };
     let url = shown(&open.url);
     let number = open.number.to_string();

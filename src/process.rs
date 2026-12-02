@@ -408,6 +408,35 @@ mod host_name_tests {
         }
         assert!(!super::is_host("codex", "2.1.332"), "only Claude Code's");
     }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn caller_host_skips_one_shell_wrapper_and_ignores_zombies() {
+        let id = |pid: u32| super::ProcessIdentity {
+            pid,
+            start_token: format!("{pid:064x}"),
+        };
+        assert_eq!(
+            super::select_caller_host("sh", false, id(10), Some((false, id(20)))),
+            Some(id(20))
+        );
+        assert_eq!(
+            super::select_caller_host("dash", false, id(10), Some((false, id(20)))),
+            Some(id(20))
+        );
+        assert_eq!(
+            super::select_caller_host("codex", false, id(10), Some((false, id(20)))),
+            Some(id(10))
+        );
+        assert_eq!(
+            super::select_caller_host("sh", false, id(10), Some((true, id(20)))),
+            Some(id(10))
+        );
+        assert_eq!(
+            super::select_caller_host("sh", true, id(10), Some((true, id(20)))),
+            None
+        );
+    }
 }
 
 /// Only accept a recognized native host ancestor, never the short-lived hook or
@@ -441,6 +470,99 @@ pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = source;
+        None
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn is_shell_wrapper(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    matches!(
+        base,
+        "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh" | "-sh" | "-bash" | "-zsh"
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn select_caller_host(
+    parent_name: &str,
+    parent_zombie: bool,
+    parent_identity: ProcessIdentity,
+    grand: Option<(bool, ProcessIdentity)>,
+) -> Option<ProcessIdentity> {
+    if is_shell_wrapper(parent_name)
+        && let Some((false, grand_identity)) = grand
+    {
+        return Some(grand_identity);
+    }
+    (!parent_zombie).then_some(parent_identity)
+}
+
+/// The ancestor process that launched this hook: the immediate parent, or its
+/// parent when the hook was invoked through a one-shot shell wrapper (`sh -c`).
+/// Used to tell whether a later CLI call runs under the same host process tree
+/// (issue #1013). Returns `None` when the process table cannot be read.
+pub(crate) fn caller_host() -> Option<ProcessIdentity> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        #[cfg(target_os = "macos")]
+        let mut own = macos::own_processes().ok()?;
+        let ppid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
+        #[cfg(target_os = "linux")]
+        let parent = linux::sample(ppid).ok()?;
+        #[cfg(target_os = "macos")]
+        let parent = own.remove(&ppid)?;
+        let grand = if is_shell_wrapper(&parent.name) && parent.parent > 1 && parent.parent != ppid
+        {
+            #[cfg(target_os = "linux")]
+            let sample = linux::sample(parent.parent).ok();
+            #[cfg(target_os = "macos")]
+            let sample = own.remove(&parent.parent);
+            sample.map(|sample| (sample.zombie, sample.identity))
+        } else {
+            None
+        };
+        select_caller_host(&parent.name, parent.zombie, parent.identity, grand)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+/// Up to `max_depth` live ancestors of the current process, nearest first.
+/// Returns `None` when the process table cannot be read (for example, a sandbox
+/// that blocks `/bin/ps` on macOS).
+pub(crate) fn ancestors(max_depth: usize) -> Option<Vec<ProcessIdentity>> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        #[cfg(target_os = "macos")]
+        let mut own = macos::own_processes().ok()?;
+        let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
+        let mut chain = Vec::new();
+        for _ in 0..max_depth {
+            #[cfg(target_os = "linux")]
+            let sample = match linux::sample(pid) {
+                Ok(sample) => sample,
+                Err(_) => break,
+            };
+            #[cfg(target_os = "macos")]
+            let Some(sample) = own.remove(&pid) else {
+                break;
+            };
+            if !sample.zombie {
+                chain.push(sample.identity);
+            }
+            if sample.parent <= 1 || sample.parent == pid {
+                break;
+            }
+            pid = sample.parent;
+        }
+        (!chain.is_empty()).then_some(chain)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = max_depth;
         None
     }
 }

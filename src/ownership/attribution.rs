@@ -837,3 +837,7 @@ pub(super) fn lines_of(hunk: &Hunk) -> String {
         format!("lines {start}-{}", start + len - 1)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/properties/attribution.rs"]
+mod properties;

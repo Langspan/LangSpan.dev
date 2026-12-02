@@ -9,6 +9,7 @@ use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
 mod in_use;
+mod stale_copy;
 
 // Doctor needs these parts even when the bounded status view omits them.
 const REQUIRED_STATUS_PARTS: &[&str] = &[
@@ -16,6 +17,8 @@ const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspace_git",
     "remote_peers",
     "scan_failures",
+    "adoptions",
+    "activity",
 ];
 
 /// Everything that would explain "why is nothing being coordinated": is the
@@ -29,6 +32,18 @@ pub fn doctor(
     json: bool,
 ) -> Result<u8, crate::Error> {
     Ok(report(&findings(state_dir, root, home)?, json))
+}
+
+/// Preview or safely restore working copies that lack lines `HEAD` gained,
+/// saving each leftover edit under `state_dir/backups/` before restoring `HEAD`.
+pub fn restore(
+    state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    paths: &[&str],
+    apply: bool,
+    json: bool,
+) -> Result<u8, crate::Error> {
+    stale_copy::restore(state_dir, root, paths, apply, json)
 }
 
 /// What `doctor` found, each as whether it is fine and what it says. Reads
@@ -58,24 +73,30 @@ pub(crate) fn findings(
     // Each executable an installed hook or MCP entry for this state
     // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
-    match crate::client::status_from(state_dir, REQUIRED_STATUS_PARTS) {
+    let coordinator_state = match crate::client::status_from(state_dir, REQUIRED_STATUS_PARTS) {
         // A socket that accepts is a coordinator that runs but is stuck
         // (issue #329): starting another would find it holding the lock.
-        Err(error) if accepts_connections(state_dir) => note(
-            false,
-            format!(
-                "Coordinator at {} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
-                state_dir.display(),
-                restart_hint(home, state_dir, None)
-            ),
-        ),
-        Err(error) => note(
-            false,
-            format!(
-                "Coordinator not reachable at {}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it.",
-                state_dir.display()
-            ),
-        ),
+        Err(error) if accepts_connections(state_dir) => {
+            note(
+                false,
+                format!(
+                    "Coordinator at {} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
+                    state_dir.display(),
+                    restart_hint(home, state_dir, None)
+                ),
+            );
+            None
+        }
+        Err(error) => {
+            note(
+                false,
+                format!(
+                    "Coordinator not reachable at {}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it.",
+                    state_dir.display()
+                ),
+            );
+            None
+        }
         Ok((state, _)) => {
             in_use = Some(InUse::new(&state));
             note(
@@ -129,125 +150,12 @@ pub(crate) fn findings(
                         .into(),
                 );
             }
-            for workspace in state.workspaces.values() {
-                let id = &workspace.workspace_id;
-                if !std::path::Path::new(&workspace.root).is_dir() {
-                    note(
-                        false,
-                        format!(
-                            "Workspace {id}: its root {:?} no longer exists.",
-                            workspace.root
-                        ),
-                    );
-                    continue;
-                }
-                match state.scan_failures().get(id) {
-                    Some(failure) => note(
-                        false,
-                        format!(
-                            "Workspace {id}: the last scan failed ({}). File observations, check staleness and the index are as of the last scan that completed.",
-                            failure.detail
-                        ),
-                    ),
-                    None if state.workspace_git.contains_key(id) => {
-                        match state.scan_coverage.get(id) {
-                            // A stated limit of the scan, not a fault the owner
-                            // can fix: reported, without failing the check.
-                            Some(coverage) => note(
-                                true,
-                                format!(
-                                    "Workspace {id}: scanned; repository and branch known. {}",
-                                    coverage_text(coverage)
-                                ),
-                            ),
-                            None => note(
-                                true,
-                                format!(
-                                    "Workspace {id}: scanned; repository and branch known; every file versioned."
-                                ),
-                            ),
-                        }
-                    }
-                    None => note(
-                        false,
-                        format!(
-                            "Workspace {id}: no scan has completed yet, so worktrees are not grouped and nothing is indexed."
-                        ),
-                    ),
-                }
-                if let Ok(Outcome::Graph { coverage, .. }) = ask(
-                    state_dir,
-                    "read".into(),
-                    Command::GraphSymbol {
-                        workspace_id: id.clone(),
-                        name: "_".into(),
-                        limit: 1,
-                        detail: false,
-                        blind_in_scope: true,
-                        rank: false,
-                        session_id: None,
-                        renamed: false,
-                    },
-                ) {
-                    let behind = coverage.indexable_files - coverage.current_files;
-                    note(
-                        behind == 0,
-                        format!(
-                            "Workspace {id}: index holds {} of {} supported source files at their current content{}.",
-                            coverage.current_files,
-                            coverage.indexable_files,
-                            if coverage.partial_files > 0 {
-                                format!("; {} only partly parsed", coverage.partial_files)
-                            } else {
-                                String::new()
-                            }
-                        ),
-                    );
-                    if coverage.blind_in_scope > 0 {
-                        note(
-                            false,
-                            format!(
-                                "Workspace {id}: the index cannot read {} supported file(s) in full; `langspan graph blind-spots {id}` names them.",
-                                coverage.blind_in_scope
-                            ),
-                        );
-                    }
-                }
-                if let Some(link) = state.remote_links().get(id) {
-                    let heard = state
-                        .remote_peers()
-                        .values()
-                        .filter(|peer| &peer.workspace_id == id)
-                        .count();
-                    note(
-                        link.enabled || link.withdrawn,
-                        match (link.enabled, link.withdrawn) {
-                            (true, _) => format!(
-                                "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
-                                link.remote,
-                                crate::remote::peer_ref(link),
-                                link.name,
-                                link.sequence,
-                                if link.sequence == 0 {
-                                    " Nothing has been published yet: either there is no work to publish or the remote is not accepting it; see the coordinator's log."
-                                } else {
-                                    ""
-                                }
-                            ),
-                            (false, true) => format!(
-                                "Workspace {id}: publication is off and its ref is removed."
-                            ),
-                            (false, false) => format!(
-                                "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
-                                crate::remote::peer_ref(link),
-                                link.remote
-                            ),
-                        },
-                    );
-                }
+            for (ok, text) in workspace_status_findings(state_dir, &state) {
+                note(ok, text);
             }
+            Some(state)
         }
-    }
+    };
     if let Some((ok, text)) = event_log_finding(state_dir) {
         note(ok, text);
     }
@@ -466,7 +374,134 @@ pub(crate) fn findings(
     for text in gemini_leftovers(home, root) {
         note(false, text);
     }
+    stale_copy::append_findings(state_dir, coordinator_state.as_ref(), root, &mut findings);
     Ok(findings)
+}
+
+/// Per-workspace coordinator status findings: directory existence, scan state,
+/// index coverage and remote publication.
+fn workspace_status_findings(
+    state_dir: &std::path::Path,
+    state: &langspan_core::State,
+) -> Vec<(bool, String)> {
+    let mut out = Vec::new();
+    let mut note = |ok: bool, text: String| out.push((ok, text));
+    for workspace in state.workspaces.values() {
+        let id = &workspace.workspace_id;
+        if !std::path::Path::new(&workspace.root).is_dir() {
+            note(
+                false,
+                format!(
+                    "Workspace {id}: its root {:?} no longer exists.",
+                    workspace.root
+                ),
+            );
+            continue;
+        }
+        match state.scan_failures().get(id) {
+            Some(failure) => note(
+                false,
+                format!(
+                    "Workspace {id}: the last scan failed ({}). File observations, check staleness and the index are as of the last scan that completed.",
+                    failure.detail
+                ),
+            ),
+            None if state.workspace_git.contains_key(id) => match state.scan_coverage.get(id) {
+                // A stated limit of the scan, not a fault the owner
+                // can fix: reported, without failing the check.
+                Some(coverage) => note(
+                    true,
+                    format!(
+                        "Workspace {id}: scanned; repository and branch known. {}",
+                        coverage_text(coverage)
+                    ),
+                ),
+                None => note(
+                    true,
+                    format!(
+                        "Workspace {id}: scanned; repository and branch known; every file versioned."
+                    ),
+                ),
+            },
+            None => note(
+                false,
+                format!(
+                    "Workspace {id}: no scan has completed yet, so worktrees are not grouped and nothing is indexed."
+                ),
+            ),
+        }
+        if let Ok(Outcome::Graph { coverage, .. }) = ask(
+            state_dir,
+            "read".into(),
+            Command::GraphSymbol {
+                workspace_id: id.clone(),
+                name: "_".into(),
+                limit: 1,
+                detail: false,
+                blind_in_scope: true,
+                rank: false,
+                session_id: None,
+                renamed: false,
+            },
+        ) {
+            let behind = coverage.indexable_files - coverage.current_files;
+            note(
+                behind == 0,
+                format!(
+                    "Workspace {id}: index holds {} of {} supported source files at their current content{}.",
+                    coverage.current_files,
+                    coverage.indexable_files,
+                    if coverage.partial_files > 0 {
+                        format!("; {} only partly parsed", coverage.partial_files)
+                    } else {
+                        String::new()
+                    }
+                ),
+            );
+            if coverage.blind_in_scope > 0 {
+                note(
+                    false,
+                    format!(
+                        "Workspace {id}: the index cannot read {} supported file(s) in full; `langspan graph blind-spots {id}` names them.",
+                        coverage.blind_in_scope
+                    ),
+                );
+            }
+        }
+        if let Some(link) = state.remote_links().get(id) {
+            let heard = state
+                .remote_peers()
+                .values()
+                .filter(|peer| &peer.workspace_id == id)
+                .count();
+            note(
+                link.enabled || link.withdrawn,
+                match (link.enabled, link.withdrawn) {
+                    (true, _) => format!(
+                        "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
+                        link.remote,
+                        crate::remote::peer_ref(link),
+                        link.name,
+                        link.sequence,
+                        if link.sequence == 0 {
+                            " Nothing has been published yet: either there is no work to publish or the remote is not accepting it; see the coordinator's log."
+                        } else {
+                            ""
+                        }
+                    ),
+                    (false, true) => {
+                        format!("Workspace {id}: publication is off and its ref is removed.")
+                    }
+                    (false, false) => format!(
+                        "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
+                        crate::remote::peer_ref(link),
+                        link.remote
+                    ),
+                },
+            );
+        }
+    }
+    out
 }
 
 /// The `--json` form of `findings`, which `langspan_doctor` returns too.

@@ -298,7 +298,7 @@ mod unix {
     #[derive(Clone)]
     pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
     impl Activity {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self(Arc::new(std::sync::Mutex::new(Instant::now())))
         }
         pub(super) fn touch(&self) {
@@ -718,7 +718,7 @@ mod unix {
                                 let _ = index_sender.try_send(IndexJob {
                                     of,
                                     scan: crate::graph::ScanView::of(&snapshot),
-                                    live: store.state().workspaces.keys().map(|id| id.as_str().to_owned()).collect(),
+                                    live: indexed_workspaces(store.state()),
                                 });
                                 Ok(snapshot.coverage)
                             })
@@ -1111,17 +1111,39 @@ mod unix {
         })
     }
 
-    fn next_workspace(state: &State, after: Option<&str>) -> Option<(String, PathBuf)> {
+    /// The next workspace after `after`, in ID order and wrapping around,
+    /// whose root is a directory now. One whose root is missing, such as a
+    /// removed worktree or one on an unmounted volume, is not scanned until
+    /// it is back.
+    pub(super) fn next_workspace(state: &State, after: Option<&str>) -> Option<(String, PathBuf)> {
         use std::ops::Bound::{Excluded, Unbounded};
-        let next = after
-            .and_then(|cursor| {
-                state
-                    .workspaces
-                    .range::<str, _>((Excluded(cursor), Unbounded))
-                    .next()
-            })
-            .or_else(|| state.workspaces.iter().next());
-        next.map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
+        let later = after.into_iter().flat_map(|cursor| {
+            state
+                .workspaces
+                .range::<str, _>((Excluded(cursor), Unbounded))
+        });
+        later
+            .chain(&state.workspaces)
+            .find(|(_, workspace)| Path::new(&workspace.root).is_dir())
+            .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
+    }
+
+    /// Whether a workspace's root is gone for good: missing while the
+    /// directory that held it is there. A root under a missing directory,
+    /// such as an unmounted volume, is only unavailable, and keeps its index.
+    pub(super) fn retired(root: &Path) -> bool {
+        !root.exists() && root.parent().is_some_and(Path::is_dir)
+    }
+
+    /// The workspaces whose source index is kept: every registered one
+    /// whose root is not retired.
+    fn indexed_workspaces(state: &State) -> Vec<String> {
+        state
+            .workspaces
+            .iter()
+            .filter(|(_, workspace)| !retired(Path::new(&workspace.root)))
+            .map(|(id, _)| id.as_str().to_owned())
+            .collect()
     }
     /// An unchanged process observation younger than this is not recorded
     /// again, nor re-probed when a hook reports it.
@@ -1586,6 +1608,8 @@ mod unix {
     mod liveness_tests;
     #[cfg(test)]
     mod registration_tests;
+    #[cfg(test)]
+    mod retire_tests;
 }
 
 pub use unix::run;
