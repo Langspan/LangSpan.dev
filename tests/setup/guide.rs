@@ -7,6 +7,8 @@ fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
     support::in_home(&mut command, &base.home());
     command
         .current_dir(&base.0)
+        .env("TERM", "xterm-256color")
+        .env("NO_COLOR", "1")
         .args(["-I", "-B", "-c", include_str!("terminal.py")])
         .arg(answers)
         .arg(env!("CARGO_BIN_EXE_langspan"));
@@ -27,6 +29,10 @@ fn selecting_codex_previews_only_codex_and_cancel_or_eof_writes_nothing() {
         let shown = guide(&base, &format!("1\ncodex\n{answer}"), false);
         assert!(shown.contains("Connect my coding agents"), "{shown}");
         assert!(shown.contains("Try the demo first"), "{shown}");
+        let (_, preview) = shown.split_once("Review changes").expect(&shown);
+        let (changes, _) = preview.split_once("[Y/n]").expect(&shown);
+        assert!(changes.contains("~/.codex/config.toml"), "{shown}");
+        assert!(!shown.contains('\x1b'), "{shown}");
         assert!(shown.contains(".codex/config.toml"), "{shown}");
         assert!(shown.contains(".codex/hooks.json"), "{shown}");
         assert!(!shown.contains(".claude/settings.json"), "{shown}");
@@ -43,6 +49,11 @@ fn selecting_codex_writes_its_files_and_a_returning_user_can_add_claude() {
     let shown = guide(&base, "1\ncodex\ny\n", true);
     let config = fs::read_to_string(&codex).expect(&shown);
     assert!(config.contains("langspan"), "{shown}");
+    let (_, result) = shown.split_once("Codex connection").expect(&shown);
+    for field in ["Settings", "Startup hook", "MCP briefing"] {
+        assert!(result.contains(field), "{shown}");
+    }
+    assert!(!shown.contains("Source index languages"), "{shown}");
     assert!(!claude.exists(), "{shown}");
     let shown = guide(&base, "1\nclaude-code\ny\n", true);
     assert!(
@@ -54,6 +65,33 @@ fn selecting_codex_writes_its_files_and_a_returning_user_can_add_claude() {
 }
 
 #[test]
+fn a_typo_retries_the_whole_selection_before_previewing_any_files() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    let before = base.snapshot();
+    let shown = guide(&base, "1\nClaude Code,cdoex\n2\nn\n", true);
+    let (_, retry) = shown.split_once("Unknown agent").expect(&shown);
+    let (_, preview) = retry.split_once("Review changes").expect(&shown);
+    assert!(preview.contains(".codex/config.toml"), "{shown}");
+    assert!(!preview.contains(".claude/settings.json"), "{shown}");
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn claude_without_mcp_settings_shows_how_to_finish_setup() {
+    let base = Base::new();
+    fs::remove_file(base.home().join(".claude.json")).unwrap();
+    fs::remove_file(base.home().join(".claude/.claude.json")).unwrap();
+    let shown = guide(&base, "1\nClaude Code\ny\n", true);
+    let (_, result) = shown.split_once("Claude Code connection").expect(&shown);
+    for message in ["Hooks saved", "Needs setup", "Start Claude Code once"] {
+        assert!(result.contains(message), "{shown}");
+    }
+    assert!(base.home().join(".claude/settings.json").is_file());
+    assert!(!base.home().join(".claude.json").exists());
+}
+
+#[test]
 fn an_empty_home_can_choose_antigravity_or_leave() {
     let base = Base::new();
     fs::remove_dir_all(base.home().join(".claude")).unwrap();
@@ -62,7 +100,12 @@ fn an_empty_home_can_choose_antigravity_or_leave() {
     let shown = guide(&base, "1\nantigravity\nn\n", false);
     assert!(shown.contains("Try the demo first"), "{shown}");
     assert!(shown.contains("No coding agent detected"), "{shown}");
-    assert!(shown.contains("antigravity (select explicitly)"), "{shown}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.contains("Antigravity") && line.contains("explicitly")),
+        "{shown}"
+    );
     assert!(
         shown.contains(".gemini") || shown.contains(".agents") || shown.contains(".antigravity"),
         "{shown}"

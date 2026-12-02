@@ -1,6 +1,7 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 pub mod guide;
+mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
@@ -415,6 +416,8 @@ pub enum Mode {
     Apply,
     /// Apply, and leave how to work to setup's last lines.
     ApplyInSetup,
+    GuidePreview,
+    GuideApply,
 }
 
 /// The hosts `install` and `setup` choose without --hosts: those whose
@@ -434,54 +437,6 @@ fn no_host(home: &UserHome) -> crate::Error {
         home.home.display()
     )
     .into()
-}
-
-/// Claude Code's task skills, beside the general skill: one line each (path
-/// and size) in a dry run, and each one's text in `setup --verbose`. Returns
-/// how many files change.
-fn report_task_skills(
-    plans: &[(&crate::task_skills::TaskSkill, crate::task_skills::Plan)],
-    install: bool,
-    mode: Mode,
-    apply: bool,
-) -> Result<usize, crate::Error> {
-    let mut changed = 0;
-    for (skill, plan) in plans {
-        if plan.unchanged() {
-            if install {
-                println!(
-                    "{} already matches; nothing to change.",
-                    plan.path.display()
-                );
-            }
-            continue;
-        }
-        changed += 1;
-        if mode == Mode::Brief {
-            println!(
-                "{}",
-                would_be(&plan.path, plan.original.is_some(), plan.planned.is_none())
-            );
-        } else if !apply {
-            println!("{}", plan.shown(mode == Mode::Plan));
-        } else if plan.apply(skill)? {
-            match plan.planned {
-                Some(_) => println!("Wrote {}.", plan.path.display()),
-                None => println!("Removed {}.", plan.path.display()),
-            }
-        }
-    }
-    Ok(changed)
-}
-
-/// A brief plan's line for one file.
-fn would_be(path: &std::path::Path, exists: bool, removed: bool) -> String {
-    let what = match (removed, exists) {
-        (true, _) => "removed",
-        (false, true) => "changed",
-        (false, false) => "created",
-    };
-    format!("{} would be {what}.", path.display())
 }
 
 /// `install --accept-push on|off` (ADR 0048), default off.
@@ -507,7 +462,7 @@ pub fn user_install(
     mode: Mode,
 ) -> Result<usize, crate::Error> {
     use crate::{install as hooks, install::Vendor, user_install};
-    let apply = matches!(mode, Mode::Apply | Mode::ApplyInSetup);
+    let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
     let hook_options = user_hook_options(options, &state_dir)?;
@@ -726,6 +681,10 @@ pub fn user_install(
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
                 // Claude Code creates this file itself and keeps its account
                 // and project state in it; LangSpan never creates it.
+                None if install && mode == Mode::GuidePreview => {
+                    println!("  Claude Code MCP needs its initial settings.");
+                    println!("  Start Claude Code once, then rerun setup.");
+                }
                 None if install => notes.push(format!(
                     "{} does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.",
                     files.mcp.display()
@@ -855,7 +814,12 @@ pub fn user_install(
             continue;
         }
         if !crate::skill::USER_HOSTS.contains(&vendor) {
-            if with_skill {
+            if with_skill && mode == Mode::GuidePreview {
+                println!("  Add the Cursor project skill per checkout with:");
+                println!(
+                    "    langspan hooks install cursor --workspace ID --root DIR --skill --apply"
+                );
+            } else if with_skill {
                 notes.push("Cursor reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
             }
             continue;
@@ -870,104 +834,10 @@ pub fn user_install(
             task_skills.extend(crate::task_skills::plan_all(dir, install)?);
         }
     }
-    let mut changed = 0;
-    for (path, plan, original, replan, empty) in &plans {
-        let planned_bytes = match plan {
-            Planned::Json(_, planned, _) => hooks::json_bytes(planned)?,
-            Planned::Text(_, planned) => planned.clone().into_bytes(),
-        };
-        // A planned removal of a file that is there is a change even when
-        // its content would not change, as with the `{}` an earlier
-        // uninstall left; an absent file stays unchanged.
-        let removed =
-            original.is_some() && empty.as_ref().is_some_and(|empty| empty(&planned_bytes));
-        let (unchanged, text) = match plan {
-            Planned::Json(existing, planned, shown) => (
-                existing.as_ref() == Some(planned) || (existing.is_none() && !install),
-                match shown {
-                    Some(shown) => shown.clone(),
-                    None => serde_json::to_string_pretty(planned)?,
-                },
-            ),
-            Planned::Text(existing, planned) => (
-                existing.as_deref() == Some(planned.as_str()) || (existing.is_none() && !install),
-                planned.trim_end().to_owned(),
-            ),
-        };
-        if unchanged && !removed {
-            println!("{} already matches; nothing to change.", path.display());
-            continue;
-        }
-        changed += 1;
-        if apply {
-            // The plan is made again from the bytes it was shown from, and
-            // written (or removed) only if the file still holds them.
-            let never = |_: &[u8]| false;
-            let empty = empty.as_deref().unwrap_or(&never);
-            match hooks::write_or_remove_planned(path, original.as_deref(), &**replan, empty)? {
-                hooks::Applied::Written => println!("Wrote {}.", path.display()),
-                hooks::Applied::Removed => println!("Removed {}.", path.display()),
-                hooks::Applied::Unchanged => {
-                    println!("{} already matches; nothing to change.", path.display())
-                }
-            }
-        } else if removed || mode == Mode::Brief {
-            println!("{}", would_be(path, original.is_some(), removed));
-        } else {
-            println!("{} would become:", path.display());
-            println!("{text}");
-        }
-    }
-    // Install shows the skill once; uninstall shows each file's own remainder.
-    let mut shown: Option<&std::path::Path> = None;
-    for plan in &skills {
-        if plan.unchanged() {
-            // Uninstall says nothing about a skill that is not there.
-            if install {
-                println!(
-                    "{} already matches; nothing to change.",
-                    plan.path.display()
-                );
-            }
-            continue;
-        }
-        changed += 1;
-        if mode == Mode::Brief {
-            println!(
-                "{}",
-                would_be(&plan.path, plan.original.is_some(), plan.planned.is_none())
-            );
-        } else if !apply {
-            match shown {
-                Some(first) if plan.planned.is_some() => println!(
-                    "{} would get the same skill text as {}.",
-                    plan.path.display(),
-                    first.display()
-                ),
-                _ => {
-                    println!("{}", plan.shown());
-                    if install && plan.planned.is_some() {
-                        shown = Some(&plan.path);
-                    }
-                }
-            }
-        } else if plan.apply()? {
-            match plan.planned {
-                Some(_) => println!("Wrote {}.", plan.path.display()),
-                None => println!("Removed {}.", plan.path.display()),
-            }
-            // Claude Code's `skills` folder, when the skill was all it held.
-            if plan.planned.is_none() && plan.vendor == Vendor::ClaudeCode {
-                let _ = plan.path.ancestors().nth(2).map(std::fs::remove_dir);
-            }
-        } else {
-            println!(
-                "{} already matches; nothing to change.",
-                plan.path.display()
-            );
-        }
-    }
-    changed += report_task_skills(&task_skills, install, mode, apply)?;
+    let output = plan::FileOutput { mode, home: &home };
+    let mut changed = output.host_files(&plans, install)?;
+    changed += output.skills(&skills, install)?;
+    changed += output.task_skills(&task_skills, install)?;
     if !install {
         changed += remove_service(&home, apply)?;
         changed += stop_coordinator(&state_dir, apply)?;
@@ -981,7 +851,9 @@ pub fn user_install(
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    notes.iter().for_each(|note| println!("{note}"));
+    if !mode.guided() {
+        notes.iter().for_each(|note| println!("{note}"));
+    }
     Ok(changed)
 }
 
@@ -1081,10 +953,18 @@ fn plan_service(
 /// coordinator's login service and the state directory; one question; then
 /// the install, the service, a running coordinator and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
-    setup_plan(options, json).map(|_| 0)
+    setup_plan(options, json, false).map(|_| 0)
 }
 
-fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool, crate::Error> {
+fn guided_plan(options: &mut BTreeMap<String, String>) -> Result<bool, crate::Error> {
+    setup_plan(options, false, true)
+}
+
+fn setup_plan(
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+    guided: bool,
+) -> Result<bool, crate::Error> {
     use std::io::IsTerminal;
     if json {
         return Err(
@@ -1105,53 +985,22 @@ fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
     crate::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    println!("LangSpan setup for {}", home.home.display());
-    println!("State directory: {}", state_dir.display());
-    println!("Hook and MCP files:");
+    let mode = if guided {
+        guide::heading("Review changes");
+        Mode::GuidePreview
+    } else {
+        println!("LangSpan setup for {}", home.home.display());
+        println!("State directory: {}", state_dir.display());
+        println!("Hook and MCP files:");
+        if verbose { Mode::Plan } else { Mode::Brief }
+    };
     let mut plan_options = options.clone();
-    let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let files = user_install(true, &mut plan_options, mode)?;
     let service = plan_service(&home, &executable, &state_dir)?;
-    println!("Coordinator:");
-    match &service {
-        ServicePlan::None(reason) => println!(
-            "  No login service: {reason}. Hooks and `langspan mcp` start the coordinator when they find none, and setup starts one now."
-        ),
-        ServicePlan::Unchanged(path) => {
-            println!(
-                "  Login service {} is installed and running; nothing to change.",
-                path.display()
-            )
-        }
-        ServicePlan::Install {
-            path,
-            text,
-            existing,
-            ..
-        } => {
-            if existing.as_deref() == Some(text.as_str()) {
-                println!(
-                    "  Start login service {}, which is installed but not running.",
-                    path.display()
-                );
-            } else {
-                println!(
-                    "  {} {} and start it, so the coordinator runs at every login{}",
-                    if existing.is_some() {
-                        "Replace"
-                    } else {
-                        "Write"
-                    },
-                    path.display(),
-                    if verbose { ":" } else { "." }
-                );
-                if verbose {
-                    for line in text.lines() {
-                        println!("    {line}");
-                    }
-                }
-            }
-        }
+    if guided {
+        plan::guided_service(&service, &home, &state_dir, files);
+    } else {
+        plan::show_service(&service, verbose);
     }
     let service_changes = matches!(service, ServicePlan::Install { .. });
     let running = crate::client::accepts(
@@ -1159,11 +1008,13 @@ fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
     if files == 0 && !service_changes && running {
-        println!("Already set up; nothing to change.");
-        next_steps();
+        if !guided {
+            println!("Already set up; nothing to change.");
+            next_steps();
+        }
         return Ok(true);
     }
-    if !verbose {
+    if !guided && !verbose {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
     if !yes {
@@ -1173,13 +1024,18 @@ fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool
             );
             return Ok(false);
         }
-        if !confirmed()? {
+        if !confirmed(guided)? {
             println!("Nothing was changed.");
             return Ok(false);
         }
     }
     if files > 0 {
-        user_install(true, options, Mode::ApplyInSetup)?;
+        let mode = if guided {
+            Mode::GuideApply
+        } else {
+            Mode::ApplyInSetup
+        };
+        user_install(true, options, mode)?;
     }
     crate::autostart::prepare_state_dir(&state_dir)?;
     match service {
@@ -1189,7 +1045,14 @@ fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool
             text,
             existing,
         } => {
-            install_service(manager, &path, existing.as_deref(), &text, &state_dir)?;
+            install_service(
+                manager,
+                &path,
+                existing.as_deref(),
+                &text,
+                &state_dir,
+                guided,
+            )?;
         }
         ServicePlan::Unchanged(_) => {}
         ServicePlan::None(_) => {
@@ -1200,37 +1063,25 @@ fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool
                 false,
                 std::time::Instant::now() + std::time::Duration::from_secs(5),
             );
-            match outcome {
-                crate::autostart::Outcome::Running => {
-                    println!("A coordinator is already running.")
-                }
-                crate::autostart::Outcome::Started { pid, ready: true } => println!(
-                    "Started a coordinator in the background (process {pid}); it logs to {}.",
-                    crate::autostart::log_path(&state_dir).display()
-                ),
-                crate::autostart::Outcome::Started { pid, ready: false } => println!(
-                    "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
-                    crate::autostart::log_path(&state_dir).display()
-                ),
-                crate::autostart::Outcome::Skipped(reason) => {
-                    println!("No coordinator was started ({reason}).")
-                }
-                crate::autostart::Outcome::Failed(error) => {
-                    println!("No coordinator was started: {error}.")
-                }
-            }
+            plan::show_start(outcome, &state_dir, guided);
         }
     }
-    println!("langspan doctor:");
-    // Setup itself succeeded; what doctor finds is reported, not its exit.
-    doctor(&state_dir, None, &home, false)?;
-    next_steps();
+    if !guided {
+        println!("langspan doctor:");
+        // Setup itself succeeded; what doctor finds is reported, not its exit.
+        doctor(&state_dir, None, &home, false)?;
+        next_steps();
+    }
     Ok(true)
 }
 
-fn confirmed() -> Result<bool, crate::Error> {
+fn confirmed(guided: bool) -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
-    eprint!("Set this up? [Y/n] ");
+    if guided {
+        eprint!("Apply these changes? [Y/n] ");
+    } else {
+        eprint!("Set this up? [Y/n] ");
+    }
     std::io::stderr().flush()?;
     let mut answer = String::new();
     std::io::stdin().lock().take(256).read_line(&mut answer)?;
@@ -1263,6 +1114,7 @@ fn install_service(
     planned: Option<&str>,
     text: &str,
     state_dir: &std::path::Path,
+    guided: bool,
 ) -> Result<(), crate::Error> {
     use crate::service;
     // The manager creates the log as it starts the service: owner-only first.
@@ -1273,7 +1125,9 @@ fn install_service(
         std::fs::create_dir_all(parent)?;
     }
     crate::service::write(path, planned, text)?;
-    println!("Wrote {}.", path.display());
+    if !guided {
+        println!("Wrote {}.", path.display());
+    }
     let commands = service::start_commands(manager, path);
     let last = commands.len() - 1;
     for (index, (program, args)) in commands.iter().enumerate() {
@@ -1301,7 +1155,9 @@ fn install_service(
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    if ready {
+    if ready && guided {
+        println!("Coordinator is running.");
+    } else if ready {
         println!("Started the login service; the coordinator accepts connections.");
     } else {
         println!(

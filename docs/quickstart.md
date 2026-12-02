@@ -30,10 +30,11 @@ Start the guide.
 langspan
 ```
 
-Choose **Connect my coding agents** and select your hosts. The guide shows
-one plan and asks once. Setup connects the hosts you choose,
-starts the coordinator as a login service, and runs `langspan doctor`. In
-Codex, review and trust the hooks with `/hooks`.
+Choose **Connect my coding agents** and select the agents you use. Review
+the files and coordinator setup, then approve the changes. The guide shows
+which settings are in place and whether LangSpan has seen the startup hook
+and a successful MCP briefing in this checkout. Follow the next step for
+your agent. In Codex, use `/hooks` to review and trust the LangSpan hooks.
 
 To check the result at any time, run:
 
