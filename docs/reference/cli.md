@@ -64,7 +64,7 @@ return.
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
-| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix. | [Troubleshooting](../troubleshooting.md) |
+| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. `langspan doctor restore` previews or (with `--apply`) saves those leftover edits under the state directory and reverses the saved patch in the working tree. Staged changes stay in the index. | [Troubleshooting](../troubleshooting.md) |
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
