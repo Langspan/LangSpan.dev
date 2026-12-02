@@ -156,6 +156,7 @@ upgrade the client to read them all.
 | 0.31.5 | 98 | none |
 | 0.31.6 | 98 | none |
 | 0.32.0 | 98 | none |
+| 0.32.1 | 98 | none |
 
 <!-- end generated -->
 
