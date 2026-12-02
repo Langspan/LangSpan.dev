@@ -6,8 +6,8 @@ what has been built and verified.
 
 ## Mission
 
-Help teams collaborate at the speed their agents work, while people set
-direction and judge the result.
+Help teams turn parallel AI coding into working software ready for delivery,
+while people decide what to build and review the result.
 
 Developers, their agents and supporting tools need to know about related work
 while a feature is being built. LangSpan's job is to get that information to
@@ -74,10 +74,15 @@ purpose even when the transport is fast.
 
 ## Elevator pitch
 
-LangSpan is the open-source coordination layer for parallel agentic development.
-It brings relevant peer work into existing coding-agent sessions, coordinates
-supported local edits, and helps teams verify combined changes. The goal is
-compatible parallel work with less avoidable repair and manual relay.
+LangSpan is the shipping layer for AI coding agents. Coding agents can finish
+individual tasks without producing one working feature. LangSpan coordinates
+their changes as they work, catches conflicts before they compound, and verifies
+the combined code before it lands. Our goal is to turn more of the engineering
+and AI investment into releasable changes that customers can use sooner.
+
+This is a hypothesis to validate against real delivery outcomes. LangSpan
+does not deploy software or replace production release systems, and neither
+faster time to market nor financial ROI is yet proven by outside teams.
 [Product positioning](positioning.md) owns the public message and claim boundaries.
 
 ## Internal planning form
@@ -93,6 +98,13 @@ uses ordinary prose and a concrete example, not this template.
 | We know this is true when | Comparable runs meet the outcome and quality criteria below, with retained evidence of delivery and the receiving agent's response. |
 
 ## What success means
+
+The business test is not how many agents completed tasks. It is whether teams
+deliver more accepted, releasable features for the same engineering spend,
+without weakening quality or review. Measure the time from assignment to
+accepted integrated change, then from integration to tagged release and
+production separately. Compare human repair time, review time, total AI
+tokens and cost per accepted change, without assuming any of them improve.
 
 Keep three questions separate: did the information arrive, did it affect an
 observable action, and did the team finish with less avoidable work? A working
