@@ -1,9 +1,9 @@
 //! Subscriptions over both transports (ADR 0043, "Transport"; issues #628
 //! and #653): a session that subscribes is pushed a peer's change as it is
 //! committed, in log order, resumes after the last event it has, and is
-//! sent a resync when it falls behind. Each test runs a real coordinator
-//! and real socket and WebSocket connections: the operating system's
-//! sockets, the coordinator's threads and its store are what they verify.
+//! closed when a write times out. These tests run a real coordinator over
+//! sockets and WebSockets. The queue overflow test drives the fan-out and
+//! socket writer in order in `daemon::subscriptions::queue_full_tests`.
 #![cfg(unix)]
 
 #[path = "support/json_schema.rs"]
@@ -125,55 +125,6 @@ fn socket_buffer_frames(bytes: usize) -> usize {
             Err(e) => panic!("measuring the socket buffer: {e}"),
         }
     }
-}
-
-/// The client's queue in the coordinator holds 256 frames; the kernel's
-/// socket buffer holds some more. Past both, one resync and the close.
-#[test]
-fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
-    const QUEUE_FRAMES: usize = 256;
-    let coordinator = Coordinator::start(json!({"io_timeout_ms": 5000}));
-    coordinator.workspace("app", &["src/a.rs"]);
-    coordinator.session("alice", "app");
-    coordinator.session("bob", "app");
-    let (mut client, _) = subscribe_bob(&coordinator, Transport::Socket, None);
-    let mut sent = vec![coordinator.edit("e-first", "alice", "src/a.rs")];
-    let first = client.frame();
-    let mut delivered = vec![first["seq"].as_u64().unwrap()];
-    // Enough edits to fill the socket buffer and then the queue, whatever
-    // this kernel's buffer holds; a fixed count filled macOS's but not
-    // Linux's. The margin covers frames that grow as `seq` gains digits.
-    let edits = socket_buffer_frames(first.to_string().len() + 1) + QUEUE_FRAMES + 64;
-    for n in 0..edits {
-        sent.push(coordinator.edit(&format!("e-{n}"), "alice", "src/a.rs"));
-    }
-    let resync = loop {
-        let frame = client.frame();
-        match frame["type"].as_str() {
-            Some("event") => delivered.push(frame["seq"].as_u64().unwrap()),
-            Some("resync") => break frame,
-            _ => panic!("{frame}"),
-        }
-    };
-    assert_eq!(
-        client.next(),
-        None,
-        "the connection closes after the resync"
-    );
-    assert_eq!(resync["reason"], "queue_full", "{resync}");
-    meets_schema(&resync);
-    let last = resync["last_seq"].as_u64().unwrap();
-    assert!(
-        delivered.len() < sent.len(),
-        "{} of {}",
-        delivered.len(),
-        sent.len()
-    );
-    // Every matching event up to `last_seq` was sent, in order; the rest
-    // are read after it.
-    let through: Vec<u64> = sent.iter().copied().filter(|seq| *seq <= last).collect();
-    assert_eq!(delivered, through);
-    assert!(sent.iter().any(|seq| *seq > last));
 }
 
 /// The kernel's socket buffer fills well before the queue does; the write

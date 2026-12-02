@@ -298,7 +298,7 @@ mod unix {
     #[derive(Clone)]
     pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
     impl Activity {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self(Arc::new(std::sync::Mutex::new(Instant::now())))
         }
         pub(super) fn touch(&self) {
