@@ -8,7 +8,8 @@
 # v0.4.0 it installs that one. It downloads SHA256SUMS and your platform's
 # archive over HTTPS, checks the archive's SHA-256 before extracting it, and
 # copies langspan to ~/.local/bin. It needs no root, changes no shell startup
-# file and doesn't run `langspan setup`; it prints the next steps instead.
+# file. In a foreground terminal the installed binary opens its setup guide.
+# Set LANGSPAN_NO_SETUP=1 in the installer's environment for an install only.
 #
 # On macOS, a file a browser downloads is marked for Gatekeeper, which rejects
 # the release binary because it isn't signed with an Apple Developer ID. curl
@@ -209,7 +210,7 @@ mv -f "$bin_dir/.langspan.install.$$" "$bin_dir/langspan"
 printf 'Downloaded %s/%s\n' "$base" "$archive"
 printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
 printf 'Provenance %s\n' "$provenance"
-printf 'Installed %s to %s/langspan\n\nNext steps:\n' "$stem" "$bin_dir"
+printf 'Installed %s to %s/langspan\n\n' "$stem" "$bin_dir"
 # The langspan this shell would run is the first one on PATH. Folders are
 # compared after resolving symlinks, so a trailing slash or a linked folder
 # still counts as this folder.
@@ -220,7 +221,11 @@ case "$first" in
 */*) there=$(CDPATH='' cd -- "$(dirname -- "$first")" 2>/dev/null && pwd -P || true) ;;
 esac
 step=1
+next=langspan
 if [ "$there" != "$here" ]; then
+	# The literal command stays usable even before PATH changes.
+	# shellcheck disable=SC2016
+	next='"$HOME/.local/bin/langspan"'
 	if [ -n "$there" ]; then
 		printf '  %s. %s runs first, not this install. Put %s first on PATH\n' "$step" "$first" "$bin_dir"
 		printf '     for this shell and new ones:\n'
@@ -233,5 +238,22 @@ if [ "$there" != "$here" ]; then
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi
-printf '  %s. Choose your agents or try the demo: langspan\n' "$step"
-printf '  %s. See a refusal without an agent: langspan demo\n' "$((step + 1))"
+# curl | sh supplies the script on stdin. Ask the installed guide to read
+# from the controlling terminal only when this shell owns a foreground job.
+# On macOS and Linux ps marks a foreground process group with '+'.
+if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
+	[ -t 1 ] && [ -t 2 ] && { [ -t 0 ] || [ -p /dev/stdin ]; } &&
+	(: </dev/tty) 2>/dev/null; then
+	case $(ps -o stat= -p "$$" 2>/dev/null) in
+	*+*)
+		cleanup
+		tmp=
+		trap 'exit 0' INT
+		if ! "$bin_dir/langspan" </dev/tty; then
+			printf 'LangSpan is installed. To reopen setup, run %s.\n' "$next" >&2
+		fi
+		exit 0
+		;;
+	esac
+fi
+printf '  %s. Choose your agents: %s\n' "$step" "$next"

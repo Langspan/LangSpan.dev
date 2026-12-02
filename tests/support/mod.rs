@@ -38,13 +38,15 @@ pub fn asks_for_credentials() -> (String, std::sync::mpsc::Receiver<bool>) {
 /// `GEMINI_CLI_HOME`) and no state-directory default from the environment.
 /// Cursor's location follows `HOME`. A test that runs `doctor` or a
 /// user-level command through this sees only what it put in `home`, never
-/// the machine's own install (issue #108). `home` need not exist.
+/// the machine's own install (issue #108), nor its agents: `PATH` is
+/// [`path_without_agents`]. `home` need not exist.
 #[allow(dead_code)] // Not every test that includes this module runs `doctor`.
 pub fn in_home<'a>(
     command: &'a mut std::process::Command,
     home: &std::path::Path,
 ) -> &'a mut std::process::Command {
     command
+        .env("PATH", path_without_agents())
         .env("HOME", home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
@@ -52,6 +54,22 @@ pub fn in_home<'a>(
         .env_remove("LANGSPAN_STATE_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
+}
+
+/// This process's `PATH` without the directories that hold an agent
+/// executable, which detection would report as an installed host.
+#[allow(dead_code)]
+pub fn path_without_agents() -> std::ffi::OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let kept = std::env::split_paths(&path).filter(|dir| {
+        !["claude", "codex", "cursor-agent", "agy"]
+            .iter()
+            .any(|agent| {
+                dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
+                    .exists()
+            })
+    });
+    std::env::join_paths(kept.collect::<Vec<_>>()).unwrap()
 }
 
 /// A child process a test started, such as a coordinator, killed and reaped
@@ -330,23 +348,54 @@ pub fn daemon_ready(state_dir: &std::path::Path) {
     );
 }
 
+#[allow(dead_code)]
+fn git_command(root: &std::path::Path, args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    command
+}
+
 /// Runs `git -C root ARGS` as user `t`, without the machine's system or
 /// global Git configuration, and returns its stdout. Fails the test, with
 /// Git's output, unless it succeeds.
 #[allow(dead_code)]
 #[track_caller]
 pub fn git(root: &std::path::Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    let output = git_command(root, args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// As [`git`], with fixed author and committer dates so commit IDs stay the
+/// same across runs.
+#[allow(dead_code)]
+#[track_caller]
+pub fn git_fixed_date(root: &std::path::Path, args: &[&str]) -> String {
+    let output = git_command(root, args)
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap()
+}
+
+/// As [`git`], returning whether Git succeeded and its trimmed stdout instead
+/// of failing the test on a non-zero exit (for tests that trigger a merge
+/// conflict).
+#[allow(dead_code)]
+pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
+    let output = git_command(root, args).output().unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+    )
 }
 
 /// Starts `langspan daemon` for `state_dir` with autostart off and its

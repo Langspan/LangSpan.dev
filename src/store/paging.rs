@@ -55,6 +55,21 @@ pub(super) fn workspace_page(
     Outcome::Workspaces { workspaces, next }
 }
 
+/// Byte cost of one event with `json_bytes` of shown JSON in an `event_page`.
+pub(super) fn event_page_cost(json_bytes: usize, chained: bool) -> usize {
+    if chained {
+        json_bytes.saturating_mul(2).saturating_add(256)
+    } else {
+        json_bytes.saturating_add(64)
+    }
+}
+
+/// Returns whether a single event with `json_bytes` of shown JSON fits an
+/// event page, including `chained_events` links (stricter than unchained).
+pub fn event_fits_page(json_bytes: usize) -> bool {
+    event_page_cost(json_bytes, true) <= PAGE_BUDGET_BYTES
+}
+
 /// Identifies a record's JSON across pages so resume restarts if it changed.
 fn digest(text: &str) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -154,6 +169,11 @@ impl Store {
         self.event_page(after, limit, |_| true, false)
     }
 
+    /// Reads one page of events after `after` budgeted for `chained_events`.
+    pub fn chained_events(&self, after: u64, limit: u32) -> StoreResult<Outcome> {
+        self.event_page(after, limit, |_| true, true)
+    }
+
     /// A page of events after `after`, counting only events `reads` accepts
     /// against `limit` and byte budget (issue #259).
     pub(crate) fn event_page(
@@ -175,7 +195,7 @@ impl Store {
             .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
         let mut rows = statement.query(params![after, i64::from(limit) + MAX_UNREAD_PER_PAGE])?;
         let mut events = Vec::new();
-        let (mut page_bytes, mut read, mut ends) = (0, 0, 0);
+        let (mut page_bytes, mut read, mut ends) = (0usize, 0, 0);
         while read < limit
             && let Some(row) = rows.next()?
         {
@@ -183,12 +203,8 @@ impl Store {
             let stored: String = row.get(1)?;
             let (event, json) = shown_event(serde_json::from_str(&stored)?, stored)?;
             if reads(&event) {
-                let cost = if chained {
-                    2 * json.len() + 256
-                } else {
-                    json.len() + 64
-                };
-                if page_bytes + cost > 48 * 1024 {
+                let cost = event_page_cost(json.len(), chained);
+                if page_bytes.saturating_add(cost) > PAGE_BUDGET_BYTES {
                     if read == 0 {
                         return Err("one event exceeds the transport page budget".into());
                     }

@@ -1,69 +1,26 @@
 //! The end of a host's reply (Stop, StopFailure, SubagentStop) and the end
 //! of a batch of tool calls (PostToolBatch). A stop releases what the
 //! session's own tool calls still hold; a batch is recorded as a boundary.
-use langspan_core::{
-    Command, Event, LeaseStatus, Outcome, State, ToolIdentity, apply, decide, expiry_events,
-};
+#[path = "support/records.rs"]
+mod records;
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    (decision.outcome, decision.events)
-}
+use langspan_core::{Command, Event, LeaseStatus, Outcome, State, expiry_events};
+use records::{AdmitTool, SessionStop, run_events as run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn tool_admission(state: &mut State, session: &str, id: &str, path: &str, now: u64) {
     let (outcome, _) = run(
         state,
         id,
-        Command::AdmitTool {
-            session_id: session.into(),
-            paths: vec![path.into()],
-            ttl_ms: 30_000,
-            operation: ToolIdentity {
-                operation_id: format!("op-{id}"),
-                source: "test".into(),
-                tool: "Write".into(),
-                input_digest: "a".repeat(64),
-            },
-            base: Vec::new(),
-            regions: Vec::new(),
-            overwrites: Vec::new(),
-            whole_file: Vec::new(),
-            keys: Vec::new(),
-            called: Vec::new(),
-        },
+        AdmitTool::default().of(
+            session,
+            vec![path.into()],
+            30_000,
+            records::tool(format!("op-{id}"), "test", "Write", "a".repeat(64)),
+        ),
         now,
     );
     assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
@@ -73,11 +30,11 @@ fn stop(state: &mut State, id: &str, session: &str, failure: Option<&str>, now: 
     run(
         state,
         id,
-        Command::SessionStop {
-            session_id: session.into(),
+        SessionStop {
             failure: failure.map(str::to_owned),
-            prompt_id: None,
-        },
+            ..SessionStop::default()
+        }
+        .of(session),
         now,
     )
     .0

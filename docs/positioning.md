@@ -1,24 +1,29 @@
 # Product positioning
 
-The public messaging contract for LangSpan, updated 26 November 2026 for v0.2.0.
-Use it for the website, repository descriptions, READMEs, organization profile,
-and project references. The [mission](mission.md) owns the product hypothesis.
+The public messaging contract for LangSpan, updated 2 December 2026.
+Use it for the website, GitHub About descriptions, READMEs, organization profile,
+and public project references. The [mission](mission.md) owns the product hypothesis.
 [Implementation status](IMPLEMENTATION_STATUS.md), the published release, and
 retained evidence determine which capabilities and outcomes can be claimed.
 
 ## Message hierarchy
 
-- Category: The open-source coordination layer for parallel agentic development.
-- Problem: Parallel execution is easy. Coordinated development is hard.
-- Product headline: Run agents in parallel. Build as a team.
-- Brand line: Your agents. On the same page.
-- Differentiation: Keep your tools. Connect their work.
-- One sentence: LangSpan brings relevant work into existing coding-agent
-  sessions, coordinates supported local edits, and shares opt-in work
-  updates across machines. Verify combined changes against the exact Git
-  tree before landing.
+- **Category:** The shipping layer for AI coding agents.
+- **Customer-facing hero:** Your agents write code faster. Get working software to customers sooner.
+- **Pain:** Three agents said “done.” Your customer is still waiting.
+- **What it does:** LangSpan coordinates agents and subagents, catches conflicting edits early, keeps commits attributable, and tests their combined changes before they land.
+- **Business reason to care:** AI-generated code has no customer value until it becomes working software. LangSpan aims to reduce the gap between parallel coding and a checked, releasable result.
+- **Developer explanation:** Keep your existing coding agents, Git and CI. LangSpan links their work as they edit, checks the combined tree, and helps move accepted changes toward release.
+- **Investor analogy:** Air traffic control for AI coding agents. The analogy describes coordination, not production deployment.
+- **Short tagline:** The shipping layer for AI coding agents.
+
+**Shipping** means getting agent-produced changes integrated, checked, and ready to release. LangSpan is not a deployment provider, CI replacement, production runtime, or a guarantee that customers receive a feature sooner. Existing release automation and deployment systems finish delivery.
+
+Do not headline “Your agents. On the same page,” “Run agents in parallel. Build as a team,” or “The open-source coordination layer.” Those describe an earlier, narrower product identity. Coordination is the mechanism; more working software from an existing AI and engineering investment is the outcome to test.
 
 ## The problem and the layer
+
+A coding agent can finish its assigned code while leaving its feature unshippable. Work from independent agents must still agree, pass the same checks, and be included in a release. That is why customer value—not the count of agent-completed tasks—is the point of the product.
 
 Worktrees isolate checkout contents, not the meaning of changes. One agent
 can rename a function while another adds a caller using its old name. The
@@ -32,9 +37,9 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-The [semantic example](https://langspan.dev/#why) reproduces a clean Git merge with a failing
-combined check, without a model or LangSpan. Its proposed briefing-assisted
-recovery is an illustration, not an observed outcome.
+The [technical guide](https://langspan.dev/technical.html) includes a clean
+Git merge that fails a combined check. Its briefing-assisted recovery is an
+illustration, not an observed customer outcome.
 
 ## Semantic awareness within coordination
 
@@ -48,12 +53,12 @@ their next prompt. Supported Claude Code and Codex writes can receive
 advisory context about a changed function's argument count with the tool
 result, without an edit refusal on that basis.
 
-The [product illustration](https://langspan.dev/#semantic-awareness) uses a
-signature change, not an inferred rename. The
-[released-binary fixture](https://github.com/Langspan/langspan.github.io/blob/main/review/source-awareness-proof.mjs)
-exercises the actual advisory response with constructed hook events, real
-Git and the local coordinator. No model runs. It does not prove that an
-agent changes its approach or automatically repairs the caller.
+Earlier product illustrations use a signature change, not an inferred rename.
+The [released-binary fixture](https://github.com/Langspan/langspan.github.io/blob/main/review/source-awareness-proof.mjs)
+uses constructed hook events, real Git and the local coordinator, without a
+live model. Separate [observed interface-notice trials](evidence/k1-told-first-calls/README.md)
+record notices reaching affected sessions before their next relevant writes.
+Neither evidence type proves reduced customer delivery time.
 
 Use the four-part architecture to explain the responsibilities: existing
 agent execution, semantic awareness, coordination, and verification and
@@ -89,14 +94,20 @@ symbol publication is not a released capability. See
   see [B28: coordination policy](https://github.com/Langspan/LangSpan.dev/issues/171).
 - Native Claude Code and Codex observations, real two-machine briefing delivery,
   scripted coordinator tests, and authored illustrations are different kinds
-  of evidence. The Cursor adapter has no retained live-host verification.
-  Antigravity, the Google host, is verified on a real Antigravity CLI 1.5.14
-  run; its linked worktrees, subagents and mixed-host runs are not. Gemini CLI
-  support was removed. The 5+5 topology is illustrative, not a scale test.
-- The goal is compatible parallel work with less avoidable repair and manual
-  relay, not a measured reduction. Track comparative results in
-  [K1: coordination benchmark](https://github.com/Langspan/LangSpan.dev/issues/172).
-  External research motivates the problem, not LangSpan's efficacy.
+  of evidence. Cursor CLI has a retained real-host run, but the Cursor editor
+  has not been verified. Antigravity CLI and Hermes also have host-specific
+  evidence with documented limits. Read [current host availability](reference-overview.md#current-availability)
+  before naming supported hosts. Gemini CLI support was removed. The 5+5
+  topology is illustrative, not a scale test.
+- The goal is more **accepted, releasable software per unit of engineering investment**,
+  with less avoidable repair and fewer delivery delays. This is a hypothesis,
+  not a measured increase in customer value or ROI. Track time to accepted change,
+  human repair and review minutes, cost per accepted change, and time from
+  integration to tagged release in equivalent real-team workflows.
+  [External field study](https://github.com/Langspan/LangSpan.dev/issues/934)
+  and [cost comparison](https://github.com/Langspan/LangSpan.dev/issues/935)
+  require evidence. Do not claim LangSpan saves tokens: existing controlled
+  comparisons show higher token consumption in some setups.
 - The current core is Apache-2.0. Do not announce enterprise features, a
   hosted service, a pricing commitment, or unshipped roadmap work. Say
   "open source"; make no promise about what stays free
@@ -104,17 +115,11 @@ symbol publication is not a released capability. See
 
 ## Public entry points
 
-Use [the product website](https://langspan.dev/) for the overview,
-[parallel-work illustration](https://langspan.dev/#scale),
-[semantic conflict](https://langspan.dev/#why),
-[semantic awareness](https://langspan.dev/#semantic-awareness),
-[capability explorer](https://langspan.dev/#demo),
-[research](https://langspan.dev/#research) and
-[retained evidence](https://langspan.dev/#evidence).
-Link the existing local edit animation to
-[its matching scene](https://langspan.dev/#edit-coordination).
+- [Product website](https://langspan.dev/) — the shipping-layer category, customer pain, installed product, working examples, and proof.
+- [How it works](https://langspan.dev/#how-it-works) — coordinated edits, messages, integration gates and releases, with each example attributed to its evidence type.
+- [Recorded evidence](https://langspan.dev/#proof) — supported local behavior and benchmark limits, including extra token cost.
+- [First-run setup](https://langspan.dev/#onboarding) — native onboarding preview, distinct from live agent handshakes.
+- [Live dashboard](https://langspan.dev/#dashboard) — agent activity and the Value view.
+- [Latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest) — installation and release notes, separate from planned work on `trunk`.
 
-Start adoption with the
-[latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest)
-for macOS and Linux, or the source build instructions in the README.
-Update the availability statement only after checking the release assets.
+Keep release tags and branch names in screenshots, docs and tests where they are actual data. Avoid representing archived demos or prototype metrics as current performance.

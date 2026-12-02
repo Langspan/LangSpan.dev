@@ -13,6 +13,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod support;
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn root() -> &'static Path {
@@ -128,21 +130,8 @@ impl Repo {
         ));
         fs::create_dir_all(&dir).unwrap();
         let repo = Repo(dir);
-        repo.git(&["init", "-q"]);
+        support::git(&repo.0, &["init", "-q"]);
         repo
-    }
-
-    fn git(&self, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(args)
-            .current_dir(&self.0)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 
     /// Commits `path` and returns the new commit.
@@ -150,9 +139,11 @@ impl Repo {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, path).unwrap();
-        self.git(&["add", "."]);
-        self.git(&["commit", "-qm", path]);
-        self.git(&["rev-parse", "HEAD"])
+        support::git(&self.0, &["add", "."]);
+        support::git(&self.0, &["commit", "-qm", path]);
+        support::git(&self.0, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
     }
 
     /// Runs scripts/ci-changes.sh for `event` and returns (code, dry_runs).

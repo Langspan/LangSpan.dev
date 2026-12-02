@@ -1,6 +1,9 @@
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    Command, Conflict, Decision, Event, Intent, Lease, LeaseStatus, Outcome, Session, State,
-    ToolIdentity, Workspace, apply, decide, expiry_events, validate_request_id,
+    Command, Conflict, Decision, Event, LeaseStatus, Outcome, State, ToolIdentity, Workspace,
+    apply, decide, expiry_events, validate_request_id,
 };
 
 fn paths(values: &[&str]) -> Vec<String> {
@@ -100,11 +103,7 @@ fn registration_emits_replayable_event_without_mutating_input() {
         "register-work",
         0,
     );
-    let expected = Workspace {
-        workspace_id: "work".into(),
-        root: "/repos/work".into(),
-        verified_overlaps: Vec::new(),
-    };
+    let expected = records::Workspace::default().of("work", "/repos/work");
     assert_eq!(
         decision.events,
         vec![Event::WorkspaceRegistered {
@@ -648,41 +647,24 @@ fn corrupt_events_are_rejected_without_partially_mutating_state() {
     let invalid = [
         Event::Booted { generation: 1 },
         Event::SessionRegistered {
-            session: Session {
-                session_id: "unknown".into(),
-                workspace_id: "missing".into(),
-                generation: 1,
-                parent: None,
-                headless: false,
-            },
+            session: records::Session::default().of("unknown", "missing"),
         },
         Event::IntentSet {
-            intent: Intent {
-                session_id: "alice".into(),
-                workspace_id: "work".into(),
+            intent: records::Intent {
                 paths: paths(&["b.rs", "a.rs"]),
-                summary: String::new(),
-                generation: 1,
-                changes: Vec::new(),
-                reads: Vec::new(),
-                parts: Vec::new(),
-            },
+                ..records::Intent::default()
+            }
+            .of("alice", "work"),
         },
         Event::LeaseGranted {
-            lease: Lease {
-                lease_id: "bad".into(),
-                session_id: "alice".into(),
-                workspace_id: "work".into(),
+            lease: records::Lease {
                 paths: paths(&["a.rs"]),
                 generation: 0,
                 expires_at_ms: 10,
                 status: LeaseStatus::Active,
-                operation: None,
-                base_unknown: Vec::new(),
-                regions: Vec::new(),
-                renamed_to: Vec::new(),
-                rebased: Vec::new(),
-            },
+                ..records::Lease::default()
+            }
+            .of("bad", "alice", "work"),
         },
         Event::LeaseCompleted {
             lease_id: "missing".into(),

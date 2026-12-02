@@ -20,22 +20,26 @@
 //! - S9: every open increments the generation by one and never revives a grant.
 //! - S10: wire frames are one newline-terminated line of at most 64 KiB,
 //!   checked before parsing, and `read_frame` reads back whatever `encode` writes.
-//! - S11: counterexample showing a valid stored event (that fits a 64 KiB wire
-//!   request) exceeds the 48 KiB event-page budget so a cursor cannot pass it.
+//! - S11: no command commits an event whose shown JSON exceeds the 48 KiB
+//!   event-page budget (`2 * json.len() + 256 <= 48 * 1024`), and both
+//!   `events` and `chained_events` cursors always advance cleanly.
 //! - S12: exhaustive check that versions 3 to 10 map to their capability sets.
-//! - S14: counterexamples showing coordinator-generated request IDs collide
-//!   within the same millisecond (`scan-outcome-{gen}-{now}` and `{wake_id}-{now}`).
+//! - S14: coordinator-generated internal request and wake IDs use a shared
+//!   monotonic sequence so same-millisecond calls never collide.
 
+use langspan::daemon::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 use langspan::protocol::{
     CAPABILITIES, Capabilities, MAX_FRAME_BYTES, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION,
     Request, Response, answers, encode, read_frame,
 };
-use langspan::store::Store;
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
+use langspan::store::{PAGE_BUDGET_BYTES, Store, event_fits_page};
 use langspan_core::{
-    CheckResult, Command, Event, LeaseStatus, Outcome, SnapshotRecord, State, ToolIdentity,
-    TurnQueueing, WakeResult, WakeSetting, WakeStep,
+    AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
+    LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,
+    SymbolFinding, SymbolFindingKind, SymbolFindings, ToolIdentity, TurnQueueing, WakeResult,
+    WakeSetting, WakeStep, validate_request_id,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1569,23 +1573,84 @@ fn s10_frame_boundaries_around_64_kib() {
 }
 
 // ---------------------------------------------------------------------------
-// S11 counterexample: valid stored event exceeds the 48 KiB event-page budget.
+// S11: every committed event fits one event page (48 KiB less envelope).
 // ---------------------------------------------------------------------------
 
-/// Refutes S11: `Command::AutoCheckEnable` with 49 arguments of 1,004 bytes
-/// fits inside a 64 KiB wire request (`encode` succeeds), is accepted by
-/// `decide` and committed by `Store::execute`, yet its stored JSON exceeds the
-/// 48 KiB event-page budget (`48 * 1024 - 64 = 49,088` bytes) so `Command::Events`
-/// fails with `"one event exceeds the transport page budget"` and an event-page
-/// cursor can never pass it.
+fn s11_boundary_auto_check(last_arg_len: usize) -> Command {
+    let mut argv: Vec<String> = (0..24)
+        .map(|i| format!("{i:02}-{}", "a".repeat(997)))
+        .collect();
+    argv.push("x".repeat(last_arg_len));
+    Command::AutoCheckEnable {
+        workspace_id: "w1".into(),
+        name: "boundary-check".into(),
+        argv,
+        timeout_s: 60,
+        on_interface_change: None,
+    }
+}
+
+fn s11_drain_event_pages(store: &mut Store, after_seq: u64) -> Vec<u64> {
+    let mut unchained_seqs = Vec::new();
+    let mut cursor = after_seq;
+    loop {
+        let cmd = Command::Events {
+            after: cursor,
+            limit: 1,
+        };
+        let outcome = store
+            .execute(&format!("read-u-{cursor}"), &cmd, &cmd, 9_999)
+            .expect("unchained event page must succeed")
+            .outcome;
+        let Outcome::Events { events } = outcome else {
+            panic!("expected Events outcome, got {outcome:?}");
+        };
+        if events.is_empty() {
+            break;
+        }
+        assert_eq!(events.len(), 1);
+        cursor = events[0].seq;
+        unchained_seqs.push(cursor);
+    }
+
+    let mut chained_seqs = Vec::new();
+    let mut cursor = after_seq;
+    loop {
+        let outcome = store
+            .chained_events(cursor, 1)
+            .expect("chained event page must succeed");
+        let Outcome::Events { events } = outcome else {
+            panic!("expected Events outcome, got {outcome:?}");
+        };
+        if events.is_empty() {
+            break;
+        }
+        assert_eq!(events.len(), 1);
+        cursor = events[0].seq;
+        chained_seqs.push(cursor);
+    }
+    assert_eq!(unchained_seqs, chained_seqs);
+    chained_seqs
+}
+
+/// Verifies S11: oversized commands (including the historical `AutoCheckEnable`
+/// counterexample of 49 args of 1,004 bytes, plus `ObserveSource` and
+/// `RecordCheck` with `symbol_findings`) are refused cleanly with `event_too_large`
+/// before committing any event or receipt; events up to the exact `chained_events`
+/// boundary (`2 * json.len() + 256 <= 48 * 1024`, i.e., 24,448 bytes) commit
+/// and advance both `events` and `chained_events` cursors cleanly.
 #[test]
-fn s11_counterexample_valid_stored_event_exceeds_event_page_budget() {
+fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
     let scratch = Scratch::new("s11");
     let path = scratch.db("state.sqlite");
     let mut store = Store::open(&path).expect("open");
     setup_workspace(&mut store);
+    let before_seq = StoreHarness::max_seq(&path);
 
-    let command = Command::AutoCheckEnable {
+    // 1. Exact historical counterexample: 49 args of 1,004 bytes fits a 64 KiB
+    //    wire frame, yet exceeds the event-page budget and must be refused
+    //    without writing any event or receipt or mutating state.
+    let big_check = Command::AutoCheckEnable {
         workspace_id: "w1".into(),
         name: "big-check".into(),
         argv: (0..49)
@@ -1594,31 +1659,938 @@ fn s11_counterexample_valid_stored_event_exceeds_event_page_budget() {
         timeout_s: 60,
         on_interface_change: None,
     };
-    let wire = encode(&Request::new("enable-big", command.clone()))
+    let wire = encode(&Request::new("enable-big", big_check.clone()))
         .expect("request fits within 64 KiB wire frame");
     assert!(wire.len() <= MAX_FRAME_BYTES);
 
-    let before_seq = StoreHarness::max_seq(&path);
-    let outcome = store
-        .execute("enable-big", &command, &command, 1)
-        .expect("store commits valid AutoCheckEnabled event")
-        .outcome;
+    let events_before = event_count(&path);
+    let state_before = store.state().clone();
+    let refused = store
+        .execute("enable-big", &big_check, &big_check, 1)
+        .expect("refusal returns Outcome::Error");
+    assert!(!refused.replayed);
     assert!(
-        matches!(outcome, Outcome::AutoCheck { .. }),
-        "expected AutoCheck, got {outcome:?}"
+        matches!(&refused.outcome, Outcome::Error { code, .. } if code == ErrorCode::EventTooLarge.as_str()),
+        "expected event_too_large, got {:?}",
+        refused.outcome
+    );
+    assert_eq!(event_count(&path), events_before);
+    assert_eq!(receipt_count(&path, "enable-big"), 0);
+    assert_eq!(store.state(), &state_before);
+
+    // Because no receipt was committed, the same request ID remains available
+    // for a valid smaller request.
+    let small_check = Command::AutoCheckEnable {
+        workspace_id: "w1".into(),
+        name: "small-check".into(),
+        argv: vec!["cargo".into(), "test".into()],
+        timeout_s: 60,
+        on_interface_change: None,
+    };
+    let ok = store
+        .execute("enable-big", &small_check, &small_check, 2)
+        .expect("valid smaller command succeeds with unused request ID");
+    assert!(matches!(ok.outcome, Outcome::AutoCheck { .. }));
+
+    // 2. Other oversized event-producing commands that fit a 64 KiB wire frame
+    //    are likewise refused cleanly without committing events or receipts.
+    let large_files: Vec<ObservedFile> = (0..60)
+        .map(|i| ObservedFile {
+            path: format!("src/pkg_{i:02}/{}.rs", "d".repeat(450)),
+            state: FileState::Present {
+                digest: format!("{i:064x}"),
+                kind: FileKind::Regular,
+            },
+        })
+        .collect();
+    let large_findings: Vec<SymbolFinding> = (0..28)
+        .map(|i| SymbolFinding {
+            finding: SymbolFindingKind::BothChanged,
+            name: format!("sym_{i:02}"),
+            branch: format!("branch_{i:02}"),
+            path: format!("src/f_{i:02}.rs"),
+            line: 10,
+            before: "x".repeat(250),
+            after: Some("y".repeat(250)),
+            renamed_to: None,
+            other_branch: format!("other_{i:02}"),
+            other_path: format!("src/g_{i:02}.rs"),
+            other_line: 20,
+            other_after: Some("z".repeat(250)),
+            args: None,
+            takes: None,
+        })
+        .collect();
+    let other_oversized = [
+        (
+            "big-source",
+            Command::ObserveSource {
+                session_id: "alice".into(),
+                files: large_files,
+                origin: SourceOrigin::Read,
+            },
+        ),
+        (
+            "big-record-check",
+            Command::RecordCheck {
+                workspace_id: "w1".into(),
+                name: "big-combined".into(),
+                command: "cargo test".into(),
+                tree_oid: "a".repeat(40),
+                head_oid: None,
+                inputs: vec!["b".repeat(40)],
+                result: CheckResult::Passed {},
+                duration_ms: 10,
+                report: None,
+                tests: None,
+                rerun: None,
+                writes_before: None,
+                command_id: None,
+                symbol_findings: Some(Box::new(SymbolFindings {
+                    findings: large_findings,
+                    more: 0,
+                    files_indexed: 1,
+                    files_skipped: 0,
+                    note: None,
+                })),
+            },
+        ),
+    ];
+    for (req_id, cmd) in other_oversized {
+        let frame = encode(&Request::new(req_id, cmd.clone())).expect("fits wire frame");
+        assert!(frame.len() <= MAX_FRAME_BYTES);
+        let events_before = event_count(&path);
+        let state_before = store.state().clone();
+        let exec = store.execute(req_id, &cmd, &cmd, 3).expect("refusal");
+        assert!(
+            matches!(&exec.outcome, Outcome::Error { code, .. } if code == ErrorCode::EventTooLarge.as_str()),
+            "{req_id}: expected event_too_large, got {:?}",
+            exec.outcome
+        );
+        assert_eq!(event_count(&path), events_before);
+        assert_eq!(receipt_count(&path, req_id), 0);
+        assert_eq!(store.state(), &state_before);
+    }
+
+    // 3. Exact boundary sweep around `2 * json.len() + 256 == PAGE_BUDGET_BYTES`
+    //    (max shown JSON = 24,448 bytes).
+    let max_json_bytes = (PAGE_BUDGET_BYTES - 256) / 2;
+    assert!(event_fits_page(max_json_bytes));
+    assert!(!event_fits_page(max_json_bytes + 1));
+
+    let sample_cmd = s11_boundary_auto_check(1);
+    let Command::AutoCheckEnable {
+        workspace_id,
+        name,
+        argv,
+        timeout_s,
+        ..
+    } = sample_cmd
+    else {
+        unreachable!();
+    };
+    let sample_len = serde_json::to_string(&Event::AutoCheckEnabled {
+        check: AutoCheck {
+            workspace_id,
+            name,
+            argv,
+            timeout_s,
+            on_interface_change: None,
+        },
+    })
+    .expect("json")
+    .len();
+    let exact_arg_len = 1 + (max_json_bytes - sample_len);
+
+    for (idx, last_len) in (exact_arg_len - 4..=exact_arg_len + 4).enumerate() {
+        let req_id = format!("boundary-{idx}");
+        let cmd = s11_boundary_auto_check(last_len);
+        let Command::AutoCheckEnable {
+            workspace_id,
+            name,
+            argv,
+            timeout_s,
+            ..
+        } = cmd.clone()
+        else {
+            unreachable!();
+        };
+        let json_len = serde_json::to_string(&Event::AutoCheckEnabled {
+            check: AutoCheck {
+                workspace_id,
+                name,
+                argv,
+                timeout_s,
+                on_interface_change: None,
+            },
+        })
+        .expect("json")
+        .len();
+        let should_fit = json_len <= max_json_bytes;
+        assert_eq!(event_fits_page(json_len), should_fit);
+
+        let events_before = event_count(&path);
+        let state_before = store.state().clone();
+        let exec = store
+            .execute(&req_id, &cmd, &cmd, 10 + idx as u64)
+            .expect("boundary execute");
+        if should_fit {
+            assert!(
+                matches!(exec.outcome, Outcome::AutoCheck { .. }),
+                "len {json_len} should commit, got {:?}",
+                exec.outcome
+            );
+            assert_eq!(event_count(&path), events_before + 1);
+            assert_eq!(receipt_count(&path, &req_id), 1);
+        } else {
+            assert!(
+                matches!(&exec.outcome, Outcome::Error { code, .. } if code == ErrorCode::EventTooLarge.as_str()),
+                "len {json_len} should refuse, got {:?}",
+                exec.outcome
+            );
+            assert_eq!(event_count(&path), events_before);
+            assert_eq!(receipt_count(&path, &req_id), 0);
+            assert_eq!(store.state(), &state_before);
+        }
+    }
+
+    // 4. Both `events` and `chained_events` advance past every committed event
+    //    (including exact 24,448-byte rows) with zero errors.
+    let seqs = s11_drain_event_pages(&mut store, before_seq);
+    assert_eq!(seqs.len(), 6);
+}
+
+#[derive(Debug, Clone)]
+enum S11Op {
+    AutoCheck { args: usize, arg_len: usize },
+    Source { count: usize, path_pad: usize },
+    RecordCheck { findings: usize, sig_len: usize },
+}
+
+fn s11_op() -> impl Strategy<Value = S11Op> {
+    prop_oneof![
+        (1_usize..=52, 950_usize..=1010)
+            .prop_map(|(args, arg_len)| S11Op::AutoCheck { args, arg_len }),
+        (1_usize..=64, 10_usize..=460)
+            .prop_map(|(count, path_pad)| S11Op::Source { count, path_pad }),
+        (1_usize..=30, 10_usize..=250)
+            .prop_map(|(findings, sig_len)| S11Op::RecordCheck { findings, sig_len }),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 16,
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/proptest-regressions/store_invariants.txt"
+        )))),
+        ..ProptestConfig::default()
+    })]
+
+    /// S11 property: across sequences of valid commands straddling the event
+    /// page budget, every committed event fits `event_fits_page`, oversized
+    /// commands leave state/events/receipts untouched, and both unchained and
+    /// chained event-page cursors always advance to the end of the log.
+    #[test]
+    fn s11_events_within_page_budget_commit_and_oversized_refuse_cleanly(
+        ops in prop::collection::vec(s11_op(), 4..10),
+    ) {
+        let scratch = Scratch::new("s11-prop");
+        let path = scratch.db("state.sqlite");
+        let mut store = Store::open(&path).expect("open");
+        setup_workspace(&mut store);
+
+        for (step, op) in ops.iter().enumerate() {
+            let req_id = format!("s11p-{step}");
+            let cmd = match *op {
+                S11Op::AutoCheck { args, arg_len } => Command::AutoCheckEnable {
+                    workspace_id: "w1".into(),
+                    name: format!("c-{step}"),
+                    argv: (0..args)
+                        .map(|i| format!("{i:02}-{}", "a".repeat(arg_len.saturating_sub(3))))
+                        .collect(),
+                    timeout_s: 60,
+                    on_interface_change: None,
+                },
+                S11Op::Source { count, path_pad } => Command::ObserveSource {
+                    session_id: "alice".into(),
+                    files: (0..count)
+                        .map(|i| ObservedFile {
+                            path: format!("src/p_{step}_{i:02}/{}.rs", "d".repeat(path_pad)),
+                            state: FileState::Present {
+                                digest: format!("{i:064x}"),
+                                kind: FileKind::Regular,
+                            },
+                        })
+                        .collect(),
+                    origin: SourceOrigin::Read,
+                },
+                S11Op::RecordCheck { findings, sig_len } => Command::RecordCheck {
+                    workspace_id: "w1".into(),
+                    name: format!("r-{step}"),
+                    command: "cargo test".into(),
+                    tree_oid: format!("{step:040x}"),
+                    head_oid: None,
+                    inputs: vec![format!("{:040x}", step + 1)],
+                    result: CheckResult::Passed {},
+                    duration_ms: 10,
+                    report: None,
+                    tests: None,
+                    rerun: None,
+                    writes_before: None,
+                    command_id: None,
+                    symbol_findings: Some(Box::new(SymbolFindings {
+                        findings: (0..findings)
+                            .map(|i| SymbolFinding {
+                                finding: SymbolFindingKind::BothChanged,
+                                name: format!("sym_{step}_{i:02}"),
+                                branch: format!("branch_{i:02}"),
+                                path: format!("src/f_{step}_{i:02}.rs"),
+                                line: 10,
+                                before: "x".repeat(sig_len),
+                                after: Some("y".repeat(sig_len)),
+                                renamed_to: None,
+                                other_branch: format!("other_{i:02}"),
+                                other_path: format!("src/g_{step}_{i:02}.rs"),
+                                other_line: 20,
+                                other_after: Some("z".repeat(sig_len)),
+                                args: None,
+                                takes: None,
+                            })
+                            .collect(),
+                        more: 0,
+                        files_indexed: 1,
+                        files_skipped: 0,
+                        note: None,
+                    })),
+                },
+            };
+
+            let events_before = event_count(&path);
+            let state_before = store.state().clone();
+            let decision = langspan_core::decide(store.state(), &cmd, &req_id, 10 + step as u64);
+            let all_fit = decision.events.iter().all(|event| {
+                serde_json::to_string(event)
+                    .map(|json| event_fits_page(json.len()))
+                    .unwrap_or(false)
+            });
+
+            let exec = store
+                .execute(&req_id, &cmd, &cmd, 10 + step as u64)
+                .expect("execute");
+            if !all_fit {
+                prop_assert!(
+                    matches!(&exec.outcome, Outcome::Error { code, .. } if code == ErrorCode::EventTooLarge.as_str()),
+                    "oversized event committed or returned wrong error: {:?}",
+                    exec.outcome
+                );
+                prop_assert_eq!(event_count(&path), events_before);
+                prop_assert_eq!(receipt_count(&path, &req_id), 0);
+                prop_assert_eq!(store.state(), &state_before);
+            }
+        }
+
+        let _ = s11_drain_event_pages(&mut store, 0);
+    }
+}
+
+/// Verifies S11 on `Store::record_scan` -> `Store::commit_with_snapshot`: a
+/// valid Git scan delta whose single derived `Event::UncoordinatedChanged`
+/// would exceed `event_fits_page` splits into page-fitting events committed
+/// atomically with `git_snapshots` (preserving every observed disk and
+/// uncoordinated fact), keeps both event-page cursors and `verify` clean,
+/// replays identically, and rescans cleanly without stalling or re-emitting
+/// already-recorded changes; oversized `ScanCoverage` sample paths are likewise
+/// bounded while preserving exact counts.
+#[test]
+fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
+    use langspan::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
+    use langspan_core::{ScanCoverage, ScanSummary};
+
+    let scratch = Scratch::new("s11-scan");
+    let path = scratch.db("state.sqlite");
+    let mut store = Store::open(&path).expect("open");
+    setup_workspace(&mut store);
+
+    let codex_reg = Command::SessionRegister {
+        session_id: "codex.s1".into(),
+        workspace_id: "w1".into(),
+        parent: None,
+        headless: false,
+    };
+    assert!(matches!(
+        store
+            .execute("reg-codex", &codex_reg, &codex_reg, 0)
+            .expect("register codex session")
+            .outcome,
+        Outcome::Session { .. }
+    ));
+
+    // Eight 512-byte valid relative paths with `\x01` JSON-escape to 6 bytes
+    // per byte (~3,057 bytes each), making a single `Event::UncoordinatedChanged`
+    // exceed the 24,448-byte `event_fits_page` budget while passing
+    // `validate_scan` and `decide`.
+    let make_files = |digest_ch: char, dirty: bool| -> BTreeMap<String, FileVersion> {
+        (0..8)
+            .map(|i| {
+                let file_path = format!("f{i}-{}", "\x01".repeat(509));
+                assert_eq!(file_path.len(), 512);
+                (
+                    file_path,
+                    FileVersion {
+                        digest: Some(digest_ch.to_string().repeat(64)),
+                        kind: ObsFileKind::Regular,
+                        dirty,
+                        conflicted: false,
+                    },
+                )
+            })
+            .collect()
+    };
+    let make_snapshot = |files: BTreeMap<String, FileVersion>, coverage: ScanCoverage| Snapshot {
+        root: "/inv-workspace".into(),
+        common_dir: "/inv-workspace/.git".into(),
+        head: Some("1".repeat(40)),
+        head_tree: Some("2".repeat(40)),
+        branch: Some("main".into()),
+        files,
+        branches: vec![BranchRecord {
+            name: "main".into(),
+            commit: "1".repeat(40),
+            tree: "2".repeat(40),
+        }],
+        coverage,
+        ..Snapshot::default()
+    };
+
+    // Baseline scan has no prior snapshot, so it emits no `UncoordinatedChanged`
+    // and commits cleanly.
+    let baseline = make_snapshot(make_files('a', false), ScanCoverage::default());
+    assert!(
+        store
+            .record_scan("w1", &baseline, 1)
+            .expect("baseline scan commits")
+            >= 2
     );
 
-    let read_events = Command::Events {
-        after: before_seq,
-        limit: 100,
+    // Direct client `Command::ObserveUncoordinated` with the same 8 oversized
+    // files is still refused by `Store::execute` with `event_too_large`.
+    let direct_uncoord = Command::ObserveUncoordinated {
+        workspace_id: "w1".into(),
+        files: make_files('b', true)
+            .into_iter()
+            .map(|(file_path, version)| ObservedFile {
+                path: file_path,
+                state: FileState::Present {
+                    digest: version.digest.expect("digest"),
+                    kind: FileKind::Regular,
+                },
+            })
+            .collect(),
+        scanned_from_ms: None,
     };
-    let err = store
-        .execute("read-events", &read_events, &read_events, 2)
-        .expect_err("S11 counterexample: event page fails on valid oversized event");
+    let direct_events_before = event_count(&path);
+    let direct_state_before = store.state().clone();
+    let direct_exec = store
+        .execute("direct-big-uncoord", &direct_uncoord, &direct_uncoord, 1)
+        .expect("direct refusal");
+    assert!(matches!(
+        &direct_exec.outcome,
+        Outcome::Error { code, .. } if code == ErrorCode::EventTooLarge.as_str()
+    ));
+    assert_eq!(event_count(&path), direct_events_before);
+    assert_eq!(receipt_count(&path, "direct-big-uncoord"), 0);
+    assert_eq!(store.state(), &direct_state_before);
+
+    let read_git_snapshot = |db: &Path| -> (Snapshot, ScanSummary) {
+        let conn = Connection::open(db).expect("open sqlite");
+        let (snap_json, sum_json): (String, String) = conn
+            .query_row(
+                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("git_snapshots row");
+        (
+            serde_json::from_str(&snap_json).expect("decode snapshot"),
+            serde_json::from_str(&sum_json).expect("decode summary"),
+        )
+    };
+
+    // Second scan changes all 8 files AND carries oversized coverage sample
+    // paths (8 too-large + 8 submodule 512-byte `\x01` paths). `record_scan`
+    // must split `UncoordinatedChanged` into page-fitting events, bound
+    // `summary.coverage`, and commit all facts + snapshot atomically.
+    let huge_coverage = ScanCoverage {
+        omitted: 2,
+        too_large: 8,
+        too_large_paths: (0..8)
+            .map(|i| format!("l{i}-{}", "\x01".repeat(509)))
+            .collect(),
+        submodules: 8,
+        submodule_paths: (0..8)
+            .map(|i| format!("s{i}-{}", "\x01".repeat(509)))
+            .collect(),
+        skip_worktree: 1,
+    };
+    let raw_coverage_len = serde_json::to_string(&Event::ScanCoverageObserved {
+        workspace_id: "w1".into(),
+        coverage: Some(huge_coverage.clone()),
+    })
+    .expect("json")
+    .len();
+    assert!(!event_fits_page(raw_coverage_len));
+
+    let changed_files = make_files('b', true);
+    let expected_paths: BTreeSet<String> = changed_files.keys().cloned().collect();
+    let changed = make_snapshot(changed_files, huge_coverage);
+    let seq_before_delta = StoreHarness::max_seq(&path);
+
+    let observed = store
+        .record_scan("w1", &changed, 2)
+        .expect("oversized scan delta must split and commit atomically");
+    assert_eq!(observed, 8, "all 8 disk changes must be observed");
+
+    // Snapshot updated atomically to `changed` with bounded coverage preserving counts.
+    let (saved_snapshot, saved_summary) = read_git_snapshot(&path);
+    assert_eq!(saved_snapshot.files, changed.files);
+    assert_eq!(saved_summary.observed_at_ms, 2);
+    let bounded_coverage = saved_summary
+        .coverage
+        .expect("summary retains bounded coverage");
+    assert_eq!(bounded_coverage.omitted, 2);
+    assert_eq!(bounded_coverage.too_large, 8);
+    assert_eq!(bounded_coverage.submodules, 8);
+    assert_eq!(bounded_coverage.skip_worktree, 1);
+    assert!(event_fits_page(
+        serde_json::to_string(&Event::ScanCoverageObserved {
+            workspace_id: "w1".into(),
+            coverage: Some(bounded_coverage.clone()),
+        })
+        .expect("json")
+        .len()
+    ));
+
+    // Inspect committed delta events: every event fits `event_fits_page`, all 8
+    // `DiskObserved` facts exist, and `UncoordinatedChanged` split across >= 2
+    // events preserving every `(path, FileState)` and `codex.s1` attribution.
+    let mut disk_paths = BTreeSet::new();
+    let mut uncoord_events = 0usize;
+    let mut uncoord_files = BTreeMap::new();
+    {
+        let conn = Connection::open(&path).expect("open sqlite");
+        let mut stmt = conn
+            .prepare("SELECT event_json FROM events WHERE seq > ?1 ORDER BY seq")
+            .expect("prepare");
+        let rows = stmt
+            .query_map([seq_before_delta as i64], |row| row.get::<_, String>(0))
+            .expect("query");
+        for row in rows {
+            let json = row.expect("event_json");
+            assert!(
+                event_fits_page(json.len()),
+                "committed scan event exceeded page budget: {} bytes",
+                json.len()
+            );
+            let event: Event = serde_json::from_str(&json).expect("decode event");
+            match event {
+                Event::DiskObserved { observation } => {
+                    assert_eq!(
+                        observation.before,
+                        Some(FileState::Present {
+                            digest: "a".repeat(64),
+                            kind: FileKind::Regular,
+                        })
+                    );
+                    assert_eq!(
+                        observation.after,
+                        FileState::Present {
+                            digest: "b".repeat(64),
+                            kind: FileKind::Regular,
+                        }
+                    );
+                    disk_paths.insert(observation.path);
+                }
+                Event::UncoordinatedChanged { change } => {
+                    uncoord_events += 1;
+                    assert_eq!(change.sessions, vec!["codex.s1".to_string()]);
+                    for file in change.files {
+                        uncoord_files.insert(file.path, file.state);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(disk_paths, expected_paths);
     assert!(
-        err.to_string()
+        uncoord_events >= 2,
+        "expected oversized UncoordinatedChanged to split, got {uncoord_events}"
+    );
+    assert_eq!(
+        uncoord_files.keys().cloned().collect::<BTreeSet<_>>(),
+        expected_paths
+    );
+    assert!(uncoord_files.values().all(|state| {
+        *state
+            == FileState::Present {
+                digest: "b".repeat(64),
+                kind: FileKind::Regular,
+            }
+    }));
+
+    // In-memory state preserves all 8 files across the split notices, and peer
+    // briefings deliver every one of them across consecutive turns.
+    let state_uncoord = store
+        .state()
+        .uncoordinated()
+        .get("w1")
+        .expect("workspace uncoordinated changes");
+    assert_eq!(state_uncoord.len(), uncoord_events);
+    let mut delivered_paths = BTreeSet::new();
+    for turn in 0..uncoord_events {
+        let brief = Command::Brief {
+            session_id: "alice".into(),
+            max_peers: 8,
+            deliver: true,
+            mid_turn: false,
+            recent: false,
+            recent_window_ms: None,
+            mcp: false,
+            left: Vec::new(),
+            changes_only: false,
+            confirm: false,
+            remote_messages: false,
+        };
+        let exec = store
+            .execute(&format!("brief-{turn}"), &brief, &brief, 2)
+            .expect("brief");
+        let Outcome::Briefing { briefing } = exec.outcome else {
+            panic!("expected Briefing, got {:?}", exec.outcome);
+        };
+        assert_eq!(briefing.uncoordinated.len(), 1);
+        delivered_paths.extend(briefing.uncoordinated[0].paths.iter().cloned());
+    }
+    assert_eq!(delivered_paths, expected_paths);
+
+    // Recording the bounded scan coverage via `ObserveScan` (as the coordinator
+    // does) succeeds cleanly and rescans idempotently with zero new events.
+    let observe_cov = Command::ObserveScan {
+        workspace_id: "w1".into(),
+        failure: None,
+        coverage: Some(bounded_coverage.clone()),
+    };
+    let cov_exec = store
+        .execute("scan-cov-1", &observe_cov, &observe_cov, 2)
+        .expect("record bounded coverage");
+    assert!(matches!(
+        cov_exec.outcome,
+        Outcome::ScanObserved { failed: false, .. }
+    ));
+
+    // Rescan of the unchanged tree succeeds cleanly with 0 observed facts,
+    // writes 0 duplicate events, and advances `summary.observed_at_ms`.
+    let events_before_rescan = event_count(&path);
+    let rescan_observed = store
+        .record_scan("w1", &changed, 3)
+        .expect("rescan of unchanged state must succeed cleanly");
+    assert_eq!(rescan_observed, 0);
+    assert_eq!(
+        event_count(&path),
+        events_before_rescan,
+        "rescan must not re-emit already-recorded changes"
+    );
+    let (_, rescan_summary) = read_git_snapshot(&path);
+    assert_eq!(rescan_summary.observed_at_ms, 3);
+    let cov_rescan = store
+        .execute("scan-cov-2", &observe_cov, &observe_cov, 3)
+        .expect("rescan coverage");
+    assert!(matches!(
+        cov_rescan.outcome,
+        Outcome::ScanObserved { failed: false, .. }
+    ));
+    assert_eq!(event_count(&path), events_before_rescan);
+
+    // Subsequent real delta after rescan records only the newly changed file.
+    let mut next_files = changed.files.clone();
+    let target_path = expected_paths.iter().next().expect("first path").clone();
+    next_files.get_mut(&target_path).expect("target").digest = Some("c".repeat(64));
+    let next_snapshot = make_snapshot(next_files, bounded_coverage);
+    let followup_observed = store
+        .record_scan("w1", &next_snapshot, 4)
+        .expect("follow-up delta scan must succeed");
+    assert_eq!(followup_observed, 1);
+
+    // Hash chain verifies, both event-page cursors drain cleanly, and reopening
+    // the store replays all split uncoordinated facts intact.
+    let verdict = verify(&path).expect("verify");
+    assert!(verdict.ok, "chain broken after split scan: {verdict:?}");
+    let _ = s11_drain_event_pages(&mut store, 0);
+    drop(store);
+
+    let reopened = Store::open(&path).expect("reopen after split scan");
+    let replayed_paths: BTreeSet<String> = reopened
+        .state()
+        .uncoordinated()
+        .get("w1")
+        .expect("replayed uncoordinated")
+        .iter()
+        .flat_map(|change| change.files.iter().map(|file| file.path.clone()))
+        .collect();
+    assert_eq!(replayed_paths, expected_paths);
+}
+
+/// Verifies legacy oversized rows (written by a pre-fix build) recovery path:
+/// `Store::open` replays them intact, `events` / `chained_events` report the
+/// transport page budget error at the oversized cursor without silently
+/// dropping rows or breaking the chain, and `compact` past the retention cutoff
+/// removes them into a verified snapshot with a legitimate `chain_gaps` entry
+/// so paging and `verify` recover cleanly.
+#[test]
+fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction() {
+    let scratch = Scratch::new("s11-legacy");
+    let path = scratch.db("state.sqlite");
+    let wall = Wall::at(START_WALL_MS);
+
+    {
+        let mut store = wall.open(&path);
+        setup_workspace(&mut store);
+        let reg_w2 = Command::WorkspaceRegister {
+            workspace_id: "w2".into(),
+            root: "/repo/w2".into(),
+        };
+        store
+            .execute("reg-w2", &reg_w2, &reg_w2, 0)
+            .expect("reg w2");
+    }
+
+    // Insert two properly chained legacy oversized rows directly via SQLite
+    // (as a pre-fix store fixture), followed by a normal row:
+    // 1. ~26.2 KiB event: exceeds `chained_events` (24,448 B) but fits unchained `events` (49,088 B).
+    // 2. ~49.7 KiB event (historical 49 x 1,004 B counterexample): exceeds both.
+    let legacy_chained_only = Event::AutoCheckEnabled {
+        check: AutoCheck {
+            workspace_id: "w2".into(),
+            name: "legacy-chained-only".into(),
+            argv: (0..26)
+                .map(|i| format!("{i:04}-{}", "c".repeat(999)))
+                .collect(),
+            timeout_s: 60,
+            on_interface_change: None,
+        },
+    };
+    let legacy_both_oversized = Event::AutoCheckEnabled {
+        check: AutoCheck {
+            workspace_id: "w1".into(),
+            name: "legacy-both-oversized".into(),
+            argv: (0..49)
+                .map(|i| format!("{i:04}-{}", "a".repeat(999)))
+                .collect(),
+            timeout_s: 60,
+            on_interface_change: None,
+        },
+    };
+    let chained_only_json = serde_json::to_string(&legacy_chained_only).expect("json");
+    let both_oversized_json = serde_json::to_string(&legacy_both_oversized).expect("json");
+    assert!(!event_fits_page(chained_only_json.len()));
+    assert!(chained_only_json.len() + 64 <= PAGE_BUDGET_BYTES);
+    assert!(!event_fits_page(both_oversized_json.len()));
+    assert!(both_oversized_json.len() + 64 > PAGE_BUDGET_BYTES);
+
+    let (chained_only_seq, both_oversized_seq) = {
+        let conn = Connection::open(&path).expect("open sqlite");
+        let mut head: String = conn
+            .query_row(
+                "SELECT digest FROM events ORDER BY seq DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("head digest");
+        let recorded_at = i64::try_from(START_WALL_MS).expect("wall ms");
+
+        head = link(&head, &chained_only_json);
+        conn.execute(
+            "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
+            rusqlite::params![chained_only_json, recorded_at, head],
+        )
+        .expect("insert chained-only legacy row");
+        let seq1 = u64::try_from(conn.last_insert_rowid()).expect("seq1");
+
+        head = link(&head, &both_oversized_json);
+        conn.execute(
+            "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
+            rusqlite::params![both_oversized_json, recorded_at, head],
+        )
+        .expect("insert both-oversized legacy row");
+        let seq2 = u64::try_from(conn.last_insert_rowid()).expect("seq2");
+        (seq1, seq2)
+    };
+
+    // Pre-open chain is valid.
+    let pre_open_verdict = verify(&path).expect("verify pre-open");
+    assert!(
+        pre_open_verdict.ok,
+        "pre-open verify failed: {pre_open_verdict:?}"
+    );
+
+    // 1. Opening the legacy store succeeds and replays both oversized events into state.
+    let mut store = wall.open(&path);
+    assert_eq!(
+        store
+            .state()
+            .auto_checks()
+            .get("w2")
+            .map(|c| c.name.as_str()),
+        Some("legacy-chained-only")
+    );
+    assert_eq!(
+        store
+            .state()
+            .auto_checks()
+            .get("w1")
+            .map(|c| c.name.as_str()),
+        Some("legacy-both-oversized")
+    );
+
+    // 2. Before compaction, event paging returns the transport-page-budget error
+    //    at each oversized row rather than dropping rows or breaking the chain.
+    let chained_err = store
+        .chained_events(chained_only_seq - 1, 1)
+        .expect_err("chained_events must fail at 26 KiB legacy row");
+    assert!(
+        chained_err
+            .to_string()
             .contains("one event exceeds the transport page budget"),
-        "unexpected error: {err}"
+        "unexpected error: {chained_err}"
+    );
+    let read_chained_only = Command::Events {
+        after: chained_only_seq - 1,
+        limit: 1,
+    };
+    let unchained_ok = store
+        .execute("read-u-1", &read_chained_only, &read_chained_only, 10)
+        .expect("unchained events fits 26 KiB row");
+    assert!(matches!(
+        unchained_ok.outcome,
+        Outcome::Events { ref events } if events.len() == 1 && events[0].seq == chained_only_seq
+    ));
+
+    let read_both = Command::Events {
+        after: both_oversized_seq - 1,
+        limit: 1,
+    };
+    let unchained_err = store
+        .execute("read-u-2", &read_both, &read_both, 11)
+        .expect_err("unchained events must fail at 49.7 KiB legacy row");
+    assert!(
+        unchained_err
+            .to_string()
+            .contains("one event exceeds the transport page budget"),
+        "unexpected error: {unchained_err}"
+    );
+    let chained_err_2 = store
+        .chained_events(both_oversized_seq - 1, 1)
+        .expect_err("chained_events must fail at 49.7 KiB legacy row");
+    assert!(
+        chained_err_2
+            .to_string()
+            .contains("one event exceeds the transport page budget"),
+        "unexpected error: {chained_err_2}"
+    );
+
+    // 3. Once past the retention window (with no open items), compaction
+    //    snapshots past the legacy rows, deletes them, records `chain_gaps`,
+    //    preserves the verified chain head, and unblocks paging.
+    wall.advance(10 * DAY_MS);
+    let post_note = Command::Remember {
+        workspace_id: "w1".into(),
+        author: None,
+        text: "after-retention-window".into(),
+        paths: vec!["src/a.rs".into()],
+        symbol: None,
+        tags: Vec::new(),
+    };
+    assert!(matches!(
+        store
+            .execute("post-note", &post_note, &post_note, 100)
+            .expect("post note")
+            .outcome,
+        Outcome::Remembered { .. }
+    ));
+
+    let verdict_before_compact = verify(&path).expect("verify before compact");
+    assert!(verdict_before_compact.ok);
+
+    let compacted = store.compact(7, true).expect("compact legacy store");
+    let Outcome::Compaction { report } = compacted else {
+        panic!("expected Compaction outcome, got {compacted:?}");
+    };
+    assert!(report.applied);
+    assert!(
+        report.events >= 2,
+        "expected legacy rows deleted: {report:?}"
+    );
+
+    {
+        let conn = Connection::open(&path).expect("open sqlite");
+        let surviving: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM events WHERE seq IN (?1, ?2)",
+                rusqlite::params![
+                    i64::try_from(chained_only_seq).expect("seq1"),
+                    i64::try_from(both_oversized_seq).expect("seq2")
+                ],
+                |row| row.get(0),
+            )
+            .expect("count surviving legacy rows");
+        assert_eq!(surviving, 0, "legacy oversized rows must be compacted away");
+        let gap_count: i64 = conn
+            .query_row("SELECT count(*) FROM chain_gaps", [], |row| row.get(0))
+            .expect("count chain_gaps");
+        assert!(
+            gap_count >= 1,
+            "compaction must record legitimate chain_gaps"
+        );
+    }
+
+    let verdict_after_compact = verify(&path).expect("verify after compact");
+    assert!(
+        verdict_after_compact.ok,
+        "verify failed after compacting legacy rows: {verdict_after_compact:?}"
+    );
+    assert_eq!(verdict_after_compact.unchained, 0);
+    assert_eq!(verdict_after_compact.broken_at, None);
+    assert_eq!(verdict_after_compact.head, verdict_before_compact.head);
+
+    // Both `events` and `chained_events` now drain cleanly from seq 0 to head.
+    let seqs = s11_drain_event_pages(&mut store, 0);
+    assert!(!seqs.is_empty());
+    assert!(!seqs.contains(&chained_only_seq));
+    assert!(!seqs.contains(&both_oversized_seq));
+
+    // Reopening from the snapshot preserves the exact state, including both
+    // auto-checks from the compacted legacy rows.
+    let expected_state = store.state().clone();
+    drop(store);
+    let (_, rebuilt_state) = state_at(&path, None).expect("state_at after compact");
+    assert_eq!(rebuilt_state, expected_state);
+    let reopened = wall.open(&path);
+    assert_eq!(
+        reopened
+            .state()
+            .auto_checks()
+            .get("w2")
+            .map(|c| c.name.as_str()),
+        Some("legacy-chained-only")
+    );
+    assert_eq!(
+        reopened
+            .state()
+            .auto_checks()
+            .get("w1")
+            .map(|c| c.name.as_str()),
+        Some("legacy-both-oversized")
     );
 }
 
@@ -1688,17 +2660,17 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// S14 counterexamples: coordinator-generated request IDs collide in same ms.
+// S14: coordinator-generated request IDs never collide, even in the same ms.
 // ---------------------------------------------------------------------------
 
-/// Refutes S14: `src/daemon.rs` formats scan-outcome request IDs as
-/// `format!("scan-outcome-{}-{now}", store.state().generation)` without a
-/// workspace or monotonic sequence component, so two workspaces finishing a
-/// scan in the same millisecond collide with `request_id_conflict`. Likewise,
-/// `src/daemon/wake_worker.rs` formats wake step IDs as
-/// `format!("{wake_id}-{now}")`, so two steps in the same millisecond collide.
+/// Verifies S14 using the production coordinator ID helpers
+/// (`internal_request_id`, `wake_step_request_id`, `coordinator_wire_id`):
+/// same-millisecond multi-workspace scan outcomes, same-millisecond wake
+/// `Started` + `Finished`, same-millisecond workspace register/remove/re-register
+/// (`register-git`), and same-millisecond liveness/seen/wire IDs all produce
+/// distinct, valid `request_id`s and commit without `request_id_conflict`.
 #[test]
-fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
+fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
     let scratch = Scratch::new("s14");
     let path = scratch.db("state.sqlite");
     let mut store = Store::open(&path).expect("open");
@@ -1712,11 +2684,15 @@ fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
             .expect("reg");
     }
 
-    // 1. `src/daemon.rs` scan-outcome-{generation}-{now} collision.
     let now = 1_000_u64;
-    let id_w1 = format!("scan-outcome-{}-{now}", store.state().generation());
-    let id_w2 = format!("scan-outcome-{}-{now}", store.state().generation());
-    assert_eq!(id_w1, id_w2);
+    let generation = store.state().generation();
+
+    // 1. Same-millisecond multi-workspace scan outcomes.
+    let id_w1 = internal_request_id("scan-outcome", generation, now);
+    let id_w2 = internal_request_id("scan-outcome", generation, now);
+    assert_ne!(id_w1, id_w2);
+    assert!(validate_request_id(&id_w1).is_ok());
+    assert!(validate_request_id(&id_w2).is_ok());
 
     let scan_w1 = Command::ObserveScan {
         workspace_id: "w1".into(),
@@ -1732,17 +2708,16 @@ fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
         .execute(&id_w1, &scan_w1, &scan_w1, now)
         .expect("first scan outcome");
     assert!(matches!(first.outcome, Outcome::ScanObserved { .. }));
-
     let second = store
         .execute(&id_w2, &scan_w2, &scan_w2, now)
         .expect("second scan outcome");
     assert!(
-        matches!(&second.outcome, Outcome::Error { code, .. } if code == "request_id_conflict"),
-        "expected request_id_conflict on same-ms scan outcome, got {:?}",
+        matches!(second.outcome, Outcome::ScanObserved { .. }),
+        "expected ScanObserved on same-ms second workspace, got {:?}",
         second.outcome
     );
 
-    // 2. `src/daemon/wake_worker.rs` `{wake_id}-{now}` collision on Started + Finished.
+    // 2. Same-millisecond wake IDs and wake `Started` + `Finished` steps.
     let enable = Command::WakeEnable {
         workspace_id: "w1".into(),
         setting: WakeSetting {
@@ -1778,8 +2753,17 @@ fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
         other => panic!("expected MessageSent, got {other:?}"),
     };
 
-    let wake_id = format!("wake-{}-{now}", store.state().generation());
-    let step_id = format!("{wake_id}-{now}");
+    let wake_id = internal_request_id("wake", generation, now);
+    let other_wake_id = internal_request_id("wake", generation, now);
+    assert_ne!(wake_id, other_wake_id);
+    assert!(validate_request_id(&wake_id).is_ok());
+
+    let step_start_id = wake_step_request_id(&wake_id, now);
+    let step_finish_id = wake_step_request_id(&wake_id, now);
+    assert_ne!(step_start_id, step_finish_id);
+    assert!(validate_request_id(&step_start_id).is_ok());
+    assert!(validate_request_id(&step_finish_id).is_ok());
+
     let started = Command::ObserveWake {
         workspace_id: "w1".into(),
         wake_id: wake_id.clone(),
@@ -1798,15 +2782,213 @@ fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
         },
     };
     let wake_start = store
-        .execute(&step_id, &started, &started, now)
+        .execute(&step_start_id, &started, &started, now)
         .expect("wake started");
     assert!(matches!(wake_start.outcome, Outcome::Wake { .. }));
     let wake_finish = store
-        .execute(&step_id, &finished, &finished, now)
+        .execute(&step_finish_id, &finished, &finished, now)
         .expect("wake finished");
     assert!(
-        matches!(&wake_finish.outcome, Outcome::Error { code, .. } if code == "request_id_conflict"),
-        "expected request_id_conflict on same-ms wake step, got {:?}",
+        matches!(wake_finish.outcome, Outcome::Wake { .. }),
+        "expected Wake on same-ms finish step, got {:?}",
         wake_finish.outcome
     );
+
+    // 3. Same-millisecond workspace register / remove / re-register (`register-git`).
+    let reg_cycle = Command::WorkspaceRegister {
+        workspace_id: "w-cycle".into(),
+        root: "/repo/cycle-one".into(),
+    };
+    assert!(matches!(
+        store
+            .execute("reg-cycle-1", &reg_cycle, &reg_cycle, now)
+            .expect("reg cycle 1")
+            .outcome,
+        Outcome::Workspace { .. }
+    ));
+    let git_id_1 = internal_request_id("register-git", generation, now);
+    let obs_git_1 = Command::ObserveWorkspaceGit {
+        workspace_id: "w-cycle".into(),
+        repository_id: "repo-one".into(),
+        branch_ref: Some("refs/heads/main".into()),
+    };
+    assert!(matches!(
+        store
+            .execute(&git_id_1, &obs_git_1, &obs_git_1, now)
+            .expect("obs git 1")
+            .outcome,
+        Outcome::WorkspaceGit { .. }
+    ));
+    let rm_cycle = Command::WorkspaceRemove {
+        workspace_id: "w-cycle".into(),
+        apply: true,
+    };
+    assert!(matches!(
+        store
+            .execute("rm-cycle", &rm_cycle, &rm_cycle, now)
+            .expect("rm cycle")
+            .outcome,
+        Outcome::WorkspaceRemoval { .. }
+    ));
+    let reg_cycle_2 = Command::WorkspaceRegister {
+        workspace_id: "w-cycle".into(),
+        root: "/repo/cycle-two".into(),
+    };
+    assert!(matches!(
+        store
+            .execute("reg-cycle-2", &reg_cycle_2, &reg_cycle_2, now)
+            .expect("reg cycle 2")
+            .outcome,
+        Outcome::Workspace { .. }
+    ));
+    let git_id_2 = internal_request_id("register-git", generation, now);
+    assert_ne!(git_id_1, git_id_2);
+    let obs_git_2 = Command::ObserveWorkspaceGit {
+        workspace_id: "w-cycle".into(),
+        repository_id: "repo-two".into(),
+        branch_ref: Some("refs/heads/other".into()),
+    };
+    let git_2_outcome = store
+        .execute(&git_id_2, &obs_git_2, &obs_git_2, now)
+        .expect("obs git 2")
+        .outcome;
+    assert!(
+        matches!(git_2_outcome, Outcome::WorkspaceGit { .. }),
+        "expected WorkspaceGit on same-ms re-register, got {git_2_outcome:?}"
+    );
+    assert_eq!(
+        store.state().workspace_git()["w-cycle"].repository_id,
+        "repo-two"
+    );
+
+    // 4. Same-millisecond liveness, seen, hosts, wake-interrupted, and wire IDs.
+    let s1 = Command::SessionRegister {
+        session_id: "alice".into(),
+        workspace_id: "w1".into(),
+        parent: None,
+        headless: false,
+    };
+    assert!(matches!(
+        store
+            .execute("reg-alice", &s1, &s1, now)
+            .expect("reg s1")
+            .outcome,
+        Outcome::Session { .. }
+    ));
+    let live_1 = internal_request_id("liveness", generation, now);
+    let live_2 = internal_request_id("liveness", generation, now);
+    assert_ne!(live_1, live_2);
+    let process = ProcessIdentity {
+        pid: 1234,
+        start_token: "boot-1".into(),
+    };
+    let obs_live_1 = Command::ObserveSessionLiveness {
+        session_id: "alice".into(),
+        process: process.clone(),
+        status: LivenessStatus::Alive,
+    };
+    let obs_live_2 = Command::ObserveSessionLiveness {
+        session_id: "alice".into(),
+        process,
+        status: LivenessStatus::Exited,
+    };
+    assert!(matches!(
+        store
+            .execute(&live_1, &obs_live_1, &obs_live_1, now)
+            .expect("live 1")
+            .outcome,
+        Outcome::SessionLiveness { .. }
+    ));
+    assert!(matches!(
+        store
+            .execute(&live_2, &obs_live_2, &obs_live_2, now)
+            .expect("live 2")
+            .outcome,
+        Outcome::SessionLiveness { .. }
+    ));
+
+    let wire_a = coordinator_wire_id("interface", &["w1", "/repo/w1", "1", "a.rs"]);
+    let wire_b = coordinator_wire_id("interface", &["w1", "/repo/w1", "1", "a.rs"]);
+    assert_ne!(wire_a, wire_b);
+    assert!(validate_request_id(&wire_a).is_ok());
+    assert!(validate_request_id(&wire_b).is_ok());
+}
+
+#[derive(Debug, Clone)]
+enum S14IdKind {
+    ScanOutcome,
+    Liveness,
+    Seen,
+    RegisterGit,
+    Hosts,
+    WakeInterrupted,
+    WakeStep,
+    WireInterface,
+    WireAlert,
+}
+
+fn s14_id_kind() -> impl Strategy<Value = S14IdKind> {
+    prop_oneof![
+        Just(S14IdKind::ScanOutcome),
+        Just(S14IdKind::Liveness),
+        Just(S14IdKind::Seen),
+        Just(S14IdKind::RegisterGit),
+        Just(S14IdKind::Hosts),
+        Just(S14IdKind::WakeInterrupted),
+        Just(S14IdKind::WakeStep),
+        Just(S14IdKind::WireInterface),
+        Just(S14IdKind::WireAlert),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/proptest-regressions/store_invariants.txt"
+        )))),
+        ..ProptestConfig::default()
+    })]
+
+    /// S14 property: every coordinator-generated request/wake ID across all
+    /// internal kinds, even at repeated `(generation, now_ms)` pairs, is valid
+    /// under `validate_request_id` and pairwise distinct.
+    #[test]
+    fn s14_generated_coordinator_request_ids_are_unique_and_valid(
+        steps in prop::collection::vec((s14_id_kind(), 1_u64..=3, 1_000_u64..=1_002), 1..64),
+    ) {
+        let mut seen = BTreeSet::new();
+        for (kind, generation, now) in steps {
+            let id = match kind {
+                S14IdKind::ScanOutcome => internal_request_id("scan-outcome", generation, now),
+                S14IdKind::Liveness => internal_request_id("liveness", generation, now),
+                S14IdKind::Seen => internal_request_id("seen", generation, now),
+                S14IdKind::RegisterGit => internal_request_id("register-git", generation, now),
+                S14IdKind::Hosts => internal_request_id("hosts", generation, now),
+                S14IdKind::WakeInterrupted => {
+                    internal_request_id("wake-interrupted", generation, now)
+                }
+                S14IdKind::WakeStep => {
+                    let wake_id = internal_request_id("wake", generation, now);
+                    prop_assert!(
+                        validate_request_id(&wake_id).is_ok(),
+                        "invalid wake_id: {wake_id}"
+                    );
+                    prop_assert!(seen.insert(wake_id.clone()), "duplicate wake_id: {wake_id}");
+                    wake_step_request_id(&wake_id, now)
+                }
+                S14IdKind::WireInterface => {
+                    let g = generation.to_string();
+                    coordinator_wire_id("interface", &["w1", "/repo/w1", "0", "src/a.rs", &g])
+                }
+                S14IdKind::WireAlert => {
+                    let g = generation.to_string();
+                    coordinator_wire_id("interface-alert", &["req-1", &g])
+                }
+            };
+            prop_assert!(validate_request_id(&id).is_ok(), "invalid request_id: {id}");
+            prop_assert!(seen.insert(id.clone()), "duplicate request_id: {id}");
+        }
+    }
 }

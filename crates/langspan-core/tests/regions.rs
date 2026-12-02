@@ -2,24 +2,18 @@
 //! and the regions cannot touch the same code: different symbols (neither
 //! inside the other), or disjoint line ranges located in the same version of
 //! the file. Anything else conflicts exactly as a whole-file admission.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, FileState, Lease, ObservedFile, Outcome, PathRegions, Region, State,
     ToolIdentity, apply, decide,
 };
+use records::run;
 
 const V1: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const V2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 const H: &str = "3333333333333333333333333333333333333333333333333333333333333333";
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
 
 fn ready() -> State {
     let mut state = State::default();
@@ -406,23 +400,15 @@ fn regions_are_validated_and_normalized() {
 fn a_replayed_lease_with_invalid_regions_is_rejected() {
     let mut state = ready();
     let event = Event::LeaseGranted {
-        lease: Lease {
-            lease_id: "bad".into(),
-            session_id: "alice".into(),
-            workspace_id: "work".into(),
+        lease: records::Lease {
             paths: vec!["src/lib.rs".into()],
-            generation: 1,
-            expires_at_ms: 1_000,
-            status: langspan_core::LeaseStatus::Active,
-            operation: None,
-            base_unknown: Vec::new(),
             regions: vec![PathRegions {
                 path: "src/other.rs".into(),
                 ..located(V1, vec![lines(1, 2)])
             }],
-            renamed_to: Vec::new(),
-            rebased: Vec::new(),
-        },
+            ..records::Lease::default()
+        }
+        .of("bad", "alice", "work"),
     };
     let before = state.clone();
     assert!(apply(&mut state, &event).is_err());

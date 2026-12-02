@@ -87,7 +87,7 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `No Claude Code, Codex or Cursor found in ~. Start one of them once, then run this again, or name a host with --hosts claude-code,codex,cursor,antigravity.` | No host's configuration directory exists yet. | Start your agent host once, close it, and run `langspan setup` again. |
+| `No supported coding agent found in ~. Start your agent once, then run this again, or name it with --hosts claude-code,codex,cursor,antigravity.` | LangSpan found no host data directory, supported executable or application for automatic setup. | Start your agent host once, close it, and run `langspan setup` again. |
 | `~/.claude.json does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.` | Claude Code hasn't created its user file. | Start Claude Code once, close it, and run setup again. The hooks are already installed. |
 | `~/.hermes does not exist: run the Hermes agent once to create its profile, then run this again. Nothing was changed` | The Hermes profile doesn't exist yet. | Run the Hermes agent once, then `langspan install --hosts hermes --apply`. |
 | `Codex runs a new or changed hook only after you review and trust it with /hooks.` | Codex doesn't run a hook you haven't trusted. | In Codex, run `/hooks` and trust LangSpan's hooks. |

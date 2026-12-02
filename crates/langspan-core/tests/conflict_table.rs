@@ -2,10 +2,14 @@
 //! table with a gap or a contradiction and names the cell, and every row of
 //! the shipped table decides a stale write as the ADR gives it. Pure core
 //! decisions; no daemon, store or socket is involved.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    ChangeKind, Command, Composition, ConflictTable, Event, FileState, KeyHash, KeyReport,
-    KeyedWrite, ObservedFile, Outcome, Relation, State, ToolIdentity, UnitKey, apply, decide,
+    ChangeKind, Command, Composition, ConflictTable, Event, KeyHash, KeyReport, KeyedWrite,
+    Outcome, Relation, State, UnitKey, apply,
 };
+use records::AdmitTool;
 
 const PATH: &str = "src/store.rs";
 const F1: &str = "f111111111111111111111111111111111111111111111111111111111111111";
@@ -164,36 +168,11 @@ fn columns_may_come_in_any_order_and_comments_are_ignored() {
 // ---------------------------------------------------------------------------
 
 fn run(state: &mut State, id: &str, command: Command) -> Outcome {
-    let decision = decide(state, &command, id, 10);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
+    records::run(state, id, command, 10)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-        );
-    }
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     run(
         &mut state,
         "intent",
@@ -272,29 +251,17 @@ fn admit(state: &mut State, write: KeyedWrite) -> Outcome {
     run(
         state,
         "bob-write",
-        Command::AdmitTool {
-            session_id: "bob".into(),
-            paths: vec![PATH.into()],
-            ttl_ms: 1_000,
-            operation: ToolIdentity {
-                operation_id: "op-bob".into(),
-                source: "test".into(),
-                tool: "Edit".into(),
-                input_digest: "a".repeat(64),
-            },
-            base: vec![ObservedFile {
-                path: PATH.into(),
-                state: FileState::Present {
-                    digest: F1.into(),
-                    kind: Default::default(),
-                },
-            }],
-            regions: Vec::new(),
-            overwrites: Vec::new(),
-            whole_file: Vec::new(),
+        AdmitTool {
+            base: vec![records::present(PATH, F1)],
             keys: vec![write],
-            called: Vec::new(),
-        },
+            ..AdmitTool::default()
+        }
+        .of(
+            "bob",
+            vec![PATH.into()],
+            1_000,
+            records::tool("op-bob", "test", "Edit", "a".repeat(64)),
+        ),
     )
 }
 

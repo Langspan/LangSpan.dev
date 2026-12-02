@@ -13,8 +13,8 @@ pub enum Vendor {
     Gemini,
     Antigravity,
     /// The Hermes agent (ADR 0053). Not in `ALL`: its hooks are per
-    /// profile, in YAML, so only `install --hosts hermes` and `uninstall
-    /// --hosts hermes` write them, and nothing proposes or detects it yet.
+    /// profile, in YAML. The guide offers its own profile choice, and
+    /// scripted installs and uninstalls name it explicitly with `--hosts hermes`.
     Hermes,
 }
 

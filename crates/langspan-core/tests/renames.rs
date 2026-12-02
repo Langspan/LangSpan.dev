@@ -3,46 +3,29 @@
 //! signatures, what links them in `evidence`, and no counts, checked at the
 //! core's edge. A definition that moved with its whole file keeps its name,
 //! and the file's notes and history follow it to the new path.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, HistoryQuery, InterfaceChange, InterfaceNotice, Note, Outcome, RecordedEvent,
     State, apply, decide, definition_history, renamed_to,
 };
+use records::Change;
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    let decision = decide(
-        &state,
-        &Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        "w",
-        0,
-    );
-    for event in decision.events {
-        apply(&mut state, &event).unwrap();
-    }
-    state
+    records::ready_with("work", "/repos/work", &[])
 }
 
 fn renamed() -> InterfaceChange {
-    InterfaceChange {
-        name: "fetch_user".into(),
-        kind: "function".into(),
-        change: "renamed".into(),
+    Change {
         before: Some("def fetch_user(id)".into()),
         after: Some("def load_user(id)".into()),
         after_name: Some("load_user".into()),
         before_name: Some("fetch_user".into()),
         evidence: Some("same_body".into()),
-        before_path: None,
-        private: false,
-        before_arity: None,
-        after_arity: None,
-        before_count: None,
-        after_count: None,
+        ..Change::default()
     }
+    .of("fetch_user", "function", "renamed")
 }
 
 /// `save` moved with its file from `old` to the notice's path.
@@ -491,16 +474,11 @@ fn the_history_of_a_moved_file_includes_what_was_recorded_under_its_old_path() {
         notice("n2", "src/other.py", changed),
         notice("n3", "src/b.py", moved("save", "src/a.py")),
         Event::Remembered {
-            note: Note {
-                note_id: "note-a".into(),
-                workspace_id: "work".into(),
-                author: None,
-                text: "save must stay idempotent".into(),
+            note: records::Note {
                 paths: vec!["src/a.py".into()],
-                anchor: None,
-                anchor_state: None,
-                tags: Vec::new(),
-            },
+                ..records::Note::default()
+            }
+            .of("note-a", "work", "save must stay idempotent"),
             at: Some(langspan_core::Stamp {
                 at_ms: 9,
                 generation: 1,
@@ -568,16 +546,11 @@ fn a_reused_path_keeps_each_files_history_to_its_own_lifetime() {
     };
     let events: Vec<RecordedEvent> = [
         Event::Remembered {
-            note: Note {
-                note_id: "note-first".into(),
-                workspace_id: "work".into(),
-                author: None,
-                text: "the first save must stay idempotent".into(),
+            note: records::Note {
                 paths: vec!["src/a.py".into()],
-                anchor: None,
-                anchor_state: None,
-                tags: Vec::new(),
-            },
+                ..records::Note::default()
+            }
+            .of("note-first", "work", "the first save must stay idempotent"),
             at: Some(langspan_core::Stamp {
                 at_ms: 9,
                 generation: 1,

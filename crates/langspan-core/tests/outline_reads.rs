@@ -1,40 +1,15 @@
 //! A whole read outlined once per session and file version (roadmap A11).
-use langspan_core::{Command, Event, MAX_OUTLINED, Outcome, State, apply, decide, was_outlined};
+#[path = "support/records.rs"]
+mod records;
+
+use langspan_core::{Command, Event, MAX_OUTLINED, Outcome, State, was_outlined};
 
 fn run(state: &mut State, id: &str, command: Command) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, 0);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    (decision.outcome, decision.events)
+    records::run_events(state, id, command, 0)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-        );
-    }
-    state
+    records::ready_with("main", "/repos/app", &["alice", "bob"])
 }
 
 fn digest(n: u8) -> String {

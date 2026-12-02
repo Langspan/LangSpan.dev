@@ -2,36 +2,19 @@
 //! because each hook's workspace registration was refused (the ID was bound
 //! to a checkout that had moved) and none of the sessions was registered.
 //! In-process: the refusals the daemon keeps and the activity rule.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    AgentState, BRIEF_HORIZON_MS, Command, Event, MAX_REFUSED, Outcome, Refusals, State, apply,
-    decide,
+    AgentState, BRIEF_HORIZON_MS, Command, MAX_REFUSED, Outcome, Refusals, State, decide,
 };
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) {
-    let decision = decide(state, &command, id, now);
-    assert!(
-        !matches!(decision.outcome, Outcome::Error { .. }),
-        "{:?}",
-        decision.outcome
-    );
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
+    records::run_ok(state, id, command, now);
 }
 
 fn registered_at(root: &str) -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "shared".into(),
-            root: root.into(),
-        },
-        0,
-    );
-    state
+    records::ready_with("shared", root, &[])
 }
 
 #[test]

@@ -1,47 +1,27 @@
 //! A push turn: one landing at a time per workspace and target branch.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     AttemptResult, Command, Event, LandingAttempt, LeftQueue, MAX_TURN_QUEUE, MAX_TURN_TTL_MS,
     MAX_TURN_WAIT_MS, Outcome, State, TURN_WAITER_SILENCE_MS, TurnQueueing, apply, decide,
     expiry_events,
 };
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{TakeTurn, run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    state
+    records::ready_with("work", "/repos/work", &[])
 }
 
 fn take(state: &mut State, id: &str, onto: &str, session: Option<&str>, now: u64) -> Outcome {
     run(
         state,
         id,
-        Command::TakeTurn {
-            workspace_id: "work".into(),
-            onto: onto.into(),
+        TakeTurn {
             session_id: session.map(Into::into),
-            ttl_ms: 1000,
-            turn_id: None,
-            queue: None,
-        },
+            ..TakeTurn::default()
+        }
+        .of("work", onto, 1000),
         now,
     )
 }

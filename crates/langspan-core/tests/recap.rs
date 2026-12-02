@@ -3,44 +3,10 @@
 mod records;
 
 use langspan_core::{Command, Event, Outcome, Recap, State, ToolResult, apply, decide};
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{Brief, Remember, run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn edited(state: &mut State, session: &str, path: &str, now: u64) {
@@ -70,14 +36,12 @@ fn remember(
     run(
         state,
         id,
-        Command::Remember {
-            workspace_id: "work".into(),
+        Remember {
             author: author.map(str::to_owned),
-            text: text.into(),
             paths: paths.iter().map(|path| (*path).into()).collect(),
-            symbol: None,
-            tags: Vec::new(),
-        },
+            ..Remember::default()
+        }
+        .of("work", text),
         5,
     )
 }
@@ -361,29 +325,19 @@ fn a_partial_scan_shows_its_coverage_until_a_scan_versions_everything() {
 // A definition's history (roadmap D4), read from constructed logs.
 
 use langspan_core::{
-    ClockAnchor, History, HistoryQuery, InterfaceChange, InterfaceNotice, Message, Note, Recipient,
+    ClockAnchor, History, HistoryQuery, InterfaceChange, InterfaceNotice, Message, Recipient,
     RecordedEvent, Stamp, definition_history,
 };
 
 const MINUTE: u64 = 60_000;
 
 fn change(change: &str, before: Option<&str>, after: Option<&str>) -> InterfaceChange {
-    InterfaceChange {
-        name: "save".into(),
-        kind: "function".into(),
-        change: change.into(),
+    records::Change {
         before: before.map(str::to_owned),
         after: after.map(str::to_owned),
-        before_arity: None,
-        after_arity: None,
-        before_count: None,
-        after_count: None,
-        after_name: None,
-        before_name: None,
-        evidence: None,
-        before_path: None,
-        private: false,
+        ..records::Change::default()
     }
+    .of("save", "function", change)
 }
 
 fn notice(
@@ -428,16 +382,12 @@ fn stamp(at_ms: Option<u64>) -> Option<Stamp> {
 
 fn note(id: &str, text: &str, paths: &[&str], at_ms: Option<u64>) -> Event {
     Event::Remembered {
-        note: Note {
-            note_id: id.into(),
-            workspace_id: "work".into(),
+        note: records::Note {
             author: Some("alice".into()),
-            text: text.into(),
             paths: paths.iter().map(|path| (*path).into()).collect(),
-            anchor: None,
-            anchor_state: None,
-            tags: Vec::new(),
-        },
+            ..records::Note::default()
+        }
+        .of(id, "work", text),
         at: stamp(at_ms),
     }
 }

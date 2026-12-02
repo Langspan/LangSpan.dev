@@ -1,39 +1,12 @@
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{Command, Event, LeaseStatus, Outcome, State, apply, decide};
+use records::run;
 use serde_json::{Value, json};
 
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "observation decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "work",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    run(
-        &mut state,
-        "session",
-        Command::SessionRegister {
-            session_id: "alice".into(),
-            workspace_id: "work".into(),
-            parent: None,
-            headless: false,
-        },
-        0,
-    );
+    let mut state = records::ready_with("work", "/repos/work", &["alice"]);
     run(
         &mut state,
         "lease",

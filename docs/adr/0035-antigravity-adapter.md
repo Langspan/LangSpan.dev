@@ -153,8 +153,12 @@ nothing `PreInvocation` does not.
 **Installation.** `hooks install antigravity` writes `.agents/hooks.json` and
 registers `langspan mcp` in `.agents/mcp_config.json` (`command` and `args`).
 `install --hosts antigravity` writes `~/.gemini/config/hooks.json` and
-`~/.gemini/config/mcp_config.json`; it is chosen only by name, because other
-Google tools, the earlier Gemini CLI among them, also use `~/.gemini`. LangSpan's entries are the hook definition named
+`~/.gemini/config/mcp_config.json`. The default install also selects
+Antigravity when its executable, application, native data directories or an
+existing LangSpan registration identifies it. The shared `~/.gemini`
+directory alone can belong to other Google tools. See the
+[host detection rules](../usage/connect-a-native-agent.md#which-hosts-and-what-is-kept).
+LangSpan's entries are the hook definition named
 `langspan`; the owner's definitions are its siblings and are written back
 unchanged, so an owner's file in the standard two-space JSON layout round-trips
 byte for byte. A definition emptied by removal goes with it. Each command

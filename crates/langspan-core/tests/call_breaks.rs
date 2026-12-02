@@ -1,6 +1,9 @@
 //! The write-time break check's rules (ADR 0029): when an argument count
 //! fits a parameter count, how a check is bounded, and that the core never
 //! records the calls themselves.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Arity, CallSite, Command, MAX_CALL_SITES, MAX_RENAMED, Outcome, State, decide, validate_calls,
     validate_renamed,
@@ -73,13 +76,11 @@ fn a_check_names_a_bounded_set_of_renamed_names() {
     let mut state = State::default();
     langspan_core::StatusRecord::Session {
         key: "s".into(),
-        session: langspan_core::Session {
-            session_id: "s".into(),
-            workspace_id: "w".into(),
+        session: records::Session {
             generation: 0,
-            parent: None,
-            headless: false,
-        },
+            ..records::Session::default()
+        }
+        .of("s", "w"),
     }
     .apply(&mut state)
     .unwrap();

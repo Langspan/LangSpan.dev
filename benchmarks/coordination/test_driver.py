@@ -1605,8 +1605,8 @@ class RepairAndSummary(Temporary):
         self.assertEqual(driver.repair_decision(base), ("needed", None))
         self.assertEqual(driver.repair_decision(dict(base, integrated_tests="passed")), ("not_needed", None))
         self.assertEqual(driver.repair_decision(dict(base, status="timed_out")), ("needed", None))
-        for change, why in ((dict(base, interface_change="change_not_made"), "change_not_made"),
-                            (dict(base, integrated_tests="unknown"), "did not run"),
+        self.assertEqual(driver.repair_decision(dict(base, interface_change="change_not_made")), ("needed", None))
+        for change, why in ((dict(base, integrated_tests="unknown"), "did not run"),
                             (dict(base, status="refused", integrated_tests="unknown"), "refused"),
                             (dict(base, status="interrupted"), "interrupted"),
                             (dict(base, tool_check={"status": "failed", "failed_sessions": [1]}), "tool check"),
@@ -2439,9 +2439,9 @@ class DryRun(Temporary):
 
     def check_repair(self, output, record):
         """Issue #221: one repair round for a failed tree and none for a
-        passing one, or for a trial whose changer made no change."""
+        passing one."""
         repair, cost = record["repair"], record["cost"]
-        ran = record["integrated_tests"] == "failed" and record["interface_change"] != "change_not_made"
+        ran = record["integrated_tests"] == "failed"
         self.assertEqual(repair["status"], "ran" if ran else (
             "not_needed" if record["integrated_tests"] == "passed" else "not_run"), repair)
         self.assertEqual((output / "repair").exists(), ran)
@@ -2453,8 +2453,6 @@ class DryRun(Temporary):
             self.assertIsNone(repair["succeeded"])
             self.assertEqual(cost["correct_result"], record["integrated_tests"] == "passed")
             self.assertEqual(cost["tasks_accepted"], record["tasks_accepted"])
-            if repair["status"] == "not_run":
-                self.assertIn("change_not_made", repair["reason"])
             return
         self.assertIsInstance(repair["succeeded"], bool)
         self.assertEqual(repair["succeeded"], repair["integrated_tests"] == "passed")

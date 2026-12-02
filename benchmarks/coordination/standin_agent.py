@@ -62,6 +62,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import interface_arms  # noqa: E402
 import shared_checkout  # noqa: E402
 import tasks  # noqa: E402
 
@@ -425,10 +426,12 @@ def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True,
 
 
 def in_checkout_files(plan, task):
-    """In one checkout, whether a file the task reads now shows the change
-    its trigger names, as a real session reads a changed signature from the
-    file. Other setups learn of it only through what their arm tells."""
-    if plan.get("isolation") != "shared":
+    """In one checkout (shared, sequential handoff, or single_agent), whether a
+    file in this checkout already shows the peer change its trigger depends on,
+    as a real session reads a changed signature or file from disk. Other setups
+    learn of it only through what their arm tells."""
+    if plan.get("isolation") != "shared" and plan.get("arm") not in (
+            interface_arms.SEQUENTIAL, interface_arms.SINGLE_AGENT):
         return False
     for name in task.get("reads", []):
         try:
@@ -436,6 +439,16 @@ def in_checkout_files(plan, task):
                 return True
         except OSError:
             continue
+    if task.get("role") == "new_caller":
+        try:
+            config_text = Path("shelf/config.py").read_text(encoding="utf-8")
+            if ("def " + tasks.NEW_NAME + "(") in config_text and ("def " + tasks.OLD_NAME + "(") not in config_text:
+                return True
+        except OSError:
+            pass
+    if task.get("role") == "duplicate" and task.get("owns"):
+        if Path(task["owns"][0]).is_file():
+            return True
     return False
 
 
@@ -515,6 +528,29 @@ def claim(session, index, deadline):
     return None
 
 
+def work_single_agent(plan, mode, session):
+    """Single-agent arm: one session given all task specs works through them
+    in handoff order (leader first when present), applying each task's edits
+    through SESSION."""
+    edited = []
+    any_informed = False
+    order = interface_arms.sequential_order(plan["tasks"])
+    for idx in order:
+        task = plan["tasks"][idx - 1]
+        for name in task.get("reads", []):
+            session.read(Path(name))
+        others = "\n".join(
+            "%s %s %s" % (peer["task"], peer["details"], peer.get("private") or "")
+            for peer_idx, peer in enumerate(plan["tasks"], 1) if peer_idx != idx
+        )
+        informed = mode == "follow" and "trigger" in task and (
+            re.search(task["trigger"], others) is not None or in_checkout_files(plan, task)
+        )
+        any_informed |= informed
+        edited += apply_edits(session, task["standin"][edit_list(mode, informed, task)])
+    return edited, any_informed
+
+
 def work_backlog(plan, index, mode, session, sharing, deadline):
     """The backlog family's loop: claim the first open item, make its edit,
     land it with the claim, and take the next, until none is open or
@@ -583,7 +619,7 @@ def main(argv):
     deadline = wait_deadline(plan, started)
     index, mode = int(argv[1]), argv[2]
     task = plan["tasks"][index - 1]
-    prompt = plan["prompts"][index - 1]
+    prompt = interface_arms.session_prompt(plan, index)
     hooks_file = Path(".claude/settings.local.json")
     settings = json.loads(hooks_file.read_text(encoding="utf-8")) if hooks_file.is_file() else {}
     log_path = Path(os.environ.get("LANGSPAN_BENCH_RUN_DIR", ".")) / ("standin-s%d.jsonl" % index)
@@ -595,7 +631,8 @@ def main(argv):
     with open(log_path, "a", encoding="utf-8") as log:
         session = Session(settings, log)
         session.session_id = session_id
-        sharing = bool(settings) and shutil.which("langspan") is not None
+        broadcast_arm = plan.get("arm") == interface_arms.BROADCAST
+        sharing = bool(settings) and not broadcast_arm and shutil.which("langspan") is not None
         start_session(session, prompt, sharing, deadline)
         if "backlog" in plan:
             claimed = work_backlog(plan, index, mode, session, sharing, deadline)
@@ -607,6 +644,19 @@ def main(argv):
                 "session_id": session.session_id, "permission_denials": [],
                 "standin": {"mode": mode, "items": claimed, "hook_calls": session.calls,
                             "late_hooks": session.late_hooks, "refusals": session.refusals},
+            }))
+            return 0
+        if plan.get("arm") == interface_arms.SINGLE_AGENT:
+            edited, informed = work_single_agent(plan, mode, session)
+            session.fire("Stop", stop_hook_active=False)
+            end_session(session, sharing, deadline)
+            print(json.dumps({
+                "type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+                "result": "Stand-in %s single-agent edit of %s." % (mode, ", ".join(edited) or "nothing"),
+                "session_id": session.session_id, "permission_denials": [],
+                "standin": {"mode": mode, "informed": informed, "revised": False, "peers_heard": [],
+                            "hook_calls": session.calls, "late_hooks": session.late_hooks,
+                            "refusals": session.refusals, "edited": edited},
             }))
             return 0
         # The whole prompt but the session's own task counts, as it would
@@ -644,6 +694,16 @@ def main(argv):
         for name in task.get("reads", []):
             session.read(Path(name))
         informed = mode == "follow" and told()
+        if mode == "follow" and broadcast_arm and plan.get("stagger_s") and not task.get("leads") and not informed:
+            while not told() and not interface_arms.leader_finished(plan) and time.monotonic() < deadline:
+                if interface_arms.broadcast_ready(plan):
+                    session.read(Path("shelf") / "settings.py")
+                    if told():
+                        break
+                time.sleep(interface_arms.BROADCAST_POLL_SECONDS)
+            if not told() and interface_arms.broadcast_ready(plan):
+                session.read(Path("shelf") / "settings.py")
+            informed = told()
         if mode == "follow" and sharing and plan.get("stagger_s") and task.get("notice") \
                 and plan.get("isolation") != "shared" and not informed:
             # Issue #955: a staggered session starts once the changing one
@@ -655,6 +715,18 @@ def main(argv):
             wait_for(session, "notice", 0, lambda peer: True, deadline, told, read_owed=True)
             informed = told()
         edited = apply_edits(session, task["standin"][edit_list(mode, informed, task)])
+        if mode == "follow" and broadcast_arm and not task.get("leads") and not informed:
+            while not told() and not interface_arms.leader_finished(plan) and time.monotonic() < deadline:
+                if interface_arms.broadcast_ready(plan):
+                    session.read(Path("shelf") / "settings.py")
+                    if told():
+                        break
+                time.sleep(interface_arms.BROADCAST_POLL_SECONDS)
+            if not told() and interface_arms.broadcast_ready(plan):
+                session.read(Path("shelf") / "settings.py")
+            if told():
+                informed = revised = True
+                edited += apply_edits(session, task["standin"]["follow"])
         if sharing and mode != "follow":
             # A session that ignores its peers still ends only once every
             # peer shows edits, so its hooks had the chance to brief it. It

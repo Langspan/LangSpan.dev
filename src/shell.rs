@@ -537,7 +537,7 @@ pub fn note_changes(
             at_ms: now,
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
-        crate::local::replace_file(&note_path(&directory, path), &bytes, false)
+        crate::local::replace_file(&note_path(&directory, path), &bytes, true)
             .map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
@@ -619,7 +619,7 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
-    crate::local::replace_file(path, &bytes, false).map_err(|e| format!("edit mark: {e}"))
+    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -718,7 +718,7 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 const OVERFLOW: &str = "overflow";
 
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    crate::local::replace_file(path, now.to_string().as_bytes(), false).map_err(|e| e.to_string())
+    crate::local::replace_file(path, now.to_string().as_bytes(), true).map_err(|e| e.to_string())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
@@ -1657,9 +1657,10 @@ mod diff {
         fs::remove_file(&note).unwrap();
 
         // More marks than a listing reads, as an older build could leave.
-        let mark = edit(now, None, &[]);
+        let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
         for n in 0..=MAX_RECORDS {
-            write_mark(&mark_path(&state, &format!("m{n}")), &mark).unwrap();
+            crate::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
+                .unwrap();
         }
         assert!(overlapping_edits(&state, &run).incomplete);
         // A late post hook at the cap adds no mark and notes the overflow.

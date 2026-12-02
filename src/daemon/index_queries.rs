@@ -726,9 +726,10 @@ pub(super) fn observe_elsewhere(
         else {
             continue;
         };
-        let mut parts = vec![notice_id.as_str(), workspace_id];
+        let generation_text = store.state().generation().to_string();
+        let mut parts = vec![notice_id.as_str(), workspace_id, generation_text.as_str()];
         parts.extend(paths.iter().map(String::as_str));
-        let id = crate::ids::wire_id("interface-elsewhere", &parts);
+        let id = super::coordinator_wire_id("interface-elsewhere", &parts);
         let failure = match store.execute(&id, &command, &command, now) {
             Ok(Execution {
                 outcome: Outcome::Error { message, .. },
@@ -1340,6 +1341,39 @@ pub(super) fn standings(
 /// answer only: never logged or recorded. What is recorded, when a
 /// break is found, is which notices the session was alerted to. The
 /// answer carries `callers` as given (`checked_calls`, issue #213).
+fn acknowledge_shown_notices(
+    store: &mut Store,
+    request_id: &str,
+    generation: u64,
+    session_id: &str,
+    notice_ids: Vec<String>,
+    now: u64,
+) -> Option<Response> {
+    if notice_ids.is_empty() {
+        return None;
+    }
+    // Recorded before it is answered: an alert that could not be
+    // remembered is not given, so none is given twice.
+    let record = Command::AcknowledgeInterface {
+        session_id: session_id.to_owned(),
+        notice_ids,
+    };
+    let id = super::coordinator_wire_id("interface-alert", &[request_id, &generation.to_string()]);
+    match store.execute(&id, &record, &record, now) {
+        Ok(Execution {
+            outcome: Outcome::Error { code, message },
+            ..
+        }) => Some(relayed(request_id.to_owned(), generation, code, message)),
+        Ok(_) => None,
+        Err(failure) => Some(error(
+            request_id.to_owned(),
+            generation,
+            ErrorCode::StorageError,
+            failure.to_string(),
+        )),
+    }
+}
+
 fn check_calls(
     store: &mut Store,
     graph: Option<&crate::graph::Index>,
@@ -1474,25 +1508,10 @@ fn check_calls(
     // left out for room stays to be told at a later write. The hook
     // lays the alert out with the same function.
     let notice_ids = crate::breaks::shown_notices(&breaks);
-    if !notice_ids.is_empty() {
-        // Recorded before it is answered: an alert that could not be
-        // remembered is not given, so none is given twice.
-        let record = Command::AcknowledgeInterface {
-            session_id: session_id.to_owned(),
-            notice_ids,
-        };
-        let id = crate::ids::wire_id("interface-alert", &[&request_id]);
-        match store.execute(&id, &record, &record, now) {
-            Ok(Execution {
-                outcome: Outcome::Error { code, message },
-                ..
-            }) => return relayed(request_id, generation, code, message),
-            Ok(_) => {}
-            Err(failure) => {
-                let message = failure.to_string();
-                return error(request_id, generation, ErrorCode::StorageError, message);
-            }
-        }
+    if let Some(failure) =
+        acknowledge_shown_notices(store, &request_id, generation, session_id, notice_ids, now)
+    {
+        return failure;
     }
     answer(Outcome::CallBreaks {
         breaks,

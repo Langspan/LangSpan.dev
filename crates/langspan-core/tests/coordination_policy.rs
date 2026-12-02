@@ -1,69 +1,28 @@
 //! Coordination policies (roadmap B28, ADR 0036): the table, the one
 //! setting, the refusal a wait defers, and how a refusal is settled.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
     Command, Event, FileState, ObservedFile, Outcome, Policy, PolicyCase, RefusalKind,
     SettledOutcome, State, ToolIdentity, WaitResult, apply, decide,
 };
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    (decision.outcome, decision.events)
-}
+use records::{AdmitTool, run_events as run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "app".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "app".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("app", "/repos/app", &["alice", "bob"])
 }
 
 fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Vec<Event> {
     let (_, events) = run(
         state,
         id,
-        Command::AdmitTool {
-            session_id: session.into(),
-            operation: ToolIdentity {
-                operation_id: format!("op-{id}"),
-                source: "test".into(),
-                tool: "Edit".into(),
-                input_digest: "f".repeat(64),
-            },
-            paths: vec![path.into()],
-            base: Vec::new(),
-            regions: Vec::new(),
-            overwrites: Vec::new(),
-            whole_file: Vec::new(),
-            keys: Vec::new(),
-            ttl_ms: 30_000,
-            called: Vec::new(),
-        },
+        AdmitTool::default().of(
+            session,
+            vec![path.into()],
+            30_000,
+            records::tool(format!("op-{id}"), "test", "Edit", "f".repeat(64)),
+        ),
         now,
     );
     events

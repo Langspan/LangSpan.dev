@@ -11,6 +11,8 @@ use langspan_core::{
 
 #[path = "support/logged.rs"]
 mod logged;
+#[path = "support/records.rs"]
+mod records;
 use logged::{failing, names, ready_with, replayed, run, tree};
 
 fn ready(sessions: &[&str]) -> State {
@@ -446,21 +448,19 @@ fn an_older_record_whose_write_count_had_moved_is_no_baseline_on_replay() {
     // An event an earlier version stored: results kept although a write was
     // counted after the run took its count.
     let event = Event::CheckRecorded {
-        check: langspan_core::CheckRecord {
-            check_id: "c0".into(),
-            workspace_id: "work".into(),
-            name: "tests".into(),
-            command: "cargo test".into(),
-            tree_oid: tree('a'),
-            head_oid: None,
-            inputs: Vec::new(),
-            result: CheckResult::Failed { exit_code: 101 },
+        check: records::Check {
             duration_ms: 900,
-            symbol_findings: None,
             recorded_ms: 100,
-            generation: 1,
-            changed_since: false,
-        },
+            ..records::Check::default()
+        }
+        .of(
+            "c0",
+            "work",
+            "tests",
+            "cargo test",
+            tree('a'),
+            CheckResult::Failed { exit_code: 101 },
+        ),
         tests: Some(langspan_core::KeptTests {
             results: failing(&["parser::keeps_order"], &[]),
             writes_before: 0,
@@ -478,7 +478,7 @@ fn an_older_record_whose_write_count_had_moved_is_no_baseline_on_replay() {
 
 #[test]
 fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
-    use langspan_core::{InterfaceCause, InterfaceChange, InterfaceGrade};
+    use langspan_core::{InterfaceCause, InterfaceGrade};
     let mut state = ready(&["alice", "bob"]);
     record(
         &mut state,
@@ -510,22 +510,12 @@ fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
                 timed_out_s: None,
                 interface: Some(Box::new(InterfaceCause {
                     path: "src/alice.rs".into(),
-                    change: InterfaceChange {
-                        name: "parse".into(),
-                        kind: "function".into(),
-                        change: "signature_changed".into(),
+                    change: records::Change {
                         before: Some("pub fn parse(a: u32, b: u32)".into()),
                         after: Some("pub fn parse(a: u32)".into()),
-                        before_arity: None,
-                        after_arity: None,
-                        before_count: None,
-                        after_count: None,
-                        after_name: None,
-                        before_name: None,
-                        evidence: None,
-                        before_path: None,
-                        private: false,
-                    },
+                        ..records::Change::default()
+                    }
+                    .of("parse", "function", "signature_changed"),
                     more_changes: 0,
                     dependents: names(&["src/bob.rs"]),
                     more_dependents: 0,

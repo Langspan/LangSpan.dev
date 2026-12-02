@@ -5,7 +5,7 @@ use crate::Error;
 use serde::{Deserialize, Serialize};
 use std::{
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -49,14 +49,26 @@ impl Host {
             ),
             Self::Codex => {
                 let model = model.filter(|m| !m.is_empty()).ok_or("--host codex needs --model with the OpenAI model available to the agents' sign-in")?;
-                let strong = strong.unwrap_or_else(|| model.clone());
+                let strong = match strong {
+                    Some(m) if m.is_empty() => {
+                        return Err("--strong-model must name a model, not an empty string".into());
+                    }
+                    Some(m) => m,
+                    None => model.clone(),
+                };
                 (model, strong)
             }
             Self::Cursor => {
                 let model = model.filter(|m| !m.is_empty()).ok_or(
                     "--host cursor needs --model with the model available to the agents' sign-in",
                 )?;
-                let strong = strong.unwrap_or_else(|| model.clone());
+                let strong = match strong {
+                    Some(m) if m.is_empty() => {
+                        return Err("--strong-model must name a model, not an empty string".into());
+                    }
+                    Some(m) => m,
+                    None => model.clone(),
+                };
                 (model, strong)
             }
         };
@@ -128,13 +140,7 @@ impl Host {
         if !succeeds(&mut login, setup)? {
             return Err("Codex needs a sign-in in CODEX_HOME. Sign in there and retry.".into());
         }
-        let mut probe = Command::new(&setup.host);
-        probe.arg("sandbox");
-        codex(&mut probe, setup)?;
-        // mktemp creates only our file. The probe runs inside the same permissions
-        // profile as the worker, at the actual linked checkout's Git directory.
-        probe.args(["-P", "langspan-dispatch", "--include-managed-config", "--", "/bin/sh", "-c",
-            "set -eu; dir=$(git rev-parse --absolute-git-dir); file=$(mktemp \"$dir/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\""]);
+        let mut probe = codex_probe(setup)?;
         if !succeeds(&mut probe, setup)? {
             return Err("The Codex sandbox could not create a private file in this checkout's Git directory. The issue is pending. Check the workspace permissions for langspan commit --mine.".into());
         }
@@ -266,8 +272,69 @@ fn clean_env(command: &mut Command) {
     }
 }
 
+fn codex_probe(setup: &Setup) -> Result<Command, Error> {
+    let mut probe = Command::new(&setup.host);
+    probe.arg("sandbox");
+    codex(&mut probe, setup)?;
+    // mktemp creates only our file. The probe runs inside the same permissions
+    // profile as the worker, checking both the worktree Git directory (for
+    // commit --mine's private index) and the common Git directory (for objects
+    // and refs in a linked shared checkout).
+    probe.args([
+        "-P",
+        "langspan-dispatch",
+        "--include-managed-config",
+        "--",
+        "/bin/sh",
+        "-c",
+        "set -eu; dir=$(git rev-parse --path-format=absolute --git-dir); file=$(mktemp \"$dir/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\"; common=$(git rev-parse --path-format=absolute --git-common-dir); if [ \"$common\" != \"$dir\" ]; then file=$(mktemp \"$common/langspan-dispatch.XXXXXXXX\"); rm -- \"$file\"; fi",
+    ]);
+    Ok(probe)
+}
+
+/// The checkout's canonical Git directory and common Git directory (identical
+/// in a standalone clone; two directories in a linked worktree).
+fn git_metadata_dirs(root: &Path) -> Result<Vec<String>, Error> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let out = crate::git::output(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+        deadline,
+        8192,
+    )
+    .map_err(|e| format!("cannot locate the checkout's Git directory: {e}"))?;
+    let text = String::from_utf8(out).map_err(|_| "Git returned a non-UTF-8 Git directory path")?;
+    let mut dirs = Vec::new();
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        let path = PathBuf::from(line).canonicalize()?;
+        let path = path
+            .to_str()
+            .ok_or("Codex needs a UTF-8 Git directory path")?;
+        dirs.push(path.to_owned());
+    }
+    if dirs.is_empty() {
+        return Err("Git did not report a Git directory for this checkout".into());
+    }
+    dirs.sort();
+    dirs.dedup();
+    Ok(dirs)
+}
+
 fn codex(command: &mut Command, setup: &Setup) -> Result<(), Error> {
     clean_env(command);
+    let root = setup.root.canonicalize()?;
+    let root_str = root
+        .to_str()
+        .ok_or("Codex needs a UTF-8 checkout directory")?;
+    let mut git_writes = Vec::new();
+    for path in git_metadata_dirs(&root)? {
+        git_writes.push(format!("{}=\"write\"", serde_json::to_string(&path)?));
+    }
     let mut sockets = Vec::new();
     for dir in [&setup.state_dir, &std::env::temp_dir()] {
         let path = dir.canonicalize()?;
@@ -284,6 +351,8 @@ fn codex(command: &mut Command, setup: &Setup) -> Result<(), Error> {
     );
     command
         .args([
+            "-C",
+            root_str,
             "-c",
             "model_provider=\"openai\"",
             "-c",
@@ -297,7 +366,8 @@ fn codex(command: &mut Command, setup: &Setup) -> Result<(), Error> {
             "-c",
         ])
         .arg(format!(
-            "permissions={{langspan-dispatch={{extends=\":workspace\",network={{{network}}}}}}}"
+            "permissions={{langspan-dispatch={{extends=\":workspace\",filesystem={{{}}},network={{{network}}}}}}}",
+            git_writes.join(",")
         ));
     command.env("LANGSPAN_STATE_DIR", &setup.state_dir);
     Ok(())
@@ -306,8 +376,12 @@ fn codex(command: &mut Command, setup: &Setup) -> Result<(), Error> {
 /// The host can contact its sign-in service or stop responding. Bound both
 /// preflights and discard their output, including any account details.
 fn succeeds(command: &mut Command, setup: &Setup) -> Result<bool, Error> {
+    let root = setup
+        .root
+        .canonicalize()
+        .unwrap_or_else(|_| setup.root.clone());
     command
-        .current_dir(&setup.root)
+        .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -323,5 +397,295 @@ fn succeeds(command: &mut Command, setup: &Setup) -> Result<bool, Error> {
             return Ok(false);
         }
         std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    const FORBIDDEN_FLAGS: [&str; 8] = [
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust",
+        "--approve-for-me",
+        "--add-dir",
+        "--trust",
+        "--full-auto",
+        "--yolo",
+        "--force",
+    ];
+
+    fn git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(["-c", "user.name=Test", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    }
+
+    fn setup_for(root: PathBuf, state_dir: PathBuf, models: Models) -> Setup {
+        Setup {
+            root,
+            state_dir,
+            host: PathBuf::from("/usr/local/bin/codex"),
+            queue: PathBuf::from("queue.tsv"),
+            parked: None,
+            prompts: Vec::new(),
+            host_settings: None,
+            models,
+            max: 2,
+            refill: 0,
+        }
+    }
+
+    fn args(command: &Command) -> Vec<String> {
+        command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn codex_worker_and_probe_command_lines_match_security_profile_on_regular_and_linked_checkouts()
+    {
+        let base = std::env::temp_dir().join(format!("ls-codex-host-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("main");
+        let linked = base.join("linked");
+        let state = base.join("state");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        git(&main, &["init", "-q", "-b", "trunk"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "shared",
+                linked.to_str().unwrap(),
+            ],
+        );
+        #[cfg(unix)]
+        let linked_alias = {
+            let alias = base.join("linked-alias");
+            std::os::unix::fs::symlink(&linked, &alias).unwrap();
+            alias
+        };
+        #[cfg(not(unix))]
+        let linked_alias = linked.clone();
+
+        let models = Host::Codex
+            .models(Some("test-openai-model".into()), None)
+            .unwrap();
+        let pick = Pick {
+            host: Host::Codex,
+            issue: 977,
+            attempt: 2,
+            model: "test-openai-model".into(),
+            effort: "high",
+        };
+
+        // Regular checkout: only its .git directory is added to :workspace.
+        let regular_setup = setup_for(main.clone(), state.clone(), models.clone());
+        let regular_worker = Host::Codex.worker(&regular_setup, &pick).unwrap();
+        let regular_args = args(&regular_worker);
+        let regular_git = main.join(".git").canonicalize().unwrap();
+        let regular_perms = regular_args
+            .iter()
+            .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
+            .expect("permissions profile");
+        assert!(
+            regular_perms.contains(&format!(
+                "filesystem={{{}=\"write\"}}",
+                serde_json::to_string(regular_git.to_str().unwrap()).unwrap()
+            )),
+            "{regular_perms}"
+        );
+
+        // Linked worktree passed through a symlink: canonical -C, both worktree
+        // git-dir and git-common-dir writable, empty domain allowlist, state and
+        // temp unix sockets allowed, trusted hooks enabled, zero forbidden flags.
+        let linked_setup = setup_for(linked_alias, state.clone(), models);
+        let worker = Host::Codex.worker(&linked_setup, &pick).unwrap();
+        let probe = codex_probe(&linked_setup).unwrap();
+        let canonical_linked = linked.canonicalize().unwrap();
+        let common_git = main.join(".git").canonicalize().unwrap();
+        let worktree_git = common_git.join("worktrees/linked").canonicalize().unwrap();
+        let canonical_state = state.canonicalize().unwrap();
+        let canonical_tmp = std::env::temp_dir().canonicalize().unwrap();
+
+        for (label, command) in [("worker", &worker), ("probe", &probe)] {
+            let argv = args(command);
+            for forbidden in FORBIDDEN_FLAGS {
+                assert!(
+                    !argv.iter().any(|arg| arg == forbidden),
+                    "{label} passed forbidden flag {forbidden}: {argv:?}"
+                );
+            }
+            assert!(
+                argv.windows(2)
+                    .any(|w| w[0] == "-C" && w[1] == canonical_linked.to_str().unwrap()),
+                "{label} missing canonical -C: {argv:?}"
+            );
+            for setting in [
+                "model_provider=\"openai\"",
+                "approval_policy=\"never\"",
+                "features.network_proxy=true",
+                "features.hooks=true",
+                "default_permissions=\"langspan-dispatch\"",
+            ] {
+                assert!(
+                    argv.windows(2).any(|w| w[0] == "-c" && w[1] == setting),
+                    "{label} missing -c {setting}: {argv:?}"
+                );
+            }
+            let perms = argv
+                .iter()
+                .find(|arg| arg.starts_with("permissions={langspan-dispatch={"))
+                .expect("permissions profile");
+            assert!(perms.contains("extends=\":workspace\""), "{label}: {perms}");
+            assert!(
+                perms.contains(&format!(
+                    "{}=\"write\"",
+                    serde_json::to_string(common_git.to_str().unwrap()).unwrap()
+                )),
+                "{label} missing git-common-dir: {perms}"
+            );
+            assert!(
+                perms.contains(&format!(
+                    "{}=\"write\"",
+                    serde_json::to_string(worktree_git.to_str().unwrap()).unwrap()
+                )),
+                "{label} missing worktree git-dir: {perms}"
+            );
+            assert!(
+                perms.contains("network={enabled=true,domains={}"),
+                "{label}: {perms}"
+            );
+            for sock_dir in [&canonical_state, &canonical_tmp] {
+                assert!(
+                    perms.contains(&format!(
+                        "{}=\"allow\"",
+                        serde_json::to_string(sock_dir.to_str().unwrap()).unwrap()
+                    )),
+                    "{label} missing unix socket dir {}: {perms}",
+                    sock_dir.display()
+                );
+            }
+            let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+            for stripped in [
+                "GH_TOKEN",
+                "GITHUB_TOKEN",
+                "GH_ENTERPRISE_TOKEN",
+                "GITHUB_ENTERPRISE_TOKEN",
+                "OPENAI_API_KEY",
+                "CODEX_API_KEY",
+                "ANTHROPIC_API_KEY",
+                "CLAUDE_CONFIG_DIR",
+            ] {
+                assert!(
+                    envs.contains(&(OsStr::new(stripped), None)),
+                    "{label} did not strip {stripped}: {envs:?}"
+                );
+            }
+            assert!(
+                envs.contains(&(OsStr::new("LANGSPAN_STATE_DIR"), Some(state.as_os_str()))),
+                "{label} missing LANGSPAN_STATE_DIR: {envs:?}"
+            );
+        }
+
+        let worker_args = args(&worker);
+        assert_eq!(worker_args.first().map(String::as_str), Some("exec"));
+        assert!(worker_args.contains(&"--strict-config".to_owned()));
+        assert!(
+            worker_args
+                .windows(2)
+                .any(|w| w[0] == "--model" && w[1] == "test-openai-model")
+        );
+        assert!(
+            worker_args
+                .windows(2)
+                .any(|w| w[0] == "-c" && w[1] == "model_reasoning_effort=\"high\"")
+        );
+        assert_eq!(worker_args.last().map(String::as_str), Some("-"));
+
+        let probe_args = args(&probe);
+        assert_eq!(probe_args.first().map(String::as_str), Some("sandbox"));
+        assert!(
+            probe_args
+                .windows(2)
+                .any(|w| w[0] == "-P" && w[1] == "langspan-dispatch")
+        );
+        assert!(probe_args.contains(&"--include-managed-config".to_owned()));
+        let script = probe_args.last().expect("probe script");
+        assert!(
+            script.contains("--git-dir") && script.contains("--git-common-dir"),
+            "{script}"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn codex_models_and_selection_enforce_explicit_model_and_retry_effort() {
+        assert!(Host::Codex.models(None, None).is_err());
+        assert!(Host::Codex.models(Some(String::new()), None).is_err());
+        assert!(
+            Host::Codex
+                .models(Some("m1".into()), Some(String::new()))
+                .is_err()
+        );
+
+        let single = Host::Codex.models(Some("m1".into()), None).unwrap();
+        assert_eq!(single.select(None, false), ("m1".into(), "medium"));
+        assert_eq!(single.select(None, true), ("m1".into(), "high"));
+        assert_eq!(
+            single.select(Some("opus"), false),
+            ("m1".into(), "medium"),
+            "Claude model label is ignored for Codex"
+        );
+
+        let paired = Host::Codex
+            .models(Some("m1".into()), Some("m2".into()))
+            .unwrap();
+        assert_eq!(paired.select(None, false), ("m1".into(), "medium"));
+        assert_eq!(paired.select(None, true), ("m2".into(), "high"));
+        assert_eq!(paired.select(Some("m2"), false), ("m2".into(), "high"));
+        assert_eq!(paired.select(Some("haiku"), false), ("m1".into(), "medium"));
+    }
+
+    #[test]
+    fn codex_check_settings_refuses_host_settings_and_ignores_claude_bypass() {
+        let base = std::env::temp_dir().join(format!("ls-codex-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join(".claude")).unwrap();
+        std::fs::write(
+            base.join(".claude/settings.local.json"),
+            r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#,
+        )
+        .unwrap();
+        let models = Host::Codex.models(Some("m1".into()), None).unwrap();
+        let mut setup = setup_for(base.clone(), base.join("state"), models);
+        assert!(
+            super::super::check_settings(&setup).is_ok(),
+            "Claude Code local settings do not block Codex"
+        );
+        setup.host_settings = Some(base.join("agents.json"));
+        let err = super::super::check_settings(&setup)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("--host-settings") && err.contains("Codex"),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

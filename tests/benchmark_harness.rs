@@ -327,3 +327,16 @@ fn context_split_parts_and_retained_extract() {
 fn codex_agent() {
     python_suite("test_codex_agent.py", None);
 }
+
+// Interface-change comparison arms (#966, part of #933): broadcast from a
+// real diff, sequential handoff, single agent, and per-attempt rows.
+#[test]
+fn interface_arms_unit_and_parity() {
+    python_suite("test_interface_arms.py", Some("BroadcastDiffTests"));
+    python_suite("test_interface_arms.py", Some("ArmParityAndPlanTests"));
+}
+
+#[test]
+fn dry_run_interface_arms() {
+    dry_run_suite("test_interface_arms.py", "InterfaceArmsDryRunTests");
+}

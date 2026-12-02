@@ -40,13 +40,19 @@ The plan is about a screen long:
 | Item | Detail |
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
-| Host files | For each host whose configuration directory exists, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Host files | For each selected host, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
 | Login service on macOS | A LaunchAgent, `~/Library/LaunchAgents/dev.langspan.coordinator.plist`. |
 | Login service on Linux | A `systemd --user` unit, `~/.config/systemd/user/langspan.service` (under `XDG_CONFIG_HOME` when set). |
 
-If none of Claude Code, Codex or Cursor has a configuration directory, setup
-says so in one sentence and changes nothing. Start one of them once and run
-setup again, or name a host with `--hosts`.
+If setup cannot detect a supported host, it explains how to select one with
+`--hosts`. For example, use `langspan setup --hosts antigravity` for a
+custom Antigravity installation.
+
+To configure landing separately later, run `langspan setup repository`
+in your Git checkout. It shows the remote's cached default branch and
+any existing landing policy. If the project has no policy, you can
+choose an integration branch and gate, review the settings, and create
+`.langspan/land.json`. Commit the file on the integration branch to use it.
 
 ## What setup installs
 
@@ -86,7 +92,7 @@ Setup ends on two lines. The first, how to work, is also the line
 
 ```text
 Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
-Try it: langspan demo
+Watch agent activity with langspan dashboard --open.
 ```
 
 To give each agent its own worktree instead, see

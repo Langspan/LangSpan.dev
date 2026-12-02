@@ -49,12 +49,14 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
-        return langspan::cli::setup::guide::run(input.get(1), || demo(&Default::default(), false))
-            .map(Some);
+        return langspan::cli::setup::guide::run(input.get(1)).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
         print!("{HELP}");
         return Ok(Some(0));
+    }
+    if input == ["setup", "repository"] {
+        return langspan::cli::setup::guide::setup_repository().map(Some);
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));

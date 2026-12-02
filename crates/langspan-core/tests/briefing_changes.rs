@@ -8,48 +8,11 @@ use langspan_core::{
     Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, PresenceKind, State,
     ToolResult, apply, briefing_keys, decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
-fn ok(outcome: Outcome) -> Outcome {
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    outcome
-}
+use records::{Brief, ok, run};
 
 /// One checkout with three sessions in it.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    ok(run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    ));
-    for session in ["alice", "bob", "carol"] {
-        ok(run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        ));
-    }
-    state
+    records::ready_with("main", "/repos/app", &["alice", "bob", "carol"])
 }
 
 fn edited(state: &mut State, session: &str, path: &str, now: u64) {
@@ -142,22 +105,12 @@ fn names(briefing: &Briefing) -> Vec<&str> {
 }
 
 fn signature_change(name: &str) -> InterfaceChange {
-    InterfaceChange {
-        name: name.into(),
-        kind: "function".into(),
-        change: "signature_changed".into(),
+    records::Change {
         before: Some(format!("fn {name}(x: u8)")),
         after: Some(format!("fn {name}(x: u8, y: u8)")),
-        after_name: None,
-        before_name: None,
-        evidence: None,
-        before_path: None,
-        private: false,
-        before_arity: None,
-        after_arity: None,
-        before_count: None,
-        after_count: None,
+        ..records::Change::default()
     }
+    .of(name, "function", "signature_changed")
 }
 
 #[test]

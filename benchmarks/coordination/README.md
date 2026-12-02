@@ -189,6 +189,49 @@ exchange; a run across two physical machines, with their own clocks and
 network, is not automated. The first live-model run of this arm, at N = 2,
 is in [the K1 evidence](../../docs/evidence/k1-benchmark/README.md).
 
+### Interface-change comparison arms (`broadcast`, `sequential`, `single_agent`)
+
+Issue [#966](https://github.com/Langspan/LangSpan.dev/issues/966) (part of
+[#933](https://github.com/Langspan/LangSpan.dev/issues/933)) adds three arms
+that keep the `worktrees` arm's tools, isolation rules, combined oracle and
+single repair attempt, differing only in what each condition names:
+
+- `broadcast`: runs sessions concurrently on the same schedule and `--stagger`
+  as `worktrees` and `langspan` (no producer-then-consumer serialization). As
+  the leader edits its clone, a lightweight project hook observes the leader's
+  real `git diff`, builds one bounded single-line notice (`old signature -> new
+  signature`, at most 240 UTF-8 bytes, labeled as data, eliding long paths
+  first to preserve both signatures), and delivers only that line once to each
+  dependent session in its own isolated clone. Records the notice in
+  `broadcast.json` and `record["broadcast"]`. Rejected for `--agent codex`
+  until mid-turn notice delivery is implemented for Codex.
+- `sequential`: hands off each session's committed repository state to the
+  next session in order (leader first when the family has one), so later
+  sessions start from the earlier session's tree. Records the execution order
+  in `record["handoff_order"]`.
+- `single_agent`: runs one session in one clone given all task specifications
+  (both specs at N = 2) in one combined prompt.
+
+Every arm writes `attempts.jsonl` and `record["attempts"]` with one row per
+attempt (attempt 1 for the initial run, and attempt 2 when the single repair
+round runs or fails to launch). No trial or failure is dropped: each row keeps
+its exact `status`, `outcome`, `interface_change`, `excluded_as`, `reason`,
+verdict, tokens, turns and elapsed time, including `refused`, `failed`,
+`timed_out`, `tool_check_failed` and `change_not_made` attempts. For
+`change_not_made`, the two layers stay explicit and distinct:
+
+- `attempts.jsonl`, `record["attempts"]` and `cost_report.py` retain every
+  attempt row per [#966](https://github.com/Langspan/LangSpan.dev/issues/966),
+  keeping `change_not_made` as a failed attempt (`integrated_tests: "failed"`,
+  `tasks_accepted: 0`, `outcome: "change_not_made"`) with its full cost charged
+  to the arm (no attempt is dropped).
+- `driver.py summarize` and `matrix.py report` list a completed trial that
+  missed the interface change under `change_not_made`, outside the arm
+  comparison ([#218](https://github.com/Langspan/LangSpan.dev/issues/218)).
+  The failed combined tests still trigger one budgeted repair. Its result
+  and cost appear in the second attempt row
+  ([#221](https://github.com/Langspan/LangSpan.dev/issues/221)).
+
 ### The same limits in every arm
 
 Every session, in every arm, gets the same tools and the same denials, so in
@@ -255,6 +298,8 @@ lists its tools fails too.
 - `run-record.schema.json`: the driver's run record v8.
 - `two_machines.py`: the `langspan_remote` arm's two participants, their
   clones of one remote, and what crossed it.
+- `interface_arms.py`: the `broadcast`, `sequential` and `single_agent` arms,
+  real-diff single-line broadcast extraction and per-attempt rows.
 - `runner.py`: validate-only by default; opt-in real-process execution.
 - `manifest.schema.json`: command manifest v1.
 - `manifest.template.json`: owner-filled template for the three required arms.
@@ -659,10 +704,10 @@ the oracle tells the arms apart:
   `discovered_change` at N = 5 in every arm;
 - in `discovered_change` at N = 5, in every arm, `workaround` and `hedge` fail
   the changer's task, and the record reports `change_not_made` with no
-  dependent judged and no repair round; `follow` and `ignore` report the
+  dependent judged on the initial attempt; `follow` and `ignore` report the
   change as `made`;
 - every trial whose combined result fails, and only such a trial, gets a
-  repair round, except a `change_not_made` one: a broken call is repaired
+  repair round: a broken call is repaired
   (`repair.succeeded` is `true`), while a tree with Git's conflict markers,
   or with the hedge's kept defaults, stays broken (`false`).
 
@@ -750,9 +795,11 @@ model turn.
 
 ### Codex (operator-started)
 
-`--agent codex` runs Codex in the arms without LangSpan (`worktrees`,
-`awareness_only`, `shared`); the LangSpan arms wait on
-[#924](https://github.com/Langspan/LangSpan.dev/issues/924). Set
+`--agent codex` runs Codex in the arms without LangSpan or mid-turn hook
+delivery (`worktrees`, `awareness_only`, `shared`, `sequential`,
+`single_agent`); the LangSpan arms wait on
+[#924](https://github.com/Langspan/LangSpan.dev/issues/924), and `broadcast` is
+rejected for `--agent codex` because Codex lacks mid-turn notice delivery. Set
 `LANGSPAN_BENCH_CODEX_HOME` to a signed-in Codex folder (optionally
 `LANGSPAN_BENCH_CODEX` to the executable and `LANGSPAN_BENCH_MODEL` to a
 model). Each session is `codex exec --json --ephemeral --ignore-user-config

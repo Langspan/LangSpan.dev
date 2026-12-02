@@ -2,13 +2,16 @@
 //! prompt is offered it, and what their events keep. Pure rules over
 //! constructed records and event logs.
 
+#[path = "support/records.rs"]
+mod records;
+
 use std::collections::BTreeSet;
 
 use langspan_core::{
     Asking, BRIEF_HORIZON_MS, CheckRecord, CheckResult, Command, EXAMPLE_DEFINITIONS,
     EXAMPLE_EXPIRY_MS, Event, Example, ExampleDefinition, ExampleFound, FinishedTask,
-    FoundDefinitions, MAX_EXAMPLES, NoExample, Outcome, State, ToolResult, Workspace, WorkspaceId,
-    apply, decide, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
+    FoundDefinitions, MAX_EXAMPLES, NoExample, Outcome, State, ToolResult, WorkspaceId, apply,
+    decide, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
     record_example,
 };
 
@@ -24,21 +27,19 @@ fn def(name: &str, path: &str, signature: &str) -> ExampleDefinition {
 
 /// `check run tests`, passed, started at 1000 and recorded at 1500.
 fn check(result: CheckResult) -> CheckRecord {
-    CheckRecord {
-        check_id: "check-1".into(),
-        workspace_id: "ws".into(),
-        name: "tests".into(),
-        command: "cargo test".into(),
-        tree_oid: "a".repeat(40),
-        head_oid: None,
-        inputs: Vec::new(),
-        result,
+    records::Check {
         duration_ms: 500,
         recorded_ms: 1500,
-        generation: 1,
-        changed_since: false,
-        symbol_findings: None,
+        ..records::Check::default()
     }
+    .of(
+        "check-1",
+        "ws",
+        "tests",
+        "cargo test",
+        "a".repeat(40),
+        result,
+    )
 }
 
 fn files() -> Vec<String> {
@@ -398,11 +399,7 @@ fn test_files_are_known_by_their_path() {
 fn fold(events: &[Event]) -> Result<State, String> {
     let mut state = State::default();
     let registered = Event::WorkspaceRegistered {
-        workspace: Workspace {
-            workspace_id: "ws".into(),
-            root: "/repos/ws".into(),
-            verified_overlaps: Vec::new(),
-        },
+        workspace: records::Workspace::default().of("ws", "/repos/ws"),
     };
     for event in std::iter::once(&registered).chain(events) {
         apply(&mut state, event).map_err(|e| e.to_string())?;

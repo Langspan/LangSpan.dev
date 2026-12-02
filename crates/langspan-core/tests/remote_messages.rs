@@ -150,24 +150,20 @@ fn brief(
 }
 
 fn message(id: &str, text: &str) -> RemoteMessage {
-    RemoteMessage {
-        message_id: id.into(),
+    records::RemoteMessage {
         from: Some("codex.0b0b0b0b".into()),
-        to: None,
-        text: text.into(),
         paths: vec!["src/api/upload.rs".into()],
+        ..records::RemoteMessage::default()
     }
+    .of(id, text)
 }
 
 fn theirs(sequence: u64, messages: Vec<RemoteMessage>) -> Publication {
-    Publication {
-        participant: THEM.into(),
-        name: "Bob".into(),
-        sequence,
-        work: Vec::new(),
-        withdrawn: false,
+    records::Publication {
         messages,
+        ..records::Publication::default()
     }
+    .of(THEM, "Bob", sequence)
 }
 
 fn receive(state: &mut State, log: &mut Vec<Event>, id: &str, publication: Publication) -> Outcome {
@@ -252,13 +248,14 @@ fn a_shared_message_is_published_for_thirty_minutes_and_delivered_locally_too() 
     let publication = outbox(&mut state, &mut log, 1_000);
     assert_eq!(
         publication.messages,
-        vec![RemoteMessage {
-            message_id: "m-20".into(),
-            from: Some("claude-code.alice-se".into()),
-            to: None,
-            text: "Changing the upload API in the next hour.".into(),
-            paths: vec!["src/api/upload.rs".into()],
-        }]
+        vec![
+            records::RemoteMessage {
+                from: Some("claude-code.alice-se".into()),
+                paths: vec!["src/api/upload.rs".into()],
+                ..records::RemoteMessage::default()
+            }
+            .of("m-20", "Changing the upload API in the next hour.")
+        ]
     );
     // Still there just inside the window, gone just past it.
     let last = 1_000 + REMOTE_MESSAGE_MS - 1;

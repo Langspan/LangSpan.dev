@@ -24,35 +24,8 @@ const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const WAIT: Duration = Duration::from_secs(60);
 
-fn git(root: &Path, args: &[&str]) -> (bool, String) {
-    let output = Process::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "-c",
-            "user.name=Dev",
-            "-c",
-            "user.email=dev@example.invalid",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "commit.gpgSign=false",
-        ])
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
-    (
-        output.status.success(),
-        String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-    )
-}
-
 fn ok(root: &Path, args: &[&str]) -> String {
-    let (success, text) = git(root, args);
-    assert!(success, "git {args:?} failed");
-    text
+    support::git(root, args).trim().to_owned()
 }
 
 struct World {
@@ -407,7 +380,7 @@ fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
     });
     w.read(ALICE, "read-1", "shared.txt");
     w.wait_for_scan_of_head();
-    let (merged, _) = git(&w.work(), &["merge", "--quiet", "theirs"]);
+    let (merged, _) = support::try_git(&w.work(), &["merge", "--quiet", "theirs"]);
     assert!(!merged, "the merge stops on the conflict");
     w.wait("the conflicted file to be observed", || {
         let (events, _) = w.changes();
@@ -454,7 +427,7 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
     ok(&w.work(), &["commit", "--quiet", "-am", "bob"]);
     w.wait_for_scan_of_head();
     let from = ok(&w.work(), &["rev-parse", "HEAD"]);
-    let (switched, _) = git(&w.work(), &["checkout", "--quiet", "other"]);
+    let (switched, _) = support::try_git(&w.work(), &["checkout", "--quiet", "other"]);
     assert!(switched);
     let change = w.wait("the checkout change", || {
         w.state().checkouts().get("work")?.first().cloned()
@@ -754,7 +727,7 @@ fn a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read(
     });
     w.read(ALICE, "read-1", "shared.txt");
     w.wait_for_scan_of_head();
-    let (merged, _) = git(&w.work(), &["merge", "--quiet", "theirs"]);
+    let (merged, _) = support::try_git(&w.work(), &["merge", "--quiet", "theirs"]);
     assert!(!merged, "the merge stops on the conflict");
     // Bob never read it: a whole-file write of a present file is refused
     // once (unread), then resolving the conflict goes through.

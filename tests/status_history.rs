@@ -414,33 +414,34 @@ fn status_answers_when_the_live_view_alone_is_larger_than_a_frame() {
     );
 }
 
-/// The largest automatic check the coordinator accepts: 64 arguments of
-/// 1,024 bytes, each full of characters JSON escapes, so that its record is
-/// about twice a frame before it is escaped again inside a page.
+/// An automatic check near the event-page budget (11 arguments of 1,024 bytes
+/// with characters JSON escapes, ~22.6 KiB JSON) so that four workspaces
+/// carrying it exceed a 48 KiB status view while each event stays readable.
 fn largest_auto_check() -> Vec<String> {
-    (0..64)
+    (0..11)
         .map(|index| format!("{index:02}{}", "\"\\".repeat(511)))
         .collect()
 }
 
 impl Fixture {
-    /// One workspace, one session and two state entries that are each larger
-    /// than a frame: an automatic check at its limits, and the session's 128
-    /// known file versions with paths near their 512-byte limit.
+    /// One workspace (plus two sibling overflow workspaces for `auto_checks`),
+    /// one session and one state entry larger than a frame: the session's 128
+    /// known file versions with paths near their 512-byte limit, written in
+    /// batches inside the event-page budget.
     fn fill_large(&self) {
         let path = self.state_dir().join("state.sqlite3");
         let generation = {
             let mut store = Store::open(&path).unwrap();
-            for (id, command) in [
+            let mut commands = vec![
                 (
-                    "workspace",
+                    "workspace".to_owned(),
                     Command::WorkspaceRegister {
                         workspace_id: "w".into(),
                         root: self.workspace(),
                     },
                 ),
                 (
-                    "register",
+                    "register".to_owned(),
                     Command::SessionRegister {
                         session_id: "big".into(),
                         workspace_id: "w".into(),
@@ -448,30 +449,44 @@ impl Fixture {
                         headless: false,
                     },
                 ),
-                (
-                    "auto-check",
+            ];
+            for extra in ["w-over-1", "w-over-2"] {
+                let dir = self.root.join(extra);
+                fs::create_dir_all(&dir).unwrap();
+                commands.push((
+                    format!("workspace-{extra}"),
+                    Command::WorkspaceRegister {
+                        workspace_id: extra.into(),
+                        root: fs::canonicalize(dir).unwrap().to_str().unwrap().to_owned(),
+                    },
+                ));
+            }
+            for ws in ["w", "w-over-1", "w-over-2"] {
+                commands.push((
+                    format!("auto-check-{ws}"),
                     Command::AutoCheckEnable {
-                        workspace_id: "w".into(),
+                        workspace_id: ws.into(),
                         name: "unit".into(),
                         argv: largest_auto_check(),
                         timeout_s: 60,
                         on_interface_change: None,
                     },
-                ),
-            ] {
-                let outcome = store.execute(id, &command, &command, 1).unwrap().outcome;
+                ));
+            }
+            for (id, command) in commands {
+                let outcome = store.execute(&id, &command, &command, 1).unwrap().outcome;
                 assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
             }
             store.state().generation()
         };
         let mut connection = Connection::open(&path).unwrap();
         let transaction = connection.transaction().unwrap();
-        for batch in 0..2 {
-            let mut files: Vec<ObservedFile> = (0..64)
+        for batch in 0..4 {
+            let mut files: Vec<ObservedFile> = (0..32)
                 .map(|index| ObservedFile {
                     path: format!("{}{batch}{index:02}.rs", "abcdefghi/".repeat(49)),
                     state: FileState::Present {
-                        digest: format!("{:064}", batch * 64 + index),
+                        digest: format!("{:064}", batch * 32 + index),
                         kind: FileKind::Regular,
                     },
                 })
@@ -498,27 +513,60 @@ impl Fixture {
         }
     }
 
-    /// An automatic check at its limits in workspace `w`, written through the
-    /// store before the daemon starts: about twice a frame, so the bounded
-    /// view leaves out every history it can, `landings` and `workspace_git`
-    /// included. (One entry, not hundreds of sessions registered over the
-    /// socket: the overflow is the fixture here, not the subject.)
+    /// Workspace `w`'s automatic check near the event-page budget plus 150
+    /// recently prompted sessions (`last_ms` future-pinned inside
+    /// `STATUS_RECENT_MS`), so the bounded view exceeds one 64 KiB frame and
+    /// leaves out histories (`landings` and `workspace_git` included) while
+    /// every committed event stays within the event-page budget.
     fn overflow(&self) {
         let path = self.state_dir().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
-        let command = Command::AutoCheckEnable {
-            workspace_id: "w".into(),
-            name: "unit".into(),
-            argv: largest_auto_check(),
-            timeout_s: 60,
-            on_interface_change: None,
+        let generation = {
+            let mut store = Store::open(&path).unwrap();
+            let command = Command::AutoCheckEnable {
+                workspace_id: "w".into(),
+                name: "unit".into(),
+                argv: largest_auto_check(),
+                timeout_s: 60,
+                on_interface_change: None,
+            };
+            let outcome = store
+                .execute("overflow-w", &command, &command, 1)
+                .unwrap()
+                .outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+            store.state().generation()
         };
-        let outcome = store
-            .execute("overflow", &command, &command, 1)
-            .unwrap()
-            .outcome;
-        assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-        drop(store);
+        let mut connection = Connection::open(&path).unwrap();
+        let transaction = connection.transaction().unwrap();
+        for index in 0..150 {
+            let session_id = format!("crowd-{index:03}");
+            let registered = Event::SessionRegistered {
+                session: langspan_core::Session {
+                    session_id: session_id.clone(),
+                    workspace_id: "w".into(),
+                    generation,
+                    parent: None,
+                    headless: false,
+                },
+            };
+            let prompted = Event::SessionPrompted {
+                session_id,
+                summary: "x".repeat(500),
+                line_digests: Vec::new(),
+                at_ms: 4_000_000_000_000,
+                generation,
+            };
+            for event in [registered, prompted] {
+                transaction
+                    .execute(
+                        "INSERT INTO events (event_json) VALUES (?1)",
+                        params![serde_json::to_string(&event).unwrap()],
+                    )
+                    .unwrap();
+            }
+        }
+        transaction.commit().unwrap();
+        drop(connection);
         for entry in fs::read_dir(self.state_dir()).unwrap() {
             fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
         }
@@ -580,21 +628,32 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     let f = Fixture::new();
     f.fill_large();
     let mut store = Store::open(&f.state_dir().join("state.sqlite3")).unwrap();
-    let mut changed = largest_auto_check();
-    changed[0] = "changed".into();
+    let reregister = Command::SessionRegister {
+        session_id: "big".into(),
+        workspace_id: "w".into(),
+        parent: None,
+        headless: false,
+    };
+    let outcome = store
+        .execute("reregister", &reregister, &reregister, 2)
+        .unwrap()
+        .outcome;
+    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
     let mut pages = 0;
     let whole = client::read_all(|command| {
         pages += 1;
-        // After the first part of the automatic check, the owner changes it.
-        if pages == 3 {
-            let change = Command::AutoCheckEnable {
-                workspace_id: "w".into(),
-                name: "unit".into(),
-                argv: changed.clone(),
-                timeout_s: 60,
-                on_interface_change: None,
+        // After the first part of `activity["big"]`, a session prompt changes it.
+        if pages == 2 {
+            let change = Command::SessionPrompt {
+                session_id: "big".into(),
+                summary: "changed while paging".into(),
+                line_digests: Vec::new(),
             };
-            store.execute("change", &change, &change, 3).unwrap();
+            let outcome = store
+                .execute("change", &change, &change, 3)
+                .unwrap()
+                .outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         }
         let page = store
             .execute("read", &command, &command, 3)
@@ -607,8 +666,12 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
         Ok(page)
     })
     .unwrap();
-    assert!(pages > 3, "the check was read in one page");
-    assert_eq!(whole.auto_checks()["w"].argv, changed);
+    assert!(pages > 3, "the record was read in parts and restarted");
+    assert_eq!(whole.auto_checks()["w"].argv, largest_auto_check());
+    assert_eq!(
+        whole.activity()["big"].summary.as_deref(),
+        Some("changed while paging")
+    );
     assert_eq!(whole.activity()["big"].known.len(), 128);
 }
 

@@ -27,11 +27,11 @@ fn python(args: &[&str]) -> (bool, String) {
 
 /// The most test files outside `tests/support/` that may define their own
 /// `fn git(` or `fn hook(` (issue #374). Lower it when the count falls.
-const OWN_GIT_OR_HOOK_FILES: usize = 36;
+const OWN_GIT_OR_HOOK_FILES: usize = 32;
 
 /// The most test files outside `tests/support/` that may define their own
 /// `fn git(` (issue #375). Lower it when the count falls.
-const OWN_GIT_FILES: usize = 8;
+const OWN_GIT_FILES: usize = 1;
 
 /// The `.rs` files under `dir`, recursively, except `tests/support/`.
 fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {

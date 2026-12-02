@@ -11,6 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod support;
+
+use support::git;
+
 static NEXT_REPOSITORY: AtomicU64 = AtomicU64::new(0);
 
 struct Repo {
@@ -67,20 +71,6 @@ impl Drop for Repo {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.base).unwrap();
     }
-}
-
-fn git(root: &Path, arguments: &[&str]) -> Vec<u8> {
-    let output = Command::new("git")
-        .arg("--no-optional-locks")
-        .arg("-C")
-        .arg(root)
-        .args(arguments)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "git {arguments:?}: {output:?}");
-    output.stdout
 }
 
 fn changed_paths(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<String> {
@@ -347,8 +337,7 @@ fn unborn_and_detached_heads_are_explicit_states() {
     assert_eq!(
         detached.head_tree,
         Some(
-            String::from_utf8(git(&repo.root, &["rev-parse", "HEAD^{tree}"]))
-                .unwrap()
+            git(&repo.root, &["rev-parse", "HEAD^{tree}"])
                 .trim_end()
                 .to_owned()
         )

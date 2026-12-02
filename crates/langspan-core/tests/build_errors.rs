@@ -3,56 +3,29 @@
 //! when another session's writes started the run, and the others told
 //! learn that it is not theirs and whose it is. In-process: decisions and
 //! events only.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    BuildError, CheckNotice, CheckReport, CheckResult, Command, ErrorBlame, Event, Outcome, State,
-    ToolIdentity, ToolResult, apply, decide,
+    BuildError, CheckNotice, CheckReport, CheckResult, Command, ErrorBlame, Outcome, State,
+    ToolResult,
 };
 
 fn run(state: &mut State, id: &str, command: Command) -> Outcome {
-    let decision = decide(state, &command, id, 5);
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    decision.outcome
+    records::run(state, id, command, 5)
 }
 
 /// Workspace `work` with alice, bob and carol, alice having edited
 /// `src/run.rs` and bob `src/other.rs`; carol edited nothing.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-    );
-    for session in ["alice", "bob", "carol"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-        );
-    }
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob", "carol"]);
     for (session, path) in [("alice", "src/run.rs"), ("bob", "src/other.rs")] {
         let outcome = run(
             &mut state,
             &format!("write-{session}"),
             Command::ObserveTool {
                 session_id: session.into(),
-                operation: ToolIdentity {
-                    operation_id: format!("op-{session}"),
-                    source: "test".into(),
-                    tool: "Write".into(),
-                    input_digest: "a".repeat(64),
-                },
+                operation: records::tool(format!("op-{session}"), "test", "Write", "a".repeat(64)),
                 paths: vec![path.into()],
                 result: ToolResult::Succeeded,
                 lease_id: None,

@@ -1,25 +1,16 @@
 //! A rename in one worktree of a repository, seen from another (issue
 //! #194): a write check judges the change in the worktree that made it, and
 //! the notice keeps the other worktrees' files that mention the old name.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    BRIEF_HORIZON_MS, CallSite, Command, Event, IndexedNames, InterfaceChange, InterfaceNotice,
-    NOTICE_DEPENDENTS, Outcome, Standing, StandingQuestion, Standings, State, SymbolRef,
-    WorktreeFile, apply, call_breaks, call_candidates, decide, standing_questions,
+    BRIEF_HORIZON_MS, CallSite, Command, Event, IndexedNames, InterfaceNotice, NOTICE_DEPENDENTS,
+    Outcome, Standing, StandingQuestion, Standings, State, SymbolRef, WorktreeFile, apply,
+    call_breaks, call_candidates, decide, standing_questions,
 };
+use records::{Change, ok, run};
 use std::collections::BTreeMap;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
-
-fn ok(outcome: Outcome) -> Outcome {
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    outcome
-}
 
 fn code(outcome: Outcome) -> String {
     match outcome {
@@ -32,18 +23,18 @@ fn code(outcome: Outcome) -> String {
 /// another repository. Alice works in `tree`, Bob in `main`, Dave in
 /// `other`. Alice renamed `parse_config` to `load_config` in `tree`.
 fn renamed() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut state = records::booted();
     for (id, root, repository) in [
         ("main", "/repos/app", "repo-app"),
         ("tree", "/repos/app-tree", "repo-app"),
         ("other", "/repos/other", "repo-other"),
     ] {
-        let register = Command::WorkspaceRegister {
-            workspace_id: id.into(),
-            root: root.into(),
-        };
-        ok(run(&mut state, &format!("w-{id}"), register, 0));
+        ok(run(
+            &mut state,
+            &format!("w-{id}"),
+            records::workspace(id, root),
+            0,
+        ));
         let git = Command::ObserveWorkspaceGit {
             workspace_id: id.into(),
             repository_id: repository.into(),
@@ -52,13 +43,12 @@ fn renamed() -> State {
         ok(run(&mut state, &format!("g-{id}"), git, 0));
     }
     for (session, workspace) in [("alice", "tree"), ("bob", "main"), ("dave", "other")] {
-        let register = Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: workspace.into(),
-            parent: None,
-            headless: false,
-        };
-        ok(run(&mut state, &format!("s-{session}"), register, 0));
+        ok(run(
+            &mut state,
+            &format!("s-{session}"),
+            records::session(session, workspace),
+            0,
+        ));
     }
     let edit = Command::Observe {
         session_id: "alice".into(),
@@ -73,22 +63,17 @@ fn renamed() -> State {
     let notice = Command::ObserveInterface {
         workspace_id: "tree".into(),
         path: "src/config.rs".into(),
-        changes: vec![InterfaceChange {
-            name: "parse_config".into(),
-            kind: "function".into(),
-            change: "renamed".into(),
-            before: Some("pub fn parse_config(text: &str) -> usize".into()),
-            after: Some("pub fn load_config(text: &str) -> usize".into()),
-            after_name: Some("load_config".into()),
-            before_name: Some("parse_config".into()),
-            evidence: Some("same_body".into()),
-            before_path: None,
-            private: false,
-            before_arity: None,
-            after_arity: None,
-            before_count: None,
-            after_count: None,
-        }],
+        changes: vec![
+            Change {
+                before: Some("pub fn parse_config(text: &str) -> usize".into()),
+                after: Some("pub fn load_config(text: &str) -> usize".into()),
+                after_name: Some("load_config".into()),
+                before_name: Some("parse_config".into()),
+                evidence: Some("same_body".into()),
+                ..Change::default()
+            }
+            .of("parse_config", "function", "renamed"),
+        ],
         dependents: vec!["src/main.rs".into()],
     };
     ok(run(&mut state, "notice-1", notice, 20));

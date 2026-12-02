@@ -267,6 +267,7 @@ pub(super) fn index_worker(
     transfers: mpsc::Receiver<Transfer>,
     sender: mpsc::SyncSender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
+    generation: u64,
 ) {
     super::remote_worker::panic_in_thread_for_test();
     let mut index = match index {
@@ -283,7 +284,6 @@ pub(super) fn index_worker(
     let report_gate = std::env::var_os("LANGSPAN_TEST_INDEX_REPORT_GATE");
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
-    let mut anchor_checks: u64 = 0;
     let mut next_retain = Instant::now();
     // Each workspace's last complete scan: an import loads only files
     // it lists, so the next pass cannot report a loaded file removed.
@@ -349,7 +349,7 @@ pub(super) fn index_worker(
                     ask_as(
                         &sender,
                         Some(of.clone()),
-                        crate::ids::wire_id(
+                        super::coordinator_wire_id(
                             "interface",
                             &[
                                 &of.workspace_id,
@@ -359,6 +359,7 @@ pub(super) fn index_worker(
                                 &notice.before_digest,
                                 &notice.digest,
                                 &notice.pass.to_string(),
+                                &generation.to_string(),
                             ],
                         ),
                         Command::ObserveInterface {
@@ -373,18 +374,16 @@ pub(super) fn index_worker(
                 // after every pass. A new ID each time, since a recheck
                 // that changed something keeps a receipt; one that
                 // changed nothing writes nothing.
-                anchor_checks += 1;
                 ask_as(
                     &sender,
                     Some(of.clone()),
-                    crate::ids::wire_id(
+                    super::coordinator_wire_id(
                         "anchors",
                         &[
                             &of.workspace_id,
                             &of.revision.to_string(),
-                            &std::process::id().to_string(),
+                            &generation.to_string(),
                             &now_ms().to_string(),
-                            &anchor_checks.to_string(),
                         ],
                     ),
                     Command::ObserveNoteAnchors {

@@ -2,8 +2,7 @@
 
 **For:** a developer who has Claude Code, Codex or Cursor and wants to see
 LangSpan coordinate two agents.
-**Covers:** installing LangSpan, connecting your agents, seeing a refused edit
-without an agent, then two agents in one checkout. It takes about five
+**Covers:** installing LangSpan, connecting your agents and working in one checkout. It takes about five
 minutes.
 **Before you start:** you need macOS or Linux, Git, and one agent host that
 you have started at least once.
@@ -17,23 +16,43 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 ```
 
 The script checks the download against the release's `SHA256SUMS`. It
-installs `langspan` in `~/.local/bin` without root and doesn't run setup. If
+installs `langspan` in `~/.local/bin` without root and opens setup in a
+foreground interactive terminal. If
 the script prints a line that adds `~/.local/bin` to your `PATH`, run it. To
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
 ## 2. Connect your agents
 
-Start the guide.
+If the installer opened the guide, continue there. To open it again, run
+this from a checkout you use with your agents.
 
 ```shell
 langspan
 ```
 
-Choose **Connect my coding agents** and select your hosts. The guide shows
-one plan and asks once. Setup connects the hosts you choose,
-starts the coordinator as a login service, and runs `langspan doctor`. In
-Codex, review and trust the hooks with `/hooks`.
+When the guide suggests agents to set up, press Enter to review them. Use
+**Choose agents myself** to pick agents individually.
+When Claude Code's settings are ready, the suggested setup can also enable
+LangSpan's status line to show session and refusal counts. If you already
+use a custom status line, the guide keeps it.
+Review the files and coordinator setup, then approve the changes. The guide shows
+which settings are in place and whether LangSpan has seen the startup hook
+and a successful MCP briefing in this checkout. Follow the next step for
+your agent. In Codex, use `/hooks` to review and trust the LangSpan hooks.
+
+In a Git checkout, review the repository's landing settings if you want
+LangSpan to help integrate changes. The release branch comes from the chosen
+remote's default branch. Choose which existing branch agents land on and
+which command must pass before a push. To revisit these choices from that
+checkout, run `langspan setup repository`.
+
+At the end, choose whether to open the local dashboard. It shows agent
+sessions as they start. Keep that terminal open while you watch. You can
+also open the dashboard later with `langspan dashboard --open`.
+
+For a still welcome screen, set `LANGSPAN_NO_ANIMATION=1`. For plain
+text without color or animation, set `NO_COLOR=1`.
 
 To check the result at any time, run:
 
@@ -55,7 +74,31 @@ Nothing needs attention.
 A line that starts with `FIX` names the command that fixes it.
 [Troubleshooting](troubleshooting.md) explains each one.
 
-## 3. See a refusal without an agent
+## 3. Work with two agents
+
+In one checkout of a Git repository, open two agent sessions.
+
+1. Ask the first session to change a function, and leave its edit waiting at
+   the permission prompt.
+2. Ask the second session to change the same function. LangSpan names the
+   first session's work in the second session's context and refuses the
+   overlapping edit.
+3. Approve the first edit. Its hold ends, and the second session can retry.
+4. Ask each session to commit with `langspan commit --mine`. Each commit takes
+   only that session's lines.
+
+## Check that it worked
+
+1. Run `langspan status`. It lists the workspace and both sessions.
+2. Run `git log --stat -2`. Each of the two commits holds only its own
+   session's lines.
+3. Run `langspan dashboard --open`. The Live view shows both sessions, the
+   files each one edited, and the refused write.
+
+To see the dashboard before you run any agents, run
+`langspan dashboard --demo --open`, which shows labeled, simulated data.
+
+## Optional example without an agent
 
 To see the coordination loop before you open an agent, run:
 
@@ -84,30 +127,6 @@ Next: open two agent sessions in one Git repository and ask both to change the s
 Step 2 is the refusal. The hook returns that text to bob's agent, which can
 choose other work or retry. [How LangSpan works](concepts/how-langspan-works.md)
 draws the exchange.
-
-## 4. Try it with two agents
-
-In one checkout of a Git repository, open two agent sessions.
-
-1. Ask the first session to change a function, and leave its edit waiting at
-   the permission prompt.
-2. Ask the second session to change the same function. LangSpan names the
-   first session's work in the second session's context and refuses the
-   overlapping edit.
-3. Approve the first edit. Its hold ends, and the second session can retry.
-4. Ask each session to commit with `langspan commit --mine`. Each commit takes
-   only that session's lines.
-
-## Check that it worked
-
-1. Run `langspan status`. It lists the workspace and both sessions.
-2. Run `git log --stat -2`. Each of the two commits holds only its own
-   session's lines.
-3. Run `langspan dashboard --open`. The Live view shows both sessions, the
-   files each one edited, and the refused write.
-
-To see the dashboard before you run any agents, run
-`langspan dashboard --demo --open`, which shows labeled, simulated data.
 
 ## Next steps
 

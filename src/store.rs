@@ -58,8 +58,10 @@ mod scan;
 mod usage;
 
 pub(crate) use event_reader::{Committed, EventReader};
+pub use paging::event_fits_page;
 use paging::workspace_page;
 pub use report_reader::ReportReader;
+pub(crate) use scan::bound_scan_coverage;
 use sql::{
     COUNT_INDEXES, FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, INTENT_EVENT_INDEX,
     MOVES_INDEX, RETRACTED_INDEX,
@@ -186,6 +188,42 @@ fn shown_event(mut event: Event, stored: String) -> StoreResult<(Event, String)>
     redact_event(&mut event);
     let json = serde_json::to_string(&event)?;
     Ok((event, json))
+}
+
+/// Error text when an event's shown JSON exceeds the event-page budget (S11).
+const EVENT_TOO_LARGE_MESSAGE: &str =
+    "the resulting event exceeds the event-page transport budget; send a smaller request";
+
+/// Returned by `Store::commit_with_snapshot` when any event's shown JSON
+/// exceeds `paging::event_fits_page` (S11).
+#[derive(Debug)]
+struct EventTooLargeError;
+
+impl std::fmt::Display for EventTooLargeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}: {EVENT_TOO_LARGE_MESSAGE}",
+            langspan_core::ErrorCode::EventTooLarge.as_str()
+        )
+    }
+}
+
+impl std::error::Error for EventTooLargeError {}
+
+/// Serializes `events` for storage and refuses any event whose shown JSON
+/// exceeds `paging::event_fits_page` (S11) before any write occurs.
+fn encode_events_for_commit(events: &[Event]) -> StoreResult<Vec<String>> {
+    let mut encoded = Vec::with_capacity(events.len());
+    for event in events {
+        let stored = serde_json::to_string(event)?;
+        let (_, json) = shown_event(event.clone(), stored.clone())?;
+        if !paging::event_fits_page(json.len()) {
+            return Err(Box::new(EventTooLargeError));
+        }
+        encoded.push(stored);
+    }
+    Ok(encoded)
 }
 
 impl Store {
@@ -517,11 +555,23 @@ impl Store {
                         | Command::BetweenSteps { .. }
                         | Command::ObserveNoteAnchors { .. }
                 ) && decision.events.is_empty();
-                if !quiet {
-                    self.commit(
+                if !quiet
+                    && let Err(error) = self.commit(
                         &decision.events,
                         Some((request_id, original, &decision.outcome)),
-                    )?;
+                    )
+                {
+                    if error.is::<EventTooLargeError>() {
+                        return Ok(self.execution(
+                            Outcome::Error {
+                                code: langspan_core::ErrorCode::EventTooLarge.into(),
+                                message: EVENT_TOO_LARGE_MESSAGE.into(),
+                            },
+                            false,
+                            now_ms,
+                        ));
+                    }
+                    return Err(error);
                 }
                 decision.outcome
             }
@@ -628,6 +678,7 @@ impl Store {
         receipt: Option<(&str, &Command, &Outcome)>,
         snapshot: Option<(&str, &str, &str)>,
     ) -> StoreResult<()> {
+        let encoded = encode_events_for_commit(events)?;
         let mut next_state = self.state.clone();
         for event in events {
             apply(&mut next_state, event)?;
@@ -638,9 +689,8 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         // While older rows wait to be chained, new rows wait after them.
         let mut head = self.head.chained().map(str::to_owned);
-        for event in events {
-            let json = serde_json::to_string(event)?;
-            head = head.map(|head| chain::link(&head, &json));
+        for (event, json) in events.iter().zip(&encoded) {
+            head = head.map(|head| chain::link(&head, json));
             transaction.execute(
                 "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
                 params![json, recorded_at, head],

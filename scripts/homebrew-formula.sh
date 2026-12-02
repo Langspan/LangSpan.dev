@@ -80,6 +80,10 @@ class Langspan < Formula
     bin.install "langspan"
   end
 
+  def caveats
+    "To connect your coding agents, run: langspan"
+  end
+
   test do
     assert_equal "langspan #{version}", shell_output("#{bin}/langspan --version").strip
   end

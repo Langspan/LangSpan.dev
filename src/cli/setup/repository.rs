@@ -1,0 +1,246 @@
+//! Configure gated landings only when the owner supplies a repository and a gate.
+#[path = "repo_create.rs"]
+mod create;
+#[path = "repo_inspect.rs"]
+mod inspect;
+
+use crate::{Error, landing::gate};
+use std::path::Path;
+
+const POLICY: &str = ".langspan/land.json";
+const SCRIPT: &str = "scripts/land-gate.sh";
+
+fn input(prompt: &str, limit: usize) -> Result<String, Error> {
+    super::input(prompt, limit)?
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
+}
+
+fn yes(prompt: &str) -> Result<bool, Error> {
+    let answer = input(prompt, 32)?;
+    Ok(answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes"))
+}
+
+fn release(root: &Path, remote: &str) -> Result<(), Error> {
+    match inspect::remote_head(root, remote)? {
+        Some(name) => {
+            println!("  Release        {name} (Git host default cached at {remote}/HEAD)")
+        }
+        None => println!("  Release        Git host default unknown ({remote}/HEAD is unset)"),
+    }
+    println!("To change the release branch, set the default branch on your Git host.");
+    Ok(())
+}
+
+fn existing(root: &Path, config: &gate::Config, source: &str) -> Result<(), Error> {
+    println!("  Remote         {}", config.remote);
+    println!("  Integration    {} ({source})", config.onto);
+    release(root, &config.remote)?;
+    println!("  Landing check  {}", check_text(&config.gate)?);
+    println!("This repository already has a landing policy.");
+    Ok(())
+}
+
+fn plain_word(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-./:@=+,%".contains(&c))
+}
+
+fn command(line: &str) -> Option<Vec<String>> {
+    let words: Vec<String> = if line.starts_with('[') {
+        serde_json::from_str(line).ok()?
+    } else {
+        let words: Vec<_> = line.split_ascii_whitespace().collect();
+        if !words.iter().all(|word| plain_word(word)) {
+            return None;
+        }
+        words.into_iter().map(str::to_owned).collect()
+    };
+    words
+        .first()
+        .is_some_and(|word| !word.is_empty())
+        .then_some(words)
+}
+
+fn check_text(words: &[String]) -> Result<String, Error> {
+    if words.iter().all(|word| plain_word(word)) {
+        Ok(words.join(" "))
+    } else {
+        Ok(serde_json::to_string(words)?)
+    }
+}
+
+fn choose_gate(root: &Path, revision: &str) -> Result<Option<Vec<String>>, Error> {
+    let tracked = inspect::regular_blob(root, revision, SCRIPT)?;
+    let prompt = if tracked {
+        println!("  Suggested check   sh {SCRIPT} (tracked on the selected branch)");
+        "Landing check [use suggested] or q to skip > "
+    } else {
+        println!("Enter the command your project uses to check a change, such as make check.");
+        "Check command (Enter to skip) > "
+    };
+    loop {
+        let line = input(prompt, 4096)?;
+        if line == "q" || (line.is_empty() && !tracked) {
+            return Ok(None);
+        }
+        if line.is_empty() {
+            return Ok(Some(vec!["sh".into(), SCRIPT.into()]));
+        }
+        if let Some(words) = command(&line) {
+            return Ok(Some(words));
+        }
+        println!(
+            r#"For spaces or special characters, use a JSON list such as ["make","check all"]."#
+        );
+    }
+}
+
+fn choose_branch(
+    root: &Path,
+    remote: &str,
+    suggested: Option<&str>,
+) -> Result<Option<(String, String)>, Error> {
+    let prompt = match suggested {
+        Some(branch) => format!("Integration branch [{branch}] or q to skip > "),
+        None => "Integration branch (name an existing branch or q to skip) > ".to_owned(),
+    };
+    loop {
+        let line = input(&prompt, 256)?;
+        if line == "q" {
+            return Ok(None);
+        }
+        let name = if line.is_empty() {
+            suggested.unwrap_or("")
+        } else {
+            &line
+        };
+        if name.is_empty() {
+            return Ok(None);
+        }
+        if let Some(revision) = inspect::branch(root, remote, name)? {
+            return Ok(Some((name.to_owned(), revision)));
+        }
+        println!("Choose a branch that exists locally or under {remote}.");
+    }
+}
+
+pub(super) fn offer(root: &Path) -> Result<(), Error> {
+    // A directory called .git alone is not a working checkout.
+    if !crate::git::identity(root, inspect::deadline()).is_ok_and(|id| id.root == root) {
+        return Ok(());
+    }
+    super::heading("Repository setup");
+    println!(
+        "Use one shared checkout to coordinate edits, or one worktree per agent to isolate files."
+    );
+    let dir = root.join(".langspan");
+    if let Some(meta) = inspect::metadata(&dir)?
+        && !meta.is_dir()
+    {
+        return Err(".langspan must be a directory in this checkout.".into());
+    }
+    if let Some(policy) = inspect::policy_at(root, "HEAD")? {
+        return existing(root, &policy, "committed .langspan/land.json");
+    }
+    if let Some(bytes) = crate::install::read_bytes(&root.join(POLICY))? {
+        existing(
+            root,
+            &gate::parse(&bytes)?,
+            "working copy of .langspan/land.json",
+        )?;
+        println!("Landings use the committed policy on the integration branch.");
+        return Ok(());
+    }
+    if inspect::in_index(root)? {
+        println!("Git already tracks {POLICY}. Review the working copy with git status.");
+        return Ok(());
+    }
+    let remotes = inspect::remotes(root)?;
+    let default_remote = remotes
+        .iter()
+        .find(|name| *name == "origin")
+        .or_else(|| remotes.first());
+    let Some(mut remote) = default_remote.cloned() else {
+        println!(
+            "To configure gated landings, add a Git remote and run setup in this checkout again."
+        );
+        return Ok(());
+    };
+    if let Some(default) = inspect::remote_head(root, &remote)? {
+        let revision = format!("refs/remotes/{remote}/{default}");
+        if let Some(policy) = inspect::policy_at(root, &revision)? {
+            return existing(root, &policy, &format!("{revision}:{POLICY}"));
+        }
+    }
+    let mut candidate = inspect::suggestion(root, &remote)?;
+    if let Some((_, revision)) = &candidate
+        && let Some(policy) = inspect::policy_at(root, revision)?
+    {
+        return existing(root, &policy, &format!("{revision}:{POLICY}"));
+    }
+    println!("  Remote         {remote} (Git remote)");
+    release(root, &remote)?;
+    if let Some((branch, revision)) = &candidate {
+        println!("  Integration    {branch} ({revision})");
+    } else {
+        println!("  Integration    Choose an existing branch");
+    }
+    if !yes("Configure gated landings for this repository? [y/N] ")? {
+        return Ok(());
+    }
+    if remotes.len() > 1 {
+        println!("Available Git remotes: {}", remotes.join(", "));
+        let choice = input(&format!("Remote [{remote}] or q to skip > "), 256)?;
+        if choice == "q" {
+            return Ok(());
+        }
+        if !choice.is_empty() && choice != remote {
+            if !remotes.contains(&choice) {
+                return Err("Choose a listed Git remote and run setup again.".into());
+            }
+            remote = choice;
+            release(root, &remote)?;
+            candidate = inspect::suggestion(root, &remote)?;
+        }
+    }
+    let Some((onto, revision)) =
+        choose_branch(root, &remote, candidate.as_ref().map(|c| c.0.as_str()))?
+    else {
+        return Ok(());
+    };
+    if let Some(policy) = inspect::policy_at(root, &revision)? {
+        return existing(root, &policy, &format!("{revision}:{POLICY}"));
+    }
+    if inspect::remote_head(root, &remote)?.as_deref() == Some(onto.as_str()) {
+        println!("Landing on {onto} sends checked changes directly to the release branch.");
+        if !yes("Use the release branch for landings? [y/N] ")? {
+            return Ok(());
+        }
+    }
+    let Some(argv) = choose_gate(root, &revision)? else {
+        return Ok(());
+    };
+    let bytes = crate::install::json_bytes(
+        &serde_json::json!({"version":1,"onto":onto,"remote":remote,"gate":argv}),
+    )?;
+    let config = gate::parse(&bytes)?;
+    println!("  Create         {POLICY}");
+    println!("  Integration    {}/{}", config.remote, config.onto);
+    println!("  Landing check  {}", check_text(&config.gate)?);
+    println!("  Auto-promote   Off");
+    if yes("Create this landing policy? [y/N] ")? {
+        create::policy(root, &bytes)
+            .map_err(|error| format!("Could not create {POLICY}. {error}"))?;
+        println!(
+            "Created {POLICY}. Review and commit it on {} to use it.",
+            config.onto
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "repo_tests.rs"]
+mod tests;

@@ -8,17 +8,7 @@ use langspan_core::{
     AdoptReason, Command, Event, LeftWork, LivenessStatus, Outcome, ProcessIdentity, State, apply,
     decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{Brief, SessionEnd, SessionPrompt, run};
 
 fn events(state: &State, command: Command) -> Vec<Event> {
     decide(state, &command, "probe", 50).events
@@ -28,12 +18,7 @@ fn register(state: &mut State, session: &str, workspace: &str) {
     run(
         state,
         &format!("s-{session}"),
-        Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: workspace.into(),
-            parent: None,
-            headless: false,
-        },
+        records::session(session, workspace),
         0,
     );
 }
@@ -42,11 +27,7 @@ fn prompt(state: &mut State, session: &str, summary: &str) {
     run(
         state,
         &format!("p-{session}"),
-        Command::SessionPrompt {
-            session_id: session.into(),
-            summary: summary.into(),
-            line_digests: Vec::new(),
-        },
+        SessionPrompt::default().of(session, summary),
         1,
     );
 }
@@ -55,32 +36,20 @@ fn end(state: &mut State, session: &str) {
     run(
         state,
         &format!("e-{session}"),
-        Command::SessionEnd {
-            session_id: session.into(),
-            trail: None,
-        },
+        SessionEnd::default().of(session),
         2,
     );
 }
 
 /// Alice (ended), Bob and Carol in `work`; Dave (ended) in `other`.
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    for (workspace, root) in [("work", "/repos/work"), ("other", "/repos/other")] {
-        run(
-            &mut state,
-            &format!("w-{workspace}"),
-            Command::WorkspaceRegister {
-                workspace_id: workspace.into(),
-                root: root.into(),
-            },
-            0,
-        );
-    }
-    for session in ["alice", "bob", "carol"] {
-        register(&mut state, session, "work");
-    }
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob", "carol"]);
+    run(
+        &mut state,
+        "w-other",
+        records::workspace("other", "/repos/other"),
+        0,
+    );
     register(&mut state, "dave", "other");
     prompt(&mut state, "alice", "Fix the upload handler");
     end(&mut state, "alice");

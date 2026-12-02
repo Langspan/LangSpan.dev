@@ -78,11 +78,7 @@ pub(super) fn observe_repository(store: &mut Store, registered: Option<String>, 
         repository_id: crate::observer::repository_id(common_dir),
         branch_ref,
     };
-    let id = format!(
-        "register-git-{}-{now_ms}-{}",
-        state.generation(),
-        state.workspaces().len()
-    );
+    let id = super::internal_request_id("register-git", state.generation(), now_ms);
     let failure = match store.execute(&id, &command, &command, now_ms) {
         Ok(Execution {
             outcome: Outcome::Error { code, message },

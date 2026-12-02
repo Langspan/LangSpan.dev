@@ -2,9 +2,9 @@
   "name": "langspan",
   "version": "0.38.0",
   "private": true,
-  "description": "The LangSpan CLI: downloads the release binary for your platform, checks its SHA-256 and runs it.",
+  "description": "LangSpan: the shipping layer for AI coding agents. Installs the verified native CLI for macOS and Linux.",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/Langspan/LangSpan.dev",
+  "homepage": "https://langspan.dev/",
   "bugs": "https://github.com/Langspan/LangSpan.dev/issues",
   "publishConfig": {
     "access": "public",
@@ -37,5 +37,15 @@
   ],
   "engines": {
     "node": ">=18"
-  }
+  },
+  "keywords": [
+    "coding-agents",
+    "ai-agents",
+    "agent-coordination",
+    "software-delivery",
+    "integration",
+    "cli",
+    "mcp",
+    "git"
+  ]
 }

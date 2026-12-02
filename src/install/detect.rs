@@ -1,6 +1,6 @@
 //! Which agent hosts are on this machine and whether a LangSpan install
 //! covers each (roadmap A7). Detection only: it reads a host's
-//! configuration directory entry and LangSpan's own entries in the host's
+//! configuration and executable metadata and LangSpan's own entries in the host's
 //! hook and MCP files, bounded as `install` reads them, and never writes.
 //! `langspan hosts`, `doctor` and the daemon's hourly check all use it.
 
@@ -95,7 +95,7 @@ pub(crate) enum UserInstall {
 pub(crate) struct HostReport {
     pub(crate) name: &'static str,
     pub(crate) config_dir: PathBuf,
-    /// `null` when the directory could not be looked at.
+    /// `null` when the host's presence could not be established.
     pub(crate) present: Option<bool>,
     pub(crate) user_install: UserInstall,
     /// The command that installs it, where one is proposed.
@@ -111,12 +111,65 @@ impl HostReport {
     }
 }
 
-/// Hosts proposed for install without the owner naming them: those
-/// `install` chooses by itself. Antigravity is chosen only by name: its
-/// `~/.gemini` is also made by other tools, Gemini CLI among them. Gemini
-/// CLI is never proposed: its support is removed.
+/// Gemini CLI support was removed. Hermes uses a separately selected profile.
 fn proposed(vendor: Vendor) -> bool {
-    !matches!(vendor, Vendor::Gemini | Vendor::Antigravity)
+    Vendor::ALL.contains(&vendor)
+}
+
+/// Looks for host-owned directories or an executable without running the host.
+/// A missing marker is normal. If none is found, preserve the first error so
+/// an unreadable directory does not become a claim that the host is absent.
+pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, crate::Error> {
+    let mut error = None;
+    let mut matches = |path: &Path, executable: bool| match std::fs::metadata(path) {
+        Ok(metadata) if executable => crate::local::is_executable(&metadata),
+        Ok(metadata) => metadata.is_dir(),
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound && error.is_none() {
+                error = Some(format!("{}: {e}", path.display()));
+            }
+            false
+        }
+    };
+    if vendor == Vendor::Antigravity {
+        // Google names one data directory for each of the App, CLI and IDE.
+        // The parent .gemini and shared config directory also serve other tools.
+        let gemini = home.home.join(".gemini");
+        for dir in ["antigravity", "antigravity-cli", "antigravity-ide"] {
+            if matches(&gemini.join(dir), false) {
+                return Ok(true);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if matches(&home.home.join("Applications/Antigravity.app"), false)
+            || (!home.explicit() && matches(Path::new("/Applications/Antigravity.app"), false))
+        {
+            return Ok(true);
+        }
+    } else if matches(&home.files(vendor).config_dir, false) {
+        return Ok(true);
+    }
+    let binary = match vendor {
+        Vendor::ClaudeCode => Some("claude"),
+        Vendor::Codex => Some("codex"),
+        Vendor::Cursor => Some("cursor-agent"),
+        Vendor::Antigravity => Some("agy"),
+        _ => None,
+    };
+    if let Some(binary) = binary {
+        let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
+        if matches(&home.home.join(".local/bin").join(&name), true) {
+            return Ok(true);
+        }
+        if let Some(path) = home.env_path("PATH") {
+            for dir in std::env::split_paths(&path).filter(|dir| dir.is_absolute()) {
+                if matches(&dir.join(&name), true) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    error.map_or(Ok(false), |reason| Err(reason.into()))
 }
 
 /// The user-level install of a present host, read from LangSpan's own
@@ -156,6 +209,14 @@ fn user_install_of(
         // No MCP entry is written to its profile (ADR 0053).
         Vendor::Hermes => None,
     };
+    let same = install::same_directory;
+    if hooks.iter().any(|hook| !same(&hook.state_dir, state_dir))
+        || server
+            .as_ref()
+            .is_some_and(|server| !same(&server.state_dir, state_dir))
+    {
+        return Ok(UserInstall::OtherStateDir);
+    }
     let Some(first) = hooks.first() else {
         return Ok(if server.is_some() {
             UserInstall::Outdated
@@ -163,13 +224,9 @@ fn user_install_of(
             UserInstall::None
         });
     };
-    let same = install::same_directory;
-    if !same(&first.state_dir, state_dir) {
-        return Ok(UserInstall::OtherStateDir);
-    }
     let server_current = server
         .as_ref()
-        .is_some_and(|server| same(&server.state_dir, state_dir) && server.executable.is_file());
+        .is_some_and(|server| server.executable.is_file());
     Ok(
         if missing.is_empty() && first.executable.is_file() && server_current {
             UserInstall::Current
@@ -197,20 +254,23 @@ pub(crate) fn install_command(vendor: Vendor, home: &UserHome, state_dir: &Path)
 /// One host's report.
 pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> HostReport {
     let files = home.files(vendor);
-    let (present, user_install, error) = match std::fs::metadata(&files.config_dir) {
-        Ok(metadata) if metadata.is_dir() => match user_install_of(vendor, &files, state_dir) {
-            Ok(state) => (Some(true), state, None),
-            Err(error) => (Some(true), UserInstall::Unknown, Some(error.to_string())),
+    let native = native_present(vendor, home);
+    let (present, user_install, error) = match native {
+        Ok(false) if vendor != Vendor::Antigravity => (Some(false), UserInstall::None, None),
+        _ => match user_install_of(vendor, &files, state_dir) {
+            // An existing LangSpan install in Antigravity's shared configuration
+            // identifies the host even before it creates its own data directory.
+            Ok(state) if state != UserInstall::None => (Some(true), state, None),
+            Ok(state) => match native {
+                Ok(found) => (Some(found), state, None),
+                Err(e) => (None, UserInstall::Unknown, Some(e.to_string())),
+            },
+            Err(e) => (
+                native.ok().filter(|found| *found),
+                UserInstall::Unknown,
+                Some(e.to_string()),
+            ),
         },
-        Ok(_) => (Some(false), UserInstall::None, None),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            (Some(false), UserInstall::None, None)
-        }
-        Err(error) => (
-            None,
-            UserInstall::Unknown,
-            Some(format!("{}: {error}", files.config_dir.display())),
-        ),
     };
     let next_step = (present == Some(true)
         && matches!(user_install, UserInstall::None | UserInstall::Outdated)
@@ -246,13 +306,15 @@ pub(crate) fn not_installed(
         .iter()
         .filter(|report| report.not_installed())
         .filter_map(|report| Vendor::from_name(report.name))
-        .filter(|&vendor| {
-            proposed(vendor)
-                && !roots
-                    .iter()
-                    .any(|root| super::install_at(vendor, state_dir, root).is_some())
-        })
+        .filter(|&vendor| lacks_project_install(vendor, roots, state_dir))
         .collect()
+}
+
+pub(crate) fn lacks_project_install(vendor: Vendor, roots: &[PathBuf], state: &Path) -> bool {
+    proposed(vendor)
+        && !roots
+            .iter()
+            .any(|root| super::install_at(vendor, state, root).is_some())
 }
 
 /// One daemon check: the hosts to hold as not installed, and why any host
@@ -315,7 +377,7 @@ pub(crate) fn preview_command(host: &str, state_dir: &Path) -> String {
 /// coordinator at `state_dir`.
 pub(crate) fn status_line(host: &str, state_dir: &Path) -> String {
     format!(
-        "hosts: {host} has a configuration directory but no LangSpan hooks; run `{}` to preview, then add --apply",
+        "hosts: detected {host} without LangSpan hooks; run `{}` to preview, then add --apply",
         preview_command(host, state_dir)
     )
 }

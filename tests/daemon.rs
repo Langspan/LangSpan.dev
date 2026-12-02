@@ -639,3 +639,31 @@ fn without_the_test_setting_scans_are_at_least_two_seconds_apart() {
         "{seen} scans saw the file change in 3 s at the 2 s tick"
     );
 }
+
+#[test]
+fn a_no_op_registration_keeps_its_receipt_after_a_coordinator_crash() {
+    let mut f = Fixture::new();
+    f.start();
+    let register = Command::WorkspaceRegister {
+        workspace_id: "w".into(),
+        root: f.root.join("workspace").to_str().unwrap().into(),
+    };
+    let created = f.call("create", register.clone());
+    let repeated = f.call("repeat", register.clone());
+    assert!(matches!(created.outcome, Outcome::Workspace { .. }));
+    assert_eq!(repeated.outcome, created.outcome);
+    assert!(!repeated.replayed);
+
+    f.stop();
+    f.start();
+    let retry = f.call("repeat", register);
+    assert!(retry.replayed);
+    assert_eq!(retry.outcome, repeated.outcome);
+
+    let other = Command::WorkspaceRegister {
+        workspace_id: "other".into(),
+        root: f.root.to_str().unwrap().into(),
+    };
+    assert!(matches!(f.call("repeat", other).outcome,
+        Outcome::Error { code, .. } if code == "request_id_conflict"));
+}

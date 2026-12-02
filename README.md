@@ -4,7 +4,13 @@
   <img alt="LangSpan" src="docs/assets/brand/langspan-lockup-light.svg" width="288" height="80">
 </picture></h1>
 
-LangSpan lets several coding agents work in one checkout of a repository at the same time. Each agent learns what the others are editing, and LangSpan refuses an edit that overlaps another session's. Each agent commits only its own lines with `langspan commit --mine`.
+**The shipping layer for AI coding agents.**
+
+## Your agents write code faster. Get working software to customers sooner.
+
+AI coding agents can finish their tasks without producing one working feature. LangSpan helps close that gap. It coordinates agents and subagents in one checkout, catches conflicting edits, keeps each session's changes attributable, and tests the combined code before it lands.
+
+Keep Claude Code, Codex, Cursor, Antigravity, Git, and your existing CI. LangSpan sits between agent-generated changes and your delivery pipeline; it does **not** replace code review or deploy to production. [See how it works](https://langspan.dev/#how-it-works).
 
 [![Latest stable release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![Rust checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![Core license](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/LICENSE) [![Supported release platforms: macOS and Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/#start) [![Project website](https://img.shields.io/badge/website-langspan.dev-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/)
 
@@ -20,16 +26,14 @@ LangSpan lets several coding agents work in one checkout of a repository at the 
 You need macOS or Linux, Git, and Claude Code, Codex, Cursor or Antigravity. Install the latest release with Homebrew:
 
 ```shell
-brew install langspan/tap/langspan
+brew install langspan/tap/langspan && langspan
 ```
 
 Or install it with npm (Node.js 18 or later):
 
 ```shell
-npm install -g langspan
+npm install -g langspan && langspan
 ```
-
-To try LangSpan before you install it, run `npx langspan demo`: two example sessions edit one file, and LangSpan refuses the conflicting edit. It needs no agent configuration.
 
 Without Homebrew or npm, use the install script. It checks the download against the release's `SHA256SUMS` and installs `langspan` in `~/.local/bin`, without root:
 
@@ -37,15 +41,17 @@ Without Homebrew or npm, use the install script. It checks the download against 
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
-
-Choose which agents to connect, or try the demo first.
+The install script opens setup in an interactive terminal. To open the guide again, run this from the checkout you want your agents to use.
 
 ```shell
 langspan
 ```
 
-Choose **Connect my coding agents** to preview the settings files and coordinator setup. After approval, open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
+To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
+
+Press Enter when the guide suggests agents, or use **Choose agents myself** to pick them individually. Review and approve the files and coordinator setup, then open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
+
+In a Git checkout, the guide can also help configure where work lands. At the end, it offers to open your local dashboard so you can watch agents start work.
 
 Check that everything is connected:
 
@@ -55,9 +61,11 @@ langspan doctor
 
 Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
 
-Once LangSpan is installed, `langspan demo` runs the same demo. The [quickstart](docs/quickstart.md) shows its output, then walks you through two agents in one checkout.
+The [quickstart](docs/quickstart.md) walks you through working with two agents in one checkout. Its optional example also runs on its own with `langspan demo`, or with `npx langspan demo` before you install.
 
 ## The problem
+
+**Three agents said “done.” Your customer is still waiting.** Generating code is not the same as delivering working software. The work still has to fit together, pass checks, and reach a release.
 
 Two agents in one checkout both change `refresh()` in `src/session.rs`. If the second agent writes from the version it read before the first agent's change, it overwrites that change, and neither agent is told. Separate worktrees avoid the clash but defer it: each branch builds alone, and the combined build can fail at merge time.
 
@@ -70,7 +78,7 @@ editing now: "src/gate.rs"
 Command blocked by PreToolUse hook: LangSpan coordination conflict.
 ```
 
-## The result so far
+## What we've measured
 
 <!-- generated by scripts/gen-docs.py from docs/tables/readme-result.txt and docs/claims.json; edit those, not this text -->
 
@@ -107,13 +115,13 @@ flowchart LR
 
 ## What you get
 
-- **Briefings.** At session start and at each prompt, an agent gets a short summary of related work, including uncommitted edits.
-- **Refused overlaps.** The hook refuses an edit that overlaps another session's hold on a file or symbol, or that starts from a stale read, and names that session.
-- **Interface notices.** A local source index notices changed signatures, renames and removals. It matches names, not resolved types.
-- **Messages.** `langspan message --to-path` or `--to-symbol` reaches the sessions working on a file or a name.
-- **Your own commits.** `langspan commit --mine` commits only the lines this session wrote.
-- **Landing.** `langspan land` puts commits on an integration branch only when the repository's check passes, and a red branch stops landings.
-- **A live view.** `langspan dashboard --open` shows every session, its files and its held writes.
+- **Checks on the combined code.** `langspan land` tests the actual integration tree using your repository's gate. It pushes only after the check passes; a red branch blocks ordinary landings.
+- **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
+- **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
+- **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
+- **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
+- **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
+- **Visibility.** `langspan dashboard --open` shows agent activity, held writes, and delivery status.
 
 ![The Live view from a real run of two Claude Code sessions in one checkout: a red Write held card with a Held wire to the other session's edit of src/session.rs.](docs/assets/dashboard/live/held-write.png)
 
@@ -121,7 +129,7 @@ flowchart LR
 
 <a id="supported-agents"></a>
 
-Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigravity, name it with `--hosts`.
+Setup detects Claude Code, Codex, Cursor and Antigravity. It shows which agents already have LangSpan settings and offers to configure the others.
 
 | Host | Status |
 | --- | --- |

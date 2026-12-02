@@ -5,64 +5,26 @@
 mod records;
 
 use langspan_core::{
-    Briefing, Command, Event, FileState, Lease, LeaseStatus, NoteAnchor, ObservedFile, Outcome,
-    PathRegions, Region, SourceOrigin, State, ToolResult, apply, decide,
+    Briefing, Command, FileState, NoteAnchor, ObservedFile, Outcome, PathRegions, Region,
+    SourceOrigin, State, ToolResult,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    assert!(
-        !matches!(decision.outcome, Outcome::Error { .. }),
-        "{:?}",
-        decision.outcome
-    );
-    decision.outcome
-}
+use records::{Brief, Remember, run_ok as run};
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob", "carol"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("main", "/repos/app", &["alice", "bob", "carol"])
 }
 
 fn remember(state: &mut State, tags: &[&str]) {
     run(
         state,
         "note-7",
-        Command::Remember {
-            workspace_id: "main".into(),
+        Remember {
             author: Some("alice".into()),
-            text: "Token checks must stay constant-time.".into(),
             paths: vec!["src/auth.rs".into()],
-            symbol: None,
             tags: tags.iter().map(|tag| (*tag).into()).collect(),
-        },
+            ..Remember::default()
+        }
+        .of("main", "Token checks must stay constant-time."),
         10,
     );
 }
@@ -161,24 +123,18 @@ fn a_tripwire_for_another_file_does_not_fire_and_a_plain_note_is_unchanged() {
 fn lease(state: &mut State, id: &str, session: &str, path: &str, regions: Vec<Region>) {
     langspan_core::StatusRecord::Lease {
         key: id.into(),
-        lease: Lease {
-            lease_id: id.into(),
-            session_id: session.into(),
-            workspace_id: "main".into(),
+        lease: records::Lease {
             paths: vec![path.into()],
             generation: state.generation(),
             expires_at_ms: 1_000_000,
-            status: LeaseStatus::Active,
-            operation: None,
-            base_unknown: Vec::new(),
             regions: vec![PathRegions {
                 path: path.into(),
                 digest: "0".repeat(64),
                 regions,
             }],
-            renamed_to: Vec::new(),
-            rebased: Vec::new(),
-        },
+            ..records::Lease::default()
+        }
+        .of(id, session, "main"),
     }
     .apply(state)
     .unwrap();

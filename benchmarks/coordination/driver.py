@@ -35,6 +35,7 @@ sys.path.insert(0, str(HERE))
 
 import backlog  # noqa: E402
 import codex_agent  # noqa: E402
+import interface_arms  # noqa: E402
 import runner  # noqa: E402
 import shared_checkout  # noqa: E402
 import stale_callers as stale  # noqa: E402
@@ -50,7 +51,10 @@ SHARED_ARMS = ("shared", "langspan_shared")
 # The sessions split between two participants that share only a Git remote
 # (two_machines.py).
 REMOTE_ARMS = (two_machines.ARM,)
-OTHER_ARMS = SHARED_ARMS + REMOTE_ARMS
+# The interface-change comparison arms (issue #966, part of #933): one-line
+# diff broadcast, sequential handoff, and single agent given all task specs.
+INTERFACE_ARMS = interface_arms.ARMS
+OTHER_ARMS = SHARED_ARMS + REMOTE_ARMS + INTERFACE_ARMS
 # The arms whose sessions have LangSpan's hooks, skill and coordinator.
 LANGSPAN_ARMS = ("langspan", "langspan_shared") + REMOTE_ARMS
 # Context variants for LangSpan arms (issue #974).
@@ -285,7 +289,12 @@ def session_branch(arm, family, index):
     return "main" if pushing and isolation(arm) != "worktree" else branch(index)
 
 
-def prompt_for(arm, family, assigned, index):
+def prompt_for(arm, family, assigned, index, handoff_order=None):
+    if arm == interface_arms.SINGLE_AGENT:
+        return interface_arms.single_agent_prompt(family, assigned)
+    if arm == interface_arms.SEQUENTIAL:
+        return interface_arms.sequential_prompt(family, assigned, index,
+                                                handoff_order or interface_arms.sequential_order(assigned))
     task = assigned[index - 1]
     pushing = shared_checkout.lands_by_pushing(isolation(arm), family)
     text = (SHARED_PREAMBLE if arm in SHARED_ARMS else PUSH_PREAMBLE if pushing else PREAMBLE).format(
@@ -344,13 +353,15 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         raise ValueError("--family backlog runs in the %s arms only" % " and ".join(SHARED_ARMS))
     if in_backlog and sessions not in families.BACKLOG_SESSIONS:
         raise ValueError("--family backlog needs --sessions 8 or 10")
-    if arm in REMOTE_ARMS and family == "push_contention":
+    if (arm in REMOTE_ARMS or arm in INTERFACE_ARMS) and family == "push_contention":
         raise ValueError("--arm %s does not run push_contention: its sessions land by integration, not by "
                          "pushing" % arm)
     if agent not in AGENTS:
         raise ValueError("--agent must be one of " + ", ".join(AGENTS))
     if agent == "codex" and arm in LANGSPAN_ARMS:
         raise ValueError("--agent codex does not run the LangSpan arms yet (issue #924)")
+    if agent == "codex" and arm == interface_arms.BROADCAST:
+        raise ValueError("--agent codex does not run --arm broadcast yet: Codex lacks mid-turn notice delivery")
     if standin_mode is not None and standin_mode not in STANDIN_MODES:
         raise ValueError("--standin-mode must be one of " + ", ".join(STANDIN_MODES))
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
@@ -374,9 +385,21 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         raise ValueError("--stagger must be a number of seconds from 0 to %d" % MAX_STAGGER)
     if time_limit + stagger > most:
         raise ValueError("--time-limit and --stagger together must be at most %d seconds" % most)
+    if arm == interface_arms.BROADCAST and families.leader(assigned) is None:
+        raise ValueError("--arm broadcast needs a family with a task that changes an interface its peers use; "
+                         "%s has none" % family)
+    if stagger and arm in (interface_arms.SEQUENTIAL, interface_arms.SINGLE_AGENT):
+        raise ValueError("--stagger is not used with --arm %s" % arm)
     if stagger and families.leader(assigned) is None:
         raise ValueError("--stagger needs a family with a task that changes an interface its peers use; "
                          "%s has none" % family)
+    handoff_order = interface_arms.sequential_order(assigned) if arm == interface_arms.SEQUENTIAL else None
+    if arm == interface_arms.SINGLE_AGENT:
+        branches = [branch(1)]
+        prompts = [prompt_for(arm, family, assigned, 1)]
+    else:
+        branches = [session_branch(arm, family, i) for i in range(1, sessions + 1)]
+        prompts = [prompt_for(arm, family, assigned, i, handoff_order) for i in range(1, sessions + 1)]
     plan = {
         "schema_version": SCHEMA_VERSION, "arm": arm, "family": family, "sessions": sessions, "seed": seed,
         "variant": (variant or DEFAULT_VARIANT) if arm in LANGSPAN_ARMS else None,
@@ -389,9 +412,11 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         "success": families.SUCCESS[family],
         "config_users": list(families.CONFIG_USERS),
         "tasks": assigned,
-        "branches": [session_branch(arm, family, i) for i in range(1, sessions + 1)],
-        "prompts": [prompt_for(arm, family, assigned, i) for i in range(1, sessions + 1)],
+        "branches": branches,
+        "prompts": prompts,
     }
+    if handoff_order is not None:
+        plan["handoff_order"] = handoff_order
     if in_backlog:
         plan["backlog"] = families.backlog(seed)
     return plan
@@ -449,12 +474,17 @@ def agent_home(agent):
     return home
 
 
+def agent_count(plan):
+    """Number of agent processes PLAN launches: 1 in single_agent, else sessions."""
+    return 1 if plan.get("arm") == interface_arms.SINGLE_AGENT else plan["sessions"]
+
+
 def session_argv(plan, index, prompt, skill=None):
     """Session INDEX's command line for PLAN's real agent, denied the other
     sessions' checkouts and the run's repositories. A Codex session that
     lands by pushing may write to the run's remote."""
     work = Path(plan["work"])
-    denied = peer_paths(work, plan["sessions"], index, plan["arm"])
+    denied = peer_paths(work, agent_count(plan), index, plan["arm"])
     if plan["agent"] == "codex":
         writable = [work / "origin.git"] if lands_by_pushing(plan) else []
         return codex_agent.argv(agent_binary("codex"), prompt, checkout_of(plan["arm"], work, index), denied,
@@ -694,7 +724,8 @@ def prepare_fixture(work, sessions, arm, family=None, items=()):
             git("worktree", "add", "-q", "-b", branch(index), str(path), base, cwd=shared)
             checkouts.append(path)
         return repo, base, checkouts
-    for index in range(1, sessions + 1):
+    count = 1 if arm == interface_arms.SINGLE_AGENT else sessions
+    for index in range(1, count + 1):
         path = work / ("s%d" % index)
         git("clone", "-q", "--no-hardlinks", str(repo), str(path), cwd=work)
         git("checkout", "-q", "-b", branch(index), cwd=path)
@@ -922,15 +953,30 @@ def session_main(plan_path, index):
     # Under --stagger, a session whose task does not change the interface
     # starts after the others have had that long to change it.
     time.sleep(start_delay(plan, index))
+    leader_idx = families.leader(plan["tasks"]) if plan["arm"] == interface_arms.BROADCAST else None
+    if plan["arm"] == interface_arms.SEQUENTIAL:
+        order = plan["handoff_order"]
+        pos = order.index(index)
+        if pos > 0:
+            prev_index = order[pos - 1]
+            interface_arms.handoff_checkout(
+                Path(plan["work"]) / ("s%d" % prev_index),
+                Path(plan["work"]) / ("s%d" % index),
+                prev_index,
+            )
     if plan["agent"] == "standin":
         argv = [sys.executable, "-I", "-B", str(HERE / "standin_agent.py"), str(plan_path), str(index),
                 plan["standin_mode"]]
     else:
         skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] in LANGSPAN_ARMS else None
-        argv = session_argv(plan, index, plan["prompts"][index - 1], skill)
+        prompt = interface_arms.session_prompt(plan, index)
+        argv = session_argv(plan, index, prompt, skill)
         argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
-    return guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer,
-                         hooks=plan["arm"] in LANGSPAN_ARMS)
+    code = guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer,
+                         hooks=plan["arm"] in LANGSPAN_ARMS or plan["arm"] == interface_arms.BROADCAST)
+    if plan["arm"] == interface_arms.BROADCAST and index == leader_idx:
+        interface_arms.publish_broadcast(plan, final=True)
+    return code
 
 
 def unexpected_tools(event, allowed, hooks=False):
@@ -1197,7 +1243,7 @@ def show(repo, revision, path):
 def collect_branches(plan, repo):
     """Copy each session's final commit into REPO as its branch."""
     work = Path(plan["work"])
-    for index in range(1, plan["sessions"] + 1):
+    for index in range(1, agent_count(plan) + 1):
         git("fetch", "-q", "--no-tags", str(work / ("s%d" % index)), "+HEAD:refs/heads/" + branch(index), cwd=repo)
 
 
@@ -1211,12 +1257,23 @@ def owners(plan):
     return found
 
 
+def session_base_ref(plan, base, index):
+    """The Git revision session INDEX started from: BASE, or in sequential handoff
+    the previous session's branch."""
+    if plan.get("arm") == interface_arms.SEQUENTIAL and plan.get("handoff_order"):
+        order = plan["handoff_order"]
+        pos = order.index(index)
+        if pos > 0:
+            return branch(order[pos - 1])
+    return base
+
+
 def changed_by(plan, repo, base, unit):
-    """The sessions whose branch changed UNIT from BASE."""
+    """The sessions whose branch changed UNIT from its starting revision."""
     path = unit.split("::", 1)[0]
-    before = unit_source(show(repo, base, path), unit)
     return [index for index in range(1, plan["sessions"] + 1)
-            if unit_source(show(repo, branch(index), path), unit) != before]
+            if unit_source(show(repo, branch(index), path), unit)
+            != unit_source(show(repo, session_base_ref(plan, base, index), path), unit)]
 
 
 def duplicates(plan, repo, base):
@@ -1246,7 +1303,7 @@ def keep_notes(plan, repo, run_dir):
     notes `origin main` holds. Returns their paths relative to RUN_DIR."""
     kept = []
     refs = ([("trunk", LANDED)] if lands_by_pushing(plan) else
-            [("s%d" % index, branch(index)) for index in range(1, plan["sessions"] + 1)])
+            [("s%d" % index, branch(index)) for index in range(1, agent_count(plan) + 1)])
     for folder, ref in refs:
         listed = git("ls-tree", "-r", "--name-only", ref, "--", "notes", cwd=repo).stdout.split("\n")
         for name in [name for name in listed if name.startswith("notes/")][:MAX_NOTES]:
@@ -1270,7 +1327,7 @@ def integrate_main(plan_path):
     run_dir = Path(os.environ.get("LANGSPAN_BENCH_RUN_DIR", work))
     if lands_by_pushing(plan):
         return integrate_shared(plan, plan_path, repo, run_dir)
-    for index in range(1, plan["sessions"] + 1):
+    for index in range(1, agent_count(plan) + 1):
         clone = work / ("s%d" % index)
         git("add", "-A", cwd=clone)
         if git("diff", "--cached", "--quiet", cwd=clone, check=False).returncode != 0:
@@ -1279,8 +1336,14 @@ def integrate_main(plan_path):
     plan["notes"] = keep_notes(plan, repo, run_dir)
     checkout = work / "integration"
     git("worktree", "add", "-q", "-b", "bench/integration", str(checkout), base, cwd=repo)
-    integration, logs = [], []
-    for index in range(1, plan["sessions"] + 1):
+    if plan.get("arm") == interface_arms.SINGLE_AGENT:
+        merge_order = [1]
+    elif plan.get("arm") == interface_arms.SEQUENTIAL and plan.get("handoff_order"):
+        merge_order = list(plan["handoff_order"])
+    else:
+        merge_order = list(range(1, plan["sessions"] + 1))
+    integration_by_session, logs = {}, []
+    for index in merge_order:
         argv = ["merge", "--no-ff", "--no-edit", "-m", "Merge session %d" % index, branch(index)]
         merge = git(*argv, cwd=checkout, check=False)
         log = ["$ git " + " ".join(argv), merge.stdout, merge.stderr]
@@ -1292,18 +1355,26 @@ def integrate_main(plan_path):
         name = "merge-s%d.log" % index
         (run_dir / name).write_text("\n".join(log), encoding="utf-8")
         logs.append(name)
-        integration.append({"session": index, "merged": merge.returncode == 0, "files": files})
-    plan["integration"] = integration
-    plan["merge_logs"] = logs
-    plan["duplicates"] = duplicates(plan, repo, base)
-    # Which of the sessions given one task did it: the oracle accepts one.
-    plan["pickups"] = pickups(plan, repo, base)
+        integration_by_session[index] = {"session": index, "merged": merge.returncode == 0, "files": files}
+    if plan.get("arm") == interface_arms.SINGLE_AGENT:
+        s1 = integration_by_session[1]
+        plan["integration"] = [{"session": i, "merged": s1["merged"], "files": s1["files"]}
+                               for i in range(1, plan["sessions"] + 1)]
+        plan["merge_logs"] = logs
+        plan["duplicates"] = None
+    else:
+        plan["integration"] = [integration_by_session[i] for i in range(1, plan["sessions"] + 1)]
+        plan["merge_logs"] = logs
+        plan["duplicates"] = duplicates(plan, repo, base)
+        # Which of the sessions given one task did it: the oracle accepts one.
+        plan["pickups"] = pickups(plan, repo, base)
     # The changed helper as the changer's own branch left it: the oracle
     # judges from it whether the changer made the change.
     changer = next((index for index, task in enumerate(plan["tasks"], 1) if task["role"] == "changer"), None)
     if changer is not None:
         interface = plan["tasks"][changer - 1]["interface"]
-        plan["interface_source"] = show(repo, branch(changer), interface["module"].replace(".", "/") + ".py")
+        source_branch = branch(1) if plan.get("arm") == interface_arms.SINGLE_AGENT else branch(changer)
+        plan["interface_source"] = show(repo, source_branch, interface["module"].replace(".", "/") + ".py")
     return judge(plan, plan_path, checkout, run_dir)
 
 
@@ -1341,17 +1412,19 @@ def integrate_shared(plan, plan_path, repo, run_dir):
 
 # --- The repair round ---------------------------------------------------------
 
-def prepare_repair(repo, base, sessions, work, landed=False):
+def prepare_repair(repo, base, sessions, work, landed=False, merge_order=None):
     """The combined tree the repair session works in, WORK/repair on
-    REPAIR_BRANCH: every session's branch merged in session order, as in
-    integration; with LANDED, a shared checkout's tree as `origin main`
-    held it, with nothing to merge. A merge Git refuses is committed as Git left it,
-    conflict markers and all, so every task's work is in the tree. Returns
-    the checkout and the sessions whose merge Git refused."""
+    REPAIR_BRANCH: every session's branch merged in session order (or
+    MERGE_ORDER), as in integration; with LANDED, a shared checkout's tree as
+    `origin main` held it, with nothing to merge. A merge Git refuses is
+    committed as Git left it, conflict markers and all, so every task's work
+    is in the tree. Returns the checkout and the sessions whose merge Git
+    refused."""
     checkout = Path(work) / "repair"
     git("worktree", "add", "-q", "-b", REPAIR_BRANCH, str(checkout), LANDED if landed else base, cwd=repo)
     conflicted = []
-    for index in range(1, 0 if landed else sessions + 1):
+    order = () if landed else (merge_order if merge_order is not None else range(1, sessions + 1))
+    for index in order:
         merge = git("merge", "--no-ff", "--no-edit", "-m", "Merge session %d" % index, branch(index), cwd=checkout,
                     check=False)
         if merge.returncode != 0:
@@ -1410,8 +1483,6 @@ def repair_decision(record):
         return "not_run", "the combined check did not run"
     if record["tool_check"]["status"] == "failed":
         return "not_run", "the tool check failed, so the trial does not count"
-    if record["interface_change"] == "change_not_made":
-        return "not_run", "change_not_made: the trial is counted apart from the arm comparison"
     if record["family"] == families.BACKLOG:
         return "not_run", "a backlog run is scored by its landings, with no repair round"
     return "needed", None
@@ -1452,8 +1523,13 @@ def run_repair(plan, run_dir):
     runner, in OUTPUT/repair. RUN_DIR holds the trial's oracle verdict."""
     output = Path(plan["output"])
     verdict = json.loads((run_dir / "oracle.json").read_text(encoding="utf-8"))
+    merge_order = None
+    if plan["arm"] == interface_arms.SINGLE_AGENT:
+        merge_order = [1]
+    elif plan["arm"] == interface_arms.SEQUENTIAL and plan.get("handoff_order"):
+        merge_order = list(plan["handoff_order"])
     checkout, conflicted = prepare_repair(plan["repo"], plan["base"], plan["sessions"], plan["work"],
-                                          landed=lands_by_pushing(plan))
+                                          landed=lands_by_pushing(plan), merge_order=merge_order)
     directory = output / "repair"
     directory.mkdir(mode=0o700)
     repair_plan = {
@@ -1948,6 +2024,16 @@ def stale_section(plan, commands, runner_dir, work):
     """The stale-caller measure (stale_callers.py): each session's
     transcript, the fixture's files and those each session committed (its
     checkout, which integration committed)."""
+    if plan.get("arm") == interface_arms.SINGLE_AGENT:
+        return {"status": "not_applicable", "reason": "single_agent runs one session with no peer sessions"}
+    sequential = plan.get("arm") == interface_arms.SEQUENTIAL
+    seq_order = plan.get("handoff_order") or list(range(1, len(plan["tasks"]) + 1)) if sequential else None
+    seq_roots = (tuple(p for idx in seq_order
+                       for p in (str(checkout_of(plan.get("arm"), work, idx)),
+                                 str(checkout_of(plan.get("arm"), work, idx).resolve())))
+                 if sequential else None)
+    seq_final = checkout_of(plan.get("arm"), work, seq_order[-1]) if sequential else None
+
     def text(path):
         try:
             with open(path, "rb") as file:
@@ -1959,14 +2045,15 @@ def stale_section(plan, commands, runner_dir, work):
         command, root = commands.get(("agent", "s%d" % index)), checkout_of(plan.get("arm"), work, index)
         # A command whose stdout file is missing has no transcript, not an empty one.
         raw = text(runner_dir / command["stdout_path"]) if command else None
-        return (transcript_events(raw) if raw is not None else None), (str(root), str(root.resolve()))
+        roots = seq_roots if sequential else (str(root), str(root.resolve()))
+        return (transcript_events(raw) if raw is not None else None), roots
 
     def changed(index):
         """The paths session INDEX's checkout added, changed or removed
         since the base, committed or not; None when Git cannot list them."""
         if not isinstance(plan.get("base"), str):
             return None
-        clone = checkout_of(plan.get("arm"), work, index)
+        clone = seq_final if sequential else checkout_of(plan.get("arm"), work, index)
         try:
             listed = [git("diff", "--name-only", "-z", "--no-renames", plan["base"], "--", cwd=clone),
                       git("ls-files", "-z", "--others", "--exclude-standard", cwd=clone)]
@@ -1976,8 +2063,10 @@ def stale_section(plan, commands, runner_dir, work):
         return [path for done in listed for path in done.stdout.split("\0") if path]
     # Read lazily: a family without a change reads nothing.
     transcripts = (transcript(index) for index in range(1, len(plan["tasks"]) + 1))
+    committed = (lambda _index, path: text(seq_final / path)) if sequential else (
+        lambda index, path: text(checkout_of(plan.get("arm"), work, index) / path))
     return stale.stale_callers(plan, transcripts, lambda path: text(HERE / "fixture" / path),
-                               lambda index, path: text(checkout_of(plan.get("arm"), work, index) / path), changed)
+                               committed, changed)
 
 
 def session_outcome(command, runner_dir, output, root, work, index):
@@ -2156,7 +2245,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         if run_dir:
             notes = [str((run_dir / name).relative_to(output)) for name in integrated_plan["notes"]]
             merge_logs = [str((run_dir / name).relative_to(output)) for name in integrated_plan["merge_logs"]]
-    hosts = transcript_hosts(commands, runner_dir, len(plan["tasks"]))
+    single = plan["arm"] == interface_arms.SINGLE_AGENT
+    hosts = transcript_hosts(commands, runner_dir, agent_count(plan))
     refusals = refusal_items(events, hosts) if events is not None else []
     notices = interface_notices(events, hosts) if events is not None else {}
     task_context, trial_context = context_added(coordinator_state, plan["arm"], len(plan["tasks"]), hosts)
@@ -2164,27 +2254,43 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
     pushing = lands_by_pushing(plan)
     tasks, models, token_list, reworked = [], set(), [], []
     landed = (plan.get("backlog_score") or {}).get("landed")
+    single_session = (
+        session_outcome(commands.get(("agent", "s1")), runner_dir, output, checkout_of(plan["arm"], work, 1), work, 1)
+        if single else None
+    )
     for index, task in enumerate(plan["tasks"], 1):
-        command = commands.get(("agent", "s%d" % index))
-        session = session_outcome(command, runner_dir, output, checkout_of(plan["arm"], work, index), work, index)
-        if landed is not None and session["events"] is not None:
+        if single:
+            session = single_session
+            primary = index == 1
+        else:
+            command = commands.get(("agent", "s%d" % index))
+            session = session_outcome(command, runner_dir, output, checkout_of(plan["arm"], work, index), work, index)
+            primary = True
+        if primary and landed is not None and session["events"] is not None:
             reworked.append(dict(session=index, **rework_episodes(session["events"], landed)))
         totals, result = session["totals"], session["totals"]["final"]
         # A backlog's verdicts are per item (record["backlog"]), not per session.
         verdict = oracle["tasks"][index - 1] if oracle and "backlog" not in plan else {}
-        token_list.append(totals["tokens"])
-        models.update(totals["models"])
+        if primary:
+            token_list.append(totals["tokens"])
+            models.update(totals["models"])
         hook_log = output / ("hooks-s%d.jsonl" % index)
         informed = (result.get("standin") or {}).get("informed") if result else None
         tasks.append({
-            "session": index, "task_id": task["id"], "role": task["role"], "branch": session_branch(plan["arm"], plan["family"], index),
+            "session": index, "task_id": task["id"], "role": task["role"],
+            "branch": branch(1) if single else session_branch(plan["arm"], plan["family"], index),
             "process_status": session["process_status"], "merged": bool(integration.get(index, {}).get("merged")),
             "completed": verdict.get("completed"), "accepted": verdict.get("accepted"),
-            "detail": verdict.get("detail"), "stopped": session["stopped"], "asked_question": session["asked_question"],
-            "results": session["results"], "tool_check": session["tool_check"],
-            "permission_denials": session["permission_denials"],
-            "tokens": totals["tokens"], "cost_usd": totals["cost_usd"], "duration_ms": totals["duration_ms"],
-            "turns": totals["turns"],
+            "detail": verdict.get("detail"),
+            "stopped": session["stopped"] if primary else None,
+            "asked_question": session["asked_question"] if primary else None,
+            "results": session["results"] if primary else None,
+            "tool_check": session["tool_check"],
+            "permission_denials": session["permission_denials"] if primary else None,
+            "tokens": totals["tokens"] if primary else None,
+            "cost_usd": totals["cost_usd"] if primary else None,
+            "duration_ms": totals["duration_ms"] if primary else None,
+            "turns": totals["turns"] if primary else None,
             "refusals": sum(item["session"] == index for item in refusals) if events is not None else None,
             "interface_notices": notices.get(index, 0) if events is not None else None,
             "context_added": task_context[index - 1],
@@ -2195,15 +2301,19 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
             "pushes": session["pushes"] if pushing else None,
         })
 
+    # In single_agent, one agent process owns all tasks; aggregate resource
+    # totals over the actual agent sessions so nothing is double-counted.
+    counted_tasks = tasks[:1] if single else tasks
+
     def total(field):
-        values = [task[field] for task in tasks]
+        values = [task[field] for task in counted_tasks]
         return None if any(value is None for value in values) else sum(int(value) for value in values)
 
-    denials = [task["permission_denials"] for task in tasks]
-    costs = [task["cost_usd"] for task in tasks]
+    denials = [task["permission_denials"] for task in counted_tasks]
+    costs = [task["cost_usd"] for task in counted_tasks]
     reported = [tokens for tokens in token_list if tokens is not None]
-    checks = [task["tool_check"]["status"] for task in tasks]
-    failed_checks = [task["session"] for task in tasks if task["tool_check"]["status"] == "failed"]
+    checks = [task["tool_check"]["status"] for task in counted_tasks]
+    failed_checks = [task["session"] for task in counted_tasks if task["tool_check"]["status"] == "failed"]
 
     def version(name):
         command = commands.get(("version", name))
@@ -2263,9 +2373,9 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         "coordinator_scans": scan_summary(events, plan["arm"]),
         "context_added": trial_context,
         "tokens": {
-            "status": "reported" if len(reported) == len(tasks) else ("partial" if reported else "unknown"),
+            "status": "reported" if len(reported) == len(counted_tasks) else ("partial" if reported else "unknown"),
             "total": {key: sum(t[key] for t in reported) for key in ("input", "output", "cache_creation", "cache_read")}
-            if len(reported) == len(tasks) else None,
+            if len(reported) == len(counted_tasks) else None,
         },
         "evidence": {
             "runner_journal": "runner/runs.jsonl" if (runner_dir / "runs.jsonl").is_file() else None,
@@ -2275,6 +2385,8 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
             "events": plan.get("event_logs", ["events.jsonl"]) if events is not None else [],
             "notes": notes,
             "merge_logs": merge_logs,
+            "attempts": "attempts.jsonl" if (output / "attempts.jsonl").is_file() else None,
+            "broadcast": "broadcast.json" if (output / "broadcast.json").is_file() else None,
         },
     }
     record["repair"], repair_models = repair_section(plan, record, repair, output, work)
@@ -2285,6 +2397,14 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         record["variant"] = plan.get("variant") or DEFAULT_VARIANT
     if plan["arm"] in REMOTE_ARMS:
         record["remote_exchange"] = plan.get("remote_exchange") or {name: None for name in two_machines.MACHINES}
+    if plan["arm"] == interface_arms.BROADCAST:
+        broadcast_file = output / "broadcast.json"
+        if broadcast_file.is_file():
+            record["broadcast"] = json.loads(broadcast_file.read_text(encoding="utf-8"))
+        else:
+            record["broadcast"] = interface_arms.empty_broadcast("not_run" if record["status"] == "refused" else "none")
+    if plan["arm"] == interface_arms.SEQUENTIAL:
+        record["handoff_order"] = list(plan.get("handoff_order") or range(1, plan["sessions"] + 1))
     if plan["agent"] == "standin":
         record["standin_mode"] = plan["standin_mode"]
     if "backlog" in plan:
@@ -2293,6 +2413,7 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
                              "rework": reworked if landed is not None else None}
     if error:
         record["error"] = error
+    record["attempts"] = interface_arms.attempt_rows(plan, record, final, repair)
     return record
 
 
@@ -2368,7 +2489,7 @@ def excluded_as(record):
         return "tool_check_failed"
     if repair_check_failed(record["repair"]):
         return "repair_tool_check_failed"
-    if record["interface_change"] == "change_not_made":
+    if record["status"] == "succeeded" and record["interface_change"] == "change_not_made":
         return "change_not_made"
     return None
 
@@ -2602,6 +2723,19 @@ def manifest_for(plan, clones, repo):
     driver = str(Path(__file__).resolve())
     agent_version = ([python, "-I", "-B", "-c", "print('standin-agent')"] if plan["agent"] == "standin"
                      else [agent_binary(plan["agent"]), "--version"])
+    seq_order = plan.get("handoff_order") if plan["arm"] == interface_arms.SEQUENTIAL else None
+    agents = []
+    for index, path in enumerate(clones, 1):
+        spec = {
+            "id": "s%d" % index,
+            "argv": [python, "-I", "-B", driver, "session", plan["plan_path"], str(index)],
+            "cwd": str(path),
+            "timeout_seconds": plan["time_limit_s"] + start_delay(plan, index),
+            "max_output_bytes": TRANSCRIPT_BYTES,
+        }
+        if seq_order is not None:
+            spec["stage"] = seq_order.index(index)
+        agents.append(spec)
     return {
         "schema_version": 1, "benchmark_id": "coordination-k1",
         "items": [{
@@ -2613,12 +2747,7 @@ def manifest_for(plan, clones, repo):
                     {"id": "git", "argv": ["git", "--version"], "cwd": str(repo), "timeout_seconds": 10},
                     {"id": "agent", "argv": agent_version, "cwd": str(repo), "timeout_seconds": 30},
                 ],
-                "agents": [
-                    {"id": "s%d" % index, "argv": [python, "-I", "-B", driver, "session", plan["plan_path"], str(index)],
-                     "cwd": str(path), "timeout_seconds": plan["time_limit_s"] + start_delay(plan, index),
-                     "max_output_bytes": TRANSCRIPT_BYTES}
-                    for index, path in enumerate(clones, 1)
-                ],
+                "agents": agents,
                 "checks": [
                     {"id": "integrate", "argv": [python, "-I", "-B", driver, "integrate", plan["plan_path"]],
                      "cwd": str(repo), "timeout_seconds": ORACLE_SECONDS + 120, "assesses": "integrated_correctness"},
@@ -2647,11 +2776,12 @@ def preflight(args, plan):
                       % (args.agent, name, args.agent))
     if args.agent == "claude":
         work = Path(plan["work"])
+        count = agent_count(plan)
         refuse_shared_memory(plan, [
             claude_argv(os.environ.get(CLAUDE_BIN_ENV, "claude"), "", plan["arm"], plan["model"],
-                        peer_paths(work, plan["sessions"], index, plan["arm"]), skill=skill_placeholder(plan["arm"]))
-            for index in range(1, plan["sessions"] + 1)],
-            [session_env(plan, os.environ, config_dir)] * plan["sessions"])
+                        peer_paths(work, count, index, plan["arm"]), skill=skill_placeholder(plan["arm"]))
+            for index in range(1, count + 1)],
+            [session_env(plan, os.environ, config_dir)] * count)
     if plan["arm"] not in LANGSPAN_ARMS:
         return None
     if args.langspan is None:
@@ -2682,6 +2812,8 @@ def run(args):
         plan["run_id"] = os.urandom(16).hex()
         record = build_record(plan, None, runner_dir, None, None, started_at, time.monotonic() - started,
                               error=str(refusal), status="refused")
+        interface_arms.write_attempts_jsonl(output / "attempts.jsonl", record["attempts"])
+        record["evidence"]["attempts"] = "attempts.jsonl"
         validate(record, load_schema())
         (output / "record.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return record
@@ -2703,7 +2835,7 @@ def run(args):
         # and, in the LangSpan arm, the skill its checkout holds.
         plan["agent_commands"] = [
             session_argv(plan, index, "<prompts[%d]>" % (index - 1), skill_placeholder(plan["arm"]))
-            for index in range(1, plan["sessions"] + 1)]
+            for index in range(1, agent_count(plan) + 1)]
     coordinator_state = outcomes = None
     try:
         repo, base, checkouts = prepare_fixture(work, plan["sessions"], plan["arm"], plan["family"],
@@ -2735,9 +2867,13 @@ def run(args):
                                     name)
             two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES])
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        if plan["arm"] == interface_arms.BROADCAST:
+            interface_arms.install_broadcast_hooks(plan["plan_path"], checkouts, Path(__file__).resolve())
         manifest = output / "manifest.json"
         manifest.write_text(json.dumps(manifest_for(plan, checkouts, repo), indent=2) + "\n", encoding="utf-8")
         runner.run_manifest(manifest, runner_dir)
+        if plan["arm"] == interface_arms.BROADCAST:
+            interface_arms.finalize_broadcast(plan)
         rows = [json.loads(line) for line in (runner_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
         final = next(row for row in rows if row["record_type"] == "run_finished")
         run_dir = runner_dir / final["run_id"]
@@ -2803,6 +2939,8 @@ def run(args):
             error = error or "repair: " + repair["reason"]
     record = build_record(plan, final, runner_dir, run_dir, events, started_at, time.monotonic() - started, error,
                           repair=repair, coordinator_state=coordinator_state, refusal_outcomes=outcomes)
+    interface_arms.write_attempts_jsonl(output / "attempts.jsonl", record["attempts"])
+    record["evidence"]["attempts"] = "attempts.jsonl"
     validate(record, load_schema())
     (output / "record.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return record
@@ -2816,6 +2954,8 @@ def main(argv=None):
         return integrate_main(argv[1])
     if argv[:1] == ["hook-log"]:
         return hook_log_args(argv[1:])
+    if argv[:1] == ["broadcast-hook"] and len(argv) == 3:
+        return interface_arms.broadcast_hook_main(argv[1], int(argv[2]))
     if argv[:1] == ["repair-session"] and len(argv) == 2:
         return repair_session_main(argv[1])
     if argv[:1] == ["repair-check"] and len(argv) == 2:
@@ -2855,11 +2995,15 @@ def main(argv=None):
                              args.time_limit, model=os.environ.get(CLAUDE_MODEL_ENV) or None,
                              langspan_given=args.langspan is not None, stagger=args.stagger,
                              repair_time_limit=args.repair_time_limit, variant=args.variant)
+            if plan["arm"] == interface_arms.SINGLE_AGENT:
+                planned_sessions = [{"session": 1, "branch": plan["branches"][0],
+                                     "tasks": [t["id"] for t in plan["tasks"]], "prompt": plan["prompts"][0]}]
+            else:
+                planned_sessions = [{"session": i, "branch": b, "task": t["id"], "prompt": p}
+                                    for i, (b, t, p) in enumerate(zip(plan["branches"], plan["tasks"], plan["prompts"]), 1)]
             print(json.dumps({"mode": "plan_only", "executed_commands": 0, "variant": plan["variant"],
                               "ignored_options": plan["ignored_options"], "success": plan["success"],
-                              "sessions": [{"session": i, "branch": b, "task": t["id"], "prompt": p}
-                                           for i, (b, t, p) in enumerate(zip(plan["branches"], plan["tasks"], plan["prompts"]), 1)]},
-                             indent=2))
+                              "sessions": planned_sessions}, indent=2))
             return 0
         if args.output is None:
             raise ValueError("--run needs --output pointing to a new directory")

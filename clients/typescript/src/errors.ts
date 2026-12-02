@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   "coordination_unavailable",
   "different_repository",
   "different_task",
+  "event_too_large",
   "index_export_failed",
   "index_import_refused",
   "index_unavailable",

@@ -34,6 +34,7 @@ esac
 
 /// The stand-in host: one record folder per process.
 const CLAUDE: &str = r#"#!/bin/sh
+printf '%s\n' "$$" >> "$DISPATCH_TEST_RECORD/claude-starts"
 out="$DISPATCH_TEST_RECORD/agent-$$"
 mkdir -p "$out"
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$out/args"
@@ -322,11 +323,15 @@ case "$1" in
   *) exit 100 ;;
 esac
 "#;
-    let worker = CLAUDE.replace("$CLAUDE_CONFIG_DIR", "$CODEX_HOME");
+    let worker = CLAUDE
+        .replace("$CLAUDE_CONFIG_DIR", "$CODEX_HOME")
+        .replace("claude-starts", "codex-starts");
     fs::write(&executable, format!("{stub}\n{worker}")).unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     let dir = world.base.join("agents");
-    for bad_home in [None, Some(Path::new("relative"))] {
+    let home = std::env::var("HOME").unwrap();
+    let own_codex = PathBuf::from(home).join(".codex");
+    for bad_home in [None, Some(Path::new("relative")), Some(own_codex.as_path())] {
         let refused = world.langspan_in(&run, &[], bad_home);
         assert!(!refused.status.success());
         assert!(String::from_utf8_lossy(&refused.stderr).contains("CODEX_HOME"));
@@ -342,6 +347,10 @@ esac
             "{refused:?}"
         );
     }
+    assert!(
+        !world.base.join("record/claude-starts").exists(),
+        "missing sign-in or sandbox must produce zero starts on another provider"
+    );
     assert!(world.agents(0).is_empty());
     assert!(world.records().is_empty());
     fs::write(dir.join("sandbox-ready"), "").unwrap();
@@ -355,12 +364,20 @@ esac
     );
     assert!(args.starts_with("exec\n"), "{args}");
     assert!(
-        args.contains("model_provider=\"openai\"") && args.contains("features.network_proxy=true"),
+        args.contains("model_provider=\"openai\"")
+            && args.contains("features.network_proxy=true")
+            && args.contains("features.hooks=true")
+            && args.contains("domains={}")
+            && args.contains("unix_sockets={"),
         "{args}"
     );
     assert!(
         args.contains("test-openai-model") && !args.contains("opus"),
         "{args}"
+    );
+    assert!(
+        !world.base.join("record/claude-starts").exists(),
+        "Codex queue must never start Claude Code"
     );
     assert_eq!(world.records()[0]["host"], "codex");
     let retry = world.langspan(&run, &["--strong-model", "test-strong-model"]);
@@ -370,6 +387,534 @@ esac
     assert_eq!(records[1]["host"], "codex");
     assert_eq!(records[1]["model"], "test-strong-model");
     assert_eq!(records[1]["attempt"], 2);
+    assert!(!world.base.join("record/claude-starts").exists());
+}
+
+#[test]
+fn codex_dispatch_on_linked_shared_checkout_preserves_queue_parked_limits_and_commit_ownership() {
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let base = PathBuf::from(format!("/tmp/lsdp-codex-wt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    for dir in ["primary", "bin", "record", "agents", "fakehome/.codex"] {
+        fs::create_dir_all(base.join(dir)).unwrap();
+    }
+    support::private_dir(&base.join("state"));
+    let base = fs::canonicalize(base).unwrap();
+    let _cleanup = Cleanup(base.clone());
+    let primary = base.join("primary");
+    let linked = base.join("linked");
+    let linked_alias = base.join("linked-alias");
+    let remote = base.join("remote.git");
+    let state = base.join("state");
+    let agents = base.join("agents");
+
+    support::git(
+        &base,
+        &["init", "-q", "--bare", "-b", "trunk", "remote.git"],
+    );
+    support::git(&primary, &["init", "-q", "-b", "main"]);
+    support::git(&primary, &["config", "--local", "user.name", "Owner"]);
+    support::git(
+        &primary,
+        &["config", "--local", "user.email", "owner@example.invalid"],
+    );
+    fs::create_dir_all(primary.join(".langspan")).unwrap();
+    let land = json!({"version": 1, "onto": "trunk", "remote": "origin", "gate": ["true"]});
+    fs::write(primary.join(".langspan/land.json"), land.to_string()).unwrap();
+    let mix = r#"{"version": 2, "mix": {"feature": 70, "bug": 20, "enabler": 10}, "wip": {"per_area": 1}}"#;
+    fs::write(primary.join(".langspan/work-mix.json"), mix).unwrap();
+    fs::write(primary.join(".langspan/dispatch.md"), TEMPLATE).unwrap();
+    fs::write(primary.join("shared.txt"), "line 1\nline 2\nline 3\n").unwrap();
+    support::git(&primary, &["add", "."]);
+    support::git(&primary, &["commit", "-qm", "init"]);
+    let url = "https://github.com/o/r";
+    support::git(&primary, &["remote", "add", "origin", url]);
+    let rewrite = format!("url.{}.insteadOf", remote.display());
+    support::git(&primary, &["config", &rewrite, url]);
+    support::git(&primary, &["push", "-q", "origin", "main:trunk"]);
+    // Real linked shared checkout (git worktree), plus a symlink alias to test resolved-path CWD.
+    support::git(
+        &primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "trunk",
+            linked.to_str().unwrap(),
+            "origin/trunk",
+        ],
+    );
+    std::os::unix::fs::symlink(&linked, &linked_alias).unwrap();
+
+    let codex_stub = r#"#!/bin/sh
+case "$1" in
+  login)
+    test -f "$CODEX_HOME/signed-in"
+    exit $?
+    ;;
+  sandbox)
+    for arg in "$@"; do printf '%s\n' "$arg"; done > "$DISPATCH_TEST_RECORD/sandbox-args"
+    test -f "$CODEX_HOME/sandbox-ready" || exit 1
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "--" ]; then
+        shift
+        break
+      fi
+      shift
+    done
+    exec "$@"
+    ;;
+  exec)
+    printf '%s\n' "$$" >> "$DISPATCH_TEST_RECORD/codex-starts"
+    out="$DISPATCH_TEST_RECORD/agent-$$"
+    mkdir -p "$out"
+    for arg in "$@"; do printf '%s\n' "$arg"; done > "$out/args"
+    pwd -P > "$out/cwd"
+    printf '%s' "$CODEX_HOME" > "$out/config"
+    printf '%s|%s|%s' "${OPENAI_API_KEY:-}" "${CLAUDE_CONFIG_DIR:-}" "${GH_TOKEN:-}" > "$out/stripped"
+    cat > "$out/prompt"
+    echo "done"
+    ;;
+  *) exit 100 ;;
+esac
+"#;
+    for (name, text) in [("gh", GH), ("claude", CLAUDE), ("codex", codex_stub)] {
+        let path = base.join("bin").join(name);
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let _daemon = support::coordinator(&state);
+    let run_cli = |words: &[&str], codex_home: Option<&Path>| -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        command
+            .current_dir(&linked)
+            .env("HOME", base.join("fakehome"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", base.join("bin").display()),
+            )
+            .env("DISPATCH_TEST_RECORD", base.join("record"))
+            .env("DISPATCH_TEST_MODE", "exit")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            // Present valid Claude Code sign-in and API tokens to prove Codex
+            // never falls back to Claude Code and strips ambient credentials.
+            .env("CLAUDE_CONFIG_DIR", &agents)
+            .env("OPENAI_API_KEY", "should-be-stripped")
+            .env("GH_TOKEN", "should-be-stripped")
+            .env_remove("CODEX_HOME")
+            .env_remove("CURSOR_HOME")
+            .arg("--state-dir")
+            .arg(&state)
+            .args(words)
+            .stdin(Stdio::null());
+        if let Some(dir) = codex_home {
+            command.env("CODEX_HOME", dir);
+        }
+        command.output().unwrap()
+    };
+
+    let added = run_cli(
+        &[
+            "workspace",
+            "add",
+            "shared",
+            linked.to_str().unwrap(),
+            "--request-id",
+            "w1",
+        ],
+        Some(&agents),
+    );
+    assert!(added.status.success(), "{added:?}");
+
+    let mut cfg = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(state.join("config.json"))
+        .unwrap();
+    cfg.write_all(json!({"dispatch": true}).to_string().as_bytes())
+        .unwrap();
+
+    let issues = json!([
+        {"number": 1, "title": "Parked issue", "labels": []},
+        {"number": 2, "title": "Retry after earlier Claude attempt", "labels": [{"name": "model: opus"}]},
+        {"number": 3, "title": "Fix failed promotion on trunk", "labels": [{"name": "bug"}, {"name": "P1"}]},
+        {"number": 4, "title": "Follow-up after #2", "labels": []}
+    ]);
+    fs::write(base.join("record/issues.json"), issues.to_string()).unwrap();
+    let queue = base.join("queue.tsv");
+    fs::write(&queue, "1 -\n2 -\n3 -\n4 2\n").unwrap();
+    let parked = base.join("parked.tsv");
+    fs::write(&parked, "1 -\n").unwrap();
+
+    // Symlink to ~/.codex must be refused, with zero starts on Claude Code.
+    let link_to_own = base.join("link-to-own-codex");
+    std::os::unix::fs::symlink(base.join("fakehome/.codex"), &link_to_own).unwrap();
+    let base_args = [
+        "dispatch",
+        "run",
+        "--once",
+        "--root",
+        linked_alias.to_str().unwrap(),
+        "--queue",
+        queue.to_str().unwrap(),
+        "--parked",
+        parked.to_str().unwrap(),
+        "--host",
+        "codex",
+        "--model",
+        "test-openai-model",
+        "--strong-model",
+        "test-strong-model",
+        "--max",
+        "1",
+    ];
+    let symlink_refused = run_cli(&base_args, Some(&link_to_own));
+    assert!(!symlink_refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&symlink_refused.stderr).contains("CODEX_HOME"),
+        "{symlink_refused:?}"
+    );
+    // Missing sign-in and unavailable sandbox both leave issues pending and start zero Claude agents.
+    for (flag, expected_msg) in [(None, "CODEX_HOME"), (Some("signed-in"), "sandbox")] {
+        if let Some(file) = flag {
+            fs::write(agents.join(file), "").unwrap();
+        }
+        let refused = run_cli(&base_args, Some(&agents));
+        assert!(!refused.status.success(), "{refused:?}");
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains(expected_msg),
+            "{refused:?}"
+        );
+    }
+    assert!(!base.join("record/claude-starts").exists());
+    assert!(!base.join("record/codex-starts").exists());
+    assert!(!state.join("dispatch/started.jsonl").exists());
+
+    // Enable the sandbox and seed an earlier Claude Code attempt for #2.
+    fs::write(agents.join("sandbox-ready"), "").unwrap();
+    let dispatch_dir = state.join("dispatch");
+    if !dispatch_dir.exists() {
+        support::private_dir(&dispatch_dir);
+    }
+    let prev_log = dispatch_dir.join("2-1-100.log");
+    fs::write(&prev_log, "earlier claude attempt\n").unwrap();
+    let mut started_file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(dispatch_dir.join("started.jsonl"))
+        .unwrap();
+    writeln!(
+        started_file,
+        "{}",
+        json!({
+            "host": "claude-code",
+            "issue": 2,
+            "attempt": 1,
+            "model": "sonnet",
+            "at_ms": 100,
+            "log": prev_log.to_str().unwrap()
+        })
+    )
+    .unwrap();
+    drop(started_file);
+
+    // Dry run reports host and strong model for the retry without starting anything.
+    let dry = run_cli(
+        &[
+            "dispatch",
+            "run",
+            "--dry-run",
+            "--root",
+            linked_alias.to_str().unwrap(),
+            "--queue",
+            queue.to_str().unwrap(),
+            "--parked",
+            parked.to_str().unwrap(),
+            "--host",
+            "codex",
+            "--model",
+            "test-openai-model",
+            "--strong-model",
+            "test-strong-model",
+            "--max",
+            "1",
+        ],
+        Some(&agents),
+    );
+    assert!(dry.status.success(), "{dry:?}");
+    let dry_out = String::from_utf8_lossy(&dry.stdout);
+    assert!(
+        dry_out.contains("Skipped #1: parked")
+            && dry_out
+                .contains("Would start #2 (test-strong-model, effort high, attempt 2) on codex"),
+        "{dry_out}"
+    );
+
+    // Pass 1 (human output, --max 1): retries #2 on Codex with strong model; #1 parked; #3 waits on concurrency limit.
+    let pass1 = run_cli(&base_args, Some(&agents));
+    assert!(pass1.status.success(), "{pass1:?}");
+    let pass1_out = String::from_utf8_lossy(&pass1.stdout);
+    assert!(
+        pass1_out.contains("Started #2 (codex test-strong-model, attempt 2,"),
+        "{pass1_out}"
+    );
+    assert!(
+        !pass1_out.contains("#3"),
+        "concurrency limit --max 1 held: {pass1_out}"
+    );
+
+    // Verify sandbox probe and worker received canonical linked root, BOTH git-dir and git-common-dir,
+    // empty domain allowlist, allowed unix sockets, hooks enabled, and zero forbidden flags.
+    let common_git = primary.join(".git").canonicalize().unwrap();
+    let worktree_git = common_git.join("worktrees/linked").canonicalize().unwrap();
+    let sandbox_args = fs::read_to_string(base.join("record/sandbox-args")).unwrap();
+    for required in [
+        format!("-C\n{}\n", linked.display()),
+        "extends=\":workspace\"".to_owned(),
+        format!("\"{}\"=\"write\"", common_git.display()),
+        format!("\"{}\"=\"write\"", worktree_git.display()),
+        "network={enabled=true,domains={},unix_sockets={".to_owned(),
+        "features.hooks=true".to_owned(),
+        "approval_policy=\"never\"".to_owned(),
+    ] {
+        assert!(
+            sandbox_args.contains(&required),
+            "sandbox args missing {required}:\n{sandbox_args}"
+        );
+    }
+    // Probe left no temporary files in either Git directory.
+    for git_dir in [&common_git, &worktree_git] {
+        let leftover: Vec<_> = fs::read_dir(git_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("langspan-dispatch.")
+            })
+            .collect();
+        assert!(
+            leftover.is_empty(),
+            "leftover probe files in {git_dir:?}: {leftover:?}"
+        );
+    }
+
+    let list_agents = || -> Vec<PathBuf> {
+        fs::read_dir(base.join("record"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("agent-")
+            })
+            .collect()
+    };
+    support::wait_until("codex retry worker record", Duration::from_secs(30), || {
+        !list_agents().is_empty()
+    });
+    let agent_dirs = list_agents();
+    assert_eq!(agent_dirs.len(), 1, "{agent_dirs:?}");
+    let retry_dir = &agent_dirs[0];
+    support::wait_until("codex retry worker prompt", Duration::from_secs(30), || {
+        fs::read_to_string(retry_dir.join("prompt")).is_ok_and(|p| p.contains('\n'))
+    });
+    let retry_args = fs::read_to_string(retry_dir.join("args")).unwrap();
+    assert_eq!(
+        fs::read_to_string(retry_dir.join("cwd")).unwrap().trim(),
+        linked.to_str().unwrap(),
+        "symlink --root must resolve to canonical checkout path for Codex hook trust"
+    );
+    assert_eq!(
+        fs::read_to_string(retry_dir.join("stripped")).unwrap(),
+        "||",
+        "ambient OPENAI_API_KEY, CLAUDE_CONFIG_DIR and GH_TOKEN must be stripped"
+    );
+    assert!(
+        retry_args.contains("--strict-config\n--model\ntest-strong-model\n")
+            && retry_args.contains("model_reasoning_effort=\"high\""),
+        "{retry_args}"
+    );
+    for forbidden in [
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust",
+        "--approve-for-me",
+        "--add-dir",
+        "--trust",
+        "--full-auto",
+    ] {
+        assert!(
+            !retry_args.contains(forbidden),
+            "{forbidden} in {retry_args}"
+        );
+    }
+    let retry_prompt = fs::read_to_string(retry_dir.join("prompt")).unwrap();
+    assert!(
+        retry_prompt.contains("Session 2; read")
+            && retry_prompt.contains(prev_log.to_str().unwrap()),
+        "{retry_prompt}"
+    );
+
+    // Exercise commit ownership (`langspan commit --mine`) inside the linked shared checkout:
+    // a peer edits shared.txt line 1 (left uncommitted); Codex edits shared.txt line 3 and commits only its own hunk.
+    let run_hook = |host: &str, event: Value| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["hook", host, "--state-dir"])
+            .arg(&state)
+            .args(["--workspace", "shared", "--root"])
+            .arg(&linked)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+    };
+    run_hook(
+        "claude-code",
+        json!({"hook_event_name": "SessionStart", "session_id": "peer", "cwd": linked, "source": "startup", "transcript_path": "/dev/null"}),
+    );
+    run_hook(
+        "claude-code",
+        json!({
+            "hook_event_name": "PreToolUse", "session_id": "peer", "cwd": linked,
+            "tool_name": "Edit", "tool_use_id": "peer-e1",
+            "tool_input": {"file_path": linked.join("shared.txt"), "old_string": "line 1", "new_string": "line 1 peer"}
+        }),
+    );
+    fs::write(linked.join("shared.txt"), "line 1 peer\nline 2\nline 3\n").unwrap();
+    run_hook(
+        "claude-code",
+        json!({
+            "hook_event_name": "PostToolUse", "session_id": "peer", "cwd": linked,
+            "tool_name": "Edit", "tool_use_id": "peer-e1",
+            "tool_input": {"file_path": linked.join("shared.txt"), "old_string": "line 1", "new_string": "line 1 peer"},
+            "tool_response": {"filePath": linked.join("shared.txt")}
+        }),
+    );
+
+    // Codex session registers and applies its own patch in the linked shared checkout.
+    run_hook(
+        "codex",
+        json!({"hook_event_name": "SessionStart", "session_id": "worker2", "cwd": linked, "source": "startup", "transcript_path": null}),
+    );
+    let patch = "*** Begin Patch\n*** Add File: fix.txt\n+fixed by codex\n*** End Patch";
+    run_hook(
+        "codex",
+        json!({
+            "hook_event_name": "PreToolUse", "session_id": "worker2", "turn_id": "t1",
+            "transcript_path": null, "cwd": linked, "model": "test-strong-model",
+            "permission_mode": "default", "tool_name": "apply_patch", "tool_use_id": "c-p1",
+            "tool_input": {"command": patch}
+        }),
+    );
+    fs::write(linked.join("fix.txt"), "fixed by codex\n").unwrap();
+    run_hook(
+        "codex",
+        json!({
+            "hook_event_name": "PostToolUse", "session_id": "worker2", "turn_id": "t1",
+            "transcript_path": null, "cwd": linked, "model": "test-strong-model",
+            "permission_mode": "default", "tool_name": "apply_patch", "tool_use_id": "c-p1",
+            "tool_input": {"command": patch},
+            "tool_response": "Success. Updated the following files:\nA fix.txt\n"
+        }),
+    );
+    let committed = run_cli(
+        &[
+            "commit",
+            "--mine",
+            "--session",
+            "codex.worker2",
+            "--root",
+            linked.to_str().unwrap(),
+            "-m",
+            "fix: resolve #2\n\nFixes #2",
+        ],
+        Some(&agents),
+    );
+    assert!(committed.status.success(), "{committed:?}");
+    let head_files = Command::new("git")
+        .current_dir(&linked)
+        .args(["show", "--name-only", "--format=", "HEAD"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&head_files.stdout).trim(),
+        "fix.txt",
+        "commit --mine in linked shared checkout must commit only Codex's own file"
+    );
+    assert_eq!(
+        fs::read_to_string(linked.join("shared.txt")).unwrap(),
+        "line 1 peer\nline 2\nline 3\n",
+        "peer's uncommitted work must stay untouched"
+    );
+    support::git(&linked, &["push", "-q", "origin", "trunk"]);
+
+    // Pass 2 (--json, --max 2): #2 is landed, so #3 (failed-promotion fix) and #4 (needs #2) both start on Codex.
+    let pass2 = run_cli(
+        &[
+            "dispatch",
+            "run",
+            "--once",
+            "--json",
+            "--root",
+            linked_alias.to_str().unwrap(),
+            "--queue",
+            queue.to_str().unwrap(),
+            "--parked",
+            parked.to_str().unwrap(),
+            "--host",
+            "codex",
+            "--model",
+            "test-openai-model",
+            "--strong-model",
+            "test-strong-model",
+            "--max",
+            "2",
+        ],
+        Some(&agents),
+    );
+    assert!(pass2.status.success(), "{pass2:?}");
+    let pass2_json: Value = serde_json::from_slice(&pass2.stdout).unwrap();
+    assert_eq!(skipped(&pass2_json, 1), "parked");
+    assert_eq!(
+        skipped(&pass2_json, 2),
+        "landed; waits for the issue to close"
+    );
+    assert_eq!(started(&pass2_json), [3, 4], "{pass2_json}");
+    let started_list = pass2_json["started"].as_array().unwrap();
+    assert_eq!(started_list[0]["host"], "codex");
+    assert_eq!(started_list[0]["model"], "test-strong-model");
+    assert_eq!(started_list[1]["host"], "codex");
+    assert_eq!(started_list[1]["model"], "test-openai-model");
+    support::wait_until("pass2 codex workers", Duration::from_secs(30), || {
+        list_agents().len() >= 3
+    });
+    assert!(
+        !base.join("record/claude-starts").exists(),
+        "zero Claude Code starts across initial, retry, and promotion-fix attempts"
+    );
 }
 
 #[test]

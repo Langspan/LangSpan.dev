@@ -49,8 +49,8 @@ With the default host configuration locations, installation updates:
 
 | Rule | Detail |
 | --- | --- |
-| Default hosts | The installer selects hosts whose configuration directory exists. |
-| Antigravity | Its `~/.gemini` is also used by other Google tools, so it is installed only when named: `--hosts antigravity` (or `--hosts claude-code,codex,cursor,antigravity`). |
+| Default hosts | LangSpan selects hosts it detects for this coordinator. It checks the host's data directory and the executables `claude`, `codex`, `cursor-agent` and `agy` in `~/.local/bin` or on an absolute `PATH` entry. An explicit `--home DIR` confines discovery to that home. |
+| Antigravity | LangSpan recognizes the App, CLI and IDE by their `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide` directories. It also recognizes `agy`, the macOS `Antigravity.app` bundle and existing LangSpan entries in Antigravity's hooks or MCP settings. Other Google tools can create `~/.gemini` and `~/.gemini/config` on their own. |
 | Moved folders | `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honored. |
 | Gemini CLI | No longer supported; to remove an earlier install, see [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install). |
 | State directory | The generated hooks and MCP entries carry the same explicit state directory. |
@@ -90,13 +90,13 @@ Install chooses hosts once, when it runs. A host installed afterwards has no
 LangSpan hooks, so its edits are neither checked nor shown to other sessions.
 
 `langspan hosts [--home DIR] [--json]` lists each host LangSpan knows. It only
-reads. Antigravity is listed but never proposed: install it by naming it, as
-above.
+reads. The output includes an install command for a detected host that needs
+LangSpan settings for this coordinator.
 
 | Field | Meaning |
 | --- | --- |
 | `name`, `config_dir` | The host and its configuration directory. |
-| `present` | The configuration directory exists; `null` with an `error` when it could not be looked at. |
+| `present` | `true` when LangSpan finds host-specific evidence, `false` when it finds none, or `null` when an unreadable location prevents a decision. |
 | `user_install` | `none`, `current`, `outdated`, `other_state_dir` or `unknown`. |
 | `next_step` | The install command, where one is proposed. |
 
@@ -120,7 +120,7 @@ cannot be read at a check keeps the notice it had; the reason is logged as
 seen. `langspan status` then shows:
 
 ```text
-hosts: cursor has a configuration directory but no LangSpan hooks; run `langspan install --hosts cursor --state-dir '/path/to/state'` to preview, then add --apply
+hosts: detected cursor without LangSpan hooks; run `langspan install --hosts cursor --state-dir '/path/to/state'` to preview, then add --apply
 ```
 
 The command always names this coordinator's state directory, so the hooks it
@@ -435,8 +435,9 @@ records; without a row it decides nothing.*
 The hook reads the session's directory from `$HERMES_HOME/state.db` (default
 `~/.hermes/state.db`), read-only, by session ID. A session with no row there,
 or no readable database, gets no decision. The host reads shell hooks from its
-profile's `config.yaml`, not from a project, so only the user-level install
-covers it, and only when named:
+profile's `config.yaml`. For a profile you have already started, run
+`langspan` and choose **Set up Hermes profile hooks** to review and
+approve the profile change. To preview or apply it from a script:
 
 ```sh
 langspan install --hosts hermes          # shows the change

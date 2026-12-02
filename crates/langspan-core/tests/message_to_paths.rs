@@ -4,48 +4,18 @@
 #[path = "support/records.rs"]
 mod records;
 
-use langspan_core::{
-    BRIEF_HORIZON_MS, Command, Event, Outcome, Recipient, State, ToSymbol, apply, decide,
-};
-use records::Brief;
+use langspan_core::{BRIEF_HORIZON_MS, Command, Outcome, Recipient, State, ToSymbol};
+use records::{Brief, SendMessage};
 
 const MINUTE: u64 = 60_000;
 
 /// Decide and apply at `now_ms`.
 fn run_at(state: &mut State, id: &str, now_ms: u64, command: Command) -> Outcome {
-    let decision = decide(state, &command, id, now_ms);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
+    records::run(state, id, command, now_ms)
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run_at(
-        &mut state,
-        "w",
-        10,
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-    );
-    for session in ["alice", "bob", "carol"] {
-        run_at(
-            &mut state,
-            &format!("s-{session}"),
-            10,
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob", "carol"])
 }
 
 fn work_on(state: &mut State, session: &str, path: &str, now_ms: u64) {
@@ -62,18 +32,12 @@ fn work_on(state: &mut State, session: &str, path: &str, now_ms: u64) {
 }
 
 fn send_to_paths(from: &str, text: &str, to_paths: &[&str]) -> Command {
-    Command::SendMessage {
-        workspace_id: "work".into(),
+    SendMessage {
         from: Some(from.into()),
-        to: None,
-        text: text.into(),
-        paths: Vec::new(),
         to_paths: to_paths.iter().map(|path| (*path).into()).collect(),
-        to_symbol: None,
-        remote: false,
-        sender_source: None,
-        now: false,
+        ..SendMessage::default()
     }
+    .of("work", text)
 }
 
 /// The message texts a delivered briefing carried to `session`.

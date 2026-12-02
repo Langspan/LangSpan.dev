@@ -17,7 +17,7 @@
     "schema_version": {"const": 10},
     "record_type": {"const": "coordination_run"},
     "run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
-    "arm": {"enum": ["worktrees", "awareness_only", "langspan", "shared", "langspan_shared", "langspan_remote"]},
+    "arm": {"enum": ["worktrees", "awareness_only", "langspan", "shared", "langspan_shared", "langspan_remote", "broadcast", "sequential", "single_agent"]},
     "variant": {
       "description": "LangSpan arms: context variant (full: rendered skill and hooks as installed; skill_trim: trimmed skill; compact_notice: compacted hook notices; both: trimmed skill and compacted hook notices). Absent outside LangSpan arms and in records written before it, where LangSpan arms read as full.",
       "enum": ["full", "skill_trim", "compact_notice", "both"]
@@ -398,6 +398,20 @@
       }
     },
     "error": {"type": "string"},
+    "attempts": {
+      "description": "One row per attempt of this trial (initial run, plus the single repair attempt when attempted), keeping failed, refused, timed-out, tool-check-failed and change_not_made attempts.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/attempt"}
+    },
+    "broadcast": {
+      "description": "The broadcast arm alone: the single-line, length-bounded old-to-new signature notice built from the leader's real observed git diff, and which sessions received it.",
+      "$ref": "#/$defs/broadcast"
+    },
+    "handoff_order": {
+      "description": "The sequential arm alone: the 1-based session execution order in which committed repository state was handed off.",
+      "type": "array",
+      "items": {"type": "integer", "minimum": 1}
+    },
     "remote_exchange": {
       "description": "The cross-machine arm alone: per participant, the publications its coordinator pushed to the Git remote and the other participant's it read, from its event log; null when that log was not read.",
       "type": "object",
@@ -416,11 +430,61 @@
         "oracle": {"type": ["string", "null"]},
         "events": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "array", "items": {"type": "string"}},
-        "merge_logs": {"type": "array", "items": {"type": "string"}}
+        "merge_logs": {"type": "array", "items": {"type": "string"}},
+        "attempts": {"type": ["string", "null"]},
+        "broadcast": {"type": ["string", "null"]}
       }
     }
   },
   "$defs": {
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt", "kind", "run_id", "arm", "family", "sessions", "seed", "status",
+        "outcome", "interface_change", "excluded_as",
+        "integrated_tests", "tasks_total", "tasks_accepted", "fixture_tests",
+        "elapsed_s", "time_limit_s", "process_statuses", "tokens", "turns", "cost_usd", "reason"
+      ],
+      "properties": {
+        "attempt": {"type": "integer", "minimum": 1},
+        "kind": {"enum": ["initial", "repair"]},
+        "run_id": {"type": ["string", "null"]},
+        "arm": {"enum": ["worktrees", "awareness_only", "langspan", "shared", "langspan_shared", "langspan_remote", "broadcast", "sequential", "single_agent"]},
+        "family": {"enum": ["rename_vs_new_caller", "contradictory_defaults", "discovered_change", "push_contention", "duplicate_pickup", "same_file_edits", "private_decision", "backlog"]},
+        "sessions": {"enum": [2, 5, 8, 10]},
+        "seed": {"type": "integer", "minimum": 0},
+        "status": {"enum": ["succeeded", "failed", "timed_out", "setup_failed", "interrupted", "refused"]},
+        "outcome": {"enum": ["passed", "failed", "timed_out", "setup_failed", "interrupted", "refused", "tool_check_failed", "change_not_made", "unknown"]},
+        "interface_change": {"enum": ["made", "change_not_made", "unknown", "not_applicable"]},
+        "excluded_as": {"enum": ["refused", "tool_check_failed", "repair_tool_check_failed", "change_not_made", null]},
+        "integrated_tests": {"enum": ["passed", "failed", "unknown"]},
+        "tasks_total": {"type": "integer", "minimum": 1},
+        "tasks_accepted": {"type": ["integer", "null"], "minimum": 0},
+        "fixture_tests": {"enum": ["passed", "failed", "unknown"]},
+        "elapsed_s": {"type": ["number", "null"], "minimum": 0},
+        "time_limit_s": {"type": ["number", "null"], "minimum": 0},
+        "process_statuses": {"type": "object"},
+        "tokens": {"$ref": "#/$defs/tokens"},
+        "turns": {"type": ["integer", "null"], "minimum": 0},
+        "cost_usd": {"type": ["number", "null"], "minimum": 0},
+        "reason": {"type": ["string", "null"]}
+      }
+    },
+    "broadcast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "line", "bytes", "path", "old_signature", "new_signature", "delivered_to"],
+      "properties": {
+        "status": {"enum": ["sent", "none", "not_run"]},
+        "line": {"type": ["string", "null"]},
+        "bytes": {"type": "integer", "minimum": 0},
+        "path": {"type": ["string", "null"]},
+        "old_signature": {"type": ["string", "null"]},
+        "new_signature": {"type": ["string", "null"]},
+        "delivered_to": {"type": "array", "items": {"type": "integer", "minimum": 1}}
+      }
+    },
     "exchange": {
       "type": ["object", "null"],
       "additionalProperties": false,

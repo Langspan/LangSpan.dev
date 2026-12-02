@@ -1,45 +1,25 @@
 //! Interface changes that only alter how many definitions share a name
 //! (issue #118): an addition or a removal with both counts, checked at the
 //! core's edge, while older records without counts stay readable.
+#[path = "support/records.rs"]
+mod records;
+
 use langspan_core::{
-    Command, Event, InterfaceChange, MAX_DEFINITION_COUNT, Outcome, State, apply, decide,
+    Command, Event, InterfaceChange, MAX_DEFINITION_COUNT, Outcome, State, decide,
 };
+use records::Change;
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    let decision = decide(
-        &state,
-        &Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        "w",
-        0,
-    );
-    for event in decision.events {
-        apply(&mut state, &event).unwrap();
-    }
-    state
+    records::ready_with("work", "/repos/work", &[])
 }
 
 fn change(label: &str, before: Option<&str>, after: Option<&str>) -> InterfaceChange {
-    InterfaceChange {
-        name: "text".into(),
-        kind: "method".into(),
-        change: label.into(),
+    Change {
         before: before.map(Into::into),
         after: after.map(Into::into),
-        after_name: None,
-        before_name: None,
-        evidence: None,
-        before_path: None,
-        private: false,
-        before_arity: None,
-        after_arity: None,
-        before_count: None,
-        after_count: None,
+        ..Change::default()
     }
+    .of("text", "method", label)
 }
 
 fn counted(mut change: InterfaceChange, before: u32, after: u32) -> InterfaceChange {

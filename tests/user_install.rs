@@ -1458,8 +1458,7 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     let home = Home::new();
     home.claude_and_codex();
     home.ok(&["install", "--hosts", "claude-code", "--apply"]);
-    // Installed afterwards: Cursor and Antigravity, and Gemini CLI's
-    // settings, whose support is removed.
+    // Cursor was added later. Shared Google settings alone do not identify AGY.
     fs::create_dir(home.home().join(".cursor")).unwrap();
     home.write(".gemini/settings.json", "{}\n");
     home.write(".gemini/config/hooks.json", "{}\n");
@@ -1491,10 +1490,9 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
             .all(|each| each["name"] != "gemini-cli"),
         "{report}"
     );
-    // Antigravity, whose files are under `~/.gemini/config`, is reported but
-    // proposed only when the owner names it.
+    // An empty shared settings file does not identify Antigravity.
     let antigravity = host(&report, "antigravity");
-    assert_eq!(antigravity["present"], true, "{report}");
+    assert_eq!(antigravity["present"], false, "{report}");
     assert_eq!(antigravity["user_install"], "none", "{report}");
     assert_eq!(
         antigravity["config_dir"],
@@ -1525,6 +1523,108 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     assert!(text.contains("cursor"), "{text}");
     assert!(text.contains("langspan install --hosts cursor"), "{text}");
     assert_eq!(contents(&home.home()), before, "detection writes nothing");
+}
+
+#[test]
+fn hosts_recognizes_each_antigravity_data_directory_and_uses_it_in_the_plan() {
+    let home = Home::new();
+    home.write(".gemini/config/hooks.json", "{}\n");
+    let doctor_sees_host = || {
+        let output = home.langspan(&["doctor", "--json"]);
+        let doctor: Value = serde_json::from_slice(&output.stdout).unwrap();
+        doctor["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| {
+                finding["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.starts_with("antigravity: no user-level install"))
+            })
+    };
+    assert!(!doctor_sees_host());
+    for flavor in ["antigravity", "antigravity-cli", "antigravity-ide"] {
+        let marker = home.home().join(".gemini").join(flavor);
+        fs::create_dir(&marker).unwrap();
+        let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+        let agy = host(&report, "antigravity");
+        assert_eq!(agy["present"], true, "{flavor}: {report}");
+        assert!(doctor_sees_host(), "{flavor}");
+        assert!(
+            agy["next_step"]
+                .as_str()
+                .unwrap()
+                .contains("--hosts antigravity")
+        );
+        let before = contents(&home.home());
+        assert!(home.ok(&["install"]).contains("mcp_config.json"));
+        assert_eq!(contents(&home.home()), before);
+        fs::remove_dir(marker).unwrap();
+    }
+}
+
+#[test]
+fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
+    let home = Home::new();
+    let bin = home.base.join("test-bin");
+    fs::create_dir_all(&bin).unwrap();
+    let target = bin.join("agy");
+    fs::write(&target, "#!/bin/sh\n: > RAN\n").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+    let inventory = |explicit: bool, path: &Path| {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut command, &home.home());
+        command
+            .current_dir(&home.base)
+            .env("PATH", path)
+            .args(["hosts", "--json"]);
+        if explicit {
+            command.arg("--home").arg(home.home());
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    // Use a host with no global macOS application bundle for PATH-only checks.
+    fs::copy(&target, bin.join("cursor-agent")).unwrap();
+    assert_eq!(host(&inventory(false, &bin), "cursor")["present"], true);
+    assert_eq!(
+        host(&inventory(false, Path::new("test-bin")), "cursor")["present"],
+        false
+    );
+    assert_eq!(
+        host(&inventory(true, &bin), "antigravity")["present"],
+        false
+    );
+    let local = home.write(".local/bin/agy", "#!/bin/sh\n: > RAN\n");
+    assert_eq!(
+        host(&inventory(true, &bin), "antigravity")["present"],
+        false
+    );
+    fs::set_permissions(&local, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(host(&inventory(true, &bin), "antigravity")["present"], true);
+    assert!(!home.base.join("RAN").exists());
+}
+
+#[test]
+fn hosts_recognizes_managed_only_antigravity_and_leaves_a_foreign_coordinator_alone() {
+    let home = Home::new();
+    home.ok(&["install", "--hosts", "antigravity", "--apply"]);
+    let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+    assert_eq!(host(&report, "antigravity")["user_install"], "current");
+    fs::remove_file(home.home().join(".gemini/config/hooks.json")).unwrap();
+    let other = home.base.join("other-state").to_string_lossy().into_owned();
+    let plan = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["install", "--apply", "--state-dir", &other, "--home"])
+        .arg(home.home())
+        .output()
+        .unwrap();
+    assert!(!plan.status.success());
+    assert!(
+        String::from_utf8_lossy(&plan.stderr).contains("different coordinator"),
+        "{plan:?}"
+    );
+    assert!(!home.home().join(".gemini/config/hooks.json").exists());
 }
 
 #[test]
@@ -1597,8 +1697,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
         }
     };
     let state = held(true);
-    // Antigravity is never proposed unless named, Gemini CLI never;
-    // installed hosts are covered.
+    // Shared Google settings identify no additional agent.
     assert_eq!(
         state.uninstalled_hosts().keys().collect::<Vec<_>>(),
         ["cursor"]
@@ -1832,7 +1931,7 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = text
         .lines()
-        .find(|line| line.starts_with("hosts: cursor"))
+        .find(|line| line.starts_with("hosts: detected cursor"))
         .unwrap_or_else(|| panic!("{text}"));
     let advice = line.split('`').nth(1).unwrap_or_else(|| panic!("{line}"));
 
@@ -1842,7 +1941,7 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     let path = format!(
         "{}:{}",
         bin.display(),
-        std::env::var("PATH").unwrap_or_default()
+        support::path_without_agents().to_string_lossy()
     );
     for command in [advice.to_owned(), format!("{advice} --apply")] {
         let mut shell = Process::new("/bin/sh");

@@ -1,16 +1,17 @@
 # langspan
 
-The [LangSpan](https://github.com/Langspan/LangSpan.dev) CLI as an npm package, for macOS and Linux. LangSpan gives people and their coding agents a shared view of work in progress.
+**The shipping layer for AI coding agents.**
+
+[LangSpan](https://langspan.dev/) helps agents coordinate edits and tests their combined changes before they land. This npm package installs the verified native CLI for macOS and Linux.
 
 ```shell
-npx langspan demo
+npx langspan
 ```
 
 To install LangSpan and choose which agents to connect:
 
 ```shell
-npm install -g langspan
-langspan
+npm install -g langspan && langspan
 ```
 
 ## What the package does

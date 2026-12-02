@@ -10,6 +10,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[path = "install_script/handoff.rs"]
+mod handoff;
+
 const RELEASES: &str = "https://github.com/Langspan/LangSpan.dev/releases";
 /// The one-line install the README and the install guide give.
 const ONE_LINE: &str =
@@ -142,7 +145,9 @@ esac
             fs::create_dir_all(&dir).unwrap();
             write_executable(
                 &dir.join("langspan"),
-                &format!("#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\n"),
+                &format!(
+                    "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n"
+                ),
             );
             fs::write(dir.join("LICENSE"), "licence\n").unwrap();
             let archive = release.join(format!("{stem}.tar.gz"));
@@ -281,8 +286,7 @@ fn installs_the_latest_release_for_each_platform_without_running_it() {
         for next in [
             "export PATH=\"$HOME/.local/bin:$PATH\"",
             ">> ~/.zshrc",
-            "Choose your agents or try the demo: langspan\n",
-            "langspan demo",
+            "Choose your agents: \"$HOME/.local/bin/langspan\"\n",
         ] {
             assert!(
                 stdout.contains(next),
@@ -317,7 +321,7 @@ fn installs_a_pinned_version_with_or_without_its_v() {
             !stdout.contains("export PATH"),
             "no PATH step when ~/.local/bin is on PATH: {stdout}"
         );
-        assert!(stdout.contains("1. Choose your agents or try the demo: langspan\n"));
+        assert!(stdout.contains("1. Choose your agents: langspan\n"));
     }
 }
 

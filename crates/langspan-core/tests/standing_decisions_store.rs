@@ -1,51 +1,23 @@
 //! Recording, listing and forgetting standing decisions (roadmap B11): the
 //! stored half of issue #30. The rules a write is checked against are in
 //! `decisions.rs`; these are the commands and events around them.
-use langspan_core::{Command, Event, Outcome, State, apply, decide};
+#[path = "support/records.rs"]
+mod records;
+
+use langspan_core::{Command, Outcome, State};
 
 /// What a workspace holds at most.
 const MAX_DECISIONS: usize = 64;
 
 fn run(state: &mut State, id: &str, now_ms: u64, command: Command) -> Result<Outcome, String> {
-    let decision = decide(state, &command, id, now_ms);
-    let before = state.clone();
-    let result = match &decision.outcome {
-        Outcome::Error { .. } => Err(format!("{:?}", decision.outcome)),
-        outcome => Ok(outcome.clone()),
-    };
-    if result.is_err() {
-        assert_eq!(*state, before);
+    match records::run(state, id, command, now_ms) {
+        outcome @ Outcome::Error { .. } => Err(format!("{outcome:?}")),
+        outcome => Ok(outcome),
     }
-    for event in &decision.events {
-        apply(state, event).unwrap();
-    }
-    result
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    for (id, command) in [
-        (
-            "w",
-            Command::WorkspaceRegister {
-                workspace_id: "demo".into(),
-                root: "/repos/demo".into(),
-            },
-        ),
-        (
-            "s",
-            Command::SessionRegister {
-                session_id: "alice".into(),
-                workspace_id: "demo".into(),
-                parent: None,
-                headless: false,
-            },
-        ),
-    ] {
-        run(&mut state, id, 1, command).unwrap();
-    }
-    state
+    records::ready_with("demo", "/repos/demo", &["alice"])
 }
 
 fn decide_command(avoid: &[&str], keep: &[&str]) -> Command {

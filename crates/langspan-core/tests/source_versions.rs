@@ -8,17 +8,7 @@ use langspan_core::{
     Command, Event, FileState, LeaseStatus, ObservedFile, Outcome, SourceOrigin, State,
     ToolIdentity, ToolResult, apply, decide,
 };
-use records::Brief;
-
-fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
-    let before = state.clone();
-    let decision = decide(state, &command, id, now);
-    assert_eq!(*state, before, "decisions stay pure");
-    for event in decision.events {
-        apply(state, &event).unwrap();
-    }
-    decision.outcome
-}
+use records::{AdmitTool, Brief, run};
 
 fn version(text: &str) -> FileState {
     FileState::Present {
@@ -38,31 +28,7 @@ fn file(path: &str, state: FileState) -> ObservedFile {
 }
 
 fn ready() -> State {
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        run(
-            &mut state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    state
+    records::ready_with("work", "/repos/work", &["alice", "bob"])
 }
 
 fn saw(
@@ -98,23 +64,16 @@ fn admit(state: &mut State, session: &str, id: &str, base: Vec<ObservedFile>, no
     run(
         state,
         id,
-        Command::AdmitTool {
-            session_id: session.into(),
-            paths,
-            ttl_ms: 1_000,
-            operation: ToolIdentity {
-                operation_id: format!("op-{id}"),
-                source: "test".into(),
-                tool: "Write".into(),
-                input_digest: "a".repeat(64),
-            },
+        AdmitTool {
             base,
-            regions: Vec::new(),
-            overwrites: Vec::new(),
-            whole_file: Vec::new(),
-            keys: Vec::new(),
-            called: Vec::new(),
-        },
+            ..AdmitTool::default()
+        }
+        .of(
+            session,
+            paths,
+            1_000,
+            records::tool(format!("op-{id}"), "test", "Write", "a".repeat(64)),
+        ),
         now,
     )
 }

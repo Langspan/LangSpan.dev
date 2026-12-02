@@ -323,7 +323,7 @@ fn err(error: impl std::fmt::Display) -> String {
 /// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     crate::local::private_directory(directory).map_err(err)?;
-    crate::local::replace_file(&directory.join(name), bytes, false).map_err(err)
+    crate::local::replace_file(&directory.join(name), bytes, true).map_err(err)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -1113,23 +1113,13 @@ pub(crate) fn reassign(
 
 /// Replace one entry file, keeping its modification time.
 fn rewrite_entry(file: &Path, entry: &Entry, modified_ms: u64) -> Result<(), String> {
-    use std::io::Write;
-    let (Some(directory), Some(name)) = (file.parent(), file.file_name()) else {
-        return Err("journal: invalid entry path".into());
-    };
     let bytes = serde_json::to_vec(entry).map_err(err)?;
-    let temporary = directory.join(format!(
-        ".{}.tmp-{}",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let _ = fs::remove_file(&temporary);
-    let mut out = crate::local::private_file(&temporary, true).map_err(err)?;
-    out.write_all(&bytes).map_err(err)?;
-    out.set_modified(UNIX_EPOCH + Duration::from_millis(modified_ms))
-        .map_err(err)?;
-    drop(out);
-    fs::rename(&temporary, file).map_err(err)
+    crate::local::replace_file_with_modified(
+        file,
+        &bytes,
+        UNIX_EPOCH + Duration::from_millis(modified_ms),
+    )
+    .map_err(err)
 }
 
 /// Whether `session_id` was already told about `fingerprint`; if not, it is
@@ -1407,5 +1397,45 @@ mod tests {
         assert_ne!(line_key(b"x"), line_key(b"x\n"));
         assert_eq!(line_keys(b"x\ny"), vec![line_key(b"x\n"), line_key(b"y")]);
         assert!(line_keys(b"").is_empty());
+    }
+
+    #[test]
+    fn concurrent_journal_writes_and_rewrites_keep_mode_and_leave_no_temp_files() {
+        let dirs = Dirs::new("durable");
+        let directory = workspace_dir(&dirs.state, &dirs.root);
+        let now = now_ms();
+
+        std::thread::scope(|scope| {
+            for writer in 0..4 {
+                let directory = directory.clone();
+                scope.spawn(move || {
+                    for iter in 0..15 {
+                        let entry = entry_of(&format!("s{writer}"), "src/shared.rs", now + iter);
+                        write_entry(&directory, "same-op", &entry).unwrap();
+                    }
+                });
+            }
+        });
+
+        let moved = reassign(&dirs.state, &dirs.root, "s0", &[], "adopted").unwrap();
+        assert!(moved.contains("src/shared.rs"));
+
+        let path_directory = path_dir(&directory, "src/shared.rs");
+        for item in fs::read_dir(&path_directory).unwrap() {
+            let entry = item.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            assert!(
+                !name.contains(".tmp-"),
+                "leftover temp file in journal directory: {name}"
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    entry.metadata().unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+        }
     }
 }
