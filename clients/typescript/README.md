@@ -1,7 +1,6 @@
 # LangSpan TypeScript client
 
-A client for the [LangSpan coordination
-protocol](https://github.com/Langspan/LangSpan.dev/blob/main/docs/protocol/README.md).
+A TypeScript client for the [LangSpan coordination protocol](https://github.com/Langspan/LangSpan.dev/blob/main/docs/protocol/README.md), which connects integrations to LangSpan—the shipping layer for AI coding agents.
 It sends typed commands to a running LangSpan coordinator and returns typed
 outcomes. It has no runtime dependencies.
 
