@@ -584,7 +584,10 @@ pub(crate) fn land_commits(
                 );
             }
             match &result.promotion {
-                Some(AfterLand::Promoted(promotion)) => print_promotion(promotion),
+                Some(AfterLand::Following { log }) => println!(
+                    "Promotion follows in the background: it merges what waits on {onto} into the default branch once its checks pass, then merges back and promotes what landed meanwhile. Its output is in {}.",
+                    log.display()
+                ),
                 Some(AfterLand::NotPromoted { error }) => println!(
                     "Not promoted: {error}. The landing stands; run `langspan promote --merge`."
                 ),
@@ -618,9 +621,33 @@ pub(crate) fn promote(
     };
     let merge = options.remove("--merge").is_some();
     let dry_run = options.remove("--dry-run").is_some();
+    let follow = options.remove("--follow").is_some();
     no_unused_options(options)?;
-    if merge && dry_run {
-        return Err("give --merge or --dry-run, not both".into());
+    if [merge, dry_run, follow]
+        .iter()
+        .filter(|&&flag| flag)
+        .count()
+        > 1
+    {
+        return Err("give one of --merge, --dry-run or --follow".into());
+    }
+    if follow {
+        let followed = langspan::landing::follow::follow(state_dir, &root)?;
+        let code = followed
+            .runs
+            .last()
+            .map_or(0, |promotion| promotion.exit_code());
+        if json {
+            println!("{}", serde_json::to_string(&followed)?);
+            return Ok(code);
+        }
+        if followed.handed_over {
+            println!("Another follower runs for this checkout; it was told to promote again.");
+        }
+        for promotion in &followed.runs {
+            print_promotion(promotion);
+        }
+        return Ok(code);
     }
     let promotion = promote::promote(state_dir, &root, merge, dry_run)?;
     let code = promotion.exit_code();

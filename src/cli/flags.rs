@@ -230,7 +230,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["promote"],
-        switches: &["--merge", "--dry-run"],
+        switches: &["--merge", "--dry-run", "--follow"],
         values: &["--root"],
         ..Flags::NONE
     },

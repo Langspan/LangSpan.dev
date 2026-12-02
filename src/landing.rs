@@ -11,6 +11,7 @@
 mod baseline;
 mod batch;
 mod deferred;
+pub mod follow;
 mod turn;
 use turn::{Held, with_turn};
 pub(crate) use turn::{Run, land_batched};

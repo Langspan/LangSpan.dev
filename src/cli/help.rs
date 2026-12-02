@@ -157,7 +157,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  With no COMMIT, the session's commit --mine commits
                                  on HEAD that the branch has no copy of. Runs the
                                  file's close_issue for each issue they fix, then
-                                 promote --merge when the file sets "promote".
+                                 starts promote --follow in the background when the
+                                 file sets "promote".
                                  No landing without the coordinator (ADR 0054)
   ship BRANCH COMMIT... [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
@@ -183,7 +184,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
-  promote [--merge | --dry-run] [--root DIR]
+  promote [--merge | --dry-run | --follow] [--root DIR]
                                  Open or update the one pull request from the
                                  integration branch .langspan/land.json names to the
                                  remote's default branch, through gh: what landed
@@ -196,7 +197,13 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  land.json sets "snapshot": then the pull request comes
                                  from promote/COMMIT, a new branch at the integration
                                  branch's head, pushed once and never forced; a failed
-                                 one is closed and replaced by the newest head
+                                 one is closed and replaced by the newest head.
+                                 --follow runs --merge until nothing waits: while
+                                 GitHub checks the pull request it waits and runs
+                                 again, and once it merges it merges back and opens
+                                 the next. It stops when a check fails or a pull
+                                 request needs review. One per checkout; a second
+                                 tells the first to run again
   dispatch run --queue FILE [--max N] [--parked FILE] [--prompt FILE[,FILE...]]
        [--host claude-code|codex|cursor] [--host-settings FILE] [--model M] [--strong-model M] [--refill N]
        [--every-s N] [--once | --dry-run] [--root DIR]
