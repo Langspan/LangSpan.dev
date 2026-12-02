@@ -35,6 +35,7 @@ export const CAPABILITIES = [
   "confirmed_briefings",
   "delta_briefings",
   "git_trouble",
+  "inflight_output",
   "inflight_partial",
   "intent_contracts",
   "intent_frames",

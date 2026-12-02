@@ -74,6 +74,12 @@ impl Store {
             briefing
                 .messages
                 .retain(|m| self.pending_output(session_id, m));
+            briefing.inflight.retain(|notice| {
+                notice
+                    .output_key
+                    .as_ref()
+                    .is_none_or(|key| !self.inflight_output_told(session_id, key))
+            });
         }
         if let Outcome::CheckRecorded { check } = &mut outcome {
             crate::text::redact::redact_check(check);

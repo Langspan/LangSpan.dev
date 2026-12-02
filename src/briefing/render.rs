@@ -759,6 +759,7 @@ fn remote_message_line(view: &langspan_core::RemoteMessageView) -> String {
 fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
     let mut placed = briefing.clone();
     placed.messages.clear();
+    placed.inflight.clear();
     placed.stale_reads.clear();
     placed.checkout_changes.clear();
     placed.notes.clear();
@@ -875,12 +876,14 @@ pub(crate) fn render_peers_placed(
     // In-flight signatures next: grouped by worktree into one line per
     // delivery (issue #952), each told once within their own share.
     let mut inflight_bytes = 0;
-    for (count, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
+    for (worktree, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
         line.push('\n');
         if inflight_bytes + line.len() > langspan_core::INFLIGHT_BYTES
             || text.len() + line.len() + footer.len() + 96 > limit
         {
-            skipped += count;
+            let before = placed.inflight.len();
+            placed.inflight.retain(|notice| notice.worktree != worktree);
+            skipped += before - placed.inflight.len();
             continue;
         }
         inflight_bytes += line.len();

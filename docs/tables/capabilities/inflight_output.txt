@@ -1,0 +1,1 @@
+hook briefings with `confirm_inflight`, offered signature keys and their acknowledgement after the hook writes its reply (issue #1015)

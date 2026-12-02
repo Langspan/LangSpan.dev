@@ -93,6 +93,7 @@ export interface ConfirmMessageOutputCommand {
   session_id: string;
   brief_id: string;
   message_ids: string[];
+  inflight_keys?: string[];
 }
 
 /** Read-only: one message as it was sent. */

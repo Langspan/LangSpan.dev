@@ -260,14 +260,22 @@ fn write_reply(
             session_id,
             brief_id,
             message_ids,
+            inflight_keys,
         } = command
         else {
             continue;
         };
         let mut ids = vec![session_id.as_str(), brief_id.as_str()];
         ids.extend(message_ids.iter().map(String::as_str));
+        let prefix = if inflight_keys.is_empty() {
+            "confirm-message-output"
+        } else {
+            ids.push("");
+            ids.extend(inflight_keys.iter().map(String::as_str));
+            "confirm-brief-output"
+        };
         let request = langspan::protocol::Request::new(
-            langspan::hook::wire_id("confirm-message-output", &ids),
+            langspan::hook::wire_id(prefix, &ids),
             command.clone(),
         );
         match langspan::client::call_until(state_dir, &request, deadline) {

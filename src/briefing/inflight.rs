@@ -124,11 +124,11 @@ fn inflight_group_line(group: &[&langspan_core::InflightNotice], own_root: Optio
 }
 
 /// Group `notices` by worktree (in order of first appearance) and render one
-/// line per worktree, returning `(notices_in_group, line)` (issue #952).
-pub(crate) fn inflight_group_lines(
-    notices: &[langspan_core::InflightNotice],
+/// line per worktree, returning `(worktree, line)` (issue #952).
+pub(crate) fn inflight_group_lines<'a>(
+    notices: &'a [langspan_core::InflightNotice],
     own_root: Option<&str>,
-) -> Vec<(usize, String)> {
+) -> Vec<(&'a str, String)> {
     let mut groups: Vec<(&str, Vec<&langspan_core::InflightNotice>)> = Vec::new();
     for notice in notices {
         if let Some((_, group)) = groups.iter_mut().find(|(wt, _)| *wt == notice.worktree) {
@@ -139,6 +139,6 @@ pub(crate) fn inflight_group_lines(
     }
     groups
         .into_iter()
-        .map(|(_, group)| (group.len(), inflight_group_line(&group, own_root)))
+        .map(|(worktree, group)| (worktree, inflight_group_line(&group, own_root)))
         .collect()
 }

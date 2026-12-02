@@ -831,6 +831,7 @@ fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
         changes_only: false,
         confirm: false,
         confirm_messages: false,
+        confirm_inflight: false,
         defer_messages: false,
         remote_messages: true,
         left: Vec::new(),

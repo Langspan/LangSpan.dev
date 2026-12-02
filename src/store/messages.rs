@@ -18,6 +18,13 @@ impl Store {
         })
     }
 
+    pub(super) fn inflight_output_told(&self, session: &str, key: &str) -> bool {
+        self.state
+            .activity()
+            .get(session)
+            .is_some_and(|activity| activity.inflight_told.iter().any(|held| held == key))
+    }
+
     /// The saved brief binds a confirmation to its original session, message
     /// set and delivery method, including a wake's message from another workspace.
     pub(super) fn message_output_decision(
@@ -29,6 +36,7 @@ impl Store {
             session_id,
             brief_id,
             message_ids,
+            inflight_keys,
         } = command
         else {
             return Err("expected a message output confirmation".into());
@@ -42,7 +50,7 @@ impl Store {
             )
             .optional()?;
         let reason =
-            "The output confirmation needs this session's saved message-bearing hook briefing";
+            "The output confirmation needs items offered in this session's saved hook briefing";
         let missing = || Decision {
             events: Vec::new(),
             outcome: Outcome::Error {
@@ -69,7 +77,14 @@ impl Store {
         let Outcome::Briefing { briefing } = serde_json::from_str(&answer)? else {
             return Ok(missing());
         };
-        if message_ids.is_empty()
+        if (message_ids.is_empty() && inflight_keys.is_empty())
+            || inflight_keys.len() > langspan_core::INFLIGHT_LINES
+            || !inflight_keys.iter().all(|key| {
+                briefing
+                    .inflight
+                    .iter()
+                    .any(|notice| notice.output_key.as_ref() == Some(key))
+            })
             || message_ids.len() > langspan_core::BRIEF_MESSAGES
             || !message_ids
                 .iter()
@@ -77,7 +92,7 @@ impl Store {
         {
             return Ok(missing());
         }
-        let events: Vec<_> = briefing
+        let mut events: Vec<_> = briefing
             .messages
             .iter()
             .filter(|m| message_ids.contains(&m.message_id))
@@ -95,9 +110,24 @@ impl Store {
                 generation: Some(self.state.generation()),
             })
             .collect();
+        let confirmed = events.len();
+        let keys = briefing
+            .inflight
+            .iter()
+            .filter_map(|notice| notice.output_key.as_ref())
+            .filter(|key| {
+                inflight_keys.contains(key) && !self.inflight_output_told(session_id, key)
+            })
+            .cloned()
+            .collect();
+        events.extend(langspan_core::in_flight_delivered(
+            &self.state,
+            &session_id.as_str().into(),
+            keys,
+        ));
         let outcome = Outcome::MessageOutputConfirmed {
             session_id: session_id.clone(),
-            confirmed: events.len() as u32,
+            confirmed: confirmed as u32,
         };
         Ok(Decision { events, outcome })
     }

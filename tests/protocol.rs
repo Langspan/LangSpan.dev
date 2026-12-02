@@ -1743,6 +1743,7 @@ fn a_version_3_reply_leaves_out_rename_fields_and_private_changes() {
 fn a_version_3_reply_leaves_out_an_inflight_renames_old_name() {
     use langspan_core::{InflightNotice, Outcome};
     let inflight = InflightNotice {
+        output_key: None,
         path: "src/config.rs".into(),
         worktree: "/work/tree".into(),
         session: Some("claude-code.alice".into()),
@@ -2948,6 +2949,7 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
             sent,
             Command::Brief {
                 confirm_messages: false,
+                confirm_inflight: false,
                 remote_messages: false,
                 confirm: true,
                 ..
@@ -4983,6 +4985,7 @@ fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
         brief,
         Command::Brief {
             confirm_messages: false,
+            confirm_inflight: false,
             deliver: true,
             ..
         }
@@ -5000,4 +5003,27 @@ fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
     );
     let current: serde_json::Value = serde_json::from_slice(&encode(&answer).unwrap()).unwrap();
     assert_eq!(current["outcome"]["message"]["to"]["reserved_for"], "alice");
+}
+
+#[test]
+fn a_message_only_client_preserves_its_inflight_delivery_behavior() {
+    let named: Vec<_> = Capabilities::ALL
+        .names()
+        .into_iter()
+        .filter(|name| name != "inflight_output")
+        .collect();
+    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    let mut brief: Command = serde_json::from_value(serde_json::json!({"op":"brief","session_id":"s","max_peers":4,"deliver":true,"confirm_messages":true,"confirm_inflight":true})).unwrap();
+    langspan::protocol::for_capabilities(earlier, &mut brief);
+    assert!(matches!(
+        brief,
+        Command::Brief {
+            confirm_messages: true,
+            confirm_inflight: false,
+            ..
+        }
+    ));
+    let confirm: Command = serde_json::from_value(serde_json::json!({"op":"confirm_message_output","session_id":"s","brief_id":"b","message_ids":[],"inflight_keys":["key"]})).unwrap();
+    assert!(!langspan::protocol::fits_with(earlier, &confirm));
+    assert!(langspan::protocol::fits_with(Capabilities::ALL, &confirm));
 }

@@ -26,10 +26,19 @@ impl MessageOutput {
         self,
         placed: Option<&langspan_core::Briefing>,
     ) -> Vec<OutputConfirmation> {
-        let Some(brief) = placed.filter(|brief| !brief.messages.is_empty()) else {
+        let Some(brief) = placed else {
             return Vec::new();
         };
+        let inflight_keys: Vec<_> = brief
+            .inflight
+            .iter()
+            .filter_map(|notice| notice.output_key.clone())
+            .collect();
+        if inflight_keys.is_empty() && brief.messages.is_empty() {
+            return Vec::new();
+        }
         let command = Command::ConfirmMessageOutput {
+            inflight_keys,
             session_id: self.session_id,
             brief_id: self.brief_id,
             message_ids: brief

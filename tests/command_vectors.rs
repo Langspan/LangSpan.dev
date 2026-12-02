@@ -222,6 +222,7 @@ fn the_fields_of_messages_to_other_machines_round_trip_byte_for_byte() {
                 c,
                 Command::Brief {
                     confirm_messages: false,
+                    confirm_inflight: false,
                     remote_messages: true,
                     ..
                 }

@@ -426,6 +426,7 @@ fn lifecycle(
             confirm: deliver,
             // This hook renders teammates' messages from other machines.
             confirm_messages: deliver,
+            confirm_inflight: deliver,
             remote_messages: true,
         },
     ) {
@@ -469,7 +470,12 @@ fn lifecycle(
         _ => match session.message_output(&ids, "brief") {
             Ok(guard) => match brief("brief", true) {
                 Ok(briefing) => {
-                    output = (!briefing.messages.is_empty()).then_some(guard);
+                    output = (!briefing.messages.is_empty()
+                        || briefing
+                            .inflight
+                            .iter()
+                            .any(|notice| notice.output_key.is_some()))
+                    .then_some(guard);
                     delivered = Some(briefing.clone());
                     session.confirm_recent(briefing, &ids.session_id, starting, &mut targets_note)
                 }
@@ -1060,6 +1066,7 @@ impl Session<'_> {
                     changes_only: true,
                     confirm: true,
                     confirm_messages: true,
+                    confirm_inflight: true,
                     remote_messages: true,
                 },
             )

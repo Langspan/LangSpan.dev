@@ -28,10 +28,11 @@ pub(crate) fn defer_legacy(
     session: &str,
     deliver: bool,
     confirm: bool,
+    has_inflight: bool,
 ) -> bool {
     deliver
         && !confirm
-        && !state.messages().is_empty()
+        && (has_inflight || !state.messages().is_empty())
         && state.sessions().contains_key(session)
         && !matches!(try_lock(dir, session), Ok(Some(_)))
 }

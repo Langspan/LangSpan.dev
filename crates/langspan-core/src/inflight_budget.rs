@@ -1,7 +1,33 @@
 //! Byte budget and selection for grouped in-flight notices (issue #952, ADR 0008).
 
-use crate::{INFLIGHT_BYTES, INFLIGHT_LINES, INFLIGHT_MENTIONS, InflightNotice, inflight_cost};
+use crate::{INFLIGHT_BYTES, INFLIGHT_LINES, INFLIGHT_MENTIONS, InflightNotice};
 use std::collections::BTreeSet;
+
+/// What a symbol's in-flight line costs of `INFLIGHT_BYTES`: at least what
+/// an adapter renders for it, quoting included, and never more than the
+/// whole share, so the first line always fits.
+pub fn inflight_cost(notice: &InflightNotice) -> usize {
+    let quoted = |text: &str| text.len() + text.matches(['"', '\\']).count() + 4;
+    let raw = [
+        &notice.path,
+        &notice.worktree,
+        &notice.name,
+        &notice.kind,
+        &notice.signature,
+    ]
+    .into_iter()
+    .map(|text| quoted(text))
+    .sum::<usize>()
+        + notice.session.as_deref().map_or(0, quoted)
+        // ` (renamed from "…")`.
+        + notice.renamed_from.as_deref().map_or(0, |from| quoted(from) + 16)
+        + notice
+            .mentioned_in
+            .iter()
+            .map(|path| quoted(path))
+            .sum::<usize>();
+    (200 + raw).min(INFLIGHT_BYTES)
+}
 
 /// Select the leading owed in-flight notices that fit `INFLIGHT_LINES` and
 /// `INFLIGHT_BYTES` once notices from the same worktree are grouped into one

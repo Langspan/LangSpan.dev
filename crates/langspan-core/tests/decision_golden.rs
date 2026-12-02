@@ -185,6 +185,7 @@ impl From<AdapterInput> for Command {
                 changes_only,
                 confirm,
                 confirm_messages: false,
+                confirm_inflight: false,
                 defer_messages: false,
                 remote_messages: false,
                 inflight,

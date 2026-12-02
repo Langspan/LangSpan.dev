@@ -748,6 +748,24 @@ in `tests/briefing.rs`, the in-flight tests in
 `a_partial_index_is_one_line_inside_the_cap` (`src/hook.rs`) and
 `a_version_4_reply_leaves_out_a_partial_index` (`tests/protocol.rs`).
 
+A hook requesting `confirm_inflight` with `confirm_messages` receives a
+delivery key for each offered signature (issue #1015). The coordinator saves
+that offer with the brief's request receipt. The hook confirms only keys in
+groups its complete stdout reply contained, after the write succeeds. The
+coordinator checks the saved offer and session before recording the signatures
+and any matching interface notice as told. A failed write leaves the
+signatures available. A lost confirmation can repeat a line. A briefing
+without the `inflight_output` capability uses the earlier delivery behavior.
+
+On macOS arm64, a real coordinator and two linked worktrees exercised a
+synthetic Claude Code prompt with read-only stdout. On the #1005 candidate
+`3e00b096`, the failed write exited 1, recorded one delivery and withheld
+the rename from the next prompt. With #1015 the failed write exited 1 and
+recorded zero deliveries. The first writable retry showed the rename and
+recorded one delivery. The following prompt omitted it. A separate writable
+reader saw the rename on both builds. Repeat the check with
+`cargo test --test graph inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
+
 **Dependents in other worktrees (added later, issue #194).** A notice's
 `dependents` are files of its own workspace, fixed when the notice is
 recorded. A notice also keeps `elsewhere`: files of other worktrees of the

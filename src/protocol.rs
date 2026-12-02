@@ -56,6 +56,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("confirmed_briefings", None),
     ("delta_briefings", None),
     ("git_trouble", None),
+    ("inflight_output", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("intent_contracts", None),
     ("intent_frames", None),
@@ -394,6 +395,13 @@ pub fn encode_record_with(
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("inflight_output") {
+        strip(
+            value,
+            |fields| fields.contains_key("worktree") && fields.contains_key("signature"),
+            &["output_key"],
+        );
+    }
     if !granted.has("output_receipts") {
         strip(
             value,
@@ -788,7 +796,10 @@ fn without_briefing_outcomes(outcome: &mut Outcome) {
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
-        Command::ConfirmMessageOutput { .. } => granted.has("output_receipts"),
+        Command::ConfirmMessageOutput { inflight_keys, .. } => {
+            granted.has("output_receipts")
+                && (inflight_keys.is_empty() || granted.has("inflight_output"))
+        }
         Command::Examples { .. } | Command::RetireExample { .. } | Command::ShowExample { .. } => {
             granted.has("worked_examples")
         }
@@ -840,6 +851,13 @@ pub fn fits(version: u16, command: &Command) -> bool {
 /// (issue #213). A hook's briefing is asked of a daemon without
 /// `confirmed_briefings` as before: told when decided (issue #531).
 pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
+    if let Command::Brief {
+        confirm_inflight, ..
+    } = command
+        && !granted.has("inflight_output")
+    {
+        *confirm_inflight = false;
+    }
     if let Command::Brief {
         confirm_messages, ..
     } = command

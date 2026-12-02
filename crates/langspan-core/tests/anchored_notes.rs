@@ -346,6 +346,7 @@ fn brief(
             changes_only,
             confirm: false,
             confirm_messages: false,
+            confirm_inflight: false,
             defer_messages: false,
             remote_messages: false,
             recent: false,

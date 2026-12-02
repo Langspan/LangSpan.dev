@@ -1564,7 +1564,20 @@ pub(crate) fn decide_brief(
         }
         delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);
         let session = SessionId::from(session_id.as_str());
-        events.extend(in_flight_delivered(state, &session, inflight_keys));
+        if matches!(
+            command,
+            Command::BriefPrepared {
+                confirm_inflight: true,
+                confirm_messages: true,
+                ..
+            }
+        ) {
+            for (notice, key) in briefing.inflight.iter_mut().zip(inflight_keys) {
+                notice.output_key = Some(key);
+            }
+        } else {
+            events.extend(in_flight_delivered(state, &session, inflight_keys));
+        }
         // The MCP tool returns every notice, so asking there tells
         // them all. A hook renders within a byte cap that can leave
         // some out, so it reports the ones it showed itself

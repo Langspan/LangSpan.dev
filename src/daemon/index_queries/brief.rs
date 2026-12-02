@@ -23,6 +23,7 @@ pub(in crate::daemon) fn prepare_brief(
         changes_only,
         confirm,
         confirm_messages,
+        confirm_inflight,
         remote_messages,
     } = command
     else {
@@ -32,7 +33,7 @@ pub(in crate::daemon) fn prepare_brief(
     let indexed = graph
         .zip(concern.as_ref())
         .filter(|(_, (_, paths))| !paths.is_empty());
-    let (inflight, inflight_partial) = indexed
+    let (mut inflight, inflight_partial) = indexed
             .and_then(|(graph, (workspace_id, concerned))| {
                 brief_inflight(graph, state, session_id, workspace_id, concerned)
                 .inspect_err(|error| {
@@ -56,6 +57,17 @@ pub(in crate::daemon) fn prepare_brief(
                     .ok()
             })
             .unwrap_or_default();
+    let defer_legacy = crate::briefing::output::defer_legacy(
+        state_dir,
+        state,
+        session_id,
+        *deliver,
+        *confirm_messages,
+        !inflight.is_empty(),
+    );
+    if defer_legacy {
+        inflight.clear();
+    }
     Command::BriefPrepared {
         session_id: session_id.clone(),
         max_peers: *max_peers,
@@ -73,13 +85,8 @@ pub(in crate::daemon) fn prepare_brief(
         changes_only: *changes_only,
         confirm: *confirm,
         confirm_messages: *confirm_messages,
-        defer_messages: crate::briefing::output::defer_legacy(
-            state_dir,
-            state,
-            session_id,
-            *deliver,
-            *confirm_messages,
-        ),
+        confirm_inflight: *confirm_inflight,
+        defer_messages: defer_legacy,
         remote_messages: *remote_messages,
         inflight,
         inflight_partial,

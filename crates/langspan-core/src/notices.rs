@@ -584,6 +584,9 @@ pub struct InflightSymbol {
 /// An in-flight symbol as a briefing or `graph inflight` tells it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InflightNotice {
+    /// A confirmed-output hook returns this key only when it wrote this signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_key: Option<String>,
     pub path: String,
     /// The worktree's root.
     pub worktree: String,
@@ -598,32 +601,6 @@ pub struct InflightNotice {
     /// See [`InflightSymbol::renamed_from`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renamed_from: Option<String>,
-}
-
-/// What a symbol's in-flight line costs of `INFLIGHT_BYTES`: at least what
-/// an adapter renders for it, quoting included, and never more than the
-/// whole share, so the first line always fits.
-pub fn inflight_cost(notice: &InflightNotice) -> usize {
-    let quoted = |text: &str| text.len() + text.matches(['"', '\\']).count() + 4;
-    let raw = [
-        &notice.path,
-        &notice.worktree,
-        &notice.name,
-        &notice.kind,
-        &notice.signature,
-    ]
-    .into_iter()
-    .map(|text| quoted(text))
-    .sum::<usize>()
-        + notice.session.as_deref().map_or(0, quoted)
-        // ` (renamed from "…")`.
-        + notice.renamed_from.as_deref().map_or(0, |from| quoted(from) + 16)
-        + notice
-            .mentioned_in
-            .iter()
-            .map(|path| quoted(path))
-            .sum::<usize>();
-    (200 + raw).min(INFLIGHT_BYTES)
 }
 
 /// Whether this signature of `item` was already told to `session_id`.
@@ -658,6 +635,7 @@ pub fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightN
         .max()
         .map(|(_, session)| session.clone());
     Some(InflightNotice {
+        output_key: None,
         path: item.path.clone(),
         worktree: workspace.root.clone(),
         session,
