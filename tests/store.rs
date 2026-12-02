@@ -287,7 +287,7 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         "restart must not duplicate unchanged facts"
     );
     let (_, summary) = changes(&mut reopened);
-    assert_eq!(summary.unwrap().generation, reopened.state().generation);
+    assert_eq!(summary.unwrap().generation, reopened.state().generation());
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn restart_retains_history_and_intent_but_never_revives_a_grant() {
     let original;
     {
         let mut store = Store::open(&database.path()).expect("initialize store");
-        first_generation = store.state().generation;
+        first_generation = store.state().generation();
         register(&mut store);
         execute(
             &mut store,
@@ -397,13 +397,13 @@ fn restart_retains_history_and_intent_but_never_revives_a_grant() {
     }
 
     let mut reopened = Store::open(&database.path()).expect("recover store");
-    assert_eq!(reopened.state().generation, first_generation + 1);
+    assert_eq!(reopened.state().generation(), first_generation + 1);
     assert_eq!(
-        reopened.state().intents["session"].generation,
+        reopened.state().intents()["session"].generation,
         first_generation
     );
     assert_eq!(
-        reopened.state().leases["grant"].status,
+        reopened.state().leases()["grant"].status,
         LeaseStatus::Invalidated
     );
     let replay = reopened.replay("grant", &command, 3).unwrap().unwrap();
@@ -423,7 +423,7 @@ fn expiry_is_durable_and_retry_keeps_the_original_outcome() {
     let replay = store.replay("grant", &command, 110).unwrap().unwrap();
     assert_eq!(replay.outcome, original.outcome);
     assert_eq!(replay.lease_valid, Some(false));
-    assert_eq!(store.state().leases["grant"].status, LeaseStatus::Expired);
+    assert_eq!(store.state().leases()["grant"].status, LeaseStatus::Expired);
     let count = event_count(&database.connection());
     store.refresh(111).unwrap();
     assert_eq!(
@@ -434,7 +434,7 @@ fn expiry_is_durable_and_retry_keeps_the_original_outcome() {
     drop(store);
     let reopened = Store::open(&database.path()).unwrap();
     assert_eq!(
-        reopened.state().leases["grant"].status,
+        reopened.state().leases()["grant"].status,
         LeaseStatus::Expired
     );
 }
@@ -447,7 +447,7 @@ fn replay_uses_the_original_command_not_later_path_preparation() {
     let original = admission("session", "src/alias.rs", 100);
     let prepared = admission("session", "src/target.rs", 100);
     let first = store.execute("grant", &original, &prepared, 1).unwrap();
-    assert_eq!(store.state().leases["grant"].paths, vec!["src/target.rs"]);
+    assert_eq!(store.state().leases()["grant"].paths, vec!["src/target.rs"]);
     let changed_preparation = admission("session", "src/other.rs", 100);
     let replay = store
         .execute("grant", &original, &changed_preparation, 2)
@@ -458,7 +458,7 @@ fn replay_uses_the_original_command_not_later_path_preparation() {
     assert!(
         matches!(conflict.outcome, Outcome::Error { ref code, .. } if code == "request_id_conflict")
     );
-    assert_eq!(store.state().leases.len(), 1);
+    assert_eq!(store.state().leases().len(), 1);
 }
 
 #[test]
@@ -738,7 +738,7 @@ fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
             .execute("UPDATE newest_writer SET version = ?1", [marked])
             .unwrap();
         let store = Store::open(&database.path()).expect("the store opens");
-        assert!(store.state().sessions.contains_key("session"), "{marked}");
+        assert!(store.state().sessions().contains_key("session"), "{marked}");
         drop(store);
         assert_eq!(newest_writer(&database), expected, "{marked}");
     }
@@ -760,7 +760,10 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_repla
         }
         database.connection().execute_batch(corrupt).unwrap();
         let mut store = Store::open(&database.path()).expect("the store opens");
-        assert!(store.state().sessions.contains_key("session"), "{corrupt}");
+        assert!(
+            store.state().sessions().contains_key("session"),
+            "{corrupt}"
+        );
         let command = Command::SessionRegister {
             session_id: "session".into(),
             workspace_id: "workspace".into(),
@@ -792,7 +795,7 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
     let database = Database::new();
     {
         let mut store = Store::open(&database.path()).unwrap();
-        assert_eq!(store.state().generation, 1);
+        assert_eq!(store.state().generation(), 1);
         let mode: String = database
             .connection()
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -989,7 +992,7 @@ fn stores_written_by_earlier_releases_still_open() {
                 .unwrap_or_else(|e| panic!("{} no longer opens: {e}", file.display()));
             let state = store.state();
             assert!(
-                !state.workspaces.is_empty() && !state.sessions.is_empty(),
+                !state.workspaces().is_empty() && !state.sessions().is_empty(),
                 "{}: its history was not replayed",
                 file.display()
             );
@@ -1157,7 +1160,7 @@ fn today_finds_the_anchor_behind_a_hundred_thousand_events_of_one_generation() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     register(&mut store);
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     let mut connection = database.connection();
     let anchor: String = connection
         .query_row(

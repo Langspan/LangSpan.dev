@@ -80,7 +80,7 @@ impl Store {
         workspace_id: &str,
         open_only: bool,
     ) -> StoreResult<Result<CollisionList, Outcome>> {
-        if !self.state.workspaces.contains_key(workspace_id) {
+        if !self.state.workspaces().contains_key(workspace_id) {
             return Ok(Err(Outcome::Error {
                 code: "unknown_workspace".into(),
                 message: "no workspace has this ID; `langspan status` lists them".into(),

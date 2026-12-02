@@ -144,7 +144,11 @@ impl Fixture {
         }
     }
     fn checks(&self) -> Vec<CheckRecord> {
-        self.state().checks.remove("work").unwrap_or_default()
+        self.state()
+            .checks()
+            .get("work")
+            .cloned()
+            .unwrap_or_default()
     }
     /// Wait for the `count`th check record, then return all of them.
     fn wait_for_checks(&self, count: usize) -> Vec<CheckRecord> {
@@ -364,7 +368,7 @@ impl Fixture {
         let (file, input, post) = self.write(call, content);
         let written = self
             .state()
-            .activity
+            .activity()
             .values()
             .flat_map(|activity| &activity.known)
             .find(|version| version.path == "a.txt")
@@ -994,7 +998,7 @@ fn scheduled_sleeping(failing: &[u32], slow: &[u32], seconds: &str) -> String {
 fn learned(f: &Fixture, test: &str) -> Option<(usize, usize)> {
     let state = f.state();
     let history = state
-        .test_learning
+        .test_learning()
         .get("work")?
         .tests
         .get("tests")?
@@ -1360,11 +1364,11 @@ fn two_commands_whose_summaries_are_equal_are_not_compared() {
     let state = f.state();
     assert!(
         state
-            .test_learning
+            .test_learning()
             .get("work")
             .is_none_or(|learning| !learning.last.contains_key("secret")),
         "{:?}",
-        state.test_learning
+        state.test_learning()
     );
 }
 

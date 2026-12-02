@@ -672,7 +672,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
         format!("could not tell the sessions editing these files: coordinator: {e}")
     })?;
     let workspace_id = state
-        .workspaces
+        .workspaces()
         .values()
         .find(|w| fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
         .map(|w| w.workspace_id.clone())

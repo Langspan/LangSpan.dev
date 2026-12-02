@@ -677,18 +677,18 @@ fn working(setup: &Setup, records: &[Started]) -> Result<Vec<Option<u64>>, Error
     let (state, _) = crate::client::status_from(&setup.state_dir, &parts)
         .map_err(|e| format!("cannot count the agents working: coordinator: {e}"))?;
     let root = std::fs::canonicalize(&setup.root)?;
-    let here: BTreeSet<&str> = (state.workspaces.values())
+    let here: BTreeSet<&str> = (state.workspaces().values())
         .filter(|w| std::fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
         .map(|w| w.workspace_id.as_str())
         .collect();
     let (processes, issues): (Vec<ProcessIdentity>, Vec<Option<u64>>) = state
-        .sessions
+        .sessions()
         .values()
         .filter(|s| s.headless && here.contains(s.workspace_id.as_str()))
         .filter_map(|s| {
-            let liveness = state.session_liveness.get(&s.session_id)?;
+            let liveness = state.session_liveness().get(&s.session_id)?;
             let issue = state
-                .activity
+                .activity()
                 .get(&s.session_id)
                 .and_then(|a| a.summary.as_deref())
                 .and_then(crate::issue_areas::issue_named);

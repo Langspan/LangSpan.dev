@@ -159,14 +159,14 @@ fn a_tripwire_for_another_file_does_not_fire_and_a_plain_note_is_unchanged() {
 
 /// A lease holding the regions an edit of `path` was placed in.
 fn lease(state: &mut State, id: &str, session: &str, path: &str, regions: Vec<Region>) {
-    state.leases.insert(
-        id.into(),
-        Lease {
+    langspan_core::StatusRecord::Lease {
+        key: id.into(),
+        lease: Lease {
             lease_id: id.into(),
             session_id: session.into(),
             workspace_id: "main".into(),
             paths: vec![path.into()],
-            generation: state.generation,
+            generation: state.generation(),
             expires_at_ms: 1_000_000,
             status: LeaseStatus::Active,
             operation: None,
@@ -179,7 +179,9 @@ fn lease(state: &mut State, id: &str, session: &str, path: &str, regions: Vec<Re
             renamed_to: Vec::new(),
             rebased: Vec::new(),
         },
-    );
+    }
+    .apply(state)
+    .unwrap();
 }
 
 fn symbol(name: &str) -> Region {

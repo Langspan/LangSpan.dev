@@ -129,7 +129,7 @@ impl Host {
             version: request.version,
             request_id: request.request_id.clone(),
             replayed,
-            generation: self.state.generation,
+            generation: self.state.generation(),
             lease_valid: crate::store::lease_valid(&self.state, &outcome, now_ms),
             outcome,
         };

@@ -485,7 +485,7 @@ fn a_briefing_names_a_teammates_work_until_they_go_quiet_or_publication_is_disab
     );
     assert!(briefed(&mut state, "b6", 2_000_006).remote.is_empty());
     // Authority is untouched throughout: no lease was ever created.
-    assert!(state.leases.is_empty());
+    assert!(state.leases().is_empty());
 }
 
 #[test]

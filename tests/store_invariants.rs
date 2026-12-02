@@ -549,7 +549,7 @@ impl StoreHarness {
                 if !self.granted_leases.is_empty() {
                     let lease_id =
                         self.granted_leases[lease_idx % self.granted_leases.len()].clone();
-                    if let Some(lease) = self.store().state().leases.get(&lease_id) {
+                    if let Some(lease) = self.store().state().leases().get(&lease_id) {
                         let holder = lease.session_id.clone();
                         self.exec(Command::Complete {
                             session_id: holder,
@@ -583,7 +583,7 @@ impl StoreHarness {
                 if let Some(id) = self
                     .store()
                     .state()
-                    .messages
+                    .messages()
                     .get("w1")
                     .and_then(|list| list.get(msg_idx % list.len().max(1)))
                     .map(|m| m.message_id.clone())
@@ -930,7 +930,7 @@ proptest! {
         // event in `events`.
         let kept = surviving_openings(&path);
         let state = harness.store().state();
-        for lease in state.leases.values().filter(|l| l.status == LeaseStatus::Active) {
+        for lease in state.leases().values().filter(|l| l.status == LeaseStatus::Active) {
             prop_assert!(
                 kept.contains(&("lease", lease.lease_id.clone())),
                 "compaction cut active lease {}",
@@ -951,7 +951,7 @@ proptest! {
                 waiter.ticket
             );
         }
-        for message in state.messages.values().flatten() {
+        for message in state.messages().values().flatten() {
             prop_assert!(
                 kept.contains(&("message", message.message_id.clone())),
                 "compaction cut unread message {}",
@@ -1349,7 +1349,7 @@ proptest! {
         let path = scratch.db("state.sqlite");
         let mut store = Store::open(&path).expect("open 1");
         let mut expected_gen = 1_u64;
-        prop_assert_eq!(store.state().generation, expected_gen);
+        prop_assert_eq!(store.state().generation(), expected_gen);
         setup_workspace(&mut store);
 
         let mut now_ms = 10_u64;
@@ -1375,7 +1375,7 @@ proptest! {
                 S9Step::Complete { idx } => {
                     if !grants.is_empty() {
                         let (_, _, lease_id, _) = &grants[idx % grants.len()];
-                        if let Some(lease) = store.state().leases.get(lease_id) {
+                        if let Some(lease) = store.state().leases().get(lease_id) {
                             let holder = lease.session_id.clone();
                             next_id += 1;
                             let id = format!("c-{next_id}");
@@ -1394,7 +1394,7 @@ proptest! {
                     drop(store);
                     store = Store::open(&path).expect("reopen");
                     expected_gen += 1;
-                    prop_assert_eq!(store.state().generation, expected_gen);
+                    prop_assert_eq!(store.state().generation(), expected_gen);
                     for session in SESSIONS {
                         next_id += 1;
                         let id = format!("reg-{next_id}");
@@ -1407,7 +1407,7 @@ proptest! {
                         store.execute(&id, &cmd, &cmd, now_ms).expect("reregister");
                     }
                     for (req_id, cmd, lease_id, granted_gen) in &grants {
-                        let lease = &store.state().leases[lease_id];
+                        let lease = &store.state().leases()[lease_id];
                         prop_assert_ne!(
                             &lease.status,
                             &LeaseStatus::Active,
@@ -1426,9 +1426,9 @@ proptest! {
             // Check `lease_valid` contract on every recorded grant at `now_ms`.
             for (req_id, cmd, lease_id, _) in &grants {
                 let retry = store.execute(req_id, cmd, cmd, now_ms).expect("check retry");
-                let lease = &store.state().leases[lease_id];
+                let lease = &store.state().leases()[lease_id];
                 let expected_valid = lease.status == LeaseStatus::Active
-                    && lease.generation == store.state().generation
+                    && lease.generation == store.state().generation()
                     && lease.expires_at_ms > now_ms;
                 prop_assert_eq!(retry.lease_valid, Some(expected_valid));
             }
@@ -1714,8 +1714,8 @@ fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
 
     // 1. `src/daemon.rs` scan-outcome-{generation}-{now} collision.
     let now = 1_000_u64;
-    let id_w1 = format!("scan-outcome-{}-{now}", store.state().generation);
-    let id_w2 = format!("scan-outcome-{}-{now}", store.state().generation);
+    let id_w1 = format!("scan-outcome-{}-{now}", store.state().generation());
+    let id_w2 = format!("scan-outcome-{}-{now}", store.state().generation());
     assert_eq!(id_w1, id_w2);
 
     let scan_w1 = Command::ObserveScan {
@@ -1778,7 +1778,7 @@ fn s14_counterexample_coordinator_request_ids_collide_in_same_millisecond() {
         other => panic!("expected MessageSent, got {other:?}"),
     };
 
-    let wake_id = format!("wake-{}-{now}", store.state().generation);
+    let wake_id = format!("wake-{}-{now}", store.state().generation());
     let step_id = format!("{wake_id}-{now}");
     let started = Command::ObserveWake {
         workspace_id: "w1".into(),

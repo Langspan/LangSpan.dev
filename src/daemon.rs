@@ -522,7 +522,7 @@ mod unix {
             .map_err(|e| format!("open coordination store: {e}"))?;
         store.set_compaction_pause(compaction_pause());
         let retention_days = config.retention_days;
-        let generation = store.state().generation;
+        let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
@@ -726,13 +726,13 @@ mod unix {
                         // The outcome of every attempt is state, not only a log
                         // line: a failed scan means what LangSpan shows for this
                         // workspace is as of the last one that completed.
-                        if store.state().workspaces.contains_key(&workspace_id) {
+                        if store.state().workspaces().contains_key(&workspace_id) {
                             let command = Command::ObserveScan {
                                 workspace_id: workspace_id.clone(),
                                 failure: recorded.as_ref().err().cloned(),
                                 coverage: recorded.as_ref().ok().cloned(),
                             };
-                            let id = format!("scan-outcome-{}-{now}", store.state().generation);
+                            let id = format!("scan-outcome-{}-{now}", store.state().generation());
                             let failure = match store.execute(&id, &command, &command, now) {
                                 Ok(Execution {
                                     outcome: Outcome::Error { code, message },
@@ -902,7 +902,7 @@ mod unix {
         let of = job.of.as_ref().filter(|of| !of.is_current(state))?;
         Some(error(
             job.request.request_id.clone(),
-            state.generation,
+            state.generation(),
             ErrorCode::WorkspaceChanged,
             format!(
                 "workspace {} was moved, switched or removed after this was observed in {}; nothing was recorded",
@@ -976,7 +976,7 @@ mod unix {
             Command::AdmitTool { session_id, .. }
             | Command::ObserveTool { session_id, .. }
             | Command::SessionPrompt { session_id, .. } => state
-                .sessions
+                .sessions()
                 .get(session_id)
                 .map(|session| session.workspace_id.clone()),
             _ => None,
@@ -999,7 +999,7 @@ mod unix {
                 workspace_id.clone(),
                 state.auto_checks().get(workspace_id).cloned(),
                 state
-                    .workspaces
+                    .workspaces()
                     .get(workspace_id)
                     .map(|workspace| workspace.root.clone()),
             )),
@@ -1034,7 +1034,7 @@ mod unix {
         }
         if let Some((workspace_id, before, root_before)) = check_before {
             let root = state
-                .workspaces
+                .workspaces()
                 .get(&workspace_id)
                 .map(|workspace| &workspace.root);
             return (state.auto_checks().get(&workspace_id) != before.as_ref()
@@ -1047,7 +1047,7 @@ mod unix {
             Outcome::ToolBatchObserved { wrote: true, .. }
                 | Outcome::SessionStopped { wrote: true, .. }
         );
-        let workspace_id = &state.sessions.get(&session_id)?.workspace_id;
+        let workspace_id = &state.sessions().get(&session_id)?.workspace_id;
         let check = state.auto_checks().get(workspace_id).filter(|_| wrote)?;
         let of = Registration::of(state, workspace_id)?;
         // Read only for a check with a wider command: one bounded query of
@@ -1093,7 +1093,7 @@ mod unix {
             .on_interface_change
             .as_ref()?;
         let by_session = notice.by_session.clone()?;
-        if state.sessions.get(&by_session)?.workspace_id != notice.workspace_id {
+        if state.sessions().get(&by_session)?.workspace_id != notice.workspace_id {
             return None;
         }
         let of = Registration::of(state, &notice.workspace_id)?;
@@ -1119,11 +1119,11 @@ mod unix {
         use std::ops::Bound::{Excluded, Unbounded};
         let later = after.into_iter().flat_map(|cursor| {
             state
-                .workspaces
+                .workspaces()
                 .range::<str, _>((Excluded(cursor), Unbounded))
         });
         later
-            .chain(&state.workspaces)
+            .chain(state.workspaces())
             .find(|(_, workspace)| Path::new(&workspace.root).is_dir())
             .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
@@ -1139,7 +1139,7 @@ mod unix {
     /// whose root is not retired.
     fn indexed_workspaces(state: &State) -> Vec<String> {
         state
-            .workspaces
+            .workspaces()
             .iter()
             .filter(|(_, workspace)| !retired(Path::new(&workspace.root)))
             .map(|(id, _)| id.as_str().to_owned())
@@ -1153,7 +1153,7 @@ mod unix {
         let mut observations: Vec<_> = if let Some(cursor) = after.as_ref() {
             store
                 .state()
-                .session_liveness
+                .session_liveness()
                 .range((Excluded(cursor.clone()), Unbounded))
                 .take(64)
                 .map(|(_, value)| value.clone())
@@ -1164,7 +1164,7 @@ mod unix {
         if observations.is_empty() {
             observations = store
                 .state()
-                .session_liveness
+                .session_liveness()
                 .values()
                 .take(64)
                 .cloned()
@@ -1178,7 +1178,7 @@ mod unix {
         let statuses = crate::process::probe_all(&processes);
         for (index, (prior, status)) in observations.into_iter().zip(statuses).enumerate() {
             *after = Some(prior.session_id.clone());
-            let same = prior.generation == store.state().generation && prior.status == status;
+            let same = prior.generation == store.state().generation() && prior.status == status;
             // Dead incarnations remain dead. Other unchanged samples are
             // coalesced, while every transition is recorded at the next poll.
             if same
@@ -1192,7 +1192,7 @@ mod unix {
                 process: prior.process,
                 status,
             };
-            let id = format!("liveness-{}-{now}-{index}", store.state().generation);
+            let id = format!("liveness-{}-{now}-{index}", store.state().generation());
             let failure = match store.execute(&id, &command, &command, now) {
                 Ok(Execution {
                     outcome: Outcome::Error { code, message },
@@ -1212,10 +1212,10 @@ mod unix {
     fn current_response(store: &Store, id: String, mut execution: Execution) -> Response {
         if let Outcome::Admitted { lease } = &execution.outcome {
             let now = now_ms();
-            execution.lease_valid = Some(store.state().leases.get(&lease.lease_id).is_some_and(
+            execution.lease_valid = Some(store.state().leases().get(&lease.lease_id).is_some_and(
                 |current| {
                     current.status == langspan_core::LeaseStatus::Active
-                        && current.generation == store.state().generation
+                        && current.generation == store.state().generation()
                         && current.expires_at_ms > now
                 },
             ));
@@ -1278,7 +1278,7 @@ mod unix {
         }
         let id = format!(
             "seen-{}-{now}-{}",
-            store.state().generation,
+            store.state().generation(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         let command = Command::SessionSeen { session_id };
@@ -1355,13 +1355,13 @@ mod unix {
         if !protocol::answers(version) {
             return error(
                 request_id,
-                store.state().generation,
+                store.state().generation(),
                 ErrorCode::UnsupportedVersion,
                 unsupported_version(),
             );
         }
         if let Err(e) = validate_request_id(&request_id) {
-            return relayed(request_id, store.state().generation, e.code, e.message);
+            return relayed(request_id, store.state().generation(), e.code, e.message);
         }
         // Every client, not only the CLI: the command is stored as it is.
         if let Command::AutoCheckEnable {
@@ -1377,7 +1377,7 @@ mod unix {
         {
             return error(
                 request_id,
-                store.state().generation,
+                store.state().generation(),
                 ErrorCode::SecretInCommand,
                 message,
             );
@@ -1388,7 +1388,7 @@ mod unix {
                     version: PROTOCOL_VERSION,
                     request_id,
                     replayed: false,
-                    generation: store.state().generation,
+                    generation: store.state().generation(),
                     lease_valid: None,
                     outcome: Outcome::Version {
                         version: crate::binary_version::VERSION.into(),
@@ -1456,12 +1456,12 @@ mod unix {
                         version: PROTOCOL_VERSION,
                         request_id,
                         replayed: false,
-                        generation: store.state().generation,
+                        generation: store.state().generation(),
                         lease_valid: None,
                         outcome,
                     },
                     Err((code, message)) => {
-                        error(request_id, store.state().generation, code, message)
+                        error(request_id, store.state().generation(), code, message)
                     }
                 };
             }
@@ -1477,7 +1477,7 @@ mod unix {
         if let Command::WorkspaceRegister { workspace_id, root } = &command
             && workspace_id.starts_with("lsh1-root-")
             && let Ok(canonical) = fs::canonicalize(root)
-            && let Some(existing) = store.state().workspaces.values().find(|existing| {
+            && let Some(existing) = store.state().workspaces().values().find(|existing| {
                 existing.workspace_id != *workspace_id
                     && (Path::new(&existing.root) == canonical
                         || crate::observer::same_root(Path::new(&existing.root), &canonical))
@@ -1487,7 +1487,7 @@ mod unix {
                 version: PROTOCOL_VERSION,
                 request_id,
                 replayed: false,
-                generation: store.state().generation,
+                generation: store.state().generation(),
                 lease_valid: None,
                 outcome: Outcome::Workspace {
                     workspace: existing.clone(),
@@ -1500,7 +1500,7 @@ mod unix {
             Err(e) => {
                 return error(
                     request_id,
-                    store.state().generation,
+                    store.state().generation(),
                     ErrorCode::StorageError,
                     store_failed(state_dir, e),
                 );
@@ -1515,7 +1515,7 @@ mod unix {
             match prepare_move(store.state(), workspace_id, root, *switch) {
                 Ok(command) => command,
                 Err((code, message)) => {
-                    return error(request_id, store.state().generation, code, message);
+                    return error(request_id, store.state().generation(), code, message);
                 }
             }
         } else if let Command::Brief { .. } = &command {
@@ -1526,7 +1526,7 @@ mod unix {
             match super::symbol_message::prepare(store.state(), graph, &command) {
                 Ok(command) => command,
                 Err((code, message)) => {
-                    return error(request_id, store.state().generation, code, message);
+                    return error(request_id, store.state().generation(), code, message);
                 }
             }
         } else {
@@ -1535,7 +1535,7 @@ mod unix {
                 Err(e) => {
                     return error(
                         request_id,
-                        store.state().generation,
+                        store.state().generation(),
                         ErrorCode::InvalidPath,
                         e.to_string(),
                     );
@@ -1571,7 +1571,7 @@ mod unix {
             }
             Err(e) => error(
                 request_id,
-                store.state().generation,
+                store.state().generation(),
                 ErrorCode::StorageError,
                 store_failed(state_dir, e),
             ),

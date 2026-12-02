@@ -40,13 +40,13 @@ pub(super) fn build(
     now_ms: u64,
 ) -> Value {
     let open: Vec<_> = state
-        .leases
+        .leases()
         .values()
         .filter(|lease| lease.workspace_id == workspace_id && lease.status == LeaseStatus::Active)
         .collect();
     let (mut sessions, mut holds) = (Vec::new(), Vec::new());
     for session in state
-        .sessions
+        .sessions()
         .values()
         .filter(|s| s.workspace_id == workspace_id)
     {
@@ -59,20 +59,20 @@ pub(super) fn build(
         if !editing.is_empty() {
             holds.push(json!({"session_id": id, "paths": editing}));
         }
-        let activity = state.activity.get(id);
+        let activity = state.activity().get(id);
         let recent: Vec<Value> = activity
             .into_iter()
             .flat_map(|a| &a.touched)
             .take(RECENT_PATHS)
             .map(|t| json!({"path": t.path, "age_ms": now_ms.saturating_sub(t.at_ms)}))
             .collect();
-        let liveness = match state.session_liveness.get(id).map(|seen| &seen.status) {
+        let liveness = match state.session_liveness().get(id).map(|seen| &seen.status) {
             Some(LivenessStatus::Alive) => "alive",
             Some(LivenessStatus::Exited) => "exited",
             _ => "unknown",
         };
         let intent = state
-            .intents
+            .intents()
             .values()
             .find(|intent| &intent.session_id == id && intent.workspace_id == workspace_id)
             .map(|intent| json!({"paths": intent.paths, "summary": capped(&intent.summary)}));

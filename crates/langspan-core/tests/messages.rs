@@ -141,7 +141,7 @@ fn a_direct_message_reaches_its_recipient_once_and_no_one_else() {
         "delivered once"
     );
     assert!(
-        state.messages.get("work").is_none_or(Vec::is_empty),
+        state.messages().get("work").is_none_or(Vec::is_empty),
         "an acknowledged message leaves state"
     );
 }
@@ -169,7 +169,7 @@ fn a_message_for_everyone_reaches_each_other_session_once_and_never_its_sender()
     );
     assert!(delivered(&mut state, &mut log, "bob", "b-b2").is_empty());
     assert_eq!(
-        state.messages["work"][0].acknowledged,
+        state.messages()["work"][0].acknowledged,
         ["bob"],
         "held until every other session has it"
     );
@@ -179,7 +179,7 @@ fn a_message_for_everyone_reaches_each_other_session_once_and_never_its_sender()
     );
     assert!(delivered(&mut state, &mut log, "carol", "b-c2").is_empty());
     assert!(
-        state.messages.get("work").is_none_or(Vec::is_empty),
+        state.messages().get("work").is_none_or(Vec::is_empty),
         "removed once every other session acknowledged it"
     );
 }
@@ -293,7 +293,7 @@ fn at_most_sixty_four_unacknowledged_messages_are_held_and_the_oldest_go_first()
             send(None, Some("bob"), &format!("message {index}"), &[]),
         );
     }
-    let held = &state.messages["work"];
+    let held = &state.messages()["work"];
     assert_eq!(held.len(), MAX_MESSAGES);
     assert_eq!(held[0].message_id, "m69", "newest first");
     assert_eq!(held[63].message_id, "m6", "m0 to m5 were dropped");
@@ -302,7 +302,7 @@ fn at_most_sixty_four_unacknowledged_messages_are_held_and_the_oldest_go_first()
         delivered(&mut state, &mut log, "bob", "b1"),
         ["message 69", "message 68", "message 67", "message 66"]
     );
-    assert_eq!(state.messages["work"].len(), 60);
+    assert_eq!(state.messages()["work"].len(), 60);
     assert_eq!(
         delivered(&mut state, &mut log, "bob", "b2")[0],
         "message 65"
@@ -325,7 +325,7 @@ fn a_briefing_carries_only_as_many_messages_as_its_text_can_hold() {
     assert!((2..4).contains(&first), "{first}");
     let second = delivered(&mut state, &mut log, "bob", "b2").len();
     assert_eq!(first + second, 4, "what did not fit comes next time");
-    assert!(state.messages.get("work").is_none_or(Vec::is_empty));
+    assert!(state.messages().get("work").is_none_or(Vec::is_empty));
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn acknowledging_removes_a_message_once_and_only_for_its_recipient() {
             ..
         }
     ));
-    assert!(state.messages.get("work").is_none_or(Vec::is_empty));
+    assert!(state.messages().get("work").is_none_or(Vec::is_empty));
     let again = decide(&state, &ack("bob"), "a2", 1);
     assert!(again.events.is_empty(), "idempotent");
     assert!(delivered(&mut state, &mut log, "bob", "b").is_empty());
@@ -452,9 +452,9 @@ fn a_handoff_goes_to_exactly_the_first_other_session_that_starts_or_prompts() {
     );
     assert!(delivered(&mut state, &mut log, "bob", "b-b").is_empty());
     assert!(delivered(&mut state, &mut log, "carol", "b-c2").is_empty());
-    assert!(state.messages.get("work").is_none_or(Vec::is_empty));
+    assert!(state.messages().get("work").is_none_or(Vec::is_empty));
     // Leases, intents and activity are untouched by a handoff.
-    assert!(state.intents.is_empty() && state.leases.is_empty());
+    assert!(state.intents().is_empty() && state.leases().is_empty());
 }
 
 #[test]
@@ -490,7 +490,7 @@ fn replaying_the_persisted_events_reproduces_the_same_state() {
         apply(&mut replayed, &event).unwrap();
     }
     assert_eq!(replayed, state);
-    let held: Vec<&Message> = state.messages["work"].iter().collect();
+    let held: Vec<&Message> = state.messages()["work"].iter().collect();
     assert_eq!(held.len(), 1, "only the broadcast is still owed to carol");
     assert_eq!(held[0].message_id, "m2");
     // A sent event cannot arrive already acknowledged or malformed.
@@ -764,7 +764,7 @@ mod retraction {
             send(None, Some("bob"), &long, &[]),
         );
         delivered(&mut state, &mut log, "bob", "b1");
-        assert!(state.messages.get("work").is_none_or(Vec::is_empty));
+        assert!(state.messages().get("work").is_none_or(Vec::is_empty));
         let (_, unread, disregard) = retracted(run(
             &mut state,
             &mut log,

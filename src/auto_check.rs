@@ -695,7 +695,7 @@ fn still_enabled(
     crate::client::status_with(ask, &["auto_checks", "workspaces"]).is_ok_and(|(state, _)| {
         state.auto_checks().get(&check.workspace_id) == Some(check)
             && state
-                .workspaces
+                .workspaces()
                 .get(&check.workspace_id)
                 .is_some_and(|workspace| Path::new(&workspace.root) == of.root)
     })
@@ -1212,14 +1212,16 @@ mod tests {
             on_interface_change: None,
         };
         let mut state = langspan_core::State::default();
-        state.workspaces.insert(
-            "w".into(),
-            langspan_core::Workspace {
+        langspan_core::StatusRecord::Workspace {
+            key: "w".into(),
+            workspace: langspan_core::Workspace {
                 workspace_id: "w".into(),
                 root: "/repo".into(),
                 verified_overlaps: Vec::new(),
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
         langspan_core::StatusRecord::AutoCheck {
             key: "w".into(),
             check: check.clone(),

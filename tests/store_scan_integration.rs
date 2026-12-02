@@ -219,16 +219,16 @@ fn real_type_changes_and_deletions_survive_restart_without_duplicate_facts() {
         before_digest, after_digest,
         "type identity must survive equal raw digests"
     );
-    let previous_generation = store.state().generation;
+    let previous_generation = store.state().generation();
     drop(store);
 
     let mut reopened = Store::open(&fixture.database).unwrap();
-    assert_eq!(reopened.state().generation, previous_generation + 1);
+    assert_eq!(reopened.state().generation(), previous_generation + 1);
     assert_eq!(reopened.record_scan("work", &fixture.scan(), 3).unwrap(), 0);
     let (events, summary) = changes(&mut reopened, 0);
     assert_eq!(disk_events(&events).len(), 1);
     let summary = summary.unwrap();
-    assert_eq!(summary.generation, reopened.state().generation);
+    assert_eq!(summary.generation, reopened.state().generation());
     assert_eq!(summary.observed_at_ms, 3);
 
     fs::remove_file(fixture.root.join("file")).unwrap();
@@ -590,7 +590,7 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
     store.record_scan("work", &fixture.scan(), 8).unwrap();
     git(&fixture.root, &["checkout", "--quiet", "--", "."]);
     store.record_scan("work", &fixture.scan(), 9).unwrap();
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     assert!(
         uncoordinated(&store)
             .iter()

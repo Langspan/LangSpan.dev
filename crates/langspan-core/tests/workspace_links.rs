@@ -53,7 +53,7 @@ fn verified_nested_workspaces_replay_and_plain_reregistration_preserves_the_proo
     ));
     assert_eq!(state, before);
     assert_eq!(
-        serde_json::to_value(&state.workspaces["child"]).unwrap()["verified_overlaps"],
+        serde_json::to_value(&state.workspaces()["child"]).unwrap()["verified_overlaps"],
         json!(["parent"])
     );
 }
@@ -161,7 +161,7 @@ fn prepared_registration_records_proof_but_cannot_be_persisted_as_the_original_c
     for event in &decision.events {
         apply(&mut state, event).unwrap();
     }
-    assert_eq!(state.workspaces["child"].verified_overlaps, ["parent"]);
+    assert_eq!(state.workspaces()["child"].verified_overlaps, ["parent"]);
     let reread = decide(
         &state,
         &Command::WorkspaceRegisterVerified {
@@ -310,7 +310,7 @@ fn a_verified_link_need_not_overlap_as_text_and_waits_for_any_parent_claim() {
     for event in &decision.events {
         apply(&mut state, event).unwrap();
     }
-    assert_eq!(state.workspaces["child"].verified_overlaps, ["parent"]);
+    assert_eq!(state.workspaces()["child"].verified_overlaps, ["parent"]);
 
     apply(
         &mut state,
@@ -335,7 +335,7 @@ fn a_verified_link_need_not_overlap_as_text_and_waits_for_any_parent_claim() {
     for event in &moved.events {
         apply(&mut state, event).unwrap();
     }
-    assert_eq!(state.workspaces["nested"].root, "/new/.worktrees/nested");
+    assert_eq!(state.workspaces()["nested"].root, "/new/.worktrees/nested");
 }
 
 #[test]

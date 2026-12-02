@@ -197,7 +197,7 @@ fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
         ),
         "{events:?}"
     );
-    assert!(!state.leases.contains_key("held"));
+    assert!(!state.leases().contains_key("held"));
 
     assert!(admitted(&mut state, "retry", "s1", "src/b.rs", 60));
     // A third session is told on its own write.
@@ -237,7 +237,7 @@ fn a_write_calling_a_changed_name_is_held_before_any_scan_lists_its_file() {
         ),
         "{events:?}"
     );
-    assert!(!state.leases.contains_key("held"));
+    assert!(!state.leases().contains_key("held"));
     let (outcome, _) = write(&mut state, "retry", ("s1", &paths, &calls(&["save"])), 50);
     assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
 

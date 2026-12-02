@@ -484,7 +484,7 @@ fn finished_prompts_are_bounded_held_once_and_validated() {
         Some(&format!("prompt-{MAX_STOPPED_PROMPTS}")),
         3_000,
     );
-    let held = &state.activity["alice"].stopped_prompts;
+    let held = &state.activity()["alice"].stopped_prompts;
     assert_eq!(held.len(), MAX_STOPPED_PROMPTS, "{held:?}");
     assert_eq!(held[0], format!("prompt-{MAX_STOPPED_PROMPTS}"));
     assert!(!held.contains(&"prompt-0".to_owned()));
@@ -528,8 +528,8 @@ fn an_older_stop_record_without_a_prompt_id_still_reads() {
         }
     ));
     apply(&mut state, &older).unwrap();
-    assert_eq!(state.activity["alice"].stops, 1);
-    assert!(state.activity["alice"].stopped_prompts.is_empty());
+    assert_eq!(state.activity()["alice"].stops, 1);
+    assert!(state.activity()["alice"].stopped_prompts.is_empty());
     // And a new one round-trips with its prompt.
     let event = Event::SessionStopped {
         session_id: "alice".into(),

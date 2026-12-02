@@ -79,7 +79,7 @@ fn register(state: &mut State, log: &mut Vec<Event>, session: &str) {
     ok(run(
         state,
         log,
-        &format!("s-{session}-{}", state.generation),
+        &format!("s-{session}-{}", state.generation()),
         Command::SessionRegister {
             session_id: session.into(),
             workspace_id: "work".into(),

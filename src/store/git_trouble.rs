@@ -28,7 +28,7 @@ const TROUBLE_NEWEST: &str = concat!(
 
 impl Store {
     pub(crate) fn git_trouble(&self, workspace_id: &str) -> StoreResult<Outcome> {
-        if !self.state.workspaces.contains_key(workspace_id) {
+        if !self.state.workspaces().contains_key(workspace_id) {
             return Ok(Outcome::Error {
                 code: "unknown_workspace".into(),
                 message: "no workspace has this ID; `langspan status` lists them".into(),

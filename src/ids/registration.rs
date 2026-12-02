@@ -17,7 +17,7 @@ pub struct Registration {
 impl Registration {
     /// The workspace's current registration, if it is registered.
     pub fn of(state: &langspan_core::State, workspace_id: &str) -> Option<Self> {
-        let workspace = state.workspaces.get(workspace_id)?;
+        let workspace = state.workspaces().get(workspace_id)?;
         Some(Self {
             workspace_id: workspace_id.to_owned(),
             root: workspace.root.clone().into(),

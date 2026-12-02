@@ -1882,7 +1882,12 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
         ..SessionActivity::default()
     };
     let mut state = State::default();
-    state.activity.insert("codex.bob".into(), activity.clone());
+    langspan_core::StatusRecord::Activity {
+        key: "codex.bob".into(),
+        activity: activity.clone(),
+    }
+    .apply(&mut state)
+    .unwrap();
     let wire = include_bytes!("../fixtures/briefing-response-v3.json");
     let Outcome::Briefing { mut briefing } =
         serde_json::from_slice::<Response>(wire).unwrap().outcome
@@ -1999,7 +2004,12 @@ fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
         ..SessionActivity::default()
     };
     let mut state = State::default();
-    state.activity.insert("codex.bob".into(), activity.clone());
+    langspan_core::StatusRecord::Activity {
+        key: "codex.bob".into(),
+        activity: activity.clone(),
+    }
+    .apply(&mut state)
+    .unwrap();
     let outlined = RecordedEvent {
         seq: 1,
         event: Event::ReadOutlined {

@@ -70,7 +70,7 @@ pub(super) fn forward_transfer(state: &State, transfers: &mpsc::SyncSender<Trans
     let request_id = job.request.request_id;
     let command = job.request.command;
     let refuse = |code: ErrorCode, message: String| {
-        error(request_id.clone(), state.generation, code, message)
+        error(request_id.clone(), state.generation(), code, message)
     };
     let (Command::GraphExport { workspace_id, path }
     | Command::GraphImport {
@@ -84,7 +84,7 @@ pub(super) fn forward_transfer(state: &State, transfers: &mpsc::SyncSender<Trans
     } else if let Err(e) = validate_request_id(&request_id) {
         Some(relayed(
             request_id.clone(),
-            state.generation,
+            state.generation(),
             e.code,
             e.message,
         ))
@@ -110,7 +110,7 @@ pub(super) fn forward_transfer(state: &State, transfers: &mpsc::SyncSender<Trans
     let transfer = Transfer {
         of,
         request_id: request_id.clone(),
-        generation: state.generation,
+        generation: state.generation(),
         command,
         reply: job.reply,
     };

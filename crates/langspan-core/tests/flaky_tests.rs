@@ -137,7 +137,7 @@ fn write(state: &mut State, id: &str) {
 /// Flips and runs the state holds for one test of check `tests`.
 fn history(state: &State, test: &str) -> Option<(usize, usize)> {
     let history = state
-        .test_learning
+        .test_learning()
         .get("work")?
         .tests
         .get("tests")?
@@ -193,7 +193,7 @@ fn a_failure_then_a_pass_on_a_rerun_of_the_identical_tree_is_one_flip() {
     );
     assert!(flaky(&mut state, None).is_empty());
     // The record is the failure; the rerun's pass is no record.
-    let checks = &state.checks["work"];
+    let checks = &state.checks()["work"];
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].result, CheckResult::Failed { exit_code: 101 });
 }
@@ -506,7 +506,7 @@ fn after_two_flips_a_failure_is_labelled_with_its_counts_and_is_still_a_failure(
         3_000,
     );
     assert_eq!(
-        state.checks["work"][0].result,
+        state.checks()["work"][0].result,
         CheckResult::Failed { exit_code: 101 }
     );
     match run(
@@ -717,7 +717,7 @@ fn test_results_are_bounded_and_belong_to_a_conclusive_working_tree_check() {
         failing(&["a"], &[]),
         CheckResult::Inconclusive {}
     ));
-    assert!(state.checks.is_empty());
+    assert!(state.checks().is_empty());
     assert!(!refused(&mut state, failing(&["a"], &["b"]), failed));
 }
 

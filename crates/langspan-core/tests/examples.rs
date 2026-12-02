@@ -713,7 +713,14 @@ fn only_the_first_passing_check_after_the_last_write_records_it() {
 #[test]
 fn a_session_without_a_task_line_records_no_example() {
     let mut state = working(&ALICE_FILES);
-    state.activity.get_mut("claude-code.alice").unwrap().summary = None;
+    let mut activity = state.activity()["claude-code.alice"].clone();
+    activity.summary = None;
+    langspan_core::StatusRecord::Activity {
+        key: "claude-code.alice".into(),
+        activity,
+    }
+    .apply(&mut state)
+    .unwrap();
     run(
         &mut state,
         "check-1",

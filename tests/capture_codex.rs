@@ -222,7 +222,7 @@ fn seed(state: &Path, root: &Path, sessions: u32) {
             "{:?}",
             outcome.outcome
         );
-        store.state().generation
+        store.state().generation()
     };
     let mut connection = rusqlite::Connection::open(&path).unwrap();
     let transaction = connection.transaction().unwrap();

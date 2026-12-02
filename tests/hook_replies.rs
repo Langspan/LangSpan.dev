@@ -79,7 +79,7 @@ impl Fixture {
         loop {
             let state = langspan::client::full_state(&fixture.state()).unwrap();
             if state
-                .workspace_git
+                .workspace_git()
                 .values()
                 .any(|git| git.branch_ref.is_some())
             {
@@ -585,7 +585,7 @@ fn a_shell_commands_write_targets_are_the_files_it_holds() {
         transcript.push_str(&format!("=== {name}: {command}\n{reply}"));
         let state = langspan::client::full_state(&fixture.state()).unwrap();
         let leases = state
-            .leases
+            .leases()
             .values()
             .filter(|lease| !lease.session_id.ends_with(PEER));
         let mut paths: Vec<&str> = leases

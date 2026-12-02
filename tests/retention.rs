@@ -240,7 +240,7 @@ impl History {
                 let lease = self
                     .leases
                     .remove(self.random.below(self.leases.len() as u64) as usize);
-                let holder = store.state().leases[&lease].session_id.clone();
+                let holder = store.state().leases()[&lease].session_id.clone();
                 run(
                     store,
                     &id,
@@ -419,9 +419,9 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     let compacted = wall.open(&path);
     let full = wall.open(&untouched);
     assert_same_state(compacted.state(), full.state());
-    assert_eq!(compacted.state().generation, before.generation + 2);
+    assert_eq!(compacted.state().generation(), before.generation() + 2);
     assert_eq!(compacted.state().notes(), before.notes());
-    assert_eq!(compacted.state().messages, before.messages);
+    assert_eq!(compacted.state().messages(), before.messages());
 
     // And they stay equal as more history arrives and is compacted again.
     let (mut compacted, mut full) = (compacted, full);
@@ -519,7 +519,7 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
         history.step(&mut store, &wall);
     }
     assert!(
-        store.state().leases[&lease.lease_id].status == langspan_core::LeaseStatus::Active,
+        store.state().leases()[&lease.lease_id].status == langspan_core::LeaseStatus::Active,
         "the admission closed before the compaction"
     );
 
@@ -538,9 +538,9 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
     // Still valid within its TTL: it is active in this generation and has
     // not expired, a peer is refused the file, and the holder completes it.
     let at = history.step * 1000 + 500;
-    let held = &store.state().leases[&lease.lease_id];
+    let held = &store.state().leases()[&lease.lease_id];
     assert_eq!(held.status, langspan_core::LeaseStatus::Active);
-    assert_eq!(held.generation, store.state().generation);
+    assert_eq!(held.generation, store.state().generation());
     assert!(held.expires_at_ms > at);
     let peer = run(
         &mut store,
@@ -850,7 +850,7 @@ fn records_from_before_the_upgrade_count_from_the_upgrade() {
     // `conflict_table_loaded`, which changes no state, go.
     assert_eq!(compaction.events, 2, "the old boot and the table's load");
     drop(store);
-    assert_eq!(wall.open(&path).state().generation, 3);
+    assert_eq!(wall.open(&path).state().generation(), 3);
 }
 
 #[cfg(unix)]

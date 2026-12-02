@@ -507,7 +507,7 @@ pub fn workspace_root(state_dir: &Path, workspace: &str) -> Result<PathBuf, crat
 
 fn root_in(state: &State, workspace: &str) -> Result<PathBuf, crate::Error> {
     state
-        .workspaces
+        .workspaces()
         .get(workspace)
         .map(|workspace| PathBuf::from(&workspace.root))
         .ok_or_else(|| {

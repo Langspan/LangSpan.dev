@@ -103,7 +103,7 @@ pub(crate) fn findings(
                 true,
                 format!(
                     "Coordinator reachable, generation {}, protocol {PROTOCOL_VERSION}.",
-                    state.generation
+                    state.generation()
                 ),
             );
             match ask(state_dir, "read".into(), Command::Version) {
@@ -131,19 +131,19 @@ pub(crate) fn findings(
                 ),
             }
             let stale = state
-                .sessions
+                .sessions()
                 .values()
-                .filter(|session| session.generation != state.generation)
+                .filter(|session| session.generation != state.generation())
                 .count();
             note(
                 true,
                 format!(
                     "{} live or recent session(s) registered since it started; {stale} from before it restarted are not coordinated until they act again.",
-                    state.sessions.len() - stale
+                    state.sessions().len() - stale
                 ),
             );
             // The normal state of a fresh install, not a fault (issue #291).
-            if state.workspaces.is_empty() {
+            if state.workspaces().is_empty() {
                 note(
                     true,
                     "No workspace yet. Start an agent session in a Git repository; its first hook registers one."
@@ -386,7 +386,7 @@ fn workspace_status_findings(
 ) -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let mut note = |ok: bool, text: String| out.push((ok, text));
-    for workspace in state.workspaces.values() {
+    for workspace in state.workspaces().values() {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             note(
@@ -406,7 +406,7 @@ fn workspace_status_findings(
                     failure.detail
                 ),
             ),
-            None if state.workspace_git.contains_key(id) => match state.scan_coverage.get(id) {
+            None if state.workspace_git().contains_key(id) => match state.scan_coverage().get(id) {
                 // A stated limit of the scan, not a fault the owner
                 // can fix: reported, without failing the check.
                 Some(coverage) => note(

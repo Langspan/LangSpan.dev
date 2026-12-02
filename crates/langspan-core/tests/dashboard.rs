@@ -373,19 +373,21 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
     let quote_path = |n: usize| format!("dir\"{n}/{}", "\"\\x".repeat(160));
     for n in 0..120 {
         let session_id = format!("claude-code.{n:04}-{}", "s".repeat(100));
-        state.sessions.insert(
-            session_id.clone().into(),
-            langspan_core::Session {
+        langspan_core::StatusRecord::Session {
+            key: session_id.clone(),
+            session: langspan_core::Session {
                 session_id: session_id.clone(),
                 workspace_id: "work".into(),
                 generation: 1,
                 parent: None,
                 headless: false,
             },
-        );
-        state.activity.insert(
-            session_id.clone(),
-            SessionActivity {
+        }
+        .apply(&mut state)
+        .unwrap();
+        langspan_core::StatusRecord::Activity {
+            key: session_id.clone(),
+            activity: SessionActivity {
                 session_id: session_id.clone(),
                 generation: 1,
                 last_ms: 10,
@@ -398,7 +400,9 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
                     .collect(),
                 ..SessionActivity::default()
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     for n in 0..30 {
         let participant = format!("{n:032x}");
@@ -445,23 +449,25 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
         .apply(&mut state)
         .unwrap();
     }
-    state.messages.insert(
-        "work".into(),
-        (0..64)
-            .map(|n| Message {
-                message_id: format!("message-{n}"),
-                workspace_id: "work".into(),
-                from: None,
-                to: Recipient::Everyone {},
-                text: "\\".repeat(400),
-                paths: (0..8).map(quote_path).collect(),
-                acknowledged: vec![],
-                retracted: false,
-                remote: false,
-                sender_source: None,
-            })
-            .collect(),
-    );
+    for message in (0..64).map(|n| Message {
+        message_id: format!("message-{n}"),
+        workspace_id: "work".into(),
+        from: None,
+        to: Recipient::Everyone {},
+        text: "\\".repeat(400),
+        paths: (0..8).map(quote_path).collect(),
+        acknowledged: vec![],
+        retracted: false,
+        remote: false,
+        sender_source: None,
+    }) {
+        langspan_core::StatusRecord::Message {
+            key: "work".into(),
+            message,
+        }
+        .apply(&mut state)
+        .unwrap();
+    }
     let d = view(&state, 20);
     assert!(d.agents.len() <= DASHBOARD_AGENTS);
     assert_eq!(

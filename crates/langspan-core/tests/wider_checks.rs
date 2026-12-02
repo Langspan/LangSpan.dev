@@ -321,7 +321,7 @@ fn dependent_paths_are_bounded_valid_and_only_with_an_interface_change() {
         );
         assert!(refused.is_err(), "{paths:?}");
     }
-    assert!(state.checks.get("work").is_none_or(Vec::is_empty));
+    assert!(state.checks().get("work").is_none_or(Vec::is_empty));
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn a_cause_names_one_to_eight_valid_mentioning_files_and_a_valid_change() {
         );
         assert!(refused.is_err(), "{bad:?}");
     }
-    assert!(state.checks.get("work").is_none_or(Vec::is_empty));
+    assert!(state.checks().get("work").is_none_or(Vec::is_empty));
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn a_reported_grade_that_disagrees_with_the_result_does_not_apply() {
         Some(cause(&["cli/src/main.rs"])),
     )
     .unwrap();
-    let record = state.checks["work"][0].clone();
+    let record = state.checks()["work"][0].clone();
     let notice = |grade| CheckNotice {
         check_id: record.check_id.clone(),
         name: record.name.clone(),

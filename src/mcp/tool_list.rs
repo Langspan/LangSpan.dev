@@ -80,7 +80,7 @@ pub fn hooks_reporting(
     quiet_ms: u64,
 ) -> bool {
     let (mut deepest, mut here) = (None, Vec::new());
-    for workspace in state.workspaces.values() {
+    for workspace in state.workspaces().values() {
         let root = std::path::Path::new(&workspace.root);
         if !cwd.starts_with(root) {
             continue;
@@ -94,18 +94,18 @@ pub fn hooks_reporting(
             here.push(workspace.workspace_id.as_str());
         }
     }
-    state.sessions.values().any(|session| {
-        session.generation == state.generation
+    state.sessions().values().any(|session| {
+        session.generation == state.generation()
             && here.contains(&session.workspace_id.as_str())
             && session
                 .session_id
                 .split_once('.')
                 .is_some_and(|(prefix, _)| prefix == host)
             && state
-                .activity
+                .activity()
                 .get(&session.session_id)
                 .is_some_and(|activity| {
-                    activity.generation == state.generation
+                    activity.generation == state.generation()
                         && activity.last_seen_ms() > 0
                         && now_ms.saturating_sub(activity.last_seen_ms()) < quiet_ms
                 })

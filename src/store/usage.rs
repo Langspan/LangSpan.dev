@@ -37,7 +37,7 @@ impl Store {
         from_ms: Option<u64>,
     ) -> StoreResult<Outcome> {
         if let Some(workspace_id) = workspace_id
-            && !self.state.workspaces.contains_key(workspace_id)
+            && !self.state.workspaces().contains_key(workspace_id)
         {
             return Ok(Outcome::Error {
                 code: "unknown_workspace".into(),

@@ -26,7 +26,7 @@ pub(super) fn typed_mentions(
         return TypedMentions::default();
     };
     let repository = state
-        .workspace_git
+        .workspace_git()
         .get(&workspace_id)
         .map(|git| git.repository_id.as_str());
     // The asking session and every typed session of its repository.
@@ -35,7 +35,7 @@ pub(super) fn typed_mentions(
             || intent_workspace == workspace_id
             || repository.is_some()
                 && state
-                    .workspace_git
+                    .workspace_git()
                     .get(intent_workspace)
                     .map(|git| git.repository_id.as_str())
                     == repository
@@ -46,9 +46,9 @@ pub(super) fn typed_mentions(
     let mut typed = false;
     // The files of every session in scope, not only those with typed parts:
     // a session that declared nothing still has files that mention a name.
-    for session in state.sessions.values() {
+    for session in state.sessions().values() {
         let id = session.session_id.as_str();
-        if session.generation != state.generation || !in_scope(id, &session.workspace_id) {
+        if session.generation != state.generation() || !in_scope(id, &session.workspace_id) {
             continue;
         }
         if let Some((workspace, files)) = briefing_concern(state, id, now_ms) {
@@ -56,9 +56,9 @@ pub(super) fn typed_mentions(
             among.extend(files);
         }
         if let Some(intent) = state
-            .intents
+            .intents()
             .get(id)
-            .filter(|intent| intent.generation == state.generation)
+            .filter(|intent| intent.generation == state.generation())
         {
             typed |= !intent.parts.is_empty();
             symbols.extend(intent.parts.iter().map(|part| part.symbol.clone()));

@@ -38,7 +38,7 @@ impl Store {
             [],
             |row| row.get(0),
         )?;
-        let scan_id = format!("scan-{}-{sequence}", self.state.generation);
+        let scan_id = format!("scan-{}-{sequence}", self.state.generation());
         let file_changes = u32::try_from(changes.len()).unwrap_or(u32::MAX);
         let mut commands = Vec::new();
         let mut content_changes = Vec::new();
@@ -138,7 +138,7 @@ impl Store {
         let summary = ScanSummary {
             workspace_id: workspace_id.into(),
             observed_at_ms: now_ms,
-            generation: self.state.generation,
+            generation: self.state.generation(),
             file_count: snapshot.files.len() as u64,
             branch_count: snapshot.branches.len() as u64,
             head_oid: snapshot.head.clone(),
@@ -166,7 +166,7 @@ impl Store {
     ) -> StoreResult<(Branches, String)> {
         let workspace = self
             .state
-            .workspaces
+            .workspaces()
             .get(workspace_id)
             .ok_or("cannot store a scan for an unregistered workspace")?;
         if workspace.root != snapshot.root
@@ -247,9 +247,9 @@ impl Store {
     }
 
     fn version_known_by_session(&self, workspace_id: &str, path: &str, after: &FileState) -> bool {
-        self.state.activity.iter().any(|(session, activity)| {
+        self.state.activity().iter().any(|(session, activity)| {
             self.state
-                .sessions
+                .sessions()
                 .get(session)
                 .is_some_and(|s| s.workspace_id == workspace_id)
                 && activity

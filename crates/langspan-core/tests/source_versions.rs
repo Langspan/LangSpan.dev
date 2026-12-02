@@ -177,7 +177,7 @@ fn a_whole_file_replacement_based_on_an_old_read_is_refused_after_the_holder_fin
     assert_eq!(stale[0].current, version("v2"));
     assert_eq!(stale[0].changed_by.as_deref(), Some("bob"));
     assert!(
-        !state.leases.contains_key("alice-1"),
+        !state.leases().contains_key("alice-1"),
         "nothing was admitted"
     );
 
@@ -363,7 +363,7 @@ fn stale_is_all_or_none_and_a_conflict_is_reported_first() {
     assert_eq!(stale[0].path, "src/b.rs");
     assert!(
         state
-            .leases
+            .leases()
             .values()
             .all(|lease| lease.status != LeaseStatus::Active)
     );
@@ -438,7 +438,7 @@ fn a_change_is_refused_once_so_no_session_is_locked_out_of_a_file() {
         assert!(matches!(first, Outcome::StaleBase { .. }), "{first:?}");
         assert!(
             state
-                .leases
+                .leases()
                 .values()
                 .all(|lease| lease.status != LeaseStatus::Active)
         );

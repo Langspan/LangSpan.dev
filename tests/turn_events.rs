@@ -119,10 +119,10 @@ impl Fixture {
     /// Lease statuses of one LangSpan session, by path.
     fn leases(&self, session: &str) -> Vec<(Vec<String>, LeaseStatus)> {
         self.state()
-            .leases
-            .into_values()
+            .leases()
+            .values()
             .filter(|lease| lease.session_id == session)
-            .map(|lease| (lease.paths, lease.status))
+            .map(|lease| (lease.paths.clone(), lease.status.clone()))
             .collect()
     }
     fn run(&self, vendor: &str, event: Value) -> Run {
@@ -488,10 +488,10 @@ fn a_subagent_stop_releases_and_ends_that_subagent_only() {
         "the parent is still in its reply"
     );
     let state = f.state();
-    assert!(state.activity[&subagent].ended);
+    assert!(state.activity()[&subagent].ended);
     assert!(
         state
-            .activity
+            .activity()
             .get(&claude(ALICE))
             .is_none_or(|activity| !activity.ended)
     );
@@ -525,7 +525,7 @@ fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
     let stop = f.run("claude-code", f.captured("stop", BOB));
     assert_eq!(stop.coverage, "no_session", "{}", stop.detail);
     assert!(stop.stdout.is_empty());
-    assert!(!f.state().sessions.contains_key(&claude(BOB)));
+    assert!(!f.state().sessions().contains_key(&claude(BOB)));
 }
 
 #[test]
@@ -567,7 +567,7 @@ fn a_subagent_tool_batch_is_the_subagents_own() {
     let subagent = format!("{}.{CAPTURED_AGENT}", claude(ALICE));
     let state = f.state();
     assert_eq!(
-        state.sessions[&subagent].parent.as_deref(),
+        state.sessions()[&subagent].parent.as_deref(),
         Some(claude(ALICE).as_str())
     );
     assert!(f.events().iter().any(|event| matches!(event,
@@ -611,11 +611,11 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     let end = f.run("codex", f.codex_captured(7));
     assert_eq!(end.coverage, "session_ended", "{}", end.detail);
     assert!(end.stdout.is_empty(), "{}", end.stdout);
-    assert!(f.state().activity[CODEX_A].ended);
+    assert!(f.state().activity()[CODEX_A].ended);
     // `codex exec resume` starts the same session again, and it is told of
     // Bob's work meanwhile, as the real run's was of its peer's.
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
-    assert!(!f.state().activity[CODEX_A].ended);
+    assert!(!f.state().activity()[CODEX_A].ended);
 
     // Constructed: the capture ran no subagent. A Codex subagent's identity
     // is not covered, so its stop is not taken for the parent's.
@@ -825,9 +825,9 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
     // Alice's next prompt clears the mark.
     prompt(&f, ALICE);
     let state = f.state();
-    assert!(state.activity.values().all(|a| a.limited.is_none()));
+    assert!(state.activity().values().all(|a| a.limited.is_none()));
     assert!(
-        state.intents.contains_key(&claude(ALICE)),
+        state.intents().contains_key(&claude(ALICE)),
         "the intent stays set"
     );
 }

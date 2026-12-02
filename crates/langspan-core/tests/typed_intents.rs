@@ -117,7 +117,7 @@ fn briefed(
     };
     let Outcome::Briefing { briefing } = run(
         state,
-        &format!("b-{session}-{}", state.generation),
+        &format!("b-{session}-{}", state.generation()),
         Command::BriefPrepared {
             session_id: session.into(),
             max_peers: 8,
@@ -294,5 +294,5 @@ fn a_typed_part_is_validated_and_kept_on_the_intent() {
         panic!("not an intent");
     };
     assert_eq!(intent.parts, rename_upload());
-    assert_eq!(state.intents["alice"].parts, rename_upload());
+    assert_eq!(state.intents()["alice"].parts, rename_upload());
 }

@@ -111,7 +111,7 @@ pub(super) fn append_findings(
 ) {
     let mut checked: Vec<PathBuf> = Vec::new();
     if let Some(state) = state {
-        for workspace in state.workspaces.values() {
+        for workspace in state.workspaces().values() {
             let ws_root = Path::new(&workspace.root);
             if !ws_root.is_dir() {
                 continue;
@@ -179,7 +179,7 @@ fn format_findings(label: &str, root: &Path, items: &[StaleCopy]) -> Vec<(bool, 
 }
 
 fn workspace_for_root<'a>(state: &'a State, root: &Path) -> Option<&'a str> {
-    state.workspaces.values().find_map(|workspace| {
+    state.workspaces().values().find_map(|workspace| {
         let candidate = Path::new(&workspace.root);
         (candidate == root || same_root(candidate, root)).then_some(workspace.workspace_id.as_str())
     })
@@ -505,11 +505,11 @@ fn last_writer(
     let session_id = from_journal.or_else(|| {
         let (state, workspace_id) = workspace?;
         state
-            .sessions
+            .sessions()
             .values()
             .filter(|session| session.workspace_id == workspace_id)
             .filter_map(|session| {
-                let activity = state.activity.get(&session.session_id)?;
+                let activity = state.activity().get(&session.session_id)?;
                 let at_ms = activity
                     .touched
                     .iter()
@@ -695,7 +695,7 @@ fn active_lease_holders(workspace: Option<(&State, &str)>) -> BTreeMap<String, S
     let Some((state, workspace_id)) = workspace else {
         return holders;
     };
-    for lease in state.leases.values() {
+    for lease in state.leases().values() {
         if lease.workspace_id == workspace_id && lease.status == LeaseStatus::Active {
             for path in &lease.paths {
                 holders

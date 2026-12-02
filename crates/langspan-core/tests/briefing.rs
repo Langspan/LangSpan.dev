@@ -469,7 +469,7 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
     };
     assert!(!briefing.peers.is_empty());
     assert_eq!(briefing.peers.len() + briefing.omitted_peers as usize, 16);
-    assert!(state.activity["alice"].briefed.as_ref().unwrap().len() <= 64);
+    assert!(state.activity()["alice"].briefed.as_ref().unwrap().len() <= 64);
 }
 
 /// Sixteen peers filling the briefing's peer budget, as in the test above.
@@ -765,7 +765,7 @@ fn ending_a_session_always_labels_it_and_drops_its_task_line() {
         },
         50,
     ));
-    assert!(state.activity["carol"].ended);
+    assert!(state.activity()["carol"].ended);
 }
 
 /// Eight hours: a night with the lid closed. The daemon's clock counts it
@@ -1226,7 +1226,7 @@ fn the_next_prompts_targets_supersede_the_last() {
     let after = brief(&mut state, "bob", "b2", 500);
     assert!(after.changed, "the overlap ended");
     assert!(peer(&after, "alice").target_overlap.is_empty());
-    let recorded = state.activity["alice"].prompt_targets.as_ref().unwrap();
+    let recorded = state.activity()["alice"].prompt_targets.as_ref().unwrap();
     assert_eq!(recorded.paths, ["src/other.rs"]);
     assert_eq!(recorded.at_ms, 400);
     // The whole state, as `langspan status --json` shows it, carries them.
@@ -1505,7 +1505,7 @@ fn presence_off_hides_a_sessions_reads_and_searches_from_every_peer() {
     assert!(brief(&mut state, "bob", "b2", 2_200).peers.is_empty());
     // The reads are still versions for the session's own stale checks.
     assert!(
-        state.activity["alice"]
+        state.activity()["alice"]
             .known
             .iter()
             .any(|known| known.path == "src/auth.rs")
@@ -1564,7 +1564,7 @@ fn presence_records_name_paths_only_within_bounds() {
     }
     assert!(
         state
-            .activity
+            .activity()
             .get("alice")
             .is_none_or(|a| a.looking.is_empty())
     );
@@ -1591,7 +1591,7 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
     assert!(brief(&mut state, "bob", "b1", 2_000).changed);
-    let briefed = state.activity["bob"].briefed.clone().unwrap();
+    let briefed = state.activity()["bob"].briefed.clone().unwrap();
     assert!(
         !briefed.contains('+'),
         "no presence, the signature as before"
@@ -1613,7 +1613,7 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
         other => panic!("{other:?}"),
     };
     assert!(!mid_turn(&mut state, "m1", 4_000).changed);
-    assert_eq!(state.activity["bob"].briefed.as_ref(), Some(&briefed));
+    assert_eq!(state.activity()["bob"].briefed.as_ref(), Some(&briefed));
     // At the prompt it is news, once.
     let prompt = brief(&mut state, "bob", "b2", 5_000);
     assert!(prompt.changed);
@@ -1700,7 +1700,7 @@ fn a_prompt_is_told_how_many_leading_lines_a_live_peer_in_its_repository_shares(
     let mut state = ready();
     let first = prompted_with(&mut state, "alice", "Shared brief", template(3, "a"), 10);
     assert_eq!(first, 0, "nobody to share with yet");
-    assert_eq!(state.activity["alice"].line_digests, template(3, "a"));
+    assert_eq!(state.activity()["alice"].line_digests, template(3, "a"));
     // Bob in the same checkout and Carol in a linked worktree share the
     // template's three lines; Dave's repository is someone else's.
     assert_eq!(

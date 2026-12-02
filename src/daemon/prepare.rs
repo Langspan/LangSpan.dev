@@ -24,7 +24,7 @@ fn verified_overlaps(
     let overlaps = |other: &Path| canonical.starts_with(other) || other.starts_with(canonical);
     let mut verified = Vec::new();
     for old in state
-        .workspaces
+        .workspaces()
         .values()
         .filter(|w| w.workspace_id != workspace_id)
     {
@@ -62,7 +62,7 @@ pub(super) fn prepare_move(
     root: &str,
     switch: bool,
 ) -> Result<Command, (ErrorCode, String)> {
-    let Some(registered) = state.workspaces.get(workspace_id) else {
+    let Some(registered) = state.workspaces().get(workspace_id) else {
         // The core refuses an unknown ID in its own words.
         return Ok(Command::WorkspaceMoveVerified {
             workspace_id: workspace_id.into(),
@@ -232,7 +232,7 @@ fn registered_binding(
     canonical: &Path,
     deadline: Instant,
 ) -> Option<Command> {
-    let existing = state.workspaces.get(workspace_id)?;
+    let existing = state.workspaces().get(workspace_id)?;
     if crate::observer::same_root(Path::new(&existing.root), canonical) {
         return Some(Command::WorkspaceRegisterVerified {
             workspace_id: workspace_id.into(),
@@ -248,7 +248,7 @@ fn registered_binding(
     ) {
         return None;
     }
-    let recorded = &state.workspace_git.get(workspace_id)?.repository_id;
+    let recorded = &state.workspace_git().get(workspace_id)?.repository_id;
     let identity = crate::git::identity(canonical, deadline).ok()?;
     let same_repository = identity
         .common_dir
@@ -423,10 +423,10 @@ pub(super) fn prepare(state: &State, command: &Command) -> Result<Command, crate
             // The same incarnation seen alive within the poll's
             // coalescing window is not probed again on the writer: on
             // macOS each probe starts a process listing.
-            *status = match state.session_liveness.get(session_id) {
+            *status = match state.session_liveness().get(session_id) {
                 Some(prior)
                     if prior.process == *process
-                        && prior.generation == state.generation
+                        && prior.generation == state.generation()
                         && prior.status == langspan_core::LivenessStatus::Alive
                         && now_ms().saturating_sub(prior.observed_at_ms) < LIVENESS_COALESCE_MS =>
                 {
@@ -528,10 +528,10 @@ fn resolve_paths(
     if paths.is_empty() || paths.len() > 64 {
         return Err("supply 1..64 relative file paths".into());
     }
-    let Some(session) = state.sessions.get(session_id) else {
+    let Some(session) = state.sessions().get(session_id) else {
         return Ok(paths.into_iter().cloned().collect());
     };
-    let Some(workspace) = state.workspaces.get(&session.workspace_id) else {
+    let Some(workspace) = state.workspaces().get(&session.workspace_id) else {
         return Err("session workspace is missing".into());
     };
     let root = Path::new(&workspace.root);
@@ -550,7 +550,7 @@ fn resolve_paths(
     // a link still bounds its own files. A root that no longer resolves
     // keeps its stored form.
     let others: Vec<PathBuf> = state
-        .workspaces
+        .workspaces()
         .iter()
         .filter(|(id, _)| **id != session.workspace_id)
         .map(|(_, workspace)| {
@@ -655,9 +655,9 @@ fn file_key(root: &Path, key: &str, any_leaf: bool) -> Result<String, crate::Err
 /// file, over 4 MiB) is left out, so its base stays unknown.
 fn disk_versions(state: &State, session_id: &str, files: &[ObservedFile]) -> Vec<ObservedFile> {
     let Some(root) = state
-        .sessions
+        .sessions()
         .get(session_id)
-        .and_then(|session| state.workspaces.get(&session.workspace_id))
+        .and_then(|session| state.workspaces().get(&session.workspace_id))
         .map(|workspace| Path::new(&workspace.root))
     else {
         return Vec::new();

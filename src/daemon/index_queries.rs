@@ -247,8 +247,8 @@ fn add_notes_and_checks(
         .map(|symbol| (symbol.path.clone(), symbol.digest.clone()))
         .collect();
     let checked = match (
-        state.workspaces.get(workspace_id),
-        state.checks.get(workspace_id),
+        state.workspaces().get(workspace_id),
+        state.checks().get(workspace_id),
     ) {
         (Some(workspace), Some(records)) => crate::graph::last_checks(
             Path::new(&workspace.root),
@@ -622,11 +622,11 @@ static BRIEF_WINDOWS: std::sync::Mutex<std::collections::BTreeMap<String, Inflig
 /// The other worktrees of `workspace_id`'s repository whose index has a
 /// complete scan, in workspace order, with their registrations.
 fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a String, Registration)> {
-    let Some(git) = state.workspace_git.get(workspace_id) else {
+    let Some(git) = state.workspace_git().get(workspace_id) else {
         return Vec::new();
     };
     state
-        .workspace_git
+        .workspace_git()
         .iter()
         .filter(|(other, other_git)| {
             *other != workspace_id && other_git.repository_id == git.repository_id
@@ -654,7 +654,7 @@ pub(super) fn observe_elsewhere(
     let (Some(graph), Some(of), Some(git)) = (
         graph,
         Registration::of(state, workspace_id),
-        state.workspace_git.get(workspace_id),
+        state.workspace_git().get(workspace_id),
     ) else {
         return;
     };
@@ -664,13 +664,13 @@ pub(super) fn observe_elsewhere(
         .filter(|(other, _)| {
             *other != workspace_id
                 && state
-                    .workspace_git
+                    .workspace_git()
                     .get(*other)
                     .is_some_and(|other| other.repository_id == git.repository_id)
         })
         .flat_map(|(_, notices)| notices)
         .filter(|notice| {
-            notice.generation == state.generation
+            notice.generation == state.generation()
                 && now.saturating_sub(notice.at_ms) <= langspan_core::BRIEF_HORIZON_MS
                 && notice.elsewhere.len() < langspan_core::NOTICE_DEPENDENTS
         })
@@ -811,7 +811,7 @@ fn brief_inflight(
     let mut windows = BRIEF_WINDOWS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    windows.retain(|session, _| state.sessions.contains_key(session));
+    windows.retain(|session, _| state.sessions().contains_key(session));
     let from = windows.get(session_id).cloned();
     let (mut rows, end, mut unscanned) =
         inflight_after(graph, state, workspace_id, from.as_ref(), INFLIGHT_OFFERED)?;
@@ -1152,7 +1152,7 @@ pub(super) fn graph_inflight(
     state: &State,
     workspace_id: &str,
 ) -> Result<Outcome, String> {
-    if !state.workspaces.contains_key(workspace_id) {
+    if !state.workspaces().contains_key(workspace_id) {
         return Err("workspace is not registered".into());
     }
     let graph = graph.ok_or("the index is not available yet; try again shortly")?;
@@ -1307,15 +1307,15 @@ pub(super) fn standings(
     let questions = langspan_core::standing_questions(state, session_id, calls, now)?;
     let mut standings = langspan_core::Standings::new();
     let base = state
-        .sessions
+        .sessions()
         .get(session_id)
-        .and_then(|session| state.workspaces.get(&session.workspace_id));
+        .and_then(|session| state.workspaces().get(&session.workspace_id));
     let (Some(base), false) = (base, questions.is_empty()) else {
         return Ok(standings);
     };
     let deadline = Instant::now() + standing_budget();
     for question in questions {
-        let Some(changed) = state.workspaces.get(&question.workspace_id) else {
+        let Some(changed) = state.workspaces().get(&question.workspace_id) else {
             continue;
         };
         match crate::git::standing(
@@ -1349,7 +1349,7 @@ fn check_calls(
     callers: Vec<langspan_core::PeerCallers>,
 ) -> Response {
     let now = now_ms();
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     let answer = |outcome| Response {
         version: PROTOCOL_VERSION,
         request_id: request_id.clone(),
@@ -1367,7 +1367,7 @@ fn check_calls(
             Ok(candidates) => candidates,
             Err(e) => return relayed(request_id, generation, e.code, e.message),
         };
-    let workspace_id = store.state().sessions[session_id].workspace_id.clone();
+    let workspace_id = store.state().sessions()[session_id].workspace_id.clone();
     let not_ready = |coverage: Option<langspan_core::GraphCoverage>| {
         answer(Outcome::CallBreaks {
             breaks: Vec::new(),
@@ -1528,7 +1528,7 @@ pub(super) fn outline_read(
     request_id: String,
     command: Command,
 ) -> Response {
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     let Command::OutlineRead {
         session_id,
         path,
@@ -1569,7 +1569,7 @@ pub(super) fn outline_read(
     }
     let Some(of) = store
         .state()
-        .sessions
+        .sessions()
         .get(session_id)
         .and_then(|session| Registration::of(store.state(), &session.workspace_id))
     else {
@@ -1644,7 +1644,7 @@ pub(super) fn check_write(
     };
     let now = now_ms();
     let state = store.state();
-    let generation = state.generation;
+    let generation = state.generation();
     let request = match langspan_core::write_check_request(state, session_id, paths, symbols) {
         Ok(request) => request,
         Err(e) => return relayed(request_id, generation, e.code, e.message),

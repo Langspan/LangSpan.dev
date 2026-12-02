@@ -451,7 +451,7 @@ fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lis
     assert_eq!(added.0, 0, "{}", added.1);
     w.wait_for_index();
     let deadline = Instant::now() + WAIT;
-    while w.state().workspace_git.len() < 2 {
+    while w.state().workspace_git().len() < 2 {
         assert!(Instant::now() < deadline, "repositories were not observed");
         std::thread::sleep(Duration::from_millis(50));
     }

@@ -625,8 +625,8 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
     .expect("independent client task")
     .expect("independent IPC status");
     assert!(matches!(observed.outcome, Outcome::Status { ref state, .. }
-        if state.leases["admit-a"].status == LeaseStatus::Active
-        && state.intents.contains_key("agent-a")));
+        if state.leases()["admit-a"].status == LeaseStatus::Active
+        && state.intents().contains_key("agent-a")));
 
     let denied = call_tool(
         &client,
@@ -685,9 +685,9 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
     let status = response(call_tool(&client, "langspan_status", json!({})).await);
     assert!(
         matches!(status.outcome, Outcome::Status { ref state, ref summary }
-        if !state.intents.contains_key("agent-a")
-        && !state.leases.contains_key("admit-a")
-        && state.leases["admit-b-fresh"].status == LeaseStatus::Active
+        if !state.intents().contains_key("agent-a")
+        && !state.leases().contains_key("admit-a")
+        && state.leases()["admit-b-fresh"].status == LeaseStatus::Active
         && summary.as_ref().is_some_and(|summary| summary.closed_admissions["agent-a"] == 1))
     );
     // `all` pages through every record, the closed admission included.
@@ -700,8 +700,8 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
     for record in records {
         record.apply(&mut whole).unwrap();
     }
-    assert_eq!(whole.leases["admit-a"].status, LeaseStatus::Completed);
-    assert_eq!(whole.leases["admit-b-fresh"].status, LeaseStatus::Active);
+    assert_eq!(whole.leases()["admit-a"].status, LeaseStatus::Completed);
+    assert_eq!(whole.leases()["admit-b-fresh"].status, LeaseStatus::Active);
     let events =
         response(call_tool(&client, "langspan_events", json!({"after":0,"limit":100})).await);
     let Outcome::Events { events } = events.outcome else {

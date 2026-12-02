@@ -491,7 +491,7 @@ mod ipc {
                 &["workspaces"],
             )
             .unwrap();
-            assert_eq!(state.workspaces.get("app"), Some(&workspace));
+            assert_eq!(state.workspaces().get("app"), Some(&workspace));
             assert!(summary.omitted.is_empty());
             assert_eq!(asked.len(), 2, "{asked:?}");
             // Any other refusal is still the caller's error.

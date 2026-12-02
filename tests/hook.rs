@@ -103,7 +103,7 @@ impl Fixture {
     }
     /// Closed admissions are only counted by `status`; `status --all` lists them.
     fn lease_status(&self, lease_id: &str) -> LeaseStatus {
-        client::full_state(&self.state_dir()).unwrap().leases[lease_id]
+        client::full_state(&self.state_dir()).unwrap().leases()[lease_id]
             .status
             .clone()
     }

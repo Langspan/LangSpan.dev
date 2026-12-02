@@ -22,17 +22,17 @@ use crate::{
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct State {
-    pub generation: u64,
-    pub workspaces: BTreeMap<WorkspaceId, Workspace>,
-    pub sessions: BTreeMap<SessionId, Session>,
-    pub intents: BTreeMap<String, Intent>,
-    pub leases: BTreeMap<String, Lease>,
+    pub(crate) generation: u64,
+    pub(crate) workspaces: BTreeMap<WorkspaceId, Workspace>,
+    pub(crate) sessions: BTreeMap<SessionId, Session>,
+    pub(crate) intents: BTreeMap<String, Intent>,
+    pub(crate) leases: BTreeMap<String, Lease>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub session_liveness: BTreeMap<String, SessionLiveness>,
+    pub(crate) session_liveness: BTreeMap<String, SessionLiveness>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub workspace_git: BTreeMap<String, WorkspaceGit>,
+    pub(crate) workspace_git: BTreeMap<String, WorkspaceGit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub activity: BTreeMap<String, SessionActivity>,
+    pub(crate) activity: BTreeMap<String, SessionActivity>,
     /// Sessions in a reply, with when its prompt was recorded (issue #714).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) replying: BTreeMap<String, u64>,
@@ -52,7 +52,7 @@ pub struct State {
     pub(crate) remote_delivered: BTreeMap<String, Vec<RemoteDelivered>>,
     /// Check records per workspace, newest first, at most `MAX_CHECKS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub checks: BTreeMap<String, Vec<CheckRecord>>,
+    pub(crate) checks: BTreeMap<String, Vec<CheckRecord>>,
     /// Landings per workspace, newest first, at most `MAX_LANDINGS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) landings: BTreeMap<String, Vec<Landing>>,
@@ -76,7 +76,7 @@ pub struct State {
     /// Unacknowledged messages per workspace, newest first, at most
     /// `MAX_MESSAGES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub messages: BTreeMap<String, Vec<Message>>,
+    pub(crate) messages: BTreeMap<String, Vec<Message>>,
     /// The latest messages sent per workspace, newest first, at most
     /// `MAX_MESSAGES`, with every session that received each one and
     /// whether it was withdrawn: what a withdrawal and the recap read.
@@ -96,7 +96,7 @@ pub struct State {
     pub(crate) scan_failures: BTreeMap<String, ScanFailure>,
     /// Workspaces whose last completed scan left something unversioned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub scan_coverage: BTreeMap<String, ScanCoverage>,
+    pub(crate) scan_coverage: BTreeMap<String, ScanCoverage>,
     /// Checkout changes per workspace, newest first, at most `MAX_CHECKOUTS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkouts: BTreeMap<String, Vec<CheckoutChange>>,
@@ -121,7 +121,7 @@ pub struct State {
     pub(crate) check_notices: BTreeMap<String, Vec<CheckNotice>>,
     /// Tests that flip on unchanged code, learned per workspace.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub test_learning: BTreeMap<String, TestLearning>,
+    pub(crate) test_learning: BTreeMap<String, TestLearning>,
     /// Agent hosts present on this machine with no LangSpan install that
     /// covers them, by host name (roadmap A7). For the owner; agents are
     /// not told.
@@ -227,6 +227,54 @@ impl State {
     /// Each session's activity, to reshape for an older client.
     pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
         self.activity.values_mut()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn workspaces(&self) -> &BTreeMap<WorkspaceId, Workspace> {
+        &self.workspaces
+    }
+
+    pub fn sessions(&self) -> &BTreeMap<SessionId, Session> {
+        &self.sessions
+    }
+
+    pub fn intents(&self) -> &BTreeMap<String, Intent> {
+        &self.intents
+    }
+
+    pub fn leases(&self) -> &BTreeMap<String, Lease> {
+        &self.leases
+    }
+
+    pub fn session_liveness(&self) -> &BTreeMap<String, SessionLiveness> {
+        &self.session_liveness
+    }
+
+    pub fn workspace_git(&self) -> &BTreeMap<String, WorkspaceGit> {
+        &self.workspace_git
+    }
+
+    pub fn activity(&self) -> &BTreeMap<String, SessionActivity> {
+        &self.activity
+    }
+
+    pub fn checks(&self) -> &BTreeMap<String, Vec<CheckRecord>> {
+        &self.checks
+    }
+
+    pub fn messages(&self) -> &BTreeMap<String, Vec<Message>> {
+        &self.messages
+    }
+
+    pub fn scan_coverage(&self) -> &BTreeMap<String, ScanCoverage> {
+        &self.scan_coverage
+    }
+
+    pub fn test_learning(&self) -> &BTreeMap<String, TestLearning> {
+        &self.test_learning
     }
 
     pub fn remote_peers(&self) -> &BTreeMap<String, RemotePeer> {

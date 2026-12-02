@@ -28,7 +28,7 @@ impl Told {
     pub fn of(state: &State, at: u64, session: Option<&str>) -> Result<Self, crate::Error> {
         let me = match session {
             None => None,
-            Some(id) => Some(state.sessions.get(id).ok_or_else(|| {
+            Some(id) => Some(state.sessions().get(id).ok_or_else(|| {
                 format!("no session {} was registered at event {at}; leave out --session to list them all", clean(id, 128))
             })?),
         };
@@ -40,23 +40,23 @@ impl Told {
         // A briefing shows peers and intents of the current generation only:
         // a restart leaves the earlier ones in the state until they register
         // or set them again.
-        let current = |generation: u64| me.is_none() || generation == state.generation;
+        let current = |generation: u64| me.is_none() || generation == state.generation();
         let here = |workspace: &str| me.is_none_or(|me| me.workspace_id == workspace);
         Ok(Self {
             at,
             session: me.map(|me| me.session_id.clone()),
             workspace_id: me.map(|me| me.workspace_id.clone()),
-            peers: (state.sessions.values())
+            peers: (state.sessions().values())
                 .filter(|peer| theirs(&peer.workspace_id, &peer.session_id))
                 .filter(|peer| current(peer.generation))
                 .cloned()
                 .collect(),
-            admissions: (state.leases.values())
+            admissions: (state.leases().values())
                 .filter(|lease| lease.status == LeaseStatus::Active)
                 .filter(|lease| theirs(&lease.workspace_id, &lease.session_id))
                 .cloned()
                 .collect(),
-            intents: (state.intents.values())
+            intents: (state.intents().values())
                 .filter(|intent| theirs(&intent.workspace_id, &intent.session_id))
                 .filter(|intent| current(intent.generation))
                 .cloned()
@@ -67,7 +67,7 @@ impl Told {
                 .collect(),
             messages: match me {
                 Some(me) => owed_messages(state, me).cloned().collect(),
-                None => state.messages.values().flatten().cloned().collect(),
+                None => state.messages().values().flatten().cloned().collect(),
             },
         })
     }

@@ -54,7 +54,7 @@ pub(super) fn host_worker(sender: mpsc::SyncSender<Job>, directory: PathBuf, eve
         let known = match ask(&sender, "read".into(), Command::Status) {
             Some(Outcome::Status { state, .. }) => Some((
                 state
-                    .workspaces
+                    .workspaces()
                     .values()
                     .map(|workspace| PathBuf::from(&workspace.root))
                     .collect::<Vec<_>>(),
@@ -447,7 +447,7 @@ pub(super) fn remote_worker(
         };
         linked.retain(|workspace_id, _| state.remote_links().contains_key(workspace_id));
         for (workspace_id, link) in state.remote_links() {
-            let Some(workspace) = state.workspaces.get(workspace_id) else {
+            let Some(workspace) = state.workspaces().get(workspace_id) else {
                 continue;
             };
             let root = Path::new(&workspace.root);

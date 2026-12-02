@@ -35,7 +35,7 @@ fn answer(request_id: String, generation: u64, outcome: Outcome) -> Response {
 
 /// Validates a report request on the owner and queues it for the reader thread.
 pub(super) fn forward_report(store: &Store, reports: &mpsc::SyncSender<ReportJob>, job: Job) {
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     let request_id = job.request.request_id;
     let Command::Report {
         workspace_id,

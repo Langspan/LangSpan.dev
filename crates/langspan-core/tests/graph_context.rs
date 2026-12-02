@@ -85,8 +85,8 @@ fn the_wire_form_is_strict() {
 
 use langspan_core::{
     BRIEF_HORIZON_MS, Dependent, FileState, KnownVersion, Lease, LeaseStatus, LivenessStatus,
-    ProcessIdentity, RankReason, Session, SessionActivity, SessionLiveness, SymbolRef, TouchedPath,
-    rank_definitions, rank_dependents, rank_inputs, validate_rank,
+    ProcessIdentity, RankReason, Session, SessionActivity, SessionLiveness, StatusRecord,
+    SymbolRef, TouchedPath, rank_definitions, rank_dependents, rank_inputs, validate_rank,
 };
 
 const NOW: u64 = 10 * 60 * 60 * 1000;
@@ -105,41 +105,59 @@ fn definition(path: &str, exported: bool) -> SymbolRef {
 }
 
 fn session(state: &mut State, id: &str) {
-    state.sessions.insert(
-        id.into(),
-        Session {
+    StatusRecord::Session {
+        key: id.into(),
+        session: Session {
             session_id: id.into(),
             workspace_id: "work".into(),
-            generation: state.generation,
+            generation: state.generation(),
             parent: None,
             headless: false,
         },
-    );
-    state.activity.insert(
-        id.into(),
-        SessionActivity {
+    }
+    .apply(state)
+    .unwrap();
+    StatusRecord::Activity {
+        key: id.into(),
+        activity: SessionActivity {
             session_id: id.into(),
-            generation: state.generation,
+            generation: state.generation(),
             last_ms: NOW,
             ..SessionActivity::default()
         },
-    );
+    }
+    .apply(state)
+    .unwrap();
+}
+
+/// Changes session `id`'s activity by placing a changed copy.
+fn edit_activity(state: &mut State, id: &str, change: impl FnOnce(&mut SessionActivity)) {
+    let mut activity = state.activity()[id].clone();
+    change(&mut activity);
+    StatusRecord::Activity {
+        key: id.into(),
+        activity,
+    }
+    .apply(state)
+    .unwrap();
 }
 
 fn touched(state: &mut State, id: &str, path: &str, at_ms: u64) {
-    let activity = state.activity.get_mut(id).unwrap();
-    activity.touched.push(TouchedPath {
-        path: path.into(),
-        at_ms,
+    edit_activity(state, id, |activity| {
+        activity.touched.push(TouchedPath {
+            path: path.into(),
+            at_ms,
+        });
     });
 }
 
 fn read(state: &mut State, id: &str, path: &str) {
-    let activity = state.activity.get_mut(id).unwrap();
-    activity.known.push(KnownVersion {
-        path: path.into(),
-        state: FileState::Missing,
-        at_ms: NOW,
+    edit_activity(state, id, |activity| {
+        activity.known.push(KnownVersion {
+            path: path.into(),
+            state: FileState::Missing,
+            at_ms: NOW,
+        });
     });
 }
 
@@ -204,9 +222,9 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
 
     // A file the peer holds under a live lease counts too.
     let mut held = world();
-    held.leases.insert(
-        "lease-1".into(),
-        Lease {
+    StatusRecord::Lease {
+        key: "lease-1".into(),
+        lease: Lease {
             lease_id: "lease-1".into(),
             session_id: "codex.bob".into(),
             workspace_id: "work".into(),
@@ -220,7 +238,9 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
             renamed_to: Vec::new(),
             rebased: Vec::new(),
         },
-    );
+    }
+    .apply(&mut held)
+    .unwrap();
     let inputs = rank_inputs(&held, "work", Some("claude-code.alice"), &[], NOW);
     let mut found = vec![
         definition("a/upload.rs", true),
@@ -233,11 +253,11 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
 #[test]
 fn an_ended_exited_stale_or_unrelated_peer_does_not_rank_a_file() {
     let peer_cases: [fn(&mut State); 4] = [
-        |state| state.activity.get_mut("codex.bob").unwrap().ended = true,
+        |state| edit_activity(state, "codex.bob", |activity| activity.ended = true),
         |state| {
-            state.session_liveness.insert(
-                "codex.bob".into(),
-                SessionLiveness {
+            StatusRecord::SessionLiveness {
+                key: "codex.bob".into(),
+                liveness: SessionLiveness {
                     session_id: "codex.bob".into(),
                     process: ProcessIdentity {
                         pid: 1,
@@ -247,13 +267,25 @@ fn an_ended_exited_stale_or_unrelated_peer_does_not_rank_a_file() {
                     observed_at_ms: NOW,
                     generation: 1,
                 },
-            );
+            }
+            .apply(state)
+            .unwrap();
         },
         |state| {
-            let activity = state.activity.get_mut("codex.bob").unwrap();
-            activity.touched[0].at_ms = NOW - BRIEF_HORIZON_MS - 1;
+            edit_activity(state, "codex.bob", |activity| {
+                activity.touched[0].at_ms = NOW - BRIEF_HORIZON_MS - 1;
+            });
         },
-        |state| state.sessions.get_mut("codex.bob").unwrap().workspace_id = "elsewhere".into(),
+        |state| {
+            let mut session = state.sessions()["codex.bob"].clone();
+            session.workspace_id = "elsewhere".into();
+            StatusRecord::Session {
+                key: "codex.bob".into(),
+                session,
+            }
+            .apply(state)
+            .unwrap();
+        },
     ];
     for (case, change) in peer_cases.iter().enumerate() {
         let mut state = world();

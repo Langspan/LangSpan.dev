@@ -71,16 +71,18 @@ fn a_check_names_a_bounded_set_of_calls() {
 #[test]
 fn a_check_names_a_bounded_set_of_renamed_names() {
     let mut state = State::default();
-    state.sessions.insert(
-        "s".into(),
-        langspan_core::Session {
+    langspan_core::StatusRecord::Session {
+        key: "s".into(),
+        session: langspan_core::Session {
             session_id: "s".into(),
             workspace_id: "w".into(),
             generation: 0,
             parent: None,
             headless: false,
         },
-    );
+    }
+    .apply(&mut state)
+    .unwrap();
     let names = |list: &[&str]| {
         list.iter()
             .map(|name| (*name).to_owned())

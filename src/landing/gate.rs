@@ -355,7 +355,7 @@ pub(super) fn registered(
     let top = crate::git::output(root, &["rev-parse", "--show-toplevel"], deadline, 4096)?;
     let root = std::fs::canonicalize(String::from_utf8_lossy(&top).trim())?;
     let workspace_id = state
-        .workspaces
+        .workspaces()
         .values()
         .find(|workspace| std::fs::canonicalize(&workspace.root).ok().as_ref() == Some(&root))
         .map(|workspace| workspace.workspace_id.clone())

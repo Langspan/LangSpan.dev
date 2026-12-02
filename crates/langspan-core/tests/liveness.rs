@@ -72,13 +72,13 @@ fn process_observations_do_not_grant_renew_release_or_reattach() {
         assert_eq!(record(&state)["status"], status);
         assert_eq!(record(&state)["observed_at_ms"], at);
         assert_eq!(record(&state)["generation"], 1);
-        assert_eq!(state.leases, before.leases);
-        assert_eq!(state.sessions, before.sessions);
-        assert_eq!(state.intents, before.intents);
-        assert_eq!(state.workspaces, before.workspaces);
+        assert_eq!(state.leases(), before.leases());
+        assert_eq!(state.sessions(), before.sessions());
+        assert_eq!(state.intents(), before.intents());
+        assert_eq!(state.workspaces(), before.workspaces());
     }
-    assert_eq!(state.leases["lease"].status, LeaseStatus::Active);
-    assert_eq!(state.leases["lease"].expires_at_ms, 1010);
+    assert_eq!(state.leases()["lease"].status, LeaseStatus::Active);
+    assert_eq!(state.leases()["lease"].expires_at_ms, 1010);
 }
 
 #[test]
@@ -100,10 +100,11 @@ fn restart_marks_liveness_unknown_and_old_times_remain_generation_scoped() {
     assert_eq!(record(&state)["generation"], 2);
     assert_eq!(record(&state)["observed_at_ms"], 5);
     assert_eq!(
-        state.sessions["alice"].generation, 1,
+        state.sessions()["alice"].generation,
+        1,
         "a probe is not re-registration"
     );
-    assert_eq!(state.leases["lease"].status, LeaseStatus::Invalidated);
+    assert_eq!(state.leases()["lease"].status, LeaseStatus::Invalidated);
     let admission = decide(
         &state,
         &Command::Admit {

@@ -283,7 +283,7 @@ impl Run {
         for event in expiry_events(&self.state, self.now_ms) {
             self.record(event)?;
         }
-        let leases = self.state.leases.clone();
+        let leases = self.state.leases().clone();
         let retry = decide(&self.state, &command, &id, self.now_ms);
         for event in retry.events.clone() {
             self.record(event)?;
@@ -303,7 +303,7 @@ impl Run {
                 retry.outcome
             );
             prop_assert_eq!(
-                &self.state.leases,
+                self.state.leases(),
                 &leases,
                 "a retry of {} changed the leases",
                 id
@@ -429,7 +429,7 @@ impl Run {
                 Ok(())
             }
             Step::Boot => {
-                let generation = self.state.generation + 1;
+                let generation = self.state.generation() + 1;
                 self.last = None;
                 self.record(Event::Booted { generation })
             }
@@ -440,9 +440,9 @@ impl Run {
     /// Property 4, at the current time.
     fn one_holder(&self) -> Result<(), TestCaseError> {
         let mut holders: BTreeMap<(&str, &str), Vec<(&str, bool)>> = BTreeMap::new();
-        for lease in self.state.leases.values().filter(|lease| {
+        for lease in self.state.leases().values().filter(|lease| {
             lease.status == LeaseStatus::Active
-                && lease.generation == self.state.generation
+                && lease.generation == self.state.generation()
                 && lease.expires_at_ms > self.now_ms
         }) {
             for path in &lease.paths {
@@ -485,7 +485,7 @@ impl Run {
                 targets.insert(target, &turn.turn_id).is_none(),
                 "two turns for {target:?}"
             );
-            prop_assert_eq!(turn.generation, self.state.generation);
+            prop_assert_eq!(turn.generation, self.state.generation());
             prop_assert!(turn.expires_at_ms > turn.taken_ms, "{turn:?} ends as taken");
         }
         for (key, line) in self.state.turn_queues() {
@@ -499,7 +499,7 @@ impl Run {
             tickets.dedup();
             prop_assert_eq!(tickets.len(), line.len(), "a ticket waits twice in {}", key);
             for waiter in line {
-                prop_assert_eq!(waiter.generation, self.state.generation);
+                prop_assert_eq!(waiter.generation, self.state.generation());
                 let holder = targets.get(&(&waiter.workspace_id, &waiter.onto));
                 prop_assert!(
                     holder != Some(&&waiter.ticket),
@@ -524,7 +524,7 @@ impl Run {
                 .values()
                 .flatten()
                 .filter(|w| w.workspace_id == turn.workspace_id && w.onto == turn.onto)
-                .filter(|w| w.generation == self.state.generation)
+                .filter(|w| w.generation == self.state.generation())
                 .find(|w| w.deadline_ms > self.now_ms && w.seen_until_ms > self.now_ms);
             if let Some(first) = first {
                 prop_assert_eq!(
@@ -565,7 +565,7 @@ impl Run {
         generation: u64,
     ) -> Result<(), TestCaseError> {
         for (id, old) in before {
-            let Some(new) = self.state.leases.get(id) else {
+            let Some(new) = self.state.leases().get(id) else {
                 return Err(TestCaseError::fail(format!("lease {id} was removed")));
             };
             let unchanged = Lease {
@@ -581,17 +581,17 @@ impl Run {
             );
         }
         prop_assert!(
-            self.state.generation >= generation,
+            self.state.generation() >= generation,
             "the generation went back from {generation} to {}",
-            self.state.generation
+            self.state.generation()
         );
-        for lease in self.state.leases.values() {
+        for lease in self.state.leases().values() {
             prop_assert!(
-                lease.status != LeaseStatus::Active || lease.generation == self.state.generation,
+                lease.status != LeaseStatus::Active || lease.generation == self.state.generation(),
                 "lease {} is active from generation {} in generation {}",
                 lease.lease_id,
                 lease.generation,
-                self.state.generation
+                self.state.generation()
             );
         }
         Ok(())
@@ -601,7 +601,7 @@ impl Run {
     fn none_due(&self) -> Result<(), TestCaseError> {
         let due: Vec<&str> = self
             .state
-            .leases
+            .leases()
             .values()
             .filter(|lease| lease.status == LeaseStatus::Active)
             .filter(|lease| lease.expires_at_ms <= self.now_ms)
@@ -621,7 +621,11 @@ impl Run {
 
     /// Property 6 at the end: at the latest deadline, every lease has ended.
     fn all_end(&mut self) -> Result<(), TestCaseError> {
-        let leases = self.state.leases.values().map(|lease| lease.expires_at_ms);
+        let leases = self
+            .state
+            .leases()
+            .values()
+            .map(|lease| lease.expires_at_ms);
         let turns = self.state.turns().values().map(|turn| turn.expires_at_ms);
         self.now_ms = self.now_ms.max(leases.chain(turns).max().unwrap_or(0));
         for event in expiry_events(&self.state, self.now_ms) {
@@ -629,7 +633,7 @@ impl Run {
         }
         let held: Vec<&str> = self
             .state
-            .leases
+            .leases()
             .values()
             .filter(|lease| lease.status == LeaseStatus::Active)
             .map(|lease| lease.lease_id.as_str())
@@ -711,7 +715,7 @@ fn run(check: Check, steps: &[Step]) -> Result<Run, TestCaseError> {
     let mut run = Run::new(check)?;
     let mut states = Vec::new();
     for step in steps {
-        let (before, generation) = (run.state.leases.clone(), run.state.generation);
+        let (before, generation) = (run.state.leases().clone(), run.state.generation());
         run.step(step)?;
         match check {
             Check::OneHolder => run.one_holder()?,
@@ -841,7 +845,7 @@ fn a_boot_must_advance_the_generation() {
             let result = apply(&mut state, &Event::Booted { generation: to });
             assert_eq!(result.is_ok(), to > from, "a boot from {from} to {to}");
             let expected = if to > from { to } else { from };
-            assert_eq!(state.generation, expected, "a boot from {from} to {to}");
+            assert_eq!(state.generation(), expected, "a boot from {from} to {to}");
             if to <= from {
                 assert_eq!(state, before, "a refused boot from {from} to {to}");
             }
@@ -945,7 +949,7 @@ fn hex_oid(seed: u64) -> String {
 }
 
 fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
-    for (ws, list) in &state.messages {
+    for (ws, list) in state.messages() {
         prop_assert!(
             list.len() <= MAX_MESSAGES,
             "workspace {ws} holds {} messages, above {MAX_MESSAGES}",
@@ -973,7 +977,7 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             list.len()
         );
     }
-    for (ws, list) in &state.checks {
+    for (ws, list) in state.checks() {
         prop_assert!(
             list.len() <= MAX_CHECKS,
             "workspace {ws} holds {} checks, above {MAX_CHECKS}",
@@ -1001,7 +1005,7 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             list.len()
         );
     }
-    for (session, activity) in &state.activity {
+    for (session, activity) in state.activity() {
         prop_assert!(
             activity.known.len() <= MAX_KNOWN,
             "session {session} holds {} known source versions, above {MAX_KNOWN}",
@@ -1069,7 +1073,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             let (session_id, ws) = SESSIONS[session];
             if let Some(id) = run
                 .state
-                .messages
+                .messages()
                 .get(ws)
                 .and_then(|list| list.get(index % list.len().max(1)))
                 .map(|m| m.message_id.clone())
@@ -1085,7 +1089,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             let ws = WORKSPACES[workspace].0;
             if let Some(msg) = run
                 .state
-                .messages
+                .messages()
                 .get(ws)
                 .and_then(|list| list.get(index % list.len().max(1)))
                 .cloned()
@@ -1135,7 +1139,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
         }
         BoundStep::RecordLanding { workspace } => {
             let ws = WORKSPACES[workspace].0;
-            let evidence = run.state.checks.get(ws).and_then(|records| {
+            let evidence = run.state.checks().get(ws).and_then(|records| {
                 records
                     .iter()
                     .find(|record| record.result == (CheckResult::Passed {}))
@@ -1146,7 +1150,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 None => {
                     let oid = hex_oid(run.next_id + 1);
                     run.decide_fast(record_check_command(ws, "test", oid.clone()))?;
-                    let id = run.state.checks[ws][0].check_id.clone();
+                    let id = run.state.checks()[ws][0].check_id.clone();
                     (id, oid)
                 }
             };
@@ -1251,7 +1255,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             run.now_ms += ms;
         }
         BoundStep::Boot => {
-            let generation = run.state.generation + 1;
+            let generation = run.state.generation() + 1;
             apply(&mut run.state, &Event::Booted { generation }).map_err(|error| {
                 TestCaseError::fail(format!(
                     "apply refused Booted: {}: {}",
@@ -1306,7 +1310,7 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         .expect("send message");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.messages["w1"].len(), MAX_MESSAGES);
+    assert_eq!(run.state.messages()["w1"].len(), MAX_MESSAGES);
 
     // 2. Notes: 80 > MAX_NOTES (64).
     for _ in 0..(MAX_NOTES + 16) {
@@ -1336,9 +1340,9 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         .expect("ordinary check");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.checks["w1"].len(), MAX_CHECKS);
+    assert_eq!(run.state.checks()["w1"].len(), MAX_CHECKS);
     assert!(
-        run.state.checks["w1"]
+        run.state.checks()["w1"]
             .iter()
             .any(|check| check.name == "promotion"),
         "promotion check stays kept within MAX_CHECKS"
@@ -1392,5 +1396,5 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         .expect("observe source");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.activity["s0"].known.len(), MAX_KNOWN);
+    assert_eq!(run.state.activity()["s0"].known.len(), MAX_KNOWN);
 }

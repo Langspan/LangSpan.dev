@@ -163,7 +163,12 @@ impl Fixture {
     }
     /// The workspace's check records, oldest first.
     fn checks(&self) -> Vec<CheckRecord> {
-        let mut checks = self.state().checks.remove("work").unwrap_or_default();
+        let mut checks = self
+            .state()
+            .checks()
+            .get("work")
+            .cloned()
+            .unwrap_or_default();
         checks.reverse();
         checks
     }

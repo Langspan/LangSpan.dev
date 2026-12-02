@@ -298,11 +298,11 @@ fn a_record_and_its_landing_answer_are_the_same_with_and_without_classification(
             Some(failing(&["parser::keeps_order"], &[])),
             &["alice"],
         );
-        let failed = state.checks["work"][0].clone();
+        let failed = state.checks()["work"][0].clone();
         let failed_landing = landing(&mut state, &tree('b'));
         write(&mut state, "alice", "w2");
         record(&mut state, "c2", &tree('c'), Some(passing()), &["alice"]);
-        let passed = state.checks["work"][0].clone();
+        let passed = state.checks()["work"][0].clone();
         let passed_landing = landing(&mut state, &tree('c'));
         (failed, failed_landing, passed, passed_landing)
     };
@@ -469,7 +469,7 @@ fn an_older_record_whose_write_count_had_moved_is_no_baseline_on_replay() {
     };
     apply(&mut state, &event).unwrap();
     assert!(
-        state.checks["work"]
+        state.checks()["work"]
             .iter()
             .any(|record| record.check_id == "c0")
     );
