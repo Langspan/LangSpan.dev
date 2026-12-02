@@ -9,8 +9,11 @@ pub(super) fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
 fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool) -> String {
     let mut command = Process::new("python3");
     support::in_home(&mut command, &base.home());
+    // Detection also looks for agent executables on PATH; agents installed on
+    // the machine running the test must not appear as detected.
     command
         .current_dir(&base.0)
+        .env("PATH", "/usr/bin:/bin")
         .env("TERM", "xterm-256color")
         .args(["-I", "-B", "-c", include_str!("terminal.py")])
         .arg(answers)
