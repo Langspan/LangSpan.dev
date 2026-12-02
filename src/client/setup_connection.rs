@@ -40,14 +40,14 @@ pub(crate) fn restart(state: &Path, root: &Path, host: &str) -> Result<(), Error
     }
     let view = client::full_state(state)?;
     let old: Vec<_> = view
-        .sessions
+        .sessions()
         .values()
         .filter(|s| {
             s.session_id
                 .split_once('.')
                 .is_some_and(|(source, _)| source == host)
                 && view
-                    .workspaces
+                    .workspaces()
                     .get(&s.workspace_id)
                     .is_some_and(|w| Path::new(&w.root) == root)
         })
