@@ -111,11 +111,16 @@ shows what it started.**
 ## Revisit when
 
 Issue #977 adds an explicit Codex choice for a queue. Each attempt invokes
-the same host. Codex uses the OpenAI provider and an operator-selected
-model, an agent-owned sign-in and its workspace sandbox. A check on the
-actual checkout covers the private Git files that `commit --mine` needs.
-The historical start records belong to Claude Code. New records name the
-host used. A worker start records the process launched, not task completion.
+the same host from the checkout's resolved path, with no fallback to another
+provider. Codex uses the OpenAI provider and an operator-selected model, an
+agent-owned `CODEX_HOME` sign-in, trusted hooks, and a workspace-write profile
+(`extends=":workspace"`) with an empty network domain allowlist, Unix sockets
+under the state and temporary directories, and write access to the checkout's
+canonical Git directory and common Git directory for linked shared checkouts.
+A sandbox preflight probes both Git directories before starting workers so
+`commit --mine` works or fails closed with the issue left pending. The
+historical start records belong to Claude Code. New records name the host used.
+A worker start records the process launched, not task completion.
 
 - Another host can be started headless with a real-host capture.
   Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with

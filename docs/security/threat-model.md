@@ -1049,13 +1049,18 @@ Accepted in [ADR 0049](../adr/0049-wake-an-agent-for-an-untaken-message.md) and 
 
 ## Dispatching agents from an issue queue
 
-With `--host codex` each worker starts under the dedicated `CODEX_HOME`,
-using the OpenAI provider. The dispatcher exercises the workspace sandbox
-on the same Git directory the worker will use. The sandbox permits Unix
-sockets under the state and temporary directories. Its network proxy has
-an empty domain allowlist. The operator reviews LangSpan hooks through
-Codex. The dispatcher records the host and model and leaves issues pending
-when sign-in or the sandbox check fails.
+With `--host codex`, each worker starts from the checkout's canonical path
+under the dedicated `CODEX_HOME`, using the OpenAI provider and stripping
+ambient GitHub and provider API token environment variables. Its
+`langspan-dispatch` permissions profile extends `:workspace` with write access
+only to the checkout's canonical Git directory and common Git directory (so
+`langspan commit --mine` works in a linked shared checkout), keeps the network
+proxy domain allowlist empty, and permits Unix sockets only under the state and
+temporary directories. The dispatcher probes temporary-file creation in both
+Git metadata directories inside that sandbox (including managed configuration)
+before starting any worker. The operator reviews LangSpan hooks through Codex.
+The dispatcher records the host and model and leaves issues pending, with zero
+starts on any other host, when sign-in or the sandbox check fails.
 
 Accepted in [ADR 0059](../adr/0059-dispatch-agents-from-an-issue-queue.md) (issue #883). `langspan dispatch run --queue FILE --max N` starts `claude -p` in the checkout, one process per issue it picks, until N agents work there. The new boundaries are LangSpan starting several agents unattended from a file and GitHub's labels, and reading GitHub through `gh` to choose.
 

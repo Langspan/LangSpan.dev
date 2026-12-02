@@ -66,22 +66,27 @@ each pick.*
 
 ### Run Codex
 
-Set `CODEX_HOME` to the agents' sign-in directory. Sign in with Codex there
-and review the checkout's LangSpan hooks with `/hooks` from its resolved
-path. Supply the OpenAI model available to that account with `--model`.
+Set `CODEX_HOME` to the agents' own absolute sign-in directory outside `~/.codex`.
+Sign in with Codex there and review the checkout's LangSpan hooks with `/hooks`
+from the checkout's resolved path. Supply the OpenAI model available to that
+account with `--model`.
 
 ```sh
 CODEX_HOME="$HOME/.local/state/langspan-hosts/codex" \
   langspan dispatch run --host codex --model "$OPENAI_MODEL" --queue queue.tsv
 ```
 
-Before a pass starts workers, Codex checks its sign-in and tries to create
-a temporary file in this checkout's Git directory under its workspace
-permissions. If Git metadata is read-only, the issues stay pending. The
-worker's network proxy allows no domains. Its permitted Unix sockets are
-under the coordinator's state directory and the temporary directory. Give
-it a local brief through `--prompt` when the task needs issue details.
-The dispatcher records the host and the requested model for every start.
+Each Codex worker runs from the checkout's canonical path under a fixed
+`langspan-dispatch` permissions profile that extends `:workspace` with write
+access only to this checkout's canonical Git directory and common Git directory
+(including linked worktrees). Its network proxy allows no domains, and its
+permitted Unix sockets are limited to the coordinator's state directory and the
+temporary directory. Before a pass starts workers, dispatch checks the Codex
+sign-in and probes temporary-file creation inside that sandbox on both Git
+metadata directories. If sign-in or the sandbox check fails, dispatch leaves
+every issue pending, reports why, and starts no other host. Give the worker a
+local brief through `--prompt` when the task needs issue details. Dispatch
+records the host and model started for every attempt, including retries.
 
 ### Run Cursor
 

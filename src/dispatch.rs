@@ -741,7 +741,11 @@ fn start(
     let log =
         local::new_private_file(&log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
     let mut command = setup.models.host.worker(setup, pick)?;
-    command.current_dir(&setup.root);
+    let root = setup
+        .root
+        .canonicalize()
+        .unwrap_or_else(|_| setup.root.clone());
+    command.current_dir(&root);
     if setup.models.host == Host::Cursor {
         command.arg(&prompt).stdin(Stdio::null());
     } else {
@@ -1028,5 +1032,35 @@ mod tests {
         let present = BTreeSet::from([6]);
         assert_eq!(refill(&open, &present, 2), [2, 1]);
         assert_eq!(refill(&open, &present, 9), [2, 1, 5]);
+    }
+
+    #[test]
+    fn codex_selection_applies_to_initial_retry_and_promotion_fix_attempts() {
+        let mut world = World::new(&[
+            (1, issue(&[], "Add endpoint")),
+            (2, issue(&["model: opus"], "Retry after earlier attempt")),
+            (3, issue(&["bug", "P1"], "Fix failed promotion on trunk")),
+        ]);
+        world.models = Host::Codex
+            .models(Some("codex-base".into()), Some("codex-strong".into()))
+            .unwrap();
+        world.attempts = BTreeMap::from([(2, 1)]);
+        let verdicts = world.choose();
+        let picks: Vec<(Host, u64, &str, &str, u32)> = verdicts
+            .iter()
+            .filter_map(|(_, v)| {
+                v.as_ref()
+                    .ok()
+                    .map(|p| (p.host, p.issue, p.model.as_str(), p.effort, p.attempt))
+            })
+            .collect();
+        assert_eq!(
+            picks,
+            [
+                (Host::Codex, 1, "codex-base", "medium", 1),
+                (Host::Codex, 2, "codex-strong", "high", 2),
+                (Host::Codex, 3, "codex-strong", "high", 1),
+            ]
+        );
     }
 }
