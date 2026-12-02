@@ -189,9 +189,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  since the last promotion merged, and the issues it
                                  fixes. --merge asks GitHub to merge it at that head
                                  only once every check the default branch requires
-                                 passed on it (every check, when its rules can't be
-                                 read; exit 7 while one
-                                 runs, 1 if one failed). Pushes nothing, unless
+                                 passed on it, through GitHub's auto-merge while one
+                                 runs (every check, when its rules can't be read;
+                                 exit 7 while one runs then, 1 if one failed). Pushes nothing, unless
                                  land.json sets "snapshot": then the pull request comes
                                  from promote/COMMIT, a new branch at the integration
                                  branch's head, pushed once and never forced; a failed

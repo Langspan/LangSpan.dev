@@ -368,7 +368,7 @@ defers this merge until a later run. Local edits stay in the checkout.
 
 | Option | Effect | Exit |
 | --- | --- | --- |
-| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). | 7 while a check runs or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
+| `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). While a required check still runs, it asks GitHub to auto-merge at that commit once they pass. | 0 when merged or auto-merge was asked; 7 while a check runs and the rules can't be read, or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
@@ -395,8 +395,9 @@ against GitHub is recorded in these docs.
 
 ### Batches
 
-Nothing holds a green branch back to collect more landings: run `promote
---merge` again once the checks pass, and it merges then. Each run prints the
+Nothing holds a green branch back to collect more landings: `promote --merge`
+while the required checks run asks GitHub to merge once they pass, so nobody
+has to run it again. Each run prints the
 batch, the number of landings it carries and how long ago the oldest landed
 (its commit's committer time, which `land` sets), and `--json` gives it as
 `batch`. The pull request body records the batch size, the oldest landing's ID

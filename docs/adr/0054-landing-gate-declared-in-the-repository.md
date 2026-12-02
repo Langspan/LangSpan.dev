@@ -148,7 +148,12 @@ repository asks for snapshots (below).**
   `gh pr merge --squash --match-head-commit HEAD`, so a landing that arrives
   meanwhile is never merged unchecked. The default branch's own rules
   (reviews, required checks, a merge queue) still decide; LangSpan has no
-  route that pushes to it. A running check exits 7, a failed one 1.
+  route that pushes to it. A failed check exits 1. While a check the default
+  branch's rules require still runs, `--merge` asks GitHub to auto-merge at
+  that head (`--auto` with `--match-head-commit`), so GitHub's merge rule,
+  which waits on the same required checks, decides when; a run then exits 0
+  and nobody has to run it again (1 December 2026). When the rules can't be
+  read, a running check exits 7 and nothing is asked.
 - **Through the owner's `gh`.** As for the Value view and `close_issue`,
   LangSpan keeps no GitHub credential. `--dry-run` prints the title and body
   and changes nothing.

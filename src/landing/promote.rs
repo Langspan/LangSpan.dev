@@ -194,6 +194,12 @@ pub enum Promoted {
         url: String,
         checks: usize,
     },
+    /// `--merge`: these required checks are still running, so GitHub was
+    /// asked to merge it at `head` once they pass.
+    AutoMergeRequested {
+        url: String,
+        checks: Vec<String>,
+    },
     /// `--merge`: not merged, because these checks have not passed.
     ChecksPending {
         url: String,
@@ -263,6 +269,7 @@ fn merge_pull(
     number: &str,
     head: &str,
     snapshot: bool,
+    auto: bool,
     deadline: Instant,
 ) -> Result<(), crate::Error> {
     let mut args = vec![
@@ -277,6 +284,9 @@ fn merge_pull(
     ];
     if snapshot {
         args.push("--delete-branch");
+    }
+    if auto {
+        args.push("--auto");
     }
     call(gh, &args, deadline).map(drop)
 }
@@ -445,16 +455,18 @@ fn required_checks(
 /// The verdict on `checks`, from only the checks `into`'s rules require
 /// (30 November 2026: a CLA check GitHub doesn't require failed on the
 /// authors of old commits and would have held every promotion); every check
-/// when the rules can't be read, as before.
+/// when the rules can't be read, as before. The last field says whether
+/// the rules were read, so GitHub's own merge rule decides the same checks.
 fn verdict(
     gh: &Path,
     repository: &str,
     into: &str,
     checks: &[Check],
     deadline: Instant,
-) -> (Vec<String>, bool) {
+) -> (Vec<String>, bool, bool) {
     let required = required_checks(gh, repository, into, deadline);
-    not_passed(&deciding(checks, required.as_ref()))
+    let (names, failed) = not_passed(&deciding(checks, required.as_ref()));
+    (names, failed, required.is_some())
 }
 
 /// The checks that decide: with `required`, those it names, and a stand-in
@@ -970,9 +982,10 @@ pub fn promote(
     let url = shown(&open.url);
     let number = open.number.to_string();
     let changed = pull.update(&open, &number, deadline)?;
-    let verdict = verdict(&gh, &repository, &into, &open.status_check_rollup, deadline);
-    let decided = open.head_ref_oid == head && (verdict.1 || verdict.0.is_empty());
-    let line = decided.then(|| record_line(state_dir, root, &head, verdict.1, deadline));
+    let (names, failed, required_read) =
+        verdict(&gh, &repository, &into, &open.status_check_rollup, deadline);
+    let decided = open.head_ref_oid == head && (failed || names.is_empty());
+    let line = decided.then(|| record_line(state_dir, root, &head, failed, deadline));
     let done = |result| Promotion {
         line: line.clone(),
         ..done(result)
@@ -988,22 +1001,25 @@ pub fn promote(
         }));
     }
     let checks = open.status_check_rollup.len();
-    match verdict {
-        (names, true) => Ok(done(Promoted::ChecksFailed { url, checks: names })),
-        (names, false) if !names.is_empty() => {
-            Ok(done(Promoted::ChecksPending { url, checks: names }))
-        }
-        _ => {
-            merge_pull(&gh, &repository, &number, &head, config.snapshot, deadline)?;
-            // The promotion's squash commit, back on the integration branch.
-            let merged_back =
-                merge_back(state_dir, root, remote, onto, &into).or_else(|| merged_back.clone());
-            Ok(Promotion {
-                merged_back,
-                ..done(Promoted::MergeRequested { url, checks })
-            })
-        }
+    if failed {
+        return Ok(done(Promoted::ChecksFailed { url, checks: names }));
     }
+    let auto = !names.is_empty();
+    if auto && !required_read {
+        return Ok(done(Promoted::ChecksPending { url, checks: names }));
+    }
+    let snapshot = config.snapshot;
+    merge_pull(&gh, &repository, &number, &head, snapshot, auto, deadline)?;
+    if auto {
+        return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
+    }
+    // The promotion's squash commit, back on the integration branch.
+    let merged_back =
+        merge_back(state_dir, root, remote, onto, &into).or_else(|| merged_back.clone());
+    Ok(Promotion {
+        merged_back,
+        ..done(Promoted::MergeRequested { url, checks })
+    })
 }
 
 #[cfg(test)]
