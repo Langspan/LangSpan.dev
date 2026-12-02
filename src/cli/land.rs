@@ -702,6 +702,9 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
             "Not merged: {url} is at {pull_request_head}, not {onto}'s {}; GitHub has not caught up. Run promote --merge again.",
             promotion.head
         ),
+        Promoted::PreviousPromotionUnknown { url } => println!(
+            "Not merged: a previous promotion could not be placed in {onto}'s history, so {url} may repeat changes already promoted. Review it, then promote again."
+        ),
     }
     let batch = &promotion.batch;
     if let (Some(oldest), Some(age_s)) = (&batch.oldest, batch.oldest_age_s) {

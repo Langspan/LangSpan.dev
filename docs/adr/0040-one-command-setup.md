@@ -131,3 +131,14 @@ restarts; it does not exit when idle.
   start moves a large one aside.
 - Still to retain: a real macOS login with the LaunchAgent, a real Linux
   user manager, and a logout or reboot that brings the coordinator back.
+
+## Verifying a guided connection
+
+The guide records the selected host and physical checkout under the owner's
+state directory. When configuration changes, a new attempt starts. It
+remembers sessions already registered there, so their hooks cannot supply
+evidence for this attempt. A successful start hook from a new session
+records its ID. A successful `langspan_brief` call for that ID from an MCP
+server started in this checkout after the attempt began completes verification.
+The guide resumes from these records. If two sessions start during one
+attempt, ask the most recently started one for the briefing.

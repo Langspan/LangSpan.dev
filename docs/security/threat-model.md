@@ -287,6 +287,14 @@ long-running process started from a host's hook.
 | **Denial of service**: starting the coordinator holds a hook past its budget, or a failing coordinator is restarted from every hook | A hook spends at most half of its remaining budget, including the lock wait, then answers as before; `langspan mcp` waits at most 2 seconds. A start within the last 30 seconds is not repeated. The started process has standard input and output on `/dev/null`, so the host never waits on it. Every `launchctl` and `systemctl` call is bounded to 10 seconds. | A coordinator that crashes at start is tried again every 30 seconds by hooks, or every 5 seconds (systemd) or 10 (launchd) by the service, each adding to `daemon.log`. The on-demand start moves a log over 8 MiB aside; the service's log is not rotated. |
 | **Elevation of privilege** | The service is per user (`gui/UID`, `systemd --user`), never system-wide, and no `sudo` is run. `--home` installs no service, so a spare home cannot change the login user's manager. `LANGSPAN_AUTOSTART=off` turns the on-demand start off. | A user-level hook already runs code on every session; the on-demand start makes that code also leave a process running. |
 
+The guided connection check keeps three owner-only files per host and checkout.
+They hold the setup attempt and prior session IDs (bounded to 1 MiB), the
+latest fresh start hook, and its successful MCP briefing receipt. An attempt
+number binds receipts to the configuration that was approved. A failed read
+or missing receipt leaves the corresponding check pending. Anyone who can
+write the owner's state directory can forge a receipt. These records help
+the owner diagnose installation and grant no permissions.
+
 ## Uninstall: stopping the coordinator and `--purge`
 
 `langspan uninstall --apply` asks the coordinator on its socket for its process
@@ -1883,6 +1891,7 @@ data (commit metadata and comments) reaching a job that holds that token.
 | **Tampering**: a forged or altered signature record | Only the workflow pushes the branch; it writes the commenter's id and login from the API, never comment text. A ruleset can restrict the branch to the workflow's token. | Anyone with write access to the repository can edit the branch; its history shows who did. |
 | **Repudiation** | Each signature keeps the comment's URL and time and the CLA version, and is a commit on the branch. | A deleted comment leaves the record and its URL. |
 | **Denial of service**: a flood of comments or an oversized pull request | Only a comment holding the sign line starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 5 minutes. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
+| **Spoofing**: someone claims the repository admin exemption | The workflow asks GitHub for the authenticated pull request opener's collaborator permission only when the head and base are in the same repository. The check requires an admin role for the opener's numeric account ID. An unavailable lookup grants no exemption. Identified contributors still need a signature or an existing exemption. | GitHub controls the account and permission metadata. |
 | **Information disclosure** | The record holds public GitHub logins and ids, comment URLs and times, no email. | None known. |
 
 ## Mixed versions and `doctor`'s version check

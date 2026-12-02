@@ -1,0 +1,2 @@
+{"type": "mcp_tool_call", "server": "langspan", "tool": "langspan_brief", "status": "in_progress"}
+{"type": "mcp_tool_call", "server": "langspan", "tool": "langspan_brief", "status": "completed"}

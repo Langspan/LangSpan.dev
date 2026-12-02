@@ -40,7 +40,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -222,13 +222,22 @@ pub enum Promoted {
         url: String,
         pull_request_head: String,
     },
+    /// `--merge`: not merged, because a previous promotion's head could
+    /// not be placed in the integration branch's history, so the listing
+    /// may repeat changes already promoted. The pull request is left for
+    /// review.
+    PreviousPromotionUnknown {
+        url: String,
+    },
 }
 
 impl Promotion {
     pub fn exit_code(&self) -> u8 {
         match self.result {
             Promoted::ChecksFailed { .. } => 1,
-            Promoted::ChecksPending { .. } | Promoted::HeadNotCurrent { .. } => 7,
+            Promoted::ChecksPending { .. }
+            | Promoted::HeadNotCurrent { .. }
+            | Promoted::PreviousPromotionUnknown { .. } => 7,
             _ => 0,
         }
     }
@@ -599,6 +608,7 @@ fn text(
     fixes: &[u64],
     batch: &Batch,
     commit_override: bool,
+    lost: bool,
 ) -> (String, String) {
     let title = format!("{}: land {total} change(s) from {onto}", kind(changes));
     let from = match since {
@@ -627,6 +637,9 @@ fn text(
     }
     for issue in fixes {
         body.push_str(&format!("Fixes #{issue}\n"));
+    }
+    if lost {
+        body.push_str("\nA previous promotion's head could not be placed in this history, so the list above may repeat changes already promoted. Review this pull request before merging it.\n");
     }
     body.push_str("\nKept current by `langspan promote`; `promote --merge` merges it only once every check on its head commit has passed.\n");
     if commit_override {
@@ -703,18 +716,70 @@ fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::E
 /// newest merge first: whatever branch carried one (the integration branch,
 /// or a snapshot of it), its commits reached the default branch, even when
 /// a squash merge left them off its history.
-fn promoted(root: &Path, head: &str, mut merged: Vec<Merged>, deadline: Instant) -> Vec<String> {
+///
+/// A rewritten history keeps a promoted commit's tree under a new ID, so a
+/// recorded head that is no longer an ancestor is placed by its tree. The
+/// second return is true when a recorded head is known to this repository
+/// (its object is here) but no commit in `head`'s history carries its tree:
+/// the last promotion then cannot be established, and the listing may
+/// repeat changes already promoted. A head whose object is not here at all
+/// belongs to another branch's pull request and is passed over, as before.
+fn promoted(
+    root: &Path,
+    head: &str,
+    mut merged: Vec<Merged>,
+    deadline: Instant,
+) -> (Vec<String>, bool) {
     let oid = |text: &str| text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
     merged.sort_by(|a, b| b.merged_at.cmp(&a.merged_at));
     let ancestor = |commit: &str| {
         let args = ["merge-base", "--is-ancestor", commit, head];
         git::run_with_env(root, &args, &[], deadline, 64).is_ok_and(|(status, _)| status.success())
     };
-    merged
-        .into_iter()
-        .map(|pr| pr.head_ref_oid)
-        .filter(|commit| oid(commit) && ancestor(commit))
-        .collect()
+    let tree = |commit: &str| {
+        let spec = format!("{commit}^{{tree}}");
+        let args = ["rev-parse", "--verify", &spec];
+        git::output(root, &args, deadline, 64)
+            .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+            .ok()
+            .filter(|tree| oid(tree))
+    };
+    // `head`'s history by tree, newest commit first; read only if a
+    // recorded head needs placing by tree.
+    let mut by_tree: Option<BTreeMap<String, String>> = None;
+    let mut placed = Vec::new();
+    let mut lost = false;
+    for pr in merged {
+        let commit = pr.head_ref_oid;
+        if !oid(&commit) {
+            continue;
+        }
+        if ancestor(&commit) {
+            placed.push(commit);
+            continue;
+        }
+        let Some(tree) = tree(&commit) else {
+            continue;
+        };
+        let by_tree = by_tree.get_or_insert_with(|| {
+            let args = ["log", "--format=%H %T", head];
+            let mut map = BTreeMap::new();
+            if let Ok(out) = git::output(root, &args, deadline, 16 << 20) {
+                for line in String::from_utf8_lossy(&out).lines() {
+                    if let Some((commit, tree)) = line.split_once(' ') {
+                        map.entry(tree.to_owned())
+                            .or_insert_with(|| commit.to_owned());
+                    }
+                }
+            }
+            map
+        });
+        match by_tree.get(&tree) {
+            Some(found) => placed.push(found.clone()),
+            None => lost = true,
+        }
+    }
+    (placed, lost)
 }
 
 /// What `landed` reads.
@@ -1012,7 +1077,7 @@ pub fn promote(
         .map_err(|e| {
             format!("gh pr list gave an answer that is not a list of pull requests: {e}")
         })?;
-    let promoted = promoted(root, &head, merged, deadline);
+    let (promoted, lost) = promoted(root, &head, merged, deadline);
     let since = promoted.first().cloned();
     let (total, changes, fixes, oldest) = landed(root, &head, &main, &promoted, deadline)?;
     let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
@@ -1040,6 +1105,7 @@ pub fn promote(
         &fixes,
         &batch,
         config.commit_override,
+        lost,
     );
     if dry_run {
         return Ok(done(Promoted::DryRun { title, body }));
@@ -1064,6 +1130,9 @@ pub fn promote(
     };
     let Some(open) = open.into_iter().next() else {
         let url = open_pull(root, remote, &pull, &branch, &head, pushed, deadline)?;
+        if merge && lost {
+            return Ok(done(Promoted::PreviousPromotionUnknown { url }));
+        }
         let opened = opened(&pull, url, &head, config.snapshot, merge, deadline)?;
         return Ok(done(opened));
     };
@@ -1087,6 +1156,9 @@ pub fn promote(
             url,
             pull_request_head,
         }));
+    }
+    if lost {
+        return Ok(done(Promoted::PreviousPromotionUnknown { url }));
     }
     let checks = open.status_check_rollup.len();
     if failed {
@@ -1116,6 +1188,97 @@ mod tests {
 
     fn checks(json: &str) -> Vec<Check> {
         serde_json::from_str(json).unwrap()
+    }
+
+    /// `promoted` decides where the last promotion is, with no pull request
+    /// opened or merged: a recorded head still in the history is kept, one
+    /// rewritten away is placed by its tree, one whose tree no commit
+    /// carries is reported as lost, and one this repository does not know
+    /// is passed over.
+    #[test]
+    fn the_previous_promotion_is_placed_without_opening_a_pull_request() {
+        let root = std::env::temp_dir().join(format!("ls-promoted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        let head = || {
+            git::output(&root, &["rev-parse", "HEAD"], Instant::now() + BUDGET, 64)
+                .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+                .unwrap()
+        };
+        git(&["init", "-q", "--initial-branch=main"]);
+        std::fs::write(root.join("a.txt"), "a").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "a"]);
+        let kept = head();
+        std::fs::write(root.join("b.txt"), "b").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "b"]);
+        let rewritten = head();
+        git(&[
+            "commit",
+            "-q",
+            "--amend",
+            "--no-edit",
+            "--author=Re Writer <rewrite@example.invalid>",
+        ]);
+        let tip = head();
+        let merged = |oid: &str, at: &str| Merged {
+            head_ref_oid: oid.to_owned(),
+            merged_at: Some(at.to_owned()),
+        };
+        let deadline = Instant::now() + BUDGET;
+        let (placed, lost) = promoted(
+            &root,
+            &tip,
+            vec![
+                merged(&kept, "2026-11-27T10:00:00Z"),
+                merged(&rewritten, "2026-11-28T10:00:00Z"),
+            ],
+            deadline,
+        );
+        assert_eq!(placed, vec![tip.clone(), kept], "newest merge first");
+        assert!(!lost);
+        std::fs::write(root.join("c.txt"), "c").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "c"]);
+        let stray = head();
+        // Drop the commit from the history but keep its object, so its tree
+        // is known here and carried by no commit `tip` reaches.
+        git(&["reset", "-q", "--soft", &tip]);
+        let (placed, lost) = promoted(
+            &root,
+            &tip,
+            vec![merged(&stray, "2026-11-29T10:00:00Z")],
+            deadline,
+        );
+        assert!(
+            placed.is_empty() && lost,
+            "its tree is on no commit in the history"
+        );
+        let unknown = "f".repeat(40);
+        let (placed, lost) = promoted(
+            &root,
+            &tip,
+            vec![merged(&unknown, "2026-11-29T10:00:00Z")],
+            deadline,
+        );
+        assert!(
+            placed.is_empty() && !lost,
+            "another branch's pull request is passed over"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1205,6 +1368,7 @@ mod tests {
             &[12],
             &Batch::new(2, None, 20, 0),
             true,
+            false,
         );
         assert_eq!(title, "feat: land 2 change(s) from trunk");
         let block: Vec<&str> = body
@@ -1234,7 +1398,17 @@ mod tests {
             .map(|n| (format!("c{n}"), "s".into()))
             .collect();
         let batch = Batch::new(many.len(), None, 20, 0);
-        let (_, body) = text("trunk", "main", None, &many, many.len(), &[], &batch, false);
+        let (_, body) = text(
+            "trunk",
+            "main",
+            None,
+            &many,
+            many.len(),
+            &[],
+            &batch,
+            false,
+            false,
+        );
         assert_eq!(
             body.lines().filter(|l| l.starts_with("    ")).count(),
             MAX_LISTED + 1

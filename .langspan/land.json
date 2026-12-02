@@ -3,6 +3,7 @@
   "onto": "trunk",
   "remote": "origin",
   "snapshot": true,
+  "promote": true,
   "gate": ["sh", "scripts/land-gate.sh"],
   "timeout_s": 3600,
   "close_issue": ["gh", "issue", "close", "{issue}", "-R", "Langspan/LangSpan.dev", "--reason", "completed", "--comment", "Landed on trunk as {commit}; it reaches main with the next milestone merge."]

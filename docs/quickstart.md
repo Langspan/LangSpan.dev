@@ -24,13 +24,14 @@ verify the download yourself or install by hand, see the
 
 ## 2. Connect your agents
 
-Run setup:
+Start the guide.
 
 ```shell
-langspan setup
+langspan
 ```
 
-Setup shows one plan and asks once. It connects the agent hosts it finds,
+Choose **Connect my coding agents** and select your hosts. The guide shows
+one plan and asks once. Setup connects the hosts you choose,
 starts the coordinator as a login service, and runs `langspan doctor`. In
 Codex, review and trust the hooks with `/hooks`.
 

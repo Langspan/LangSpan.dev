@@ -6,11 +6,11 @@ The [LangSpan](https://github.com/Langspan/LangSpan.dev) CLI as an npm package, 
 npx langspan demo
 ```
 
-To keep it installed, which `langspan setup` needs:
+To install LangSpan and choose which agents to connect:
 
 ```shell
 npm install -g langspan
-langspan setup
+langspan
 ```
 
 ## What the package does

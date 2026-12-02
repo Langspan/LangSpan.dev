@@ -237,6 +237,78 @@ fn the_pull_request_lists_only_what_landed_since_the_last_promotion_merged() {
     );
 }
 
+/// Issue #979: after trunk's history was rewritten, the recorded head of
+/// the last promotion is no longer an ancestor, but a commit with its tree
+/// is. The promotion after the rewrite lists only what landed since.
+#[test]
+fn a_rewritten_promotion_head_is_placed_by_its_tree() {
+    let (world, old, _) = World::new();
+    let work = world.work();
+    git(&work, &["checkout", "-q", &old]);
+    git(
+        &work,
+        &[
+            "commit",
+            "-q",
+            "--amend",
+            "--no-edit",
+            "--author=Re Writer <rewrite@example.invalid>",
+        ],
+    );
+    let rewritten = git(&work, &["rev-parse", "HEAD"]).trim().to_owned();
+    assert_ne!(rewritten, old);
+    git(&work, &["checkout", "-q", "trunk"]);
+    git(&work, &["rebase", "-q", "--onto", &rewritten, &old]);
+    git(&work, &["push", "-q", "--force", "origin", "trunk"]);
+    world.github(
+        "merged",
+        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    let (code, opened) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{opened}");
+    assert_eq!(
+        (opened["changes"].as_u64(), opened["since"].as_str()),
+        (Some(2), Some(rewritten.as_str())),
+        "{opened}"
+    );
+    assert_eq!(opened["fixes"], json!([12]), "{opened}");
+}
+
+/// A recorded head known to this repository whose tree no commit in
+/// trunk's history carries: the last promotion cannot be established, so
+/// `--merge` leaves the pull request for review and says why in its body.
+#[test]
+fn an_unplaceable_promotion_head_leaves_the_pull_request_for_review() {
+    let (world, old, c) = World::new();
+    // A commit this repository knows (it was made here) that trunk's
+    // history does not contain and whose tree no trunk commit carries.
+    let work = world.work();
+    git(&work, &["checkout", "-q", "-b", "elsewhere"]);
+    let stray = world.commit("stray.txt", "feat: stray\n\nFixes #77");
+    git(&work, &["checkout", "-q", "trunk"]);
+    world.github(
+        "merged",
+        json!([{"headRefOid": stray, "mergedAt": "2026-11-28T10:00:00Z"},
+               {"headRefOid": old, "mergedAt": "2026-11-27T10:00:00Z"}]),
+    );
+    let (_, plan) = world.promote(&["--dry-run"]);
+    let body = plan["body"].as_str().unwrap();
+    assert!(body.contains("could not be placed"), "{plan}");
+    world.github(
+        "open",
+        json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+            "title": plan["title"], "body": "stale", "headRefOid": c, "statusCheckRollup": []}]),
+    );
+    world.calls();
+    let (code, kept) = world.promote(&["--merge"]);
+    assert_eq!(code, 7, "{kept}");
+    assert_eq!(kept["result"], "previous_promotion_unknown", "{kept}");
+    assert!(
+        world.calls().iter().all(|call| call[1] != "merge"),
+        "nothing was merged"
+    );
+}
+
 #[test]
 fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
     let (world, old, c) = World::new();

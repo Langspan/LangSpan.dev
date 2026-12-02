@@ -613,6 +613,24 @@ args_structs! {
     }
 }
 
+impl BriefArgs {
+    pub(super) fn command(&self) -> langspan_core::Command {
+        langspan_core::Command::Brief {
+            session_id: self.session_id.clone(),
+            max_peers: self.max_peers,
+            deliver: true,
+            mid_turn: false,
+            left: Vec::new(),
+            recent: false,
+            recent_window_ms: None,
+            mcp: true,
+            changes_only: false,
+            confirm: false,
+            remote_messages: true,
+        }
+    }
+}
+
 impl SendMessageArgs {
     /// The command it asks for; the caller's own claim names the sender, so
     /// its source is `mcp` (issue #64).

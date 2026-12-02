@@ -73,6 +73,19 @@ jobs:
           dir="$RUNNER_TEMP/cla"
           mkdir -p "$dir"
           gh api "repos/$REPO/pulls/$PR" > "$dir/pull.json"
+          # The app can see CONTRIBUTOR for a repository admin whose membership is private.
+          opener=$(jq -r '
+            select(.base.repo.id != null and .base.repo.id == .head.repo.id)
+            | select(.author_association != "OWNER" and .author_association != "MEMBER")
+            | .user.login // empty
+          ' "$dir/pull.json")
+          printf 'null\n' > "$dir/opener-permission.json"
+          if [[ "$opener" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$ ]]; then
+            if ! gh api "repos/$REPO/collaborators/$opener/permission" > "$dir/opener-permission.json"; then
+              echo "Opener permission unavailable. Checking the CLA without the repository role."
+              printf 'null\n' > "$dir/opener-permission.json"
+            fi
+          fi
           base=$(jq -r .base.sha "$dir/pull.json")
           sha=$(jq -r .head.sha "$dir/pull.json")
           for c in "$base" "$sha"; do
@@ -85,6 +98,7 @@ jobs:
           python3 -I -B scripts/cla.py --pull "$dir/pull.json" \
             --commits "$dir/commits.jsonl" --comments "$dir/comments.jsonl" \
             --cla CLA.md --exempt "$CLA_EXEMPT" \
+            --opener-permission "$dir/opener-permission.json" \
             --work "$dir/signatures" --remote "$SERVER/$REPO.git" > "$dir/status.json"
           gh api --method POST "repos/$REPO/statuses/$sha" --input "$dir/status.json" > /dev/null
           jq -r '"\(.state): \(.description)"' "$dir/status.json" >> "$GITHUB_STEP_SUMMARY"

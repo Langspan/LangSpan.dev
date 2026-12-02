@@ -43,14 +43,29 @@ mod option_matrix;
 #[path = "run/option_table.rs"]
 mod option_table;
 
-pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
+fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
+    use std::io::IsTerminal;
+    if std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
+    {
+        return langspan::cli::setup::guide::run(input.get(1), || demo(&Default::default(), false))
+            .map(Some);
+    }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
         print!("{HELP}");
-        return Ok(0);
+        return Ok(Some(0));
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
-        return Ok(0);
+        return Ok(Some(0));
+    }
+    Ok(None)
+}
+
+pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
+    if let Some(code) = entry(&input)? {
+        return Ok(code);
     }
     let ParsedOptions {
         args,

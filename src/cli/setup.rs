@@ -1,5 +1,7 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
+pub mod guide;
+
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
 use crate::install::detect::UserHome;
@@ -1079,7 +1081,11 @@ fn plan_service(
 /// coordinator's login service and the state directory; one question; then
 /// the install, the service, a running coordinator and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
-    use std::io::{BufRead, IsTerminal, Read, Write};
+    setup_plan(options, json).map(|_| 0)
+}
+
+fn setup_plan(options: &mut BTreeMap<String, String>, json: bool) -> Result<bool, crate::Error> {
+    use std::io::IsTerminal;
     if json {
         return Err(
             "--json is not valid for `setup`; run `langspan doctor --json` after it".into(),
@@ -1155,7 +1161,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     if files == 0 && !service_changes && running {
         println!("Already set up; nothing to change.");
         next_steps();
-        return Ok(0);
+        return Ok(true);
     }
     if !verbose {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
@@ -1165,18 +1171,11 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
             println!(
                 "Not run from a terminal and no --yes, so nothing was changed. Run `langspan setup --yes` to apply this plan."
             );
-            return Ok(0);
+            return Ok(false);
         }
-        eprint!("Set this up? [Y/n] ");
-        let _ = std::io::stderr().flush();
-        let mut answer = String::new();
-        std::io::stdin().lock().take(256).read_line(&mut answer)?;
-        if !matches!(
-            answer.trim().to_ascii_lowercase().as_str(),
-            "" | "y" | "yes"
-        ) {
+        if !confirmed()? {
             println!("Nothing was changed.");
-            return Ok(0);
+            return Ok(false);
         }
     }
     if files > 0 {
@@ -1226,7 +1225,20 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     // Setup itself succeeded; what doctor finds is reported, not its exit.
     doctor(&state_dir, None, &home, false)?;
     next_steps();
-    Ok(0)
+    Ok(true)
+}
+
+fn confirmed() -> Result<bool, crate::Error> {
+    use std::io::{BufRead, Read, Write};
+    eprint!("Set this up? [Y/n] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().take(256).read_line(&mut answer)?;
+    Ok(answer.ends_with('\n')
+        && matches!(
+            answer.trim().to_ascii_lowercase().as_str(),
+            "" | "y" | "yes"
+        ))
 }
 
 /// Setup's last line: the next step, which needs no agent (issue #290).
