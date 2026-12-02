@@ -1190,6 +1190,97 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
+    /// `promoted` decides where the last promotion is, with no pull request
+    /// opened or merged: a recorded head still in the history is kept, one
+    /// rewritten away is placed by its tree, one whose tree no commit
+    /// carries is reported as lost, and one this repository does not know
+    /// is passed over.
+    #[test]
+    fn the_previous_promotion_is_placed_without_opening_a_pull_request() {
+        let root = std::env::temp_dir().join(format!("ls-promoted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        let head = || {
+            git::output(&root, &["rev-parse", "HEAD"], Instant::now() + BUDGET, 64)
+                .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+                .unwrap()
+        };
+        git(&["init", "-q", "--initial-branch=main"]);
+        std::fs::write(root.join("a.txt"), "a").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "a"]);
+        let kept = head();
+        std::fs::write(root.join("b.txt"), "b").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "b"]);
+        let rewritten = head();
+        git(&[
+            "commit",
+            "-q",
+            "--amend",
+            "--no-edit",
+            "--author=Re Writer <rewrite@example.invalid>",
+        ]);
+        let tip = head();
+        let merged = |oid: &str, at: &str| Merged {
+            head_ref_oid: oid.to_owned(),
+            merged_at: Some(at.to_owned()),
+        };
+        let deadline = Instant::now() + BUDGET;
+        let (placed, lost) = promoted(
+            &root,
+            &tip,
+            vec![
+                merged(&kept, "2026-11-27T10:00:00Z"),
+                merged(&rewritten, "2026-11-28T10:00:00Z"),
+            ],
+            deadline,
+        );
+        assert_eq!(placed, vec![tip.clone(), kept], "newest merge first");
+        assert!(!lost);
+        std::fs::write(root.join("c.txt"), "c").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "c"]);
+        let stray = head();
+        // Drop the commit from the history but keep its object, so its tree
+        // is known here and carried by no commit `tip` reaches.
+        git(&["reset", "-q", "--soft", &tip]);
+        let (placed, lost) = promoted(
+            &root,
+            &tip,
+            vec![merged(&stray, "2026-11-29T10:00:00Z")],
+            deadline,
+        );
+        assert!(
+            placed.is_empty() && lost,
+            "its tree is on no commit in the history"
+        );
+        let unknown = "f".repeat(40);
+        let (placed, lost) = promoted(
+            &root,
+            &tip,
+            vec![merged(&unknown, "2026-11-29T10:00:00Z")],
+            deadline,
+        );
+        assert!(
+            placed.is_empty() && !lost,
+            "another branch's pull request is passed over"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn the_title_takes_the_strongest_conventional_type_of_what_landed() {
         let of = |subjects: &[&str]| {
