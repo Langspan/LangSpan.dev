@@ -30,7 +30,7 @@ pub struct HostFiles {
 
 /// Locate a host's user files under `home`. `override_dir` is the host's own
 /// relocation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`)
-/// when the caller honours it; each host documents that it moves every user
+/// when the caller honors it; each host documents that it moves every user
 /// file. `GEMINI_CLI_HOME` names a home: the files are in its `.gemini`. It
 /// is read only to remove an earlier Gemini CLI install.
 pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) -> HostFiles {
@@ -287,7 +287,7 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
             };
             if parse_claude_entry(&entry).is_none() {
                 return Err(format!(
-                    "the executable {} is not named `langspan`, so its entry could not be recognised later; install it under that name",
+                    "the executable {} is not named `langspan`, so its entry could not be recognized later; install it under that name",
                     server.executable.display()
                 ));
             }
@@ -459,7 +459,7 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
         .and_then(|(command, args)| McpServer::from_args(command.into(), &args))
     {
         Some(server) => Ok(Some(server)),
-        None => Err("LangSpan's block in config.toml was edited and is no longer recognised; nothing was changed. Remove the block by hand, then run this again".into()),
+        None => Err("LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again".into()),
     }
 }
 
