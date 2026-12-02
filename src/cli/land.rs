@@ -664,6 +664,11 @@ pub(crate) fn promote(
             "Asked GitHub to merge {url} at {}: all {checks} check(s) passed on it. {what}; {into}'s own rules decide when it merges.",
             promotion.head
         ),
+        Promoted::AutoMergeRequested { url, checks } => println!(
+            "Asked GitHub to merge {url} at {} once its required check(s) pass: {} still running. {what}.",
+            promotion.head,
+            checks.join(", ")
+        ),
         Promoted::ChecksPending { url, checks } => println!(
             "Not merged: {url} has check(s) not finished: {}. Run promote --merge again once they pass.",
             checks.join(", ")

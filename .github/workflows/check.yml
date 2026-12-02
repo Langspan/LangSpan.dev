@@ -6,8 +6,6 @@ on:
   merge_group:
   push:
     branches: [main]
-  # The release workflow starts this on release-please's branch: a pull
-  # request opened with GITHUB_TOKEN starts no pull_request run of its own.
   # `cold` restores no cache, to measure a build from nothing
   # (docs/evidence/ci); off main, a manual run saves nothing.
   workflow_dispatch:
@@ -54,8 +52,8 @@ env:
   # the build cache doesn't keep it. The cache action used before set this
   # itself.
   CARGO_INCREMENTAL: 0
-  # scripts/check.sh: the merge queue, a push to main and a manual run (as
-  # the release workflow starts on its branch) run the demonstration on the
+  # scripts/check.sh: the merge queue, a push to main and a manual run run
+  # the demonstration on the
   # debug binary the tests built; a pull request's fast lane leaves it to
   # the queue. Nothing reads a release binary there, and the release
   # workflow builds its own, so only the nightly run also builds the release

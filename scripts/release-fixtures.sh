@@ -91,6 +91,7 @@ if [ -n "$check" ]; then
 fi
 
 [ ! -e "$list" ] || { echo "$list exists: frozen lists are never replaced" >&2; exit 1; }
+export CARGO_TARGET_DIR=$root/target/golden-stores
 bash scripts/golden-stores.sh "$version"
 LANGSPAN_UPDATE_GOLDEN=1 cargo test --locked --test golden_stores \
   every_golden_store_replays_to_its_committed_state

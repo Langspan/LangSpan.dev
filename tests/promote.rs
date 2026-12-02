@@ -24,12 +24,13 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 const URL: &str = "https://github.com/acme/shop.git";
 
 /// Answers `pr list --state S` with `S.json` (default `[]`), `pr create`
-/// with a URL, and writes each call's words, each ended by a NUL byte, to
-/// `calls/N`, numbered in order.
+/// with a URL, `api` with `rules.json` (none: it fails), and writes each
+/// call's words, each ended by a NUL byte, to `calls/N`, numbered in order.
 const GH: &str = r#"#!/bin/sh
 dir=$(dirname "$0")
 mkdir -p "$dir/calls"
 printf '%s\0' "$@" > "$dir/calls/$(ls "$dir/calls" | wc -l | tr -d ' ')"
+[ "$1" = api ] && exec cat "$dir/rules.json"
 case "$1 $2" in
   "pr list")
     while [ $# -gt 0 ]; do [ "$1" = --state ] && state=$2; shift; done
@@ -320,6 +321,61 @@ fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
         main,
         "promote never pushes"
     );
+}
+
+/// With main's required checks read, running ones no longer leave the
+/// promotion for someone to merge later: GitHub is asked to merge it at the
+/// head those checks run on once they pass. A failure still merges nothing.
+#[test]
+fn merge_with_required_checks_running_asks_github_to_merge_at_the_head_once_they_pass() {
+    let (world, old, c) = World::new();
+    world.github(
+        "merged",
+        json!([{"headRefOid": old, "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    fs::write(
+        world.base.join("bin/rules.json"),
+        json!([{"type": "required_status_checks", "parameters": {"required_status_checks":
+            [{"context": "Linux"}, {"context": "macOS"}]}}])
+        .to_string(),
+    )
+    .unwrap();
+    let (_, plan) = world.promote(&["--dry-run"]);
+    let open = |checks: Value| {
+        world.github("open", json!([{"number": 7, "url": "https://github.com/acme/shop/pull/7",
+            "title": plan["title"], "body": plan["body"], "headRefOid": c, "statusCheckRollup": checks}]));
+        world.calls();
+    };
+    let passed = json!({"name": "Linux", "status": "COMPLETED", "conclusion": "SUCCESS"});
+    let running = json!({"name": "macOS", "status": "IN_PROGRESS", "conclusion": null});
+    let failed = json!({"name": "macOS", "status": "COMPLETED", "conclusion": "FAILURE"});
+    let merges = |calls: Vec<Vec<String>>| {
+        calls
+            .into_iter()
+            .filter(|call| call[1] == "merge")
+            .collect::<Vec<_>>()
+    };
+    for checks in [json!([passed, running]), json!([])] {
+        open(checks);
+        let (code, said) = world.promote(&["--merge"]);
+        assert_eq!(
+            (code, said["result"].as_str()),
+            (0, Some("auto_merge_requested")),
+            "{said}"
+        );
+        let merged = merges(world.calls());
+        assert_eq!(merged.len(), 1, "{merged:?}");
+        assert!(merged[0].iter().any(|word| word == "--auto"), "{merged:?}");
+        assert_eq!(after(&merged[0], "--match-head-commit"), c);
+    }
+    open(json!([passed, failed]));
+    let (code, said) = world.promote(&["--merge"]);
+    assert_eq!(
+        (code, said["result"].as_str()),
+        (1, Some("checks_failed")),
+        "{said}"
+    );
+    assert!(merges(world.calls()).is_empty());
 }
 
 /// Issue #740. Real Git, because the batch's oldest landing is Git's

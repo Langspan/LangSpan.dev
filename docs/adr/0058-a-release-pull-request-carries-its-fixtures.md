@@ -63,8 +63,17 @@ including the current version for them.**
 ## Consequences
 
 - A release pull request is red from each time release-please rewrites it
-  until the push lands, usually the length of one release build and
-  demonstration. Merge it once its checks pass, as before.
+  until the push lands, usually the length of one build and demonstration.
+  Merge it once its checks pass, as before.
+- The stores come from a debug build (1 December 2026). The release build's
+  thin LTO took 4.8 of the job's 6.4 minutes on 0.33.0, and the tests that
+  follow compile the same dependencies again in debug. Debug-only code is
+  test switches the demonstration never sets: on one tree, debug and release
+  stores differed only in IDs, paths, times, a random prompt number and a
+  turn count that varies between runs of either build (8, 9 and 9 against
+  9). The release pull request's own checks start from its pull request
+  push; the run of `check.yml` the workflow also started there, from when
+  its token started none, is gone.
 - The Linux check is the gate, so nothing may merge the release pull request
   past it. 0.21.0 showed the cost: an automatic merge with the admin bypass
   took [#850](https://github.com/Langspan/LangSpan.dev/pull/850) 56 seconds

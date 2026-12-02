@@ -7,9 +7,12 @@
 #   VERSION  a released version, such as 0.4.0; its tag is vVERSION.
 #   BINARY   `langspan` built from that tag with its lockfile. Without it, the
 #            script builds one: the tag's tree (git archive, so the checkout
-#            is not touched) with `cargo build --release --locked`, run in
-#            that tree so its own rust-toolchain.toml applies. The builds
-#            share target/golden-stores/ to reuse compiled dependencies.
+#            is not touched) with `cargo build --locked`, run in that tree
+#            so its own rust-toolchain.toml applies. A debug build writes
+#            the same stores (what differs is test switches the
+#            demonstration never sets) in a quarter of a release build's
+#            time. The builds share target/golden-stores/ to reuse compiled
+#            dependencies, with release-fixtures.sh's tests too.
 #
 # RELEASE_REF, when set, names the commit to build and take the
 # demonstration from instead of the tag: scripts/release-fixtures.sh sets it
@@ -44,12 +47,12 @@ else
   git -C "$root" archive "$ref" | tar -x -C "$work/src"
   echo "building langspan from $ref" >&2
   (cd "$work/src" && CARGO_TARGET_DIR=$root/target/golden-stores \
-    cargo build --release --locked --bin langspan) > "$work/build.log" 2>&1 || {
+    cargo build --locked --bin langspan) > "$work/build.log" 2>&1 || {
     tail -n 40 "$work/build.log" >&2
     echo "building $ref failed; no stores written" >&2
     exit 1
   }
-  binary=$root/target/golden-stores/release/langspan
+  binary=$root/target/golden-stores/debug/langspan
 fi
 [ -x "$binary" ] || { echo "$binary is not an executable: build release $version first" >&2; exit 1; }
 reported=$("$binary" --version)
