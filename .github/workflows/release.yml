@@ -69,34 +69,6 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Fallback from when release-please used GITHUB_TOKEN, whose pull request
-  # gets no pull_request run that can pass: start check.yml and content.yml
-  # (every required check) on the release branch. Remove this job once a
-  # release pull request's own pull_request checks run without approval.
-  release-pr-checks:
-    name: Start checks on the release pull request
-    needs: release-please
-    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.prs_created == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write # start check.yml and content.yml; this job only
-    steps:
-      - name: Start check.yml and content.yml on the release branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ needs.release-please.outputs.pr }}
-        run: |
-          set -euo pipefail
-          branch=$(jq -r '.headBranchName // empty' <<< "$PR")
-          if [ "$branch" != "release-please--branches--main--components--langspan" ]; then
-            echo "Unexpected release branch '$branch'; not starting checks." >&2
-            exit 1
-          fi
-          gh workflow run check.yml --ref "$branch"
-          gh workflow run content.yml --ref "$branch"
-
   # ADR 0058: the release pull request carries its own golden stores and
   # frozen lists, so the commit that bumps the version holds them, and so
   # does the tag; publishing then turns no branch red. Each time

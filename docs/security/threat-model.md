@@ -1669,7 +1669,6 @@ Each job of `release.yml` and what its token may write:
 | Job | Writes | Runs |
 | --- | --- | --- |
 | `release-please` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write`, `pull-requests: write` and `issues: write`. | release-please, which opens the release pull request and creates the tag and a draft Release. |
-| `release-pr-checks` | `actions: write`, to start `check.yml` and `content.yml`. | `gh workflow run`, only on the expected release branch name. |
 | `release-pr-auto-merge` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`, only once the release pull request's fixtures are in. | `gh pr merge --auto --squash` on that pull request, only when its branch is release-please's own; GitHub merges it under main's rules once its required checks pass. No checkout. |
 | `release-pr-refresh` | Nothing with `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`); only when the push merged a `release-fixtures/v…` branch, the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `gh api` to find the pull request the push merged, and `gh pr update-branch` on the open release pull request from this repository's fixed release branch. No checkout. |
 | `notices` | Nothing (`contents: read`). | `cargo about` from the tag. |
