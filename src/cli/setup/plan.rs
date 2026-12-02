@@ -54,7 +54,11 @@ impl FileOutput<'_> {
             (false, false) => ("created", "Create"),
         };
         if self.mode.guided() {
-            println!("  {action:<8}{}", short_path(path, self.home));
+            println!(
+                "  {}  {}",
+                super::brand::action(action),
+                short_path(path, self.home)
+            );
         } else {
             println!("{} would be {classic}.", path.display());
         }

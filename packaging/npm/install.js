@@ -134,7 +134,12 @@ async function install({ root, base = `${REPO}/releases/download`, platform = pr
 
 if (require.main === module) {
   install({ root: __dirname }).then(
-    (done) => console.log(done),
+    (done) => {
+      console.log(done);
+      if (process.env.npm_config_global === 'true') {
+        console.log('To connect your coding agents, run: langspan');
+      }
+    },
     (error) => {
       console.error(`langspan npm install: ${error.message}`);
       process.exitCode = 1;

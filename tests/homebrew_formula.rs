@@ -99,6 +99,7 @@ fn each_platform_gets_its_own_archive_and_checksum() {
         assert_eq!(lines.get(at + 1), Some(&sha.as_str()), "{target}");
     }
     assert!(text.contains("bin.install \"langspan\""));
+    assert!(text.contains("To connect your coding agents, run: langspan"));
     assert!(text.contains("shell_output(\"#{bin}/langspan --version\")"));
     assert!(text.contains("\"langspan #{version}\""));
     assert!(!text.contains("cdx.json"), "an SBOM is not an archive");

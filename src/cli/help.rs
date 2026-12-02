@@ -13,6 +13,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  asking; without a terminal and without --yes it only
                                  prints the plan. The plan lists each file; --verbose
                                  shows each file's full text. A second run changes nothing
+  setup repository               Inspect this checkout's release and integration
+                                 branches and optionally create its landing policy
   demo                           Show a real refusal with no agent: two example
                                  sessions edit one file in a temporary workspace,
                                  with a coordinator of the demo's own. Removes
@@ -483,8 +485,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
                                  lease, and skips files whose last writer is still
                                  live unless PATH is named explicitly
   hosts [--home DIR]             List each agent host LangSpan knows (Claude Code,
-                                 Codex, Cursor, Antigravity): whether its configuration
-                                 directory exists, its user-level install (none,
+                                 Codex, Cursor, Antigravity): whether LangSpan detects it,
+                                 its user-level install (none,
                                  current, outdated, other_state_dir, unknown) and the
                                  command that installs it. Reads only
   guidance [--format agents|cursor-rules]
@@ -626,16 +628,15 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
-                                 as the MCP server `langspan`. Hosts default to those
-                                 whose configuration directory exists. Dry run unless
-                                 --apply. --home DIR ignores HOME, CLAUDE_CONFIG_DIR,
+                                 as the MCP server `langspan`. Hosts default to agents
+                                 detected for this coordinator. Dry run unless --apply.
+                                 --home DIR ignores PATH, HOME, CLAUDE_CONFIG_DIR,
                                  CODEX_HOME, GEMINI_CLI_HOME, LANGSPAN_STATE_DIR and
                                  XDG_STATE_HOME. --skill (off by default) also writes
                                  the LangSpan skill, which teaches an agent how to work
                                  with LangSpan: Claude Code skills/langspan/SKILL.md, a
                                  marked section of Codex's AGENTS.md, Antigravity's
                                  rule ~/.gemini/config/rules/langspan.md.
-                                 Antigravity is chosen only by name in --hosts.
                                  --statusline on sets Claude Code's
                                  statusLine to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.

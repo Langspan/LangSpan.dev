@@ -954,6 +954,27 @@ fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool,
     ))
 }
 
+fn user_skill_findings(
+    vendor: crate::install::Vendor,
+    files: &crate::user_install::HostFiles,
+    findings: &mut Vec<(bool, String)>,
+) {
+    let name = vendor.name();
+    if crate::skill::USER_HOSTS.contains(&vendor) {
+        let path = crate::skill::path(vendor, &files.config_dir);
+        findings.push(skill_finding(
+            vendor,
+            &path,
+            &format!("langspan install --skill --hosts {name} --apply"),
+        ));
+        if vendor == crate::install::Vendor::Codex
+            && let Some(problem) = crate::skill::codex_unread(&files.config_dir)
+        {
+            findings.push((false, format!("{name}: {problem}.")));
+        }
+    }
+}
+
 fn user_level_findings(
     state_dir: &std::path::Path,
     home: &UserHome,
@@ -973,24 +994,21 @@ fn user_level_findings(
         problems
     };
     for vendor in Vendor::ALL {
+        let name = vendor.name();
         let files = home.files(vendor);
-        if !files.config_dir.is_dir() {
+        let native = match install::detect::native_present(vendor, home) {
+            Ok(found) => found,
+            Err(error) => {
+                findings.push((false, format!("{name}: {error}")));
+                false
+            }
+        };
+        // With shared Google settings, only LangSpan's own hook or MCP
+        // entry identifies Antigravity in the absence of native markers.
+        if !native && vendor != Vendor::Antigravity {
             continue;
         }
-        let name = vendor.name();
-        if crate::skill::USER_HOSTS.contains(&vendor) {
-            let path = crate::skill::path(vendor, &files.config_dir);
-            findings.push(skill_finding(
-                vendor,
-                &path,
-                &format!("langspan install --skill --hosts {name} --apply"),
-            ));
-            if vendor == Vendor::Codex
-                && let Some(problem) = crate::skill::codex_unread(&files.config_dir)
-            {
-                findings.push((false, format!("{name}: {problem}.")));
-            }
-        }
+        let before = findings.len();
         let (hooks, missing, stale): (Vec<install::UserRegistration>, Vec<&str>, Vec<&str>) =
             match install::read(&files.hooks) {
                 Err(error) => {
@@ -1042,17 +1060,18 @@ fn user_level_findings(
                 None
             }
         };
+        if !native && hooks.is_empty() && server.is_none() {
+            continue;
+        }
+        let readable = findings.len() == before;
+        user_skill_findings(vendor, &files, &mut findings);
         if hooks.is_empty() && server.is_none() {
             // Needs attention when the coordinator is in use by another
             // host's sessions and nothing covers this one (roadmap A7).
             let uncovered = in_use.filter(|in_use| {
                 in_use.hosts.iter().any(|host| host != name)
-                    && !crate::install::detect::not_installed(
-                        &[crate::install::detect::inspect(vendor, home, state_dir)],
-                        &in_use.roots,
-                        state_dir,
-                    )
-                    .is_empty()
+                    && readable
+                    && install::detect::lacks_project_install(vendor, &in_use.roots, state_dir)
             });
             findings.push((
                 uncovered.is_none(),

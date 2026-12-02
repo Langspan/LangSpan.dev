@@ -2,16 +2,28 @@ use super::{Base, Process, fs, support, text};
 
 // A canonical terminal lets the test send an actual end-of-input (Ctrl-D)
 // after a complete line. Keep stdout on the terminal too, as in a user session.
-fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
+pub(super) fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
+    terminal_output(base, answers, explicit_home, false)
+}
+
+fn terminal_output(base: &Base, answers: &str, explicit_home: bool, color: bool) -> String {
     let mut command = Process::new("python3");
     support::in_home(&mut command, &base.home());
     command
         .current_dir(&base.0)
         .env("TERM", "xterm-256color")
-        .env("NO_COLOR", "1")
         .args(["-I", "-B", "-c", include_str!("terminal.py")])
         .arg(answers)
         .arg(env!("CARGO_BIN_EXE_langspan"));
+    if color {
+        command
+            .env_remove("NO_COLOR")
+            .env("COLORTERM", "truecolor")
+            .env("LC_ALL", "C.UTF-8")
+            .env("LANGSPAN_NO_ANIMATION", "1");
+    } else {
+        command.env("NO_COLOR", "1");
+    }
     if explicit_home {
         command.arg("--home").arg(base.home());
     }
@@ -21,14 +33,31 @@ fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
 }
 
 #[test]
+fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
+    let base = Base::new();
+    let before = base.snapshot();
+    let shown = terminal_output(&base, "q\n", true, true);
+    let (intro, _) = shown.split_once("Connected agents").expect(&shown);
+    assert!(intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
+    assert_eq!(
+        intro
+            .lines()
+            .filter(|line| line.chars().any(|c| ('\u{2800}'..='\u{28ff}').contains(&c)))
+            .count(),
+        7
+    );
+    assert_eq!(base.snapshot(), before);
+}
+
+#[test]
 fn selecting_codex_previews_only_codex_and_cancel_or_eof_writes_nothing() {
     let base = Base::new();
     fs::create_dir(base.home().join(".codex")).unwrap();
     let before = base.snapshot();
     for answer in ["n\n", "\u{4}"] {
-        let shown = guide(&base, &format!("1\ncodex\n{answer}"), false);
-        assert!(shown.contains("Connect my coding agents"), "{shown}");
-        assert!(shown.contains("Try the demo first"), "{shown}");
+        let shown = guide(&base, &format!("2\ncodex\n{answer}"), false);
+        assert!(shown.contains("Set up Claude Code and Codex"), "{shown}");
+        assert!(!shown.to_lowercase().contains("demo"), "{shown}");
         let (_, preview) = shown.split_once("Review changes").expect(&shown);
         let (changes, _) = preview.split_once("[Y/n]").expect(&shown);
         assert!(changes.contains("~/.codex/config.toml"), "{shown}");
@@ -46,16 +75,23 @@ fn selecting_codex_writes_its_files_and_a_returning_user_can_add_claude() {
     fs::create_dir(base.home().join(".codex")).unwrap();
     let claude = base.home().join(".claude/settings.json");
     let codex = base.home().join(".codex/config.toml");
-    let shown = guide(&base, "1\ncodex\ny\n", true);
+    let shown = guide(&base, "2\ncodex\ny\nn\n", true);
     let config = fs::read_to_string(&codex).expect(&shown);
     assert!(config.contains("langspan"), "{shown}");
+    assert!(
+        shown
+            .split_once("Checking the coordinator...")
+            .expect(&shown)
+            .1
+            .contains("Codex connection")
+    );
     let (_, result) = shown.split_once("Codex connection").expect(&shown);
     for field in ["Settings", "Startup hook", "MCP briefing"] {
         assert!(result.contains(field), "{shown}");
     }
     assert!(!shown.contains("Source index languages"), "{shown}");
     assert!(!claude.exists(), "{shown}");
-    let shown = guide(&base, "1\nclaude-code\ny\n", true);
+    let shown = guide(&base, "2\nclaude-code\ny\nn\n", true);
     assert!(
         fs::read_to_string(claude)
             .expect(&shown)
@@ -69,7 +105,7 @@ fn a_typo_retries_the_whole_selection_before_previewing_any_files() {
     let base = Base::new();
     fs::create_dir(base.home().join(".codex")).unwrap();
     let before = base.snapshot();
-    let shown = guide(&base, "1\nClaude Code,cdoex\n2\nn\n", true);
+    let shown = guide(&base, "2\nClaude Code,cdoex\n2\nn\n", true);
     let (_, retry) = shown.split_once("Unknown agent").expect(&shown);
     let (_, preview) = retry.split_once("Review changes").expect(&shown);
     assert!(preview.contains(".codex/config.toml"), "{shown}");
@@ -82,7 +118,7 @@ fn claude_without_mcp_settings_shows_how_to_finish_setup() {
     let base = Base::new();
     fs::remove_file(base.home().join(".claude.json")).unwrap();
     fs::remove_file(base.home().join(".claude/.claude.json")).unwrap();
-    let shown = guide(&base, "1\nClaude Code\ny\n", true);
+    let shown = guide(&base, "2\nClaude Code\ny\nn\n", true);
     let (_, result) = shown.split_once("Claude Code connection").expect(&shown);
     for message in ["Hooks saved", "Needs setup", "Start Claude Code once"] {
         assert!(result.contains(message), "{shown}");
@@ -97,13 +133,13 @@ fn an_empty_home_can_choose_antigravity_or_leave() {
     fs::remove_dir_all(base.home().join(".claude")).unwrap();
     fs::remove_file(base.home().join(".claude.json")).unwrap();
     let before = base.snapshot();
-    let shown = guide(&base, "1\nantigravity\nn\n", false);
-    assert!(shown.contains("Try the demo first"), "{shown}");
+    let shown = guide(&base, "antigravity\nn\n", true);
+    assert!(!shown.to_lowercase().contains("demo"), "{shown}");
     assert!(shown.contains("No coding agent detected"), "{shown}");
     assert!(
         shown
             .lines()
-            .any(|line| line.contains("Antigravity") && line.contains("explicitly")),
+            .any(|line| line.contains("Antigravity") && line.contains("Not detected")),
         "{shown}"
     );
     assert!(
@@ -111,6 +147,24 @@ fn an_empty_home_can_choose_antigravity_or_leave() {
         "{shown}"
     );
     assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn antigravity_is_recommended_from_native_settings_then_recognized_as_configured() {
+    let base = Base::new();
+    fs::remove_dir_all(base.home().join(".claude")).unwrap();
+    fs::create_dir_all(base.home().join(".gemini/antigravity-cli")).unwrap();
+    let shown = guide(&base, "\ny\nn\n", true);
+    assert!(shown.contains("Set up Antigravity"), "{shown}");
+    assert!(shown.contains("Open the local dashboard now?"), "{shown}");
+    assert!(base.home().join(".gemini/config/hooks.json").is_file());
+    assert!(base.home().join(".gemini/config/mcp_config.json").is_file());
+    let shown = guide(&base, "q\n", true);
+    assert!(
+        shown.contains("Antigravity") && shown.contains("Configured"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Set up Antigravity"), "{shown}");
 }
 
 #[test]
@@ -123,7 +177,9 @@ fn the_guide_leaves_claude_plugin_hooks_in_place() {
     .unwrap();
     fs::create_dir(base.home().join(".codex")).unwrap();
     let before = base.snapshot();
-    let shown = guide(&base, "1\nclaude-code,codex\nn\n", true);
+    let shown = guide(&base, "2\nclaude-code,codex\nn\n", true);
+    assert!(shown.contains("Set up Codex"), "{shown}");
+    assert!(!shown.contains("Set up Claude Code"), "{shown}");
     assert!(
         shown.contains("already enables the LangSpan plugin"),
         "{shown}"
@@ -131,4 +187,66 @@ fn the_guide_leaves_claude_plugin_hooks_in_place() {
     assert!(shown.contains(".codex/config.toml"), "{shown}");
     assert!(!shown.contains(".claude/settings.json"), "{shown}");
     assert_eq!(base.snapshot(), before);
+}
+
+#[test]
+fn enter_previews_detected_agents_and_only_approval_writes_the_settings() {
+    let base = Base::new();
+    fs::create_dir(base.home().join(".codex")).unwrap();
+    fs::create_dir(base.home().join(".gemini")).unwrap();
+    let before = base.snapshot();
+    for answer in ["q\n", "\u{4}", "\nn\n", "\n\u{4}"] {
+        let shown = guide(&base, answer, true);
+        assert!(shown.contains("Set up Claude Code and Codex"), "{shown}");
+        assert!(!shown.contains("Set up Antigravity"), "{shown}");
+        assert_eq!(base.snapshot(), before);
+        if answer.starts_with('\n') {
+            let (_, plan) = shown.split_once("Review changes").expect(&shown);
+            for entry in [
+                ".claude/settings.json",
+                ".codex/hooks.json",
+                ".codex/config.toml",
+            ] {
+                assert!(plan.contains(entry), "{shown}");
+            }
+            assert!(!plan.contains(".gemini/"), "{shown}");
+        } else {
+            assert!(!shown.contains("Apply these changes?"), "{shown}");
+        }
+    }
+    let shown = guide(&base, "\ny\nn\n", true);
+    assert!(
+        shown.contains("Enable the LangSpan status line in Claude Code."),
+        "{shown}"
+    );
+    let settings = fs::read(base.home().join(".claude/settings.json")).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&settings).unwrap();
+    assert!(
+        value["statusLine"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("statusline")
+    );
+    for entry in [
+        ".codex/config.toml",
+        ".codex/hooks.json",
+        ".codex/AGENTS.md",
+    ] {
+        assert!(base.home().join(entry).is_file(), "{shown}");
+    }
+}
+
+#[test]
+fn recommended_setup_keeps_an_existing_claude_status_line() {
+    let base = Base::new();
+    let path = base.home().join(".claude/settings.json");
+    let status = serde_json::json!({"type":"command", "command":"my-status-line"});
+    fs::write(&path, serde_json::json!({"statusLine":status}).to_string()).unwrap();
+    let shown = guide(&base, "\ny\nn\n", true);
+    assert!(
+        !shown.contains("Enable the LangSpan status line"),
+        "{shown}"
+    );
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(value["statusLine"], status);
 }

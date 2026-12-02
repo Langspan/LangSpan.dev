@@ -258,9 +258,9 @@ only LangSpan's MCP entry is shown. Add `--apply` to write them, with Claude
 Code closed. It writes `~/.claude/settings.json` (hooks) and the `mcpServers`
 entry of `~/.claude.json` for Claude Code, and `~/.codex/hooks.json` and a
 marked `[mcp_servers.langspan]` table in `~/.codex/config.toml` for Codex.
-The hosts default to Claude Code, Codex and Cursor where their `~/.claude`,
-`~/.codex` or `~/.cursor` directory exists; Antigravity is added only by name,
-with `--hosts antigravity` or `--hosts claude-code,codex,cursor,antigravity`.
+The default selection includes detected Claude Code, Codex, Cursor and
+Antigravity installations for this coordinator. LangSpan checks host data
+directories and CLI executables. To choose a host explicitly, use `--hosts antigravity`.
 Antigravity's files are `~/.gemini/config/hooks.json` and
 `~/.gemini/config/mcp_config.json`. LangSpan no longer supports Gemini CLI; to
 remove an earlier install, run `langspan uninstall --hosts gemini-cli --apply`

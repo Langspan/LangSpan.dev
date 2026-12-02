@@ -28,9 +28,11 @@ The script does the following:
 3. Checks the archive's SHA-256 against `SHA256SUMS` before it extracts anything.
 4. If the [GitHub CLI](https://cli.github.com/) is installed and signed in to github.com, runs `gh attestation verify` on the archive for this repository's `release.yml` ([verify where the archive was built](#verify-a-download)); a failed check installs nothing. gh uses its own sign-in, which the script doesn't read. Only the active github.com account counts, so another account's expired sign-in doesn't skip the check. Without gh, signed out, or with gh older than 2.49, the script says the check was skipped.
 5. Copies `langspan` to `~/.local/bin`. It doesn't use root or change your shell startup files.
-6. Prints what it downloaded, the checksum and provenance results and where it installed `langspan`, then the next steps: add `~/.local/bin` to `PATH` if it isn't there, or put it first if an earlier `langspan` elsewhere on `PATH` would run instead (the script names that file), run `langspan` to choose your agents or try the demo.
+6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it opens the new binary's setup guide. Review the plan and choose which agent files to change. Press `q` at the first prompt to finish with just the binary installed.
 
-The script doesn't run `langspan setup` itself. A failed download, a checksum that doesn't match or an unknown platform stops it with a message that says what failed and what to do; nothing is installed. Each release attaches the script as `install.sh`, and `SHA256SUMS` lists it.
+For an install without the guide, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the installer prints the command to start the guide later.
+
+A failed download, a checksum that doesn't match or an unknown platform stops it with a message that says what failed and what to do; nothing is installed. Each release attaches the script as `install.sh`, and `SHA256SUMS` lists it.
 
 To read the script before you run it, download it, read it, then run the copy you read:
 
@@ -57,11 +59,10 @@ xattr -d com.apple.quarantine "$HOME/.local/bin/langspan"
 On macOS or Linux with [Homebrew](https://brew.sh), close Claude Code and run:
 
 ```shell
-brew install langspan/tap/langspan
-langspan --version
+brew install langspan/tap/langspan && langspan
 ```
 
-Then run `langspan` to choose your agents or try the demo. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
+The second command opens the setup guide after Homebrew finishes. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
 
 The formula installs the latest release's archive for your target, checks it against the SHA-256 the formula holds, and links `langspan` into Homebrew's `bin`. `brew test langspan` runs the installed `langspan --version`. `brew upgrade langspan` installs a newer release; then run `langspan doctor`, which names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). Hooks that `langspan setup` installs name Homebrew's `opt` link, so they run the upgraded binary. `brew uninstall langspan` removes the binary; [Remove LangSpan](#remove-langspan) removes the rest.
 
@@ -69,7 +70,13 @@ The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). Af
 
 ## Use npm
 
-`npx langspan demo` runs LangSpan without a separate download, and `npm install -g langspan` keeps it installed. Run `langspan` to choose your agents or try the demo. It needs Node.js 18 or later and runs on the four targets above.
+Run the guide directly with `npx langspan`. To keep the CLI installed and open the guide when installation succeeds, run:
+
+```shell
+npm install -g langspan && langspan
+```
+
+The package needs Node.js 18 or later and supports the four targets above.
 
 The package holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to run it later.
 

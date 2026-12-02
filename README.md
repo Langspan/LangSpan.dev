@@ -20,16 +20,14 @@ LangSpan lets several coding agents work in one checkout of a repository at the 
 You need macOS or Linux, Git, and Claude Code, Codex, Cursor or Antigravity. Install the latest release with Homebrew:
 
 ```shell
-brew install langspan/tap/langspan
+brew install langspan/tap/langspan && langspan
 ```
 
 Or install it with npm (Node.js 18 or later):
 
 ```shell
-npm install -g langspan
+npm install -g langspan && langspan
 ```
-
-To try LangSpan before you install it, run `npx langspan demo`: two example sessions edit one file, and LangSpan refuses the conflicting edit. It needs no agent configuration.
 
 Without Homebrew or npm, use the install script. It checks the download against the release's `SHA256SUMS` and installs `langspan` in `~/.local/bin`, without root:
 
@@ -39,13 +37,15 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
 
-Choose which agents to connect, or try the demo first.
+The install script opens setup in an interactive terminal. To open the guide again, run this from the checkout you want your agents to use.
 
 ```shell
 langspan
 ```
 
-Choose **Connect my coding agents** to preview the settings files and coordinator setup. After approval, open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
+Press Enter when the guide suggests agents, or use **Choose agents myself** to pick them individually. Review and approve the files and coordinator setup, then open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
+
+In a Git checkout, the guide can also help configure where work lands. At the end, it offers to open your local dashboard so you can watch agents start work.
 
 Check that everything is connected:
 
@@ -55,7 +55,7 @@ langspan doctor
 
 Each line starts with `ok` or `FIX`, and a `FIX` line names the command that fixes it. On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one.
 
-Once LangSpan is installed, `langspan demo` runs the same demo. The [quickstart](docs/quickstart.md) shows its output, then walks you through two agents in one checkout.
+The [quickstart](docs/quickstart.md) walks you through working with two agents in one checkout. Its optional example also runs on its own with `npx langspan demo`.
 
 ## The problem
 
@@ -121,7 +121,7 @@ flowchart LR
 
 <a id="supported-agents"></a>
 
-Setup connects Claude Code, Codex and Cursor when it finds them. To add Antigravity, name it with `--hosts`.
+Setup detects Claude Code, Codex, Cursor and Antigravity. It shows which agents already have LangSpan settings and offers to configure the others.
 
 | Host | Status |
 | --- | --- |

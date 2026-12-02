@@ -1,31 +1,30 @@
 //! Interactive first run. The existing setup planner owns the preview, approval and writes.
 
-use super::{UserHome, guided_plan};
+use super::{UserHome, brand, guided_plan};
+#[path = "repository.rs"]
+mod repository;
 use crate::install::{Vendor, detect};
+pub(super) use brand::heading;
 use std::collections::BTreeMap;
-use std::io::{BufRead, IsTerminal, Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
-fn answer(prompt: &str) -> Result<String, crate::Error> {
+fn answer(prompt: &str) -> Result<Option<String>, crate::Error> {
+    Ok(input(prompt, 256)?.map(|line| line.to_ascii_lowercase()))
+}
+
+fn input(prompt: &str, limit: usize) -> Result<Option<String>, crate::Error> {
     print!("{prompt}");
     std::io::stdout().flush()?;
     let mut line = String::new();
-    std::io::stdin().lock().take(256).read_line(&mut line)?;
-    if line.len() == 256 || (!line.is_empty() && !line.ends_with('\n')) {
-        return Ok(String::new());
+    std::io::stdin()
+        .lock()
+        .take(limit as u64)
+        .read_line(&mut line)?;
+    if line.len() == limit || !line.ends_with('\n') {
+        return Ok(None);
     }
-    Ok(line.trim().to_ascii_lowercase())
-}
-
-pub(super) fn heading(text: &str) {
-    let emphasize = std::io::stdout().is_terminal()
-        && std::env::var_os("NO_COLOR").is_none()
-        && std::env::var_os("TERM").is_some_and(|term| term != "dumb");
-    if emphasize {
-        println!("\n\x1b[1m{text}\x1b[0m");
-    } else {
-        println!("\n{text}");
-    }
+    Ok(Some(line.trim().to_owned()))
 }
 
 pub(super) fn display_name(host: Vendor) -> &'static str {
@@ -39,29 +38,42 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
     }
 }
 
-fn pick(home: &UserHome, state: &Path) -> Result<Vec<Vendor>, crate::Error> {
+fn pick(
+    reports: &[(Vendor, detect::HostReport)],
+    claude_plugin: bool,
+    hermes: bool,
+) -> Result<Vec<Vendor>, crate::Error> {
     heading("Choose agents");
-    if super::found_hosts(home).is_empty() {
-        println!("No coding agent detected. You can still select one.");
-    }
-    for (i, host) in Vendor::ALL.into_iter().enumerate() {
-        let report = detect::inspect(host, home, state);
+    for (i, (host, report)) in reports.iter().enumerate() {
         let label = match report.user_install {
+            _ if *host == Vendor::ClaudeCode && claude_plugin => "Plugin installed",
             detect::UserInstall::Current => "Configured",
             detect::UserInstall::Outdated => "Needs update",
             detect::UserInstall::OtherStateDir => "Uses another coordinator",
             detect::UserInstall::Unknown => "Could not read settings",
-            _ if host == Vendor::Antigravity => "Choose explicitly",
             _ if report.present == Some(true) => "Detected",
             _ => "Not detected",
         };
-        println!("  {}  {:<13} {label}", i + 1, display_name(host));
+        println!(
+            "  {}  {:<13} {}",
+            i + 1,
+            display_name(*host),
+            brand::status(label)
+        );
+    }
+    if hermes {
+        println!("  h  Set up Hermes profile hooks");
     }
     println!("Enter names or numbers separated by commas.");
     'prompt: loop {
-        let line = answer("Agents (q to quit) > ")?;
+        let Some(line) = answer("Agents (q to quit) > ")? else {
+            return Ok(Vec::new());
+        };
         if line.is_empty() || line == "q" {
             return Ok(Vec::new());
+        }
+        if hermes && line == "h" {
+            return Ok(vec![Vendor::Hermes]);
         }
         let mut picked = Vec::new();
         for name in line.split(',').map(str::trim) {
@@ -93,9 +105,9 @@ fn activation(host: Vendor) -> &'static str {
 
 fn connection(host: Vendor, settings: &str, hook: &str, mcp: &str) {
     heading(&format!("{} connection", display_name(host)));
-    println!("  Settings       {settings}");
-    println!("  Startup hook   {hook}");
-    println!("  MCP briefing   {mcp}");
+    println!("  Settings       {}", brand::status(settings));
+    println!("  Startup hook   {}", brand::status(hook));
+    println!("  MCP briefing   {}", brand::status(mcp));
     println!();
 }
 
@@ -108,6 +120,7 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
     );
     if mcp {
         println!("Ready to use in this checkout.");
+        println!("Run langspan status to see current work.");
         return;
     }
     if !hook {
@@ -117,89 +130,223 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
             display_name(host)
         );
         println!("  {}", root.display());
-        println!("Ask that session to run langspan_brief");
+        println!("Ask that session");
     } else {
-        println!(
-            "Ask your most recent {} session to run langspan_brief",
-            display_name(host)
-        );
+        println!("Ask your most recent {} session", display_name(host));
     }
-    println!("with the session ID from the LangSpan startup briefing.");
+    println!("  Use langspan_brief with the session ID from your startup briefing.");
+    println!("  Who else is working in this checkout?");
 }
 
-pub fn run(
-    home_option: Option<&String>,
-    demo: impl FnOnce() -> Result<u8, crate::Error>,
-) -> Result<u8, crate::Error> {
+pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let home = UserHome::new(home_option.map(PathBuf::from))?;
     let state = std::path::absolute(home.state_dir(None))?;
     let cwd = std::env::current_dir()?.canonicalize()?;
     let root = cwd.ancestors().find(|dir| dir.join(".git").exists());
-    heading("LangSpan setup");
+    let hermes = super::hermes_guide::available(&home);
+    let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
+    let claude = ClaudeSetup::inspect(&home);
+    let claude_plugin = claude.as_ref().is_ok_and(|settings| settings.plugin);
+    let first_run = !claude_plugin
+        && reports
+            .iter()
+            .all(|(_, report)| report.user_install == detect::UserInstall::None);
+    brand::intro(first_run)?;
     println!("Connected agents can see who is working on the same files.");
-    if let Some(root) = root {
-        for host in Vendor::ALL {
-            if let Some((hook, mcp)) = crate::setup_connection::progress(&state, root, host.name())
-                && detect::inspect(host, &home, &state).user_install == detect::UserInstall::Current
-            {
-                report(host, root, hook, mcp);
-                println!();
+    let mut verified = 0;
+    for (host, status) in &reports {
+        if *host == Vendor::ClaudeCode && claude_plugin {
+            heading("Claude Code connection");
+            println!("Claude Code already enables the LangSpan plugin.");
+            println!("It supplies your hooks and MCP server.");
+            println!("{}", activation(*host));
+        } else if status.user_install == detect::UserInstall::Current {
+            if let Some((root, (hook, mcp))) = root.and_then(|root| {
+                crate::setup_connection::progress(&state, root, host.name())
+                    .map(|progress| (root, progress))
+            }) {
+                report(*host, root, hook, mcp);
+                if mcp {
+                    verified += 1;
+                }
+            } else {
+                println!("{} already has LangSpan settings.", display_name(*host));
+                println!("To verify its connection, choose the agent in your Git checkout.");
             }
         }
     }
-    println!("  1  Connect my coding agents\n  2  Try the demo first");
-    loop {
-        match answer("Choice (q to quit) > ")?.as_str() {
-            "2" => return demo(),
-            "1" => break,
-            "" | "q" => return Ok(0),
-            _ => println!("Enter 1 to connect or 2 to try the demo."),
+    let recommended: Vec<_> = reports
+        .iter()
+        .filter(|(host, report)| {
+            report.next_step.is_some()
+                && (*host != Vendor::ClaudeCode
+                    || claude.as_ref().is_ok_and(|settings| !settings.plugin))
+        })
+        .map(|(host, _)| *host)
+        .collect();
+    let offer_status_line = recommended.contains(&Vendor::ClaudeCode)
+        && claude
+            .as_ref()
+            .is_ok_and(|settings| settings.offer_status_line);
+    let (mut hosts, mut add_status_line) = if recommended.is_empty() {
+        let detected = reports
+            .iter()
+            .filter(|(_, report)| report.present != Some(false))
+            .count();
+        if verified > 0 && verified == detected {
+            println!("To review this checkout's landing policy, run langspan setup repository.");
+            println!("To add another agent later, run langspan setup --hosts NAME.");
+            return finish(&home, &state, None);
         }
+        if detected == 0 && !hermes {
+            println!("No coding agent detected. You can still select one.");
+        }
+        (pick(&reports, claude_plugin, hermes)?, false)
+    } else {
+        let names = recommended
+            .iter()
+            .map(|host| display_name(*host))
+            .collect::<Vec<_>>();
+        let names = match names.split_last() {
+            Some((last, others)) if !others.is_empty() => {
+                format!("{} and {last}", others.join(", "))
+            }
+            _ => names.join(""),
+        };
+        println!("  {}  Set up {names} (detected here)", brand::primary("1"));
+        if offer_status_line {
+            println!("     Includes LangSpan's Claude Code status line.");
+        }
+        println!("  2  Choose agents myself");
+        if hermes {
+            println!("  h  Set up Hermes profile hooks");
+        }
+        loop {
+            let Some(choice) = answer("Choice [1] (q to quit) > ")? else {
+                return Ok(0);
+            };
+            match choice.as_str() {
+                "q" => return Ok(0),
+                "h" if hermes => break (vec![Vendor::Hermes], false),
+                "2" => break (pick(&reports, claude_plugin, hermes)?, false),
+                "" | "1" => break (recommended, offer_status_line),
+                _ => println!(
+                    "Enter 1 to set up the detected agents, 2 to choose agents, or q to quit."
+                ),
+            }
+        }
+    };
+    if hosts == [Vendor::Hermes] {
+        return if super::hermes_guide::run(&home, &state)? {
+            finish(&home, &state, root)
+        } else {
+            Ok(0)
+        };
     }
-    let mut hosts = pick(&home, &state)?;
-    if hosts.contains(&Vendor::ClaudeCode) && plugin_enabled(&home)? {
-        heading("Claude Code connection");
-        println!("Claude Code already enables the LangSpan plugin.");
-        println!("It provides the hooks and MCP server.");
-        println!("{}", activation(Vendor::ClaudeCode));
-        println!("Start a fresh Claude Code session in your checkout.");
-        hosts.retain(|host| *host != Vendor::ClaudeCode);
+    if hosts.contains(&Vendor::ClaudeCode) {
+        let current = ClaudeSetup::inspect(&home)?;
+        add_status_line &= current.offer_status_line;
+        if current.plugin {
+            if !claude_plugin {
+                println!("Claude Code already enables the LangSpan plugin.");
+                println!("{}", activation(Vendor::ClaudeCode));
+            }
+            println!("Use the plugin in a fresh Claude Code session in your checkout.");
+            hosts.retain(|host| *host != Vendor::ClaudeCode);
+        }
     }
     if hosts.is_empty() {
         return Ok(0);
     }
+    apply_hosts(&home, &state, root, home_option, hosts, add_status_line)
+}
+
+fn apply_hosts(
+    home: &UserHome,
+    state: &Path,
+    root: Option<&Path>,
+    home_option: Option<&String>,
+    hosts: Vec<Vendor>,
+    add_status_line: bool,
+) -> Result<u8, crate::Error> {
     let names = hosts
         .iter()
         .map(|host| host.name())
         .collect::<Vec<_>>()
         .join(",");
     let mut options = BTreeMap::from([("--hosts".into(), names)]);
+    if add_status_line {
+        options.insert("--statusline".into(), "on".into());
+    }
     if let Some(home) = home_option {
         options.insert("--home".into(), home.clone());
     }
-    let files = |host| -> Result<_, crate::Error> {
-        let paths = home.files(host);
-        let hooks = crate::install::read_bytes(&paths.hooks)?;
-        let mcp = crate::install::read_bytes(&paths.mcp)?;
-        Ok((hooks, mcp))
-    };
     let before = hosts
         .iter()
         .copied()
-        .map(files)
+        .map(|host| host_files(home, host))
         .collect::<Result<Vec<_>, _>>()?;
     if guided_plan(&mut options)? {
         for (host, (old_hooks, old_mcp)) in hosts.into_iter().zip(before) {
-            let (hooks, mcp) = files(host)?;
+            let (hooks, mcp) = host_files(home, host)?;
             if host == Vendor::ClaudeCode && mcp.is_none() {
                 connection(host, "Hooks saved", "Unchecked", "Needs setup");
                 println!("Start Claude Code once to create its MCP settings.");
                 println!("Then run langspan again and choose Claude Code.");
             } else {
-                verify(host, root, &state, hooks != old_hooks || mcp != old_mcp);
+                verify(host, root, state, hooks != old_hooks || mcp != old_mcp);
             }
         }
+        return finish(home, state, root);
     }
+    Ok(0)
+}
+
+type HostFiles = (Option<Vec<u8>>, Option<Vec<u8>>);
+fn host_files(home: &UserHome, host: Vendor) -> Result<HostFiles, crate::Error> {
+    let paths = home.files(host);
+    Ok((
+        crate::install::read_bytes(&paths.hooks)?,
+        crate::install::read_bytes(&paths.mcp)?,
+    ))
+}
+
+/// Review or configure this repository without repeating host setup.
+pub fn setup_repository() -> Result<u8, crate::Error> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err("Run langspan setup repository in an interactive terminal.".into());
+    }
+    let cwd = std::env::current_dir()?;
+    let root = crate::git::identity(
+        &cwd,
+        std::time::Instant::now() + std::time::Duration::from_secs(2),
+    )
+    .map_err(|error| format!("Run langspan setup repository in a Git checkout. {error}"))?
+    .root;
+    match repository::offer(&root) {
+        Err(e) if end_of_input(&e) => Ok(0),
+        result => result.map(|()| 0),
+    }
+}
+
+fn end_of_input(error: &crate::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
+}
+
+fn finish(home: &UserHome, state: &Path, checkout: Option<&Path>) -> Result<u8, crate::Error> {
+    if let Some(root) = checkout
+        && let Err(error) = repository::offer(root)
+    {
+        // A terminal Ctrl-D ends this run; a second prompt would wait for a second Ctrl-D.
+        if end_of_input(&error) {
+            return Ok(0);
+        }
+        println!("Repository setup stopped. {error}");
+    }
+    super::offer_dashboard(home, state)?;
     Ok(0)
 }
 
@@ -241,12 +388,30 @@ fn verify(host: Vendor, root: Option<&Path>, state: &Path, changed: bool) {
     println!("Run langspan doctor, then reopen this guide.");
 }
 
-fn plugin_enabled(home: &UserHome) -> Result<bool, crate::Error> {
-    let path = home.files(Vendor::ClaudeCode).hooks;
-    Ok(crate::install::read(&path)?.is_some_and(|settings| {
-        settings
-            .pointer("/enabledPlugins/langspan@langspan")
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
-    }))
+struct ClaudeSetup {
+    plugin: bool,
+    offer_status_line: bool,
+}
+
+impl ClaudeSetup {
+    fn inspect(home: &UserHome) -> Result<Self, crate::Error> {
+        let files = home.files(Vendor::ClaudeCode);
+        let settings = crate::install::read(&files.hooks)?;
+        let plugin = settings.as_ref().is_some_and(|settings| {
+            settings
+                .pointer("/enabledPlugins/langspan@langspan")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        });
+        let offer_status_line = !plugin
+            && files.mcp.is_file()
+            && settings
+                .as_ref()
+                .and_then(|settings| settings.get("statusLine"))
+                .is_none_or(crate::user_install::is_langspan_status_line);
+        Ok(Self {
+            plugin,
+            offer_status_line,
+        })
+    }
 }

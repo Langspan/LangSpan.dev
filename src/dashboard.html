@@ -1294,7 +1294,7 @@ function renderUncoordinated(d) {
     const hostCard = add(el('div', 'uncoordinated-card'), add(el('h3'), icon('warn'), 'Agent hosts'));
     for (const host of hosts) {
       add(hostCard, add(el('div', 'item'), add(el('div'), el('span', 't-warn', 'Not coordinated: '), el('strong', null, host),
-        el('span', 'muted', ' has a configuration directory but no LangSpan hooks.')),
+        el('span', 'muted', ' was detected without LangSpan hooks.')),
         el('div', 'muted', 'Preview the install with this command, then add --apply:'),
         el('code', 'install', Object.prototype.hasOwnProperty.call(advice, host) ? str(advice[host]) : 'langspan install --hosts ' + host)));
     }

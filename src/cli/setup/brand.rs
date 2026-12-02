@@ -1,0 +1,114 @@
+//! Terminal treatment for the interactive setup guide.
+use std::env;
+use std::io::{self, IsTerminal, Write};
+
+// The approved 64px SVG in docs/assets/brand/langspan-icon-dark.svg, sampled
+// on a 28 × 28 grid. Each Braille cell holds two columns and four rows.
+// Braces mark the coral ribbon, parentheses the slate ribbon. The outer ribbon
+// uses the terminal's foreground so the weave works on light and dark themes.
+const WEAVE: [&str; 7] = [
+    "      ⢀⣠⡄     ",
+    "  ⢀⣠⡴⢞⣫{⡵⢞}(⣫⠵⠂)  ",
+    " ⢰⡟{⣵⢾⣫}(⡵⢞⡫)⢥⣄⡀  ",
+    " ⠸⣧{⡻⢦⣅⡀⠈⢙⠳⣮}⢻⡆ ",
+    "   ⠙⢓(⣪⡵⢞){⣫⡷⢟}⣼⠇ ",
+    "  (⠠⢖⣫){⡵⢞}⣫⡵⠞⠋⠁  ",
+    "     ⠘⠋⠁      ",
+];
+
+fn colors() -> bool {
+    io::stdout().is_terminal()
+        && env::var_os("NO_COLOR").is_none()
+        && env::var_os("TERM").is_some_and(|term| !term.is_empty() && term != "dumb")
+}
+
+fn unicode() -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|name| env::var(name).ok().filter(|value| !value.is_empty()))
+        .is_some_and(|locale| {
+            let locale = locale.to_ascii_lowercase();
+            locale.contains("utf-8") || locale.contains("utf8")
+        })
+}
+
+fn ribbons() -> (&'static str, &'static str) {
+    match env::var("COLORTERM").as_deref() {
+        Ok("truecolor" | "24bit") => ("\x1b[38;2;216;120;89m", "\x1b[38;2;161;161;170m"),
+        _ if env::var("TERM").is_ok_and(|term| term.contains("256color")) => {
+            ("\x1b[38;5;173m", "\x1b[38;5;248m")
+        }
+        _ => ("\x1b[33m", "\x1b[39m"),
+    }
+}
+
+pub(super) fn heading(text: &str) {
+    if colors() {
+        println!("\n\x1b[1m{text}\x1b[0m");
+    } else {
+        println!("\n{text}");
+    }
+}
+
+pub(super) fn intro(first_run: bool) -> io::Result<()> {
+    if !first_run || !colors() || !unicode() {
+        heading("LangSpan setup");
+        return Ok(());
+    }
+    let (coral, slate) = ribbons();
+    let animate = env::var_os("CI").is_none() && env::var_os("LANGSPAN_NO_ANIMATION").is_none();
+    let mut out = io::stdout().lock();
+    writeln!(out)?;
+    for (index, row) in WEAVE.into_iter().enumerate() {
+        let mark = row
+            .replace('{', coral)
+            .replace('(', slate)
+            .replace(['}', ')'], "\x1b[39m");
+        if index == WEAVE.len() / 2 {
+            writeln!(out, "{mark}  \x1b[1mLangSpan setup\x1b[0m")?;
+        } else {
+            writeln!(out, "{}", mark.trim_end())?;
+        }
+        if animate && index + 1 < WEAVE.len() {
+            out.flush()?;
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+    }
+    Ok(())
+}
+
+// Text labels carry the same information on a monochrome terminal.
+pub(super) fn primary(label: &str) -> String {
+    if colors() {
+        format!("{}{label}\x1b[0m", ribbons().0)
+    } else {
+        label.to_owned()
+    }
+}
+
+pub(super) fn status(label: &str) -> String {
+    let code = match label {
+        "Configured" | "Detected" | "Saved" | "Observed" | "Verified" => "32",
+        "Needs setup" | "Needs update" | "Waiting" | "Could not read settings" => "33",
+        _ => return label.to_owned(),
+    };
+    painted(label, code)
+}
+
+pub(super) fn action(label: &str) -> String {
+    let code = match label {
+        "Create" => "32",
+        "Update" => "33",
+        "Remove" => "31",
+        _ => return label.to_owned(),
+    };
+    painted(label, code)
+}
+
+fn painted(text: &str, code: &str) -> String {
+    if colors() {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_owned()
+    }
+}

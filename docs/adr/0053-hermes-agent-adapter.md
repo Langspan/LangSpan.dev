@@ -132,8 +132,10 @@ for byte. No `fail_closed` is set, and the timeout is 5 seconds. A command
 carries no ownership marker, which the host's `shlex` split would pass as
 arguments; the block's comment lines mark what is LangSpan's.
 `langspan hooks install hermes` is refused, since the host has no project
-hooks. The host is installed only when named: `setup`, `hosts` and an
-`install` without `--hosts` neither propose nor detect it.
+hooks. Automatic setup and `hosts` exclude Hermes. When its profile
+already has a `config.yaml`, the interactive guide offers a separate
+**Set up Hermes profile hooks** choice. It previews that profile's file,
+asks for approval and uses the same guarded writer as `install --hosts hermes`.
 
 The host asks its user to approve each new `(event, command)` pair on first
 use. LangSpan never writes the host's allowlist: approving a hook is the

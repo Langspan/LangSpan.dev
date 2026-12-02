@@ -1,6 +1,10 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
+mod brand;
+mod dashboard_offer;
 pub mod guide;
+mod hermes_guide;
+use dashboard_offer::offer_dashboard;
 mod plan;
 
 use super::doctor::doctor;
@@ -221,8 +225,7 @@ fn user_hook_options(
     })
 }
 
-/// `hosts`: each known host, whether its configuration directory exists and
-/// what LangSpan install it has. Reads only.
+/// Reports which supported hosts LangSpan detects and their registration states.
 pub fn hosts_report(
     home: &UserHome,
     state_dir: &std::path::Path,
@@ -252,14 +255,10 @@ pub fn hosts_report(
                     .replace('_', " ")
             ),
         };
-        println!("{} ({}): {state}", host.name, host.config_dir.display());
+        println!("{}: {state}", host.name);
+        println!("  Configuration directory: {}", host.config_dir.display());
         if let Some(next) = &host.next_step {
             println!("  to install: {next}");
-        } else if host.not_installed() {
-            println!(
-                "  chosen only by name: langspan install --hosts {} --apply",
-                host.name
-            );
         }
     }
     Ok(0)
@@ -420,20 +419,35 @@ pub enum Mode {
     GuideApply,
 }
 
-/// The hosts `install` and `setup` choose without --hosts: those whose
-/// configuration directory exists. Antigravity is chosen only by name:
-/// `~/.gemini` is also made by other tools, Gemini CLI among them.
-fn found_hosts(home: &UserHome) -> Vec<crate::install::Vendor> {
-    use crate::install::Vendor;
-    [Vendor::ClaudeCode, Vendor::Codex, Vendor::Cursor]
-        .into_iter()
-        .filter(|vendor| home.files(*vendor).config_dir.is_dir())
-        .collect()
+/// Selects detected hosts for this coordinator. A named host remains an
+/// explicit choice. An unreadable install stops the plan before any write.
+fn found_hosts(
+    home: &UserHome,
+    state_dir: &std::path::Path,
+) -> Result<Vec<crate::install::Vendor>, crate::Error> {
+    use crate::install::{Vendor, detect};
+    let mut selected = Vec::new();
+    let mut elsewhere = Vec::new();
+    for vendor in Vendor::ALL {
+        let report = detect::inspect(vendor, home, state_dir);
+        if let Some(error) = report.error {
+            return Err(format!("Cannot inspect {}: {error}", vendor.name()).into());
+        }
+        if report.user_install == detect::UserInstall::OtherStateDir {
+            elsewhere.push(vendor.name());
+        } else if report.present == Some(true) {
+            selected.push(vendor);
+        }
+    }
+    if selected.is_empty() && !elsewhere.is_empty() {
+        return Err(format!("These agents use a different coordinator: {}. To select an agent explicitly, use --hosts.", elsewhere.join(", ")).into());
+    }
+    Ok(selected)
 }
 
 fn no_host(home: &UserHome) -> crate::Error {
     format!(
-        "No Claude Code, Codex or Cursor found in {}. Start one of them once, then run this again, or name a host with --hosts claude-code,codex,cursor,antigravity.",
+        "No supported coding agent found in {}. Start your agent once, then run this again, or name it with --hosts claude-code,codex,cursor,antigravity.",
         home.home.display()
     )
     .into()
@@ -507,7 +521,7 @@ pub fn user_install(
                 })
             })
             .collect::<Result<_, _>>()?,
-        None => found_hosts(&home),
+        None => found_hosts(&home, &state_dir)?,
     };
     // Gemini CLI is named only to remove an earlier install.
     if install && vendors.iter().any(|vendor| vendor.removed()) {
@@ -518,7 +532,7 @@ pub fn user_install(
     }
     if vendors.is_empty() {
         println!(
-            "No host configuration found under {} (.claude, .codex or .cursor), so no host's files change.",
+            "No supported coding agent found in {}. No agent files change.",
             home.home.display()
         );
     }
@@ -979,14 +993,35 @@ fn setup_plan(
     options.insert("--skill".into(), String::new());
     let home = UserHome::new(options.get("--home").map(PathBuf::from))?;
     // Said before any plan is printed (issue #291).
-    if !options.contains_key("--hosts") && found_hosts(&home).is_empty() {
-        return Err(no_host(&home));
-    }
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
+    if !options.contains_key("--hosts") {
+        let hosts = found_hosts(&home, &state_dir)?;
+        if hosts.is_empty() {
+            return Err(no_host(&home));
+        }
+        // Apply the same selection the owner previews even if another agent
+        // appears between the question and the answer.
+        options.insert(
+            "--hosts".into(),
+            hosts
+                .iter()
+                .map(|host| host.name())
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+    }
     crate::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
     let mode = if guided {
-        guide::heading("Review changes");
+        brand::heading("Review changes");
+        println!("Hooks coordinate edits. MCP lets your agents ask who is working here.");
+        println!("LangSpan will update the agent settings and instructions listed below.");
+        if options
+            .get("--statusline")
+            .is_some_and(|choice| choice == "on")
+        {
+            println!("Enable the LangSpan status line in Claude Code.");
+        }
         Mode::GuidePreview
     } else {
         println!("LangSpan setup for {}", home.home.display());
@@ -1036,6 +1071,9 @@ fn setup_plan(
             Mode::ApplyInSetup
         };
         user_install(true, options, mode)?;
+    }
+    if guided {
+        println!("Checking the coordinator...");
     }
     crate::autostart::prepare_state_dir(&state_dir)?;
     match service {
@@ -1092,13 +1130,10 @@ fn confirmed(guided: bool) -> Result<bool, crate::Error> {
         ))
 }
 
-/// Setup's last line: the next step, which needs no agent (issue #290).
-const TRY_IT: &str = "Try it: langspan demo";
-
 /// Setup's last two lines: how to work, then the next step.
 fn next_steps() {
     println!("{ONE_CHECKOUT}");
-    println!("{TRY_IT}");
+    println!("Watch agent activity with langspan dashboard --open.");
 }
 
 /// How to work, after `install --apply` and before setup's last line: one

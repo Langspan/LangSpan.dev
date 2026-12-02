@@ -265,12 +265,54 @@ fn setup_with_no_host_says_so_in_one_sentence_before_any_plan() {
     assert!(!output.status.success(), "{shown}");
     // Not a terminal, so the one line is the error's JSON form.
     assert_eq!(shown.lines().count(), 1, "{shown}");
-    assert!(
-        shown.contains("No Claude Code, Codex or Cursor found"),
-        "{shown}"
-    );
+    assert!(shown.contains("No supported coding agent found"), "{shown}");
     assert!(shown.contains("--hosts"), "{shown}");
     assert!(daemons_for(&base.0).is_empty());
+}
+
+#[test]
+fn hermes_profile_hooks_need_explicit_selection_and_approval() {
+    let base = Base::new();
+    fs::remove_dir_all(base.home().join(".claude")).unwrap();
+    let dir = base.home().join(".hermes");
+    fs::create_dir(&dir).unwrap();
+    let profile = dir.join("config.yaml");
+    fs::write(&profile, "model: custom\n").unwrap();
+    let before = base.snapshot();
+    let shown = guide::guide(&base, "h\nn\n", true);
+    assert!(shown.contains("Set up Hermes profile hooks"), "{shown}");
+    assert!(shown.contains(".hermes/config.yaml"), "{shown}");
+    assert_eq!(base.snapshot(), before);
+
+    let shown = guide::guide(&base, "h\ny\nn\n", true);
+    assert!(shown.contains("hermes hooks list"), "{shown}");
+    let installed = fs::read_to_string(&profile).unwrap();
+    assert!(installed.starts_with("model: custom\n"), "{installed}");
+    assert_eq!(installed.matches("command: ").count(), 4, "{installed}");
+    assert!(!installed.contains("mcp"), "{installed}");
+}
+
+#[test]
+fn hermes_guide_preserves_a_profile_using_another_coordinator() {
+    let base = Base::new();
+    let dir = base.home().join(".hermes");
+    fs::create_dir(&dir).unwrap();
+    let profile = dir.join("config.yaml");
+    fs::write(&profile, "model: custom\n").unwrap();
+    let foreign = base.0.join("other-state");
+    let installed = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["install", "--hosts", "hermes", "--apply", "--home"])
+        .arg(base.home())
+        .arg("--state-dir")
+        .arg(foreign)
+        .output()
+        .unwrap();
+    assert!(installed.status.success(), "{}", text(&installed));
+    let before = fs::read(&profile).unwrap();
+    let shown = guide::guide(&base, "h\n", true);
+    assert!(shown.contains("different coordinator"), "{shown}");
+    assert!(!shown.contains("Apply these changes?"), "{shown}");
+    assert_eq!(fs::read(profile).unwrap(), before);
 }
 
 #[test]
@@ -293,7 +335,11 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     let doctor = base.run(&["doctor", "--home", &home], None);
     assert!(doctor.status.success(), "{}", text(&doctor));
     // Setup ends on the next step, after whatever doctor found (issue #290).
-    assert_eq!(last_line(&output), "Try it: langspan demo", "{shown}");
+    assert_eq!(
+        last_line(&output),
+        "Watch agent activity with langspan dashboard --open.",
+        "{shown}"
+    );
     // Once: install's own line is not printed again inside setup.
     assert_eq!(line_from_end(&output, 1), ONE_CHECKOUT, "{shown}");
     assert_eq!(shown.matches(ONE_CHECKOUT).count(), 1, "{shown}");
@@ -316,7 +362,11 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
         "{shown}"
     );
     assert!(!shown.contains("Wrote "), "{shown}");
-    assert_eq!(last_line(&again), "Try it: langspan demo", "{shown}");
+    assert_eq!(
+        last_line(&again),
+        "Watch agent activity with langspan dashboard --open.",
+        "{shown}"
+    );
     assert_eq!(line_from_end(&again, 1), ONE_CHECKOUT, "{shown}");
     assert_eq!(base.snapshot_of_setup(), before, "{shown}");
     assert_eq!(daemons_for(&base.0), coordinator, "{shown}");
