@@ -352,6 +352,9 @@ proptest! {
                      BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END;"
                 ))
                 .expect("install trigger");
+                // Leases due by `now` expire in a commit of their own before
+                // any command, so a failed command leaves that expiry in place.
+                store.refresh(now).expect("expire due leases");
                 let state_before = store.state().clone();
                 let events_before = event_count(&path);
 
