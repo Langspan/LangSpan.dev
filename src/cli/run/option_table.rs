@@ -144,6 +144,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--sync", None),
     ("--merge", None),
     ("--dry-run", None),
+    ("--follow", None),
     ("--rebase", None),
     ("--upstream-wins", None),
     ("--adapt-renames", None),
