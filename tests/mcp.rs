@@ -532,10 +532,10 @@ async fn stdio_changes_reads_uncached_pages_and_status_forwards_liveness() {
         let Outcome::Status { state, .. } = status.outcome else {
             panic!("expected status")
         };
-        let observed = &state.session_liveness["agent-a"];
+        let observed = &state.session_liveness()["agent-a"];
         assert_eq!(observed.process.pid, std::process::id());
         assert_eq!(observed.status, langspan_core::LivenessStatus::Alive);
-        assert_eq!(observed.generation, state.generation);
+        assert_eq!(observed.generation, state.generation());
     }
     disconnect(client).await;
 }

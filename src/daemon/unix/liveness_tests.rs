@@ -41,8 +41,8 @@ fn process_exit_is_recorded_without_releasing_admission_authority() {
     child.kill().unwrap();
     child.wait().unwrap();
     observe_processes(&mut store, &mut None, 2);
-    let actual = store.state().session_liveness["session"].status;
-    let lease = store.state().leases["fixture-2"].status.clone();
+    let actual = store.state().session_liveness()["session"].status;
+    let lease = store.state().leases()["fixture-2"].status.clone();
     drop(store);
     fs::remove_dir_all(directory).unwrap();
     assert_eq!(actual, langspan_core::LivenessStatus::Exited);

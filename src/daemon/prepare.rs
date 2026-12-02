@@ -690,24 +690,28 @@ mod tests {
             ("parent", &root, vec![]),
             ("child", &child, vec!["parent".into()]),
         ] {
-            state.workspaces.insert(
-                id.into(),
-                langspan_core::Workspace {
+            langspan_core::StatusRecord::Workspace {
+                key: id.into(),
+                workspace: langspan_core::Workspace {
                     workspace_id: id.into(),
                     root: path.to_str().unwrap().into(),
                     verified_overlaps: links,
                 },
-            );
-            state.sessions.insert(
-                id.into(),
-                langspan_core::Session {
+            }
+            .apply(&mut state)
+            .unwrap();
+            langspan_core::StatusRecord::Session {
+                key: id.into(),
+                session: langspan_core::Session {
                     session_id: id.into(),
                     workspace_id: id.into(),
                     generation: 0,
                     parent: None,
                     headless: false,
                 },
-            );
+            }
+            .apply(&mut state)
+            .unwrap();
         }
         let parent = prepare_paths(&state, "parent", &["nested/a.rs".into()]);
         let own_child = prepare_paths(&state, "child", &["a.rs".into()]);
