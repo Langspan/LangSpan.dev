@@ -32,6 +32,8 @@
 //! the commit onto the integration branch. A batch over the repository's
 //! `max_batch` warns the person.
 
+mod reconcile;
+
 use super::gate;
 use crate::{
     git,
@@ -486,9 +488,50 @@ fn required_checks(
     branch: &str,
     deadline: Instant,
 ) -> Option<BTreeSet<String>> {
+    read_required_checks(gh, repository, branch, deadline, false)
+}
+
+/// Reconciliation has no subsequent GitHub merge request to enforce an
+/// ambiguous rule. Only rules the local check can fully verify count.
+fn required_checks_for_reconciliation(
+    gh: &Path,
+    repository: &str,
+    branch: &str,
+    deadline: Instant,
+) -> Option<BTreeSet<String>> {
+    read_required_checks(gh, repository, branch, deadline, true)
+}
+
+fn read_required_checks(
+    gh: &Path,
+    repository: &str,
+    branch: &str,
+    deadline: Instant,
+    exact: bool,
+) -> Option<BTreeSet<String>> {
     let path = format!("repos/{repository}/rules/branches/{branch}");
     let answer = call(gh, &["api", &path], deadline).ok()?;
     let rules: Vec<serde_json::Value> = serde_json::from_slice(&answer).ok()?;
+    if exact {
+        for rule in &rules {
+            if rule.get("type")?.as_str()? == "required_status_checks" {
+                for check in rule
+                    .pointer("/parameters/required_status_checks")?
+                    .as_array()?
+                {
+                    let context = check.get("context")?.as_str()?;
+                    if context.is_empty()
+                        || shown(context) != context
+                        || check
+                            .get("integration_id")
+                            .is_some_and(|id| !id.is_null() && id.as_i64() != Some(-1))
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
     let names: BTreeSet<String> = rules
         .iter()
         .filter(|rule| rule.get("type").and_then(|t| t.as_str()) == Some("required_status_checks"))
@@ -883,6 +926,17 @@ fn merge_back(
         Ok(Some((tip, _))) => tip,
         Err(e) => return not_now(format!("could not compare {onto} with {into}: {e}")),
     };
+    // A red line may already have been promoted. Check it before waiting
+    // for the push turn so promote can inspect the original integration tip.
+    let stopped = |tip: &str, deadline| -> Result<Option<String>, crate::Error> {
+        let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
+        super::line::red(&state, root, tip, deadline)
+    };
+    match stopped(&tip, deadline) {
+        Ok(Some(red)) => return not_now(format!("the promotion line is stopped at {red}")),
+        Err(error) => return not_now(format!("could not check the promotion line: {error}")),
+        Ok(None) => {}
+    }
     let gate = match gate::read(root, &tip, deadline) {
         Ok(config) => super::Check {
             argv: config.gate,
@@ -926,8 +980,7 @@ fn merge_back(
             if integrate::is_ancestor(root, &main, &tip, deadline)? {
                 return Ok(None);
             }
-            let (state, _) = crate::client::status_from(state_dir, &["checks"])?;
-            if let Some(red) = super::line::red(&state, root, &tip, deadline)? {
+            if let Some(red) = stopped(&tip, deadline)? {
                 return Ok(not_now(format!("the promotion line is stopped at {red}")));
             }
             let tree = match integrate::side_wins(root, &tip, &main, Wins::Ours, deadline)? {
@@ -1081,7 +1134,7 @@ pub fn promote(
     let since = promoted.first().cloned();
     let (total, changes, fixes, oldest) = landed(root, &head, &main, &promoted, deadline)?;
     let batch = Batch::new(total, oldest, config.max_batch, crate::shell::now_ms());
-    let done = |result| Promotion {
+    let promotion = Promotion {
         onto: onto.to_owned(),
         into: into.clone(),
         head: head.clone(),
@@ -1089,12 +1142,33 @@ pub fn promote(
         changes: total,
         fixes: fixes.clone(),
         batch: batch.clone(),
-        result,
+        result: Promoted::NothingToPromote,
         line: None,
-        merged_back: merged_back.clone(),
+        merged_back,
+    };
+    let done = |result| Promotion {
+        result,
+        ..promotion.clone()
     };
     if total == 0 {
-        return Ok(done(Promoted::NothingToPromote));
+        let mut outcome = promotion;
+        if !dry_run && head == tip {
+            outcome.line = reconcile::merged_verdict(
+                state_dir,
+                root,
+                remote,
+                &gh,
+                &repository,
+                &outcome,
+                deadline,
+            )
+            .unwrap_or_else(|e| {
+                Some(Line::NotRecorded {
+                    error: e.to_string(),
+                })
+            });
+        }
+        return Ok(outcome);
     }
     let (title, body) = text(
         onto,
@@ -1136,16 +1210,46 @@ pub fn promote(
         let opened = opened(&pull, url, &head, config.snapshot, merge, deadline)?;
         return Ok(done(opened));
     };
+    update_open(
+        state_dir,
+        root,
+        remote,
+        &pull,
+        &open,
+        promotion,
+        merge,
+        config.snapshot,
+        lost,
+        deadline,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_open(
+    state_dir: &Path,
+    root: &Path,
+    remote: &str,
+    pull: &Pull<'_>,
+    open: &Open,
+    promotion: Promotion,
+    merge: bool,
+    snapshot: bool,
+    lost: bool,
+    deadline: Instant,
+) -> Result<Promotion, crate::Error> {
+    let (gh, repository, into) = (pull.gh, pull.repository, pull.into);
+    let head = promotion.head.as_str();
     let url = shown(&open.url);
     let number = open.number.to_string();
-    let changed = pull.update(&open, &number, deadline)?;
+    let changed = pull.update(open, &number, deadline)?;
     let (names, failed, required_read) =
-        verdict(&gh, &repository, &into, &open.status_check_rollup, deadline);
+        verdict(gh, repository, into, &open.status_check_rollup, deadline);
     let decided = open.head_ref_oid == head && (failed || names.is_empty());
-    let line = decided.then(|| record_line(state_dir, root, &head, failed, deadline));
+    let line = decided.then(|| record_line(state_dir, root, head, failed, deadline));
     let done = |result| Promotion {
         line: line.clone(),
-        ..done(result)
+        result,
+        ..promotion.clone()
     };
     if !merge {
         return Ok(done(Promoted::Updated { url, changed }));
@@ -1168,14 +1272,13 @@ pub fn promote(
     if auto && !required_read {
         return Ok(done(Promoted::ChecksPending { url, checks: names }));
     }
-    let snapshot = config.snapshot;
-    merge_pull(&gh, &repository, &number, &head, snapshot, auto, deadline)?;
+    merge_pull(gh, repository, &number, head, snapshot, auto, deadline)?;
     if auto {
         return Ok(done(Promoted::AutoMergeRequested { url, checks: names }));
     }
     // The promotion's squash commit, back on the integration branch.
-    let merged_back =
-        merge_back(state_dir, root, remote, onto, &into).or_else(|| merged_back.clone());
+    let merged_back = merge_back(state_dir, root, remote, &promotion.onto, into)
+        .or_else(|| promotion.merged_back.clone());
     Ok(Promotion {
         merged_back,
         ..done(Promoted::MergeRequested { url, checks })

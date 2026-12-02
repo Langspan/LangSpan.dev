@@ -13,6 +13,14 @@ development history before this repository was published. Every launch-bar
 track (L1 to L10 in the [roadmap](roadmap.md)) merged by 25 November, and
 PRs #57 and #58 fixed four of the five faults the launch validation found.
 
+**Codex mid-turn delivery.** On Codex CLI 0.172.0, a successful patch
+delivered a peer's edit during the turn. In a separate run, the receiver
+changed its next patch in response to a directed message. The daemon
+recorded one acknowledgment. Bash still waits for an eligible patch or
+prompt because the native shell hook lacks an exit status. The mixed-host
+Codex and Claude Code run remains pending.
+[Evidence and limits](evidence/codex-mid-turn/README.md).
+
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, and the whole suite on Linux and macOS, each in six shards, in the
 merge queue, on `main` and every night; the nightly run also builds and runs

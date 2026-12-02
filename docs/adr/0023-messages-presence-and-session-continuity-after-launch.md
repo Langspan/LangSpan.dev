@@ -23,7 +23,7 @@ events and can follow them.
 | --- | --- | --- | --- |
 | A13 | Reads, greps and shell calls shown to peers as presence | Reads recorded as versions only | Built 25 November 2026 ([issue #18](https://github.com/Langspan/LangSpan.dev/issues/18)), ahead of the condition below: presence, see [ADR 0004](0004-automatic-peer-briefing.md). To limit the volume, it is at most 4 paths per peer, dropped first at the cap, and never news mid-turn. Not yet run on a host |
 | A14 | Briefing for a repository first reached mid-session | Workspace from the event's working directory | Partly built 28 November 2026 ([issue #19](https://github.com/Langspan/LangSpan.dev/issues/19)), ahead of the condition below, for user-level Claude Code, Cursor and Codex installs (Codex on its patch and shell calls): a file's own Git toplevel picks the workspace, and the host session becomes a session of its own there, `<host session>.w<8 hex>`, registered with the plain session as its parent. Its first briefing there is headed "First work in REPO in this session." (a marker file in the state directory keeps it to once). `SessionEnd` ends every session of the host session. A real-host run is not done |
-| A15 | Mid-turn delivery on Codex | Next prompt only | Not now. Waits for confirmation that Codex honors added context on PostToolUse |
+| A15 | Mid-turn delivery on Codex | Successful patches and the next prompt | Codex CLI 0.172.0 delivered patch context mid-turn. Bash completion has no exit status in the captured post hook. The mixed-host run remains pending. [Native evidence](../evidence/codex-mid-turn/README.md) |
 | A16 | Instant message push into an open session | Next hook | Not now. Uses a host messaging socket: a new trust boundary |
 | A17 | Wake: an unattended agent started for an untaken message | None | Not now. Starting agents without the owner is a large step in autonomy and needs its own ADR. Proposed in [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), which waits for the owner's acceptance |
 | B12 | Tripwire that fires into the next editor's tool result | Notes told at the next prompt | Not now |
@@ -311,4 +311,4 @@ that session reading fewer files before its first edit.
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
-LangSpan itself; the release does not wait for them. What would change it: A15 once Codex is confirmed to honor added context on PostToolUse; A16, A17 and E9 each need a reviewed ADR for their new boundary; the rest follow runs that show agents missing what these would have told them.
+LangSpan itself; the release does not wait for them. A15 can extend to Bash when a native post hook reliably distinguishes success from failure. A16, A17 and E9 each need a reviewed ADR for their new boundary. The rest follow runs that show agents missing what these would have told them.

@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! Synthetic, source-derived Codex hook payloads through real child processes.
+//! Recorded and synthetic Codex hook payloads through real child processes.
 //! These tests do not stand in for the separately required live-host acceptance.
 
 #[allow(dead_code)] // Only `output_once_not_busy` and `wait_until` are used here.
@@ -335,7 +335,16 @@ fn a_late_codex_post_cannot_complete_another_current_operation() {
     );
     let (result, stdout) = f.hook("codex", &f.codex("PostToolUse", "slow", &patch("a.txt")));
     assert_eq!(result["coverage"], "late_observation");
-    assert!(stdout.is_empty());
+    let reply: Value = serde_json::from_str(&stdout).unwrap();
+    let extra = &reply["hookSpecificOutput"];
+    assert_eq!(extra["hookEventName"], "PostToolUse");
+    assert!(
+        extra["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("claude-code")
+    );
+    assert!(extra.get("permissionDecision").is_none());
     let observations: Vec<_> = f
         .events()
         .into_iter()
@@ -737,5 +746,88 @@ fn advisory_liveness_process_fixture() {
     assert!(
         outcome.contains("process_identity_mismatch"),
         "fixture must exercise the advisory refusal: {outcome}"
+    );
+}
+
+#[test]
+fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
+    let mut f = Fixture::new();
+    support::git(&f.root(), &["init", "--quiet"]);
+    support::git(&f.root(), &["add", "."]);
+    support::git(&f.root(), &["commit", "--quiet", "-m", "fixture"]);
+    f.start();
+    let mut post: Value = serde_json::from_str(include_str!(
+        "../fixtures/codex-0.172.0/post-apply-patch-mid-turn.json"
+    ))
+    .unwrap();
+    post["cwd"] = json!(f.root());
+    let mut pre = post.clone();
+    pre.as_object_mut().unwrap().remove("tool_response");
+    pre["hook_event_name"] = json!("PreToolUse");
+    let mut failed = pre.clone();
+    failed["tool_use_id"] = json!("unsuccessful");
+    assert_eq!(f.hook("codex", &failed).0["coverage"], "admitted");
+    let recipient = format!("codex.{CODEX_SESSION}");
+    let sent = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(f.state_dir())
+        .args([
+            "message",
+            "demo",
+            "Check the changed interface",
+            "--to",
+            &recipient,
+            "--request-id",
+            "note",
+        ])
+        .output()
+        .unwrap();
+    assert!(sent.status.success(), "{sent:?}");
+    failed["hook_event_name"] = json!("PostToolUse");
+    failed["tool_response"] = json!("Exit code: 1\nWall time: 0 seconds\nOutput:\nPatch failed");
+    assert!(
+        !f.hook("codex", &failed)
+            .1
+            .contains("Check the changed interface")
+    );
+
+    // Native Bash supplies the command's output for both exit 0 and exit 2.
+    let mut shell = pre.clone();
+    shell["tool_use_id"] = json!("unsuccessful-shell");
+    shell["tool_name"] = json!("Bash");
+    shell["tool_input"] = json!({"command": "printf identical; exit 2"});
+    f.hook("codex", &shell);
+    shell["hook_event_name"] = json!("PostToolUse");
+    shell["tool_response"] = json!("identical");
+    assert!(
+        !f.hook("codex", &shell)
+            .1
+            .contains("Check the changed interface")
+    );
+
+    assert_eq!(f.hook("codex", &pre).0["coverage"], "admitted");
+    fs::write(f.root().join("report.txt"), "recorded\n").unwrap();
+    let reply: Value = serde_json::from_str(&f.hook("codex", &post).1).unwrap();
+    let extra = &reply["hookSpecificOutput"];
+    assert_eq!(extra["hookEventName"], "PostToolUse");
+    assert!(
+        extra["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("Check the changed interface")
+    );
+    assert_eq!(extra.as_object().unwrap().len(), 2, "{reply}");
+    let prompt = json!({"session_id": CODEX_SESSION, "cwd":f.root(), "hook_event_name":"UserPromptSubmit","prompt":"continue"});
+    assert!(
+        !f.hook("codex", &prompt)
+            .1
+            .contains("Check the changed interface")
+    );
+    assert_eq!(
+        f.events()
+            .iter()
+            .filter(|event| matches!(event, Event::MessageAcknowledged { .. }))
+            .count(),
+        1
     );
 }

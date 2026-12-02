@@ -408,6 +408,7 @@ folders! {
     claude_code_2_1_331 => "claude-code-2.1.331",
     claude_code_2_1_332 => "claude-code-2.1.332",
     codex_0_171_0 => "codex-0.171.0",
+    codex_0_172_0 => "codex-0.172.0",
     codex_2026_11_26 => "codex-2026-11-26",
     codex_contract => "codex-contract",
     cursor_cli_2026_12_01_2cce722 => "cursor-cli-2026.12.01-2cce722",
