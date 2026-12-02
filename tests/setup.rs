@@ -9,6 +9,8 @@
 //! the unit names is the one that runs. `systemd-analyze verify`, where
 //! installed, checks the unit as systemd parses it.
 
+#[path = "setup/guide.rs"]
+mod guide;
 mod support;
 
 use langspan::client;

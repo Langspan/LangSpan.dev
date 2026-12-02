@@ -161,7 +161,7 @@ LangSpan. Success is that person reaching a working result, not a star count.
    then the value, within [the positioning](positioning.md).
 2. Show real LangSpan output near the top. Label an authored illustration as
    one.
-3. Reach the quickstart within the first 200 words: install, `langspan setup`,
+3. Reach the quickstart within the first 200 words: install, `langspan`,
    then one example that shows coordination happening.
 4. Keep the README between about 800 and 1,500 words.
 5. State each real constraint once, plainly, in one place.

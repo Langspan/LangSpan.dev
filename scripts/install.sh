@@ -233,5 +233,5 @@ if [ "$there" != "$here" ]; then
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi
-printf '  %s. Close Claude Code, then connect your agents: langspan setup\n' "$step"
+printf '  %s. Choose your agents or try the demo: langspan\n' "$step"
 printf '  %s. See a refusal without an agent: langspan demo\n' "$((step + 1))"

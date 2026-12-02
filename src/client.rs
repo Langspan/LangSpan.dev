@@ -1,5 +1,7 @@
 //! Synchronous local IPC used by the CLI and MCP adapter.
 
+pub(crate) mod setup_connection;
+
 /// Why a call to the coordinator failed, in the classes a caller acts on.
 /// Its text is the message the call gives people.
 #[derive(Debug, Clone, PartialEq, Eq)]

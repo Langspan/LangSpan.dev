@@ -16,7 +16,7 @@ use std::{
 
 /// The README's upper bound in words of rendered text.
 const README_MAX_WORDS: usize = 1_500;
-/// `langspan setup` appears within this many words of the README's start.
+/// The guided entry point appears within this many words of the README's start.
 const QUICKSTART_WITHIN_WORDS: usize = 200;
 /// The always-loaded agent file's upper bound in words.
 const AGENTS_MAX_WORDS: usize = 600;
@@ -98,13 +98,13 @@ fn the_readme_stays_within_its_word_budget() {
 
 #[test]
 fn the_readme_reaches_setup_within_its_first_words() {
-    let words = rendered_words(&read("README.md"));
-    let position = words
-        .windows(2)
-        .position(|pair| pair[0].ends_with("langspan") && pair[1].starts_with("setup"));
+    let readme = read("README.md");
+    let position = readme
+        .find("\nlangspan\n")
+        .map(|at| rendered_words(&readme[..at]).len());
     assert!(
         position.is_some_and(|at| at <= QUICKSTART_WITHIN_WORDS),
-        "`langspan setup` is at word {position:?} of README.md; the quickstart \
+        "`langspan` is at word {position:?} of README.md; the quickstart \
          belongs within the first {QUICKSTART_WITHIN_WORDS} words."
     );
 }
@@ -219,7 +219,7 @@ fn the_quickstart_runs_top_to_bottom_without_gh() {
         "cd \"${archive%.tar.gz}\"",
         "install -m 0755 langspan \"$HOME/.local/bin/langspan\"",
         ">> \"$HOME/.",
-        "langspan setup",
+        "\nlangspan &&",
         "langspan doctor",
     ];
     let mut from = 0;
@@ -549,7 +549,7 @@ fn the_quickstart_installs_and_sets_up_an_intact_download() {
         assert_eq!(quickstart.paste(&quickstart.block()), Ok(()), "{checker}");
         assert_eq!(
             quickstart.home_file(RAN).as_deref(),
-            Some("new setup\nnew doctor\n"),
+            Some("new \nnew doctor\n"),
             "{checker}: the downloaded binary runs setup, then doctor"
         );
         assert!(

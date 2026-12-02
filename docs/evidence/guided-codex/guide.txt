@@ -1,0 +1,14 @@
+configuration
+codex: configuration written.
+Hook observed in this checkout: pending.
+MCP verified: pending.
+
+native startup
+codex: configuration written.
+Hook observed in this checkout: yes.
+MCP verified: pending.
+
+native MCP call
+codex: configuration written.
+Hook observed in this checkout: yes.
+MCP verified: yes.

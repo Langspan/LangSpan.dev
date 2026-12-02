@@ -281,7 +281,7 @@ fn installs_the_latest_release_for_each_platform_without_running_it() {
         for next in [
             "export PATH=\"$HOME/.local/bin:$PATH\"",
             ">> ~/.zshrc",
-            "langspan setup",
+            "Choose your agents or try the demo: langspan\n",
             "langspan demo",
         ] {
             assert!(
@@ -317,7 +317,7 @@ fn installs_a_pinned_version_with_or_without_its_v() {
             !stdout.contains("export PATH"),
             "no PATH step when ~/.local/bin is on PATH: {stdout}"
         );
-        assert!(stdout.contains("1. Close Claude Code, then connect your agents: langspan setup"));
+        assert!(stdout.contains("1. Choose your agents or try the demo: langspan\n"));
     }
 }
 
@@ -693,7 +693,7 @@ fn an_earlier_langspan_first_on_path_is_named_and_put_behind() {
             stdout.contains("export PATH=\"$HOME/.local/bin:$PATH\""),
             "{name}: {stdout}"
         );
-        assert!(stdout.contains("2. Close Claude Code"), "{name}: {stdout}");
+        assert!(stdout.contains("2. Choose your agents"), "{name}: {stdout}");
     }
 }
 
@@ -722,7 +722,7 @@ fn this_install_first_on_path_needs_no_path_step() {
         assert!(output.status.success(), "{name}");
         assert!(!stdout.contains("export PATH"), "{name}: {stdout}");
         assert!(!stdout.contains("runs first"), "{name}: {stdout}");
-        assert!(stdout.contains("1. Close Claude Code"), "{name}: {stdout}");
+        assert!(stdout.contains("1. Choose your agents"), "{name}: {stdout}");
     }
 }
 

@@ -43,6 +43,7 @@ use tool_list::{poll_interval, quiet_ms};
 struct McpAdapter {
     state_dir: PathBuf,
     list: ToolList,
+    started: std::time::SystemTime,
     /// The directory the host started the server in, canonical, when known.
     cwd: Option<PathBuf>,
     /// Whether the last look found the host's hooks reporting. Written only
@@ -906,24 +907,18 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<BriefArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.forward(
-            args.request_id,
-            Command::Brief {
-                session_id: args.session_id,
-                max_peers: args.max_peers,
-                deliver: true,
-                mid_turn: false,
-                left: Vec::new(),
-                recent: false,
-                recent_window_ms: None,
-                mcp: true,
-                // Asked for: the full view (issue #222).
-                changes_only: false,
-                confirm: false,
-                remote_messages: true,
-            },
-        )
-        .await
+        let reply = self
+            .forward(args.request_id.clone(), args.command())
+            .await?;
+        if reply.is_error != Some(true) {
+            crate::setup_connection::brief(
+                &self.state_dir,
+                self.cwd.as_deref(),
+                &args.session_id,
+                self.started,
+            );
+        }
+        Ok(reply)
     }
 
     #[tool(
@@ -1634,6 +1629,7 @@ pub async fn serve(
     let adapter = McpAdapter {
         state_dir,
         list,
+        started: std::time::SystemTime::now(),
         cwd,
         hooked: Arc::new(AtomicBool::new(false)),
         quiet_ms: quiet_ms(),

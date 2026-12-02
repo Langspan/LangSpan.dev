@@ -9,6 +9,7 @@ const BRIEF_PEERS: u32 = 6;
 #[derive(serde::Deserialize)]
 struct LifecycleEvent {
     hook_event_name: String,
+    source: Option<String>,
     session_id: Option<String>,
     agent_id: Option<String>,
     cwd: Option<String>,
@@ -99,7 +100,11 @@ pub fn lifecycle_event(
         source,
         &host_session,
         kind,
-        (&event.hook_event_name, event_id.as_deref()),
+        (
+            &event.hook_event_name,
+            event_id.as_deref(),
+            event.source.as_deref() == Some("startup"),
+        ),
         &config,
         deadline,
         BRIEFING_LIMIT,
@@ -219,7 +224,7 @@ pub fn lifecycle_resolved(
         source,
         host_session,
         kind,
-        (event_name, event_id),
+        (event_name, event_id, true),
         config,
         deadline,
         room.min(BRIEFING_LIMIT),
@@ -237,7 +242,7 @@ fn lifecycle(
     source: &str,
     host_session: &str,
     kind: LifecycleKind,
-    (event_name, event_id): (&str, Option<&str>),
+    (event_name, event_id, fresh): (&str, Option<&str>, bool),
     config: &Config,
     deadline: Instant,
     room: usize,
@@ -299,6 +304,9 @@ fn lifecycle(
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)
     };
     if kind == LifecycleKind::Start {
+        if fresh {
+            crate::setup_connection::hook(&config.state_dir, &config.root, source, &ids.session_id);
+        }
         attach_wake(&step, &ids.session_id);
     }
     let mut prompt_text = None;

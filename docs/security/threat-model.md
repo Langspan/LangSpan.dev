@@ -287,6 +287,14 @@ long-running process started from a host's hook.
 | **Denial of service**: starting the coordinator holds a hook past its budget, or a failing coordinator is restarted from every hook | A hook spends at most half of its remaining budget, including the lock wait, then answers as before; `langspan mcp` waits at most 2 seconds. A start within the last 30 seconds is not repeated. The started process has standard input and output on `/dev/null`, so the host never waits on it. Every `launchctl` and `systemctl` call is bounded to 10 seconds. | A coordinator that crashes at start is tried again every 30 seconds by hooks, or every 5 seconds (systemd) or 10 (launchd) by the service, each adding to `daemon.log`. The on-demand start moves a log over 8 MiB aside; the service's log is not rotated. |
 | **Elevation of privilege** | The service is per user (`gui/UID`, `systemd --user`), never system-wide, and no `sudo` is run. `--home` installs no service, so a spare home cannot change the login user's manager. `LANGSPAN_AUTOSTART=off` turns the on-demand start off. | A user-level hook already runs code on every session; the on-demand start makes that code also leave a process running. |
 
+The guided connection check keeps three owner-only files per host and checkout.
+They hold the setup attempt and prior session IDs (bounded to 1 MiB), the
+latest fresh start hook, and its successful MCP briefing receipt. An attempt
+number binds receipts to the configuration that was approved. A failed read
+or missing receipt leaves the corresponding check pending. Anyone who can
+write the owner's state directory can forge a receipt. These records help
+the owner diagnose installation and grant no permissions.
+
 ## Uninstall: stopping the coordinator and `--purge`
 
 `langspan uninstall --apply` asks the coordinator on its socket for its process

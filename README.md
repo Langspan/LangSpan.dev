@@ -17,7 +17,7 @@ LangSpan lets several coding agents work in one checkout of a repository at the 
 
 ## Quickstart
 
-You need macOS or Linux, Git, and Claude Code, Codex or Cursor. Close Claude Code first, then install the latest release with Homebrew:
+You need macOS or Linux, Git, and Claude Code, Codex, Cursor or Antigravity. Install the latest release with Homebrew:
 
 ```shell
 brew install langspan/tap/langspan
@@ -39,13 +39,13 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
 
-Connect your agent hosts and start the coordinator:
+Choose which agents to connect, or try the demo first.
 
 ```shell
-langspan setup
+langspan
 ```
 
-Setup shows one plan and asks once. In Codex, review and trust the hooks with `/hooks`.
+Choose **Connect my coding agents** to preview the settings files and coordinator setup. After approval, open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
 
 Check that everything is connected:
 
