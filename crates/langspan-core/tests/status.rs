@@ -138,10 +138,10 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
             ),
         );
     }
-    state.notes.insert(
-        "w".into(),
-        (0..64)
-            .map(|index| Note {
+    for index in 0..64 {
+        StatusRecord::Note {
+            key: "w".into(),
+            note: Note {
                 note_id: format!("note-{index}"),
                 workspace_id: "w".into(),
                 author: None,
@@ -150,9 +150,11 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
                 anchor: None,
                 anchor_state: None,
                 tags: Vec::new(),
-            })
-            .collect(),
-    );
+            },
+        }
+        .apply(&mut state)
+        .unwrap();
+    }
     let (mut view, mut summary) = status_view(&state, NOW);
     assert!(
         size(&view, &summary) > 48 * 1024,
@@ -208,7 +210,25 @@ fn shared_checkout() -> State {
                 verified_overlaps: Vec::new(),
             },
         );
-        state.writes.insert(id.clone(), 7);
+        langspan_core::apply(
+            &mut state,
+            &langspan_core::Event::DiskObserved {
+                observation: langspan_core::DiskObservation {
+                    observation_id: format!("obs-{index}"),
+                    workspace_id: id.clone(),
+                    path: "src/a.rs".into(),
+                    before: Some(FileState::Present {
+                        digest: "a".repeat(64),
+                        kind: langspan_core::FileKind::Regular,
+                    }),
+                    after: FileState::Missing {},
+                    related_operation_ids: Vec::new(),
+                    observed_at_ms: NOW,
+                    generation: 2,
+                },
+            },
+        )
+        .unwrap();
         state.scan_coverage.insert(id, Default::default());
     }
     state
@@ -230,7 +250,7 @@ fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
     assert_eq!(view.leases.len(), 16);
     assert_eq!(summary.omitted_open, 0);
     assert_eq!(view.workspaces.keys().collect::<Vec<_>>(), ["w"]);
-    assert!(view.writes.is_empty() && view.scan_coverage.is_empty());
+    assert!(view.writes().is_empty() && view.scan_coverage.is_empty());
     for part in ["activity.inflight_told", "workspaces"] {
         assert!(summary.omitted.iter().any(|name| name == part), "{part}");
     }
@@ -238,7 +258,7 @@ fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
     // A caller that needs every workspace reads them back.
     langspan_core::restore_status(&mut view, &mut summary, &state, &["workspaces"]);
     assert_eq!(view.workspaces.len(), 301);
-    assert_eq!(view.writes.len(), 300);
+    assert_eq!(view.writes().len(), 300);
     assert!(!summary.omitted.iter().any(|name| name == "workspaces"));
 }
 
@@ -293,10 +313,10 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
         );
     }
     for workspace in ["a", "b:c", "w"] {
-        state.notes.insert(
-            workspace.into(),
-            (0..3)
-                .map(|index| Note {
+        for index in 0..3 {
+            StatusRecord::Note {
+                key: workspace.into(),
+                note: Note {
                     note_id: format!("{workspace}-{index}"),
                     workspace_id: workspace.into(),
                     author: None,
@@ -305,9 +325,11 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
                     anchor: None,
                     anchor_state: None,
                     tags: Vec::new(),
-                })
-                .collect(),
-        );
+                },
+            }
+            .apply(&mut state)
+            .unwrap();
+        }
     }
     // What the workspace learned about tests that flip is one record.
     let mut learning = langspan_core::TestLearning::default();
@@ -354,9 +376,9 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
 #[test]
 fn a_cursor_position_at_the_integer_limit_is_refused_not_overflowed() {
     let mut state = base();
-    state.notes.insert(
-        "w".into(),
-        vec![Note {
+    StatusRecord::Note {
+        key: "w".into(),
+        note: Note {
             note_id: "n".into(),
             workspace_id: "w".into(),
             author: None,
@@ -365,8 +387,10 @@ fn a_cursor_position_at_the_integer_limit_is_refused_not_overflowed() {
             anchor: None,
             anchor_state: None,
             tags: Vec::new(),
-        }],
-    );
+        },
+    }
+    .apply(&mut state)
+    .unwrap();
     // The position after this one does not exist: before the fix, adding one
     // to it panicked in a debug build and wrapped to the first in release.
     let cursor = format!("note:{}:w", usize::MAX);
@@ -392,15 +416,18 @@ fn paged_records_carry_adoptions_so_the_whole_state_rebuilds_them() {
     let mut state = base();
     session(&mut state, "ended", Some(NOW - 2 * STATUS_RECENT_MS));
     session(&mut state, "adopter", Some(NOW));
-    state
-        .adoptions
-        .insert("ended".into(), adoption("ended", "adopter"));
+    StatusRecord::Adoption {
+        key: "ended".into(),
+        adoption: adoption("ended", "adopter"),
+    }
+    .apply(&mut state)
+    .unwrap();
     let mut rebuilt = State::default();
     rebuilt.set_generation(state.generation);
     for (_, record) in status_records(&state, None).unwrap().1 {
         record.apply(&mut rebuilt).unwrap();
     }
-    assert_eq!(rebuilt.adoptions, state.adoptions);
+    assert_eq!(rebuilt.adoptions(), state.adoptions());
     assert_eq!(rebuilt, state);
 }
 
@@ -412,9 +439,12 @@ fn a_session_that_adopted_many_ended_sessions_still_gets_a_bounded_status() {
     // limit applies, so only the view's own trimming bounds this map.
     for index in 0..2000 {
         let from = format!("ended-session-with-a-long-identifier-{index:05}");
-        state
-            .adoptions
-            .insert(from.clone(), adoption(&from, "adopter"));
+        StatusRecord::Adoption {
+            key: from.clone(),
+            adoption: adoption(&from, "adopter"),
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     let (mut view, mut summary) = status_view(&state, NOW);
     assert!(
@@ -431,11 +461,14 @@ fn a_session_that_adopted_many_ended_sessions_still_gets_a_bounded_status() {
     // Restored, it holds only the adoptions of sessions still in the view.
     view.sessions.remove("adopter");
     session(&mut view, "other", Some(NOW));
-    state
-        .adoptions
-        .insert("ended-other".into(), adoption("ended-other", "other"));
+    StatusRecord::Adoption {
+        key: "ended-other".into(),
+        adoption: adoption("ended-other", "other"),
+    }
+    .apply(&mut state)
+    .unwrap();
     langspan_core::restore_status(&mut view, &mut summary, &state, &["adoptions"]);
-    assert_eq!(view.adoptions.keys().collect::<Vec<_>>(), ["ended-other"]);
+    assert_eq!(view.adoptions().keys().collect::<Vec<_>>(), ["ended-other"]);
     assert!(!summary.omitted.iter().any(|part| part == "adoptions"));
 }
 

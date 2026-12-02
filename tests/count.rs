@@ -16,14 +16,12 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 use langspan::protocol::Request;
 use langspan_core::{ClockAnchor, Command, Event, Outcome, RefusalKind};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 /// 2027-04-01T02:30:00Z: April in UTC, 22:30 on March 31 in New York.
 const APRIL_1_EARLY: u64 = 1_806_546_600_000;
 
@@ -35,17 +33,10 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-count-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("count");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let world = Self {
             base,
             daemon: None,

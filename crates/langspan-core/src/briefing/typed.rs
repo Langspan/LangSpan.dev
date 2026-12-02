@@ -44,8 +44,8 @@ pub struct PredictedConflict {
 
 fn live<'a>(state: &State, intent: Option<&'a Intent>) -> &'a [IntentPart] {
     intent
-        .filter(|intent| intent.generation == state.generation)
-        .map_or(&[], |intent| intent.parts.as_slice())
+        .filter(|i| i.generation == state.generation)
+        .map_or(&[], |i| i.parts.as_slice())
 }
 
 /// The predicted conflicts of `me` and `peer`, and whether one could not be
@@ -72,6 +72,13 @@ pub(super) fn predict(
                 .collect()
         })
     };
+    let conflict = |part: &IntentPart, yours: bool, paths: Vec<String>| PredictedConflict {
+        kind: part.kind,
+        symbol: part.symbol.clone(),
+        to: part.to.clone(),
+        yours,
+        paths,
+    };
     let mut found = Vec::new();
     for part in theirs {
         let paths = files(&part.symbol, &my_files);
@@ -92,44 +99,34 @@ pub(super) fn predict(
     (found, unavailable)
 }
 
-fn conflict(part: &IntentPart, yours: bool, paths: Vec<String>) -> PredictedConflict {
-    PredictedConflict {
-        kind: part.kind,
-        symbol: part.symbol.clone(),
-        to: part.to.clone(),
-        yours,
-        paths,
-    }
-}
-
 pub(super) fn is_empty(peer: &PeerWork) -> bool {
     peer.predicted.is_empty() && !peer.prediction_unavailable
 }
 
-fn key(peer: &PeerWork, conflict: &PredictedConflict) -> u64 {
-    let side = if conflict.yours { "yours" } else { "theirs" };
+fn key(session: &str, conflict: &PredictedConflict) -> u64 {
     super::item_key(&[
         "peer",
-        &peer.session_id,
+        session,
         "predicted",
-        side,
+        if conflict.yours { "yours" } else { "theirs" },
         conflict.kind.word(),
         &conflict.symbol,
         conflict.to.as_deref().unwrap_or(""),
     ])
 }
 
-fn unavailable_key(peer: &PeerWork) -> u64 {
-    super::item_key(&["peer", &peer.session_id, "prediction_unavailable"])
+fn unavailable_key(session: &str) -> u64 {
+    super::item_key(&["peer", session, "prediction_unavailable"])
 }
 
 /// The peer's predictions, for the signature; empty when it has none, so a
 /// briefing without them keeps the signature it had before.
 pub(super) fn signature(peer: &PeerWork) -> String {
-    let mut text = String::new();
-    for conflict in &peer.predicted {
-        text.push_str(&format!("|predicted:{:016x}", key(peer, conflict)));
-    }
+    let mut text: String = peer
+        .predicted
+        .iter()
+        .map(|c| format!("|predicted:{:016x}", key(&peer.session_id, c)))
+        .collect();
     if peer.prediction_unavailable {
         text.push_str("|prediction_unavailable");
     }
@@ -138,17 +135,20 @@ pub(super) fn signature(peer: &PeerWork) -> String {
 
 /// The item keys of the peer's predictions, for what a session was told.
 pub(super) fn keys(peer: &PeerWork) -> Vec<u64> {
-    let mut keys: Vec<u64> = peer.predicted.iter().map(|c| key(peer, c)).collect();
-    if peer.prediction_unavailable {
-        keys.push(unavailable_key(peer));
-    }
-    keys
+    peer.predicted
+        .iter()
+        .map(|c| key(&peer.session_id, c))
+        .chain(
+            peer.prediction_unavailable
+                .then(|| unavailable_key(&peer.session_id)),
+        )
+        .collect()
 }
 
 /// Leaves the peer only the predictions `keep` calls news; whether any is.
 pub(super) fn keep_news(peer: &mut PeerWork, mut keep: impl FnMut(u64) -> bool) -> bool {
-    let all = peer.predicted.clone();
-    peer.predicted = all.into_iter().filter(|c| keep(key(peer, c))).collect();
-    peer.prediction_unavailable = peer.prediction_unavailable && keep(unavailable_key(peer));
+    peer.predicted.retain(|c| keep(key(&peer.session_id, c)));
+    peer.prediction_unavailable =
+        peer.prediction_unavailable && keep(unavailable_key(&peer.session_id));
     !is_empty(peer)
 }

@@ -32,7 +32,7 @@ pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
 /// hook's environment: `0` under `-p`, `1` in a terminal session (observed on
 /// 2.1.322; not in its documentation). Only an explicit `0` counts, so a
 /// version that drops the variable falls back to treating every session as
-/// attended, which is the behaviour before this check existed. Codex gives
+/// attended, which is the behavior before this check existed. Codex gives
 /// no such signal, in its payloads or its documentation: `codex exec` is not
 /// detected.
 pub fn headless_host(source: &str) -> bool {

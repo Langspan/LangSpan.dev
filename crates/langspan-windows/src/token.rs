@@ -14,7 +14,21 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::acl::{invalid_data, sid_prefix};
+use crate::{
+    acl::{invalid_data, sid_prefix},
+    owner_only::check,
+};
+
+/// Opens process `pid` with `PROCESS_QUERY_LIMITED_INFORMATION | access`.
+pub(crate) fn open_process(pid: u32, access: u32) -> io::Result<OwnedHandle> {
+    // SAFETY: OpenProcess takes no pointers and returns a new handle or null.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | access, 0, pid) };
+    if raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: OpenProcess succeeded, so `raw` is an open handle we own.
+    Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
+}
 
 /// A process's user SID in binary form.
 #[derive(PartialEq, Eq)]
@@ -22,41 +36,22 @@ pub(crate) struct UserSid(Vec<u8>);
 
 impl UserSid {
     pub(crate) fn current() -> io::Result<Self> {
-        // SAFETY: GetCurrentProcess returns a pseudo-handle that is always
-        // valid for the current process and needs no closing.
+        // SAFETY: GetCurrentProcess returns a pseudo-handle always valid for this process.
         Self::of_process(unsafe { BorrowedHandle::borrow_raw(GetCurrentProcess()) })
     }
 
-    /// The user of process `pid`. Another user's process is usually refused
-    /// with [`io::ErrorKind::PermissionDenied`].
     pub(crate) fn of_pid(pid: u32) -> io::Result<Self> {
-        // SAFETY: OpenProcess takes no pointers; it returns a new handle that
-        // nothing else owns, or null.
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if raw.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: OpenProcess succeeded, so `raw` is an open handle we own.
-        let process = unsafe { OwnedHandle::from_raw_handle(raw) };
-        Self::of_process(process.as_handle())
+        Self::of_process(open_process(pid, 0)?.as_handle())
     }
 
-    /// The user of `process`, a handle opened with at least
-    /// `PROCESS_QUERY_LIMITED_INFORMATION`. Another user's token is
-    /// usually refused with [`io::ErrorKind::PermissionDenied`].
     pub(crate) fn of_process(process: BorrowedHandle<'_>) -> io::Result<Self> {
         let mut token: HANDLE = ptr::null_mut();
-        // SAFETY: `process` is an open process handle for the borrow's
-        // lifetime, and the out pointer is valid.
-        if unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: OpenProcessToken succeeded, so `token` is an open handle
-        // that nothing else owns.
+        // SAFETY: `process` is open for the borrow's lifetime and `token` is a valid out pointer.
+        check(unsafe { OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) })?;
+        // SAFETY: OpenProcessToken succeeded, so `token` is an open handle we own.
         let token = unsafe { OwnedHandle::from_raw_handle(token) };
         let mut needed = 0u32;
-        // SAFETY: with a null buffer of length zero the call writes nothing
-        // but `needed`, the size it requires.
+        // SAFETY: a null buffer of length 0 writes only `needed`.
         let sized = unsafe {
             GetTokenInformation(
                 token.as_raw_handle(),
@@ -66,8 +61,6 @@ impl UserSid {
                 &mut needed,
             )
         };
-        // The sizing call must fail with ERROR_INSUFFICIENT_BUFFER; anything
-        // else means `needed` is not a size to trust.
         let error = io::Error::last_os_error();
         if sized != 0 || error.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER as i32) {
             return Err(error);
@@ -80,10 +73,8 @@ impl UserSid {
         let length = buffer.len() * 8;
         let length_u32 =
             u32::try_from(length).map_err(|_| invalid_data("TOKEN_USER is too large"))?;
-        // SAFETY: `buffer` is writable, 8-byte aligned and `length` bytes
-        // long, at least the size the sizing call reported, and the token is
-        // open with TOKEN_QUERY.
-        if unsafe {
+        // SAFETY: `buffer` is 8-byte aligned, writable for `length` bytes, and `token` has TOKEN_QUERY.
+        check(unsafe {
             GetTokenInformation(
                 token.as_raw_handle(),
                 TokenUser,
@@ -91,19 +82,11 @@ impl UserSid {
                 length_u32,
                 &mut needed,
             )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: the buffer is 8-byte aligned, initialized, and at least
-        // size_of::<TOKEN_USER>() bytes long (checked above), and
-        // GetTokenInformation wrote a TOKEN_USER at its start.
+        })?;
+        // SAFETY: `buffer` is 8-byte aligned, initialized, and at least `TOKEN_USER` bytes long.
         let user = unsafe { buffer.as_ptr().cast::<TOKEN_USER>().read() };
-        // SAFETY: the buffer's `length` bytes are initialized u64s, and any
-        // initialized memory can be read as bytes.
+        // SAFETY: `buffer`'s `length` bytes are initialized u64s.
         let bytes = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), length) };
-        // The SID is stored in the same buffer, after the TOKEN_USER. It is
-        // located by offset and read only through the bounds-checked slice.
         let outside = || invalid_data("the token's SID is outside its buffer");
         let offset = (user.User.Sid as usize)
             .checked_sub(buffer.as_ptr() as usize)
@@ -124,37 +107,33 @@ impl UserSid {
 mod tests {
     use super::*;
     use crate::{acl::sid_string, owner_only::LocalBox};
-    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::{
+        Security::{Authorization::ConvertSidToStringSidW, INHERITED_ACE},
+        System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE},
+    };
 
-    /// The SID read from the token prints as Windows' own conversion does,
-    /// which checks both the token read and `sid_string` against Win32.
     #[test]
     fn the_user_sid_reads_as_windows_writes_it() {
         let user = UserSid::current().unwrap();
         let mut text = ptr::null_mut::<u16>();
-        // SAFETY: a valid SID (the bytes are a whole SID) and a valid out
-        // pointer; the string is freed with LocalFree when `_text` drops.
-        let converted =
+        // SAFETY: `user.bytes()` is a valid SID; `_text` frees `text` with LocalFree.
+        let ok =
             unsafe { ConvertSidToStringSidW(user.bytes().as_ptr().cast_mut().cast(), &mut text) };
-        assert_ne!(converted, 0, "{}", io::Error::last_os_error());
+        assert_ne!(ok, 0, "{}", io::Error::last_os_error());
         let _text = LocalBox(text.cast());
-        let mut length = 0;
-        // SAFETY: on success the call returns a NUL-terminated string.
-        while unsafe { *text.add(length) } != 0 {
-            length += 1;
+        let mut len = 0;
+        // SAFETY: ConvertSidToStringSidW returns a NUL-terminated UTF-16 string.
+        while unsafe { *text.add(len) } != 0 {
+            len += 1;
         }
-        // SAFETY: the `length` units before the NUL are initialized.
-        let expected = String::from_utf16(unsafe { std::slice::from_raw_parts(text, length) });
-        assert_eq!(sid_string(user.bytes()), Some(expected.unwrap()));
+        // SAFETY: the `len` units before NUL are initialized.
+        let expected =
+            String::from_utf16(unsafe { std::slice::from_raw_parts(text, len) }).unwrap();
+        assert_eq!(sid_string(user.bytes()), Some(expected));
     }
 
-    /// The constants `acl` defines for every platform are Win32's.
     #[test]
     fn the_acl_constants_are_win32s() {
-        use windows_sys::Win32::{
-            Security::INHERITED_ACE,
-            System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE},
-        };
         assert_eq!(u32::from(crate::acl::ALLOWED), ACCESS_ALLOWED_ACE_TYPE);
         assert_eq!(u32::from(crate::acl::DENIED), ACCESS_DENIED_ACE_TYPE);
         assert_eq!(u32::from(crate::acl::INHERITED), INHERITED_ACE);

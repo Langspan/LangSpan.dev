@@ -5,12 +5,45 @@
 use crate::check::unique;
 use crate::flags::number;
 use langspan::cli::options::no_unused_options;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, langspan::Error> {
+    match options.remove("--root") {
+        Some(root) => Ok(PathBuf::from(root)),
+        None => Ok(std::env::current_dir()?),
+    }
+}
+
+fn resolve_session(
+    state_dir: &Path,
+    root: &Path,
+    session: Option<String>,
+) -> Result<String, langspan::Error> {
+    match session {
+        Some(session) => Ok(session),
+        None => langspan::commit::running_session(state_dir, root),
+    }
+}
+
+fn print_output<T: serde::Serialize>(
+    value: &T,
+    json: bool,
+    text: impl FnOnce(&T) -> String,
+) -> Result<(), langspan::Error> {
+    if json {
+        println!("{}", serde_json::to_string(value)?);
+    } else {
+        println!("{}", text(value));
+    }
+    Ok(())
+}
 
 /// `commit --mine [PATH...]`: commit only this session's own changes (ADR
 /// 0026), or only those of the named files (issue #685).
-pub(crate) fn commit_mine(
-    state_dir: &std::path::Path,
+fn commit_mine(
+    state_dir: &Path,
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -25,20 +58,14 @@ pub(crate) fn commit_mine(
     let message = options
         .remove("--message")
         .ok_or("a commit message is required: -m MESSAGE")?;
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
+    let root = root_dir(options)?;
     let session = options.remove("--session");
     let adopt = options.remove("--adopt");
     let same_task = options.remove("--same-task").is_some();
     no_unused_options(options)?;
-    let session = match session {
-        Some(session) => session,
-        None => langspan::commit::running_session(state_dir, &root)?,
-    };
+    let session = resolve_session(state_dir, &root, session)?;
     // Issue #729: an ended session's lines are made this session's first.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
         let request_id = unique("adopt", &[&session, from]);
@@ -58,8 +85,10 @@ pub(crate) fn commit_mine(
     let report = langspan::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
     if json {
         let mut value = serde_json::to_value(&report)?;
-        if !adopted.is_empty() {
-            value["adopted"] = serde_json::to_value(&adopted)?;
+        if !adopted.is_empty()
+            && let Some(map) = value.as_object_mut()
+        {
+            map.insert("adopted".into(), serde_json::to_value(&adopted)?);
         }
         println!("{value}");
     } else {
@@ -73,7 +102,7 @@ pub(crate) fn commit_mine(
 
 /// `commit --mine` and `git-hook`: the commands about commits in a shared checkout.
 pub(crate) fn git(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     words: &[&str],
     apply: bool,
     options: &mut BTreeMap<String, String>,
@@ -88,20 +117,17 @@ pub(crate) fn git(
 /// `git-hook install|remove [--apply]` and `git-hook run pre-commit`: the Git
 /// `pre-commit` hook that holds a commit made outside an agent shell once
 /// (roadmap B8).
-pub(crate) fn git_hook(
-    state_dir: &std::path::Path,
+fn git_hook(
+    state_dir: &Path,
     words: &[&str],
     apply: bool,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     use langspan::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
+    let root = root_dir(options)?;
     no_unused_options(options)?;
-    let change = match words {
+    let (change, installed) = match words {
         ["git-hook", "install"] => {
             let binary = std::env::current_exe()?;
             let state_dir = std::path::absolute(state_dir)?;
@@ -130,7 +156,6 @@ pub(crate) fn git_hook(
             );
         }
     };
-    let (change, install) = change;
     if json {
         println!(
             "{}",
@@ -141,7 +166,7 @@ pub(crate) fn git_hook(
             })
         );
     } else {
-        println!("{}", change.text(install));
+        println!("{}", change.text(installed));
     }
     Ok(0)
 }
@@ -149,12 +174,12 @@ pub(crate) fn git_hook(
 /// `statusline`: sessions here and refusals today, for the person (H2).
 /// Exits 0 with the unavailable line when the coordinator cannot answer.
 pub(crate) fn status_line(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     use langspan::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let root = options.remove("--root").map(PathBuf::from);
     let deadline_ms = number(options, "--deadline-ms", DEFAULT_DEADLINE_MS)?;
     no_unused_options(options)?;
@@ -166,12 +191,7 @@ pub(crate) fn status_line(
         )
         .into());
     }
-    let answer = run(
-        state_dir,
-        root,
-        std::time::Duration::from_millis(deadline_ms),
-        started,
-    );
+    let answer = run(state_dir, root, Duration::from_millis(deadline_ms), started);
     if json {
         println!("{}", answer.json());
     } else {
@@ -184,7 +204,7 @@ pub(crate) fn status_line(
 /// The coordinator being down is an error (exit 1); no earlier figure is
 /// shown instead.
 pub(crate) fn refusal_count(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
@@ -195,11 +215,7 @@ pub(crate) fn refusal_count(
     )?;
     no_unused_options(options)?;
     let answer = count::ask(state_dir, month, count::day_starts(month)?)?;
-    if json {
-        println!("{}", serde_json::to_string(&answer)?);
-    } else {
-        println!("{}", answer.text(&month.label()));
-    }
+    print_output(&answer, json, |a| a.text(&month.label()))?;
     Ok(0)
 }
 
@@ -207,7 +223,7 @@ pub(crate) fn refusal_count(
 /// workspace's checkout and the trouble agents' shells met (issue #83). The
 /// coordinator being down is an error.
 pub(crate) fn git_trouble(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     workspace: &str,
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -216,14 +232,14 @@ pub(crate) fn git_trouble(
     let weeks = number(options, "--weeks", u64::from(trouble::DEFAULT_WEEKS))?;
     let weeks = u32::try_from(weeks)
         .ok()
-        .filter(|weeks| (1..=trouble::MAX_WEEKS).contains(weeks))
+        .filter(|w| (1..=trouble::MAX_WEEKS).contains(w))
         .ok_or_else(|| format!("--weeks is 1 to {}; got {weeks}", trouble::MAX_WEEKS))?;
     no_unused_options(options)?;
     let live = trouble::ask_live(state_dir, workspace)?;
     let root = langspan::landing::workspace_root(state_dir, workspace)?;
     let now_s = i64::try_from(langspan::store::wall_now_ms() / 1000)?;
-    let deadline = std::time::Instant::now() + trouble::LOG_TIMEOUT;
-    let (weeks, coverage) = trouble::history(&root, weeks, now_s, deadline)?;
+    let (weeks, coverage) =
+        trouble::history(&root, weeks, now_s, Instant::now() + trouble::LOG_TIMEOUT)?;
     let baseline = trouble::Baseline {
         weeks,
         live,
@@ -240,63 +256,51 @@ pub(crate) fn git_trouble(
 /// `briefing stats WORKSPACE`: which briefed files ended sessions used, read
 /// from the event log (issue #43). The coordinator being down is an error.
 pub(crate) fn briefing_stats(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     workspace: &str,
     options: &BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     no_unused_options(options)?;
     let stats = langspan::briefing_stats::ask(state_dir, workspace)?;
-    if json {
-        println!("{}", serde_json::to_string(&stats)?);
-    } else {
-        println!("{}", langspan::briefing_stats::text(&stats));
-    }
+    print_output(&stats, json, langspan::briefing_stats::text)?;
     Ok(0)
 }
 
 /// `events verify`: recompute the event log's hash chain, read-only, without
 /// the coordinator (J9). Exits 1 when the chain is broken.
 pub(crate) fn events_verify(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     options: &BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     no_unused_options(options)?;
     let verdict = langspan::store::chain::verify(&state_dir.join("state.sqlite3"))
         .map_err(|error| format!("could not verify the event log: {error}"))?;
-    if json {
-        println!("{}", serde_json::to_string(&verdict)?);
-    } else {
-        println!("{}", verdict.text());
-    }
-    Ok(if verdict.ok { 0 } else { 1 })
+    print_output(&verdict, json, |v| v.text())?;
+    Ok(u8::from(!verdict.ok))
 }
 
 /// `replay [--at SEQ] [--session ID]`: what the coordinator held at an
 /// event, rebuilt read-only from the log without the coordinator (J9).
 pub(crate) fn replay(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    let at = match options.remove("--at") {
-        Some(at) => Some(
+    let at = options
+        .remove("--at")
+        .map(|at| {
             at.parse::<u64>()
-                .map_err(|_| format!("--at takes an event's sequence number, not {at:?}"))?,
-        ),
-        None => None,
-    };
+                .map_err(|_| format!("--at takes an event's sequence number, not {at:?}"))
+        })
+        .transpose()?;
     let session = options.remove("--session");
     no_unused_options(options)?;
     let (at, state) = langspan::store::rebuild::state_at(&state_dir.join("state.sqlite3"), at)
         .map_err(|error| format!("could not replay the event log: {error}"))?;
     let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
-    if json {
-        println!("{}", serde_json::to_string(&told)?);
-    } else {
-        println!("{}", told.text());
-    }
+    print_output(&told, json, |t| t.text())?;
     Ok(0)
 }
 
@@ -325,19 +329,9 @@ pub(crate) fn conformance(
             );
         }
     };
-    let verdicts = conformance::run(
-        std::path::Path::new(vectors),
-        adapter,
-        conformance::ANSWER_TIMEOUT,
-    )?;
-    if json {
-        println!("{}", serde_json::to_string(&verdicts)?);
-    } else {
-        println!("{}", conformance::text(&verdicts));
-    }
-    Ok(u8::from(
-        verdicts.iter().any(|verdict| verdict.failure.is_some()),
-    ))
+    let verdicts = conformance::run(Path::new(vectors), adapter, conformance::ANSWER_TIMEOUT)?;
+    print_output(&verdicts, json, |v| conformance::text(v))?;
+    Ok(u8::from(verdicts.iter().any(|v| v.failure.is_some())))
 }
 
 /// `tokens --onto BRANCH [--days N] [--root DIR]`: Claude Code tokens per
@@ -356,10 +350,7 @@ pub(crate) fn tokens(
     if !(1..=tokens::MAX_DAYS as u64).contains(&days) {
         return Err(format!("--days must be 1 to {}", tokens::MAX_DAYS).into());
     }
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
+    let root = root_dir(options)?;
     no_unused_options(options)?;
     let claude = langspan::install::detect::UserHome::new(None)?
         .files(langspan::install::Vendor::ClaudeCode)
@@ -371,11 +362,7 @@ pub(crate) fn tokens(
         days as i64,
         langspan::store::wall_now_ms(),
     )?;
-    if json {
-        println!("{}", serde_json::to_string(&trend)?);
-    } else {
-        println!("{}", trend.text());
-    }
+    print_output(&trend, json, |t| t.text())?;
     Ok(0)
 }
 
@@ -383,7 +370,7 @@ pub(crate) fn tokens(
 /// only `notify` and `notify_sound` in `config.json`; the daemon reads them
 /// at each notice.
 pub(crate) fn notify(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     action: &str,
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -405,7 +392,6 @@ pub(crate) fn notify(
         _ => return Err(format!("notify takes on, off or status, not {action:?}").into()),
     };
     let found = notify::find(std::env::var_os("PATH").as_deref());
-    let program = notify::Program::here().name();
     if json {
         let notifier = found.as_ref().map(|(program, path)| {
             serde_json::json!({"name": program.name(), "path": path.to_string_lossy()})
@@ -417,11 +403,13 @@ pub(crate) fn notify(
         return Ok(0);
     }
     let word = |on: bool| if on { "on" } else { "off" };
-    println!("notices: {}", word(on));
-    println!("sound: {}", word(sound));
+    println!("notices: {}\nsound: {}", word(on), word(sound));
     match &found {
         Some((program, path)) => println!("notifier: {} ({})", program.name(), path.display()),
-        None => println!("notifier: none found (no {program} on PATH); no notice can be shown"),
+        None => println!(
+            "notifier: none found (no {} on PATH); no notice can be shown",
+            notify::Program::here().name()
+        ),
     }
     Ok(0)
 }
@@ -430,7 +418,7 @@ pub(crate) fn notify(
 /// WebSocket (issue #653). The token is printed once; only its digest is
 /// kept, and the coordinator reads the list again at each handshake.
 pub(crate) fn websocket(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     action: &str,
     name: &str,
     options: &BTreeMap<String, String>,
@@ -442,9 +430,8 @@ pub(crate) fn websocket(
         if json {
             println!("{}", serde_json::json!({"client": name, "token": token}));
         } else {
-            println!("token for {name}: {token}");
             println!(
-                "Offer it as the WebSocket subprotocol langspan.token.TOKEN beside langspan.v1. It is shown only now; `langspan websocket token {name}` replaces it."
+                "token for {name}: {token}\nOffer it as the WebSocket subprotocol langspan.token.TOKEN beside langspan.v1. It is shown only now; `langspan websocket token {name}` replaces it."
             );
         }
         return Ok(0);
@@ -467,55 +454,35 @@ pub(crate) fn websocket(
 /// #161). The adopting session is `--session`, or the one running this
 /// command through its shell tool.
 pub(crate) fn adopt(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     from: &str,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
+    let root = root_dir(options)?;
     let session = options.remove("--session");
     let request_id = options.remove("--request-id");
     no_unused_options(options)?;
-    let session = match session {
-        Some(session) => session,
-        None => langspan::commit::running_session(state_dir, &root)?,
-    };
+    let session = resolve_session(state_dir, &root, session)?;
     let request_id = request_id.unwrap_or_else(|| unique("adopt", &[&session, from]));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let report = langspan::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
-    if json {
-        println!("{}", serde_json::to_string(&report)?);
-    } else {
-        println!("{}", report.text());
-    }
+    print_output(&report, json, |r| r.text())?;
     Ok(0)
 }
 
 /// `status --mine`: this session's uncommitted lines, read-only (issue #40).
 pub(crate) fn status_mine(
-    state_dir: &std::path::Path,
+    state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
+    let root = root_dir(options)?;
     let session = options.remove("--session");
     no_unused_options(options)?;
-    let session = match session {
-        Some(session) => session,
-        None => langspan::commit::running_session(state_dir, &root)?,
-    };
+    let session = resolve_session(state_dir, &root, session)?;
     let status = langspan::commit::status_mine(state_dir, &root, &session)?;
-    if json {
-        println!("{}", serde_json::to_string(&status)?);
-    } else {
-        println!("{}", status.text());
-    }
+    print_output(&status, json, |s| s.text())?;
     Ok(0)
 }
 
@@ -531,7 +498,6 @@ pub(crate) fn demo(options: &BTreeMap<String, String>, json: bool) -> Result<u8,
     }
     no_unused_options(options)?;
     let executable = std::env::current_exe()?;
-    let mut stdout = std::io::stdout().lock();
-    langspan::demo::run(&executable, &mut stdout)?;
+    langspan::demo::run(&executable, &mut std::io::stdout().lock())?;
     Ok(0)
 }

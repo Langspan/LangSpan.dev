@@ -53,7 +53,7 @@ impl Notice {
 
 /// The hold for `call`, a shell command `me` is about to run, with the
 /// workspace as `before` found it. `None` when the command runs no
-/// recognised formatter or golden update.
+/// recognized formatter or golden update.
 pub(crate) fn notice(
     config: &Config,
     me: &str,
@@ -219,7 +219,7 @@ fn scoped(runs: &[Formatting]) -> String {
 }
 
 /// The hold's reason: each session and its files, at most `NAMED` files in
-/// all, labelled as data, and how to scope `runs`.
+/// all, labeled as data, and how to scope `runs`.
 fn text(found: &BTreeMap<String, BTreeSet<String>>, runs: &[Formatting]) -> String {
     let mut named = 0;
     let mut theirs = Vec::new();

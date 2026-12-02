@@ -25,18 +25,6 @@ pub(crate) struct GitPush {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Refused(pub(crate) String);
 
-impl From<String> for Refused {
-    fn from(why: String) -> Self {
-        Self(why)
-    }
-}
-
-impl From<&str> for Refused {
-    fn from(why: &str) -> Self {
-        Self(why.to_owned())
-    }
-}
-
 const ALONE: &str = "run `git push` as a command of its own: no `&&`, `;`, `||`, pipe, subshell, `cd` or prefix such as `env`";
 
 /// The `git push` that `command` runs; `None` when it runs none.
@@ -50,25 +38,26 @@ pub(crate) fn git_push(command: &str) -> Result<Option<GitPush>, Refused> {
 }
 
 fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, Refused> {
+    let refuse = |why: &str| Refused(format!("{why}; {ALONE}"));
     if command.len() > MAX_GIT_COMMAND_BYTES {
-        return Err(
-            format!("this command is longer than LangSpan reads and may push; {ALONE}").into(),
-        );
+        return Err(refuse(
+            "this command is longer than LangSpan reads and may push",
+        ));
     }
     let (segments, substituted) = Lexer::new(command)
         .read()
-        .map_err(|why| format!("LangSpan could not read this command ({why}); {ALONE}"))?;
+        .map_err(|why| refuse(&format!("LangSpan could not read this command ({why})")))?;
     // Issue #610: the shell runs a substitution before the command it is in,
     // so a push there runs before any word below is read. Its text is read
     // as a command of its own, with `g""it` and the like, so the cheap check
     // in `git_push` is not repeated.
     for text in &substituted {
-        let pushes = || !matches!(read(text, &text.replace("\\\n", ""), nesting + 1), Ok(None));
-        if nesting >= MAX_NESTING || pushes() {
-            return Err(format!(
-                "this command runs `git` and `push` inside a substitution (`$(…)`, a backquote, `<(…)` or an unquoted heredoc), or in an `eval` or `sh -c` there, which the shell runs before LangSpan could check where it pushes; {ALONE}"
-            )
-            .into());
+        if nesting >= MAX_NESTING
+            || !matches!(read(text, &text.replace("\\\n", ""), nesting + 1), Ok(None))
+        {
+            return Err(refuse(
+                "this command runs `git` and `push` inside a substitution (`$(…)`, a backquote, `<(…)` or an unquoted heredoc), or in an `eval` or `sh -c` there, which the shell runs before LangSpan could check where it pushes",
+            ));
         }
     }
     if !segments
@@ -76,25 +65,27 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
         .any(|words| push_at(command_words(words)).is_some())
     {
         if segments.iter().any(|words| unread(words, joined)) {
-            return Err(format!(
-                "this command names `git` and `push` in a command that does not read as a Git command (a shell, `xargs` or a substitution, say), so it may push where LangSpan cannot check; {ALONE}"
-            )
-            .into());
+            return Err(refuse(
+                "this command names `git` and `push` in a command that does not read as a Git command (a shell, `xargs` or a substitution, say), so it may push where LangSpan cannot check",
+            ));
         }
         return Ok(None);
     }
     let [words] = segments.as_slice() else {
-        return Err(format!(
-            "this command runs `git push` together with another command, so LangSpan cannot check where it pushes; {ALONE}"
-        ).into());
+        return Err(refuse(
+            "this command runs `git push` together with another command, so LangSpan cannot check where it pushes",
+        ));
     };
     if command_words(words).len() != words.len() {
-        return Err(format!(
-            "this `git push` runs behind a prefix, which a dry run would not repeat; {ALONE}"
-        )
-        .into());
+        return Err(refuse(
+            "this `git push` runs behind a prefix, which a dry run would not repeat",
+        ));
     }
     lone(words)
+}
+
+fn is_git(word: &Word) -> bool {
+    word.text == "git" || word.text.ends_with("/git")
 }
 
 /// Whether the words `git` and `push` appear, in `text`.
@@ -108,11 +99,7 @@ fn names_a_push(text: &str) -> bool {
 /// with an expansion whose value is not known (`bash -c 'git push'`,
 /// `sh -c "$CMD"`). A `git …` command that is not a push is read.
 fn unread(words: &[Word], command: &str) -> bool {
-    let run = command_words(words);
-    if run
-        .first()
-        .is_some_and(|first| first.text == "git" || first.text.ends_with("/git"))
-    {
+    if command_words(words).first().is_some_and(is_git) {
         return false;
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
@@ -122,8 +109,7 @@ fn unread(words: &[Word], command: &str) -> bool {
 
 /// Where `push` is in a `git …` command's words, past Git's own options.
 fn push_at(words: &[Word]) -> Option<usize> {
-    let first = words.first()?;
-    if !(first.text == "git" || first.text.ends_with("/git")) {
+    if !words.first().is_some_and(is_git) {
         return None;
     }
     let mut at = 1;
@@ -163,19 +149,22 @@ fn lone(words: &[Word]) -> Result<Option<GitPush>, Refused> {
     let Some(at) = push_at(words) else {
         return Ok(None);
     };
-    let mut texts = Vec::with_capacity(words.len());
-    for word in words {
-        texts.push(word.literal().ok_or_else(|| {
-            "a word of this `git push` holds an expansion (`$`, a backquote or an unquoted glob) whose value LangSpan does not know; write it out".to_owned()
-        })?);
-    }
+    let texts: Vec<&str> = words
+        .iter()
+        .map(|word| {
+            word.literal().ok_or_else(|| {
+                Refused("a word of this `git push` holds an expansion (`$`, a backquote or an unquoted glob) whose value LangSpan does not know; write it out".into())
+            })
+        })
+        .collect::<Result<_, _>>()?;
     let mut push = GitPush::default();
     let mut global = texts.iter().take(at).skip(1);
     while let Some(option) = global.next() {
-        let missing = || format!("`git {option}` without its value");
         match *option {
             "-C" => {
-                let dir = global.next().ok_or_else(missing)?;
+                let dir = global
+                    .next()
+                    .ok_or_else(|| Refused(format!("`git {option}` without its value")))?;
                 push.cwd = Some(match push.cwd.take() {
                     Some(cwd) => cwd.join(dir),
                     None => PathBuf::from(dir),
@@ -183,22 +172,24 @@ fn lone(words: &[Word]) -> Result<Option<GitPush>, Refused> {
             }
             "--no-pager" | "-P" => {}
             _ => {
-                return Err(format!(
+                return Err(Refused(format!(
                     "this push has `{option}` before `push`, and LangSpan accepts only `-C` there (a setting such as `-c` changes what its dry run of the push does); set it with `git config`, or leave it out"
-                ).into());
+                )));
             }
         }
     }
-    for arg in texts.iter().skip(at + 1).copied() {
-        if !arg.starts_with('-') {
-            push.args.push(arg.to_owned());
-        } else if !ALLOWED.contains(&arg) {
-            return Err(format!(
-                "this push has `{arg}`, and LangSpan runs a dry run of every push before it runs, which accepts only remote names, refspecs and the options {NAMES}; run the push without it, name a ref that starts with `-` as `refs/heads/NAME`, and force or delete with a refspec (`+SRC:DST`, `:DST`)"
-            ).into());
-        } else if !matches!(arg, "-q" | "--quiet") {
-            push.args.push(arg.to_owned());
+    for &arg in texts.iter().skip(at + 1) {
+        if arg.starts_with('-') {
+            if !ALLOWED.contains(&arg) {
+                return Err(Refused(format!(
+                    "this push has `{arg}`, and LangSpan runs a dry run of every push before it runs, which accepts only remote names, refspecs and the options {NAMES}; run the push without it, name a ref that starts with `-` as `refs/heads/NAME`, and force or delete with a refspec (`+SRC:DST`, `:DST`)"
+                )));
+            }
+            if matches!(arg, "-q" | "--quiet") {
+                continue;
+            }
         }
+        push.args.push(arg.to_owned());
     }
     Ok(Some(push))
 }

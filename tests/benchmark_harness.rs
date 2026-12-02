@@ -192,6 +192,11 @@ fn dry_run_langspan_arm_ignoring_briefings() {
 }
 
 #[test]
+fn dry_run_rename_caller_first_holds_once() {
+    dry_run("dry_run_rename_caller_first_holds_once");
+}
+
+#[test]
 fn dry_run_langspan_arm_following_briefings() {
     dry_run("dry_run_arm_langspan_follow");
 }

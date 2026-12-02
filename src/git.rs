@@ -219,7 +219,7 @@ pub const SAID_LIMIT: usize = 1024;
 
 /// As `run_network`, also returning the end of what Git and the server wrote
 /// on standard error (see `said`). It is the server's text, so a caller
-/// relays it labelled as Git's and decides nothing from it but whether a
+/// relays it labeled as Git's and decides nothing from it but whether a
 /// refusal is permanent.
 pub fn network(
     cwd: &Path,

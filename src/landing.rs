@@ -439,7 +439,7 @@ pub enum Unavailable {
     QueueFull,
     /// It waited as long as it was allowed to.
     TimedOut,
-    /// It was cancelled while waiting, or stopped asking for longer than
+    /// It was canceled while waiting, or stopped asking for longer than
     /// the coordinator keeps a silent landing in line.
     Cancelled,
 }
@@ -450,7 +450,7 @@ impl Landed {
     /// finish and pushed nothing; 5 the check was
     /// inconclusive; 6 no current evidence; 7 this landing did not get the
     /// push turn (another holds it and it did not wait, the line was full,
-    /// its wait ran out, or it was cancelled while waiting), or it is held
+    /// its wait ran out, or it was canceled while waiting), or it is held
     /// while the line is stopped;
     /// 8 pushed but not recorded; 9 whether the push happened is not known.
     pub fn exit_code(&self) -> u8 {
@@ -492,7 +492,7 @@ pub fn ask(
     Ok(response)
 }
 
-/// The status view with every landing in it: a retry is recognised by the
+/// The status view with every landing in it: a retry is recognized by the
 /// landing it already made, so a view that left landings out to fit a
 /// frame would run the same landing again.
 fn read_state(state_dir: &Path) -> Result<State, crate::Error> {
@@ -551,7 +551,7 @@ fn shell_word(text: &str) -> String {
 
 /// The command as it is recorded: redacted like check output, then one line
 /// of at most 120 characters. Redaction comes first, so the cut cannot leave
-/// part of a secret too short to be recognised.
+/// part of a secret too short to be recognized.
 pub fn command_line(argv: &[String]) -> String {
     crate::text::redact::redact(&argv.join(" "))
         .chars()
@@ -995,7 +995,7 @@ pub fn land(
     // A retry of a request that already landed reports that landing.
     let replayed = |state: &State| {
         state
-            .landings
+            .landings()
             .get(&target.workspace_id)
             .and_then(|landings| landings.iter().find(|l| l.landing_id == request_id))
             .map(|landing| Landed::Landed {

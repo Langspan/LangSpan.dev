@@ -170,8 +170,12 @@ fn no_document_states_how_many_tools_there_are() {
     assert!(files.iter().any(|path| path.ends_with("README.md")));
     let mut problems = Vec::new();
     for path in files {
-        let relative = path.strip_prefix(root).unwrap().to_string_lossy();
-        if MAINTAINER_FILES.contains(&relative.as_ref()) {
+        let relative = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if MAINTAINER_FILES.contains(&relative.as_str()) {
             continue;
         }
         let text = fs::read_to_string(&path).unwrap();

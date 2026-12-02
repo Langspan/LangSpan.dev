@@ -793,7 +793,7 @@ impl Lexer {
                 self.parameter(quoted)
             }
             Some('\'') => {
-                // `$'…'`: skip to the closing quote, honouring escapes.
+                // `$'…'`: skip to the closing quote, honoring escapes.
                 self.at += 1;
                 while let Some(c) = self.peek(0) {
                     self.at += 1;
@@ -821,7 +821,7 @@ impl Lexer {
     /// (`${x:-$(cmd)}` runs `cmd`), as Bash reads it. A `}` in a
     /// double-quoted string there does not close it. Outside double quotes
     /// (`quoted` false), single quotes make their text literal, and `$'…'`
-    /// honours its escapes. Inside them (issue #625), Bash still pairs single
+    /// honors its escapes. Inside them (issue #625), Bash still pairs single
     /// quotes, and a pattern's (`#`, `%`, `/`, `^`, `,`) are quotes: their
     /// text is literal. zsh doesn't pair them, so a single-quoted `}` or `"`
     /// there, where the two shells end the expansion or the string in
@@ -1255,7 +1255,7 @@ mod tests {
         }
     }
 
-    /// Review of PR #613: an ANSI-C quote in a parameter default honours its
+    /// Review of PR #613: an ANSI-C quote in a parameter default honors its
     /// escapes, so `\'` does not end it.
     #[test]
     fn an_ansi_c_quoted_parameter_default_honours_escapes() {

@@ -37,7 +37,8 @@ use crate::hook::{self, Config, Operation, Phase};
 use crate::install::Vendor;
 use langspan_core::{Command, GraphCoverage, Outcome, SymbolRef, ToolResult};
 pub use parameter::Addition;
-pub use plan::{FileChange, MAX_FILES, Mention, Names, Parameter, Place, Plan, Why, unified_diff};
+pub use plan::{FileChange, Mention, Names, Parameter, Place, Plan, Why};
+use plan::{MAX_FILES, unified_diff};
 pub(crate) use recipe::Step;
 pub use recipe::{On, RecipeReport, StepKind, run as run_recipe};
 pub use relocate::Relocation;
@@ -81,87 +82,8 @@ pub struct AddParameter<'a> {
     pub apply: bool,
 }
 
-/// Where a refactor runs, as whom, and whether it writes.
-struct Target<'a> {
-    workspace: &'a str,
-    session: Option<&'a str>,
-    request_id: Option<&'a str>,
-    apply: bool,
-}
-
-/// Plan `rename`, and with `apply` write it. An `Err` is a failure to ask
-/// or read; a refusal is `plan.refused` with nothing written.
-pub fn rename(state_dir: &Path, rename: &Rename) -> Result<Report, crate::Error> {
-    let Names { from, to } = rename.names;
-    for name in [from, to] {
-        if !identifier(name) {
-            return Err(format!(
-                "{name:?} is not an identifier: --symbol and --to each take one name of letters, digits and _, not starting with a digit"
-            )
-            .into());
-        }
-    }
-    if from == to {
-        return Err("--symbol and --to name the same identifier; nothing to rename".into());
-    }
-    let target = Target {
-        workspace: rename.workspace,
-        session: rename.session,
-        request_id: rename.request_id,
-        apply: rename.apply,
-    };
-    let root = start(state_dir, &target)?;
-    let (taken, _) = definitions(state_dir, rename.workspace, to)?;
-    let (definitions, coverage) = definitions(state_dir, rename.workspace, from)?;
-    let (files, truncated) = gather(&root, &[from, to])?;
-    let plan = plan::plan(
-        &rename.names,
-        (&definitions, &taken),
-        &coverage,
-        &files,
-        truncated,
-    );
-    let fingerprint = serde_json::json!({"rename": [from, to]});
-    Ok(finish(state_dir, &target, &root, plan, fingerprint))
-}
-
 /// The longest `--parameter` or `--default`, in bytes.
 const ITEM_BYTES: usize = 256;
-
-/// Plan `add_parameter`, and with `apply` write it; as `rename`.
-pub fn add_parameter(state_dir: &Path, add: &AddParameter) -> Result<Report, crate::Error> {
-    let Addition {
-        symbol,
-        parameter,
-        default,
-    } = add.addition;
-    if !identifier(symbol) {
-        return Err(format!(
-            "{symbol:?} is not an identifier: --symbol takes one name of letters, digits and _, not starting with a digit"
-        )
-        .into());
-    }
-    for (flag, item) in [("--parameter", parameter), ("--default", default)] {
-        if item.trim().is_empty() || item.len() > ITEM_BYTES || item.chars().any(char::is_control) {
-            return Err(format!(
-                "{flag} takes one line of source text, at most {ITEM_BYTES} bytes: for example --parameter 'retries: u32' --default 3"
-            )
-            .into());
-        }
-    }
-    let target = Target {
-        workspace: add.workspace,
-        session: add.session,
-        request_id: add.request_id,
-        apply: add.apply,
-    };
-    let root = start(state_dir, &target)?;
-    let (definitions, coverage) = definitions(state_dir, add.workspace, symbol)?;
-    let (files, truncated) = gather(&root, &[symbol])?;
-    let plan = parameter::plan(&add.addition, &definitions, &coverage, &files, truncated);
-    let fingerprint = serde_json::json!({"add_parameter": [symbol, parameter, default]});
-    Ok(finish(state_dir, &target, &root, plan, fingerprint))
-}
 
 /// A move asked for; the other fields are as `Rename`'s.
 pub struct Move<'a> {
@@ -172,105 +94,173 @@ pub struct Move<'a> {
     pub apply: bool,
 }
 
-/// Plan `move`, and with `apply` write it; as `rename`.
-pub fn move_definition(state_dir: &Path, request: &Move) -> Result<Report, crate::Error> {
-    let Relocation {
-        symbol,
-        destination,
-    } = request.relocation;
-    if !identifier(symbol) {
-        return Err(format!(
-            "{symbol:?} is not an identifier: --symbol takes one name of letters, digits and _, not starting with a digit"
-        )
-        .into());
+fn on<'a>(
+    workspace: &'a str,
+    session: Option<&'a str>,
+    request_id: Option<&'a str>,
+    apply: bool,
+) -> On<'a> {
+    On {
+        workspace,
+        session,
+        request_id,
+        apply,
     }
-    let relative = !destination.is_empty()
-        && !destination.starts_with('/')
-        && destination
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
-        && !destination.contains(['\\', '\0']);
-    if !relative {
-        return Err(format!(
-            "--to {destination:?} must be a path inside the workspace, relative to its root, such as src/transfer.rs"
-        )
-        .into());
-    }
-    let target = Target {
-        workspace: request.workspace,
-        session: request.session,
-        request_id: request.request_id,
-        apply: request.apply,
-    };
-    let root = start(state_dir, &target)?;
-    let (definitions, coverage) = definitions(state_dir, request.workspace, symbol)?;
-    let (files, truncated) = gather(&root, &[symbol])?;
-    let joined = read(&root.join(destination));
-    let plan = relocate::plan(
-        &request.relocation,
-        (&definitions, &coverage),
-        &files,
-        joined.as_deref(),
-        truncated,
-    );
-    let fingerprint = serde_json::json!({"move": [symbol, destination]});
-    Ok(finish(state_dir, &target, &root, plan, fingerprint))
 }
 
-/// The workspace's root, once the target is known to be usable.
-fn start(state_dir: &Path, target: &Target) -> Result<std::path::PathBuf, crate::Error> {
-    if target.apply && target.session.is_none() {
+/// Plan `rename`, and with `apply` write it. An `Err` is a failure to ask
+/// or read; a refusal is `plan.refused` with nothing written.
+pub fn rename(state_dir: &Path, r: &Rename) -> Result<Report, crate::Error> {
+    run(
+        state_dir,
+        &on(r.workspace, r.session, r.request_id, r.apply),
+        Op::Rename(&r.names),
+    )
+}
+
+/// Plan `add_parameter`, and with `apply` write it; as `rename`.
+pub fn add_parameter(state_dir: &Path, a: &AddParameter) -> Result<Report, crate::Error> {
+    run(
+        state_dir,
+        &on(a.workspace, a.session, a.request_id, a.apply),
+        Op::AddParameter(&a.addition),
+    )
+}
+
+/// Plan `move`, and with `apply` write it; as `rename`.
+pub fn move_definition(state_dir: &Path, m: &Move) -> Result<Report, crate::Error> {
+    run(
+        state_dir,
+        &on(m.workspace, m.session, m.request_id, m.apply),
+        Op::Move(&m.relocation),
+    )
+}
+
+pub(crate) enum Op<'a> {
+    Rename(&'a Names<'a>),
+    AddParameter(&'a Addition<'a>),
+    Move(&'a Relocation<'a>),
+}
+
+pub(crate) fn run(state_dir: &Path, on: &On, op: Op) -> Result<Report, crate::Error> {
+    let words: Vec<&str> = match op {
+        Op::Rename(Names { from, to }) => {
+            for name in [*from, *to] {
+                check_ident(name, "--symbol and --to each take")?;
+            }
+            if from == to {
+                return Err("--symbol and --to name the same identifier; nothing to rename".into());
+            }
+            vec![from, to]
+        }
+        Op::AddParameter(Addition {
+            symbol,
+            parameter,
+            default,
+        }) => {
+            check_ident(symbol, "--symbol takes")?;
+            for (flag, item) in [("--parameter", *parameter), ("--default", *default)] {
+                if item.trim().is_empty()
+                    || item.len() > ITEM_BYTES
+                    || item.chars().any(char::is_control)
+                {
+                    return Err(format!(
+                        "{flag} takes one line of source text, at most {ITEM_BYTES} bytes: for example --parameter 'retries: u32' --default 3"
+                    )
+                    .into());
+                }
+            }
+            vec![symbol]
+        }
+        Op::Move(Relocation {
+            symbol,
+            destination,
+        }) => {
+            check_ident(symbol, "--symbol takes")?;
+            let relative = !destination.contains(['\\', '\0'])
+                && destination
+                    .split('/')
+                    .all(|part| !matches!(part, "" | "." | ".."));
+            if !relative {
+                return Err(format!(
+                    "--to {destination:?} must be a path inside the workspace, relative to its root, such as src/transfer.rs"
+                )
+                .into());
+            }
+            vec![symbol]
+        }
+    };
+    if on.apply && on.session.is_none() {
         return Err("--apply needs --session ID: the session the change is journaled as (SOURCE.HOST, as `langspan status` shows it)".into());
     }
-    crate::landing::workspace_root(state_dir, target.workspace)
-}
-
-/// Each file mentioning a word, with its text; and whether there were more.
-#[allow(clippy::type_complexity)]
-fn gather(
-    root: &Path,
-    words: &[&str],
-) -> Result<(Vec<(String, Option<String>)>, bool), crate::Error> {
-    let (paths, truncated) = mentioning(root, words, Instant::now() + BOUND)?;
-    let files = paths
+    let root = crate::landing::workspace_root(state_dir, on.workspace)?;
+    let (defs, coverage) = definitions(
+        state_dir,
+        on.workspace,
+        words.first().copied().unwrap_or_default(),
+    )?;
+    let (paths, truncated) = mentioning(&root, &words, Instant::now() + BOUND)?;
+    let files: Vec<(String, Option<String>)> = paths
         .into_iter()
         .map(|path| {
             let text = read(&root.join(&path));
             (path, text)
         })
         .collect();
-    Ok((files, truncated))
-}
-
-/// The report of `plan`, written first when the target asks and nothing
-/// refuses it.
-fn finish(
-    state_dir: &Path,
-    target: &Target,
-    root: &Path,
-    mut plan: Plan,
-    fingerprint: serde_json::Value,
-) -> Report {
+    let (mut plan, fingerprint) = match op {
+        Op::Rename(names) => {
+            let (taken, _) = definitions(state_dir, on.workspace, names.to)?;
+            (
+                plan::plan(names, (&defs, &taken), &coverage, &files, truncated),
+                serde_json::json!({"rename": [names.from, names.to]}),
+            )
+        }
+        Op::AddParameter(add) => (
+            parameter::plan(add, &defs, &coverage, &files, truncated),
+            serde_json::json!({"add_parameter": [add.symbol, add.parameter, add.default]}),
+        ),
+        Op::Move(reloc) => {
+            let joined = read(&root.join(reloc.destination));
+            (
+                relocate::plan(
+                    reloc,
+                    (&defs, &coverage),
+                    &files,
+                    joined.as_deref(),
+                    truncated,
+                ),
+                serde_json::json!({"move": [reloc.symbol, reloc.destination]}),
+            )
+        }
+    };
     let diff = unified_diff(&plan.files);
     let mut applied = false;
-    if let (true, None, Some(session)) = (target.apply, &plan.refused, target.session) {
-        match apply(state_dir, target, root, session, (&plan, fingerprint)) {
+    if let (true, None, Some(session)) = (on.apply, &plan.refused, on.session) {
+        match apply(state_dir, on, &root, session, (&plan, fingerprint)) {
             Ok(()) => applied = true,
             Err(why) => plan.refused = Some(why.to_string()),
         }
     }
-    Report {
+    Ok(Report {
         plan,
         diff,
         applied,
-    }
+    })
 }
 
-fn identifier(name: &str) -> bool {
-    !name.is_empty()
+fn check_ident(name: &str, subject: &str) -> Result<(), crate::Error> {
+    let valid = !name.is_empty()
         && name.len() <= langspan_graph::NAME_BYTES
         && !name.starts_with(|c: char| c.is_ascii_digit())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name:?} is not an identifier: {subject} one name of letters, digits and _, not starting with a digit"
+        )
+        .into())
+    }
 }
 
 /// The index's definitions of `name`, and its coverage when it answered.
@@ -347,7 +337,7 @@ fn read(path: &Path) -> Option<String> {
 /// as the session's. `Err` says why nothing was written.
 fn apply(
     state_dir: &Path,
-    target: &Target,
+    target: &On,
     root: &Path,
     session: &str,
     (plan, mut input): (&Plan, serde_json::Value),
@@ -402,7 +392,16 @@ fn apply(
     };
     let pre = hook::execute(operation(Phase::Pre), &config, Instant::now() + BOUND);
     if pre.coverage != "admitted" {
-        return Err(format!("not admitted: {}", reason(&pre)).into());
+        let why = serde_json::from_str::<serde_json::Value>(&pre.stdout)
+            .ok()
+            .and_then(|v| {
+                v.get("hookSpecificOutput")?
+                    .get("permissionDecisionReason")?
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| format!("{} ({})", pre.detail, pre.coverage));
+        return Err(format!("not admitted: {why}").into());
     }
     let written = write_all(root, &plan.files);
     let result = if written.is_ok() {
@@ -424,18 +423,6 @@ fn apply(
         .into());
     }
     Ok(())
-}
-
-/// The text a refused admission gives the model, or its detail.
-fn reason(reply: &hook::Reply) -> String {
-    serde_json::from_str::<serde_json::Value>(&reply.stdout)
-        .ok()
-        .and_then(|value| {
-            value["hookSpecificOutput"]["permissionDecisionReason"]
-                .as_str()
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| format!("{} ({})", reply.detail, reply.coverage))
 }
 
 /// Write each file's planned content, only if every file is still the

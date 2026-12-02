@@ -16,7 +16,7 @@ use crate::{
     RefusalKind, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut,
     current_session, error, interface_hold, is_hex_digest, known_session, known_versions,
     last_peer_edit, lines, look, normalized_files, normalized_paths, policy, presence_setting,
-    recent, status_line, validate_batch, validate_canonical_paths, validate_id,
+    recent, status_line, validate::ensure, validate_batch, validate_canonical_paths, validate_id,
     validate_known_workspace, validate_tool_identity, wrote_since_boundary,
 };
 
@@ -321,14 +321,9 @@ fn stale_files(
                 (Some(version), None) => (&version.state, version.at_ms),
                 (None, None) => return None,
             };
-            let version = KnownVersion {
+            (*read != file.state).then(|| StaleFile {
                 path: file.path.clone(),
-                state: read.clone(),
-                at_ms,
-            };
-            (version.state != file.state).then(|| StaleFile {
-                path: file.path.clone(),
-                read: version.state.clone(),
+                read: read.clone(),
                 current: file.state.clone(),
                 // A peer whose own last version of the file is not what is
                 // on disk now did not make it so: after a checkout, reset or
@@ -338,7 +333,7 @@ fn stale_files(
                     &SessionId::from(session.session_id.as_str()),
                     &WorkspaceId::from(session.workspace_id.as_str()),
                     &file.path,
-                    version.at_ms,
+                    at_ms,
                 )
                 .filter(|(peer, _)| {
                     known_versions(state, peer)
@@ -380,39 +375,37 @@ pub(crate) fn decide_observation(
     }
     let paths = normalized_paths(input.paths)?;
     let mut scope: BTreeSet<String> = paths.iter().cloned().collect();
-    let lease_relation = match input.lease_id {
-        None => LeaseRelation::NotAdmitted,
+    let lease = match input.lease_id {
         Some(id) => {
             validate_id(id, "lease ID")?;
-            match state.leases.get(id) {
-                None => LeaseRelation::NotAdmitted,
-                Some(lease) => {
-                    if lease.session_id != input.session_id {
-                        return Err(error(
-                            "not_holder",
-                            "An observation can name only its own session's admission",
-                        ));
-                    }
-                    scope.extend(lease.paths.iter().cloned());
-                    if lease.operation.as_ref() != input.operation {
-                        LeaseRelation::InputMismatch
-                    } else if paths
-                        .iter()
-                        .any(|path| lease.paths.binary_search(path).is_err())
-                    {
-                        LeaseRelation::ScopeMismatch
-                    } else {
-                        lease_relation(state, lease, now_ms)
-                    }
-                }
+            state.leases.get(id)
+        }
+        None => None,
+    };
+    let lease_relation = match lease {
+        None => LeaseRelation::NotAdmitted,
+        Some(lease) => {
+            ensure(
+                lease.session_id == input.session_id,
+                "not_holder",
+                "An observation can name only its own session's admission",
+            )?;
+            scope.extend(lease.paths.iter().cloned());
+            if lease.operation.as_ref() != input.operation {
+                LeaseRelation::InputMismatch
+            } else if paths
+                .iter()
+                .any(|path| lease.paths.binary_search(path).is_err())
+            {
+                LeaseRelation::ScopeMismatch
+            } else {
+                lease_relation(state, lease, now_ms)
             }
         }
     };
     let scope: Vec<String> = scope.into_iter().collect();
     // Judged as the named admission was: by its regions, if it had any.
-    let held = input
-        .lease_id
-        .and_then(|id| state.leases.get(id))
+    let held = lease
         .map(|lease| (lease.regions.as_slice(), lease.renamed_to.as_slice()))
         .unwrap_or_default();
     let concurrent_holders = conflicts(state, &session.workspace_id, &scope, held, now_ms)
@@ -599,31 +592,36 @@ fn normalized_regions(
     regions: &[PathRegions],
     paths: &[String],
 ) -> Result<Vec<PathRegions>, CoreError> {
-    let invalid = |message: &str| Err(error("invalid_regions", message));
+    let check = |ok: bool, message: &str| ensure(ok, "invalid_regions", message);
     let mut seen = BTreeSet::new();
     let mut total = 0;
     let mut normalized = Vec::with_capacity(regions.len());
     for located in regions {
-        if paths.binary_search(&located.path).is_err() {
-            return invalid("Regions name a path this admission does not request");
-        }
-        if !seen.insert(located.path.as_str()) {
-            return invalid("Each path's regions may be given once");
-        }
-        if !is_hex_digest(&located.digest, 64) {
-            return invalid("A file version digest must contain exactly 64 hexadecimal characters");
-        }
-        if located.regions.is_empty() {
-            return invalid("Give at least one region, or leave the path out to hold it whole");
-        }
+        check(
+            paths.binary_search(&located.path).is_ok(),
+            "Regions name a path this admission does not request",
+        )?;
+        check(
+            seen.insert(located.path.as_str()),
+            "Each path's regions may be given once",
+        )?;
+        check(
+            is_hex_digest(&located.digest, 64),
+            "A file version digest must contain exactly 64 hexadecimal characters",
+        )?;
+        check(
+            !located.regions.is_empty(),
+            "Give at least one region, or leave the path out to hold it whole",
+        )?;
         let symbols = located
             .regions
             .iter()
             .filter(|region| matches!(region, Region::Symbol { .. }))
             .count();
-        if symbols != 0 && symbols != located.regions.len() {
-            return invalid("One path's regions are all symbols or all line ranges");
-        }
+        check(
+            symbols == 0 || symbols == located.regions.len(),
+            "One path's regions are all symbols or all line ranges",
+        )?;
         for region in &located.regions {
             let (start_line, end_line) = match region {
                 Region::Symbol {
@@ -632,16 +630,14 @@ fn normalized_regions(
                     start_line,
                     end_line,
                 } => {
-                    if !valid_symbol_key(key) {
-                        return invalid(
-                            "A symbol key is 1 to 8 names of 1 to 128 bytes without control characters",
-                        );
-                    }
-                    if !is_hex_digest(digest, 64) {
-                        return invalid(
-                            "A symbol digest must contain exactly 64 hexadecimal characters",
-                        );
-                    }
+                    check(
+                        valid_symbol_key(key),
+                        "A symbol key is 1 to 8 names of 1 to 128 bytes without control characters",
+                    )?;
+                    check(
+                        is_hex_digest(digest, 64),
+                        "A symbol digest must contain exactly 64 hexadecimal characters",
+                    )?;
                     (*start_line, *end_line)
                 }
                 Region::Lines {
@@ -649,19 +645,19 @@ fn normalized_regions(
                     end_line,
                 } => (*start_line, *end_line),
             };
-            if start_line == 0 || start_line > end_line || end_line > MAX_REGION_LINE {
-                return invalid("Region lines are one-based, ordered and at most 2000000");
-            }
+            check(
+                start_line > 0 && start_line <= end_line && end_line <= MAX_REGION_LINE,
+                "Region lines are one-based, ordered and at most 2000000",
+            )?;
         }
         let mut sorted = located.regions.clone();
         sorted.sort();
         sorted.dedup();
         total += sorted.len();
-        if total > MAX_REGIONS {
-            return invalid(
-                "An admission can name at most 64 distinct regions; leave paths out to hold them whole",
-            );
-        }
+        check(
+            total <= MAX_REGIONS,
+            "An admission can name at most 64 distinct regions; leave paths out to hold them whole",
+        )?;
         normalized.push(PathRegions {
             path: located.path.clone(),
             digest: located.digest.clone(),
@@ -683,45 +679,51 @@ pub(crate) fn lease_relation(state: &State, lease: &Lease, now_ms: u64) -> Lease
     }
 }
 
-fn admission_request(command: &Command) -> Option<(&String, &Vec<String>, &u64)> {
+#[derive(Default)]
+struct AdmitArgs<'a> {
+    session_id: &'a str,
+    paths: &'a [String],
+    ttl_ms: u64,
+    operation: Option<ToolIdentity>,
+    base: Option<Vec<ObservedFile>>,
+    expected: &'a [ObservedFile],
+    regions: &'a [PathRegions],
+    overwrites: &'a [WrittenLines],
+    keys: &'a [crate::KeyedWrite],
+    called: &'a [String],
+    whole_file: &'a [String],
+}
+
+fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
     match command {
         Command::Admit {
             session_id,
             paths,
             ttl_ms,
-        }
-        | Command::AdmitExpected {
+        } => Ok(AdmitArgs {
+            session_id,
+            paths,
+            ttl_ms: *ttl_ms,
+            ..Default::default()
+        }),
+        Command::AdmitExpected {
             session_id,
             paths,
             ttl_ms,
-            ..
-        }
-        | Command::AdmitTool {
+            base,
+            expected,
+        } => Ok(AdmitArgs {
             session_id,
             paths,
-            ttl_ms,
-            ..
-        } => Some((session_id, paths, ttl_ms)),
-        _ => None,
-    }
-}
-
-type AdmissionInputs<'a> = (
-    Option<ToolIdentity>,
-    Option<Vec<ObservedFile>>,
-    &'a [PathRegions],
-    &'a [WrittenLines],
-    &'a [crate::KeyedWrite],
-    &'a [String],
-    &'a [String],
-);
-
-/// What an admission command carries beyond its paths: the tool call, the
-/// files as the adapter saw them, regions, others' lines, keys, the names
-/// the write calls, and the paths it rewrites whole.
-fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError> {
-    match command {
+            ttl_ms: *ttl_ms,
+            base: Some(normalized_files(base)?),
+            expected,
+            ..Default::default()
+        }),
         Command::AdmitTool {
+            session_id,
+            paths,
+            ttl_ms,
             operation,
             base,
             regions,
@@ -729,73 +731,150 @@ fn admission_inputs(command: &Command) -> Result<AdmissionInputs<'_>, CoreError>
             keys,
             called,
             whole_file,
-            ..
         } => {
             validate_tool_identity(operation)?;
-            validate_called(called)?;
-            Ok((
-                Some(operation.clone()),
-                Some(normalized_files(base)?),
+            ensure(
+                called.len() <= crate::MAX_CALL_SITES
+                    && called.iter().all(|name| crate::call_name(name)),
+                "invalid_called",
+                "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
+            )?;
+            Ok(AdmitArgs {
+                session_id,
+                paths,
+                ttl_ms: *ttl_ms,
+                operation: Some(operation.clone()),
+                base: Some(normalized_files(base)?),
                 regions,
                 overwrites,
                 keys,
                 called,
                 whole_file,
-            ))
+                ..Default::default()
+            })
         }
-        Command::AdmitExpected { base, .. } => Ok((
-            None,
-            Some(normalized_files(base)?),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        )),
-        _ => Ok((
-            None,
-            None,
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        )),
+        _ => Err(error("invalid_command", "Not an admission request")),
     }
 }
 
-/// The names an admission says its write calls: at most `MAX_CALL_SITES`,
-/// each bounded as a call's name is.
-fn validate_called(names: &[String]) -> Result<(), CoreError> {
-    if names.len() > crate::MAX_CALL_SITES || !names.iter().all(|name| crate::call_name(name)) {
+fn ensure_requested(
+    files: &[ObservedFile],
+    paths: &[String],
+    code: &str,
+    label: &str,
+) -> Result<(), CoreError> {
+    if let Some(extra) = files
+        .iter()
+        .find(|file| paths.binary_search(&file.path).is_err())
+    {
         return Err(error(
-            "invalid_called",
-            "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
+            code,
+            &format!(
+                "{label} names {:?}, which this admission does not request",
+                extra.path
+            ),
         ));
     }
     Ok(())
 }
 
-/// The versions an agent says it read (`AdmitExpected`), which must be of
-/// requested paths.
-fn expected_versions(command: &Command, paths: &[String]) -> Result<Vec<ObservedFile>, CoreError> {
-    let Command::AdmitExpected { expected, .. } = command else {
-        return Ok(Vec::new());
+enum BaseCheck {
+    Ready {
+        base_unknown: Vec<String>,
+        check: crate::keys::KeyCheck,
+    },
+    Refused(Box<Decision>),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_admit_base(
+    state: &State,
+    session: &Session,
+    paths: &[String],
+    expected: &[ObservedFile],
+    args: &AdmitArgs<'_>,
+    check: crate::keys::KeyCheck,
+    refused: &impl Fn(RefusalKind, Option<&String>) -> Event,
+    now_ms: u64,
+) -> Result<BaseCheck, CoreError> {
+    let Some(base) = &args.base else {
+        return Ok(BaseCheck::Ready {
+            base_unknown: Vec::new(),
+            check,
+        });
     };
-    let expected = normalized_files(expected)?;
-    if let Some(extra) = expected
-        .iter()
-        .find(|file| paths.binary_search(&file.path).is_err())
-    {
-        return Err(error(
-            "invalid_expected",
-            &format!(
-                "Expected version names {:?}, which this admission does not request",
-                extra.path
-            ),
-        ));
+    ensure_requested(base, paths, "invalid_base", "Base version")?;
+    let mut stale = stale_files(state, session, base, expected);
+    // A whole-file write over a file on disk that this session has no recorded
+    // version of is refused once (ADR 0022); paths decided per key are skipped.
+    stale.extend(unseen_whole_files(
+        state,
+        session,
+        base,
+        paths,
+        expected,
+        args.whole_file,
+    ));
+    stale.retain(|file| !check.paths.contains(&file.path));
+    if !stale.is_empty() || !check.stale.is_empty() {
+        let mut events = told_stale(state, session, &stale, check.told, now_ms);
+        let peer = stale
+            .iter()
+            .find_map(|file| file.changed_by.as_ref())
+            .or_else(|| check.stale.iter().find_map(|key| key.changed_by.as_ref()));
+        events.push(refused(RefusalKind::StaleBase, peer));
+        return Ok(BaseCheck::Refused(Box::new(Decision {
+            events,
+            outcome: Outcome::StaleBase {
+                stale,
+                keys: check.stale,
+            },
+        })));
     }
-    Ok(expected)
+    let unread = lines::unread_lines(state, session, base, args.overwrites);
+    if !unread.is_empty() {
+        let told: Vec<ObservedFile> = base
+            .iter()
+            .filter(|file| unread.iter().any(|lines| lines.path == file.path))
+            .cloned()
+            .collect();
+        return Ok(BaseCheck::Refused(Box::new(Decision {
+            events: vec![
+                Event::SourceObserved {
+                    session_id: session.session_id.clone(),
+                    files: told,
+                    origin: SourceOrigin::Refused,
+                    at_ms: now_ms,
+                    generation: state.generation,
+                },
+                refused(
+                    RefusalKind::UnreadLines,
+                    unread.first().map(|lines| &lines.session_id),
+                ),
+            ],
+            outcome: Outcome::UnreadLines { lines: unread },
+        })));
+    }
+    let known = known_versions(state, &session.session_id);
+    let mut base_unknown: Vec<String> = paths
+        .iter()
+        .filter(|path| {
+            let supplied = base.iter().find(|file| &file.path == *path);
+            // A file that does not exist yet has no earlier version to miss.
+            !matches!(supplied.map(|file| &file.state), Some(FileState::Missing))
+                && !(supplied.is_some()
+                    && (known.iter().any(|version| &version.path == *path)
+                        || expected.iter().any(|claim| &claim.path == *path)))
+        })
+        .cloned()
+        .collect();
+    base_unknown.retain(|path| !check.paths.contains(path));
+    base_unknown.extend(check.unknown.iter().cloned());
+    base_unknown.sort();
+    Ok(BaseCheck::Ready {
+        base_unknown,
+        check,
+    })
 }
 
 pub(crate) fn decide_admit(
@@ -804,66 +883,56 @@ pub(crate) fn decide_admit(
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let Some((session_id, paths, ttl_ms)) = admission_request(command) else {
-        return Err(error("invalid_command", "Not an admission request"));
-    };
-    let (operation, base, regions, overwrites, keys, called, whole_file) =
-        admission_inputs(command)?;
-    let session = current_session(state, session_id)?;
-    let paths = normalized_paths(paths)?;
-    let expected = expected_versions(command, &paths)?;
-    lines::validate_overwrites(overwrites, &paths)?;
-    let regions = trusted_regions(regions, &paths, base.iter().flatten())?;
+    let args = parse_admit(command)?;
+    let session = current_session(state, args.session_id)?;
+    let paths = normalized_paths(args.paths)?;
+    let expected = normalized_files(args.expected)?;
+    ensure_requested(&expected, &paths, "invalid_expected", "Expected version")?;
+    lines::validate_overwrites(args.overwrites, &paths)?;
+    let regions = trusted_regions(args.regions, &paths, args.base.iter().flatten())?;
     let check = crate::keys::check_writes(
         state,
-        &SessionId::from(session_id.as_str()),
+        &SessionId::from(args.session_id),
         &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
-        keys,
+        args.keys,
     )?;
-    if !(1..=60_000).contains(ttl_ms) {
-        return Err(error(
-            "invalid_ttl",
-            "Lease TTL must be between 1 and 60000 milliseconds",
-        ));
-    }
-    let expires_at_ms = now_ms.checked_add(*ttl_ms).ok_or_else(|| {
+    ensure(
+        (1..=60_000).contains(&args.ttl_ms),
+        "invalid_ttl",
+        "Lease TTL must be between 1 and 60000 milliseconds",
+    )?;
+    let expires_at_ms = now_ms.checked_add(args.ttl_ms).ok_or_else(|| {
         error(
             "invalid_deadline",
             "Lease deadline overflows the supplied clock; use a valid monotonic timestamp",
         )
     })?;
-    if state.leases.contains_key(request_id) {
-        return Err(error(
-            "lease_id_reused",
-            "This lease ID already exists; replay the original request through storage or use a new request ID",
-        ));
-    }
-    // A host's tool call is never held back by an earlier tool call
-    // of the same session. That earlier call may still sit at a
-    // permission prompt the owner refused, which sends no post-tool
-    // event; denying the session its own file until the admission
-    // expires helps nobody. A manual admission stays exclusive, as
-    // ADR 0001 defines.
-    let tool_call = operation.is_some();
+    ensure(
+        !state.leases.contains_key(request_id),
+        "lease_id_reused",
+        "This lease ID already exists; replay the original request through storage or use a new request ID",
+    )?;
+    // A host's tool call is never held back by an earlier tool call of the
+    // same session; a manual admission stays exclusive (ADR 0001).
+    let tool_call = args.operation.is_some();
     let holders = holders_of(
         state,
-        &SessionId::from(session_id.as_str()),
+        &SessionId::from(args.session_id),
         &WorkspaceId::from(session.workspace_id.as_str()),
         &paths,
         (&regions, &check.renamed_to),
         tool_call,
         now_ms,
     );
-    // Each refusal is one event, stored with the refusal's receipt:
-    // the same request again is answered from it and adds none.
     let refused = |kind, peer: Option<&String>| Event::WriteRefused {
-        session_id: session_id.clone(),
+        session_id: args.session_id.into(),
         workspace_id: session.workspace_id.clone(),
         kind,
         paths: paths.iter().take(REFUSAL_PATHS).cloned().collect(),
         peer_session_id: peer.cloned(),
-        input_digest: operation
+        input_digest: args
+            .operation
             .as_ref()
             .map(|operation| operation.input_digest.clone()),
         renamed: Vec::new(),
@@ -871,9 +940,6 @@ pub(crate) fn decide_admit(
         generation: state.generation,
     };
     if !holders.is_empty() {
-        // A hook's tool call; a manual `admit` refused is not a write.
-        // Where the workspace waits for a holder, the hook records
-        // the refusal when its wait ends without an admission.
         let waits = policy::conflict_wait_ms(state, &session.workspace_id) > 0;
         return Ok(Decision {
             events: (tool_call && !waits)
@@ -888,103 +954,27 @@ pub(crate) fn decide_admit(
             outcome: Outcome::Conflict { holders },
         });
     }
-    let mut base_unknown = Vec::new();
-    if let Some(base) = &base {
-        if let Some(extra) = base
-            .iter()
-            .find(|file| paths.binary_search(&file.path).is_err())
-        {
-            return Err(error(
-                "invalid_base",
-                &format!(
-                    "Base version names {:?}, which this admission does not request",
-                    extra.path
-                ),
-            ));
-        }
-        let mut stale = stale_files(state, session, base, &expected);
-        // A path the write names keys in is decided per key instead.
-        stale.retain(|file| !check.paths.contains(&file.path));
-        // A whole-file write over a file on disk that this session has no
-        // recorded version of is refused once, whoever else wrote it. The
-        // refusal records that version, so the retry is admitted (ADR 0022).
-        stale.extend(unseen_whole_files(
-            state, session, base, &paths, &expected, whole_file,
-        ));
-        stale.retain(|file| !check.paths.contains(&file.path));
-        if !stale.is_empty() || !check.stale.is_empty() {
-            // One refusal per change. The session is told; what it was
-            // told about becomes its known version, so a host with no
-            // reported read, or a file that no longer exists to be
-            // read, cannot be refused for the same change forever.
-            let mut events = told_stale(state, session, &stale, check.told, now_ms);
-            let peer = stale.iter().find_map(|file| file.changed_by.as_ref());
-            let peer = peer.or(check.stale.iter().find_map(|key| key.changed_by.as_ref()));
-            events.push(refused(RefusalKind::StaleBase, peer));
-            return Ok(Decision {
-                events,
-                outcome: Outcome::StaleBase {
-                    stale,
-                    keys: check.stale,
-                },
-            });
-        }
-        let unread = lines::unread_lines(state, session, base, overwrites);
-        if !unread.is_empty() {
-            // Refused once, like a stale base: what the session was
-            // told about becomes its known version, so the retry, or
-            // any edit after it reads the file, is admitted.
-            let told: Vec<ObservedFile> = base
-                .iter()
-                .filter(|file| unread.iter().any(|lines| lines.path == file.path))
-                .cloned()
-                .collect();
-            return Ok(Decision {
-                events: vec![
-                    Event::SourceObserved {
-                        session_id: session_id.clone(),
-                        files: told,
-                        origin: SourceOrigin::Refused,
-                        at_ms: now_ms,
-                        generation: state.generation,
-                    },
-                    refused(
-                        RefusalKind::UnreadLines,
-                        unread.first().map(|lines| &lines.session_id),
-                    ),
-                ],
-                outcome: Outcome::UnreadLines { lines: unread },
-            });
-        }
-        let known = known_versions(state, session_id);
-        base_unknown = paths
-            .iter()
-            .filter(|path| {
-                let supplied = base.iter().find(|file| &file.path == *path);
-                // A file that does not exist yet has no earlier version to miss.
-                !matches!(supplied.map(|file| &file.state), Some(FileState::Missing))
-                    && !(supplied.is_some()
-                        && (known.iter().any(|version| &version.path == *path)
-                            || expected.iter().any(|claim| &claim.path == *path)))
-            })
-            .cloned()
-            .collect();
-        base_unknown.retain(|path| !check.paths.contains(path));
-        base_unknown.extend(check.unknown.iter().cloned());
-        base_unknown.sort();
-    }
-    if tool_call && let Some(held) = interface_hold(state, session, &paths, called, now_ms) {
+    let (base_unknown, check) = match check_admit_base(
+        state, session, &paths, &expected, &args, check, &refused, now_ms,
+    )? {
+        BaseCheck::Ready {
+            base_unknown,
+            check,
+        } => (base_unknown, check),
+        BaseCheck::Refused(decision) => return Ok(*decision),
+    };
+    if tool_call && let Some(held) = interface_hold(state, session, &paths, args.called, now_ms) {
         return Ok(held);
     }
     let lease = Lease {
         lease_id: request_id.into(),
-        session_id: session_id.clone(),
+        session_id: args.session_id.into(),
         workspace_id: session.workspace_id.clone(),
         paths,
         generation: state.generation,
         expires_at_ms,
         status: LeaseStatus::Active,
-        operation,
+        operation: args.operation,
         base_unknown,
         regions,
         renamed_to: check.renamed_to,
@@ -1012,34 +1002,23 @@ fn unseen_whole_files(
     whole_file: &[String],
 ) -> Vec<StaleFile> {
     let known = known_versions(state, &session.session_id);
-    let mut stale: Vec<StaleFile> = Vec::new();
-    for path in whole_file {
-        if paths.binary_search(path).is_err() {
-            continue;
-        }
-        if stale.iter().any(|file| &file.path == path) {
-            continue;
-        }
-        let Some(file) = base.iter().find(|file| &file.path == path) else {
-            continue;
-        };
-        if !matches!(file.state, crate::FileState::Present { .. }) {
-            continue;
-        }
-        if known.iter().any(|version| &version.path == path) {
-            continue;
-        }
-        if expected.iter().any(|claim| &claim.path == path) {
-            continue;
-        }
-        stale.push(StaleFile {
-            path: path.clone(),
-            read: crate::FileState::Missing,
-            current: file.state.clone(),
-            changed_by: None,
-        });
-    }
-    stale
+    let mut seen = BTreeSet::new();
+    whole_file
+        .iter()
+        .filter(|path| paths.binary_search(path).is_ok() && seen.insert(path.as_str()))
+        .filter_map(|path| {
+            let file = base.iter().find(|file| &file.path == path)?;
+            let unseen = matches!(file.state, FileState::Present { .. })
+                && !known.iter().any(|version| &version.path == path)
+                && !expected.iter().any(|claim| &claim.path == path);
+            unseen.then(|| StaleFile {
+                path: path.clone(),
+                read: FileState::Missing,
+                current: file.state.clone(),
+                changed_by: None,
+            })
+        })
+        .collect()
 }
 
 /// What a stale-base refusal records: each stale file's version on disk and
@@ -1094,32 +1073,27 @@ pub(crate) fn decide_complete(
             "Lease does not exist; inspect status for the active lease ID",
         )
     })?;
-    if lease.session_id != *session_id {
-        return Err(error(
-            "not_holder",
-            "Only the session holding this lease can complete it",
-        ));
-    }
-    if lease.generation != state.generation || lease.status == LeaseStatus::Invalidated {
-        return Err(error(
-            "stale_lease",
-            "The lease belongs to a previous daemon generation; request a new admission",
-        ));
-    }
-    if lease.status == LeaseStatus::Expired
-        || (lease.status == LeaseStatus::Active && lease.expires_at_ms <= now_ms)
-    {
-        return Err(error(
-            "lease_expired",
-            "The lease has expired; request a new admission before continuing work",
-        ));
-    }
-    if lease.status != LeaseStatus::Active {
-        return Err(error(
-            "lease_not_active",
-            "The lease is no longer active; replay completion through storage or request a new admission",
-        ));
-    }
+    ensure(
+        lease.session_id == *session_id,
+        "not_holder",
+        "Only the session holding this lease can complete it",
+    )?;
+    ensure(
+        lease.generation == state.generation && lease.status != LeaseStatus::Invalidated,
+        "stale_lease",
+        "The lease belongs to a previous daemon generation; request a new admission",
+    )?;
+    ensure(
+        lease.status != LeaseStatus::Expired
+            && !(lease.status == LeaseStatus::Active && lease.expires_at_ms <= now_ms),
+        "lease_expired",
+        "The lease has expired; request a new admission before continuing work",
+    )?;
+    ensure(
+        lease.status == LeaseStatus::Active,
+        "lease_not_active",
+        "The lease is no longer active; replay completion through storage or request a new admission",
+    )?;
     Ok(Decision {
         events: vec![Event::LeaseCompleted {
             lease_id: lease_id.clone(),
@@ -1164,12 +1138,11 @@ pub(crate) fn decide_observe_source(
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
     let files = normalized_files(files)?;
-    if files.is_empty() {
-        return Err(error(
-            "invalid_path",
-            "Name at least one observed file version",
-        ));
-    }
+    ensure(
+        !files.is_empty(),
+        "invalid_path",
+        "Name at least one observed file version",
+    )?;
     let count = u32::try_from(files.len()).unwrap_or(u32::MAX);
     Ok(Decision {
         events: vec![Event::SourceObserved {
@@ -1234,20 +1207,20 @@ pub(crate) fn decide_record_refusal(
     renamed: &[crate::HeldRename],
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    if !kind.reported() {
-        return Err(error(
-            "invalid_refusal",
-            "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
-        ));
-    }
+    ensure(
+        kind.reported(),
+        "invalid_refusal",
+        "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
+    )?;
     // The names are what a held rename is about, and only it has them.
     if *kind == RefusalKind::RenameHeld {
         crate::rename_holds::validate_held(renamed)?;
-    } else if !renamed.is_empty() {
-        return Err(error(
+    } else {
+        ensure(
+            renamed.is_empty(),
             "invalid_refusal",
             "Only a rename_held refusal names renamed names; send it without them",
-        ));
+        )?;
     }
     let session = known_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
@@ -1287,19 +1260,17 @@ pub(crate) fn apply_write_refused(
     known_session(state, session_id)?;
     validate_known_workspace(state, workspace_id)?;
     normalized_paths(paths)?;
-    if paths.len() > REFUSAL_PATHS
-        || peer_session_id
-            .as_ref()
-            .is_some_and(|peer| peer.len() > 200)
-        || input_digest
-            .as_ref()
-            .is_some_and(|digest| !is_hex_digest(digest, 64))
-    {
-        return Err(error(
-            "invalid_event",
-            "A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest",
-        ));
-    }
+    ensure(
+        paths.len() <= REFUSAL_PATHS
+            && peer_session_id
+                .as_ref()
+                .is_none_or(|peer| peer.len() <= 200)
+            && input_digest
+                .as_ref()
+                .is_none_or(|digest| is_hex_digest(digest, 64)),
+        "invalid_event",
+        "A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest",
+    )?;
     status_line::remember(state, workspace_id, *at_ms, *generation);
     recent::remember_refusal(state, workspace_id, paths, *at_ms, *generation);
     policy::remember_refusal(state, session_id, *kind, paths, *at_ms, *generation);
@@ -1312,29 +1283,25 @@ pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<()
         validate_tool_identity(operation)?;
     }
     let session = current_session(state, &lease.session_id)?;
-    if lease.workspace_id != session.workspace_id
-        || lease.generation != state.generation
-        || lease.status != LeaseStatus::Active
-        || lease.expires_at_ms == 0
-    {
-        return Err(error(
-            "invalid_event",
-            "Granted lease must be active in its session's current workspace and generation with a positive deadline",
-        ));
-    }
+    ensure(
+        lease.workspace_id == session.workspace_id
+            && lease.generation == state.generation
+            && lease.status == LeaseStatus::Active
+            && lease.expires_at_ms != 0,
+        "invalid_event",
+        "Granted lease must be active in its session's current workspace and generation with a positive deadline",
+    )?;
     validate_canonical_paths(&lease.paths)?;
-    if normalized_regions(&lease.regions, &lease.paths)? != lease.regions {
-        return Err(error(
-            "invalid_event",
-            "Granted lease regions must be in their normalized order",
-        ));
-    }
-    if state.leases.contains_key(&lease.lease_id) {
-        return Err(error(
-            "invalid_event",
-            "A lease-granted event cannot reuse an existing lease ID",
-        ));
-    }
+    ensure(
+        normalized_regions(&lease.regions, &lease.paths)? == lease.regions,
+        "invalid_event",
+        "Granted lease regions must be in their normalized order",
+    )?;
+    ensure(
+        !state.leases.contains_key(&lease.lease_id),
+        "invalid_event",
+        "A lease-granted event cannot reuse an existing lease ID",
+    )?;
     state.leases.insert(lease.lease_id.clone(), lease.clone());
     Ok(())
 }
@@ -1348,12 +1315,11 @@ pub(crate) fn apply_tool_batch_observed(
 ) -> Result<(), CoreError> {
     current_session(state, session_id)?;
     validate_batch(operation_ids, *calls)?;
-    if *generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "A tool batch record must belong to the current daemon generation",
-        ));
-    }
+    ensure(
+        *generation == state.generation,
+        "invalid_event",
+        "A tool batch record must belong to the current daemon generation",
+    )?;
     // Only the mark: a boundary does not bring an ended session back
     // or start an activity record.
     if let Some(activity) = state.activity.get_mut(session_id) {
@@ -1371,12 +1337,12 @@ pub(crate) fn apply_source_observed(
     generation: &u64,
 ) -> Result<(), CoreError> {
     current_session(state, session_id)?;
-    if *generation != state.generation || files.is_empty() || normalized_files(files)? != *files {
-        return Err(error(
-            "invalid_event",
-            "A source observation names sorted, unique files in the current generation",
-        ));
-    }
+    ensure(
+        *generation == state.generation && !files.is_empty() && normalized_files(files)? == *files,
+        "invalid_event",
+        "A source observation names sorted, unique files in the current generation",
+    )?;
+    let show_presence = *origin == SourceOrigin::Read && presence_setting(state, session_id).shown;
     let activity = activity_mut(state, session_id);
     for file in files.iter().rev() {
         activity.known.retain(|version| version.path != file.path);
@@ -1390,16 +1356,9 @@ pub(crate) fn apply_source_observed(
         );
     }
     activity.known.truncate(MAX_KNOWN);
-    // A reported read is also where the session is looking
-    // (roadmap A13), unless its presence is off.
-    if *origin == SourceOrigin::Read && presence_setting(state, session_id).shown {
+    if show_presence {
         let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-        look(
-            activity_mut(state, session_id),
-            PresenceKind::Read,
-            &paths,
-            *at_ms,
-        );
+        look(activity, PresenceKind::Read, &paths, *at_ms);
     }
     Ok(())
 }
@@ -1414,12 +1373,11 @@ pub(crate) fn apply_lease_ended(
         .leases
         .get_mut(lease_id)
         .ok_or_else(|| error("invalid_event", "Lease event references an unknown lease"))?;
-    if lease.status != LeaseStatus::Active || lease.generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "Only an active lease in the current generation can end",
-        ));
-    }
+    ensure(
+        lease.status == LeaseStatus::Active && lease.generation == state.generation,
+        "invalid_event",
+        "Only an active lease in the current generation can end",
+    )?;
     lease.status = if matches!(event, Event::LeaseCompleted { .. }) {
         LeaseStatus::Completed
     } else {

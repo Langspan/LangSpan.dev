@@ -11,13 +11,10 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command as Process, Output},
-    sync::atomic::{AtomicU64, Ordering},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000007a1";
 const BOB: &str = "00000000-0000-4000-8000-0000000007b2";
 const INDEX: &str = "# Records\n\n- ADR 0054: the landing gate\n";
@@ -35,15 +32,8 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-revert-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("revert");
+        support::private_dir(&base);
         let work = base.join("work");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("index.md"), INDEX).unwrap();

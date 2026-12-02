@@ -434,7 +434,7 @@ pub(super) fn read_back(
 ) -> Result<Landed, crate::Error> {
     match (&done.landing_id, &done.failed) {
         (Some(id), _) => state
-            .landings
+            .landings()
             .get(workspace_id)
             .and_then(|landings| landings.iter().find(|l| &l.landing_id == id))
             .map(|landing| Landed::Landed {

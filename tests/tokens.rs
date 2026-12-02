@@ -12,11 +12,9 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
-    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SLICE: &str = include_str!("fixtures/tokens/claude-transcript-slice.jsonl");
 
 struct Dir(PathBuf);
@@ -28,13 +26,7 @@ impl Drop for Dir {
 }
 
 fn base() -> Dir {
-    let dir = fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "ls-tokens-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+    let dir = support::scratch_path("tokens");
     fs::create_dir_all(dir.join("work")).unwrap();
     Dir(dir)
 }

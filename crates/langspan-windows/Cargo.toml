@@ -13,7 +13,7 @@ description = "The Win32 calls LangSpan needs on Windows, behind a safe API"
 # (ADR 0055). Each later slice adds the features its calls need. Tokio is
 # the coordinator's runtime; the pipe server is its `NamedPipeServer`.
 [target.'cfg(windows)'.dependencies]
-tokio = { version = "=1.54.1", features = ["net"] }
+tokio = { version = "=1.54.1", features = ["net", "time"] }
 windows-sys = { version = "=0.61.2", features = [
   "Win32_Foundation",
   "Win32_Security",

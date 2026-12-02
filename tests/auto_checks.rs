@@ -336,7 +336,7 @@ impl Fixture {
     }
     /// The workspace's write generation (`State::writes`).
     fn writes(&self) -> u64 {
-        self.state().writes.get("work").copied().unwrap_or(0)
+        self.state().writes().get("work").copied().unwrap_or(0)
     }
     /// One Claude Code Write of `a.txt`, then the batch that ends with it.
     fn write_batch(&self, call: &str, content: &str) -> Run {
@@ -850,7 +850,7 @@ fn switching_the_workspace_stops_a_check_running_in_the_old_checkout() {
         || f.checks().is_empty(),
     );
     // The setting itself stays for writes in the new checkout.
-    assert!(f.state().auto_checks.contains_key("work"));
+    assert!(f.state().auto_checks().contains_key("work"));
 }
 
 #[test]
@@ -927,7 +927,7 @@ fn a_command_that_looks_like_it_holds_a_secret_is_refused() {
     ]);
     assert_ne!(code, 0);
     assert!(stderr.contains("secret"), "{stderr}");
-    assert!(f.state().auto_checks.is_empty());
+    assert!(f.state().auto_checks().is_empty());
 }
 
 #[test]

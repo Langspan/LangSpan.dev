@@ -113,6 +113,40 @@ pub fn private_dir(path: &std::path::Path) {
     langspan_windows::create_private_directory(path).unwrap();
 }
 
+/// A path `ls-NAME-PID-N` in the system's temporary directory, canonical
+/// (so it matches what the coordinator records on macOS, where `/tmp` is a
+/// link) and unique to this process and call. It isn't created.
+#[allow(dead_code)] // Not every test that includes this module needs one.
+pub fn scratch_path(name: &str) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::fs::canonicalize(std::env::temp_dir())
+        .unwrap()
+        .join(format!(
+            "ls-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ))
+}
+
+/// Runs `langspan --state-dir STATE ARGS` with autostart off and returns
+/// its exit code, stdout and stderr.
+#[allow(dead_code)] // Not every test that includes this module runs the CLI.
+#[track_caller]
+pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(state_dir)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
 #[allow(dead_code)] // Not every test that includes this module checks a process.
 #[cfg(unix)] // Unix only: a signal-0 probe of a Unix process ID.
 pub fn alive(pid: i32) -> bool {

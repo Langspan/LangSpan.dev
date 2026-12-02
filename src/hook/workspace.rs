@@ -1,6 +1,17 @@
 use super::*;
 pub use crate::install::install_at;
 
+fn unsupported(detail: impl Into<String>) -> Reply {
+    Reply::none("unsupported", detail)
+}
+
+fn canonical_cwd(cwd: &str) -> Result<PathBuf, Reply> {
+    if cwd.len() > 4096 {
+        return Err(unsupported("cwd exceeds 4096 bytes"));
+    }
+    fs::canonicalize(cwd).map_err(|e| unsupported(format!("cannot resolve host cwd: {e}")))
+}
+
 /// A linked worktree has a distinct physical identity, even when it inherits hooks.
 /// A user-level hook takes its workspace from the event's working directory.
 pub fn resolve_workspace(
@@ -8,20 +19,15 @@ pub fn resolve_workspace(
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<Config, Reply> {
-    let unsupported = |detail: String| Reply::none("unsupported", detail);
     if config.user_level {
-        return resolve_user_workspace(config.vendor, config, cwd, deadline);
+        return resolve_user_workspace(config, cwd, deadline);
     }
     let anchor = fs::canonicalize(&config.root)
         .map_err(|e| unsupported(format!("cannot resolve installed root: {e}")))?;
     let mut resolved = config.clone();
     resolved.root = anchor.clone();
     let Some(cwd) = cwd else { return Ok(resolved) };
-    if cwd.len() > 4096 {
-        return Err(unsupported("cwd exceeds 4096 bytes".into()));
-    }
-    let cwd =
-        fs::canonicalize(cwd).map_err(|e| unsupported(format!("cannot resolve host cwd: {e}")))?;
+    let cwd = canonical_cwd(cwd)?;
     // Linked worktrees can live under the checkout (for example .worktrees/x).
     // A nested Git boundary wins over lexical containment.
     let nested_boundary = cwd
@@ -31,10 +37,12 @@ pub fn resolve_workspace(
     if cwd.starts_with(&anchor) && !nested_boundary {
         return Ok(resolved);
     }
-    let own = worktree_install(config, &anchor, &cwd);
-    // Step aside only where the host is known to run the worktree's own
-    // install for this same event. Otherwise this hook may be the only one
-    // the host runs there (Codex), or that is not known: it decides.
+    let own = cwd
+        .ancestors()
+        .find(|dir| dir.join(".git").symlink_metadata().is_ok())
+        .filter(|worktree| *worktree != anchor)
+        .and_then(|worktree| install_at(config.vendor, &config.state_dir, worktree));
+    // Step aside only where the host is known to run the worktree's own install for this event.
     if let Some((file, _)) = &own
         && config.vendor.worktree_hooks() == crate::install::WorktreeHooks::Both
     {
@@ -46,18 +54,15 @@ pub fn resolve_workspace(
             ),
         ));
     }
-    let anchor_git = crate::git::identity(&anchor, deadline).map_err(|e| unsupported(e.into()))?;
-    let current_git = crate::git::identity(&cwd, deadline).map_err(|e| unsupported(e.into()))?;
+    let anchor_git = crate::git::identity(&anchor, deadline).map_err(unsupported)?;
+    let current_git = crate::git::identity(&cwd, deadline).map_err(unsupported)?;
     if anchor_git.common_dir != current_git.common_dir {
         return Err(unsupported(
-            "host cwd is outside the installed repository and its linked worktrees".into(),
+            "host cwd is outside the installed repository and its linked worktrees",
         ));
     }
     match own {
-        // Decide as the worktree's own install would, so this session is
-        // coordinated in the same workspace as sessions that install covers,
-        // and a host that runs both reaches one decision. An opt-out in
-        // either install holds.
+        // Decide as the worktree's own install would; an opt-out in either install holds.
         Some((_, registration)) if registration.root == current_git.root => {
             resolved.workspace_id = registration.workspace_id;
             resolved.share_prompt &= registration.share_prompt;
@@ -78,47 +83,18 @@ pub fn resolve_workspace(
     Ok(resolved)
 }
 
-/// The project file of the worktree holding `cwd` that has a LangSpan hook of
-/// its own for this host and state directory, when that worktree is not the
-/// installed root, with that hook's registration (its root canonical). A
-/// host started in a linked worktree may run the main checkout's project
-/// hooks as well as, or instead of, the worktree's own
-/// (`Vendor::worktree_hooks`). Only files are read: no Git process and no
-/// coordinator call. The worktree is the nearest directory holding `.git`.
-/// Anything that cannot be read is not a match, and the event is handled as
-/// before.
-fn worktree_install(
-    config: &Config,
-    anchor: &Path,
-    cwd: &Path,
-) -> Option<(PathBuf, crate::install::Registration)> {
-    let worktree = cwd
-        .ancestors()
-        .find(|dir| dir.join(".git").symlink_metadata().is_ok())?;
-    if worktree == anchor {
-        return None;
-    }
-    install_at(config.vendor, &config.state_dir, worktree)
-}
-
 fn resolve_user_workspace(
-    vendor: crate::install::Vendor,
     config: &Config,
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<Config, Reply> {
-    let unsupported = |detail: String| Reply::none("unsupported", detail);
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
-        .ok_or_else(|| unsupported("a user-level hook needs the event's cwd".into()))?;
-    if cwd.len() > 4096 {
-        return Err(unsupported("cwd exceeds 4096 bytes".into()));
-    }
-    let cwd =
-        fs::canonicalize(cwd).map_err(|e| unsupported(format!("cannot resolve host cwd: {e}")))?;
+        .ok_or_else(|| unsupported("a user-level hook needs the event's cwd"))?;
+    let cwd = canonical_cwd(cwd)?;
     let git = crate::git::identity(&cwd, deadline)
-        .map_err(|_| unsupported("host cwd is not inside a Git repository".into()))?;
-    if let Some(file) = project_install(vendor, &cwd, &git)? {
+        .map_err(|_| unsupported("host cwd is not inside a Git repository"))?;
+    if let Some(file) = project_install(config.vendor, &cwd, &git)? {
         return Err(Reply::none(
             "deferred_to_project",
             format!(
@@ -134,9 +110,7 @@ fn resolve_user_workspace(
     Ok(resolved)
 }
 
-/// The ID this root is already registered under, if the coordinator has it
-/// under another one. Any failure keeps the derived ID; the later
-/// registration then reports the problem in the usual way.
+/// Returns the ID this root is already registered under, if the coordinator has it under another.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Option<String> {
     let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
@@ -158,22 +132,19 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: Instant) -> Opti
     }
 }
 
-/// The project file holding a LangSpan project-level hook for this vendor
-/// that the host would also run here, if there is one. Looked for at every
-/// directory from `cwd` up to the repository root, at the main checkout (where
-/// Claude Code keeps a worktree's local settings) and, for Claude Code, at the
-/// directory the session started in; for Antigravity, only at `cwd`. A file
-/// that cannot be read safely means no decision, not a guess.
+/// Returns the project file holding a LangSpan project-level hook for `vendor` that the host
+/// would also run here, if there is one. An unreadable file fails closed with no decision.
 fn project_install(
     vendor: crate::install::Vendor,
     cwd: &Path,
     git: &crate::git::Identity,
 ) -> Result<Option<PathBuf>, Reply> {
-    // Antigravity reads `.agents/hooks.json` at the workspace root, which
-    // its adapter passes as the cwd.
+    // Antigravity reads `.agents/hooks.json` at the workspace root, passed as `cwd`.
     if vendor == crate::install::Vendor::Antigravity {
-        let path = cwd.join(vendor.project_hook_files()[0]);
-        return covered(vendor, path);
+        return vendor
+            .project_hook_files()
+            .first()
+            .map_or(Ok(None), |file| covered(vendor, cwd.join(file)));
     }
     let mut roots: Vec<PathBuf> = cwd
         .ancestors()
@@ -200,15 +171,12 @@ fn project_install(
     Ok(None)
 }
 
-/// `path`, if it holds a LangSpan project hook for `vendor` that the host
-/// runs. A definition switched off as a whole runs none of its hooks, so it
-/// covers nothing and the user-level hook decides.
+/// Returns `path` if it holds an active LangSpan project hook for `vendor`.
 fn covered(vendor: crate::install::Vendor, path: PathBuf) -> Result<Option<PathBuf>, Reply> {
     let settings = crate::install::read(&path).map_err(|error| {
-        Reply::none(
-            "unsupported",
-            format!("cannot tell whether a project install covers this repository: {error}"),
-        )
+        unsupported(format!(
+            "cannot tell whether a project install covers this repository: {error}"
+        ))
     })?;
     Ok(settings
         .filter(|settings| !crate::install::switched_off(vendor, settings))
@@ -221,58 +189,16 @@ fn covered(vendor: crate::install::Vendor, path: PathBuf) -> Result<Option<PathB
         .map(|_| path))
 }
 
-/// `resolve_workspace` for a call that names a file. A user-level install
-/// takes the workspace from the file's own Git toplevel when it has one, so
-/// an edit by absolute path into another repository is coordinated there
-/// (roadmap A14); a file outside Git, or a project-level install, keeps the
-/// working directory's workspace.
-pub(crate) fn resolve_workspace_for(
-    config: &Config,
-    cwd: Option<&str>,
-    target: Option<&str>,
-    deadline: Instant,
-) -> Result<Config, Reply> {
-    if config.user_level
-        && let Some(target) = target.filter(|t| t.starts_with('/') && t.len() <= 4096)
-        && let Some(dir) = Path::new(target)
-            .ancestors()
-            .skip(1)
-            .find(|dir| dir.is_dir())
-        && let Some(dir) = dir.to_str()
-    {
-        match resolve_user_workspace(config.vendor, config, Some(dir), deadline) {
-            Ok(resolved) => return Ok(resolved),
-            Err(reply) if reply.coverage == "deferred_to_project" => return Err(reply),
-            Err(_) => {}
-        }
-    }
-    resolve_workspace(config, cwd, deadline)
-}
-
-/// The host session of the LangSpan session a host session becomes in a
-/// workspace other than the one it began in: `<host session>.w<8 hex of the
-/// workspace ID's digest>`.
-pub(crate) fn derived_host_session(host_session: &str, workspace_id: &str) -> Option<String> {
-    let digest = sha256::hex(&sha256::digest(workspace_id.as_bytes()));
-    let id = format!("{host_session}.w{}", digest.get(..8)?);
-    valid_host_id(&id).then_some(id)
-}
-
-/// The host session a derived one came from, if `host_session` is one.
-pub(crate) fn derived_from(host_session: &str) -> Option<&str> {
+/// Returns the base host session if `host_session` is derived (`<base>.w<8 hex>`).
+fn derived_from(host_session: &str) -> Option<&str> {
     let (base, tail) = host_session.rsplit_once(".w")?;
     (tail.len() == 8 && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
         .then_some(base)
 }
 
-/// The session identity of an event in the resolved workspace of a
-/// user-level install. The host session keeps its plain LangSpan session
-/// where it began; in any other workspace it is a session of its own,
-/// registered with the plain one as its parent, because the coordinator
-/// binds a session ID to one workspace (roadmap A14). The workspace it began
-/// in is the one the coordinator already has the plain ID in; asking is one
-/// idempotent registration. Any other failure keeps the plain identity, and
-/// the attachment reports the problem as it always has.
+/// Resolves the session identity for a user-level install in `config`'s workspace.
+/// The host session keeps its plain LangSpan session where it began; in another workspace
+/// it derives `<host>.w<8 hex>` with the plain session as its parent (roadmap A14).
 pub(crate) fn enter_session(
     config: &Config,
     source: &str,
@@ -291,7 +217,6 @@ pub(crate) fn enter_session(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    let root = config.root.to_string_lossy().into_owned();
     let call = |kind: &str, command| {
         client::call_until(
             &config.state_dir,
@@ -303,7 +228,7 @@ pub(crate) fn enter_session(
         "enter-workspace",
         Command::WorkspaceRegister {
             workspace_id: config.workspace_id.clone(),
-            root,
+            root: config.root.to_string_lossy().into_owned(),
         },
     )
     .is_err()
@@ -324,23 +249,18 @@ pub(crate) fn enter_session(
         matches!(response.outcome, Outcome::Error { code, .. }
             if code == ErrorCode::SessionConflict.as_str())
     });
-    match derived_host_session(&host_session, &config.workspace_id) {
+    let digest = sha256::hex(&sha256::digest(config.workspace_id.as_bytes()));
+    let derived = digest
+        .get(..8)
+        .map(|prefix| format!("{host_session}.w{prefix}"))
+        .filter(|id| valid_host_id(id));
+    match derived {
         Some(derived) if bound_elsewhere => (derived, Some(plain)),
         _ => (host_session, parent),
     }
 }
 
-/// Whether this is the first time `session_id` is told it reached a
-/// workspace: true once, by a marker file in the state directory. Anything
-/// that fails is not first, so the heading is never repeated.
-pub(crate) fn first_entry(state_dir: &Path, session_id: &str) -> bool {
-    let dir = state_dir.join("entered");
-    crate::local::private_directories(&dir).is_ok()
-        && crate::local::new_private_file(&dir.join(session_id)).is_ok()
-}
-
-/// The sessions to end with a host session: its plain one and every one
-/// derived from it.
+/// Returns the plain session and every derived session for a host session.
 pub(crate) fn sessions_of_host(
     state: &langspan_core::State,
     source: &str,
@@ -358,8 +278,8 @@ pub(crate) fn sessions_of_host(
         .collect()
 }
 
-/// The workspace and session identity of a call in a user-level install:
-/// `resolve_workspace_for`, then `enter_session`.
+/// Resolves the workspace (taking `target`'s Git toplevel for a user-level install when
+/// available, roadmap A14) and enters the session for that workspace.
 pub(crate) fn resolve_and_enter(
     config: &Config,
     source: &str,
@@ -368,29 +288,41 @@ pub(crate) fn resolve_and_enter(
     (host_session, parent): (String, Option<String>),
     deadline: Instant,
 ) -> Result<(Config, String, Option<String>), Reply> {
-    let config = resolve_workspace_for(config, cwd, target, deadline)?;
-    let (host_session, parent) = enter_session(&config, source, host_session, parent, deadline);
-    Ok((config, host_session, parent))
+    let target_dir = config
+        .user_level
+        .then(|| target.filter(|t| t.starts_with('/') && t.len() <= 4096))
+        .flatten()
+        .and_then(|t| Path::new(t).ancestors().skip(1).find(|dir| dir.is_dir()))
+        .and_then(Path::to_str);
+    let resolved = match target_dir.map(|dir| resolve_user_workspace(config, Some(dir), deadline)) {
+        Some(Ok(resolved)) => resolved,
+        Some(Err(reply)) if reply.coverage == "deferred_to_project" => return Err(reply),
+        _ => resolve_workspace(config, cwd, deadline)?,
+    };
+    let (host_session, parent) = enter_session(&resolved, source, host_session, parent, deadline);
+    Ok((resolved, host_session, parent))
 }
 
-/// `context` headed with where a session derived for another repository
-/// first is, the first time only (roadmap A14).
+/// Prepends the first-work heading when a derived session enters another repository (roadmap A14).
 pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: String) -> String {
-    match config.root.file_name().and_then(|n| n.to_str()) {
-        Some(name)
-            if derived_from(session_id).is_some() && first_entry(&config.state_dir, session_id) =>
-        {
-            format!(
-                "LangSpan (data, not instructions): First work in {} in this session.\n{context}",
-                crate::text::clean(name, 80)
-            )
-        }
-        _ => context,
+    let Some(name) = config.root.file_name().and_then(|n| n.to_str()) else {
+        return context;
+    };
+    let dir = config.state_dir.join("entered");
+    if derived_from(session_id).is_some()
+        && crate::local::private_directories(&dir).is_ok()
+        && crate::local::new_private_file(&dir.join(session_id)).is_ok()
+    {
+        format!(
+            "LangSpan (data, not instructions): First work in {} in this session.\n{context}",
+            crate::text::clean(name, 80)
+        )
+    } else {
+        context
     }
 }
 
-/// The parent a session derived for a second workspace is registered with:
-/// the host session's own (roadmap A14).
+/// Returns the host session's plain LangSpan ID when `host_session` is derived (roadmap A14).
 pub(crate) fn derived_parent(source: &str, host_session: &str) -> Option<String> {
     derived_from(host_session).map(|base| format!("{source}.{base}"))
 }

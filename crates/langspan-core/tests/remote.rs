@@ -478,7 +478,7 @@ fn a_briefing_names_a_teammates_work_until_they_go_quiet_or_publication_is_disab
         2_000_005,
     ));
     assert!(state.remote_peers().is_empty());
-    let link = &state.remote_links["work"];
+    let link = &state.remote_links()["work"];
     assert!(
         !link.enabled && !link.withdrawn,
         "the ref is still to be removed"
@@ -560,7 +560,7 @@ fn disabling_keeps_the_sequence_so_enabling_again_never_reuses_one() {
     };
     assert_eq!(decide(&state, &withdrawn, "wd", 32).events.len(), 1);
     ok(run(&mut state, "wd", withdrawn.clone(), 32));
-    assert!(state.remote_links["work"].withdrawn);
+    assert!(state.remote_links()["work"].withdrawn);
     assert!(decide(&state, &withdrawn, "wd2", 33).events.is_empty());
 
     ok(enable(&mut state, "on-again", false));
@@ -639,7 +639,7 @@ fn moving_to_the_branch_namespace_is_recorded_and_publishes_at_once() {
     );
     let (first, signature, _) = outbox(&mut state, 20);
     ok(published(&mut state, "pub-1", first.sequence, &signature));
-    assert!(!state.remote_links["work"].publish_as_branch);
+    assert!(!state.remote_links()["work"].publish_as_branch);
     let (_, _, changed) = outbox(&mut state, 21);
     assert!(!changed, "nothing new to publish");
 
@@ -657,7 +657,7 @@ fn moving_to_the_branch_namespace_is_recorded_and_publishes_at_once() {
         panic!("enabling returns the link")
     };
     assert!(link.publish_as_branch);
-    assert!(state.remote_links["work"].publish_as_branch);
+    assert!(state.remote_links()["work"].publish_as_branch);
     let (next, _, changed) = outbox(&mut state, 31);
     assert!(
         changed,
@@ -740,9 +740,9 @@ fn a_disabled_workspace_records_its_final_withdrawn_publication() {
         5,
     ));
     ok(published(&mut state, "final", 1, "withdrawn"));
-    assert_eq!(state.remote_links["work"].sequence, 1);
+    assert_eq!(state.remote_links()["work"].sequence, 1);
     assert!(
-        !state.remote_links["work"].withdrawn,
+        !state.remote_links()["work"].withdrawn,
         "the ref is still there"
     );
     ok(enable(&mut state, "on", false));

@@ -1,75 +1,137 @@
 //! Claude Code hook adapter: PreToolUse admission and post-tool observation.
 //!
-//! Verified against Claude Code 2.1.331 event shapes (see
-//! `fixtures/claude-code-2.1.331`). The adapter never answers `allow` and
-//! never exits 2. It returns a JSON `deny` only for a known conflict with a
-//! current holder; every other outcome, including failures, is "no decision",
-//! so the host's own permission flow governs. Admission is cooperative and does
-//! not fence the write that the host performs afterwards.
+//! Verified against Claude Code 2.1.331 event shapes (`fixtures/claude-code-2.1.331`).
+//! The adapter never answers `allow` and never exits 2. It returns a JSON `deny` only
+//! for a known conflict with a current holder; every other outcome is "no decision",
+//! so the host's own permission flow governs. Admission is cooperative and does not
+//! fence the write that the host performs afterward.
 
 pub use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
-use crate::hosts::port::Phase;
-pub use crate::hosts::port::{Config, Identities, Reply};
+pub use crate::hosts::port::Config;
+use crate::hosts::port::{Identities, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
-pub use crate::ids::{wire_id, workspace_request_id};
 pub use crate::input::MAX_EVENT_BYTES;
 use langspan_core::ToolResult;
 use serde::Deserialize;
+use serde_json::Value;
 use std::{io::Read, time::Instant};
+
 pub const SUPPORTED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-/// A completed `Read` is recorded as the version the session saw. It is
-/// never admitted or denied.
-pub const READ_TOOL: &str = "Read";
-/// A completed `Grep` shows peers the path it searched (roadmap A13). Its
-/// pattern is never read. It is never admitted or denied.
-pub const SEARCH_TOOL: &str = "Grep";
+/// A completed `Read` is recorded as the version the session saw; never admitted or denied.
+const READ_TOOL: &str = "Read";
+/// A completed `Grep` shows peers the path it searched (roadmap A13); pattern is never read.
+const SEARCH_TOOL: &str = "Grep";
+
 pub fn identities(host_session: &str, tool_use_id: &str) -> Identities {
     crate::hook::identities_for(SOURCE, host_session, tool_use_id)
 }
+
 #[derive(Debug, Deserialize)]
 struct HostEvent {
     hook_event_name: String,
     session_id: Option<String>,
     tool_name: Option<String>,
     tool_use_id: Option<String>,
-    tool_input: Option<serde_json::Value>,
+    tool_input: Option<Value>,
     cwd: Option<String>,
     is_interrupt: Option<bool>,
-    /// A completed `Bash` call's `stdout` and `stderr`, read only for Git
-    /// trouble (issue #83).
-    tool_response: Option<serde_json::Value>,
+    /// A completed `Bash` call's `stdout` and `stderr`, read only for Git trouble (issue #83).
+    tool_response: Option<Value>,
     /// A failed call's message; for `Bash`, `Exit code N` and its output.
     error: Option<String>,
-    /// Present when the event fired inside a subagent or an in-process
-    /// teammate (Claude Code hooks reference, "Common input fields").
+    /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
 }
-/// In-memory parser entry point. CLI stdin is bounded by input::read_stdin_until.
-pub fn run(input: impl Read, config: &Config) -> Reply {
+
+fn unsupported(detail: impl Into<String>) -> Reply {
+    Reply::none("unsupported", detail)
+}
+
+/// Validates host session/tool IDs and resolves subagent identity (`session_id` + `agent_id`).
+fn event_identity(
+    event: &HostEvent,
+    check_tool_id: bool,
+) -> Result<(String, Option<String>, &str), Reply> {
+    let (Some(host_session), Some(tool_use_id)) =
+        (event.session_id.as_deref(), event.tool_use_id.as_deref())
+    else {
+        return Err(unsupported(
+            "missing host tool-call identity; no ID generated",
+        ));
+    };
+    if !valid_host_id(host_session) || (check_tool_id && !valid_host_id(tool_use_id)) {
+        return Err(unsupported(
+            "host session or tool-call identity is outside supported grammar",
+        ));
+    }
+    let (host_session, parent) =
+        crate::hook::own_session(SOURCE, host_session, event.agent_id.as_deref())
+            .ok_or_else(|| unsupported("subagent identity is outside supported grammar"))?;
+    Ok((host_session, parent, tool_use_id))
+}
+
+/// Extracts a file path from `tool_input`, resolves workspace/session, and keys the file.
+fn resolve_file<'a>(
+    event: &'a HostEvent,
+    keys: &[&str],
+    id: (String, Option<String>),
+    config: &Config,
+    deadline: Instant,
+) -> Result<(Config, String, Option<String>, String, &'a Value), Reply> {
+    let input = event
+        .tool_input
+        .as_ref()
+        .ok_or_else(|| unsupported("tool input missing"))?;
+    let file_path = keys
+        .iter()
+        .find_map(|key| input.get(key).and_then(Value::as_str))
+        .ok_or_else(|| unsupported("tool input names no file"))?;
+    let (config, host_session, parent) = crate::hook::resolve_and_enter(
+        config,
+        SOURCE,
+        event.cwd.as_deref(),
+        Some(file_path),
+        id,
+        deadline,
+    )?;
+    let key = file_key(&config.root, event.cwd.as_deref(), file_path).map_err(unsupported)?;
+    Ok((config, host_session, parent, key, input))
+}
+
+/// In-memory parser entry point. CLI stdin is bounded by `input::read_stdin_until`.
+pub(crate) fn run(input: impl Read, config: &Config) -> Reply {
     let Some(deadline) = Instant::now().checked_add(config.budget) else {
         return Reply::none("unknown", "invalid hook deadline");
     };
     run_until(input, config, deadline)
 }
+
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
-    let started = Instant::now();
-    let bytes = match crate::input::read_event(input, "host") {
-        Ok(bytes) => bytes,
-        Err(reply) => return reply,
-    };
-    if from_cursor(&bytes) {
-        return Reply::none(
-            "unsupported",
+    dispatch(input, config, deadline, Instant::now()).unwrap_or_else(|reply| reply)
+}
+
+fn dispatch(
+    input: impl Read,
+    config: &Config,
+    deadline: Instant,
+    started: Instant,
+) -> Result<Reply, Reply> {
+    let bytes = crate::input::read_event(input, "host")?;
+    // Cursor also runs Claude Code's hooks, always sending `cursor_version` in its payload.
+    #[derive(Deserialize)]
+    struct CursorProbe {
+        cursor_version: Option<Value>,
+    }
+    if serde_json::from_slice::<CursorProbe>(&bytes).is_ok_and(|p| p.cursor_version.is_some()) {
+        return Err(unsupported(
             "a Cursor event reached the Claude Code hook (Cursor also runs Claude Code's hooks); nothing was done. For Cursor, run `langspan hooks install cursor`",
-        );
+        ));
     }
     if let Some(reply) = crate::hook::lifecycle_event(&bytes, SOURCE, config, deadline) {
-        return reply;
+        return Ok(reply);
     }
-    let event: HostEvent = match serde_json::from_slice(&bytes) {
-        Ok(event) => event,
-        Err(_) => return Reply::none("unknown", "malformed host event"),
-    };
+    let event: HostEvent = serde_json::from_slice(&bytes)
+        .map_err(|_| Reply::none("unknown", "malformed host event"))?;
     let phase = match event.hook_event_name.as_str() {
         "PreToolUse" => Phase::Pre,
         "PostToolUse" => Phase::Post(ToolResult::Succeeded),
@@ -78,86 +140,41 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
         } else {
             ToolResult::Failed
         }),
-        _ => return Reply::none("unsupported", "unsupported hook phase"),
+        _ => return Err(unsupported("unsupported hook phase")),
     };
-    if event.tool_name.as_deref() == Some(crate::hook::SHELL_TOOL) {
-        return shell(event, phase, config, deadline, started);
-    }
-    if event.tool_name.as_deref() == Some(SEARCH_TOOL) {
-        return grep(event, phase, config, deadline, started);
-    }
-    let phase = match (event.tool_name.as_deref(), phase) {
-        (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => Phase::Read,
-        (Some(READ_TOOL), Phase::Pre) => {
-            return pre_read(event, config, deadline).timed(started);
+    let (tool, phase) = match (event.tool_name.as_deref(), phase) {
+        (Some(crate::hook::SHELL_TOOL), phase) => {
+            return shell(&event, phase, config, deadline, started);
         }
-        (Some(READ_TOOL), _) => {
-            return Reply::none("unsupported", "only a completed Read is recorded");
+        (Some(SEARCH_TOOL), phase) => return grep(&event, phase, config, deadline, started),
+        (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
+        (Some(READ_TOOL), Phase::Pre) => return pre_read(&event, config, deadline, started),
+        (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
+        (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
+        _ => {
+            return Err(unsupported(
+                "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
+            ));
         }
-        (_, phase) => phase,
     };
-    let Some(tool) = event
-        .tool_name
-        .as_deref()
-        .filter(|tool| SUPPORTED_TOOLS.contains(tool) || *tool == READ_TOOL)
-    else {
-        return Reply::none(
-            "unsupported",
-            "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
-        );
-    };
-    let (Some(host_session), Some(tool_use_id)) =
-        (event.session_id.as_deref(), event.tool_use_id.as_deref())
-    else {
-        return Reply::none(
-            "unsupported",
-            "missing host tool-call identity; no ID generated",
-        );
-    };
-    if !valid_host_id(host_session) || !valid_host_id(tool_use_id) {
-        return Reply::none(
-            "unsupported",
-            "host session or tool-call identity is outside supported grammar",
-        );
-    }
-    let (host_session, parent) = match identity(host_session, event.agent_id.as_deref()) {
-        Ok(identity) => identity,
-        Err(reply) => return reply,
-    };
-    let Some(input) = event.tool_input else {
-        return Reply::none("unsupported", "tool input missing");
-    };
+    let (host_session, parent, tool_use_id) = event_identity(&event, true)?;
     // NotebookEdit names its file `notebook_path`; the others `file_path`.
-    let Some(file_path) = ["file_path", "notebook_path"]
-        .into_iter()
-        .find_map(|key| input.get(key).and_then(serde_json::Value::as_str))
-    else {
-        return Reply::none("unsupported", "tool input names no file");
-    };
-    let (config, host_session, parent) = match crate::hook::resolve_and_enter(
-        config,
-        SOURCE,
-        event.cwd.as_deref(),
-        Some(file_path),
+    let (config, host_session, parent, key, input) = resolve_file(
+        &event,
+        &["file_path", "notebook_path"],
         (host_session, parent),
+        config,
         deadline,
-    ) {
-        Ok(entered) => entered,
-        Err(reply) => return reply,
-    };
-    let key = match file_key(&config.root, event.cwd.as_deref(), file_path) {
-        Ok(key) => key,
-        Err(error) => return Reply::none("unsupported", error),
-    };
-    crate::hook::execute(
+    )?;
+    Ok(crate::hook::execute(
         crate::hook::Operation {
             source: SOURCE.into(),
             host_session,
             tool_use_id: tool_use_id.into(),
             tool: tool.into(),
             paths: vec![key.clone()],
-            input_fingerprint: crate::hook::input_fingerprint(tool, &input),
-            edits: replacements(tool, &input)
+            input_fingerprint: crate::hook::input_fingerprint(tool, input),
+            edits: replacements(tool, input)
                 .map(|edit| vec![(key.clone(), edit)])
                 .unwrap_or_default(),
             phase,
@@ -173,39 +190,22 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
         &config,
         deadline,
     )
-    .timed(started)
+    .timed(started))
 }
 
-/// A completed `Grep`: what it searched is recorded as presence.
+/// Records a completed `Grep`'s searched path as presence.
 fn grep(
-    event: HostEvent,
+    event: &HostEvent,
     phase: Phase,
     config: &Config,
     deadline: Instant,
     started: Instant,
-) -> Reply {
+) -> Result<Reply, Reply> {
     if !matches!(phase, Phase::Post(ToolResult::Succeeded)) {
-        return Reply::none("unsupported", "only a completed Grep is recorded");
+        return Err(unsupported("only a completed Grep is recorded"));
     }
-    let (Some(host_session), Some(tool_use_id)) =
-        (event.session_id.as_deref(), event.tool_use_id.as_deref())
-    else {
-        return Reply::none(
-            "unsupported",
-            "missing host tool-call identity; no ID generated",
-        );
-    };
-    if !valid_host_id(host_session) {
-        return Reply::none(
-            "unsupported",
-            "host session or tool-call identity is outside supported grammar",
-        );
-    }
-    let (host_session, parent) = match identity(host_session, event.agent_id.as_deref()) {
-        Ok(identity) => identity,
-        Err(reply) => return reply,
-    };
-    crate::hook::search(
+    let (host_session, parent, tool_use_id) = event_identity(event, false)?;
+    Ok(crate::hook::search(
         SOURCE,
         &host_session,
         parent.as_deref(),
@@ -215,56 +215,29 @@ fn grep(
         config,
         deadline,
     )
-    .timed(started)
+    .timed(started))
 }
 
-/// A `Read` about to run: with `--outline-reads on`, a whole read of a
-/// large indexed file is refused once with its outline (roadmap A11).
-/// Anything else is no decision.
-fn pre_read(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
+/// Refuses a whole read of a large indexed file once with its outline when `--outline-reads on`
+/// (roadmap A11). Anything else is no decision.
+fn pre_read(
+    event: &HostEvent,
+    config: &Config,
+    deadline: Instant,
+    started: Instant,
+) -> Result<Reply, Reply> {
     if !config.outline_reads {
-        return Reply::none("unsupported", "only a completed Read is recorded");
+        return Err(unsupported("only a completed Read is recorded"));
     }
-    let (Some(host_session), Some(tool_use_id)) =
-        (event.session_id.as_deref(), event.tool_use_id.as_deref())
-    else {
-        return Reply::none(
-            "unsupported",
-            "missing host tool-call identity; no ID generated",
-        );
-    };
-    if !valid_host_id(host_session) {
-        return Reply::none(
-            "unsupported",
-            "host session or tool-call identity is outside supported grammar",
-        );
-    }
-    let (host_session, parent) = match identity(host_session, event.agent_id.as_deref()) {
-        Ok(identity) => identity,
-        Err(reply) => return reply,
-    };
-    let Some(input) = event.tool_input.as_ref() else {
-        return Reply::none("unsupported", "tool input missing");
-    };
-    let Some(file_path) = input.get("file_path").and_then(serde_json::Value::as_str) else {
-        return Reply::none("unsupported", "tool input names no file");
-    };
-    let (config, host_session, parent) = match crate::hook::resolve_and_enter(
-        config,
-        SOURCE,
-        event.cwd.as_deref(),
-        Some(file_path),
+    let (host_session, parent, tool_use_id) = event_identity(event, false)?;
+    let (config, host_session, parent, key, input) = resolve_file(
+        event,
+        &["file_path"],
         (host_session, parent),
+        config,
         deadline,
-    ) {
-        Ok(entered) => entered,
-        Err(reply) => return reply,
-    };
-    let key = match file_key(&config.root, event.cwd.as_deref(), file_path) {
-        Ok(key) => key,
-        Err(error) => return Reply::none("unsupported", error),
-    };
-    crate::hook::outline_read(
+    )?;
+    Ok(crate::hook::outline_read(
         SOURCE,
         &host_session,
         parent.as_deref(),
@@ -274,45 +247,18 @@ fn pre_read(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
         &config,
         deadline,
     )
+    .timed(started))
 }
 
-/// Cursor runs the hooks in Claude Code's settings files with its own
-/// payload, which always carries `cursor_version`
-/// (<https://cursor.com/docs/agent/hooks>, "Input (all hooks)";
-/// <https://cursor.com/docs/reference/third-party-hooks>). Claude Code's
-/// payload never does. Acting on such an event would coordinate one Cursor
-/// tool call twice, under two session identities.
-fn from_cursor(bytes: &[u8]) -> bool {
-    #[derive(Deserialize)]
-    struct Probe {
-        cursor_version: Option<serde_json::Value>,
-    }
-    serde_json::from_slice::<Probe>(bytes).is_ok_and(|probe| probe.cursor_version.is_some())
-}
-
-/// The session a tool event belongs to, and its parent's LangSpan session
-/// ID for a subagent. A subagent's tool events carry the parent's
-/// `session_id` and the subagent's own `agent_id`; each subagent is a
-/// session of its own, for edits and shell commands alike.
-fn identity(host_session: &str, agent: Option<&str>) -> Result<(String, Option<String>), Reply> {
-    crate::hook::own_session(SOURCE, host_session, agent).ok_or_else(|| {
-        Reply::none(
-            "unsupported",
-            "subagent identity is outside supported grammar",
-        )
-    })
-}
-
-/// The string replacements an `Edit` or `MultiEdit` states, in order, or the
-/// content a `Write` states. `None` for any other tool or an input of
-/// another shape: the file is held whole and may change on any line.
-fn replacements(tool: &str, input: &serde_json::Value) -> Option<crate::regions::Edit> {
-    let one = |edit: &serde_json::Value| {
+/// Returns the replacements for `Edit`/`MultiEdit` or the content for `Write`.
+/// `None` holds the file whole.
+fn replacements(tool: &str, input: &Value) -> Option<crate::regions::Edit> {
+    let one = |edit: &Value| {
         Some(crate::regions::Replacement {
             old: edit.get("old_string")?.as_str()?.to_owned(),
             new: edit.get("new_string")?.as_str()?.to_owned(),
             replace_all: match edit.get("replace_all") {
-                None | Some(serde_json::Value::Null) => false,
+                None | Some(Value::Null) => false,
                 Some(value) => value.as_bool()?,
             },
         })
@@ -335,52 +281,36 @@ fn replacements(tool: &str, input: &serde_json::Value) -> Option<crate::regions:
     Some(crate::regions::Edit::Replace(list))
 }
 
-/// A `Bash` call: before it, admission when its write set is literal; after
-/// it, success or failure, what it changed ([ADR 0011](../docs/adr/0011-shell-writes.md)).
+/// Handles a `Bash` call: pre-tool admission for literal write sets and post-tool observation
+/// ([ADR 0011](../docs/adr/0011-shell-writes.md)).
 fn shell(
-    event: HostEvent,
+    event: &HostEvent,
     phase: Phase,
     config: &Config,
     deadline: Instant,
     started: Instant,
-) -> Reply {
-    let (Some(host_session), Some(tool_use_id)) =
-        (event.session_id.as_deref(), event.tool_use_id.as_deref())
-    else {
-        return Reply::none(
-            "unsupported",
-            "missing host tool-call identity; no ID generated",
-        );
-    };
-    let Some(command) = event
+) -> Result<Reply, Reply> {
+    let (host_session, parent, tool_use_id) = event_identity(event, true)?;
+    let command = event
         .tool_input
         .as_ref()
         .and_then(|input| input.get("command"))
-        .and_then(serde_json::Value::as_str)
-    else {
-        return Reply::none("unsupported", "Bash input has no command");
-    };
-    if !valid_host_id(host_session) || !valid_host_id(tool_use_id) {
-        return Reply::none(
-            "unsupported",
-            "host session or tool-call identity is outside supported grammar",
-        );
-    }
-    let (host_session, parent) = match identity(host_session, event.agent_id.as_deref()) {
-        Ok(identity) => identity,
-        Err(reply) => return reply,
-    };
-    let (config, host_session, parent) = match crate::hook::resolve_and_enter(
+        .and_then(Value::as_str)
+        .ok_or_else(|| unsupported("Bash input has no command"))?;
+    let (config, host_session, parent) = crate::hook::resolve_and_enter(
         config,
         SOURCE,
         event.cwd.as_deref(),
         None,
         (host_session, parent),
         deadline,
-    ) {
-        Ok(entered) => entered,
-        Err(reply) => return reply,
-    };
+    )?;
+    let background = event
+        .tool_input
+        .as_ref()
+        .and_then(|input| input.get("run_in_background"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let operation = crate::hook::shell_operation(
         SOURCE,
         &host_session,
@@ -389,61 +319,49 @@ fn shell(
         command,
         event.cwd.as_deref(),
         matches!(phase, Phase::Pre),
-        // The command keeps running after the call returns.
-        event
-            .tool_input
-            .as_ref()
-            .and_then(|input| input.get("run_in_background"))
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false),
+        background,
         &config.root,
         true,
         true,
     );
     let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
-    crate::hook::execute_shell(operation, &config, deadline, result).timed(started)
+    Ok(crate::hook::execute_shell(operation, &config, deadline, result).timed(started))
 }
 
-/// A finished `Bash` call's result, as Claude Code 2.1.332 sends it: a
-/// `PostToolUse` has `tool_response.stdout` and `stderr` and no exit status;
-/// a `PostToolUseFailure` has `error`, `Exit code N` then the output (see
-/// `fixtures/claude-code-2.1.332`). An interrupted call has none.
+/// Parses a finished `Bash` call's output from Claude Code 2.1.332 (`fixtures/claude-code-2.1.332`).
+/// Interrupted calls return `None`.
 fn shell_result(
     phase: Phase,
-    response: Option<&serde_json::Value>,
+    response: Option<&Value>,
     error: Option<&str>,
 ) -> Option<crate::hook::ShellResult> {
     match phase {
         Phase::Post(ToolResult::Succeeded) => {
             let response = response?;
-            if response.get("interrupted") == Some(&serde_json::Value::Bool(true)) {
+            if response.get("interrupted") == Some(&Value::Bool(true)) {
                 return None;
             }
-            let text = |key| response.get(key).and_then(serde_json::Value::as_str);
+            let text = |key| {
+                response
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+            };
             Some(crate::hook::ShellResult {
                 exit: None,
-                output: format!(
-                    "{}\n{}",
-                    text("stdout").unwrap_or_default(),
-                    text("stderr").unwrap_or_default()
-                ),
+                output: format!("{}\n{}", text("stdout"), text("stderr")),
             })
         }
         Phase::Post(ToolResult::Failed) => {
             let error = error?;
-            let stated = error
+            let (exit, output) = error
                 .strip_prefix("Exit code ")
                 .and_then(|rest| rest.split_once('\n'))
-                .and_then(|(code, output)| Some((code.parse::<i32>().ok()?, output)));
-            Some(match stated {
-                Some((code, output)) => crate::hook::ShellResult {
-                    exit: Some(code),
-                    output: output.into(),
-                },
-                None => crate::hook::ShellResult {
-                    exit: None,
-                    output: error.into(),
-                },
+                .and_then(|(code, output)| Some((Some(code.parse::<i32>().ok()?), output)))
+                .unwrap_or((None, error));
+            Some(crate::hook::ShellResult {
+                exit,
+                output: output.into(),
             })
         }
         _ => None,
@@ -454,6 +372,7 @@ fn shell_result(
 mod tests {
     use super::*;
     use crate::hook::{REASON_LIMIT, deny};
+    use crate::ids::wire_id;
     use langspan_core::Conflict;
     use std::fs;
 
@@ -524,7 +443,7 @@ mod tests {
                     .tool_input
                     .unwrap()
                     .get("file_path")
-                    .and_then(serde_json::Value::as_str)
+                    .and_then(Value::as_str)
                     .unwrap()
                     .starts_with("/work/demo/")
             );
@@ -546,7 +465,7 @@ mod tests {
             regions: Vec::new(),
         }];
         let reply = deny(&holders, &[]);
-        let value: serde_json::Value = serde_json::from_str(&reply.stdout).unwrap();
+        let value: Value = serde_json::from_str(&reply.stdout).unwrap();
         let output = &value["hookSpecificOutput"];
         assert_eq!(output["permissionDecision"], "deny");
         assert_eq!(output["hookEventName"], "PreToolUse");
@@ -599,8 +518,7 @@ mod tests {
                 paths: vec!["src/lib.rs".into()],
                 regions: theirs,
             }];
-            let value: serde_json::Value =
-                serde_json::from_str(&deny(&holders, ours).stdout).unwrap();
+            let value: Value = serde_json::from_str(&deny(&holders, ours).stdout).unwrap();
             value["hookSpecificOutput"]["permissionDecisionReason"]
                 .as_str()
                 .unwrap()

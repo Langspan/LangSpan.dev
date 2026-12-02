@@ -70,16 +70,13 @@ pub struct Reversal {
     pub line: u32,
 }
 
-fn invalid(message: &str) -> CoreError {
-    error("invalid_decision", message)
-}
-
 /// Whether `decision` is one a store may hold: a request ID, one line of
 /// text of 1 to `NOTE_BYTES`, one to `DECISION_PATHS` sorted files, and at
 /// least one line to keep or avoid, at most `DECISION_LINES` of each, each
 /// of 1 to `DECISION_LINE_BYTES` with something other than whitespace in
 /// it, once, with no line break or control character other than a tab.
 pub fn validate_standing_decision(decision: &StandingDecision) -> Result<(), CoreError> {
+    let invalid = |msg| error("invalid_decision", msg);
     validate_request_id(&decision.decision_id)?;
     if decision.text.trim().is_empty()
         || decision.text.len() > NOTE_BYTES
@@ -89,7 +86,7 @@ pub fn validate_standing_decision(decision: &StandingDecision) -> Result<(), Cor
     }
     if decision.paths.is_empty()
         || decision.paths.len() > DECISION_PATHS
-        || !decision.paths.iter().is_sorted_by(|a, b| a < b)
+        || !decision.paths.is_sorted_by(|a, b| a < b)
     {
         return Err(invalid("A decision names 1 to 8 files, sorted, each once"));
     }
@@ -126,28 +123,17 @@ pub fn validate_standing_decision(decision: &StandingDecision) -> Result<(), Cor
     Ok(())
 }
 
-/// A file's lines without their terminators (`\n` or `\r\n`).
-fn lines_of(content: &str) -> impl Iterator<Item = &str> {
+/// One-based line numbers of `content` matching `wanted` (without `\n` or `\r\n`).
+fn line_numbers(content: &str, wanted: &str) -> Vec<u32> {
     content
         .split_inclusive('\n')
-        .map(|line| line.strip_suffix('\n').unwrap_or(line))
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-}
-
-/// How many lines of `content` are `wanted`, and the one-based number of
-/// the `nth` (zero-based) of them.
-fn occurrences(content: &str, wanted: &str, nth: usize) -> (usize, Option<u32>) {
-    let mut count = 0;
-    let mut at = None;
-    for (index, line) in lines_of(content).enumerate() {
-        if line == wanted {
-            if count == nth {
-                at = u32::try_from(index + 1).ok();
-            }
-            count += 1;
-        }
-    }
-    (count, at)
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let line = line.strip_suffix('\n').unwrap_or(line);
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            (line == wanted).then(|| u32::try_from(index + 1).unwrap_or(0))
+        })
+        .collect()
 }
 
 /// The lines of `decision` that a write of `path` reverses, `before` being
@@ -162,37 +148,32 @@ pub fn reversals(
     before: Option<&str>,
     after: &str,
 ) -> Vec<Reversal> {
-    if decision.paths.binary_search(&path.to_owned()).is_err() {
+    if !decision.paths.iter().any(|p| p == path) {
         return Vec::new();
     }
     let before = before.unwrap_or("");
-    let mut found = Vec::new();
-    for line in &decision.keep {
-        let (was, _) = occurrences(before, line, usize::MAX);
-        let (now, _) = occurrences(after, line, usize::MAX);
-        if now < was {
-            // The first copy past those that remain.
-            let (_, at) = occurrences(before, line, now);
-            found.push((ReversalKind::Keep, line, at));
+    let mut out = Vec::new();
+    for (kind, lines) in [
+        (ReversalKind::Keep, &decision.keep),
+        (ReversalKind::Avoid, &decision.avoid),
+    ] {
+        for line in lines {
+            let (was, now) = (line_numbers(before, line), line_numbers(after, line));
+            let at = match kind {
+                ReversalKind::Keep if now.len() < was.len() => was.get(now.len()).copied(),
+                ReversalKind::Avoid if now.len() > was.len() => now.get(was.len()).copied(),
+                _ => continue,
+            };
+            out.push(Reversal {
+                decision_id: decision.decision_id.clone(),
+                path: path.to_owned(),
+                kind,
+                text: line.clone(),
+                line: at.unwrap_or(0),
+            });
         }
     }
-    for line in &decision.avoid {
-        let (was, _) = occurrences(before, line, usize::MAX);
-        let (now, at) = occurrences(after, line, was);
-        if now > was {
-            found.push((ReversalKind::Avoid, line, at));
-        }
-    }
-    found
-        .into_iter()
-        .map(|(kind, line, at)| Reversal {
-            decision_id: decision.decision_id.clone(),
-            path: path.to_owned(),
-            kind,
-            text: line.clone(),
-            line: at.unwrap_or(0),
-        })
-        .collect()
+    out
 }
 
 /// At most this many decisions are held per workspace, newest first; the

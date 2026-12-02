@@ -5,6 +5,7 @@
 //! coordinator never decides from an unchecked rule.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use crate::{ChangeKind, CoreError, ErrorCode, error, is_hex_digest};
 
@@ -16,12 +17,13 @@ pub const CONFLICT_TABLE: &str = include_str!("../conflict-table.txt");
 /// table itself, so applying it changes no state once the digest is valid.
 pub(crate) fn apply_loaded(sha256: &str) -> Result<(), CoreError> {
     if is_hex_digest(sha256, 64) {
-        return Ok(());
+        Ok(())
+    } else {
+        Err(error(
+            "invalid_event",
+            "A conflict table's SHA-256 is 64 hexadecimal characters",
+        ))
     }
-    Err(error(
-        "invalid_event",
-        "A conflict table's SHA-256 is 64 hexadecimal characters",
-    ))
 }
 
 /// How the changed key stands to the written one.
@@ -76,8 +78,8 @@ pub struct ConflictTable {
     cells: BTreeMap<Cell, Composition>,
 }
 
-fn invalid(line: Option<usize>, message: &str) -> CoreError {
-    let at = line.map_or(String::new(), |line| format!(" line {line}:"));
+fn invalid(line: Option<usize>, message: impl fmt::Display) -> CoreError {
+    let at = line.map_or(String::new(), |n| format!(" line {n}:"));
     error(
         ErrorCode::InvalidConflictTable.as_str(),
         &format!("The conflict table is refused:{at} {message}"),
@@ -85,17 +87,14 @@ fn invalid(line: Option<usize>, message: &str) -> CoreError {
 }
 
 fn parse<T: Copy>(names: &[(&str, T)], token: &str) -> Option<T> {
-    names
-        .iter()
-        .find(|(name, _)| *name == token)
-        .map(|(_, value)| *value)
+    names.iter().find(|(n, _)| *n == token).map(|(_, v)| *v)
 }
 
 fn name<T: Copy + PartialEq>(names: &[(&'static str, T)], value: T) -> &'static str {
     names
         .iter()
-        .find(|(_, known)| *known == value)
-        .map_or("?", |(name, _)| name)
+        .find(|(_, v)| *v == value)
+        .map_or("?", |(n, _)| n)
 }
 
 fn describe((relation, recorded, write): Cell) -> String {
@@ -118,18 +117,17 @@ impl ConflictTable {
     /// six stale write kinds, then a row per relation and recorded kind. Text
     /// after `#` is a comment.
     pub fn load(text: &str) -> Result<Self, CoreError> {
-        let mut rows = text
-            .lines()
-            .enumerate()
-            .map(|(index, line)| (index + 1, line.split('#').next().unwrap_or_default()))
-            .map(|(number, line)| (number, line.split_whitespace().collect::<Vec<_>>()))
-            .filter(|(_, tokens)| !tokens.is_empty());
+        let mut rows = text.lines().enumerate().filter_map(|(index, line)| {
+            let tokens: Vec<_> = line.split('#').next()?.split_whitespace().collect();
+            (!tokens.is_empty()).then_some((index + 1, tokens))
+        });
         let Some((header_line, header)) = rows.next() else {
             return Err(invalid(None, "it has no rows; ship the table of ADR 0043"));
         };
         let columns = Self::columns(header_line, &header)?;
         let mut cells: BTreeMap<Cell, (Composition, usize)> = BTreeMap::new();
         for (number, tokens) in rows {
+            let bad = |msg: fmt::Arguments<'_>| invalid(Some(number), msg);
             let [relation, recorded, results @ ..] = tokens.as_slice() else {
                 return Err(invalid(
                     Some(number),
@@ -137,42 +135,35 @@ impl ConflictTable {
                 ));
             };
             let relation = parse(&RELATIONS, relation).ok_or_else(|| {
-                invalid(
-                    Some(number),
-                    &format!("{relation:?} is not same, encloses, enclosed or disjoint"),
-                )
+                bad(format_args!(
+                    "{relation:?} is not same, encloses, enclosed or disjoint"
+                ))
             })?;
-            let recorded = parse(&KINDS, recorded).ok_or_else(|| {
-                invalid(Some(number), &format!("{recorded:?} is not a change kind"))
-            })?;
+            let recorded = parse(&KINDS, recorded)
+                .ok_or_else(|| bad(format_args!("{recorded:?} is not a change kind")))?;
             if results.len() != columns.len() {
-                return Err(invalid(
-                    Some(number),
-                    &format!("{} results for {} columns", results.len(), columns.len()),
-                ));
+                return Err(bad(format_args!(
+                    "{} results for {} columns",
+                    results.len(),
+                    columns.len()
+                )));
             }
-            for (write, result) in columns.iter().zip(results) {
-                let cell = (relation, recorded, *write);
+            for (&write, result) in columns.iter().zip(results) {
+                let cell = (relation, recorded, write);
                 let composition = parse(&COMPOSITIONS, result).ok_or_else(|| {
-                    invalid(
-                        Some(number),
-                        &format!("{result:?} is not commute, rekey or conflict"),
-                    )
+                    bad(format_args!("{result:?} is not commute, rekey or conflict"))
                 })?;
                 if composition == Composition::Rekey && recorded != ChangeKind::Rename {
-                    return Err(invalid(
-                        Some(number),
-                        &format!(
-                            "{} is rekey, but only a recorded rename can rekey",
-                            describe(cell)
-                        ),
-                    ));
+                    return Err(bad(format_args!(
+                        "{} is rekey, but only a recorded rename can rekey",
+                        describe(cell)
+                    )));
                 }
                 if let Some((_, first)) = cells.insert(cell, (composition, number)) {
-                    return Err(invalid(
-                        Some(number),
-                        &format!("{} is given twice, first on line {first}", describe(cell)),
-                    ));
+                    return Err(bad(format_args!(
+                        "{} is given twice, first on line {first}",
+                        describe(cell)
+                    )));
                 }
             }
         }
@@ -183,17 +174,14 @@ impl ConflictTable {
                     if !cells.contains_key(&cell) {
                         return Err(invalid(
                             None,
-                            &format!("{} is missing; add it", describe(cell)),
+                            format_args!("{} is missing; add it", describe(cell)),
                         ));
                     }
                 }
             }
         }
         Ok(Self {
-            cells: cells
-                .into_iter()
-                .map(|(cell, (composition, _))| (cell, composition))
-                .collect(),
+            cells: cells.into_iter().map(|(cell, (c, _))| (cell, c)).collect(),
         })
     }
 
@@ -212,13 +200,13 @@ impl ConflictTable {
                 let parsed = parse(&KINDS, kind).ok_or_else(|| {
                     invalid(
                         Some(number),
-                        &format!("column {kind:?} is not a change kind"),
+                        format_args!("column {kind:?} is not a change kind"),
                     )
                 })?;
                 if !seen.insert(parsed) {
                     return Err(invalid(
                         Some(number),
-                        &format!("column {kind} is given twice"),
+                        format_args!("column {kind} is given twice"),
                     ));
                 }
                 Ok(parsed)

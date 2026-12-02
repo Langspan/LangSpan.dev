@@ -183,7 +183,7 @@ fn record_with(
 
 fn waiting(state: &State, session: &str) -> Vec<CheckNotice> {
     state
-        .check_notices
+        .check_notices()
         .get(session)
         .cloned()
         .unwrap_or_default()
@@ -194,11 +194,11 @@ fn the_wider_command_is_stored_with_the_check_and_needs_a_name_of_its_own() {
     let mut state = ready();
     let outcome = enable(&mut state, wider("all"));
     assert!(matches!(outcome, Outcome::AutoCheck { .. }), "{outcome:?}");
-    let check = &state.auto_checks["work"];
+    let check = &state.auto_checks()["work"];
     assert_eq!(check.on_interface_change, wider("all"));
     // Replacing it with none removes it.
     enable(&mut state, None);
-    assert_eq!(state.auto_checks["work"].on_interface_change, None);
+    assert_eq!(state.auto_checks()["work"].on_interface_change, None);
     // The same name as the regular check, an empty command or a time limit
     // out of range is refused, and nothing changes.
     for bad in [
@@ -222,7 +222,7 @@ fn the_wider_command_is_stored_with_the_check_and_needs_a_name_of_its_own() {
             "{bad:?}: {outcome:?}"
         );
     }
-    assert_eq!(state.auto_checks["work"].on_interface_change, None);
+    assert_eq!(state.auto_checks()["work"].on_interface_change, None);
 }
 
 #[test]
@@ -234,9 +234,9 @@ fn a_check_enabled_before_wider_checks_existed_still_replays() {
     }))
     .unwrap();
     apply(&mut state, &event).unwrap();
-    assert_eq!(state.auto_checks["work"].on_interface_change, None);
+    assert_eq!(state.auto_checks()["work"].on_interface_change, None);
     // And a check without one is written as it was before.
-    let written = serde_json::to_value(&state.auto_checks["work"]).unwrap();
+    let written = serde_json::to_value(&state.auto_checks()["work"]).unwrap();
     assert!(written.get("on_interface_change").is_none(), "{written}");
 }
 

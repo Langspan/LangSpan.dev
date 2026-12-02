@@ -206,7 +206,7 @@ pub fn permanent(said: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-/// Git's words, labelled as Git's, for an error message.
+/// Git's words, labeled as Git's, for an error message.
 fn quoted(said: &str) -> String {
     if said.is_empty() {
         String::new()

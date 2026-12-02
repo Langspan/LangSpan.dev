@@ -133,7 +133,7 @@ pub type Planner<'a> = dyn Fn(Option<&[u8]>) -> Result<Vec<u8>, crate::Error> + 
 /// false when the new content already matched, so nothing was written.
 ///
 /// What is left is the moment between that last read and the rename. With
-/// no lock that the hosts honour, it can be made short but not closed.
+/// no lock that the hosts honor, it can be made short but not closed.
 pub fn write_planned(
     path: &Path,
     from: Option<&[u8]>,

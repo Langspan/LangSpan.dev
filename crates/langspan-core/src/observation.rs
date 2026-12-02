@@ -327,70 +327,55 @@ impl CheckoutRun {
 }
 
 /// Whether an active, unexpired lease of this workspace holds `path`.
-fn leased(state: &State, workspace_id: &str, path: &str, now_ms: u64) -> bool {
+fn leased(state: &State, workspace: &str, path: &str, now_ms: u64) -> bool {
     state.leases.values().any(|lease| {
-        lease.workspace_id == workspace_id
-            && lease.status == LeaseStatus::Active
-            && lease.generation == state.generation
-            && lease.expires_at_ms > now_ms
+        lease.workspace_id == workspace
+            && live_lease(state, lease, now_ms)
             && lease.paths.iter().any(|held| held == path)
     })
 }
 
-/// Whether a session of this workspace reported reading or writing the file
-/// at this version.
-fn explained(state: &State, workspace_id: &str, file: &ObservedFile) -> bool {
+/// Whether any session of `workspace` has a recorded known file version
+/// matching `pred`.
+fn any_known(state: &State, workspace: &str, pred: impl Fn(&KnownVersion) -> bool) -> bool {
     state
         .sessions
         .values()
-        .filter(|session| session.workspace_id == workspace_id)
+        .filter(|session| session.workspace_id == workspace)
         .filter_map(|session| state.activity.get(&session.session_id))
-        .any(|activity| {
-            activity
-                .known
-                .iter()
-                .any(|known| known.path == file.path && known.state == file.state)
-        })
+        .flat_map(|activity| &activity.known)
+        .any(pred)
 }
 
 /// Whether a session of this workspace reported reading or writing the file
-/// at or after `from_ms`, at any version.
-fn reported_since(state: &State, workspace_id: &str, path: &str, from_ms: u64) -> bool {
-    state
-        .sessions
-        .values()
-        .filter(|session| session.workspace_id == workspace_id)
-        .filter_map(|session| state.activity.get(&session.session_id))
-        .any(|activity| {
-            activity
-                .known
-                .iter()
-                .any(|known| known.path == path && known.at_ms >= from_ms)
-        })
+/// at this version.
+fn explained(state: &State, workspace: &str, file: &ObservedFile) -> bool {
+    any_known(state, workspace, |k| {
+        k.path == file.path && k.state == file.state
+    })
 }
 
 /// The Codex sessions registered in this workspace in this generation, most
 /// recently active first. An ended or exited one is kept: Codex reports no
 /// session end, and a resumed session is a new process.
-fn codex_sessions(state: &State, workspace_id: &str) -> Vec<String> {
+fn codex_sessions(state: &State, workspace: &str) -> Vec<String> {
     let mut sessions: Vec<(u64, &str)> = state
         .sessions
         .values()
-        .filter(|session| {
-            session.workspace_id == workspace_id
-                && session.generation == state.generation
-                && session
-                    .session_id
+        .filter(|s| {
+            s.workspace_id == workspace
+                && s.generation == state.generation
+                && s.session_id
                     .split_once('.')
                     .is_some_and(|(host, _)| host == CODEX_HOST)
         })
-        .map(|session| {
+        .map(|s| {
             let last = state
                 .activity
-                .get(&session.session_id)
-                .filter(|activity| activity.generation == state.generation)
-                .map_or(0, |activity| activity.last_ms);
-            (last, session.session_id.as_str())
+                .get(&s.session_id)
+                .filter(|a| a.generation == state.generation)
+                .map_or(0, |a| a.last_ms);
+            (last, s.session_id.as_str())
         })
         .collect();
     sessions.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
@@ -413,12 +398,12 @@ fn still_unexplained(state: &State, change: &UncoordinatedChange) -> Vec<String>
 /// briefing horizon, with a file still unexplained. Newest first.
 fn held_uncoordinated<'a>(
     state: &'a State,
-    workspace_id: &str,
+    workspace: &str,
     now_ms: u64,
 ) -> impl Iterator<Item = &'a UncoordinatedChange> {
     state
         .uncoordinated
-        .get(workspace_id)
+        .get(workspace)
         .map(Vec::as_slice)
         .unwrap_or(&[])
         .iter()
@@ -463,57 +448,52 @@ fn validate_uncoordinated(state: &State, change: &UncoordinatedChange) -> Result
         &change.workspace_id,
         change.generation,
     )?;
-    if change.files.is_empty()
-        || change.files.len() > MAX_UNCOORDINATED_FILES
-        || normalized_files(&change.files)? != change.files
-        || change.sessions.is_empty()
-        || change.sessions.len() > MAX_UNCOORDINATED_SESSIONS
-        || change.sessions.iter().any(|session| {
-            state
-                .sessions
-                .get(session)
-                .is_none_or(|known| known.workspace_id != change.workspace_id)
-        })
-    {
-        return Err(error(
-            "invalid_event",
-            &format!(
-                "An uncoordinated change names 1 to {MAX_UNCOORDINATED_FILES} sorted, unique files and 1 to {MAX_UNCOORDINATED_SESSIONS} sessions of its workspace"
-            ),
-        ));
-    }
-    Ok(())
+    ensure(
+        !change.files.is_empty()
+            && change.files.len() <= MAX_UNCOORDINATED_FILES
+            && normalized_files(&change.files)? == change.files
+            && !change.sessions.is_empty()
+            && change.sessions.len() <= MAX_UNCOORDINATED_SESSIONS
+            && change.sessions.iter().all(|session| {
+                state
+                    .sessions
+                    .get(session)
+                    .is_some_and(|known| known.workspace_id == change.workspace_id)
+            }),
+        "invalid_event",
+        &format!(
+            "An uncoordinated change names 1 to {MAX_UNCOORDINATED_FILES} sorted, unique files and 1 to {MAX_UNCOORDINATED_SESSIONS} sessions of its workspace"
+        ),
+    )
 }
 
-/// A write was recorded in the workspace: its write generation moves on, so
-/// no check result is compared with one from before it to learn which tests
-/// flip.
-fn wrote_in(state: &mut State, workspace_id: &str, session_id: Option<&str>) {
-    classes::wrote(state, workspace_id, session_id);
+pub(crate) fn ensure(ok: bool, code: &str, message: &str) -> Result<(), CoreError> {
+    ok.then_some(()).ok_or_else(|| error(code, message))
+}
+
+/// Whether `reference` is a valid `refs/heads/` branch name within size and
+/// character bounds.
+pub(crate) fn is_branch_ref(reference: &str) -> bool {
+    reference.len() <= 512
+        && !reference.chars().any(char::is_control)
+        && reference
+            .strip_prefix("refs/heads/")
+            .is_some_and(|name| !name.is_empty())
 }
 
 fn validate_workspace_git(state: &State, git: &WorkspaceGit) -> Result<(), CoreError> {
     validate_id(&git.workspace_id, "workspace ID")?;
     validate_id(&git.repository_id, "repository ID")?;
-    if !state.workspaces.contains_key(&git.workspace_id) {
-        return Err(error(
-            "workspace_not_found",
-            "Register the workspace before recording its repository",
-        ));
-    }
-    if let Some(reference) = &git.branch_ref
-        && (reference.len() > 512
-            || reference.chars().any(char::is_control)
-            || !reference
-                .strip_prefix("refs/heads/")
-                .is_some_and(|name| !name.is_empty()))
-    {
-        return Err(error(
-            "invalid_branch_ref",
-            "A workspace branch is a nonempty refs/heads/ name, at most 512 bytes without control characters",
-        ));
-    }
-    Ok(())
+    ensure(
+        state.workspaces.contains_key(&git.workspace_id),
+        "workspace_not_found",
+        "Register the workspace before recording its repository",
+    )?;
+    ensure(
+        git.branch_ref.as_deref().is_none_or(is_branch_ref),
+        "invalid_branch_ref",
+        "A workspace branch is a nonempty refs/heads/ name, at most 512 bytes without control characters",
+    )
 }
 
 #[allow(clippy::too_many_arguments, clippy::ptr_arg)]
@@ -587,11 +567,10 @@ pub(crate) fn decide_observe_workspace_git(
         branch_ref: branch_ref.clone(),
     };
     validate_workspace_git(state, &git)?;
-    let events = if state.workspace_git.get(workspace_id) == Some(&git) {
-        Vec::new()
-    } else {
-        vec![Event::WorkspaceGitObserved { git: git.clone() }]
-    };
+    let events = (state.workspace_git.get(workspace_id) != Some(&git))
+        .then(|| Event::WorkspaceGitObserved { git: git.clone() })
+        .into_iter()
+        .collect();
     Ok(Decision {
         events,
         outcome: Outcome::WorkspaceGit { git },
@@ -607,41 +586,35 @@ pub(crate) fn decide_observe_scan(
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
     let held = state.scan_failures.get(workspace_id);
-    let mut events = match failure {
-        Some(detail) => {
-            let detail: String = detail
-                .chars()
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .take(200)
-                .collect();
-            // The same failure repeated is one fact, not many.
-            if held.is_some_and(|held| held.detail == detail && held.generation == state.generation)
-            {
-                Vec::new()
-            } else {
-                vec![Event::ScanFailed {
-                    failure: ScanFailure {
-                        workspace_id: workspace_id.clone(),
-                        detail,
-                        at_ms: now_ms,
-                        generation: state.generation,
-                    },
-                }]
-            }
+    let mut events = Vec::new();
+    if let Some(detail) = failure {
+        let detail: String = detail
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(200)
+            .collect();
+        // The same failure repeated is one fact, not many.
+        if !held.is_some_and(|h| h.detail == detail && h.generation == state.generation) {
+            events.push(Event::ScanFailed {
+                failure: ScanFailure {
+                    workspace_id: workspace_id.clone(),
+                    detail,
+                    at_ms: now_ms,
+                    generation: state.generation,
+                },
+            });
         }
-        None if held.is_some() => vec![Event::ScanRecovered {
-            workspace_id: workspace_id.clone(),
-        }],
-        None => Vec::new(),
-    };
-    // Coverage is of the last completed scan: a failed attempt
-    // leaves it as it was, and an unchanged one is not a new fact.
-    if failure.is_none() {
-        let coverage = coverage
-            .clone()
-            .filter(|coverage| coverage != &ScanCoverage::default());
-        if let Some(coverage) = &coverage {
-            validate_coverage(coverage)?;
+    } else {
+        if held.is_some() {
+            events.push(Event::ScanRecovered {
+                workspace_id: workspace_id.clone(),
+            });
+        }
+        // Coverage is of the last completed scan: a failed attempt
+        // leaves it as it was, and an unchanged one is not a new fact.
+        let coverage = coverage.clone().filter(|c| c != &ScanCoverage::default());
+        if let Some(c) = &coverage {
+            validate_coverage(c)?;
         }
         if state.scan_coverage.get(workspace_id) != coverage.as_ref() {
             events.push(Event::ScanCoverageObserved {
@@ -809,19 +782,22 @@ pub(crate) fn decide_observe_uncoordinated(
         .filter(|file| {
             !leased(state, workspace_id, &file.path, now_ms)
                 && !explained(state, workspace_id, file)
-                && !scanned_from_ms
-                    .is_some_and(|from| reported_since(state, workspace_id, &file.path, from))
+                && !scanned_from_ms.is_some_and(|from| {
+                    any_known(state, workspace_id, |k| {
+                        k.path == file.path && k.at_ms >= from
+                    })
+                })
         })
         .take(MAX_UNCOORDINATED_FILES)
         .collect();
     // A Codex session already named in a notice still held is not
     // named again: one notice per session until it ages out.
-    let named: BTreeSet<&str> = held_uncoordinated(state, workspace_id, now_ms)
-        .flat_map(|change| change.sessions.iter().map(String::as_str))
-        .collect();
-    let sessions = if unexplained.is_empty() {
+    let sessions: Vec<String> = if unexplained.is_empty() {
         Vec::new()
     } else {
+        let named: BTreeSet<&str> = held_uncoordinated(state, workspace_id, now_ms)
+            .flat_map(|change| change.sessions.iter().map(String::as_str))
+            .collect();
         codex_sessions(state, workspace_id)
             .into_iter()
             .filter(|session| !named.contains(session.as_str()))
@@ -870,47 +846,37 @@ pub(crate) fn apply_operation_observed(
         validate_id(id, label)?;
     }
     validate_canonical_paths(&observation.paths)?;
-    if observation.workspace_id != session.workspace_id
-        || observation.generation != state.generation
-    {
-        return Err(error(
-            "invalid_event",
-            "Observation must match its session's workspace and the current generation",
-        ));
-    }
-    if let Some(lease) = observation
+    ensure(
+        observation.workspace_id == session.workspace_id
+            && observation.generation == state.generation,
+        "invalid_event",
+        "Observation must match its session's workspace and the current generation",
+    )?;
+    let lease = observation
         .lease_id
         .as_ref()
-        .and_then(|id| state.leases.get(id))
-        && lease.session_id != observation.session_id
-    {
-        return Err(error(
-            "invalid_event",
-            "Observation names another session's admission",
-        ));
-    }
+        .and_then(|id| state.leases.get(id));
+    ensure(
+        lease.is_none_or(|l| l.session_id == observation.session_id),
+        "invalid_event",
+        "Observation names another session's admission",
+    )?;
     // Observations grant nothing. Older versions classified scope and
     // same-session holders differently; preserve those historical
     // decisions rather than rejecting an existing event log.
     if observation.result == ToolResult::Succeeded {
+        let located: Vec<_> = observation
+            .paths
+            .iter()
+            .map(|path| located_symbols(lease, path))
+            .collect();
         if !observation.paths.is_empty() {
-            wrote_in(
+            classes::wrote(
                 state,
                 &observation.workspace_id,
                 Some(&observation.session_id),
             );
         }
-        let located: Vec<_> = {
-            let lease = observation
-                .lease_id
-                .as_ref()
-                .and_then(|id| state.leases.get(id));
-            observation
-                .paths
-                .iter()
-                .map(|path| located_symbols(lease, path))
-                .collect()
-        };
         let activity = activity_mut(state, &observation.session_id);
         activity.wrote_since_boundary |= !observation.paths.is_empty();
         // The file is no longer the version the session knew. Until
@@ -943,12 +909,11 @@ pub(crate) fn apply_operation_observed(
 /// The names of the definitions `lease` located its edit of `path` in, or
 /// `None` when any part of it was not placed in one.
 fn located_symbols(lease: Option<&Lease>, path: &str) -> Option<BTreeSet<String>> {
-    let regions = &lease?
+    lease?
         .regions
         .iter()
         .find(|held| held.path == path)?
-        .regions;
-    regions
+        .regions
         .iter()
         .map(|region| match region {
             Region::Symbol { key, .. } => key.last().cloned(),
@@ -974,6 +939,12 @@ fn record_written_symbols(
             activity.wrote_symbols.remove(path);
         }
     }
+}
+
+fn prepend_bounded<T>(map: &mut BTreeMap<String, Vec<T>>, key: String, item: T, limit: usize) {
+    let list = map.entry(key).or_default();
+    list.insert(0, item);
+    list.truncate(limit);
 }
 
 pub(crate) fn apply_workspace_git_observed(
@@ -1053,12 +1024,12 @@ pub(crate) fn apply_checkout_changed(
     change: &CheckoutChange,
 ) -> Result<(), CoreError> {
     validate_checkout(state, change)?;
-    let changes = state
-        .checkouts
-        .entry(change.workspace_id.clone())
-        .or_default();
-    changes.insert(0, change.clone());
-    changes.truncate(MAX_CHECKOUTS);
+    prepend_bounded(
+        &mut state.checkouts,
+        change.workspace_id.clone(),
+        change.clone(),
+        MAX_CHECKOUTS,
+    );
     Ok(())
 }
 
@@ -1086,8 +1057,9 @@ pub(crate) fn apply_checkout_run_observed(
         .collect();
     let mut index = 0;
     runs.retain(|_| {
+        let keep = index < MAX_CHECKOUT_RUNS || explaining.contains(&index);
         index += 1;
-        index <= MAX_CHECKOUT_RUNS || explaining.contains(&(index - 1))
+        keep
     });
     Ok(())
 }
@@ -1097,18 +1069,17 @@ pub(crate) fn apply_uncoordinated_changed(
     change: &UncoordinatedChange,
 ) -> Result<(), CoreError> {
     validate_uncoordinated(state, change)?;
-    if !change.delivered.is_empty() {
-        return Err(error(
-            "invalid_event",
-            "A new uncoordinated change has not been delivered to any session",
-        ));
-    }
-    let changes = state
-        .uncoordinated
-        .entry(change.workspace_id.clone())
-        .or_default();
-    changes.insert(0, change.clone());
-    changes.truncate(MAX_UNCOORDINATED);
+    ensure(
+        change.delivered.is_empty(),
+        "invalid_event",
+        "A new uncoordinated change has not been delivered to any session",
+    )?;
+    prepend_bounded(
+        &mut state.uncoordinated,
+        change.workspace_id.clone(),
+        change.clone(),
+        MAX_UNCOORDINATED,
+    );
     Ok(())
 }
 
@@ -1118,12 +1089,11 @@ pub(crate) fn apply_uncoordinated_delivered(
     change_id: &String,
     session_id: &String,
 ) -> Result<(), CoreError> {
-    if known_session(state, session_id)?.workspace_id != *workspace_id {
-        return Err(error(
-            "invalid_event",
-            "An uncoordinated change is delivered to a session of its workspace",
-        ));
-    }
+    ensure(
+        known_session(state, session_id)?.workspace_id == *workspace_id,
+        "invalid_event",
+        "An uncoordinated change is delivered to a session of its workspace",
+    )?;
     // A change already truncated away has nothing left to mark.
     if let Some(change) = state
         .uncoordinated
@@ -1143,16 +1113,16 @@ pub(crate) fn apply_disk_observed(
     validate_disk_observation(state, observation)?;
     // A first baseline is not a change. Anything else means the
     // working tree a check ran on is no longer the working tree.
-    let changed = observation
+    if observation
         .before
         .as_ref()
-        .is_some_and(|before| before != &observation.after);
-    if changed {
-        wrote_in(state, &observation.workspace_id, None);
-    }
-    if changed && let Some(records) = state.checks.get_mut(&observation.workspace_id) {
-        for record in records.iter_mut().filter(|record| record.inputs.is_empty()) {
-            record.changed_since = true;
+        .is_some_and(|before| before != &observation.after)
+    {
+        classes::wrote(state, &observation.workspace_id, None);
+        if let Some(records) = state.checks.get_mut(&observation.workspace_id) {
+            for record in records.iter_mut().filter(|r| r.inputs.is_empty()) {
+                record.changed_since = true;
+            }
         }
     }
     Ok(())

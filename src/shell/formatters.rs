@@ -2,10 +2,10 @@
 //! ([ADR 0011](../../docs/adr/0011-shell-writes.md), issue #126).
 //!
 //! A formatter run on a whole tree rewrites every file it formats there,
-//! including another session's uncommitted ones. This reader recognises a few
+//! including another session's uncommitted ones. This reader recognizes a few
 //! formatters and says how far each reaches, so the pre-tool hook can tell the
 //! session whose files it may rewrite. It only informs: nothing is refused on
-//! what it finds, and a command it cannot read is simply not recognised. Where
+//! what it finds, and a command it cannot read is simply not recognized. Where
 //! it is unsure how far a formatter reaches, it says the whole workspace.
 //!
 //! - `cargo fmt` formats every target of the package or workspace, whatever

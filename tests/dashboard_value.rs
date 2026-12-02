@@ -14,7 +14,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -151,8 +150,7 @@ fn the_value_view_counts_the_log_the_history_and_the_transcripts_behind_the_toke
     let base = fs::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("ls-value-{}", std::process::id()));
-    fs::create_dir(&base).unwrap();
-    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&base);
     let mut run = Run(Vec::new(), base.clone());
     let (state, root, claude) = (base.join("state"), base.join("work"), base.join("claude"));
     fs::create_dir_all(&root).unwrap();

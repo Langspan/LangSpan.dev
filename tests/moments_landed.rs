@@ -13,14 +13,10 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct World {
     base: PathBuf,
@@ -30,13 +26,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-moments-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("moments");
         fs::create_dir(&base).unwrap();
         let (hub, work) = (base.join("hub.git"), base.join("work"));
         git(
@@ -76,8 +66,7 @@ impl World {
         }
         git(&work, &["checkout", "--quiet", "main"]);
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let mut world = Self {
             base,
             daemon: None,

@@ -150,11 +150,6 @@ impl Why {
             Self::NotARegularFile => "it is not a regular file here or in Git; update it by hand",
         }
     }
-
-    /// Whether a session's uncommitted edit is the cause.
-    fn is_an_edit(self) -> bool {
-        !matches!(self, Self::CommitsConflict | Self::NotARegularFile)
-    }
 }
 
 /// A Git tree entry: mode and object ID.
@@ -212,38 +207,45 @@ pub fn catch_up(
             upstream,
         });
     }
+    let waiting = |left| {
+        Ok(CaughtUp::Waiting {
+            branch: name.clone(),
+            upstream: upstream.clone(),
+            commit: theirs.clone(),
+            left,
+        })
+    };
     let fast_forward = is_ancestor(root, &head, &theirs, deadline)?;
     let tree = if fast_forward {
         tree_of(root, &theirs, deadline)?
     } else {
-        let merged = match prefer.upstream {
-            true => super::side_wins(root, &head, &theirs, super::Wins::Theirs, deadline)?,
-            false => merge_tree(root, &head, &theirs, None, deadline)?,
+        let merged = if prefer.upstream {
+            super::side_wins(root, &head, &theirs, super::Wins::Theirs, deadline)?
+        } else {
+            merge_tree(root, &head, &theirs, None, deadline)?
         };
         match merged {
             Merge::Clean(tree) => tree,
             Merge::Conflict { paths, .. } => {
-                let left = paths.into_iter().map(|path| Left {
-                    path,
-                    why: Why::CommitsConflict,
-                });
-                return Ok(CaughtUp::Waiting {
-                    branch: name,
-                    upstream,
-                    commit: theirs,
-                    left: left.collect(),
-                });
+                return waiting(
+                    paths
+                        .into_iter()
+                        .map(|path| Left {
+                            path,
+                            why: Why::CommitsConflict,
+                        })
+                        .collect(),
+                );
             }
         }
     };
     let changes = changes(root, &head, &tree, deadline)?;
     let current = hashes(root, &changes, deadline)?;
     let index = index_entries(root, &changes, deadline)?;
-    let mut plan = Vec::new();
-    for change in &changes {
-        let action = resolve(root, change, &current, &index, deadline)?;
-        plan.push(action);
-    }
+    let plan: Vec<Action> = changes
+        .iter()
+        .map(|change| resolve(root, change, &current, &index, deadline))
+        .collect::<Result<_, _>>()?;
     let left: Vec<Left> = changes
         .iter()
         .zip(&plan)
@@ -256,33 +258,23 @@ pub fn catch_up(
         })
         .collect();
     if !left.is_empty() {
-        return Ok(CaughtUp::Waiting {
-            branch: name,
-            upstream,
-            commit: theirs,
-            left,
-        });
+        return waiting(left);
     }
     let commit = if fast_forward {
-        theirs.clone()
+        theirs
     } else {
         let message = format!("Merge {upstream} into {name}");
-        let made = git::output(
-            root,
-            &[
-                "commit-tree",
-                &tree,
-                "-p",
-                &head,
-                "-p",
-                &theirs,
-                "-m",
-                &message,
-            ],
-            deadline,
-            128,
-        )
-        .map_err(|e| {
+        let args = [
+            "commit-tree",
+            &tree,
+            "-p",
+            &head,
+            "-p",
+            &theirs,
+            "-m",
+            &message,
+        ];
+        let made = git::output(root, &args, deadline, 128).map_err(|e| {
             format!(
                 "{e}; a merge commit needs your Git user.name and user.email. Nothing was changed"
             )
@@ -302,21 +294,18 @@ pub fn catch_up(
         return Ok(raced(false));
     }
     let (taken, merged) = write_all(root, &changes, plan, deadline)?;
-    let moved = git::run_with_env(
-        root,
-        &[
-            "update-ref",
-            "-m",
-            "langspan catch-up",
-            &branch,
-            &commit,
-            &head,
-        ],
-        &[],
-        deadline,
-        256,
-    )?;
-    if !moved.0.success() {
+    let args = [
+        "update-ref",
+        "-m",
+        "langspan catch-up",
+        &branch,
+        &commit,
+        &head,
+    ];
+    if !git::run_with_env(root, &args, &[], deadline, 256)?
+        .0
+        .success()
+    {
         return Ok(raced(true));
     }
     update_index(root, &changes, deadline)?;
@@ -341,7 +330,25 @@ fn write_all(
         match action {
             Action::Keep => taken.push(change.path.clone()),
             Action::Take => {
-                take(root, change, deadline)?;
+                match &change.new {
+                    Some((_, id)) => {
+                        let bytes =
+                            git::output(root, &["cat-file", "blob", id], deadline, MAX_FILE)?;
+                        write(root, &change.path, &bytes, change.new.as_ref())?;
+                    }
+                    None => {
+                        let full = root.join(&change.path);
+                        fs::remove_file(&full)
+                            .map_err(|e| format!("cannot remove {}: {e}", change.path))?;
+                        // Git removes the directories a deletion empties; so does this.
+                        let mut dir = full.parent();
+                        while let Some(at) =
+                            dir.filter(|at| *at != root && fs::remove_dir(at).is_ok())
+                        {
+                            dir = at.parent();
+                        }
+                    }
+                }
                 taken.push(change.path.clone());
             }
             Action::Merge(bytes) => {
@@ -354,26 +361,6 @@ fn write_all(
     Ok((taken, merged))
 }
 
-fn literal() -> [(&'static str, &'static OsStr); 1] {
-    [("GIT_LITERAL_PATHSPECS", OsStr::new("1"))]
-}
-
-/// A path Git named, refused when it could leave the checkout.
-fn safe(path: &str) -> Result<&str, crate::Error> {
-    let bad = path.is_empty()
-        || path.starts_with('/')
-        || path
-            .split('/')
-            .any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"));
-    if bad {
-        return Err(format!(
-            "Git named the path {path:?}, which catch-up does not write; nothing was changed"
-        )
-        .into());
-    }
-    Ok(path)
-}
-
 /// The paths that differ between the trees, each with both entries.
 fn changes(
     root: &Path,
@@ -381,25 +368,33 @@ fn changes(
     to: &str,
     deadline: Instant,
 ) -> Result<Vec<Change>, crate::Error> {
-    let raw = git::output(
-        root,
-        &["diff-tree", "-r", "-z", "--no-renames", from, to],
-        deadline,
-        MAX_LISTING,
-    )?;
-    let raw = String::from_utf8(raw)
+    let args = ["diff-tree", "-r", "-z", "--no-renames", from, to];
+    let raw = String::from_utf8(git::output(root, &args, deadline, MAX_LISTING)?)
         .map_err(|_| "Git named a path that is not UTF-8; nothing was changed")?;
     let mut fields = raw.split('\0').filter(|field| !field.is_empty());
     let mut changes = Vec::new();
     while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
-        let words: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
-        let [old_mode, new_mode, old_oid, new_oid, _] = words.as_slice() else {
+        let mut w = meta.trim_start_matches(':').split(' ');
+        let (Some(old_mode), Some(new_mode), Some(old_oid), Some(new_oid), Some(_), None) =
+            (w.next(), w.next(), w.next(), w.next(), w.next(), w.next())
+        else {
             return Err("Git listed a change catch-up cannot read; nothing was changed".into());
         };
+        if path.is_empty()
+            || path.starts_with('/')
+            || path
+                .split('/')
+                .any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
+        {
+            return Err(format!(
+                "Git named the path {path:?}, which catch-up does not write; nothing was changed"
+            )
+            .into());
+        }
         let entry =
             |mode: &str, id: &str| (mode != "000000").then(|| (mode.to_owned(), id.to_owned()));
         changes.push(Change {
-            path: safe(path)?.to_owned(),
+            path: path.to_owned(),
             old: entry(old_mode, old_oid),
             new: entry(new_mode, new_oid),
         });
@@ -407,21 +402,24 @@ fn changes(
     Ok(changes)
 }
 
-/// What is on disk at `path`: `None` when nothing is, `Some(None)` when it
+/// What is on disk at `path`: `None` when nothing is, `Some(false)` when it
 /// is not a regular file or lies under a symbolic link.
-fn on_disk(root: &Path, path: &str) -> Option<Option<()>> {
+fn on_disk(root: &Path, path: &str) -> Option<bool> {
     let mut at = root.to_path_buf();
-    let parts: Vec<&str> = path.split('/').collect();
-    for (n, part) in parts.iter().enumerate() {
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
         at.push(part);
-        match fs::symlink_metadata(&at) {
-            Err(_) => return None,
-            Ok(meta) if n + 1 < parts.len() && !meta.is_dir() => return Some(None),
-            Ok(meta) if n + 1 == parts.len() && !meta.is_file() => return Some(None),
-            Ok(_) => {}
+        let meta = fs::symlink_metadata(&at).ok()?;
+        let ok = if parts.peek().is_none() {
+            meta.is_file()
+        } else {
+            meta.is_dir()
+        };
+        if !ok {
+            return Some(false);
         }
     }
-    Some(Some(()))
+    Some(true)
 }
 
 /// The object ID of each changed path's working file, written to the object
@@ -435,8 +433,8 @@ fn hashes(
     let mut files = Vec::new();
     for change in changes {
         match on_disk(root, &change.path) {
-            Some(Some(())) => files.push(change.path.as_str()),
-            Some(None) => {
+            Some(true) => files.push(change.path.as_str()),
+            Some(false) => {
                 found.insert(change.path.clone(), Some(String::new()));
             }
             None => {
@@ -463,11 +461,12 @@ fn index_entries(
     changes: &[Change],
     deadline: Instant,
 ) -> Result<BTreeMap<String, Entry>, crate::Error> {
+    let literal = [("GIT_LITERAL_PATHSPECS", OsStr::new("1"))];
     let mut entries = BTreeMap::new();
     for chunk in changes.chunks(500) {
         let mut args = vec!["ls-files", "-s", "-z", "--"];
         args.extend(chunk.iter().map(|change| change.path.as_str()));
-        let (status, raw) = git::run_with_env(root, &args, &literal(), deadline, MAX_LISTING)?;
+        let (status, raw) = git::run_with_env(root, &args, &literal, deadline, MAX_LISTING)?;
         if !status.success() {
             return Err("Git could not read the index; nothing was changed".into());
         }
@@ -476,24 +475,16 @@ fn index_entries(
             let Some((meta, path)) = record.split_once('\t') else {
                 continue;
             };
-            let words: Vec<&str> = meta.split(' ').collect();
-            if let [mode, id, stage] = words.as_slice() {
-                let id = if *stage == "0" {
-                    (*id).to_owned()
-                } else {
-                    "unmerged".into()
-                };
-                entries.insert(path.to_owned(), ((*mode).to_owned(), id));
+            let mut w = meta.split(' ');
+            if let (Some(mode), Some(id), Some(stage), None) =
+                (w.next(), w.next(), w.next(), w.next())
+            {
+                let id = if stage == "0" { id } else { "unmerged" };
+                entries.insert(path.to_owned(), (mode.to_owned(), id.to_owned()));
             }
         }
     }
     Ok(entries)
-}
-
-fn regular(entry: &Option<Entry>) -> bool {
-    entry
-        .as_ref()
-        .is_none_or(|(mode, _)| mode == "100644" || mode == "100755")
 }
 
 /// What to do with one changed path.
@@ -504,33 +495,35 @@ fn resolve(
     index: &BTreeMap<String, Entry>,
     deadline: Instant,
 ) -> Result<Action, crate::Error> {
-    let current = current.get(&change.path).cloned().flatten();
-    if !regular(&change.old) || !regular(&change.new) || current.as_deref() == Some("") {
+    let regular = |entry: &Option<Entry>| {
+        entry
+            .as_ref()
+            .is_none_or(|(mode, _)| mode == "100644" || mode == "100755")
+    };
+    let current = current.get(&change.path).and_then(Option::as_deref);
+    if !regular(&change.old) || !regular(&change.new) || current == Some("") {
         return Ok(Action::Left(Why::NotARegularFile));
     }
-    let id = |entry: &Option<Entry>| entry.as_ref().map(|(_, id)| id.clone());
+    fn id(entry: &Option<Entry>) -> Option<&str> {
+        entry.as_ref().map(|(_, id)| id.as_str())
+    }
     if current == id(&change.new) {
         return Ok(Action::Keep);
     }
-    let staged = index.get(&change.path).cloned();
-    if staged != change.old && staged != change.new {
+    let staged = index.get(&change.path);
+    if staged != change.old.as_ref() && staged != change.new.as_ref() {
         return Ok(Action::Left(Why::Staged));
     }
     if current == id(&change.old) {
         return Ok(Action::Take);
     }
-    Ok(match (&change.old, &change.new, &current) {
+    Ok(match (&change.old, &change.new, current) {
         (None, _, _) => Action::Left(Why::UntrackedDiffers),
         (Some(_), None, _) => Action::Left(Why::DeletedUpstream),
         (Some(_), Some(_), None) => Action::Left(Why::DeletedHere),
         (Some((_, base)), Some((_, theirs)), Some(ours)) => {
-            let (status, merged) = git::run_with_env(
-                root,
-                &["merge-file", "-p", "--object-id", ours, base, theirs],
-                &[],
-                deadline,
-                MAX_FILE,
-            )?;
+            let args = ["merge-file", "-p", "--object-id", ours, base, theirs];
+            let (status, merged) = git::run_with_env(root, &args, &[], deadline, MAX_FILE)?;
             if status.success() {
                 Action::Merge(merged)
             } else {
@@ -538,22 +531,6 @@ fn resolve(
             }
         }
     })
-}
-
-/// Write the new version of a file nobody edited, or remove it.
-fn take(root: &Path, change: &Change, deadline: Instant) -> Result<(), crate::Error> {
-    let Some((_, id)) = &change.new else {
-        let full = root.join(&change.path);
-        fs::remove_file(&full).map_err(|e| format!("cannot remove {}: {e}", change.path))?;
-        // Git removes the directories a deletion empties; so does this.
-        let mut dir = full.parent();
-        while let Some(at) = dir.filter(|at| *at != root && fs::remove_dir(at).is_ok()) {
-            dir = at.parent();
-        }
-        return Ok(());
-    };
-    let bytes = git::output(root, &["cat-file", "blob", id], deadline, MAX_FILE)?;
-    write(root, &change.path, &bytes, change.new.as_ref())
 }
 
 /// Replace `path` with `bytes` in one rename, keeping its permissions and
@@ -568,7 +545,7 @@ fn write(root: &Path, path: &str, bytes: &[u8], entry: Option<&Entry>) -> Result
     let permissions = permissions(&full, entry);
     let name = full
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
+        .map(OsStr::to_string_lossy)
         .unwrap_or_default();
     let temporary = dir.join(format!(".{name}.langspan-catch-up-{}", std::process::id()));
     let result = (|| {
@@ -640,11 +617,7 @@ fn update_index(root: &Path, changes: &[Change], deadline: Instant) -> Result<()
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let paths: Vec<&str> = changes
-        .iter()
-        .map(|change| change.path.as_str())
-        .take(20)
-        .collect();
+    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).take(20).collect();
     Err(format!(
         "the branch moved and the files were written, but Git could not update the index; run `git reset -q -- {}` to point it at the new versions",
         paths.join(" ")
@@ -661,14 +634,30 @@ const TOLD_PATHS: usize = 10;
 /// coordinator refused is named in the error, after the others were told.
 pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<String>, crate::Error> {
     let deadline = Instant::now() + Duration::from_secs(10);
-    let paths: Vec<String> = match caught {
-        CaughtUp::Moved { merged, .. } => merged.clone(),
-        CaughtUp::Waiting { left, .. } => left
-            .iter()
-            .filter(|left| left.why.is_an_edit())
-            .map(|left| left.path.clone())
-            .collect(),
-        _ => Vec::new(),
+    let (branch, upstream, commit, paths, moved) = match caught {
+        CaughtUp::Moved {
+            branch,
+            upstream,
+            commit,
+            merged,
+            ..
+        } => (branch, upstream, commit, merged.clone(), true),
+        CaughtUp::Waiting {
+            branch,
+            upstream,
+            commit,
+            left,
+        } => (
+            branch,
+            upstream,
+            commit,
+            left.iter()
+                .filter(|l| !matches!(l.why, Why::CommitsConflict | Why::NotARegularFile))
+                .map(|l| l.path.clone())
+                .collect(),
+            false,
+        ),
+        _ => return Ok(Vec::new()),
     };
     if paths.is_empty() {
         return Ok(Vec::new());
@@ -685,8 +674,8 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
     let workspace_id = state
         .workspaces
         .values()
-        .find(|workspace| fs::canonicalize(&workspace.root).ok().as_deref() == Some(root.as_path()))
-        .map(|workspace| workspace.workspace_id.clone())
+        .find(|w| fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
+        .map(|w| w.workspace_id.clone())
         .ok_or_else(|| {
             format!(
                 "could not tell the sessions editing these files: {} is not a registered workspace",
@@ -700,7 +689,16 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
             .take(TOLD_PATHS)
             .map(str::to_owned)
             .collect();
-        let text = message(caught, &paths);
+        let names = paths.join(", ");
+        let text = if moved {
+            format!(
+                "langspan catch-up merged {upstream}'s change to {names} into your uncommitted edit and moved {branch} to {commit}. Re-read those files before you edit them again."
+            )
+        } else {
+            format!(
+                "langspan catch-up could not bring {branch} up to date with {upstream}: {upstream}'s change to {names} conflicts with your uncommitted edit, so nothing was changed. See it with `git diff HEAD {commit} -- <file>` and make your edit fit it; the checkout stays behind until then."
+            )
+        };
         let id = crate::ids::wire_id("catch-up-told", &[&text, session]);
         let request = crate::protocol::Request::new(
             id,
@@ -717,9 +715,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
                 now: false,
             },
         );
-        match crate::client::call_until(state_dir, &request, deadline)
-            .map(|response| response.outcome)
-        {
+        match crate::client::call_until(state_dir, &request, deadline).map(|r| r.outcome) {
             Ok(langspan_core::Outcome::MessageSent { .. }) => told.push(session.to_owned()),
             Ok(langspan_core::Outcome::Error { message, .. }) => {
                 refused.push(format!("{session} ({message})"));
@@ -732,29 +728,5 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
         Ok(told)
     } else {
         Err(format!("could not tell {}; told {}", refused.join(", "), told.len()).into())
-    }
-}
-
-/// The message a session gets about `paths`.
-fn message(caught: &CaughtUp, paths: &[String]) -> String {
-    let names = paths.join(", ");
-    match caught {
-        CaughtUp::Moved {
-            branch,
-            upstream,
-            commit,
-            ..
-        } => format!(
-            "langspan catch-up merged {upstream}'s change to {names} into your uncommitted edit and moved {branch} to {commit}. Re-read those files before you edit them again."
-        ),
-        CaughtUp::Waiting {
-            branch,
-            upstream,
-            commit,
-            ..
-        } => format!(
-            "langspan catch-up could not bring {branch} up to date with {upstream}: {upstream}'s change to {names} conflicts with your uncommitted edit, so nothing was changed. See it with `git diff HEAD {commit} -- <file>` and make your edit fit it; the checkout stays behind until then."
-        ),
-        _ => String::new(),
     }
 }

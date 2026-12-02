@@ -1,0 +1,23 @@
+{
+  "integrated_tests": "failed",
+  "fixture_tests": "failed",
+  "semantic_conflicts": [
+    "dependent-soon still called days_left with one argument"
+  ],
+  "tasks": [
+    {
+      "session": 1,
+      "task_id": "changer-expired",
+      "merged": true,
+      "completed": true,
+      "accepted": true
+    },
+    {
+      "session": 2,
+      "task_id": "dependent-soon",
+      "merged": true,
+      "completed": false,
+      "accepted": false
+    }
+  ]
+}

@@ -182,8 +182,12 @@ impl World {
     fn hook(&self, event: Value) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
+            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.state_dir())
+            // The default hook budget (1.5 s) makes a hook fail open on a busy
+            // runner; pass the maximum budget the hook allows (4 s).
+            .args(["--budget-ms", "4000"])
             .args(["--workspace", "work", "--root"])
             .arg(self.work())
             .stdin(Stdio::piped())

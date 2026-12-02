@@ -72,17 +72,14 @@ pub(crate) fn decide_record_usage(
     else {
         return Err(error("internal", "record_usage was routed another command"));
     };
-    let (model, tokens) = (model.as_deref(), *tokens);
     let session = known_session(state, session_id)?;
-    if let Some(model) = model {
-        validate_model(model)?;
-    }
+    apply_usage_recorded(model.as_deref())?;
     Ok(Decision {
         events: vec![Event::UsageRecorded {
             session_id: session_id.clone(),
             workspace_id: session.workspace_id.clone(),
-            model: model.map(str::to_owned),
-            tokens,
+            model: model.clone(),
+            tokens: *tokens,
             at_ms: now_ms,
             generation: state.generation,
         }],
@@ -123,7 +120,7 @@ pub struct UsageTotals {
 
 /// One session's recorded tokens as a recap shows them: the sum over its
 /// models, and the model that answered most turns.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionUsage {
     pub model: Option<String>,
     pub tokens: TokenCounts,
@@ -135,18 +132,13 @@ impl Recap {
     /// none keeps `usage` absent.
     pub fn attach_usage(&mut self, totals: &UsageTotals) {
         for session in &mut self.sessions {
-            let mut found: Option<SessionUsage> = None;
-            let mut best = 0;
-            let own = totals
+            let (mut found, mut best): (Option<SessionUsage>, u64) = (None, 0);
+            for row in totals
                 .rows
                 .iter()
-                .filter(|row| row.session_id == session.session_id);
-            for row in own {
-                let usage = found.get_or_insert(SessionUsage {
-                    model: None,
-                    tokens: TokenCounts::default(),
-                    turns: 0,
-                });
+                .filter(|r| r.session_id == session.session_id)
+            {
+                let usage = found.get_or_insert_default();
                 usage.tokens = usage.tokens.plus(row.tokens);
                 usage.turns += row.turns;
                 if row.turns > best {

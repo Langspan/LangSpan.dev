@@ -29,54 +29,44 @@ fn block(registration: &UserRegistration) -> String {
     let command = serde_json::Value::from(registration.command_body(Vendor::Hermes, None));
     let mut text = format!("{BEGIN}{NOTE}\nhooks:\n");
     for (event, matcher) in ENTRIES {
-        text.push_str(&format!("  {event}:\n"));
-        let mut lead = "    - ";
-        if let Some(matcher) = matcher {
-            text.push_str(&format!("{lead}matcher: \"{matcher}\"\n"));
-            lead = "      ";
-        }
+        let entry = match matcher {
+            Some(matcher) => format!("    - matcher: \"{matcher}\"\n      command: {command}"),
+            None => format!("    - command: {command}"),
+        };
         text.push_str(&format!(
-            "{lead}command: {command}\n      timeout: {HOST_TIMEOUT_SECONDS}\n"
+            "  {event}:\n{entry}\n      timeout: {HOST_TIMEOUT_SECONDS}\n"
         ));
     }
-    text.push_str(END);
-    text.push('\n');
-    text
+    format!("{text}{END}\n")
 }
 
-/// What the file holds of LangSpan's: its block's line range, if any.
-fn find(text: &str) -> Result<Option<(usize, usize)>, crate::Error> {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let at = |marker: &str| -> Vec<usize> {
-        (0..lines.len())
-            .filter(|&i| {
-                lines
-                    .get(i)
-                    .is_some_and(|line| line.trim_end().starts_with(marker))
-            })
-            .collect()
-    };
-    match (at(BEGIN).as_slice(), at(END).as_slice()) {
-        ([], []) => Ok(None),
-        ([begin], [end]) if begin < end => Ok(Some((*begin, *end))),
+/// Splits `text` around LangSpan's block into `(before, block, after)`.
+fn split_block(text: &str) -> Result<Option<(&str, &str, &str)>, crate::Error> {
+    let (mut pos, mut begin, mut end, mut broken) = (0, None, None, false);
+    for line in text.split_inclusive('\n') {
+        let next = pos + line.len();
+        let trimmed = line.trim_end();
+        if trimmed.starts_with(BEGIN) {
+            broken |= begin.is_some() || end.is_some();
+            begin = Some(pos);
+        } else if trimmed.starts_with(END) {
+            broken |= begin.is_none() || end.is_some();
+            end = Some(next);
+        }
+        pos = next;
+    }
+    match (broken, begin, end) {
+        (false, None, None) => Ok(None),
+        (false, Some(s), Some(e)) => Ok(text
+            .get(..s)
+            .zip(text.get(s..e))
+            .zip(text.get(e..))
+            .map(|((a, b), c)| (a, b, c))),
         _ => Err(format!(
             "it holds a broken or repeated LangSpan block (lines starting {BEGIN} or {END}); fix or remove them by hand"
-        ).into()),
+        )
+        .into()),
     }
-}
-
-/// The file's text with LangSpan's block taken out, and whether it had one.
-fn without_block(text: &str) -> Result<(String, bool), crate::Error> {
-    let Some((begin, end)) = find(text)? else {
-        return Ok((text.to_owned(), false));
-    };
-    let kept: String = text
-        .split_inclusive('\n')
-        .enumerate()
-        .filter(|(i, _)| *i < begin || *i > end)
-        .map(|(_, line)| line)
-        .collect();
-    Ok((kept, true))
 }
 
 /// The file after install (`Some` registration) or removal (`None`), from
@@ -86,49 +76,46 @@ pub(crate) fn plan(
     existing: Option<&str>,
     registration: Option<&UserRegistration>,
 ) -> Result<String, crate::Error> {
-    let (owner, _) = without_block(existing.unwrap_or_default())?;
+    let existing = existing.unwrap_or_default();
+    let owner = match split_block(existing)? {
+        Some((before, _, after)) => format!("{before}{after}"),
+        None => existing.to_owned(),
+    };
     let Some(registration) = registration else {
         return Ok(owner);
     };
     let block = block(registration);
-    let by_hand = || format!("add LangSpan's entries to it by hand:\n{block}");
+    let refuse = |why| Err(format!("{why}; add LangSpan's entries to it by hand:\n{block}").into());
     if !owner.is_empty() && !owner.ends_with('\n') {
         return Err("it does not end with a newline; add one, then run this again".into());
     }
-    let content: Vec<&str> = owner
+    let mut content = owner
         .lines()
         .map(str::trim_end)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    if content
-        .first()
-        .is_some_and(|line| line.starts_with(['{', '[']))
-    {
-        return Err(format!("its top level is not a block mapping; {}", by_hand()).into());
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let first = content.next();
+    if first.is_some_and(|line| line.starts_with(['{', '['])) {
+        return refuse("its top level is not a block mapping");
     }
     // A document marker anywhere but at the start: the block would join the
     // last document, which the host does not read.
-    let marker = |line: &&str| *line == "..." || *line == "---" || line.starts_with("--- ");
-    if content.iter().skip(1).any(marker) || content.first() == Some(&"...") {
-        return Err(format!("it holds more than one YAML document; {}", by_hand()).into());
+    if first == Some("...")
+        || content.any(|line| matches!(line, "..." | "---") || line.starts_with("--- "))
+    {
+        return refuse("it holds more than one YAML document");
     }
     if owner.lines().any(|line| {
         line.strip_prefix("hooks")
             .is_some_and(|rest| rest.trim_start().starts_with(':'))
     }) {
-        return Err(format!("it has its own top-level `hooks:` key; {}", by_hand()).into());
+        return refuse("it has its own top-level `hooks:` key");
     }
     Ok(owner + &block)
 }
 
 /// LangSpan's block in the file as it stands, if it has one.
 pub(crate) fn installed(text: &str) -> Result<Option<String>, crate::Error> {
-    Ok(find(text)?.map(|(begin, end)| {
-        text.split_inclusive('\n')
-            .skip(begin)
-            .take(end - begin + 1)
-            .collect()
-    }))
+    Ok(split_block(text)?.map(|(_, block, _)| block.to_owned()))
 }
 
 /// Whether a block's commands use `state_dir`, as a command's JSON string

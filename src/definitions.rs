@@ -1,13 +1,8 @@
-//! Definition findings for a combined check ([ADR 0020], row D9): what the
-//! combined branches changed about the same definitions that Git's clean
-//! combination does not show. Each branch's changed files in supported
-//! languages are read from the object database and indexed in memory,
-//! before and after, against where the branch started from the target.
-//! Nothing is written: not the source index, not a checkout, not a ref.
-//!
-//! Findings are name matches, as the rest of the source index is: a call
-//! of `save` is a call of every definition named `save` in that language.
-//! They are advisory and never change a check's result.
+//! Definition findings for a combined check ([ADR 0020], row D9): what
+//! cleanly combined branches changed about the same exported definitions.
+//! Each branch's changed files are read from Git's object database and indexed
+//! in memory against its merge-base with the target. Findings are advisory
+//! name matches and never change a check's result.
 //!
 //! [ADR 0020]: ../docs/adr/0020-source-graph-depth-after-launch.md
 
@@ -16,24 +11,25 @@ use langspan_core::{
     Arity, MAX_ARITY, MAX_SYMBOL_FINDING_TEXT, MAX_SYMBOL_FINDINGS, MAX_SYMBOL_FINDINGS_NOTE,
     SymbolFinding, SymbolFindingKind, SymbolFindings,
 };
-use langspan_graph::{Change, FileGraph, Language, MAX_SOURCE_BYTES, SymbolKind};
+use langspan_graph::{Change, FileGraph, Language, MAX_SOURCE_BYTES, Symbol, SymbolKind};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
 
-/// The time indexing may take before findings are skipped.
-pub const BUDGET: Duration = Duration::from_secs(10);
-/// Changed files of one branch looked at, at most; the rest are counted as
-/// skipped.
+/// Time indexing may take before findings are skipped.
+const BUDGET: Duration = Duration::from_secs(10);
+/// Changed files inspected per branch before counting the rest as skipped.
 const MAX_FILES: usize = 1000;
-/// Serialized findings kept, at most: a check record travels in one frame
-/// with its command and inputs.
+/// Serialized findings cap: half a protocol frame.
 const FINDINGS_BYTES: usize = crate::protocol::MAX_FRAME_BYTES / 2;
 
-/// The budget, or a test-only shorter one.
-pub fn budget() -> Duration {
+const OVER_BUDGET: &str = "indexing the changed files took longer than its time limit";
+const COMPARE_OVER_BUDGET: &str = "comparing the branches' definitions reached its time limit: there may be more findings than these";
+
+/// The indexing budget, or a shorter test-only override.
+pub(crate) fn budget() -> Duration {
     std::env::var("LANGSPAN_TEST_SYMBOL_BUDGET_MS")
         .ok()
         .and_then(|ms| ms.parse().ok())
@@ -41,18 +37,17 @@ pub fn budget() -> Duration {
         .unwrap_or(BUDGET)
 }
 
-/// A function's parameter counts from its signature, within `MAX_ARITY`:
-/// the rule the write-time break check uses ([ADR 0029]).
+/// A function's parameter counts from its signature, within `MAX_ARITY` ([ADR 0029]).
 ///
 /// [ADR 0029]: ../docs/adr/0029-break-alerts-at-write-time.md
-pub fn arity(language: Language, signature: &str) -> Option<Arity> {
+pub(crate) fn arity(language: Language, signature: &str) -> Option<Arity> {
     let arity = langspan_graph::arity(language, signature)?;
     Some(Arity {
         min: arity.min,
         max: arity.max,
         receiver: arity.receiver,
     })
-    .filter(|arity| arity.min <= MAX_ARITY && arity.max.is_none_or(|max| max <= MAX_ARITY))
+    .filter(|a| a.min <= MAX_ARITY && a.max.is_none_or(|max| max <= MAX_ARITY))
 }
 
 /// One exported definition a branch changed or removed.
@@ -62,10 +57,8 @@ struct Definition {
     language: Language,
     name: String,
     kind: SymbolKind,
-    /// On the branch, or where it was for a removal.
     line: u32,
     before: String,
-    /// `None` for a removal or rename.
     after: Option<String>,
     renamed_to: Option<String>,
 }
@@ -77,23 +70,21 @@ struct Use {
     language: Language,
     name: String,
     line: u32,
-    /// For a call: its argument count, and whether it is written after a
-    /// receiver.
+    /// For a call: `(arg_count, has_receiver)`.
     call: Option<(u32, bool)>,
 }
 
-/// What one branch changed, against where it started from the target.
+/// What one branch changed against its merge-base with the target.
 #[derive(Debug, Default)]
 struct Branch {
     name: String,
     changed: Vec<Definition>,
     uses: Vec<Use>,
-    /// Names of definitions the branch added or renamed something to, with
-    /// their language family: its own lines in that family may mean them.
+    /// Definitions the branch added or renamed something to, keyed by language family.
     added: BTreeSet<(Language, String)>,
 }
 
-/// TypeScript and TSX files call each other, and so do C files and headers.
+/// TypeScript/TSX and C/CHeader share call namespaces.
 fn family(language: Language) -> Language {
     match language {
         Language::Tsx => Language::TypeScript,
@@ -102,8 +93,7 @@ fn family(language: Language) -> Language {
     }
 }
 
-/// Repository text as a finding holds it: redacted, on one line, at most
-/// `limit` bytes.
+/// Repository text for a finding: redacted, single-line, at most `limit` bytes.
 fn clean(text: &str, limit: usize) -> String {
     let mut out = String::new();
     for c in crate::text::redact::redact(text).chars() {
@@ -116,10 +106,9 @@ fn clean(text: &str, limit: usize) -> String {
     out
 }
 
-/// Compare the definitions of `branches` (each with its commit), all of
-/// which combine cleanly onto `target`. Never fails: a Git error or the
-/// time limit gives no findings and a note saying why.
-pub fn findings(
+/// Compare definitions across `branches` combining onto `target`. Never fails:
+/// a Git error or timeout returns empty findings with an explanatory note.
+pub(crate) fn findings(
     root: &Path,
     target: &str,
     branches: &[(String, String)],
@@ -159,10 +148,7 @@ pub fn findings(
     }
 }
 
-const OVER_BUDGET: &str = "indexing the changed files took longer than its time limit";
-const COMPARE_OVER_BUDGET: &str = "comparing the branches' definitions reached its time limit: there may be more findings than these";
-
-/// Index what `commit` changed since it and `target` parted.
+/// Index what `commit` changed since its merge-base with `target`.
 fn branch(
     root: &Path,
     target: &str,
@@ -208,22 +194,23 @@ fn branch(
             return Err(OVER_BUDGET.into());
         }
         let status = status.first().copied();
-        let before = match status {
-            Some(b'A') => Some(Vec::new()),
-            _ => blob(root, &base, path, deadline)?,
+        let read = |empty, rev| {
+            if empty {
+                Ok(Some(Vec::new()))
+            } else {
+                blob(root, rev, path, deadline)
+            }
         };
-        let after = match status {
-            Some(b'D') => Some(Vec::new()),
-            _ => blob(root, commit, path, deadline)?,
-        };
-        let (Some(before), Some(after)) = (before, after) else {
+        let (Some(before), Some(after)) = (
+            read(status == Some(b'A'), &base)?,
+            read(status == Some(b'D'), commit)?,
+        ) else {
             *skipped += 1;
             continue;
         };
-        let added = match status {
-            Some(b'A') => None,
-            _ => Some(added_lines(root, &base, commit, path, deadline)?),
-        };
+        let added = (status != Some(b'A'))
+            .then(|| added_lines(root, &base, commit, path, deadline))
+            .transpose()?;
         index(&mut branch, path, language, &before, &after, added.as_ref())?;
         *indexed += 1;
     }
@@ -236,8 +223,7 @@ fn text(root: &Path, args: &[&str], deadline: Instant) -> Result<String, String>
     Ok(text.trim().to_owned())
 }
 
-/// The file at `commit:path`, or `None` when it is larger than the
-/// parser's bound or not text.
+/// Blob at `commit:path`, or `None` if binary or larger than `MAX_SOURCE_BYTES`.
 fn blob(
     root: &Path,
     commit: &str,
@@ -260,8 +246,7 @@ fn blob(
     Ok((!bytes.contains(&0)).then_some(bytes))
 }
 
-/// The lines of `path` at `commit` that are not at `base`, from Git's diff
-/// without context.
+/// Line numbers in `path` at `commit` added since `base`, parsed from `-U0` diff headers.
 fn added_lines(
     root: &Path,
     base: &str,
@@ -289,13 +274,10 @@ fn added_lines(
     )?;
     let mut lines = BTreeSet::new();
     for line in String::from_utf8_lossy(&output).lines() {
-        let Some(header) = line.strip_prefix("@@ -") else {
-            continue;
-        };
-        let Some(new) = header
-            .split(' ')
-            .nth(1)
-            .and_then(|new| new.strip_prefix('+'))
+        let Some(new) = line
+            .strip_prefix("@@ -")
+            .and_then(|h| h.split(' ').nth(1))
+            .and_then(|n| n.strip_prefix('+'))
         else {
             continue;
         };
@@ -308,8 +290,7 @@ fn added_lines(
     Ok(lines)
 }
 
-/// Add one file's changes and new uses to `branch`. `added` is `None` when
-/// every line is new.
+/// Add one file's definition changes and new uses to `branch` (`added == None` means all lines).
 fn index(
     branch: &mut Branch,
     path: &str,
@@ -326,27 +307,24 @@ fn index(
         Ok(graph)
     };
     let (old, new) = (graph(before)?, graph(after)?);
-    let line_of = |graph: &FileGraph, name: &str, kind: SymbolKind| {
+    fn find_sym<'a>(graph: &'a FileGraph, name: &str, kind: SymbolKind) -> Option<&'a Symbol> {
         graph
             .symbols
             .iter()
-            .find(|symbol| symbol.exported && symbol.name == name && symbol.kind == kind)
-            .map_or(1, |symbol| symbol.line)
-    };
-    // A partial parse is not trusted to say a definition changed or went.
-    // What it did extract still names the branch's own definitions: any the
-    // old parse does not show with the same signature, so that the branch's
-    // calls to them are not compared with another branch's definition.
+            .find(|s| s.exported && s.name == name && s.kind == kind)
+    }
+    // A partial parse is not trusted to report changes, but any new or modified
+    // exported symbol still marks the name as the branch's own.
     let changes = if old.partial || new.partial {
-        for symbol in new.symbols.iter().filter(|symbol| symbol.exported) {
+        for sym in new.symbols.iter().filter(|s| s.exported) {
             let kept = old.symbols.iter().any(|was| {
                 was.exported
-                    && was.name == symbol.name
-                    && was.kind == symbol.kind
-                    && langspan_graph::same_signature(&was.signature, &symbol.signature)
+                    && was.name == sym.name
+                    && was.kind == sym.kind
+                    && langspan_graph::same_signature(&was.signature, &sym.signature)
             });
             if !kept {
-                branch.added.insert((family(language), symbol.name.clone()));
+                branch.added.insert((family(language), sym.name.clone()));
             }
         }
         Vec::new()
@@ -356,26 +334,24 @@ fn index(
     for change in changes {
         let (line, before, after, renamed_to) = match change.change {
             Change::SignatureChanged { before, after } => (
-                line_of(&new, &change.name, change.kind),
+                find_sym(&new, &change.name, change.kind).map_or(1, |s| s.line),
                 before,
                 Some(after),
                 None,
             ),
             Change::Removed => {
-                let before = old
-                    .symbols
-                    .iter()
-                    .find(|s| s.exported && s.name == change.name && s.kind == change.kind)
-                    .map(|s| s.signature.clone())
-                    .unwrap_or_default();
-                (line_of(&old, &change.name, change.kind), before, None, None)
+                let sym = find_sym(&old, &change.name, change.kind);
+                (
+                    sym.map_or(1, |s| s.line),
+                    sym.map(|s| s.signature.clone()).unwrap_or_default(),
+                    None,
+                    None,
+                )
             }
             Change::Renamed { to, before, .. } => {
-                // The new name is the branch's own definition, as an
-                // addition is.
                 branch.added.insert((family(language), to.clone()));
                 (
-                    line_of(&old, &change.name, change.kind),
+                    find_sym(&old, &change.name, change.kind).map_or(1, |s| s.line),
                     before,
                     None,
                     Some(to),
@@ -385,8 +361,7 @@ fn index(
                 branch.added.insert((family(language), change.name));
                 continue;
             }
-            // Several definitions share the name: which one a call means
-            // is not known from the text.
+            // Multiple definitions share the name: calls are ambiguous from text alone.
             Change::DefinitionsAdded { .. } | Change::DefinitionsRemoved { .. } => continue,
         };
         branch.changed.push(Definition {
@@ -400,35 +375,35 @@ fn index(
             renamed_to,
         });
     }
-    let new_line = |line: u32| added.is_none_or(|added| added.contains(&line));
+    let new_line = |line: u32| added.is_none_or(|lines| lines.contains(&line));
     let calls = langspan_graph::calls(language, after)?;
-    for call in &calls {
+    branch.uses.extend(calls.into_iter().filter_map(|call| {
         let written = (call.lines.0..=call.lines.1).any(new_line);
-        // A count beyond what an arity states says nothing about a signature.
-        if let (true, Some(args)) = (written, call.args.filter(|args| *args <= MAX_ARITY)) {
-            branch.uses.push(Use {
-                path: path.to_owned(),
-                language,
-                name: call.name.clone(),
-                line: call.line,
-                call: Some((args, call.member)),
-            });
-        }
-    }
-    for reference in new.references.iter().filter(|r| new_line(r.line)) {
-        branch.uses.push(Use {
+        let args = call.args.filter(|&n| n <= MAX_ARITY)?;
+        written.then(|| Use {
             path: path.to_owned(),
             language,
-            name: reference.name.clone(),
-            line: reference.line,
-            call: None,
-        });
-    }
+            name: call.name,
+            line: call.line,
+            call: Some((args, call.member)),
+        })
+    }));
+    branch.uses.extend(
+        new.references
+            .into_iter()
+            .filter(|r| new_line(r.line))
+            .map(|r| Use {
+                path: path.to_owned(),
+                language,
+                name: r.name,
+                line: r.line,
+                call: None,
+            }),
+    );
     Ok(())
 }
 
-/// Keep a finding while there are fewer than `MAX_SYMBOL_FINDINGS`, and only
-/// count the rest: a finding past the bound is never built.
+/// Keep a finding under `MAX_SYMBOL_FINDINGS`, counting any overflow lazily.
 fn keep(all: &mut Vec<SymbolFinding>, more: &mut u32, finding: impl FnOnce() -> SymbolFinding) {
     if all.len() < MAX_SYMBOL_FINDINGS {
         all.push(finding());
@@ -437,42 +412,34 @@ fn keep(all: &mut Vec<SymbolFinding>, more: &mut u32, finding: impl FnOnce() -> 
     }
 }
 
-/// A branch's uses by name, in the order it made them: a definition is
-/// compared only with the uses that name it.
-fn uses_by_name(branch: &Branch) -> BTreeMap<&str, Vec<&Use>> {
-    let mut by_name = BTreeMap::<&str, Vec<&Use>>::new();
-    for used in &branch.uses {
-        by_name.entry(&used.name).or_default().push(used);
-    }
-    by_name
-}
-
-/// The findings between every two branches, at most `MAX_SYMBOL_FINDINGS`
-/// in branch, path and line order; how many more there were; and whether
-/// the comparison stopped at `deadline`, when there may be more still.
+/// Compare every pair of branches up to `MAX_SYMBOL_FINDINGS`, `FINDINGS_BYTES`, and `deadline`.
 fn compare(branches: &[Branch], deadline: Instant) -> (Vec<SymbolFinding>, u32, bool) {
     let mut all = Vec::new();
     let mut more = 0_u32;
     let mut seen = BTreeSet::new();
-    let uses_of: Vec<_> = branches.iter().map(uses_by_name).collect();
+    let uses_of: Vec<BTreeMap<&str, Vec<&Use>>> = branches
+        .iter()
+        .map(|branch| {
+            let mut by_name = BTreeMap::<&str, Vec<&Use>>::new();
+            for used in &branch.uses {
+                by_name.entry(&used.name).or_default().push(used);
+            }
+            by_name
+        })
+        .collect();
+    let clean_text = |s: &str| clean(s, MAX_SYMBOL_FINDING_TEXT);
     let finding =
         |kind, a: &Branch, d: &Definition, b: &Branch, path: &str, line: u32| SymbolFinding {
             finding: kind,
-            name: clean(&d.name, MAX_SYMBOL_FINDING_TEXT),
-            branch: clean(&a.name, MAX_SYMBOL_FINDING_TEXT),
-            path: clean(&d.path, MAX_SYMBOL_FINDING_TEXT),
+            name: clean_text(&d.name),
+            branch: clean_text(&a.name),
+            path: clean_text(&d.path),
             line: d.line.max(1),
-            before: clean(&d.before, MAX_SYMBOL_FINDING_TEXT),
-            after: d
-                .after
-                .as_deref()
-                .map(|after| clean(after, MAX_SYMBOL_FINDING_TEXT)),
-            renamed_to: d
-                .renamed_to
-                .as_deref()
-                .map(|to| clean(to, MAX_SYMBOL_FINDING_TEXT)),
-            other_branch: clean(&b.name, MAX_SYMBOL_FINDING_TEXT),
-            other_path: clean(path, MAX_SYMBOL_FINDING_TEXT),
+            before: clean_text(&d.before),
+            after: d.after.as_deref().map(clean_text),
+            renamed_to: d.renamed_to.as_deref().map(clean_text),
+            other_branch: clean_text(&b.name),
+            other_path: clean_text(path),
             other_line: line.max(1),
             other_after: None,
             args: None,
@@ -480,114 +447,107 @@ fn compare(branches: &[Branch], deadline: Instant) -> (Vec<SymbolFinding>, u32, 
         };
     let mut cut = false;
     'pairs: for (i, a) in branches.iter().enumerate() {
-        for (j, b) in branches.iter().enumerate() {
+        for (j, (b, b_uses)) in branches.iter().zip(&uses_of).enumerate() {
             if i == j {
                 continue;
             }
-            // Only a definition in the same language family is the branch's own.
             let touches = |d: &Definition| {
-                b.added.contains(&(family(d.language), d.name.clone()))
-                    || b.changed.iter().any(|other| {
-                        other.name == d.name && family(other.language) == family(d.language)
-                    })
+                let fam = family(d.language);
+                b.added.contains(&(fam, d.name.clone()))
+                    || b.changed
+                        .iter()
+                        .any(|o| o.name == d.name && family(o.language) == fam)
             };
             for d in a.changed.iter().filter(|d| !d.before.is_empty()) {
                 if Instant::now() >= deadline {
                     cut = true;
                     break 'pairs;
                 }
-                let uses = uses_of[j]
+                let uses = b_uses
                     .get(d.name.as_str())
-                    .map_or(&[][..], Vec::as_slice);
-                match &d.after {
-                    Some(after) => {
-                        // Each pair once, under the branch named first.
-                        if i < j {
-                            for other in &b.changed {
-                                if let Some(other_after) = &other.after
-                                    && other.path == d.path
-                                    && other.name == d.name
-                                    && other.kind == d.kind
-                                    && !langspan_graph::same_signature(after, other_after)
-                                {
-                                    keep(&mut all, &mut more, || SymbolFinding {
-                                        other_after: Some(clean(
-                                            other_after,
-                                            MAX_SYMBOL_FINDING_TEXT,
-                                        )),
-                                        ..finding(
-                                            SymbolFindingKind::BothChanged,
-                                            a,
-                                            d,
-                                            b,
-                                            &other.path,
-                                            other.line,
-                                        )
-                                    });
-                                }
-                            }
-                        }
-                        let (Some(old), Some(new)) =
-                            (arity(d.language, &d.before), arity(d.language, after))
-                        else {
-                            continue;
-                        };
-                        if touches(d) {
-                            continue;
-                        }
-                        for used in uses {
-                            if let Some((args, member)) = used.call
-                                && family(used.language) == family(d.language)
-                                && old.fits(args, member)
-                                && !new.fits(args, member)
-                                && seen.insert((i, j, d.name.clone(), used.path.clone(), used.line))
-                            {
-                                keep(&mut all, &mut more, || SymbolFinding {
-                                    args: Some(args),
-                                    takes: Some(new),
-                                    ..finding(
-                                        SymbolFindingKind::ChangedAndCalled,
-                                        a,
-                                        d,
-                                        b,
-                                        &used.path,
-                                        used.line,
-                                    )
-                                });
-                            }
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let fam = family(d.language);
+                if let Some(after) = &d.after
+                    && i < j
+                {
+                    for other in &b.changed {
+                        if let Some(other_after) = &other.after
+                            && other.path == d.path
+                            && other.name == d.name
+                            && other.kind == d.kind
+                            && !langspan_graph::same_signature(after, other_after)
+                        {
+                            keep(&mut all, &mut more, || SymbolFinding {
+                                other_after: Some(clean_text(other_after)),
+                                ..finding(
+                                    SymbolFindingKind::BothChanged,
+                                    a,
+                                    d,
+                                    b,
+                                    &other.path,
+                                    other.line,
+                                )
+                            });
                         }
                     }
-                    None => {
-                        if touches(d) {
-                            continue;
-                        }
-                        for used in uses {
-                            if family(used.language) == family(d.language)
-                                && seen.insert((i, j, d.name.clone(), used.path.clone(), used.line))
+                }
+                if touches(d) {
+                    continue;
+                }
+                let arities = match &d.after {
+                    Some(after) => match (arity(d.language, &d.before), arity(d.language, after)) {
+                        (Some(old), Some(new)) => Some((old, new)),
+                        _ => continue,
+                    },
+                    None => None,
+                };
+                for used in uses.iter().filter(|u| family(u.language) == fam) {
+                    let mismatch = match arities {
+                        Some((old, new)) => match used.call {
+                            Some((args, member))
+                                if old.fits(args, member) && !new.fits(args, member) =>
                             {
-                                keep(&mut all, &mut more, || {
-                                    finding(
-                                        SymbolFindingKind::RemovedAndUsed,
-                                        a,
-                                        d,
-                                        b,
-                                        &used.path,
-                                        used.line,
-                                    )
-                                });
+                                Some((args, new))
                             }
-                        }
+                            _ => continue,
+                        },
+                        None => None,
+                    };
+                    if !seen.insert((i, j, d.name.clone(), used.path.clone(), used.line)) {
+                        continue;
                     }
+                    keep(&mut all, &mut more, || match mismatch {
+                        Some((args, new)) => SymbolFinding {
+                            args: Some(args),
+                            takes: Some(new),
+                            ..finding(
+                                SymbolFindingKind::ChangedAndCalled,
+                                a,
+                                d,
+                                b,
+                                &used.path,
+                                used.line,
+                            )
+                        },
+                        None => finding(
+                            SymbolFindingKind::RemovedAndUsed,
+                            a,
+                            d,
+                            b,
+                            &used.path,
+                            used.line,
+                        ),
+                    });
                 }
             }
         }
     }
-    // Only while they fit their share of the frame; the rest are counted.
     let mut bytes = 0;
     let fit = all
         .iter()
-        .take_while(|finding| {
-            bytes += serde_json::to_vec(finding).map_or(FINDINGS_BYTES, |json| json.len() + 1);
+        .take_while(|f| {
+            bytes += serde_json::to_vec(f).map_or(FINDINGS_BYTES, |json| json.len() + 1);
             bytes <= FINDINGS_BYTES
         })
         .count();
@@ -596,51 +556,50 @@ fn compare(branches: &[Branch], deadline: Instant) -> (Vec<SymbolFinding>, u32, 
     (all, more.saturating_add(dropped), cut)
 }
 
-fn arguments(count: u32) -> &'static str {
-    if count == 1 { "argument" } else { "arguments" }
-}
-
 fn takes(arity: &Arity) -> String {
+    let word = |n| if n == 1 { "argument" } else { "arguments" };
     match arity.max {
-        Some(max) if max == arity.min => format!("{max} {}", arguments(max)),
+        Some(max) if max == arity.min => format!("{max} {}", word(max)),
         Some(max) => format!("{} to {max} arguments", arity.min),
-        None => format!("at least {} {}", arity.min, arguments(arity.min)),
+        None => format!("at least {} {}", arity.min, word(arity.min)),
     }
 }
 
-/// The findings as a person reads them, one line each; repository text is
-/// quoted.
+/// Format findings for people, one line each, with repository text quoted.
 pub fn lines(found: &SymbolFindings) -> Vec<String> {
-    let mut lines = Vec::new();
-    for f in &found.findings {
-        let at = format!("({}, {:?}:{})", f.branch, f.path, f.line);
-        let other = format!("{:?}:{}", f.other_path, f.other_line);
-        lines.push(match f.finding {
-            SymbolFindingKind::BothChanged => format!(
-                "both_changed: {:?} changed to {:?} {at} and to {:?} on {} at {other}",
-                f.name,
-                f.after.as_deref().unwrap_or_default(),
-                f.other_after.as_deref().unwrap_or_default(),
-                f.other_branch
-            ),
-            SymbolFindingKind::ChangedAndCalled => format!(
-                "changed_and_called: {:?} now takes {} {at}; {} calls it with {} at {other}",
-                f.name,
-                f.takes.as_ref().map(takes).unwrap_or_default(),
-                f.other_branch,
-                f.args.unwrap_or_default()
-            ),
-            SymbolFindingKind::RemovedAndUsed => format!(
-                "removed_and_used: {:?} {} {at}; {} mentions it at {other}",
-                f.name,
-                match &f.renamed_to {
-                    Some(to) => format!("was renamed to {to:?}"),
-                    None => "was removed".to_owned(),
-                },
-                f.other_branch
-            ),
-        });
-    }
+    let mut lines: Vec<String> = found
+        .findings
+        .iter()
+        .map(|f| {
+            let at = format!("({}, {:?}:{})", f.branch, f.path, f.line);
+            let other = format!("{:?}:{}", f.other_path, f.other_line);
+            match f.finding {
+                SymbolFindingKind::BothChanged => format!(
+                    "both_changed: {:?} changed to {:?} {at} and to {:?} on {} at {other}",
+                    f.name,
+                    f.after.as_deref().unwrap_or_default(),
+                    f.other_after.as_deref().unwrap_or_default(),
+                    f.other_branch
+                ),
+                SymbolFindingKind::ChangedAndCalled => format!(
+                    "changed_and_called: {:?} now takes {} {at}; {} calls it with {} at {other}",
+                    f.name,
+                    f.takes.as_ref().map(takes).unwrap_or_default(),
+                    f.other_branch,
+                    f.args.unwrap_or_default()
+                ),
+                SymbolFindingKind::RemovedAndUsed => format!(
+                    "removed_and_used: {:?} {} {at}; {} mentions it at {other}",
+                    f.name,
+                    match &f.renamed_to {
+                        Some(to) => format!("was renamed to {to:?}"),
+                        None => "was removed".to_owned(),
+                    },
+                    f.other_branch
+                ),
+            }
+        })
+        .collect();
     if found.more > 0 {
         lines.push(format!("{} more not shown", found.more));
     }
@@ -674,16 +633,22 @@ mod tests {
         branch
     }
 
+    fn sync() -> Branch {
+        branch(
+            "sync",
+            &[(
+                "src/s.rs",
+                "pub fn save(x: u32) {}\n",
+                "pub fn save(x: u32, y: u32) {}\n",
+            )],
+        )
+    }
+
     #[test]
     fn findings_stop_at_their_bound_and_count_the_rest() {
-        let base = "pub fn save(x: u32) {}\n";
-        let sync = branch(
-            "sync",
-            &[("src/s.rs", base, "pub fn save(x: u32, y: u32) {}\n")],
-        );
         let calls: String = (0..40).map(|_| "fn c() { save(1); }\n").collect();
         let import = branch("import", &[("src/i.rs", "", &calls)]);
-        let (findings, more) = found(&[sync, import]);
+        let (findings, more) = found(&[sync(), import]);
         assert_eq!(findings.len(), MAX_SYMBOL_FINDINGS);
         assert_eq!(more, 40 - MAX_SYMBOL_FINDINGS as u32);
         assert!(
@@ -696,10 +661,6 @@ mod tests {
     #[test]
     fn a_branch_that_changes_or_defines_the_name_itself_is_not_told_about_it() {
         let base = "pub fn save(x: u32) {}\n";
-        let sync = branch(
-            "sync",
-            &[("src/s.rs", base, "pub fn save(x: u32, y: u32) {}\n")],
-        );
         // It adds a call that fits its own new version of `save`, and a
         // call with one argument alongside a definition of its own.
         let own = branch(
@@ -709,7 +670,7 @@ mod tests {
                 ("src/i.rs", "", "fn c() { save(1); }\n"),
             ],
         );
-        let (findings, _) = found(&[sync, own]);
+        let (findings, _) = found(&[sync(), own]);
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].finding, SymbolFindingKind::BothChanged);
     }
@@ -718,14 +679,10 @@ mod tests {
     fn a_call_that_fits_both_signatures_or_another_language_is_not_a_finding() {
         let base = "pub fn save(x: u32) {}\n";
         let retry = branch("retry", &[("src/s.rs", base, "pub fn save(x: u64) {}\n")]);
-        let sync = branch(
-            "sync",
-            &[("src/s.rs", base, "pub fn save(x: u32, y: u32) {}\n")],
-        );
         let rust = branch("rust", &[("src/i.rs", "", "fn c() { save(1); }\n")]);
         let script = branch("script", &[("web/i.ts", "", "save(1);\n")]);
         assert_eq!(found(&[retry, rust]).0, Vec::new());
-        assert_eq!(found(&[sync, script]).0, Vec::new());
+        assert_eq!(found(&[sync(), script]).0, Vec::new());
     }
 
     #[test]
@@ -750,11 +707,6 @@ mod tests {
 
     #[test]
     fn a_name_the_branch_renamed_a_definition_to_is_its_own() {
-        let base = "pub fn save(x: u32) {}\n";
-        let sync = branch(
-            "sync",
-            &[("src/s.rs", base, "pub fn save(x: u32, y: u32) {}\n")],
-        );
         // It renames `store` to `save` and calls its own `save`.
         let own = branch(
             "own",
@@ -767,19 +719,12 @@ mod tests {
                 ("src/i.rs", "", "fn c() { save(1); }\n"),
             ],
         );
-        assert_eq!(found(&[sync, own]).0, Vec::new());
+        assert_eq!(found(&[sync(), own]).0, Vec::new());
     }
 
     // Review follow-up on #279 (#285).
     #[test]
     fn a_definition_of_the_name_in_another_language_is_not_the_branch_own() {
-        let base = "pub fn save(x: u32) {}\n";
-        let sync = || {
-            branch(
-                "sync",
-                &[("src/s.rs", base, "pub fn save(x: u32, y: u32) {}\n")],
-            )
-        };
         // It adds a TypeScript `save`, or changes a Python one, then calls
         // the Rust `save` the way `sync` no longer takes.
         let elsewhere = [
@@ -876,17 +821,6 @@ mod tests {
             source.push_str(&format!("pub fn filler{i}() {{}}\n"));
         }
         source
-    }
-
-    fn sync() -> Branch {
-        branch(
-            "sync",
-            &[(
-                "src/s.rs",
-                "pub fn save(x: u32) {}\n",
-                "pub fn save(x: u32, y: u32) {}\n",
-            )],
-        )
     }
 
     #[test]

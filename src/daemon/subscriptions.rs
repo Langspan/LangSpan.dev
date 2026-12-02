@@ -1,35 +1,26 @@
-//! The subscriptions' fan-out (ADR 0043, "Transport"). One thread reads
-//! committed events on a store connection of its own and queues each for
-//! the held connections whose subscriptions it touches, in log order. It
-//! owns every subscription; the connections and the state owner reach it
-//! only through messages, and it never waits on either.
+//! Subscription fan-out (ADR 0043): one thread reads committed events on its
+//! own store connection and queues matching frames in log order without
+//! blocking on connections or the state owner.
 
 use crate::protocol::{self, Capabilities, Frame, ResyncReason, encode_frame};
 use crate::store::{Committed, EventReader};
-use langspan_core::{ErrorCode, Event, Intent, Subscription};
+use langspan_core::{ErrorCode, Event, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
 use tokio::sync::{mpsc as queue, oneshot};
 
 pub(super) mod relay;
 
-/// Frames waiting for one connection's writer. When it fills, the
-/// connection is sent a resync and closed.
+/// Frames waiting for one connection's writer before resync and close.
 pub(super) const QUEUE_FRAMES: usize = 256;
-/// Events read in one pass.
 const PASS_EVENTS: u32 = 512;
-/// Messages waiting for the fan-out.
 const CONTROLS: usize = 256;
-/// Events a first subscription may ask for again with `after_seq`. Every
-/// stream waits while the fan-out reads them, so a client further behind
-/// pages them itself.
+/// Max events a first subscription may replay via `after_seq`.
 const RESUME_EVENTS: u64 = 4096;
 
-/// A connection's queue of lines, and where it learns why the fan-out
-/// dropped it.
+/// A connection's line queue and its resync notification channel.
 pub(super) type Open = (queue::Sender<Vec<u8>>, oneshot::Sender<(u64, ResyncReason)>);
 
-/// A subscription for the fan-out to open on `connection`. `open` comes
-/// with the connection's first subscription only.
+/// A subscription request for `connection` (`open` on first subscription only).
 pub(super) struct Subscribe {
     pub(super) connection: u64,
     pub(super) request_id: String,
@@ -42,8 +33,7 @@ pub(super) struct Subscribe {
     pub(super) reply: oneshot::Sender<Result<(), Refused>>,
 }
 
-/// Why a subscription was not opened; a refused first subscription hands
-/// its connection's queue back.
+/// Refusal of a subscription; returns `open` if it was the connection's first.
 pub(super) struct Refused {
     pub(super) code: ErrorCode,
     pub(super) message: String,
@@ -55,14 +45,11 @@ enum Control {
     Committed,
 }
 
-/// How the state owner and the connections reach the fan-out, and the
-/// relay of pushed messages (ADR 0048), which reaches them the same way.
+/// Handle to the subscription fan-out and the pushed-message relay (ADR 0048).
 #[derive(Clone)]
 pub(super) struct Hub(mpsc::SyncSender<Control>, pub(super) relay::Relay);
 
 impl Hub {
-    /// Opens the fan-out's reader on the store in `state_dir`, which the
-    /// owner has opened, and starts its thread.
     pub(super) fn start(state_dir: &Path) -> Result<Self, crate::Error> {
         let reader = EventReader::open(&state_dir.join("state.sqlite3")).map_err(|e| {
             format!("open the subscriptions' reader on the coordination store: {e}")
@@ -74,8 +61,7 @@ impl Hub {
         Ok(Self(sender, relay::Relay::start()))
     }
 
-    /// Something may have been committed. Never waits: a full queue
-    /// already holds a pass.
+    /// Signals a commit without waiting: a full queue already schedules a pass.
     pub(super) fn committed(&self) {
         let _ = self.0.try_send(Control::Committed);
     }
@@ -87,7 +73,6 @@ impl Hub {
     }
 }
 
-/// One held connection's subscriptions and where its stream has reached.
 struct Stream {
     granted: Capabilities,
     cursor: u64,
@@ -103,9 +88,8 @@ fn fan_out(controls: &mpsc::Receiver<Control>, reader: &EventReader) {
         let mut next = Some(control);
         loop {
             while let Some(control) = next.take().or_else(|| controls.try_recv().ok()) {
-                match control {
-                    Control::Subscribe(subscribe) => open(&mut streams, reader, *subscribe),
-                    Control::Committed => {}
+                if let Control::Subscribe(subscribe) = control {
+                    open(&mut streams, reader, *subscribe);
                 }
             }
             match pass(&mut streams, reader) {
@@ -131,10 +115,8 @@ fn fan_out(controls: &mpsc::Receiver<Control>, reader: &EventReader) {
     }
 }
 
-/// Where a connection's stream starts in a log that keeps the events
-/// `first` to `head`: at the newest event, or after `after_seq` when every
-/// event after it is still kept and they are at most `RESUME_EVENTS`.
-/// Otherwise why not, and what the client does instead.
+/// Starting cursor in a log keeping `first..=head`: at `head`, or `after_seq`
+/// when all subsequent events are kept and at most `RESUME_EVENTS`.
 fn start(after_seq: Option<u64>, (first, head): (u64, u64)) -> Result<u64, crate::Error> {
     let Some(after) = after_seq else {
         return Ok(head);
@@ -157,39 +139,27 @@ fn start(after_seq: Option<u64>, (first, head): (u64, u64)) -> Result<u64, crate
     Err(why.into())
 }
 
-fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, subscribe: Subscribe) {
-    let Subscribe {
-        connection,
-        request_id,
-        version,
-        subscription,
-        truncated,
-        after_seq,
-        granted,
-        open,
-        reply,
-    } = subscribe;
-    let refuse = |code, message: String, open| {
+fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, sub: Subscribe) {
+    let refuse = |code, message, open| {
         Err(Refused {
             code,
             message,
             open,
         })
     };
-    let result = match (streams.get_mut(&connection), open) {
-        (Some(stream), _) if stream.subscriptions.iter().any(|(id, _)| *id == request_id) => {
-            refuse(
-                ErrorCode::InvalidSubscription,
-                format!(
-                    "this connection already has a subscription named {request_id:?}; give each its own request ID"
-                ),
-                None,
-            )
-        }
-        (Some(stream), _) => Ok(stream),
-        (None, Some((queue, resync))) => match reader.kept().map(|kept| start(after_seq, kept)) {
-            Ok(Ok(cursor)) => Ok(streams.entry(connection).or_insert(Stream {
-                granted,
+    let stream = match (streams.get_mut(&sub.connection), sub.open) {
+        (Some(s), _) if s.subscriptions.iter().any(|(id, _)| *id == sub.request_id) => refuse(
+            ErrorCode::InvalidSubscription,
+            format!(
+                "this connection already has a subscription named {:?}; give each its own request ID",
+                sub.request_id
+            ),
+            None,
+        ),
+        (Some(s), _) => Ok(s),
+        (None, Some((queue, resync))) => match reader.kept().map(|k| start(sub.after_seq, k)) {
+            Ok(Ok(cursor)) => Ok(streams.entry(sub.connection).or_insert(Stream {
+                granted: sub.granted,
                 cursor,
                 queue,
                 resync,
@@ -214,48 +184,44 @@ fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, subscribe: Su
             None,
         ),
     };
-    let result = result.map(|stream| {
-        let dependents = subscription.dependents.clone();
-        stream
-            .subscriptions
-            .push((request_id.clone(), subscription));
-        let frame = Frame::Subscribed {
-            version,
-            request_id,
-            after_seq: stream.cursor,
-            dependents,
-            truncated,
-        };
-        deliver(stream, stream.cursor, &frame)
-    });
-    let ended = match &result {
-        Ok(Err(why)) => Some(*why),
-        _ => None,
+    let stream = match stream {
+        Ok(s) => s,
+        Err(refused) => {
+            let _ = sub.reply.send(Err(refused));
+            return;
+        }
     };
-    let _ = reply.send(result.map(drop));
+    let frame = Frame::Subscribed {
+        version: sub.version,
+        request_id: sub.request_id.clone(),
+        after_seq: stream.cursor,
+        dependents: sub.subscription.dependents.clone(),
+        truncated: sub.truncated,
+    };
+    stream
+        .subscriptions
+        .push((sub.request_id, sub.subscription));
+    let ended = deliver(stream, stream.cursor, &frame).err();
+    let _ = sub.reply.send(Ok(()));
     if let Some(why) = ended {
-        end(streams, connection, why);
+        end(streams, sub.connection, why);
     }
 }
 
-/// Why a stream ends: the last sequence it was sent through and the reason,
-/// or none when its connection is gone.
+/// Last sequence sent and resync reason, or `None` when the connection closed.
 type Ending = Option<(u64, ResyncReason)>;
 
-/// Queues `frame`, which accounts for the events up to `through`, for
-/// `stream`; why the stream must end when it cannot.
 fn deliver(stream: &Stream, through: u64, frame: &Frame) -> Result<(), Ending> {
     let before = through.saturating_sub(1);
-    let line = match encode_frame(stream.granted, frame) {
-        Ok(Some(line)) => line,
-        Ok(None) => return Ok(()),
-        Err(_) => return Err(Some((before, ResyncReason::TooLarge))),
+    let Some(line) =
+        encode_frame(stream.granted, frame).map_err(|_| Some((before, ResyncReason::TooLarge)))?
+    else {
+        return Ok(());
     };
-    match stream.queue.try_send(line) {
-        Ok(()) => Ok(()),
-        Err(queue::error::TrySendError::Full(_)) => Err(Some((before, ResyncReason::QueueFull))),
-        Err(queue::error::TrySendError::Closed(_)) => Err(None),
-    }
+    stream.queue.try_send(line).map_err(|e| match e {
+        queue::error::TrySendError::Full(_) => Some((before, ResyncReason::QueueFull)),
+        queue::error::TrySendError::Closed(_) => None,
+    })
 }
 
 fn end(streams: &mut BTreeMap<u64, Stream>, connection: u64, why: Ending) {
@@ -266,18 +232,15 @@ fn end(streams: &mut BTreeMap<u64, Stream>, connection: u64, why: Ending) {
     }
 }
 
-/// Reads the events after the stream furthest behind and queues each for
-/// the subscriptions it touches. Whether more remain to read.
+/// Reads events after the lagging cursor and queues matching frames; returns
+/// whether more events may remain.
 fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<bool, crate::Error> {
-    // A connection that ended dropped its queue.
     streams.retain(|_, stream| !stream.queue.is_closed());
-    let Some(from) = streams.values().map(|stream| stream.cursor).min() else {
+    let Some(from) = streams.values().map(|s| s.cursor).min() else {
         return Ok(false);
     };
     let events = reader.after(from, PASS_EVENTS)?;
-    let chained = streams
-        .values()
-        .any(|stream| stream.granted.has("chained_events"));
+    let chained = streams.values().any(|s| s.granted.has("chained_events"));
     let links = match (chained, events.first(), events.last()) {
         (true, Some(first), Some(last)) => reader.links(first.seq, last.seq)?,
         _ => BTreeMap::new(),
@@ -288,15 +251,22 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
             if stream.cursor >= *seq || ended.iter().any(|(id, _)| id == connection) {
                 continue;
             }
-            let intent = intent_of(reader, stream.granted, *seq, event);
+            let intent = if stream.granted.has("intent_frames") {
+                match event {
+                    Event::IntentSet { intent } => Some(intent.clone()),
+                    Event::IntentEnded { session_id } => {
+                        reader.intent_before(session_id, *seq).ok().flatten()
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
             let subscriptions: Vec<String> = stream
                 .subscriptions
                 .iter()
-                .filter(|(_, subscription)| {
-                    subscription.delivers(event)
-                        || intent
-                            .as_ref()
-                            .is_some_and(|i| subscription.delivers_intent(i))
+                .filter(|(_, sub)| {
+                    sub.delivers(event) || intent.as_ref().is_some_and(|i| sub.delivers_intent(i))
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
@@ -308,8 +278,8 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
                     subscriptions,
                     seq: *seq,
                     digest: digest.clone(),
-                    prev_digest: link.and_then(|link| link.prev_digest.clone()),
-                    stored: link.and_then(|link| link.stored.clone()),
+                    prev_digest: link.and_then(|l| l.prev_digest.clone()),
+                    stored: link.and_then(|l| l.stored.clone()),
                     event: Box::new(event.clone()),
                 };
                 if let Err(why) = deliver(stream, *seq, &frame) {
@@ -324,25 +294,6 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
         end(streams, connection, why);
     }
     Ok(events.len() == PASS_EVENTS as usize)
-}
-
-/// The intent `event` sets or ends, for a stream granted `intent_frames`
-/// (ADR 0047, issue #717); none for any other event. An ended intent is
-/// read back from the log, which names only its session.
-fn intent_of(
-    reader: &EventReader,
-    granted: Capabilities,
-    seq: u64,
-    event: &Event,
-) -> Option<Intent> {
-    if !granted.has("intent_frames") {
-        return None;
-    }
-    match event {
-        Event::IntentSet { intent } => Some(intent.clone()),
-        Event::IntentEnded { session_id } => reader.intent_before(session_id, seq).ok().flatten(),
-        _ => None,
-    }
 }
 
 /// The `resync` line a connection's writer sends when it must stop.

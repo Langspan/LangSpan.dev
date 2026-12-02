@@ -645,6 +645,6 @@ Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict, a refu
 push or a target that kept moving, 3 inactive historical grant, 4 stale source (a file
 changed since the session read it), 5 inconclusive check, 6 not ready to land (no
 current evidence), 7 the landing did not get the push turn: it did not wait, the line
-was full, its wait ran out or it was cancelled (nothing was done), 8 pushed
+was full, its wait ran out or it was canceled (nothing was done), 8 pushed
 but the landing not recorded, 9 whether a push happened is not known (see its output).
 "#;

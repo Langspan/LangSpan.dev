@@ -91,13 +91,13 @@ pub(super) fn queue_for_turn(
     }
     let mut waiting = waiting_for(state, &key, now_ms);
     let place = waiting.iter().position(|waiter| waiter.ticket == *ticket);
-    // A landing taken out of line (cancelled, silent too long, or the
+    // A landing taken out of line (canceled, silent too long, or the
     // coordinator restarted) is told so, even when the turn is free: a
-    // cancelled landing never goes on to push.
+    // canceled landing never goes on to push.
     if *joined && place.is_none() {
         return Err(error(
             "not_queued",
-            "This landing is no longer waiting for the push turn: it was cancelled, it did not ask again within 15 s, or the coordinator restarted. Nothing was fetched or pushed; start the landing again to wait again",
+            "This landing is no longer waiting for the push turn: it was canceled, it did not ask again within 15 s, or the coordinator restarted. Nothing was fetched or pushed; start the landing again to wait again",
         ));
     }
     if held.is_none() && waiting.first().is_none_or(|first| first.ticket == *ticket) {

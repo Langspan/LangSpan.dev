@@ -33,7 +33,7 @@ fn record(
     tests: Option<TestResults>,
     sessions: &[&str],
 ) -> Outcome {
-    let writes = state.writes.get("work").copied().unwrap_or(0);
+    let writes = state.writes().get("work").copied().unwrap_or(0);
     let result = match &tests {
         Some(tests) if tests.all_passed => CheckResult::Passed {},
         _ => CheckResult::Failed { exit_code: 101 },
@@ -93,7 +93,7 @@ fn write(state: &mut State, session: &str, id: &str) {
 }
 
 fn notice<'a>(state: &'a State, session: &str) -> &'a CheckNotice {
-    &state.check_notices[session][0]
+    &state.check_notices()[session][0]
 }
 
 fn classes(notice: &CheckNotice) -> Vec<(String, Option<FailureClass>)> {
@@ -200,7 +200,7 @@ fn without_a_baseline_or_without_named_tests_nothing_is_classified() {
     assert_eq!(classes(first), [("parser::keeps_order".into(), None)]);
     assert!(first.fixed.is_empty() && first.writers.is_empty());
 
-    // An output no parser recognised: no classes, whatever the baseline.
+    // An output no parser recognized: no classes, whatever the baseline.
     let mut state = ready(&["alice"]);
     record(&mut state, "c0", &tree('a'), Some(passing()), &[]);
     write(&mut state, "alice", "w1");
@@ -236,7 +236,7 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
         );
     }
     // A write after the tree was taken is not in it.
-    let writes = state.writes["work"];
+    let writes = state.writes()["work"];
     write(&mut state, "carol", "w4");
     run(
         &mut state,
@@ -490,7 +490,7 @@ fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
     write(&mut state, "alice", "w1");
     write(&mut state, "bob", "w2");
     // The run is for alice's change; bob works on a file that mentions it.
-    let writes = state.writes["work"];
+    let writes = state.writes()["work"];
     run(
         &mut state,
         "c1",

@@ -15,7 +15,6 @@ use langspan_core::{Command, Outcome, State, status_records};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -33,8 +32,7 @@ impl World {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir_all(base.join("work")).unwrap();
-        fs::create_dir(base.join("state")).unwrap();
-        fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base.join("state"));
         Self(base)
     }
     fn state_dir(&self) -> PathBuf {

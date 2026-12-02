@@ -15,13 +15,10 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod support;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// The hook's budget in these tests, and the bound it must answer within:
 /// far above the budget, far below a hang.
@@ -35,16 +32,9 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-storage-faults-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("storage-faults");
         fs::create_dir_all(base.join("work")).unwrap();
-        fs::create_dir(base.join("state")).unwrap();
-        fs::set_permissions(base.join("state"), fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base.join("state"));
         Self { base, daemon: None }
     }
     fn state(&self) -> PathBuf {

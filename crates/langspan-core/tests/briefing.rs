@@ -127,7 +127,7 @@ fn a_briefing_names_only_related_sessions_with_current_work() {
     // dave works in another repository; alice never sees herself.
     assert_eq!(names(&briefing), ["carol", "bob"], "newest overlap first");
     let carol = &briefing.peers[0];
-    assert!(!carol.same_workspace, "a worktree is a logical neighbour");
+    assert!(!carol.same_workspace, "a worktree is a logical neighbor");
     assert_eq!(carol.branch_ref.as_deref(), Some("refs/heads/feature"));
     assert_eq!(carol.overlap, ["src/api.rs"]);
     assert_eq!(carol.recent[0].age_ms, 1_000);
@@ -754,7 +754,7 @@ fn ending_a_session_always_labels_it_and_drops_its_task_line() {
     let briefing = brief(&mut state, "alice", "b1", 40);
     assert!(briefing.peers[0].ended);
     assert_eq!(briefing.peers[0].summary, None);
-    // A session with nothing recorded is labelled too, so later edits by a
+    // A session with nothing recorded is labeled too, so later edits by a
     // process that outlived its host session are not shown as a live session's.
     ok(run(
         &mut state,
@@ -1501,7 +1501,7 @@ fn presence_off_hides_a_sessions_reads_and_searches_from_every_peer() {
         },
         2_100,
     ));
-    assert!(state.presence.is_empty(), "the default is not stored");
+    assert!(state.presence().is_empty(), "the default is not stored");
     assert!(brief(&mut state, "bob", "b2", 2_200).peers.is_empty());
     // The reads are still versions for the session's own stale checks.
     assert!(

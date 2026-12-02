@@ -241,7 +241,7 @@ fn add_notes_and_checks(
     workspace_id: &str,
     symbols: &mut [langspan_core::SymbolRef],
 ) {
-    let notes = state.notes.get(workspace_id).map(Vec::as_slice);
+    let notes = state.notes().get(workspace_id).map(Vec::as_slice);
     let files: std::collections::BTreeMap<String, String> = symbols
         .iter()
         .map(|symbol| (symbol.path.clone(), symbol.digest.clone()))
@@ -1280,6 +1280,21 @@ pub(super) fn graph_map(
 /// keeps the uncommitted rules.
 const STANDING_BUDGET: Duration = Duration::from_millis(250);
 
+/// The standing budget, or in a debug build `LANGSPAN_TEST_STANDING_BUDGET_MS`
+/// (up to 10 s), so tests on a loaded runner do not time out Git's standing
+/// queries before the hook's own budget. Release builds ignore the variable.
+#[cfg(debug_assertions)]
+fn standing_budget() -> Duration {
+    std::env::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .map_or(STANDING_BUDGET, |ms| Duration::from_millis(ms.min(10_000)))
+}
+#[cfg(not(debug_assertions))]
+fn standing_budget() -> Duration {
+    STANDING_BUDGET
+}
+
 /// Git's answer, for each of the write's `standing_questions`, to where
 /// that worktree's change stands against the session's checkout. A
 /// failure or the budget running out leaves a notice out, and is logged.
@@ -1298,7 +1313,7 @@ pub(super) fn standings(
     let (Some(base), false) = (base, questions.is_empty()) else {
         return Ok(standings);
     };
-    let deadline = Instant::now() + STANDING_BUDGET;
+    let deadline = Instant::now() + standing_budget();
     for question in questions {
         let Some(changed) = state.workspaces.get(&question.workspace_id) else {
             continue;

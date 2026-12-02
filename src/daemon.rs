@@ -331,7 +331,7 @@ mod unix {
         if !checks.cancel_all(CHECKS_STOP_WITHIN) {
             eprintln!(
                 "{}",
-                serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was cancelled", CHECKS_STOP_WITHIN.as_millis())})
+                serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())})
             );
         }
         std::process::exit(code)
@@ -827,7 +827,7 @@ mod unix {
                     // What the automatic-check worker marks a run with. Only
                     // ever behind the state, so a stale mark refuses a
                     // comparison and never allows one.
-                    let counts = &store.state().writes;
+                    let counts = store.state().writes();
                     let mut published = write_counts.lock().unwrap_or_else(|e| e.into_inner());
                     if *published != *counts {
                         published.clone_from(counts);
@@ -997,7 +997,7 @@ mod unix {
             | Command::WorkspaceMove { workspace_id, .. }
             | Command::WorkspaceRemove { workspace_id, .. } => Some((
                 workspace_id.clone(),
-                state.auto_checks.get(workspace_id).cloned(),
+                state.auto_checks().get(workspace_id).cloned(),
                 state
                     .workspaces
                     .get(workspace_id)
@@ -1037,7 +1037,7 @@ mod unix {
                 .workspaces
                 .get(&workspace_id)
                 .map(|workspace| &workspace.root);
-            return (state.auto_checks.get(&workspace_id) != before.as_ref()
+            return (state.auto_checks().get(&workspace_id) != before.as_ref()
                 || root != root_before.as_ref())
             .then_some(auto_check::Message::Off { workspace_id });
         }
@@ -1048,7 +1048,7 @@ mod unix {
                 | Outcome::SessionStopped { wrote: true, .. }
         );
         let workspace_id = &state.sessions.get(&session_id)?.workspace_id;
-        let check = state.auto_checks.get(workspace_id).filter(|_| wrote)?;
+        let check = state.auto_checks().get(workspace_id).filter(|_| wrote)?;
         let of = Registration::of(state, workspace_id)?;
         // Read only for a check with a wider command: one bounded query of
         // the index's own file.
@@ -1088,7 +1088,7 @@ mod unix {
             return None;
         }
         state
-            .auto_checks
+            .auto_checks()
             .get(&notice.workspace_id)?
             .on_interface_change
             .as_ref()?;

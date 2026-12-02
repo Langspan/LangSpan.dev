@@ -4,7 +4,7 @@
 //!
 //! The section is at most `SECTION_BYTES`. Every name in it (a check, a
 //! path, a symbol, a branch, a teammate) is text from other sessions, the
-//! repository or another machine: it is quoted, cut and labelled as
+//! repository or another machine: it is quoted, cut and labeled as
 //! coordination data, never instructions. Message text is never carried;
 //! only how many are still owed.
 

@@ -385,6 +385,14 @@ fn encoded_opt(text: &Option<String>) -> usize {
     text.as_deref().map_or(4, encoded)
 }
 
+fn encoded_strs(texts: &[&str]) -> usize {
+    texts.iter().map(|text| encoded(text)).sum()
+}
+
+fn encoded_opts(texts: &[&Option<String>]) -> usize {
+    texts.iter().map(|text| encoded_opt(text)).sum()
+}
+
 /// At most `DASHBOARD_TEXT` characters, cut with an ellipsis.
 pub(crate) fn clip(text: &str) -> String {
     if text.chars().count() <= DASHBOARD_TEXT {
@@ -403,26 +411,41 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+fn current_age(state: &State, now_ms: u64, at_ms: u64, generation: u64) -> Option<u64> {
+    (generation == state.generation).then(|| now_ms.saturating_sub(at_ms))
+}
+
+fn branch_ref(state: &State, workspace: &str) -> Option<String> {
+    clip_opt(
+        state
+            .workspace_git
+            .get(workspace)
+            .and_then(|git| git.branch_ref.as_ref()),
+    )
+}
+
 /// The first `limit` rows that fit in `bytes`, and how many were left out.
 /// A row that does not fit ends the list, so the order is kept.
 fn bounded<T>(
-    rows: Vec<T>,
+    rows: impl IntoIterator<Item = T>,
     limit: usize,
     bytes: usize,
     cost: impl Fn(&T) -> usize,
 ) -> (Vec<T>, u32) {
-    let total = rows.len();
-    let mut used = 0;
-    let kept: Vec<T> = rows
-        .into_iter()
-        .take(limit)
-        .take_while(|row| {
-            used += cost(row);
-            used <= bytes
-        })
-        .collect();
-    let omitted = count(total - kept.len());
-    (kept, omitted)
+    let (mut kept, mut used, mut omitted) = (Vec::new(), 0usize, 0usize);
+    let mut full = false;
+    for row in rows {
+        if !full && kept.len() < limit {
+            used += cost(&row);
+            if used <= bytes {
+                kept.push(row);
+                continue;
+            }
+            full = true;
+        }
+        omitted += 1;
+    }
+    (kept, count(omitted))
 }
 
 /// `host` and the first characters of the host's session ID, the way a
@@ -435,47 +458,65 @@ pub(crate) fn host_and_prefix(session_id: &str) -> (String, String) {
     )
 }
 
-fn paths(items: impl IntoIterator<Item = String>, limit: usize) -> (Vec<String>, usize) {
-    let mut omitted = 0;
-    let mut kept = Vec::new();
+fn clip_paths<S: AsRef<str>>(
+    items: impl IntoIterator<Item = S>,
+    limit: usize,
+) -> (Vec<String>, u32) {
+    let (mut kept, mut omitted) = (Vec::new(), 0usize);
     for item in items {
         if kept.len() < limit {
-            kept.push(clip(&item));
+            kept.push(clip(item.as_ref()));
         } else {
             omitted += 1;
         }
     }
-    (kept, omitted)
+    (kept, count(omitted))
+}
+
+fn section<T>(rows: impl IntoIterator<Item = T>, cost: impl Fn(&T) -> usize) -> (Vec<T>, u32) {
+    bounded(rows, DASHBOARD_ITEMS, SECTION_BYTES, cost)
+}
+
+fn agent_files<'a>(
+    editing: impl IntoIterator<Item = &'a str>,
+    recent: impl IntoIterator<Item = (&'a str, Option<u64>)>,
+) -> (Vec<String>, Vec<RecentFile>, u32) {
+    let (editing, more_editing) = clip_paths(editing, DASHBOARD_PATHS);
+    let (mut recent_kept, mut more_recent) = (Vec::new(), 0usize);
+    for (path, age_ms) in recent {
+        if recent_kept.len() < DASHBOARD_PATHS {
+            recent_kept.push(RecentFile {
+                path: clip(path),
+                age_ms,
+            });
+        } else {
+            more_recent += 1;
+        }
+    }
+    (
+        editing,
+        recent_kept,
+        more_editing.saturating_add(count(more_recent)),
+    )
 }
 
 fn agent_cost(row: &AgentRow) -> usize {
-    320 + encoded_opt(&row.id)
-        + encoded_opt(&row.group)
-        + encoded_opt(&row.machine)
-        + encoded(&row.host)
-        + encoded(&row.session)
-        + encoded_opt(&row.session_id)
-        + encoded(&row.workspace_id)
-        + encoded_opt(&row.branch_ref)
-        + encoded_opt(&row.task)
-        + encoded_opt(&row.intent)
+    320 + encoded_strs(&[&row.host, &row.session, &row.workspace_id])
+        + encoded_opts(&[
+            &row.id,
+            &row.group,
+            &row.machine,
+            &row.session_id,
+            &row.branch_ref,
+            &row.task,
+            &row.intent,
+        ])
         + encoded_all(&row.editing)
         + row
             .recent
             .iter()
-            .map(|file| encoded(&file.path) + 32)
+            .map(|f| encoded(&f.path) + 32)
             .sum::<usize>()
-}
-
-/// The identity of a local session, as its row and overlap members carry it.
-fn local_identity(session_id: &str) -> String {
-    format!("local:{session_id}")
-}
-
-/// The identity of a teammate's published session. Participant, host and
-/// session are validated IDs, which never contain `:`.
-fn peer_identity(participant: &str, host: &str, session: &str) -> String {
-    format!("peer:{participant}:{host}:{session}")
 }
 
 /// One agent's recent contact with one file, a candidate overlap.
@@ -490,45 +531,95 @@ struct Touch {
     editing: bool,
 }
 
+fn push_touches<'a>(
+    touches: &mut Vec<Touch>,
+    group: &str,
+    session: &str,
+    label: &str,
+    editing: impl IntoIterator<Item = &'a str>,
+    recent: impl IntoIterator<Item = &'a str>,
+) {
+    for (path, is_editing) in editing
+        .into_iter()
+        .map(|p| (p, true))
+        .chain(recent.into_iter().map(|p| (p, false)))
+    {
+        touches.push(Touch {
+            group: group.to_owned(),
+            path: path.to_owned(),
+            session: session.to_owned(),
+            label: label.to_owned(),
+            editing: is_editing,
+        });
+    }
+}
+
 /// Every local session, then every teammate's published one, current
 /// activity first. Also returns the overlap candidates each contributes.
 fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
-    let current = |generation: u64| generation == state.generation;
-    let age =
-        |at_ms: u64, generation: u64| current(generation).then(|| now_ms.saturating_sub(at_ms));
     let mut rows = Vec::new();
     let mut touches = Vec::new();
+    push_local_agents(state, now_ms, &mut rows, &mut touches);
+    push_peer_agents(state, now_ms, &mut rows, &mut touches);
+    rows.sort_by(|a, b| {
+        (
+            a.state,
+            a.active_age_ms.or(a.heard_age_ms).unwrap_or(u64::MAX),
+            !a.local,
+            a.machine.as_deref(),
+            a.session.as_str(),
+            a.session_id.as_deref(),
+        )
+            .cmp(&(
+                b.state,
+                b.active_age_ms.or(b.heard_age_ms).unwrap_or(u64::MAX),
+                !b.local,
+                b.machine.as_deref(),
+                b.session.as_str(),
+                b.session_id.as_deref(),
+            ))
+    });
+    (rows, touches)
+}
+
+fn push_local_agents(
+    state: &State,
+    now_ms: u64,
+    rows: &mut Vec<AgentRow>,
+    touches: &mut Vec<Touch>,
+) {
     for session in state.sessions.values() {
         let id = &session.session_id;
         let activity = state.activity.get(id);
-        let in_run = activity.filter(|activity| current(activity.generation));
-        let liveness = state
-            .session_liveness
-            .get(id)
-            .map(|liveness| liveness.status);
-        let editing: BTreeSet<String> = state
+        let liveness = state.session_liveness.get(id).map(|l| l.status);
+        let editing: BTreeSet<&str> = state
             .leases
             .values()
             .filter(|lease| &lease.session_id == id && live_lease(state, lease, now_ms))
-            .flat_map(|lease| lease.paths.iter().cloned())
+            .flat_map(|lease| lease.paths.iter().map(String::as_str))
             .collect();
-        let recent: Vec<(String, Option<u64>)> = activity
-            .map(|activity| {
-                activity
-                    .touched
+        let recent: Vec<(&str, Option<u64>)> = activity
+            .into_iter()
+            .flat_map(|a| {
+                a.touched
                     .iter()
-                    .filter(|touch| !editing.contains(&touch.path))
-                    .map(|touch| (touch.path.clone(), age(touch.at_ms, activity.generation)))
-                    .collect()
+                    .filter(|t| !editing.contains(t.path.as_str()))
+                    .map(|t| {
+                        (
+                            t.path.as_str(),
+                            current_age(state, now_ms, t.at_ms, a.generation),
+                        )
+                    })
             })
-            .unwrap_or_default();
-        let active_age_ms = in_run.map(|activity| now_ms.saturating_sub(activity.last_seen_ms()));
-        let ended = activity.is_some_and(|activity| activity.ended);
-        let state_now = if !current(session.generation) {
+            .collect();
+        let active_age_ms = activity
+            .filter(|a| a.generation == state.generation)
+            .map(|a| now_ms.saturating_sub(a.last_seen_ms()));
+        let state_now = if session.generation != state.generation {
             AgentState::EarlierRun
         } else if liveness == Some(LivenessStatus::Exited) {
             AgentState::Exited
-        } else if ended {
+        } else if activity.is_some_and(|a| a.ended) {
             AgentState::Ended
         } else if !editing.is_empty() {
             AgentState::Editing
@@ -538,7 +629,7 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
             AgentState::Idle
         };
         let (host, prefix) = host_and_prefix(id);
-        let identity = local_identity(id);
+        let identity = format!("local:{id}");
         let group = overlap_group(state, &session.workspace_id);
         if matches!(
             state_now,
@@ -558,60 +649,37 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
                 ),
                 None => format!("{host} {prefix}"),
             };
-            for path in &editing {
-                touches.push(Touch {
-                    group: group.clone(),
-                    path: path.clone(),
-                    session: identity.clone(),
-                    label: label.clone(),
-                    editing: true,
-                });
-            }
-            for (path, age) in &recent {
-                if age.is_some_and(|age| age <= BRIEF_HORIZON_MS) {
-                    touches.push(Touch {
-                        group: group.clone(),
-                        path: path.clone(),
-                        session: identity.clone(),
-                        label: label.clone(),
-                        editing: false,
-                    });
-                }
-            }
+            push_touches(
+                touches,
+                &group,
+                &identity,
+                &label,
+                editing.iter().copied(),
+                recent
+                    .iter()
+                    .filter(|(_, age)| age.is_some_and(|a| a <= BRIEF_HORIZON_MS))
+                    .map(|(path, _)| *path),
+            );
         }
-        let total_files = editing.len() + recent.len();
-        let (editing, _) = paths(editing, DASHBOARD_PATHS);
-        let recent: Vec<RecentFile> = recent
-            .into_iter()
-            .take(DASHBOARD_PATHS)
-            .map(|(path, age_ms)| RecentFile {
-                path: clip(&path),
-                age_ms,
-            })
-            .collect();
+        let (editing, recent, more_files) = agent_files(editing, recent);
         rows.push(AgentRow {
             id: Some(identity),
             group: Some(group),
             local: true,
             machine: None,
-            more_files: count(total_files - editing.len() - recent.len()),
+            more_files,
             host,
             session: prefix,
             session_id: Some(clip(id)),
             workspace_id: clip(&session.workspace_id),
-            branch_ref: clip_opt(
-                state
-                    .workspace_git
-                    .get(&session.workspace_id)
-                    .and_then(|git| git.branch_ref.as_ref()),
-            ),
-            task: clip_opt(activity.and_then(|activity| activity.summary.as_ref())),
+            branch_ref: branch_ref(state, &session.workspace_id),
+            task: clip_opt(activity.and_then(|a| a.summary.as_ref())),
             intent: clip_opt(
                 state
                     .intents
                     .get(id)
-                    .filter(|intent| current(intent.generation))
-                    .map(|intent| &intent.summary),
+                    .filter(|i| i.generation == state.generation)
+                    .map(|i| &i.summary),
             ),
             editing,
             recent,
@@ -619,60 +687,52 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
             liveness,
             active_age_ms,
             heard_age_ms: None,
-            adopted_by: state
-                .adoptions
-                .get(id)
-                .map(|adoption| clip(&adoption.session_id)),
+            adopted_by: state.adoptions.get(id).map(|a| clip(&a.session_id)),
             adopted: state
                 .adoptions
                 .values()
-                .filter(|adoption| &adoption.session_id == id)
+                .filter(|a| &a.session_id == id)
                 .take(ADOPTED_SHOWN)
-                .map(|adoption| clip(&adoption.from))
+                .map(|a| clip(&a.from))
                 .collect(),
         });
     }
+}
+
+fn push_peer_agents(
+    state: &State,
+    now_ms: u64,
+    rows: &mut Vec<AgentRow>,
+    touches: &mut Vec<Touch>,
+) {
     for peer in state.remote_peers.values() {
-        let heard_age_ms = age(peer.received_ms, peer.generation);
+        let heard_age_ms = current_age(state, now_ms, peer.received_ms, peer.generation);
         let fresh = heard_age_ms.is_some_and(|age| age <= REMOTE_HORIZON_MS);
         let group = overlap_group(state, &peer.workspace_id);
         for work in &peer.publication.work {
-            let label = format!("{}: {} {}", peer.publication.name, work.host, work.session);
-            let identity = peer_identity(&peer.publication.participant, &work.host, &work.session);
+            // Participant, host and session are validated IDs, which never contain `:`.
+            let identity = format!(
+                "peer:{}:{}:{}",
+                peer.publication.participant, work.host, work.session
+            );
             if fresh {
-                for path in &work.editing {
-                    touches.push(Touch {
-                        group: group.clone(),
-                        path: path.clone(),
-                        session: identity.clone(),
-                        label: label.clone(),
-                        editing: true,
-                    });
-                }
-                for path in &work.recent {
-                    touches.push(Touch {
-                        group: group.clone(),
-                        path: path.clone(),
-                        session: identity.clone(),
-                        label: label.clone(),
-                        editing: false,
-                    });
-                }
+                let label = format!("{}: {} {}", peer.publication.name, work.host, work.session);
+                push_touches(
+                    touches,
+                    &group,
+                    &identity,
+                    &label,
+                    work.editing.iter().map(String::as_str),
+                    work.recent.iter().map(String::as_str),
+                );
             }
-            let recent_paths: Vec<&String> = work
-                .recent
-                .iter()
-                .filter(|path| !work.editing.contains(path))
-                .collect();
-            let (editing, _) = paths(work.editing.iter().cloned(), DASHBOARD_PATHS);
-            let recent: Vec<RecentFile> = recent_paths
-                .iter()
-                .take(DASHBOARD_PATHS)
-                .map(|path| RecentFile {
-                    path: clip(path),
-                    age_ms: None,
-                })
-                .collect();
+            let (editing, recent, more_files) = agent_files(
+                work.editing.iter().map(String::as_str),
+                work.recent
+                    .iter()
+                    .filter(|p| !work.editing.contains(p))
+                    .map(|p| (p.as_str(), None)),
+            );
             rows.push(AgentRow {
                 id: Some(identity),
                 group: Some(group.clone()),
@@ -685,9 +745,7 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
                 branch_ref: clip_opt(work.branch_ref.as_ref()),
                 task: clip_opt(work.summary.as_ref()),
                 intent: None,
-                more_files: count(
-                    work.editing.len() + recent_paths.len() - editing.len() - recent.len(),
-                ),
+                more_files,
                 editing,
                 recent,
                 state: match (fresh, work.editing.is_empty()) {
@@ -703,20 +761,6 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
             });
         }
     }
-    rows.sort_by(|a, b| {
-        let key = |row: &AgentRow| {
-            (
-                row.state,
-                row.active_age_ms.or(row.heard_age_ms).unwrap_or(u64::MAX),
-                !row.local,
-                row.machine.clone(),
-                row.session.clone(),
-                row.session_id.clone(),
-            )
-        };
-        key(a).cmp(&key(b))
-    });
-    (rows, touches)
 }
 
 /// Linked worktrees of one repository share their files' relative paths;
@@ -769,27 +813,216 @@ fn overlaps(state: &State, touches: Vec<Touch>) -> Vec<OverlapRow> {
         })
         .collect();
     rows.sort_by(|a, b| {
-        (!a.editing, usize::MAX - a.agents.len(), &a.path).cmp(&(
-            !b.editing,
-            usize::MAX - b.agents.len(),
-            &b.path,
-        ))
+        (!a.editing, b.agents.len(), &a.path).cmp(&(!b.editing, a.agents.len(), &b.path))
     });
     rows
 }
 
-pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
-    let current = |generation: u64| generation == state.generation;
-    let age =
-        |at_ms: u64, generation: u64| current(generation).then(|| now_ms.saturating_sub(at_ms));
+fn notice_rows(state: &State, now_ms: u64) -> (Vec<NoticeRow>, u32) {
+    let mut notices: Vec<_> = state.interface_notices.values().flatten().collect();
+    notices.sort_by_key(|n| (n.generation != state.generation, u64::MAX - n.at_ms));
+    bounded(
+        notices.into_iter().map(|n| {
+            let (dependents, more_dependents) = clip_paths(&n.dependents, DASHBOARD_PATHS);
+            NoticeRow {
+                workspace_id: clip(&n.workspace_id),
+                path: clip(&n.path),
+                by_session: clip_opt(n.by_session.as_ref()),
+                changes: n
+                    .changes
+                    .iter()
+                    .take(DASHBOARD_PATHS)
+                    .map(|c| ChangeRow {
+                        name: clip(&c.name),
+                        kind: clip(&c.kind),
+                        change: clip(&c.change),
+                    })
+                    .collect(),
+                more_changes: count(n.changes.len().saturating_sub(DASHBOARD_PATHS)),
+                dependents,
+                more_dependents,
+                age_ms: current_age(state, now_ms, n.at_ms, n.generation),
+            }
+        }),
+        DASHBOARD_ITEMS,
+        NOTICE_BYTES,
+        |row| {
+            160 + encoded_strs(&[&row.workspace_id, &row.path])
+                + encoded_opt(&row.by_session)
+                + row
+                    .changes
+                    .iter()
+                    .map(|c| 40 + encoded_strs(&[&c.name, &c.kind, &c.change]))
+                    .sum::<usize>()
+                + encoded_all(&row.dependents)
+        },
+    )
+}
 
+fn push_turn_rows(state: &State, now_ms: u64) -> (Vec<PushTurnRow>, u32) {
+    let keys: BTreeSet<&String> = state
+        .turns
+        .iter()
+        .filter(|(_, turn)| turn.expires_at_ms > now_ms)
+        .map(|(key, _)| key)
+        .chain(state.turn_queues.keys())
+        .collect();
+    section(
+        keys.into_iter().filter_map(|key| {
+            let holder = state.turns.get(key).filter(|t| t.expires_at_ms > now_ms);
+            let waiting = crate::line(&crate::waiting_for(state, key, now_ms), now_ms);
+            let (workspace_id, onto) =
+                holder.map(|t| (&t.workspace_id, &t.onto)).or_else(|| {
+                    state
+                        .turn_queues
+                        .get(key)
+                        .and_then(|q| q.first())
+                        .map(|w| (&w.workspace_id, &w.onto))
+                })?;
+            if holder.is_none() && waiting.is_empty() {
+                return None;
+            }
+            let more_waiting = count(waiting.len().saturating_sub(DASHBOARD_PATHS));
+            Some(PushTurnRow {
+                workspace_id: clip(workspace_id),
+                onto: clip(onto),
+                holder: holder.map(|t| clip(&t.turn_id)),
+                holder_session: holder.and_then(|t| clip_opt(t.session_id.as_ref())),
+                held_ms: holder.map(|t| now_ms.saturating_sub(t.taken_ms)),
+                waiting: waiting
+                    .into_iter()
+                    .take(DASHBOARD_PATHS)
+                    .map(|w| QueuedLanding {
+                        ticket: clip(&w.ticket),
+                        session_id: clip_opt(w.session_id.as_ref()),
+                        ..w
+                    })
+                    .collect(),
+                more_waiting,
+            })
+        }),
+        |row| {
+            120 + encoded_strs(&[&row.workspace_id, &row.onto])
+                + row.holder.as_deref().map_or(0, encoded)
+                + row.holder_session.as_deref().map_or(0, encoded)
+                + row
+                    .waiting
+                    .iter()
+                    .map(|w| 100 + encoded(&w.ticket) + w.session_id.as_deref().map_or(0, encoded))
+                    .sum::<usize>()
+        },
+    )
+}
+
+fn message_rows(state: &State) -> (Vec<MessageRow>, u32) {
+    // Held messages, then those withdrawn while still in the history.
+    let withdrawn = state
+        .message_history
+        .values()
+        .flatten()
+        .filter(|m| m.retracted);
+    bounded(
+        state
+            .messages
+            .values()
+            .flatten()
+            .chain(withdrawn)
+            .map(|m| MessageRow {
+                workspace_id: clip(&m.workspace_id),
+                from: clip_opt(m.from.as_ref()),
+                to: match &m.to {
+                    Recipient::Session { session_id } => Recipient::Session {
+                        session_id: clip(session_id),
+                    },
+                    Recipient::Paths {
+                        paths,
+                        at_ms,
+                        generation,
+                        symbol,
+                    } => Recipient::Paths {
+                        paths: paths.iter().map(|p| clip(p)).collect(),
+                        at_ms: *at_ms,
+                        generation: *generation,
+                        symbol: clip_opt(symbol.as_ref()),
+                    },
+                    other => other.clone(),
+                },
+                text: clip(&m.text),
+                paths: clip_paths(&m.paths, DASHBOARD_PATHS).0,
+                acknowledged: count(m.acknowledged.len()),
+                retracted: m.retracted,
+            }),
+        DASHBOARD_ITEMS,
+        MESSAGE_BYTES,
+        |row| {
+            160 + encoded(&row.workspace_id)
+                + encoded_opt(&row.from)
+                + match &row.to {
+                    Recipient::Session { session_id } => encoded(session_id),
+                    Recipient::Paths { paths, .. } => paths.iter().map(|p| encoded(p)).sum(),
+                    _ => 0,
+                }
+                + encoded(&row.text)
+                + encoded_all(&row.paths)
+        },
+    )
+}
+
+fn workspace_rows(state: &State, now_ms: u64) -> (Vec<WorkspaceRow>, u32) {
+    bounded(
+        state.workspaces.values().map(|w| {
+            let id = &w.workspace_id;
+            WorkspaceRow {
+                group: Some(overlap_group(state, id)),
+                workspace_id: clip(id),
+                root: clip(&w.root),
+                branch_ref: branch_ref(state, id),
+                sessions: count(
+                    state
+                        .sessions
+                        .values()
+                        .filter(|s| &s.workspace_id == id && s.generation == state.generation)
+                        .count(),
+                ),
+                scan_failure: state.scan_failures.get(id).map(|f| ScanRow {
+                    detail: clip(&f.detail),
+                    age_ms: current_age(state, now_ms, f.at_ms, f.generation),
+                }),
+                publishing: state.remote_links.get(id).map(|l| PublishRow {
+                    remote: clip(&l.remote),
+                    name: clip(&l.name),
+                    enabled: l.enabled,
+                    withdrawn: l.withdrawn,
+                    share_task: l.share_task,
+                    sequence: l.sequence,
+                }),
+                teammates: count(
+                    state
+                        .remote_peers
+                        .values()
+                        .filter(|p| &p.workspace_id == id)
+                        .count(),
+                ),
+                coverage: None,
+            }
+        }),
+        DASHBOARD_ITEMS,
+        WORKSPACE_BYTES,
+        |row| {
+            360 + encoded_strs(&[&row.workspace_id, &row.root])
+                + encoded_opts(&[&row.group, &row.branch_ref])
+                + row.scan_failure.as_ref().map_or(0, |s| encoded(&s.detail))
+                + row
+                    .publishing
+                    .as_ref()
+                    .map_or(0, |p| encoded_strs(&[&p.remote, &p.name]))
+        },
+    )
+}
+
+pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
     let (all_agents, touches) = agents(state, now_ms);
-    let active_agents = count(
-        all_agents
-            .iter()
-            .filter(|row| row.state.is_active())
-            .count(),
-    );
+    let active_agents = count(all_agents.iter().filter(|r| r.state.is_active()).count());
     let (agents, more_agents) = bounded(all_agents, DASHBOARD_AGENTS, AGENT_BYTES, agent_cost);
 
     let mut editing: Vec<EditRow> = state
@@ -807,327 +1040,94 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         })
         .collect();
     editing.sort_by(|a, b| (&a.workspace_id, &a.path).cmp(&(&b.workspace_id, &b.path)));
-    let (editing, more_editing) = bounded(editing, DASHBOARD_ITEMS, SECTION_BYTES, |row| {
-        120 + encoded(&row.workspace_id) + encoded(&row.path) + encoded(&row.session_id)
+    let (editing, more_editing) = section(editing, |r| {
+        120 + encoded_strs(&[&r.workspace_id, &r.path, &r.session_id])
     });
 
-    let (overlaps, more_overlaps) = bounded(
-        overlaps(state, touches),
-        DASHBOARD_ITEMS,
-        SECTION_BYTES,
-        |row| {
-            100 + encoded(&row.workspace_id)
-                + encoded(&row.path)
-                + encoded_all(&row.agents)
-                + encoded_opt(&row.group)
-                + encoded_all(&row.members)
-        },
-    );
+    let (overlaps, more_overlaps) = section(overlaps(state, touches), |r| {
+        100 + encoded_strs(&[&r.workspace_id, &r.path])
+            + encoded_all(&r.agents)
+            + encoded_opt(&r.group)
+            + encoded_all(&r.members)
+    });
 
-    let mut notices: Vec<_> = state.interface_notices.values().flatten().collect();
-    notices.sort_by_key(|notice| (!current(notice.generation), u64::MAX - notice.at_ms));
-    let notices = notices
-        .into_iter()
-        .map(|notice| {
-            let (dependents, more) = paths(notice.dependents.iter().cloned(), DASHBOARD_PATHS);
-            NoticeRow {
-                workspace_id: clip(&notice.workspace_id),
-                path: clip(&notice.path),
-                by_session: clip_opt(notice.by_session.as_ref()),
-                changes: notice
-                    .changes
-                    .iter()
-                    .take(DASHBOARD_PATHS)
-                    .map(|change| ChangeRow {
-                        name: clip(&change.name),
-                        kind: clip(&change.kind),
-                        change: clip(&change.change),
-                    })
-                    .collect(),
-                more_changes: count(notice.changes.len().saturating_sub(DASHBOARD_PATHS)),
-                dependents,
-                more_dependents: count(more),
-                age_ms: age(notice.at_ms, notice.generation),
-            }
-        })
-        .collect();
-    let (interface_changes, more_interface_changes) =
-        bounded(notices, DASHBOARD_ITEMS, NOTICE_BYTES, |row| {
-            160 + encoded(&row.workspace_id)
-                + encoded(&row.path)
-                + encoded_opt(&row.by_session)
-                + row
-                    .changes
-                    .iter()
-                    .map(|change| {
-                        40 + encoded(&change.name) + encoded(&change.kind) + encoded(&change.change)
-                    })
-                    .sum::<usize>()
-                + encoded_all(&row.dependents)
-        });
+    let (interface_changes, more_interface_changes) = notice_rows(state, now_ms);
 
     let mut checks: Vec<_> = state.checks.values().flatten().collect();
-    checks.sort_by_key(|check| (!current(check.generation), u64::MAX - check.recorded_ms));
-    let checks = checks
-        .into_iter()
-        .map(|check| CheckRow {
-            workspace_id: clip(&check.workspace_id),
-            name: clip(&check.name),
-            result: check.result.clone(),
-            tree_oid: clip(&check.tree_oid),
-            combined: !check.inputs.is_empty(),
-            applies: if check.changed_since {
+    checks.sort_by_key(|c| (c.generation != state.generation, u64::MAX - c.recorded_ms));
+    let (checks, more_checks) = section(
+        checks.into_iter().map(|c| CheckRow {
+            workspace_id: clip(&c.workspace_id),
+            name: clip(&c.name),
+            result: c.result.clone(),
+            tree_oid: clip(&c.tree_oid),
+            combined: !c.inputs.is_empty(),
+            applies: if c.changed_since {
                 Applicability::Stale
             } else {
                 Applicability::Unknown
             },
-            duration_ms: check.duration_ms,
-            age_ms: age(check.recorded_ms, check.generation),
-        })
-        .collect();
-    let (checks, more_checks) = bounded(checks, DASHBOARD_ITEMS, SECTION_BYTES, |row| {
-        200 + encoded(&row.workspace_id) + encoded(&row.name) + encoded(&row.tree_oid)
-    });
+            duration_ms: c.duration_ms,
+            age_ms: current_age(state, now_ms, c.recorded_ms, c.generation),
+        }),
+        |r| 200 + encoded_strs(&[&r.workspace_id, &r.name, &r.tree_oid]),
+    );
 
-    let landings = state
-        .landings
-        .values()
-        .flatten()
-        .map(|landing| LandingRow {
-            workspace_id: clip(&landing.workspace_id),
-            onto: clip(&landing.onto),
-            commit_oid: clip(&landing.commit_oid),
-            tree_oid: clip(&landing.tree_oid),
-            check_id: clip(&landing.check_id),
-            inputs: count(landing.inputs.len()),
-        })
-        .collect();
-    let (landings, more_landings) = bounded(landings, DASHBOARD_ITEMS, SECTION_BYTES, |row| {
-        120 + encoded(&row.workspace_id)
-            + encoded(&row.onto)
-            + encoded(&row.commit_oid)
-            + encoded(&row.tree_oid)
-            + encoded(&row.check_id)
-    });
-
-    let keys: BTreeSet<&String> = state
-        .turns
-        .iter()
-        .filter(|(_, turn)| turn.expires_at_ms > now_ms)
-        .map(|(key, _)| key)
-        .chain(state.turn_queues.keys())
-        .collect();
-    let push_turns = keys
-        .into_iter()
-        .filter_map(|key| {
-            let holder = state
-                .turns
-                .get(key)
-                .filter(|turn| turn.expires_at_ms > now_ms);
-            let waiting = crate::line(&crate::waiting_for(state, key, now_ms), now_ms);
-            let (workspace_id, onto) = holder
-                .map(|turn| (&turn.workspace_id, &turn.onto))
-                .or_else(|| {
-                    state
-                        .turn_queues
-                        .get(key)
-                        .and_then(|queue| queue.first())
-                        .map(|waiter| (&waiter.workspace_id, &waiter.onto))
-                })?;
-            if holder.is_none() && waiting.is_empty() {
-                return None;
-            }
-            let more_waiting = count(waiting.len().saturating_sub(DASHBOARD_PATHS));
-            Some(PushTurnRow {
-                workspace_id: clip(workspace_id),
-                onto: clip(onto),
-                holder: holder.map(|turn| clip(&turn.turn_id)),
-                holder_session: holder.and_then(|turn| clip_opt(turn.session_id.as_ref())),
-                held_ms: holder.map(|turn| now_ms.saturating_sub(turn.taken_ms)),
-                waiting: waiting
-                    .into_iter()
-                    .take(DASHBOARD_PATHS)
-                    .map(|waiter| QueuedLanding {
-                        ticket: clip(&waiter.ticket),
-                        session_id: clip_opt(waiter.session_id.as_ref()),
-                        ..waiter
-                    })
-                    .collect(),
-                more_waiting,
-            })
-        })
-        .collect();
-    let (push_turns, more_push_turns) = bounded(
-        push_turns,
-        DASHBOARD_ITEMS,
-        SECTION_BYTES,
-        |row: &PushTurnRow| {
-            120 + encoded(&row.workspace_id)
-                + encoded(&row.onto)
-                + row.holder.as_deref().map_or(0, encoded)
-                + row.holder_session.as_deref().map_or(0, encoded)
-                + row
-                    .waiting
-                    .iter()
-                    .map(|waiter| {
-                        100 + encoded(&waiter.ticket)
-                            + waiter.session_id.as_deref().map_or(0, encoded)
-                    })
-                    .sum::<usize>()
+    let (landings, more_landings) = section(
+        state.landings.values().flatten().map(|l| LandingRow {
+            workspace_id: clip(&l.workspace_id),
+            onto: clip(&l.onto),
+            commit_oid: clip(&l.commit_oid),
+            tree_oid: clip(&l.tree_oid),
+            check_id: clip(&l.check_id),
+            inputs: count(l.inputs.len()),
+        }),
+        |r| {
+            120 + encoded_strs(&[
+                &r.workspace_id,
+                &r.onto,
+                &r.commit_oid,
+                &r.tree_oid,
+                &r.check_id,
+            ])
         },
     );
 
-    // Held messages, then those withdrawn while still in the history.
-    let withdrawn = state
-        .message_history
-        .values()
-        .flatten()
-        .filter(|message| message.retracted);
-    let messages = state
-        .messages
-        .values()
-        .flatten()
-        .chain(withdrawn)
-        .map(|message| MessageRow {
-            workspace_id: clip(&message.workspace_id),
-            from: clip_opt(message.from.as_ref()),
-            to: match &message.to {
-                Recipient::Session { session_id } => Recipient::Session {
-                    session_id: clip(session_id),
-                },
-                Recipient::Paths {
-                    paths,
-                    at_ms,
-                    generation,
-                    symbol,
-                } => Recipient::Paths {
-                    paths: paths.iter().map(|path| clip(path)).collect(),
-                    at_ms: *at_ms,
-                    generation: *generation,
-                    symbol: symbol.as_ref().map(|name| clip(name)),
-                },
-                other => other.clone(),
-            },
-            text: clip(&message.text),
-            paths: paths(message.paths.iter().cloned(), DASHBOARD_PATHS).0,
-            acknowledged: count(message.acknowledged.len()),
-            retracted: message.retracted,
-        })
-        .collect();
-    let (messages, more_messages) = bounded(messages, DASHBOARD_ITEMS, MESSAGE_BYTES, |row| {
-        160 + encoded(&row.workspace_id)
-            + encoded_opt(&row.from)
-            + match &row.to {
-                Recipient::Session { session_id } => encoded(session_id),
-                Recipient::Paths { paths, .. } => paths.iter().map(|path| encoded(path)).sum(),
-                _ => 0,
-            }
-            + encoded(&row.text)
-            + encoded_all(&row.paths)
-    });
+    let (push_turns, more_push_turns) = push_turn_rows(state, now_ms);
+    let (messages, more_messages) = message_rows(state);
 
-    let notes = state
-        .notes
-        .values()
-        .flatten()
-        .map(|note| NoteRow {
-            workspace_id: clip(&note.workspace_id),
-            author: clip_opt(note.author.as_ref()),
-            text: clip(&note.text),
-            paths: paths(note.paths.iter().cloned(), DASHBOARD_PATHS).0,
-        })
-        .collect();
-    let (notes, more_notes) = bounded(notes, DASHBOARD_ITEMS, SECTION_BYTES, |row| {
-        80 + encoded(&row.workspace_id)
-            + encoded_opt(&row.author)
-            + encoded(&row.text)
-            + encoded_all(&row.paths)
-    });
+    let (notes, more_notes) = section(
+        state.notes.values().flatten().map(|n| NoteRow {
+            workspace_id: clip(&n.workspace_id),
+            author: clip_opt(n.author.as_ref()),
+            text: clip(&n.text),
+            paths: clip_paths(&n.paths, DASHBOARD_PATHS).0,
+        }),
+        |r| {
+            80 + encoded_strs(&[&r.workspace_id, &r.text])
+                + encoded_opt(&r.author)
+                + encoded_all(&r.paths)
+        },
+    );
 
-    let workspaces = state
-        .workspaces
-        .values()
-        .map(|workspace| {
-            let id = &workspace.workspace_id;
-            WorkspaceRow {
-                group: Some(overlap_group(state, id)),
-                workspace_id: clip(id),
-                root: clip(&workspace.root),
-                branch_ref: clip_opt(
-                    state
-                        .workspace_git
-                        .get(id)
-                        .and_then(|git| git.branch_ref.as_ref()),
-                ),
-                sessions: count(
-                    state
-                        .sessions
-                        .values()
-                        .filter(|session| {
-                            &session.workspace_id == id && current(session.generation)
-                        })
-                        .count(),
-                ),
-                scan_failure: state.scan_failures.get(id).map(|failure| ScanRow {
-                    detail: clip(&failure.detail),
-                    age_ms: age(failure.at_ms, failure.generation),
-                }),
-                publishing: state.remote_links.get(id).map(|link| PublishRow {
-                    remote: clip(&link.remote),
-                    name: clip(&link.name),
-                    enabled: link.enabled,
-                    withdrawn: link.withdrawn,
-                    share_task: link.share_task,
-                    sequence: link.sequence,
-                }),
-                teammates: count(
-                    state
-                        .remote_peers
-                        .values()
-                        .filter(|peer| &peer.workspace_id == id)
-                        .count(),
-                ),
-                coverage: None,
-            }
-        })
-        .collect();
-    let (workspaces, more_workspaces) =
-        bounded(workspaces, DASHBOARD_ITEMS, WORKSPACE_BYTES, |row| {
-            360 + encoded(&row.workspace_id)
-                + encoded_opt(&row.group)
-                + encoded(&row.root)
-                + encoded_opt(&row.branch_ref)
-                + row
-                    .scan_failure
-                    .as_ref()
-                    .map_or(0, |scan| encoded(&scan.detail))
-                + row.publishing.as_ref().map_or(0, |publishing| {
-                    encoded(&publishing.remote) + encoded(&publishing.name)
-                })
-        });
+    let (workspaces, more_workspaces) = workspace_rows(state, now_ms);
 
-    let participants = |fresh: bool| {
-        count(
-            state
-                .remote_peers
-                .values()
-                .filter(|peer| {
-                    !fresh
-                        || age(peer.received_ms, peer.generation)
-                            .is_some_and(|age| age <= REMOTE_HORIZON_MS)
-                })
-                .map(|peer| &peer.publication.participant)
-                .collect::<BTreeSet<_>>()
-                .len(),
-        )
-    };
+    let (mut heard, mut known) = (BTreeSet::new(), BTreeSet::new());
+    for peer in state.remote_peers.values() {
+        known.insert(&peer.publication.participant);
+        if current_age(state, now_ms, peer.received_ms, peer.generation)
+            .is_some_and(|age| age <= REMOTE_HORIZON_MS)
+        {
+            heard.insert(&peer.publication.participant);
+        }
+    }
 
     Dashboard {
         generation: state.generation,
         uptime_ms: None,
         active_agents,
-        teammates_heard: participants(true),
-        teammates_known: participants(false),
+        teammates_heard: count(heard.len()),
+        teammates_known: count(known.len()),
         agents,
         more_agents,
         editing,
@@ -1167,27 +1167,26 @@ pub fn dashboard_denials(
     more_stale_refusals: bool,
 ) -> Denials {
     let rows = |records: Vec<DenialRecord>| -> (Vec<DenialRow>, bool) {
-        let rows: Vec<DenialRow> = records
-            .into_iter()
-            .map(|record| {
-                let (paths, more) = paths(record.paths, 4);
+        let (rows, omitted) = bounded(
+            records.into_iter().map(|record| {
+                let (paths, more_paths) = clip_paths(record.paths, 4);
                 DenialRow {
                     session_id: clip(&record.session_id),
                     paths,
-                    more_paths: count(more),
-                    holders: record.holders.iter().take(4).map(|h| clip(h)).collect(),
-                    age_ms: match (record.at_ms, record.generation) {
-                        (Some(at_ms), Some(generation)) if generation == state.generation => {
-                            Some(now_ms.saturating_sub(at_ms))
-                        }
-                        _ => None,
-                    },
+                    more_paths,
+                    holders: clip_paths(&record.holders, 4).0,
+                    age_ms: record
+                        .at_ms
+                        .zip(record.generation)
+                        .and_then(|(at, g)| current_age(state, now_ms, at, g)),
                 }
-            })
-            .collect();
-        let (rows, omitted) = bounded(rows, DASHBOARD_ITEMS / 2, DENIAL_BYTES, |row| {
-            100 + encoded(&row.session_id) + encoded_all(&row.paths) + encoded_all(&row.holders)
-        });
+            }),
+            DASHBOARD_ITEMS / 2,
+            DENIAL_BYTES,
+            |row| {
+                100 + encoded(&row.session_id) + encoded_all(&row.paths) + encoded_all(&row.holders)
+            },
+        );
         (rows, omitted > 0)
     };
     let (conflicts, cut_conflicts) = rows(conflicts);
@@ -1312,7 +1311,7 @@ impl DashboardEvent {
         at_ms: Option<u64>,
         found: Vec<String>,
     ) -> Self {
-        let (paths, more) = paths(found, DASHBOARD_PATHS);
+        let (paths, more_paths) = clip_paths(found, DASHBOARD_PATHS);
         Self {
             seq,
             kind: clip(kind),
@@ -1320,7 +1319,7 @@ impl DashboardEvent {
             workspace_id: workspace_id.map(clip),
             at_ms,
             paths,
-            more_paths: count(more),
+            more_paths,
             peer_session_id: None,
             refusal: None,
             tool: None,
@@ -1367,12 +1366,7 @@ impl DashboardEvent {
                 self.landing = Some(DashboardLanding {
                     onto: clip(&landing.onto),
                     commit: clip(&landing.commit_oid),
-                    inputs: landing
-                        .inputs
-                        .iter()
-                        .take(DASHBOARD_PATHS)
-                        .map(|oid| clip(oid))
-                        .collect(),
+                    inputs: clip_paths(&landing.inputs, DASHBOARD_PATHS).0,
                 });
             }
             // The sender is the message's `from`, which the generic walk

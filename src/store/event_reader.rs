@@ -1,16 +1,11 @@
-//! Committed events read on a connection of their own, for the
-//! subscriptions' fan-out (ADR 0043, "Transport"): a subscriber never
-//! holds the state owner, and a frame never carries an uncommitted event.
+//! Read-only committed event reader for subscription fan-out (ADR 0043).
 
 use super::{StoreResult, shown_event};
 use crate::protocol::Link;
 use langspan_core::{Event, Intent};
-use rusqlite::{Connection, OpenFlags, params};
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::time::Duration;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use std::{collections::BTreeMap, path::Path, time::Duration};
 
-/// One committed event, as an event page shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Committed {
     pub(crate) seq: u64,
@@ -18,13 +13,11 @@ pub(crate) struct Committed {
     pub(crate) event: Event,
 }
 
-/// A read-only connection to the store the state owner writes.
 pub(crate) struct EventReader {
     connection: Connection,
 }
 
 impl EventReader {
-    /// Opens `path`, a store the state owner has already opened, read-only.
     pub(crate) fn open(path: &Path) -> StoreResult<Self> {
         let connection = Connection::open_with_flags(
             path,
@@ -34,8 +27,7 @@ impl EventReader {
         Ok(Self { connection })
     }
 
-    /// The oldest sequence the log still keeps and the newest committed
-    /// one; both 0 for an empty log.
+    /// Oldest kept and newest committed sequence numbers (`(0, 0)` when empty).
     pub(crate) fn kept(&self) -> StoreResult<(u64, u64)> {
         let (first, head): (i64, i64) = self.connection.query_row(
             "SELECT coalesce(min(seq), 0), coalesce(max(seq), 0) FROM events",
@@ -45,49 +37,46 @@ impl EventReader {
         Ok((u64::try_from(first)?, u64::try_from(head)?))
     }
 
-    /// The intent `session_id` last set before `seq`: what an `intent_ended`
-    /// event ended, which names only the session. `None` when the log no
-    /// longer keeps it.
+    /// Last intent `session_id` set before `seq`, or `None` if no longer kept.
     pub(crate) fn intent_before(&self, session_id: &str, seq: u64) -> StoreResult<Option<Intent>> {
-        let seq = i64::try_from(seq).unwrap_or(i64::MAX);
-        let mut statement = self.connection.prepare_cached(
-            "SELECT event_json FROM events
-             WHERE seq < ?1 AND event_json LIKE '{\"type\":\"intent_set\",%'
-               AND json_valid(event_json)
-               AND json_extract(event_json, '$.type') = 'intent_set'
-               AND json_extract(event_json, '$.intent.session_id') = ?2
-             ORDER BY seq DESC LIMIT 1",
-        )?;
-        let mut rows = statement.query(params![seq, session_id])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        let stored: String = row.get(0)?;
-        Ok(match serde_json::from_str::<Event>(&stored)? {
-            Event::IntentSet { intent } => Some(intent),
-            _ => None,
-        })
+        let stored: Option<String> = self
+            .connection
+            .prepare_cached(
+                "SELECT event_json FROM events
+                 WHERE seq < ?1 AND event_json LIKE '{\"type\":\"intent_set\",%'
+                   AND json_valid(event_json)
+                   AND json_extract(event_json, '$.type') = 'intent_set'
+                   AND json_extract(event_json, '$.intent.session_id') = ?2
+                 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row(
+                params![i64::try_from(seq).unwrap_or(i64::MAX), session_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(
+            match stored.as_deref().map(serde_json::from_str).transpose()? {
+                Some(Event::IntentSet { intent }) => Some(intent),
+                _ => None,
+            },
+        )
     }
 
-    /// The chain's link of each event from `first` to `last`.
     pub(crate) fn links(&self, first: u64, last: u64) -> StoreResult<BTreeMap<u64, Link>> {
         super::chain::links(&self.connection, first, last)
     }
 
-    /// At most `limit` events after `after`, oldest first.
     pub(crate) fn after(&self, after: u64, limit: u32) -> StoreResult<Vec<Committed>> {
-        let after = i64::try_from(after).unwrap_or(i64::MAX);
         let mut statement = self.connection.prepare_cached(
             "SELECT seq, digest, event_json FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2",
         )?;
-        let mut rows = statement.query(params![after, limit])?;
+        let mut rows = statement.query(params![i64::try_from(after).unwrap_or(i64::MAX), limit])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
             let stored: String = row.get(2)?;
             let (event, _) = shown_event(serde_json::from_str(&stored)?, stored)?;
             events.push(Committed {
-                seq: u64::try_from(seq)?,
+                seq: u64::try_from(row.get::<_, i64>(0)?)?,
                 digest: row.get(1)?,
                 event,
             });

@@ -111,7 +111,7 @@ fn observe(state: &mut State, id: &str, found: AnchorIndex) -> Vec<Event> {
 }
 
 fn note(state: &State, id: &str) -> Note {
-    state.notes["demo"]
+    state.notes()["demo"]
         .iter()
         .find(|note| note.note_id == id)
         .cloned()
@@ -179,7 +179,7 @@ fn a_name_defined_twice_without_a_path_is_ambiguous_and_lists_both() {
         other => panic!("{other:?}"),
     }
     assert!(events.is_empty());
-    assert!(!state.notes.contains_key("demo"));
+    assert!(!state.notes().contains_key("demo"));
 }
 
 #[test]

@@ -58,7 +58,7 @@ pub(super) fn print_status(
             println!("  {}", context_line(&activity.context));
         }
     }
-    for adoption in state.adoptions.values() {
+    for adoption in state.adoptions().values() {
         println!(
             "Adoption: session {} took over the uncommitted work of ended session {}.",
             adoption.session_id, adoption.from
@@ -134,7 +134,7 @@ pub(super) fn print_status(
             println!("Every record, history included: langspan status --all");
         }
     }
-    for link in state.remote_links.values() {
+    for link in state.remote_links().values() {
         println!(
             "{} {} to {:?} at {} as {:?}; last publication {}.",
             match (link.enabled, link.withdrawn) {

@@ -368,6 +368,33 @@ pub(crate) fn live_lease(state: &State, lease: &Lease, now_ms: u64) -> bool {
         && lease.expires_at_ms > now_ms
 }
 
+/// The session to correlate an observed interface change on `path` with:
+/// a unique live admission holder when the scan beats the post-tool hook,
+/// otherwise the last session that reported editing `path`.
+pub(crate) fn interface_change_author(
+    state: &State,
+    workspace_id: &WorkspaceId,
+    path: &str,
+    now_ms: u64,
+) -> Option<String> {
+    let mut holders = state
+        .leases
+        .values()
+        .filter(|lease| {
+            live_lease(state, lease, now_ms)
+                && lease.workspace_id == workspace_id.as_str()
+                && lease.paths.iter().any(|held| held == path)
+        })
+        .map(|lease| lease.session_id.as_str());
+    if let Some(first) = holders.next()
+        && holders.all(|other| other == first)
+    {
+        return Some(first.to_owned());
+    }
+    last_peer_edit(state, &SessionId::default(), workspace_id, path, 0)
+        .map(|(session, _)| session.to_owned())
+}
+
 /// Whether the session wrote a file since its last tool batch or stop.
 pub(crate) fn wrote_since_boundary(state: &State, session_id: &str) -> bool {
     state

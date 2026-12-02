@@ -1,54 +1,17 @@
 //! The source graph and write checks.
 
-use langspan_core::{GraphCoverage, ImpactLevel, InflightNotice, NameRef, Rename, SymbolRef};
+use langspan_core::{
+    BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, LineRange, MapArea, MapEdge, NameRef,
+    PlanEdge, PlanLive, RankReason, Rename, ScanFailure, SymbolPath, SymbolRef, WriteCheck,
+};
 
-/// `graph impact --depth N`: one line per level, paths and names quoted
-/// because they are repository text. An empty level never claims that
-/// nothing is affected.
-fn print_impact_levels(
-    levels: &[langspan_core::ImpactLevel],
-    coverage: &langspan_core::GraphCoverage,
-) {
-    let blind = coverage.blind_in_scope > 0 || coverage.current_files < coverage.indexable_files;
-    for level in levels {
-        let files: Vec<String> = level
-            .files
-            .iter()
-            .map(|file| {
-                if level.level == 1 {
-                    format!("{:?} via {:?}", file.path, file.via)
-                } else {
-                    format!("{:?} via {:?} from {:?}", file.path, file.via, file.from)
-                }
-            })
-            .collect();
-        let heading = match (level.level, level.files.first()) {
-            (1, Some(file)) => format!("Level 1 (mentions an export of {:?})", file.from),
-            (n, _) => format!("Level {n}"),
-        };
-        let found = if files.is_empty() {
-            if blind {
-                "none found by name, but the index is not complete, so this is no claim that none is affected".to_owned()
-            } else {
-                "none found by name".to_owned()
-            }
-        } else {
-            files.join(", ")
-        };
-        println!(
-            "{heading}: {found}{}",
-            if level.truncated {
-                " (cut by a bound; more may exist)"
-            } else {
-                ""
-            }
-        );
-    }
+fn index_incomplete(coverage: &GraphCoverage) -> bool {
+    coverage.blind_in_scope > 0 || coverage.current_files < coverage.indexable_files
 }
 
 /// What follows a coverage line while the coordinator's first scan since it
 /// started has not checked the files, so the line claims none as current.
-pub(super) fn scan_note(coverage: &GraphCoverage) -> &'static str {
+fn scan_note(coverage: &GraphCoverage) -> &'static str {
     if coverage.scan_running {
         " The startup scan is still running; ask again once it has finished."
     } else {
@@ -58,10 +21,10 @@ pub(super) fn scan_note(coverage: &GraphCoverage) -> &'static str {
 
 /// The closing line of a `graph path` or `graph map` answer when the index
 /// cannot vouch for it: no complete scan, or files it cannot read in full.
-fn print_index_caveat(coverage: &langspan_core::GraphCoverage) {
+fn print_index_caveat(coverage: &GraphCoverage) {
     if !coverage.scanned {
         println!("Nothing is indexed for this workspace yet; an empty answer means nothing.");
-    } else if coverage.blind_in_scope > 0 || coverage.current_files < coverage.indexable_files {
+    } else if index_incomplete(coverage) {
         println!(
             "Index: {} of {} supported files at their current content; `langspan graph blind-spots` names the rest.{}",
             coverage.current_files,
@@ -71,12 +34,51 @@ fn print_index_caveat(coverage: &langspan_core::GraphCoverage) {
     }
 }
 
+/// `graph impact --depth N`: one line per level, paths and names quoted
+/// because they are repository text. An empty level never claims that
+/// nothing is affected.
+fn print_impact_levels(levels: &[ImpactLevel], coverage: &GraphCoverage) {
+    let empty_note = if index_incomplete(coverage) {
+        "none found by name, but the index is not complete, so this is no claim that none is affected"
+    } else {
+        "none found by name"
+    };
+    for level in levels {
+        let heading = match (level.level, level.files.first()) {
+            (1, Some(file)) => format!("Level 1 (mentions an export of {:?})", file.from),
+            (n, _) => format!("Level {n}"),
+        };
+        let found = if level.files.is_empty() {
+            empty_note.to_owned()
+        } else {
+            level
+                .files
+                .iter()
+                .map(|file| {
+                    if level.level == 1 {
+                        format!("{:?} via {:?}", file.path, file.via)
+                    } else {
+                        format!("{:?} via {:?} from {:?}", file.path, file.via, file.from)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let cut = if level.truncated {
+            " (cut by a bound; more may exist)"
+        } else {
+            ""
+        };
+        println!("{heading}: {found}{cut}");
+    }
+}
+
 /// `graph path`: each chain one step per line, path quoted because it is
 /// repository text, then how its steps were found (roadmap D3).
 pub(super) fn print_paths(
     (from, to, max_hops): (&str, &str, u32),
-    paths: &[langspan_core::SymbolPath],
-    coverage: &langspan_core::GraphCoverage,
+    paths: &[SymbolPath],
+    coverage: &GraphCoverage,
     truncated: bool,
 ) {
     if paths.is_empty() && coverage.scanned {
@@ -84,6 +86,7 @@ pub(super) fn print_paths(
             "No chain of calls from {from} to {to} within {max_hops} calls was found by name or import path."
         );
     }
+    let steps = |n: usize| format!("{n} step{}", if n == 1 { "" } else { "s" });
     for (index, chain) in paths.iter().enumerate() {
         if paths.len() > 1 {
             println!("Chain {} of {}:", index + 1, paths.len());
@@ -93,40 +96,27 @@ pub(super) fn print_paths(
                 Some(callee) => format!("{} calls {callee}", step.name),
                 None => format!("{} (defined)", step.name),
             };
-            println!(
-                "{}. {:?}:{} {what}{}",
-                number + 1,
-                step.path,
-                step.line,
-                if step.ambiguous {
-                    " (ambiguous: the name has other definitions)"
-                } else {
-                    ""
-                }
-            );
+            let amb = if step.ambiguous {
+                " (ambiguous: the name has other definitions)"
+            } else {
+                ""
+            };
+            println!("{}. {:?}:{} {what}{amb}", number + 1, step.path, step.line);
         }
         let by_path = chain
             .steps
             .iter()
-            .filter(|step| step.resolution == "path")
+            .filter(|s| s.resolution == "path")
             .count();
-        let by_name = chain.steps.len() - by_path;
-        let steps = |n: usize| {
-            if n == 1 {
-                "1 step".to_owned()
-            } else {
-                format!("{n} steps")
-            }
-        };
-        if by_path == 0 {
-            println!("Found by name ({}); not type-checked.", steps(by_name));
+        let extra = if by_path > 0 {
+            format!(" and by import path ({})", steps(by_path))
         } else {
-            println!(
-                "Found by name ({}) and by import path ({}); not type-checked.",
-                steps(by_name),
-                steps(by_path)
-            );
-        }
+            String::new()
+        };
+        println!(
+            "Found by name ({}){extra}; not type-checked.",
+            steps(chain.steps.len() - by_path)
+        );
     }
     if truncated {
         println!("The search stopped at a bound; a chain may still exist.");
@@ -138,9 +128,9 @@ pub(super) fn print_paths(
 /// (roadmap D3).
 pub(super) fn print_map(
     depth: u32,
-    areas: &[langspan_core::MapArea],
-    edges: &[langspan_core::MapEdge],
-    coverage: &langspan_core::GraphCoverage,
+    areas: &[MapArea],
+    edges: &[MapEdge],
+    coverage: &GraphCoverage,
     truncated: bool,
 ) {
     for area in areas {
@@ -172,9 +162,9 @@ pub(super) fn print_map(
 /// `graph blind-spots`: one line per non-empty list, paths quoted, with the
 /// full count in parentheses.
 pub(super) fn print_blind_spots(
-    spots: &langspan_core::BlindSpots,
-    coverage: &langspan_core::GraphCoverage,
-    failure: Option<&langspan_core::ScanFailure>,
+    spots: &BlindSpots,
+    coverage: &GraphCoverage,
+    failure: Option<&ScanFailure>,
     truncated: bool,
 ) {
     if let Some(failure) = failure {
@@ -188,27 +178,23 @@ pub(super) fn print_blind_spots(
         return;
     }
     let now = crate::clock::now_ms();
-    let since = |at: u64| {
-        let seconds = now.saturating_sub(at) / 1000;
-        match seconds {
-            0..=89 => format!("{seconds}s"),
-            90..=5399 => format!("{}m", seconds / 60),
-            5400..=129_599 => format!("{}h", seconds / 3600),
-            _ => format!("{}d", seconds / 86_400),
-        }
+    let since = |at: u64| match now.saturating_sub(at) / 1000 {
+        s @ 0..=89 => format!("{s}s"),
+        s @ 90..=5399 => format!("{}m", s / 60),
+        s @ 5400..=129_599 => format!("{}h", s / 3600),
+        s => format!("{}d", s / 86_400),
     };
     let line = |label: &str, total: u32, paths: Vec<String>| {
         if total > 0 {
-            let more = total as usize - paths.len().min(total as usize);
-            let more = if more > 0 {
+            let more = (total as usize).saturating_sub(paths.len());
+            let tail = if more > 0 {
                 format!(" and {more} more")
             } else {
                 String::new()
             };
-            println!("{label} ({total}): {}{more}", paths.join(", "));
+            println!("{label} ({total}): {}{tail}", paths.join(", "));
         }
     };
-    let quoted = |paths: &[String]| paths.iter().map(|path| format!("{path:?}")).collect();
     let totals = &spots.totals;
     line(
         "partial",
@@ -219,28 +205,29 @@ pub(super) fn print_blind_spots(
             .map(|file| format!("{:?} (since {})", file.path, since(file.since_ms)))
             .collect(),
     );
-    line(
-        "never parsed cleanly",
-        totals.never_clean,
-        quoted(&spots.never_clean),
-    );
-    line("waiting", totals.waiting, quoted(&spots.waiting));
-    line("too large", totals.too_large, quoted(&spots.too_large));
-    line(
-        "left out of the scan",
-        totals.unscanned,
-        quoted(&spots.unscanned),
-    );
-    if !spots.unsupported_languages.is_empty() {
-        println!(
-            "not indexed, other languages: {}",
-            spots
-                .unsupported_languages
-                .iter()
-                .map(|count| format!("{} {}", count.extension, count.files))
-                .collect::<Vec<_>>()
-                .join(", ")
+    for (label, total, paths) in [
+        (
+            "never parsed cleanly",
+            totals.never_clean,
+            &spots.never_clean,
+        ),
+        ("waiting", totals.waiting, &spots.waiting),
+        ("too large", totals.too_large, &spots.too_large),
+        ("left out of the scan", totals.unscanned, &spots.unscanned),
+    ] {
+        line(
+            label,
+            total,
+            paths.iter().map(|p| format!("{p:?}")).collect(),
         );
+    }
+    if !spots.unsupported_languages.is_empty() {
+        let langs: Vec<String> = spots
+            .unsupported_languages
+            .iter()
+            .map(|c| format!("{} {}", c.extension, c.files))
+            .collect();
+        println!("not indexed, other languages: {}", langs.join(", "));
     }
     if coverage.blind_in_scope == 0
         && !coverage.scan_running
@@ -253,11 +240,8 @@ pub(super) fn print_blind_spots(
     }
 }
 
-/// The lines `graph symbol --detail` adds under a definition. Note text is
-/// another session's: quoted, so it reads as data.
 /// A ranked definition's reasons and dependents (roadmap C2), under it.
-fn print_symbol_rank(symbol: &langspan_core::SymbolRef) {
-    use langspan_core::RankReason;
+fn print_symbol_rank(symbol: &SymbolRef) {
     let reason = |reason: &RankReason| match reason {
         RankReason::OwnFile { edited: true } => "the session edited this file".to_owned(),
         RankReason::OwnFile { edited: false } => "the session read this file".to_owned(),
@@ -274,10 +258,10 @@ fn print_symbol_rank(symbol: &langspan_core::SymbolRef) {
     };
     let listed: Vec<String> = dependents
         .iter()
-        .map(|dependent| {
-            let mut parts = vec![format!("{} mention(s)", dependent.mentions)];
-            parts.extend(dependent.rank_reasons.iter().map(reason));
-            format!("{} ({})", dependent.path, parts.join(", "))
+        .map(|dep| {
+            let mut parts = vec![format!("{} mention(s)", dep.mentions)];
+            parts.extend(dep.rank_reasons.iter().map(reason));
+            format!("{} ({})", dep.path, parts.join(", "))
         })
         .collect();
     let more = symbol
@@ -291,32 +275,35 @@ fn print_symbol_rank(symbol: &langspan_core::SymbolRef) {
     }
 }
 
-fn print_symbol_detail(symbol: &langspan_core::SymbolRef) {
+/// The lines `graph symbol --detail` adds under a definition. Note text is
+/// another session's: quoted, so it reads as data.
+fn print_symbol_detail(symbol: &SymbolRef) {
     if let Some(digest) = &symbol.body_digest {
         println!("  body digest {digest}");
     }
     if let Some(calls) = &symbol.calls {
-        let shown: Vec<String> = calls
-            .iter()
-            .map(|call| format!("{} ×{} (line {})", call.name, call.count, call.line))
-            .collect();
-        println!(
-            "  calls: {}",
-            if shown.is_empty() {
-                "none found".into()
-            } else {
-                shown.join(", ")
-            }
-        );
+        let shown = if calls.is_empty() {
+            "none found".into()
+        } else {
+            calls
+                .iter()
+                .map(|c| format!("{} ×{} (line {})", c.name, c.count, c.line))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        println!("  calls: {shown}");
     }
     if let Some(callers) = &symbol.callers {
-        let more = callers.count as usize > callers.sites.len();
+        let sep = if callers.sites.is_empty() { "" } else { ": " };
+        let more = if callers.count as usize > callers.sites.len() {
+            ", …"
+        } else {
+            ""
+        };
         println!(
-            "  called by name at {} site(s){}{}{}",
+            "  called by name at {} site(s){sep}{}{more}",
             callers.count,
-            if callers.sites.is_empty() { "" } else { ": " },
-            callers.sites.join(", "),
-            if more { ", …" } else { "" }
+            callers.sites.join(", ")
         );
     }
     for note in symbol.notes.iter().flatten() {
@@ -331,14 +318,14 @@ fn print_symbol_detail(symbol: &langspan_core::SymbolRef) {
 }
 
 /// Line ranges as `1-2, 6`.
-fn line_ranges(ranges: &[langspan_core::LineRange]) -> String {
+fn line_ranges(ranges: &[LineRange]) -> String {
     ranges
         .iter()
-        .map(|range| {
-            if range.start_line == range.end_line {
-                range.start_line.to_string()
+        .map(|r| {
+            if r.start_line == r.end_line {
+                r.start_line.to_string()
             } else {
-                format!("{}-{}", range.start_line, range.end_line)
+                format!("{}-{}", r.start_line, r.end_line)
             }
         })
         .collect::<Vec<_>>()
@@ -347,46 +334,39 @@ fn line_ranges(ranges: &[langspan_core::LineRange]) -> String {
 
 /// A write check (roadmap B26). Paths, names and signatures are quoted:
 /// repository text, shown as data.
-pub(super) fn print_write_check(check: &langspan_core::WriteCheck) -> Result<(), crate::Error> {
+pub(super) fn print_write_check(check: &WriteCheck) -> Result<(), crate::Error> {
     println!("{}", langspan_core::WRITE_CHECK_LABEL);
     let seconds = |age_ms: u64| format!("{}s ago", age_ms / 1000);
+    let q = |text: &str| serde_json::to_string(text);
     for path in &check.paths {
-        let mut parts = vec![match &path.held_by {
-            Some(holder) => format!("held by {holder}"),
-            None => "not held".to_owned(),
-        }];
-        parts.push(
+        let mut parts = vec![
+            match &path.held_by {
+                Some(holder) => format!("held by {holder}"),
+                None => "not held".to_owned(),
+            },
             match path.stale {
                 Some(true) => "changed since this session last read it",
                 Some(false) => "as this session last read it",
                 None => "no read by this session recorded",
             }
             .to_owned(),
-        );
+        ];
         for unread in &path.unread_lines {
-            parts.push(if unread.lines.is_empty() {
-                format!(
-                    "{} wrote lines not known {}",
-                    unread.session_id,
-                    seconds(unread.age_ms)
-                )
+            let lines = if unread.lines.is_empty() {
+                "not known".to_owned()
             } else {
-                format!(
-                    "{} wrote lines {} {}",
-                    unread.session_id,
-                    line_ranges(&unread.lines),
-                    seconds(unread.age_ms)
-                )
-            });
+                line_ranges(&unread.lines)
+            };
+            parts.push(format!(
+                "{} wrote lines {lines} {}",
+                unread.session_id,
+                seconds(unread.age_ms)
+            ));
         }
         if path.omitted_writers > 0 {
             parts.push(format!("{} more writer(s) left out", path.omitted_writers));
         }
-        println!(
-            "{}: {}.",
-            serde_json::to_string(&path.path)?,
-            parts.join("; ")
-        );
+        println!("{}: {}.", q(&path.path)?, parts.join("; "));
     }
     if !check.index_ready {
         println!(
@@ -400,11 +380,11 @@ pub(super) fn print_write_check(check: &langspan_core::WriteCheck) -> Result<(),
         let what = match symbol.change.as_str() {
             "signature" => format!(
                 "signature changed by {by} {age}, from {} to {}",
-                serde_json::to_string(symbol.before.as_deref().unwrap_or_default())?,
-                serde_json::to_string(symbol.after.as_deref().unwrap_or_default())?
+                q(symbol.before.as_deref().unwrap_or_default())?,
+                q(symbol.after.as_deref().unwrap_or_default())?
             ),
             "removed" => match &symbol.renamed_to {
-                Some(new) => format!("renamed to {} by {by} {age}", serde_json::to_string(new)?),
+                Some(new) => format!("renamed to {} by {by} {age}", q(new)?),
                 None => format!("removed by {by} {age}"),
             },
             _ => format!(
@@ -419,9 +399,9 @@ pub(super) fn print_write_check(check: &langspan_core::WriteCheck) -> Result<(),
         };
         println!(
             "{} ({} in {}): {what}{intents}.",
-            serde_json::to_string(&symbol.name)?,
+            q(&symbol.name)?,
             symbol.kind,
-            serde_json::to_string(&symbol.path)?
+            q(&symbol.path)?
         );
     }
     if check.symbols.is_empty() {
@@ -461,7 +441,7 @@ pub(super) fn print_graph_inflight(
         let session = item
             .session
             .as_deref()
-            .map(|session| format!(", session {session}"))
+            .map(|s| format!(", session {s}"))
             .unwrap_or_default();
         println!(
             "{} {} in {} (worktree {}{session}, not committed): {} — mentioned in {}",
@@ -490,32 +470,28 @@ pub(super) fn print_graph_imported(
     over_limits: &u32,
     malformed: &u32,
 ) {
-    let mut parts = vec![if *applied {
+    let head = if *applied {
         format!("Loaded {loaded} files into workspace {workspace_id}")
     } else {
         format!(
             "Dry run: {loaded} files have the same content here and can be loaded into workspace {workspace_id}"
         )
-    }];
-    parts.push(format!(
-        "{different} differ or are missing here and are left to the indexer"
-    ));
-    if *kept > 0 {
-        parts.push(format!("{kept} are already indexed here and are kept"));
+    };
+    let mut parts = vec![
+        head,
+        format!("{different} differ or are missing here and are left to the indexer"),
+    ];
+    for (n, suffix) in [
+        (*kept, "are already indexed here and are kept"),
+        (*over_limits, "lines over a parse bound were skipped"),
+        (*malformed, "malformed lines were skipped"),
+    ] {
+        if n > 0 {
+            parts.push(format!("{n} {suffix}"));
+        }
     }
-    if *over_limits > 0 {
-        parts.push(format!(
-            "{over_limits} lines over a parse bound were skipped"
-        ));
-    }
-    if *malformed > 0 {
-        parts.push(format!("{malformed} malformed lines were skipped"));
-    }
-    println!(
-        "{}.{}",
-        parts.join("; "),
-        if *applied { "" } else { " Add --apply." }
-    );
+    let tail = if *applied { "" } else { " Add --apply." };
+    println!("{}.{tail}", parts.join("; "));
 }
 
 pub(super) fn print_graph(
@@ -537,14 +513,10 @@ pub(super) fn print_graph(
         );
     }
     for symbol in symbols {
+        let exported = if symbol.exported { " (exported)" } else { "" };
         println!(
-            "{}:{} {} {}{} — {}",
-            symbol.path,
-            symbol.line,
-            symbol.kind,
-            symbol.name,
-            if symbol.exported { " (exported)" } else { "" },
-            symbol.signature
+            "{}:{} {} {}{exported} — {}",
+            symbol.path, symbol.line, symbol.kind, symbol.name, symbol.signature
         );
         print_symbol_rank(symbol);
         print_symbol_detail(symbol);
@@ -553,11 +525,8 @@ pub(super) fn print_graph(
         // Level 1 lists the files of `references`, once each.
         Some(levels) => print_impact_levels(levels, coverage),
         None => {
-            for reference in references {
-                println!(
-                    "{}:{} mentions {}",
-                    reference.path, reference.line, reference.name
-                );
+            for r in references {
+                println!("{}:{} mentions {}", r.path, r.line, r.name);
             }
         }
     }
@@ -567,20 +536,20 @@ pub(super) fn print_graph(
     if !coverage.scanned {
         println!("Nothing is indexed for this workspace yet; an empty answer means nothing.");
     } else {
+        let lead = if levels.is_some() {
+            "Found by name, not resolved; each level adds false positives"
+        } else {
+            "Matches are by name, not resolved uses"
+        };
+        let partial = if coverage.partial_files > 0 {
+            format!(", {} only partly parsed", coverage.partial_files)
+        } else {
+            String::new()
+        };
         println!(
-            "{}. Index: {} of {} supported files at their current content{}.{}",
-            if levels.is_some() {
-                "Found by name, not resolved; each level adds false positives"
-            } else {
-                "Matches are by name, not resolved uses"
-            },
+            "{lead}. Index: {} of {} supported files at their current content{partial}.{}",
             coverage.current_files,
             coverage.indexable_files,
-            if coverage.partial_files > 0 {
-                format!(", {} only partly parsed", coverage.partial_files)
-            } else {
-                String::new()
-            },
             scan_note(coverage)
         );
         if coverage.blind_in_scope > 0 {
@@ -597,9 +566,9 @@ pub(super) fn print_graph(
 /// sessions hold now (roadmap B18).
 pub(super) fn print_plan(
     groups: &[Vec<String>],
-    edges: &[langspan_core::PlanEdge],
-    live: &[langspan_core::PlanLive],
-    coverage: &langspan_core::GraphCoverage,
+    edges: &[PlanEdge],
+    live: &[PlanLive],
+    coverage: &GraphCoverage,
     (by_files_only, truncated): (bool, bool),
 ) {
     for (n, group) in groups.iter().enumerate() {

@@ -207,7 +207,7 @@ fn mcp_render(report: &Report) -> String {
     out
 }
 
-/// The text for an agent: labelled as data, at most `MCP_BYTES`. Session
+/// The text for an agent: labeled as data, at most `MCP_BYTES`. Session
 /// rows are dropped, last first, until it fits; the host totals keep them.
 pub(crate) fn mcp_text(report: &Report) -> String {
     let mut report = report.clone();

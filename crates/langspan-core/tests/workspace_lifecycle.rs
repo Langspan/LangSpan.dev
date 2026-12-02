@@ -252,7 +252,7 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_checks_and_landings() {
         (1, 1, 1, 1)
     );
     assert_eq!(state.workspaces["work"].root, "/work/app");
-    assert!(state.auto_checks.contains_key("work"));
+    assert!(state.auto_checks().contains_key("work"));
     // Versions read under the old root say nothing about the new one.
     assert!(state.activity["alice"].known.is_empty());
 
@@ -516,7 +516,7 @@ fn remote_sharing_refuses_removal_until_disabled_and_withdrawn() {
 #[test]
 fn a_removed_workspace_forgets_what_its_tests_taught() {
     let mut state = ready();
-    let writes = state.writes.get("work").copied().unwrap_or(0);
+    let writes = state.writes().get("work").copied().unwrap_or(0);
     let recorded = run(
         &mut state,
         "tests",
@@ -566,11 +566,11 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
     assert!(!state.workspaces.contains_key("work"));
     assert!(state.sessions.keys().all(|id| id == "carol"));
     for map_has_work in [
-        state.notes.contains_key("work"),
+        state.notes().contains_key("work"),
         state.messages.contains_key("work"),
         state.checks.contains_key("work"),
-        state.landings.contains_key("work"),
-        state.auto_checks.contains_key("work"),
+        state.landings().contains_key("work"),
+        state.auto_checks().contains_key("work"),
         state.activity.contains_key("alice"),
     ] {
         assert!(!map_has_work);
@@ -620,7 +620,7 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
         },
         13,
     );
-    assert!(!state.notes.contains_key("work"));
+    assert!(!state.notes().contains_key("work"));
 }
 
 /// A withdrawn message is in the workspace's message history and, until
@@ -717,10 +717,10 @@ fn a_move_or_removal_drops_the_old_checkouts_uncoordinated_changes() {
             },
         )
         .unwrap();
-        assert!(state.uncoordinated.contains_key("work"));
+        assert!(state.uncoordinated().contains_key("work"));
         let outcome = run(&mut state, "change", command.clone(), 10);
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-        assert!(!state.uncoordinated.contains_key("work"), "{command:?}");
+        assert!(!state.uncoordinated().contains_key("work"), "{command:?}");
     }
 }
 
@@ -741,12 +741,12 @@ fn a_removed_workspace_forgets_its_sessions_presence_settings() {
         6,
     );
     assert!(matches!(outcome, Outcome::Presence { .. }), "{outcome:?}");
-    assert!(state.presence.contains_key("alice"));
+    assert!(state.presence().contains_key("alice"));
     run(&mut state, "rm", remove(true), 10);
     assert!(
-        !state.presence.contains_key("alice"),
+        !state.presence().contains_key("alice"),
         "{:?}",
-        state.presence
+        state.presence()
     );
 }
 

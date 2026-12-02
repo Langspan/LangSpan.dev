@@ -1,6 +1,6 @@
 //! What `langspan usage` prints (issue #92): tokens per session, host and
 //! model. A cost column appears only when the owner keeps a price file,
-//! `prices.json` in the state directory, and is labelled as computed from
+//! `prices.json` in the state directory, and is labeled as computed from
 //! it; without one, no currency figure is printed.
 //!
 //! ```json

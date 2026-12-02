@@ -14,11 +14,11 @@ fn authority(state: &State) -> serde_json::Value {
     state.activity.clear();
     // Counted writes mark automatic-check reruns, and who wrote when marks
     // a check's comparison with its baseline; they grant nothing.
-    state.writes.clear();
     let mut record = serde_json::to_value(SnapshotRecord::of(&state)).unwrap();
-    let fields = record.as_object_mut().unwrap();
-    fields.remove("first_writes");
-    fields.remove("write_runs");
+    let top = record.as_object_mut().unwrap();
+    top.remove("first_writes");
+    top.remove("write_runs");
+    top["state"].as_object_mut().unwrap().remove("writes");
     record
 }
 

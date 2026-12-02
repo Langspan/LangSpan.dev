@@ -4,75 +4,67 @@
 use super::write::read_exact_version;
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
-use langspan_graph::Language;
-use langspan_graph::MAX_SOURCE_BYTES;
-use rusqlite::{OptionalExtension, params};
+use langspan_graph::{Language, MAX_SOURCE_BYTES};
+use rusqlite::params;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
     time::Instant,
 };
 
+const SYMBOL_SELECT: &str =
+    "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
+     FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path";
+
 impl Index {
-    /// The files of `workspace_id` that mention any of `names`, other than
-    /// `except`, in path order, at most `NOTICE_DEPENDENTS`: an interface
-    /// notice's dependents in its own workspace, and in another worktree of
-    /// the repository (issue #194).
-    pub fn dependents(
+    /// Files of `workspace_id` mentioning any of `names`, other than `except`,
+    /// in path order, at most `NOTICE_DEPENDENTS` (issue #194).
+    pub(crate) fn dependents(
         &self,
         workspace_id: &str,
         except: Option<&str>,
         names: &[&str],
     ) -> Result<Vec<String>, Failure> {
-        let mut found = std::collections::BTreeSet::new();
-        let mut statement = self.connection.prepare_cached(
-            "SELECT DISTINCT path FROM refs
-             WHERE workspace_id = ?1 AND name = ?2 AND path != ?3 ORDER BY path LIMIT ?4",
-        )?;
-        // No indexed path is empty, so `""` excludes nothing.
-        let except = except.unwrap_or("");
-        for name in names {
-            let limit = langspan_core::NOTICE_DEPENDENTS as i64;
-            for row in statement.query_map(params![workspace_id, name, except, limit], |row| {
-                row.get::<_, String>(0)
-            })? {
-                found.insert(row?);
-            }
+        if names.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(found
-            .into_iter()
-            .take(langspan_core::NOTICE_DEPENDENTS)
-            .collect())
+        // No indexed path is empty, so `""` excludes nothing.
+        self.query_all(
+            "SELECT DISTINCT path FROM refs
+             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2)) AND path != ?3
+             ORDER BY path LIMIT ?4",
+            params![
+                workspace_id,
+                serde_json::to_string(names)?,
+                except.unwrap_or(""),
+                langspan_core::NOTICE_DEPENDENTS as i64
+            ],
+            |r| r.get(0),
+        )
     }
 
-    /// The files of `workspace_id` that differ from its `HEAD` (its
-    /// in-flight files) and mention `name`, in path order, at most
-    /// `limit`: a worktree's uncommitted callers of a name another
-    /// worktree renames (issue #213). A name match, not a resolved call.
+    /// In-flight files of `workspace_id` mentioning `name`, in path order, at
+    /// most `limit` (issue #213). Name match, not resolved.
     pub(crate) fn inflight_mentioning(
         &self,
         workspace_id: &str,
         name: &str,
         limit: usize,
     ) -> Result<Vec<String>, Failure> {
-        let mut statement = self.connection.prepare_cached(
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.query_all(
             "SELECT DISTINCT refs.path FROM refs JOIN inflight_files
                 ON inflight_files.workspace_id = refs.workspace_id
                 AND inflight_files.path = refs.path
              WHERE refs.workspace_id = ?1 AND refs.name = ?2 ORDER BY refs.path LIMIT ?3",
-        )?;
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        statement
-            .query_map(params![workspace_id, name, limit], |row| row.get(0))?
-            .collect::<Result<_, _>>()
-            .map_err(Into::into)
+            params![workspace_id, name, limit],
+            |r| r.get(0),
+        )
     }
 
-    /// The workspace's files that mention `name`, or that import (in
-    /// `imports`, from `imports_of`) a path whose last part is `name` or
-    /// the module of `path` (see `module_name`). Only files in `among` when
-    /// given. A name match, at most `limit`, in path order.
-    pub fn mentioning(
+    /// Files mentioning `name` or importing `name` or `module_name(path)`,
+    /// optionally restricted to `among`, in path order, at most `limit`.
+    pub(crate) fn mentioning(
         &self,
         workspace_id: &str,
         (path, name): (&str, &str),
@@ -81,80 +73,55 @@ impl Index {
         limit: usize,
     ) -> Result<Vec<String>, Failure> {
         let module = module_name(path);
-        let mut found = BTreeSet::new();
-        let mut statement = self.connection.prepare_cached(
+        let mut found: BTreeSet<String> = self.query_all(
             "SELECT DISTINCT path FROM refs WHERE workspace_id = ?1 AND name = ?2
              ORDER BY path LIMIT 4096",
+            params![workspace_id, name],
+            |r| r.get(0),
         )?;
-        for row in
-            statement.query_map(params![workspace_id, name], |row| row.get::<_, String>(0))?
-        {
-            found.insert(row?);
-        }
         for (file, target) in imports {
-            let last = import_tail(target);
-            if last.is_some_and(|last| last == name || Some(last) == module) {
+            if import_tail(target).is_some_and(|last| last == name || Some(last) == module) {
                 found.insert(file.clone());
             }
         }
         Ok(found
             .into_iter()
-            .filter(|file| among.is_none_or(|among| among.contains(file)))
+            .filter(|file| among.is_none_or(|set| set.contains(file)))
             .take(limit)
             .collect())
     }
 
-    /// The import targets of the workspace's files in `among`, or of all of
-    /// them (the first 20,000), as `(path, target)`.
-    pub fn imports_of(
+    /// Import targets of files in `among`, or the first 20,000 across the
+    /// workspace, as `(path, target)`.
+    pub(crate) fn imports_of(
         &self,
         workspace_id: &str,
         among: Option<&BTreeSet<String>>,
     ) -> Result<Vec<(String, String)>, Failure> {
-        Ok(match among {
-            Some(among) => {
-                let mut statement = self.connection.prepare_cached(
-                    "SELECT path, target FROM imports WHERE workspace_id = ?1 AND path = ?2",
-                )?;
-                let mut imports = Vec::new();
-                for file in among {
-                    for row in statement.query_map(params![workspace_id, file], |row| {
-                        Ok((row.get(0)?, row.get(1)?))
-                    })? {
-                        imports.push(row?);
-                    }
-                }
-                imports
-            }
-            None => self
-                .connection
-                .prepare_cached(
-                    "SELECT path, target FROM imports WHERE workspace_id = ?1
-                     ORDER BY path LIMIT 20000",
-                )?
-                .query_map([workspace_id], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<Result<_, _>>()?,
-        })
+        match among {
+            Some(set) if set.is_empty() => Ok(Vec::new()),
+            Some(set) => self.query_all(
+                "SELECT path, target FROM imports
+                 WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))",
+                params![workspace_id, serde_json::to_string(set)?],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ),
+            None => self.query_all(
+                "SELECT path, target FROM imports WHERE workspace_id = ?1
+                 ORDER BY path LIMIT 20000",
+                [workspace_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ),
+        }
     }
 
-    /// Run `reads` and measure coverage as one answer, from one read
-    /// snapshot of the index. The indexer commits one file at a time, so
-    /// separate reads could pair results from before a commit with coverage
-    /// from after it and claim more than the results hold. This is the only
-    /// way to get coverage, so every answer's coverage describes its rows.
-    ///
-    /// The answer is for `of`, the workspace's current registration. Until
-    /// the indexer has started that registration's index, what the index
-    /// holds is of an earlier one (another root, or before a removal):
-    /// `reads` is not run, and the answer is empty and not scanned.
-    pub fn with_coverage<T: Default>(
+    /// Run `reads` and measure coverage from one WAL read snapshot for `of`.
+    /// Returns default values when the index has not started `of` yet.
+    pub(crate) fn with_coverage<T: Default>(
         &self,
         of: &crate::registration::Registration,
         reads: impl FnOnce(&Self) -> Result<T, Failure>,
     ) -> Result<(T, GraphCoverage), Failure> {
-        // A deferred transaction in WAL mode reads one snapshot, fixed at
-        // its first read, until it ends. It only reads, so ending it on an
-        // error by dropping it (a rollback) loses nothing.
         let snapshot = self.connection.unchecked_transaction()?;
         if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
             snapshot.commit()?;
@@ -167,28 +134,20 @@ impl Index {
     }
 
     fn coverage(&self, workspace_id: &str) -> Result<GraphCoverage, Failure> {
-        // Blind: partial, or not indexed at its scanned content (waiting or
-        // too large), or not read by the last scan at all. A file the scan
-        // did not read keeps its earlier row, so it is counted once.
-        let (indexable, current, partial, blind_indexed): (u32, u32, u32, u32) = self
-            .connection
-            .query_row(
+        let (indexable, current, partial, blind_indexed): (u32, u32, u32, u32) = self.query_one(
             "SELECT count(*), coalesce(sum(digest IS scan_digest), 0), coalesce(sum(partial), 0),
                     coalesce(sum((partial = 1 OR digest IS NOT scan_digest) AND NOT EXISTS (
                         SELECT 1 FROM unread u WHERE u.workspace_id = f.workspace_id
                         AND u.path = f.path)), 0)
-                 FROM files f WHERE workspace_id = ?1",
+             FROM files f WHERE workspace_id = ?1",
             [workspace_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
-        let unread: Option<(u32, u32)> = self
-            .connection
-            .query_row(
-                "SELECT too_large, unscanned FROM scan_summary WHERE workspace_id = ?1",
-                [workspace_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
+        let unread: Option<(u32, u32)> = self.query_opt(
+            "SELECT too_large, unscanned FROM scan_summary WHERE workspace_id = ?1",
+            [workspace_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let (too_large, unscanned) = unread.unwrap_or_default();
         // `Index::open` clears the summaries, so none means no scan yet.
         let scan_running = unread.is_none();
@@ -197,7 +156,6 @@ impl Index {
             current_files: if scan_running { 0 } else { current },
             scan_running,
             partial_files: partial,
-            // A complete scan with no supported file is still a scan.
             scanned: indexable > 0 || unread.is_some(),
             blind_in_scope: blind_indexed
                 .saturating_add(too_large)
@@ -205,27 +163,26 @@ impl Index {
         })
     }
 
-    /// Where the index is blind, from the same snapshot as its coverage
-    /// when called inside `with_coverage`. At most `limit` paths per list,
-    /// in path order, so a capped list is the same on every call.
-    pub fn blind_spots(
+    /// Where the index is blind, at most `limit` paths per list in path order.
+    pub(crate) fn blind_spots(
         &self,
         workspace_id: &str,
         limit: u32,
     ) -> Result<langspan_core::BlindSpots, Failure> {
-        let connection = &self.connection;
         let paths = |sql: &str| -> Result<(Vec<String>, u32), Failure> {
-            let listed = connection
-                .prepare_cached(&format!("SELECT path FROM ({sql}) ORDER BY path LIMIT ?2"))?
-                .query_map(params![workspace_id, limit], |row| row.get(0))?
-                .collect::<Result<_, _>>()?;
-            let count = connection
-                .prepare_cached(&format!("SELECT count(*) FROM ({sql})"))?
-                .query_row(params![workspace_id], |row| row.get(0))?;
+            let listed = self.query_all(
+                &format!("SELECT path FROM ({sql}) ORDER BY path LIMIT ?2"),
+                params![workspace_id, limit],
+                |r| r.get(0),
+            )?;
+            let count = self.query_one(
+                &format!("SELECT count(*) FROM ({sql})"),
+                [workspace_id],
+                |r| r.get(0),
+            )?;
             Ok((listed, count))
         };
-        // Rows the last scan still read; a file it did not read is listed
-        // by why it was not read, not by what its earlier row says.
+        // Rows the last scan still read; unread files are listed by reason instead.
         const READ: &str = "workspace_id = ?1 AND path NOT IN
             (SELECT path FROM unread WHERE workspace_id = ?1)";
         let (never_clean, never_clean_count) = paths(&format!(
@@ -240,38 +197,47 @@ impl Index {
              AND digest IS NOT scan_digest
              UNION ALL SELECT path FROM unread WHERE workspace_id = ?1 AND reason = 'too_large'"
         ))?;
-        let (unscanned, _) =
-            paths("SELECT path FROM unread WHERE workspace_id = ?1 AND reason = 'unscanned'")?;
-        let partial: Vec<langspan_core::PartialFile> = connection
-            .prepare_cached(&format!(
+        let unscanned = self.query_all(
+            "SELECT path FROM unread WHERE workspace_id = ?1 AND reason = 'unscanned'
+             ORDER BY path LIMIT ?2",
+            params![workspace_id, limit],
+            |r| r.get(0),
+        )?;
+        let partial: Vec<langspan_core::PartialFile> = self.query_all(
+            &format!(
                 "SELECT path, partial_since FROM files WHERE {READ} AND partial = 1
                  ORDER BY path LIMIT ?2"
-            ))?
-            .query_map(params![workspace_id, limit], |row| {
+            ),
+            params![workspace_id, limit],
+            |r| {
                 Ok(langspan_core::PartialFile {
-                    path: row.get(0)?,
-                    since_ms: row.get::<_, Option<i64>>(1)?.unwrap_or(0).max(0) as u64,
+                    path: r.get(0)?,
+                    since_ms: r.get::<_, Option<i64>>(1)?.unwrap_or(0).max(0) as u64,
                 })
-            })?
-            .collect::<Result<_, _>>()?;
-        let partial_count: u32 = connection
-            .prepare_cached(&format!(
-                "SELECT count(*) FROM files WHERE {READ} AND partial = 1"
-            ))?
-            .query_row(params![workspace_id], |row| row.get(0))?;
-        // Past the stored paths, the scan's full counts.
-        let summary: Option<(u32, u32, String)> = connection
-            .query_row(
+            },
+        )?;
+        let partial_count: u32 = self.query_one(
+            &format!("SELECT count(*) FROM files WHERE {READ} AND partial = 1"),
+            [workspace_id],
+            |r| r.get(0),
+        )?;
+        let (scan_too_large, scan_unscanned, languages) = self
+            .query_opt(
                 "SELECT too_large, unscanned, languages FROM scan_summary WHERE workspace_id = ?1",
                 [workspace_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
-        let (scan_too_large, scan_unscanned, languages) = summary.unwrap_or_default();
-        let stored_too_large: u32 = connection.query_row(
+                |r| {
+                    Ok((
+                        r.get::<_, u32>(0)?,
+                        r.get::<_, u32>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )?
+            .unwrap_or_default();
+        let stored_too_large: u32 = self.query_one(
             "SELECT count(*) FROM unread WHERE workspace_id = ?1 AND reason = 'too_large'",
             [workspace_id],
-            |row| row.get(0),
+            |r| r.get(0),
         )?;
         let mut unsupported_languages: Vec<langspan_core::LanguageCount> =
             serde_json::from_str::<BTreeMap<String, u32>>(&languages)
@@ -303,197 +269,170 @@ impl Index {
         })
     }
 
-    pub(super) fn symbols_where(
+    fn symbols_where(
         &self,
         clause: &str,
         workspace_id: &str,
         value: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
-        let mut statement = self.connection.prepare_cached(&format!(
-            "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
-             FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path
-             WHERE s.workspace_id = ?1 AND {clause} ORDER BY s.path, s.line LIMIT ?3"
-        ))?;
-        let rows = statement
-            .query_map(params![workspace_id, value, limit], symbol_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        self.query_all(
+            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND {clause} ORDER BY s.path, s.line LIMIT ?3"),
+            params![workspace_id, value, limit],
+            symbol_row,
+        )
     }
 
-    /// Definitions of `name` in the file `path`, in line order, at most
-    /// `limit`.
-    pub fn symbols_at(
+    /// Definitions of `name` in `path`, in line order, at most `limit`.
+    pub(crate) fn symbols_at(
         &self,
         workspace_id: &str,
         path: &str,
         name: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
-             FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path
-             WHERE s.workspace_id = ?1 AND s.path = ?2 AND s.name = ?3
-             ORDER BY s.line LIMIT ?4",
-        )?;
-        let rows = statement
-            .query_map(params![workspace_id, path, name, limit], symbol_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        self.query_all(
+            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2 AND s.name = ?3 ORDER BY s.line LIMIT ?4"),
+            params![workspace_id, path, name, limit],
+            symbol_row,
+        )
     }
 
-    /// Definitions named `name` with the digest of each one's own bytes, in
-    /// the file `path` or, when `None`, the whole workspace: at most
-    /// `limit + 1`, in path and line order (roadmap E1). The path is
-    /// applied before the limit, so definitions elsewhere never crowd out
-    /// the file's own (review comment 4713922965).
-    pub fn anchor_definitions(
+    /// Definitions named `name` with body digests, in `path` or across the
+    /// workspace, at most `limit + 1` (roadmap E1). Path is filtered before
+    /// the limit so other files never crowd out `path` (review comment 4713922965).
+    pub(crate) fn anchor_definitions(
         &self,
         workspace_id: &str,
         path: Option<&str>,
         name: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
-        let mut statement = self.connection.prepare_cached(match path {
+        let sql = match path {
             Some(_) => {
                 "SELECT path, name, kind, line, end_line, body_digest FROM symbols
-                 WHERE workspace_id = ?1 AND name = ?2 AND path = ?4
-                 ORDER BY line LIMIT ?3"
+                 WHERE workspace_id = ?1 AND name = ?2 AND path = ?4 ORDER BY line LIMIT ?3"
             }
             None => {
                 "SELECT path, name, kind, line, end_line, body_digest FROM symbols
-                 WHERE workspace_id = ?1 AND name = ?2 AND ?4 IS NULL
-                 ORDER BY path, line LIMIT ?3"
+                 WHERE workspace_id = ?1 AND name = ?2 AND ?4 IS NULL ORDER BY path, line LIMIT ?3"
             }
-        })?;
-        let rows = statement
-            .query_map(params![workspace_id, name, limit + 1, path], |row| {
-                Ok(SymbolRef {
-                    path: row.get(0)?,
-                    name: row.get(1)?,
-                    kind: row.get(2)?,
-                    line: row.get(3)?,
-                    end_line: row.get(4)?,
-                    body_digest: Some(row.get(5)?),
-                    ..SymbolRef::default()
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        };
+        self.query_all(sql, params![workspace_id, name, limit + 1, path], |r| {
+            Ok(SymbolRef {
+                path: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                line: r.get(3)?,
+                end_line: r.get(4)?,
+                body_digest: Some(r.get(5)?),
+                ..SymbolRef::default()
+            })
+        })
     }
 
-    /// Of `paths`, those indexed at the content the last scan read, without
-    /// a syntax error or a bound reached: the files whose definitions the
-    /// index can vouch for now (roadmap E1).
-    pub fn fresh(
+    fn filter_paths(
+        &self,
+        workspace_id: &str,
+        paths: &BTreeSet<String>,
+        sql: &str,
+        want_present: bool,
+    ) -> Result<BTreeSet<String>, Failure> {
+        let mut stmt = self.connection.prepare_cached(sql)?;
+        let mut out = BTreeSet::new();
+        for path in paths {
+            if stmt.exists(params![workspace_id, path])? == want_present {
+                out.insert(path.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Of `paths`, those indexed cleanly at their last scanned content (roadmap E1).
+    pub(crate) fn fresh(
         &self,
         workspace_id: &str,
         paths: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, Failure> {
-        let mut statement = self.connection.prepare_cached(
+        self.filter_paths(
+            workspace_id,
+            paths,
             "SELECT 1 FROM files WHERE workspace_id = ?1 AND path = ?2
              AND digest IS scan_digest AND partial = 0 AND NOT EXISTS (
                 SELECT 1 FROM unread u WHERE u.workspace_id = ?1 AND u.path = ?2)",
-        )?;
-        let mut fresh = BTreeSet::new();
-        for path in paths {
-            if statement
-                .query_row(params![workspace_id, path], |_| Ok(()))
-                .optional()?
-                .is_some()
-            {
-                fresh.insert(path.clone());
-            }
-        }
-        Ok(fresh)
+            true,
+        )
     }
 
-    /// Of `paths`, those the index holds no file row for: deleted, moved
-    /// out of scope or never read (roadmap E1).
-    pub fn absent(
+    /// Of `paths`, those the index holds no file row for (roadmap E1).
+    pub(crate) fn absent(
         &self,
         workspace_id: &str,
         paths: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, Failure> {
-        let mut statement = self
-            .connection
-            .prepare_cached("SELECT 1 FROM files WHERE workspace_id = ?1 AND path = ?2")?;
-        let mut absent = BTreeSet::new();
-        for path in paths {
-            if statement
-                .query_row(params![workspace_id, path], |_| Ok(()))
-                .optional()?
-                .is_none()
-            {
-                absent.insert(path.clone());
-            }
-        }
-        Ok(absent)
+        self.filter_paths(
+            workspace_id,
+            paths,
+            "SELECT 1 FROM files WHERE workspace_id = ?1 AND path = ?2",
+            false,
+        )
     }
 
-    /// Add what the index knows around one definition: the digest of its
-    /// own bytes, the names called within its lines, and the call sites of
-    /// its name outside it. All by name; nothing is resolved.
+    /// Populate body digest, callees within its lines, and outside call sites
+    /// for one definition. All by name; nothing is resolved.
     pub fn add_detail(&self, workspace_id: &str, symbol: &mut SymbolRef) -> Result<(), Failure> {
-        let connection = &self.connection;
         let (path, line, end) = (&symbol.path, symbol.line, symbol.end_line);
-        symbol.body_digest = connection
-            .prepare_cached(
-                "SELECT body_digest FROM symbols WHERE workspace_id = ?1 AND path = ?2
-                 AND line = ?3 AND end_line = ?4 AND name = ?5 AND kind = ?6",
-            )?
-            .query_row(
-                params![workspace_id, path, line, end, symbol.name, symbol.kind],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let calls = connection
-            .prepare_cached(
-                "SELECT callee, count(*), min(line) FROM calls
-                 WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
-                 GROUP BY callee ORDER BY min(line), callee LIMIT ?5",
-            )?
-            .query_map(
-                params![
-                    workspace_id,
-                    path,
-                    line,
-                    end,
-                    langspan_core::MAX_SYMBOL_CALLS
-                ],
-                |row| {
-                    Ok(langspan_core::CallCount {
-                        name: row.get(0)?,
-                        count: row.get(1)?,
-                        line: row.get(2)?,
-                    })
-                },
-            )?
-            .collect::<Result<_, _>>()?;
+        symbol.body_digest = self.query_opt(
+            "SELECT body_digest FROM symbols WHERE workspace_id = ?1 AND path = ?2
+             AND line = ?3 AND end_line = ?4 AND name = ?5 AND kind = ?6",
+            params![workspace_id, path, line, end, symbol.name, symbol.kind],
+            |r| r.get(0),
+        )?;
+        let calls = self.query_all(
+            "SELECT callee, count(*), min(line) FROM calls
+             WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
+             GROUP BY callee ORDER BY min(line), callee LIMIT ?5",
+            params![
+                workspace_id,
+                path,
+                line,
+                end,
+                langspan_core::MAX_SYMBOL_CALLS
+            ],
+            |r| {
+                Ok(langspan_core::CallCount {
+                    name: r.get(0)?,
+                    count: r.get(1)?,
+                    line: r.get(2)?,
+                })
+            },
+        )?;
         // A call within the definition itself (recursion) is not a caller.
         const OUTSIDE: &str = "FROM calls WHERE workspace_id = ?1 AND callee = ?5
              AND NOT (path = ?2 AND line BETWEEN ?3 AND ?4)";
-        let count: u32 = connection
-            .prepare_cached(&format!("SELECT count(*) {OUTSIDE}"))?
-            .query_row(params![workspace_id, path, line, end, symbol.name], |row| {
-                row.get(0)
-            })?;
-        let limit = langspan_core::MAX_CALLER_SITES;
-        let sites = connection
-            .prepare_cached(&format!(
-                "SELECT path, line {OUTSIDE} ORDER BY path, line LIMIT ?6"
-            ))?
-            .query_map(
-                params![workspace_id, path, line, end, symbol.name, limit],
-                |row| {
-                    Ok(format!(
-                        "{}:{}",
-                        row.get::<_, String>(0)?,
-                        row.get::<_, u32>(1)?
-                    ))
-                },
-            )?
-            .collect::<Result<_, _>>()?;
+        let count: u32 = self.query_one(
+            &format!("SELECT count(*) {OUTSIDE}"),
+            params![workspace_id, path, line, end, symbol.name],
+            |r| r.get(0),
+        )?;
+        let sites = self.query_all(
+            &format!("SELECT path, line {OUTSIDE} ORDER BY path, line LIMIT ?6"),
+            params![
+                workspace_id,
+                path,
+                line,
+                end,
+                symbol.name,
+                langspan_core::MAX_CALLER_SITES
+            ],
+            |r| {
+                Ok(format!(
+                    "{}:{}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, u32>(1)?
+                ))
+            },
+        )?;
         symbol.calls = Some(calls);
         symbol.callers = Some(langspan_core::Callers { count, sites });
         Ok(())
@@ -509,11 +448,9 @@ impl Index {
         self.symbols_where("s.name = ?2", workspace_id, name, limit + 1)
     }
 
-    /// The definitions of `path` for its outline (roadmap A11): how many
-    /// the index holds, and the `limit` largest by lines spanned (the
-    /// earlier of equal ones), in line order. Only when the index holds
-    /// that file whole at `digest`; `None` when it holds another version, a
-    /// partial parse, or no row for it.
+    /// Outline of `path` at `digest` (roadmap A11): total definitions and the
+    /// `limit` largest by line span, returned in line order. `None` when not
+    /// cleanly indexed at `digest`.
     pub fn outline(
         &self,
         workspace_id: &str,
@@ -521,36 +458,34 @@ impl Index {
         digest: &str,
         limit: u32,
     ) -> Result<Option<(u32, Vec<SymbolRef>)>, Failure> {
-        let whole: bool = self
-            .connection
-            .prepare_cached(
-                "SELECT count(*) > 0 FROM files WHERE workspace_id = ?1 AND path = ?2
-                 AND digest = ?3 AND partial = 0",
-            )?
-            .query_row(params![workspace_id, path, digest], |row| row.get(0))?;
+        let whole: bool = self.query_one(
+            "SELECT count(*) > 0 FROM files WHERE workspace_id = ?1 AND path = ?2
+             AND digest = ?3 AND partial = 0",
+            params![workspace_id, path, digest],
+            |r| r.get(0),
+        )?;
         if !whole {
             return Ok(None);
         }
-        let total: u32 = self
-            .connection
-            .prepare_cached("SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND path = ?2")?
-            .query_row(params![workspace_id, path], |row| row.get(0))?;
-        let mut symbols = self
-            .connection
-            .prepare_cached(
-                "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
-                 FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path
-                 WHERE s.workspace_id = ?1 AND s.path = ?2
-                 ORDER BY s.end_line - s.line DESC, s.line, s.end_line LIMIT ?3",
-            )?
-            .query_map(params![workspace_id, path, limit], symbol_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        symbols.sort_by_key(|symbol| (symbol.line, symbol.end_line));
+        let total: u32 = self.query_one(
+            "SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND path = ?2",
+            params![workspace_id, path],
+            |r| r.get(0),
+        )?;
+        let mut symbols: Vec<SymbolRef> = self.query_all(
+            &format!(
+                "{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2
+                 ORDER BY s.end_line - s.line DESC, s.line, s.end_line LIMIT ?3"
+            ),
+            params![workspace_id, path, limit],
+            symbol_row,
+        )?;
+        symbols.sort_by_key(|s| (s.line, s.end_line));
         Ok(Some((total, symbols)))
     }
 
-    /// Definitions in the file `path`, in line order, at most `limit`.
-    pub fn symbols_in(
+    /// Definitions in `path`, in line order, at most `limit`.
+    pub(crate) fn symbols_in(
         &self,
         workspace_id: &str,
         path: &str,
@@ -560,61 +495,49 @@ impl Index {
     }
 
     /// Mentions of `name`. `except` leaves one file out.
-    pub fn references(
+    pub(crate) fn references(
         &self,
         workspace_id: &str,
         name: &str,
         except: Option<&str>,
         limit: u32,
     ) -> Result<Vec<NameRef>, Failure> {
-        let mut statement = self.connection.prepare_cached(
+        self.query_all(
             "SELECT r.path, r.name, r.line, f.digest FROM refs r
              JOIN files f ON f.workspace_id = r.workspace_id AND f.path = r.path
              WHERE r.workspace_id = ?1 AND r.name = ?2 AND r.path != ?3
              ORDER BY r.path, r.line LIMIT ?4",
-        )?;
-        let rows = statement
-            .query_map(
-                params![workspace_id, name, except.unwrap_or(""), limit + 1],
-                |row| {
-                    Ok(NameRef {
-                        path: row.get(0)?,
-                        name: row.get(1)?,
-                        line: row.get(2)?,
-                        digest: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                    })
-                },
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+            params![workspace_id, name, except.unwrap_or(""), limit + 1],
+            |r| {
+                Ok(NameRef {
+                    path: r.get(0)?,
+                    name: r.get(1)?,
+                    line: r.get(2)?,
+                    digest: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                })
+            },
+        )
     }
 
-    /// Distinct files that mention `name`, in path order, at most `limit + 1`
-    /// so truncation shows.
-    pub fn mentioned_in(
+    /// Distinct files mentioning `name`, in path order, at most `limit + 1`.
+    pub(crate) fn mentioned_in(
         &self,
         workspace_id: &str,
         name: &str,
         limit: u32,
     ) -> Result<Vec<String>, Failure> {
-        let mut statement = self.connection.prepare_cached(
+        self.query_all(
             "SELECT DISTINCT path FROM refs WHERE workspace_id = ?1 AND name = ?2
              ORDER BY path LIMIT ?3",
-        )?;
-        let rows = statement
-            .query_map(params![workspace_id, name, limit + 1], |row| row.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
-        Ok(rows)
+            params![workspace_id, name, limit + 1],
+            |r| r.get(0),
+        )
     }
 
     /// Definitions named `name` to rank (roadmap C2): the first
-    /// `RANK_CANDIDATES` in path order, and the first `RANK_CANDIDATES` in
-    /// the asking session's and its peers' files in rank order (its own
-    /// files, then its peers', then exported ones, then path order), with
-    /// how many definitions the name has in all. Path order alone would let
-    /// a file of many definitions crowd out a later-sorting own file
-    /// (review comment 4709803063).
-    pub fn rank_candidates(
+    /// `RANK_CANDIDATES` in path order plus the first `RANK_CANDIDATES` in the
+    /// caller's and peers' files, with total count (review comment 4709803063).
+    pub(crate) fn rank_candidates(
         &self,
         workspace_id: &str,
         name: &str,
@@ -625,78 +548,68 @@ impl Index {
             name,
             langspan_core::RANK_CANDIDATES.saturating_sub(1),
         )?;
-        // One bound value carries the name and both lists of paths.
         let own: Vec<&String> = inputs.own.keys().collect();
         let peers: Vec<&String> = inputs.peers.keys().collect();
         let asked = serde_json::json!({"name": name, "own": own, "peers": peers}).to_string();
-        let mut statement = self.connection.prepare_cached(
-            "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
-             FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path
-             WHERE s.workspace_id = ?1 AND s.name = json_extract(?2, '$.name')
-             AND (s.path IN (SELECT value FROM json_each(?2, '$.own'))
-                  OR s.path IN (SELECT value FROM json_each(?2, '$.peers')))
-             ORDER BY s.path IN (SELECT value FROM json_each(?2, '$.own')) DESC,
-                      s.path IN (SELECT value FROM json_each(?2, '$.peers')) DESC,
-                      s.exported DESC, s.path, s.line
-             LIMIT ?3",
+        let more: Vec<SymbolRef> = self.query_all(
+            &format!(
+                "{SYMBOL_SELECT}
+                 WHERE s.workspace_id = ?1 AND s.name = json_extract(?2, '$.name')
+                 AND (s.path IN (SELECT value FROM json_each(?2, '$.own'))
+                      OR s.path IN (SELECT value FROM json_each(?2, '$.peers')))
+                 ORDER BY s.path IN (SELECT value FROM json_each(?2, '$.own')) DESC,
+                          s.path IN (SELECT value FROM json_each(?2, '$.peers')) DESC,
+                          s.exported DESC, s.path, s.line
+                 LIMIT ?3"
+            ),
+            params![workspace_id, asked, langspan_core::RANK_CANDIDATES],
+            symbol_row,
         )?;
-        let more = statement
-            .query_map(
-                params![workspace_id, asked, langspan_core::RANK_CANDIDATES],
-                symbol_row,
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        // A definition read by both queries is one row twice: drop the copy.
         found.extend(more);
-        let key = |s: &SymbolRef| {
-            let (path, kind, signature) = (s.path.clone(), s.kind.clone(), s.signature.clone());
-            (path, s.line, s.end_line, kind, signature)
-        };
-        found.sort_by_key(key);
+        found.sort_by(|a, b| {
+            (&a.path, a.line, a.end_line, &a.kind, &a.signature).cmp(&(
+                &b.path,
+                b.line,
+                b.end_line,
+                &b.kind,
+                &b.signature,
+            ))
+        });
         found.dedup();
-        let total = self
-            .connection
-            .prepare_cached("SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND name = ?2")?;
-        let total = { total }.query_row(params![workspace_id, name], |row| row.get(0))?;
+        let total = self.query_one(
+            "SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND name = ?2",
+            params![workspace_id, name],
+            |r| r.get(0),
+        )?;
         Ok((found, total))
     }
 
-    /// Files that mention `name`, each with its count of mentions: the
-    /// `RANK_CANDIDATES` with the most (then in path order) and every one
-    /// in `paths`, with how many files mention it in all (roadmap C2).
-    pub fn mention_counts(
+    /// Files mentioning `name` with mention counts: top `RANK_CANDIDATES` plus
+    /// every path in `paths`, with total file count (roadmap C2).
+    pub(crate) fn mention_counts(
         &self,
         workspace_id: &str,
         name: &str,
         paths: &[String],
     ) -> Result<(Vec<(String, u32)>, u32), Failure> {
-        let listed = serde_json::to_string(paths)?;
-        let mut statement = self.connection.prepare_cached(
+        let mut files: BTreeMap<String, u32> = self.query_all(
             "SELECT path, count(*) AS mentions FROM refs WHERE workspace_id = ?1 AND name = ?2
              GROUP BY path ORDER BY mentions DESC, path LIMIT ?3",
+            params![workspace_id, name, langspan_core::RANK_CANDIDATES],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let mut files: BTreeMap<String, u32> = statement
-            .query_map(
-                params![workspace_id, name, langspan_core::RANK_CANDIDATES],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
-            .collect::<Result<_, _>>()?;
-        let mut statement = self.connection.prepare_cached(
+        let listed: Vec<(String, u32)> = self.query_all(
             "SELECT path, count(*) FROM refs WHERE workspace_id = ?1 AND name = ?2
              AND path IN (SELECT value FROM json_each(?3)) GROUP BY path",
+            params![workspace_id, name, serde_json::to_string(paths)?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let listed = statement
-            .query_map(params![workspace_id, name, listed], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<Result<Vec<(String, u32)>, _>>()?;
         files.extend(listed);
-        let total = self
-            .connection
-            .prepare_cached(
-                "SELECT count(DISTINCT path) FROM refs WHERE workspace_id = ?1 AND name = ?2",
-            )?
-            .query_row(params![workspace_id, name], |row| row.get(0))?;
+        let total = self.query_one(
+            "SELECT count(DISTINCT path) FROM refs WHERE workspace_id = ?1 AND name = ?2",
+            params![workspace_id, name],
+            |r| r.get(0),
+        )?;
         Ok((files.into_iter().collect(), total))
     }
 
@@ -707,16 +620,16 @@ impl Index {
         path: &str,
         limit: u32,
     ) -> Result<(Vec<SymbolRef>, Vec<NameRef>), Failure> {
-        let symbols: Vec<SymbolRef> = self.symbols_where(
+        let symbols = self.symbols_where(
             "s.path = ?2 AND s.exported = 1",
             workspace_id,
             path,
             limit + 1,
         )?;
-        let mut references = Vec::new();
-        let mut names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+        let mut names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
         names.sort_unstable();
         names.dedup();
+        let mut references = Vec::new();
         for name in names {
             let room = (limit + 1).saturating_sub(references.len() as u32);
             if room == 0 {
@@ -727,15 +640,8 @@ impl Index {
         Ok((symbols, references))
     }
 
-    /// The files reached from `path` level by level, up to `depth` levels
-    /// (roadmap D2). Level n+1 is the files mentioning an exported name of
-    /// a level-n file; each file appears once, at its first level, with the
-    /// name (`via`) and the previous-level file (`from`) that reached it.
-    /// At most `MAX_RESULTS` files in all and `NAMES_PER_LEVEL` names
-    /// expanded per level; a level a bound cut is `truncated`. Past
-    /// `deadline` the levels so far are returned, the last one `truncated`.
-    /// Call it inside `with_coverage` so the levels and the coverage are one
-    /// snapshot.
+    /// Files reached from `path` level by level up to `depth` (roadmap D2),
+    /// bounded by `MAX_RESULTS`, `NAMES_PER_LEVEL` and `deadline`.
     pub fn impact_levels(
         &self,
         workspace_id: &str,
@@ -749,8 +655,7 @@ impl Index {
         let mut levels = Vec::new();
         for level in 1..=depth {
             let mut files: Vec<langspan_core::ImpactFile> = Vec::new();
-            let mut truncated = false;
-            let mut late = false;
+            let (mut truncated, mut late) = (false, false);
             let mut expanded = BTreeSet::new();
             'level: for from in &frontier {
                 for name in self.exported_names(workspace_id, from)? {
@@ -771,8 +676,7 @@ impl Index {
                         if seen.contains(&mention) {
                             continue;
                         }
-                        // `seen` holds the queried file too: `limit` files
-                        // have been reached.
+                        // `seen` includes the starting file, so `> limit` means `limit` reached.
                         if seen.len() > limit {
                             truncated = true;
                             break 'level;
@@ -787,7 +691,7 @@ impl Index {
                     expanded.insert(name);
                 }
             }
-            frontier = files.iter().map(|file| file.path.clone()).collect();
+            frontier = files.iter().map(|f| f.path.clone()).collect();
             levels.push(langspan_core::ImpactLevel {
                 level,
                 files,
@@ -800,18 +704,8 @@ impl Index {
         Ok(levels)
     }
 
-    /// The shortest chains of calls from a definition named `from` to one
-    /// named `to`, at most `max_hops` calls long (roadmap D3), breadth first.
-    /// A call in a definition's lines of a name reaches that name's
-    /// definitions in the files the calling file imports by path, when there
-    /// are any (`resolution: "path"`), and otherwise every definition of the
-    /// name (`"name"`); more than one is `ambiguous`. Each definition is
-    /// visited once, at its first hop. At most `MAX_PATHS` chains, in step
-    /// order. The search stops after `max_edges` edges (each definition a
-    /// call reaches, or the call alone when it reaches none) or at
-    /// `deadline`, and returns what it found with `truncated`. Returns the
-    /// chains, the edges visited and `truncated`. Call it inside
-    /// `with_coverage`.
+    /// Shortest call chains from `from` to `to`, at most `max_hops` calls
+    /// (roadmap D3), bounded by `max_edges` and `deadline`.
     pub fn symbol_paths(
         &self,
         workspace_id: &str,
@@ -835,23 +729,22 @@ impl Index {
         mut late: impl FnMut() -> bool,
     ) -> Result<(Vec<langspan_core::SymbolPath>, u32, bool), Failure> {
         let mut search = PathSearch::default();
-        let starts = self.definitions(workspace_id, from, MAX_RESULTS + 1)?;
+        let starts = self.definitions(workspace_id, from, None, MAX_RESULTS + 1)?;
         search.truncated = starts.len() > MAX_RESULTS as usize;
         search.start_ambiguous = starts.len() > 1;
         let mut frontier: Vec<usize> = starts
             .into_iter()
             .take(MAX_RESULTS as usize)
-            .map(|definition| search.reach(definition, 0, None))
+            .map(|def| search.reach(def, 0, None))
             .collect();
         let mut imports: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut edges = 0u32;
-        let mut stopped = false;
+        let (mut edges, mut stopped) = (0u32, false);
         let mut found = Vec::new();
         for hop in 0..=max_hops {
             found = frontier
                 .iter()
                 .copied()
-                .filter(|&node| search.nodes[node].name == to)
+                .filter(|&n| search.nodes.get(n).is_some_and(|e| e.def.name == to))
                 .collect();
             if !found.is_empty() || hop == max_hops || stopped {
                 break;
@@ -862,10 +755,14 @@ impl Index {
                     (search.truncated, stopped) = (true, true);
                     break;
                 }
-                let at = search.nodes[node].clone();
+                let Some(at) = search.nodes.get(node).map(|e| e.def.clone()) else {
+                    continue;
+                };
                 if !imports.contains_key(&at.path) {
-                    let resolved = self.resolved_imports(workspace_id, &at.path)?;
-                    imports.insert(at.path.clone(), resolved);
+                    imports.insert(
+                        at.path.clone(),
+                        self.resolved_imports(workspace_id, &at.path)?,
+                    );
                 }
                 for (callee, line) in self.callees(workspace_id, &at)? {
                     if edges >= max_edges || late() {
@@ -873,32 +770,39 @@ impl Index {
                         break 'expand;
                     }
                     let room = max_edges - edges;
-                    // The imported files' definitions are read on their own,
-                    // so the bound never drops one of them for another
-                    // file's definition of the name.
-                    let imported = &imports[&at.path];
-                    let by_path =
-                        self.definitions_in(workspace_id, &callee, imported, MAX_RESULTS + 1)?;
+                    // Query imported files on their own so the bound never drops them.
+                    let by_path = match imports.get(&at.path) {
+                        Some(imported) => self.definitions(
+                            workspace_id,
+                            &callee,
+                            Some(imported),
+                            MAX_RESULTS + 1,
+                        )?,
+                        None => Vec::new(),
+                    };
                     let (mut reached, resolution) = if by_path.is_empty() {
-                        let any = self.definitions(workspace_id, &callee, MAX_RESULTS + 1)?;
-                        (any, "name")
+                        (
+                            self.definitions(workspace_id, &callee, None, MAX_RESULTS + 1)?,
+                            "name",
+                        )
                     } else {
                         (by_path, "path")
                     };
                     let ambiguous = reached.len() > 1;
-                    if reached.len() > room.min(MAX_RESULTS) as usize {
-                        reached.truncate(room.min(MAX_RESULTS) as usize);
+                    let cap = room.min(MAX_RESULTS) as usize;
+                    if reached.len() > cap {
+                        reached.truncate(cap);
                         search.truncated = true;
                     }
                     edges += u32::try_from(reached.len()).unwrap_or(u32::MAX).max(1);
-                    for definition in reached {
+                    for def in reached {
                         let via = Via {
                             from: node,
                             line,
                             resolution,
                             ambiguous,
                         };
-                        if let Some(new) = search.reach_by(definition, hop + 1, via) {
+                        if let Some(new) = search.reach_by(def, hop + 1, via) {
                             next.push(new);
                         }
                     }
@@ -910,127 +814,77 @@ impl Index {
         Ok((paths, edges, search.truncated || more))
     }
 
-    /// Definitions named `name` that a call can reach (functions, methods
-    /// and types, whose call is a constructor's), in path and line order, at
-    /// most `limit`. A module, constant or interface of the name is none.
+    /// Callable definitions named `name` (functions, methods, types), optionally
+    /// restricted to `paths`, in path and line order, at most `limit`.
     fn definitions(
         &self,
         workspace_id: &str,
         name: &str,
+        paths: Option<&BTreeSet<String>>,
         limit: u32,
     ) -> Result<Vec<Definition>, Failure> {
-        let rows = self
-            .connection
-            .prepare_cached(
-                "SELECT path, line, end_line, name FROM symbols
-                 WHERE workspace_id = ?1 AND name = ?2
-                 AND kind IN ('function', 'method', 'type')
-                 ORDER BY path, line LIMIT ?3",
-            )?
-            .query_map(params![workspace_id, name, limit], |row| {
-                Ok(Definition {
-                    path: row.get(0)?,
-                    line: row.get(1)?,
-                    end_line: row.get(2)?,
-                    name: row.get(3)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?;
-        Ok(rows)
+        let filter = match paths {
+            Some(set) if set.is_empty() => return Ok(Vec::new()),
+            Some(set) => Some(serde_json::to_string(set)?),
+            None => None,
+        };
+        let sql = if filter.is_some() {
+            "SELECT path, line, end_line, name FROM symbols
+             WHERE workspace_id = ?1 AND name = ?2 AND kind IN ('function', 'method', 'type')
+               AND path IN (SELECT value FROM json_each(?3))
+             ORDER BY path, line LIMIT ?4"
+        } else {
+            "SELECT path, line, end_line, name FROM symbols
+             WHERE workspace_id = ?1 AND name = ?2 AND kind IN ('function', 'method', 'type')
+               AND ?3 IS NULL
+             ORDER BY path, line LIMIT ?4"
+        };
+        self.query_all(sql, params![workspace_id, name, filter, limit], |r| {
+            Ok(Definition {
+                path: r.get(0)?,
+                line: r.get(1)?,
+                end_line: r.get(2)?,
+                name: r.get(3)?,
+            })
+        })
     }
 
-    /// `definitions` of `name` in `paths` only, in path and line order, at
-    /// most `limit`.
-    fn definitions_in(
-        &self,
-        workspace_id: &str,
-        name: &str,
-        paths: &BTreeSet<String>,
-        limit: u32,
-    ) -> Result<Vec<Definition>, Failure> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT line, end_line FROM symbols
-             WHERE workspace_id = ?1 AND path = ?2 AND name = ?3
-             AND kind IN ('function', 'method', 'type')
-             ORDER BY line LIMIT ?4",
-        )?;
-        let mut found = Vec::new();
-        for path in paths {
-            let room = limit.saturating_sub(u32::try_from(found.len()).unwrap_or(u32::MAX));
-            if room == 0 {
-                break;
-            }
-            let rows = statement
-                .query_map(params![workspace_id, path, name, room], |row| {
-                    Ok(Definition {
-                        path: path.clone(),
-                        line: row.get(0)?,
-                        end_line: row.get(1)?,
-                        name: name.to_owned(),
-                    })
-                })?
-                .collect::<Result<Vec<_>, _>>()?;
-            found.extend(rows);
-        }
-        Ok(found)
+    /// Callees within `def`'s lines, each with its first call's line.
+    fn callees(&self, workspace_id: &str, def: &Definition) -> Result<Vec<(String, u32)>, Failure> {
+        self.query_all(
+            "SELECT callee, min(line) FROM calls
+             WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
+             GROUP BY callee ORDER BY min(line), callee",
+            params![workspace_id, def.path, def.line, def.end_line],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
-    /// The names called within `definition`'s lines, each with its first
-    /// call's line, in line order.
-    fn callees(
-        &self,
-        workspace_id: &str,
-        definition: &Definition,
-    ) -> Result<Vec<(String, u32)>, Failure> {
-        let rows = self
-            .connection
-            .prepare_cached(
-                "SELECT callee, min(line) FROM calls
-                 WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
-                 GROUP BY callee ORDER BY min(line), callee",
-            )?
-            .query_map(
-                params![
-                    workspace_id,
-                    definition.path,
-                    definition.line,
-                    definition.end_line
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
-            .collect::<Result<_, _>>()?;
-        Ok(rows)
-    }
-
-    /// The workspace files that `path`'s imports name, resolved by path
-    /// (`langspan_graph::resolve_import`) against the files the last scan
-    /// listed.
+    /// Workspace files named by `path`'s imports (`langspan_graph::resolve_import`).
     fn resolved_imports(
         &self,
         workspace_id: &str,
         path: &str,
     ) -> Result<BTreeSet<String>, Failure> {
-        let targets: Vec<String> = self
-            .connection
-            .prepare_cached("SELECT target FROM imports WHERE workspace_id = ?1 AND path = ?2")?
-            .query_map(params![workspace_id, path], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
+        let targets: Vec<String> = self.query_all(
+            "SELECT target FROM imports WHERE workspace_id = ?1 AND path = ?2",
+            params![workspace_id, path],
+            |r| r.get(0),
+        )?;
         let mut exists = self
             .connection
             .prepare_cached("SELECT 1 FROM files WHERE workspace_id = ?1 AND path = ?2")?;
         let mut resolved = BTreeSet::new();
         let mut failed = None;
         for target in targets {
-            let found = langspan_graph::resolve_import(path, &target, |candidate| {
-                match exists.exists(params![workspace_id, candidate]) {
-                    Ok(found) => found,
-                    Err(error) => {
-                        failed.get_or_insert(error);
+            resolved.extend(langspan_graph::resolve_import(path, &target, |candidate| {
+                exists
+                    .exists(params![workspace_id, candidate])
+                    .unwrap_or_else(|err| {
+                        failed.get_or_insert(err);
                         false
-                    }
-                }
-            });
-            resolved.extend(found);
+                    })
+            }));
         }
         match failed {
             Some(error) => Err(error.into()),
@@ -1038,15 +892,8 @@ impl Index {
         }
     }
 
-    /// The workspace's areas at `depth` and the edges between them (roadmap
-    /// D3). A file's area is its module path's first `depth + 1` parts (see
-    /// `map_area`). Edges are `imports` resolved by path and `calls` of a
-    /// name with exactly one definition, counted per pair of different
-    /// areas and kind. Reads at most `MAP_ROWS` imports and as many calls;
-    /// past that, or past `MAX_MAP_AREAS` areas or `MAX_MAP_EDGES` edges, the
-    /// answer is `truncated`. Areas in path order; edges by count, most
-    /// first, then by area and kind. Call it inside `with_coverage`.
-    pub fn map(
+    /// Workspace areas at `depth` and import/unique-call edges between them (roadmap D3).
+    pub(crate) fn map(
         &self,
         workspace_id: &str,
         depth: u32,
@@ -1058,27 +905,25 @@ impl Index {
         ),
         Failure,
     > {
-        let connection = &self.connection;
-        let files: BTreeSet<String> = connection
-            .prepare_cached("SELECT path FROM files WHERE workspace_id = ?1")?
-            .query_map([workspace_id], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        let exported: BTreeMap<String, u32> = connection
-            .prepare_cached(
-                "SELECT path, count(*) FROM symbols WHERE workspace_id = ?1 AND exported = 1
-                 GROUP BY path",
-            )?
-            .query_map([workspace_id], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?;
+        let files: BTreeSet<String> = self.query_all(
+            "SELECT path FROM files WHERE workspace_id = ?1",
+            [workspace_id],
+            |r| r.get(0),
+        )?;
+        let exported: BTreeMap<String, u32> = self.query_all(
+            "SELECT path, count(*) FROM symbols WHERE workspace_id = ?1 AND exported = 1 GROUP BY path",
+            [workspace_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let mut areas: BTreeMap<String, langspan_core::MapArea> = BTreeMap::new();
         for path in &files {
             let area = areas.entry(map_area(path, depth)).or_default();
             area.files += 1;
             area.exported += exported.get(path).copied().unwrap_or(0);
-            if let Some(language) = Language::for_path(path).map(Language::name)
-                && !area.languages.iter().any(|known| known == language)
+            if let Some(lang) = Language::for_path(path).map(Language::name)
+                && !area.languages.iter().any(|known| known == lang)
             {
-                area.languages.push(language.into());
+                area.languages.push(lang.into());
                 area.languages.sort();
             }
         }
@@ -1089,45 +934,37 @@ impl Index {
                 *counts.entry((from, to, kind)).or_default() += n;
             }
         };
-        let imports: Vec<(String, String)> = connection
-            .prepare_cached(
-                "SELECT path, target FROM imports WHERE workspace_id = ?1
-                 ORDER BY path, line, target LIMIT ?2",
-            )?
-            .query_map(params![workspace_id, MAP_ROWS + 1], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<Result<_, _>>()?;
+        let imports: Vec<(String, String)> = self.query_all(
+            "SELECT path, target FROM imports WHERE workspace_id = ?1
+             ORDER BY path, line, target LIMIT ?2",
+            params![workspace_id, MAP_ROWS + 1],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let mut truncated = imports.len() > MAP_ROWS as usize;
         for (path, target) in imports.iter().take(MAP_ROWS as usize) {
-            if let Some(to) =
-                langspan_graph::resolve_import(path, target, |candidate| files.contains(candidate))
-            {
+            if let Some(to) = langspan_graph::resolve_import(path, target, |c| files.contains(c)) {
                 count(path, &to, "imports", 1);
             }
         }
-        let calls: Vec<(String, String, u32)> = connection
-            .prepare_cached(
-                "SELECT c.path, s.path, count(*)
-                 FROM (SELECT path, callee FROM calls WHERE workspace_id = ?1
-                       ORDER BY path, line LIMIT ?2) c
-                 JOIN (SELECT name, min(path) AS path FROM symbols WHERE workspace_id = ?1
-                       AND kind IN ('function', 'method', 'type')
-                       GROUP BY name HAVING count(*) = 1) s ON s.name = c.callee
-                 GROUP BY c.path, s.path",
-            )?
-            .query_map(params![workspace_id, MAP_ROWS], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?
-            .collect::<Result<_, _>>()?;
+        let calls: Vec<(String, String, u32)> = self.query_all(
+            "SELECT c.path, s.path, count(*)
+             FROM (SELECT path, callee FROM calls WHERE workspace_id = ?1
+                   ORDER BY path, line LIMIT ?2) c
+             JOIN (SELECT name, min(path) AS path FROM symbols WHERE workspace_id = ?1
+                   AND kind IN ('function', 'method', 'type')
+                   GROUP BY name HAVING count(*) = 1) s ON s.name = c.callee
+             GROUP BY c.path, s.path",
+            params![workspace_id, MAP_ROWS],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
         for (from, to, n) in &calls {
             count(from, to, "calls", *n);
         }
-        truncated |= connection
-            .prepare_cached(
-                "SELECT count(*) > ?2 FROM (SELECT 1 FROM calls WHERE workspace_id = ?1 LIMIT ?2 + 1)",
-            )?
-            .query_row(params![workspace_id, MAP_ROWS], |row| row.get::<_, bool>(0))?;
+        truncated |= self.query_one(
+            "SELECT count(*) > ?2 FROM (SELECT 1 FROM calls WHERE workspace_id = ?1 LIMIT ?2 + 1)",
+            params![workspace_id, MAP_ROWS],
+            |r| r.get::<_, bool>(0),
+        )?;
         let mut edges: Vec<langspan_core::MapEdge> = counts
             .into_iter()
             .map(|((from, to, kind), count)| langspan_core::MapEdge {
@@ -1152,16 +989,13 @@ impl Index {
         Ok((areas, edges, truncated))
     }
 
-    /// The distinct exported names of `path`, in name order.
     fn exported_names(&self, workspace_id: &str, path: &str) -> Result<Vec<String>, Failure> {
-        let mut statement = self.connection.prepare_cached(
+        self.query_all(
             "SELECT DISTINCT name FROM symbols WHERE workspace_id = ?1 AND path = ?2
              AND exported = 1 ORDER BY name",
-        )?;
-        let rows = statement
-            .query_map(params![workspace_id, path], |row| row.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
-        Ok(rows)
+            params![workspace_id, path],
+            |r| r.get(0),
+        )
     }
 }
 
@@ -1171,20 +1005,14 @@ pub const NAMES_PER_LEVEL: usize = 50;
 /// Import rows, and call rows, one `map` reads at most.
 pub const MAP_ROWS: u32 = 200_000;
 
-/// The area of `path` at `depth` in a `map`: its module path cut to its
-/// first `depth + 1` parts, or `.` for the root. A file's module path is its
-/// path without the extension, or its directory for a Go file (a package is
-/// a directory) and, each in its own language, for `mod.rs`, `lib.rs`,
-/// `main.rs`, `index.*` and `__init__.py`, so `src/api.ts`, `src/api/index.ts` and
-/// `src/api/handler.ts` are all in `src/api` at depth 1. Only the last
-/// extension goes (a `.d.ts` declaration file loses both), so `src/api.v1.ts`
-/// and `src/api.v2.ts` are two areas.
+/// Area of `path` at `depth` in a `map`: its module path cut to `depth + 1`
+/// parts, or `.` for root.
 pub(super) fn map_area(path: &str, depth: u32) -> String {
-    let mut parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     let file = parts.pop().unwrap_or_default();
     let stem = file
         .strip_suffix(".d.ts")
-        .or_else(|| file.rsplit_once('.').map(|(stem, _)| stem))
+        .or_else(|| file.rsplit_once('.').map(|(s, _)| s))
         .unwrap_or(file);
     let by_directory = match Language::for_path(path) {
         Some(Language::Go) => true,
@@ -1204,7 +1032,6 @@ pub(super) fn map_area(path: &str, depth: u32) -> String {
     }
 }
 
-/// A definition a `symbol_paths` search can stand at.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Definition {
     path: String,
@@ -1213,7 +1040,6 @@ struct Definition {
     name: String,
 }
 
-/// How one definition was reached: by a call in `from` at `line`.
 #[derive(Debug, Clone, Copy)]
 struct Via {
     from: usize,
@@ -1222,66 +1048,69 @@ struct Via {
     ambiguous: bool,
 }
 
-/// The state of one `symbol_paths` search: every definition reached, the
-/// hop it was first reached at, and each call that reached it at that hop.
+struct SearchNode {
+    def: Definition,
+    hop: u32,
+    vias: Vec<Via>,
+}
+
 #[derive(Default)]
 struct PathSearch {
-    nodes: Vec<Definition>,
-    hops: Vec<u32>,
-    vias: Vec<Vec<Via>>,
+    nodes: Vec<SearchNode>,
     index: BTreeMap<Definition, usize>,
     start_ambiguous: bool,
     truncated: bool,
 }
 
 impl PathSearch {
-    /// Record `definition` at `hop`; returns its node.
-    fn reach(&mut self, definition: Definition, hop: u32, via: Option<Via>) -> usize {
+    fn reach(&mut self, def: Definition, hop: u32, via: Option<Via>) -> usize {
         let node = self.nodes.len();
-        self.index.insert(definition.clone(), node);
-        self.nodes.push(definition);
-        self.hops.push(hop);
-        self.vias.push(via.into_iter().collect());
+        self.index.insert(def.clone(), node);
+        self.nodes.push(SearchNode {
+            def,
+            hop,
+            vias: via.into_iter().collect(),
+        });
         node
     }
 
-    /// Record that `via` reaches `definition` at `hop`. Returns the node when
-    /// it is new; a definition first reached at this hop keeps `via` as one
-    /// more way in, and one reached earlier ignores it.
-    fn reach_by(&mut self, definition: Definition, hop: u32, via: Via) -> Option<usize> {
-        match self.index.get(&definition) {
-            None => Some(self.reach(definition, hop, Some(via))),
-            Some(&node) => {
-                if self.hops[node] == hop {
-                    self.vias[node].push(via);
+    fn reach_by(&mut self, def: Definition, hop: u32, via: Via) -> Option<usize> {
+        match self.index.get(&def).copied() {
+            None => Some(self.reach(def, hop, Some(via))),
+            Some(node) => {
+                if let Some(entry) = self.nodes.get_mut(node)
+                    && entry.hop == hop
+                {
+                    entry.vias.push(via);
                 }
                 None
             }
         }
     }
 
-    /// Up to `limit` chains ending at `targets`, sorted by their steps, and
-    /// whether there were more.
     fn chains(&self, targets: &[usize], limit: usize) -> (Vec<langspan_core::SymbolPath>, bool) {
-        // Each chain as its nodes and the vias between them, built backwards
-        // from its target. Collect one past the limit to know there is more.
         let mut found: Vec<Vec<(usize, Option<Via>)>> = Vec::new();
-        let mut stack: Vec<Vec<(usize, Option<Via>)>> =
-            targets.iter().map(|&node| vec![(node, None)]).collect();
-        stack.reverse();
+        let mut stack: Vec<Vec<(usize, Option<Via>)>> = targets
+            .iter()
+            .rev()
+            .map(|&node| vec![(node, None)])
+            .collect();
         while let Some(chain) = stack.pop() {
             if found.len() > limit {
                 break;
             }
-            let (node, _) = chain[chain.len() - 1];
-            if self.hops[node] == 0 {
+            let Some(entry) = chain.last().and_then(|&(n, _)| self.nodes.get(n)) else {
+                continue;
+            };
+            if entry.hop == 0 {
                 found.push(chain);
                 continue;
             }
-            for via in self.vias[node].iter().rev() {
+            for via in entry.vias.iter().rev() {
                 let mut longer = chain.clone();
-                let last = longer.len() - 1;
-                longer[last].1 = Some(*via);
+                if let Some(last) = longer.last_mut() {
+                    last.1 = Some(*via);
+                }
                 longer.push((via.from, None));
                 stack.push(longer);
             }
@@ -1295,70 +1124,61 @@ impl PathSearch {
             })
             .collect();
         paths.sort_by(|a, b| {
-            let key = |path: &langspan_core::SymbolPath| {
-                path.steps
-                    .iter()
-                    .map(|step| (step.path.clone(), step.line, step.name.clone()))
-                    .collect::<Vec<_>>()
-            };
-            key(a).cmp(&key(b))
+            a.steps
+                .iter()
+                .map(|s| (&s.path, s.line, &s.name))
+                .cmp(b.steps.iter().map(|s| (&s.path, s.line, &s.name)))
         });
         paths.truncate(limit);
         (paths, more)
     }
 
-    /// One chain, first node first, each with the via that reached it.
     fn chain(&self, chain: &[(usize, Option<Via>)]) -> langspan_core::SymbolPath {
-        // The via into node i is stored with node i: the first has none.
-        let how = |via: Option<Via>| match via {
-            Some(via) => (via.resolution, via.ambiguous),
-            None => ("name", self.start_ambiguous),
-        };
         let mut steps = Vec::new();
-        for (index, &(node, via)) in chain.iter().enumerate() {
-            let definition = &self.nodes[node];
-            let (resolution, ambiguous) = how(via);
-            let step = match chain.get(index + 1) {
-                Some(&(next, Some(into))) => langspan_core::PathStep {
-                    path: definition.path.clone(),
-                    line: into.line,
-                    name: definition.name.clone(),
-                    edge: "calls".into(),
-                    callee: Some(self.nodes[next].name.clone()),
-                    resolution: resolution.into(),
-                    ambiguous,
-                },
-                _ => langspan_core::PathStep {
-                    path: definition.path.clone(),
-                    line: definition.line,
-                    name: definition.name.clone(),
-                    edge: "defines".into(),
-                    callee: None,
-                    resolution: resolution.into(),
-                    ambiguous,
-                },
+        for (i, &(node, via)) in chain.iter().enumerate() {
+            let Some(entry) = self.nodes.get(node) else {
+                continue;
             };
-            steps.push(step);
+            let def = &entry.def;
+            let (resolution, ambiguous) = match via {
+                Some(v) => (v.resolution, v.ambiguous),
+                None => ("name", self.start_ambiguous),
+            };
+            let (line, edge, callee) = match chain.get(i + 1) {
+                Some(&(next, Some(into))) => (
+                    into.line,
+                    "calls",
+                    self.nodes.get(next).map(|n| n.def.name.clone()),
+                ),
+                _ => (def.line, "defines", None),
+            };
+            steps.push(langspan_core::PathStep {
+                path: def.path.clone(),
+                line,
+                name: def.name.clone(),
+                edge: edge.into(),
+                callee,
+                resolution: resolution.into(),
+                ambiguous,
+            });
         }
         langspan_core::SymbolPath {
-            ambiguous: steps.iter().any(|step| step.ambiguous),
+            ambiguous: steps.iter().any(|s| s.ambiguous),
             steps,
         }
     }
 }
 
-/// One definition row: path, name, kind, line, end line, signature,
-/// exported and the file's digest, in that order.
-fn symbol_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
+fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
     Ok(SymbolRef {
-        path: row.get(0)?,
-        name: row.get(1)?,
-        kind: row.get(2)?,
-        line: row.get(3)?,
-        end_line: row.get(4)?,
-        signature: row.get(5)?,
-        exported: row.get(6)?,
-        digest: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+        path: r.get(0)?,
+        name: r.get(1)?,
+        kind: r.get(2)?,
+        line: r.get(3)?,
+        end_line: r.get(4)?,
+        signature: r.get(5)?,
+        exported: r.get(6)?,
+        digest: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
         ..SymbolRef::default()
     })
 }
@@ -1367,12 +1187,7 @@ fn symbol_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
 pub const LAST_CHECK_RECORDS: usize = 8;
 
 /// For each of `files` (path to indexed digest), the newest conclusive check
-/// record whose tree holds exactly those bytes at that path. The bytes are
-/// read again from `root` and used only if they still have the indexed
-/// digest; they are compared as a raw Git blob, so a file Git stores through
-/// a clean filter is never matched. One read-only `git ls-tree` per record,
-/// at most `LAST_CHECK_RECORDS`, stopping at `deadline`. A path not found
-/// by then has no entry: absence claims nothing.
+/// record whose tree holds those exact raw Git blob bytes at that path.
 pub fn last_checks(
     root: &Path,
     files: &BTreeMap<String, String>,
@@ -1380,31 +1195,28 @@ pub fn last_checks(
     deadline: Instant,
 ) -> BTreeMap<String, langspan_core::LastCheck> {
     use langspan_core::CheckResult;
-    // Blob IDs in both object formats, so the file is read only once.
+    // Blob IDs in both SHA-1 and SHA-256 object formats, read once per file.
     let blobs: BTreeMap<&str, [Option<String>; 2]> = files
         .iter()
         .take_while(|_| Instant::now() < deadline)
         .filter_map(|(path, digest)| {
             let bytes = read_exact_version(root, path, digest, MAX_SOURCE_BYTES)?;
-            let id = |length| crate::observer::blob_id(&bytes, length);
+            let id = |len| crate::observer::blob_id(&bytes, len);
             Some((path.as_str(), [id(40), id(64)]))
         })
         .collect();
     let mut found = BTreeMap::new();
-    let conclusive = records.iter().filter_map(|record| {
-        let result = match record.result {
-            CheckResult::Passed {} => "passed",
-            CheckResult::Failed { .. } => "failed",
-            CheckResult::Inconclusive {} => return None,
-        };
-        Some((record, result))
+    let conclusive = records.iter().filter_map(|r| match r.result {
+        CheckResult::Passed {} => Some((r, "passed")),
+        CheckResult::Failed { .. } => Some((r, "failed")),
+        CheckResult::Inconclusive {} => None,
     });
     for (record, result) in conclusive.take(LAST_CHECK_RECORDS) {
         let tree = record.tree_oid.as_str();
         let pending: Vec<&str> = blobs
             .keys()
             .copied()
-            .filter(|path| !found.contains_key(*path))
+            .filter(|p| !found.contains_key(*p))
             .collect();
         if pending.is_empty() || Instant::now() >= deadline {
             break;
@@ -1414,8 +1226,7 @@ pub fn last_checks(
             64 => 1,
             _ => continue,
         };
-        // A tree ID from the record is passed to Git only as hex.
-        if !tree.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
             continue;
         }
         let mut args = vec![
@@ -1431,19 +1242,19 @@ pub fn last_checks(
             continue;
         };
         // Each entry: `MODE SP TYPE SP OID TAB PATH NUL`.
-        for entry in listing.split(|byte| *byte == 0) {
+        for entry in listing.split(|&b| b == 0) {
             let entry = String::from_utf8_lossy(entry);
             let Some((meta, path)) = entry.split_once('\t') else {
                 continue;
             };
             let mut meta = meta.split(' ');
-            let (Some(_mode), Some("blob"), Some(oid)) = (meta.next(), meta.next(), meta.next())
-            else {
+            let (Some(_), Some("blob"), Some(oid)) = (meta.next(), meta.next(), meta.next()) else {
                 continue;
             };
             let matches = blobs
                 .get(path)
-                .is_some_and(|ids| ids[format].as_deref() == Some(oid));
+                .and_then(|ids| ids.get(format))
+                .is_some_and(|id| id.as_deref() == Some(oid));
             if matches && !found.contains_key(path) {
                 found.insert(
                     path.to_owned(),
@@ -1459,25 +1270,23 @@ pub fn last_checks(
     found
 }
 
-/// The module name a file is imported by: its file name without the
-/// extension, or its directory's name for a Go file and for `mod.rs`,
-/// `lib.rs`, `main.rs`, `index.*` and `__init__.py`.
+/// The module name a file is imported by: its stem, or its directory for Go
+/// and index/root files (`mod`, `lib`, `main`, `index`, `__init__`).
 fn module_name(path: &str) -> Option<&str> {
     let mut parts = path.rsplit('/');
     let file = parts.next()?;
-    let stem = file.split_once('.').map_or(file, |(stem, _)| stem);
+    let stem = file.split_once('.').map_or(file, |(s, _)| s);
     let by_directory = matches!(stem, "mod" | "lib" | "main" | "index" | "__init__")
         || Language::for_path(path) == Some(Language::Go);
     if by_directory {
-        parts.next().filter(|directory| !directory.is_empty())
+        parts.next().filter(|d| !d.is_empty())
     } else {
-        Some(stem).filter(|stem| !stem.is_empty())
+        Some(stem).filter(|s| !s.is_empty())
     }
 }
 
-/// The last part of an import target as written: `crate::quota`,
-/// `"./quota.js"`, `app.quota` and `"example.com/app/quota"` all end in
-/// `quota`.
+/// The last part of an import target as written (stripping quotes and source
+/// extensions).
 fn import_tail(target: &str) -> Option<&str> {
     const SOURCE: &[&str] = &[
         "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "py", "go", "rs",
@@ -1485,12 +1294,10 @@ fn import_tail(target: &str) -> Option<&str> {
     let target = target.trim().trim_matches(['"', '\'', '`']);
     let parts: Vec<&str> = target
         .split(['/', ':', '.', '\\'])
-        .filter(|part| !part.is_empty())
+        .filter(|p| !p.is_empty())
         .collect();
     match parts.as_slice() {
-        [.., last, extension]
-            if SOURCE.contains(extension) && target.ends_with(&format!(".{extension}")) =>
-        {
+        [.., last, ext] if SOURCE.contains(ext) && target.ends_with(&format!(".{ext}")) => {
             Some(last)
         }
         [.., last] => Some(last),

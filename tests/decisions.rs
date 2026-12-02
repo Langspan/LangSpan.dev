@@ -11,13 +11,11 @@ use support::{Owned, coordinator, git, hook_call};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::Command as Process,
     sync::atomic::{AtomicU64, Ordering},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CODEX: &str = "01a21050-2d3e-7243-a3ca-bf8517eca23c";
@@ -42,15 +40,8 @@ impl Fixture {
     /// A Git checkout with `src/types.ts` and `src/other.ts` committed, a
     /// daemon, and Alice's session known to it; Alice records the decision.
     fn new(decide: &[&str]) -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-decisions-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("decisions");
+        support::private_dir(&base);
         let work = base.join("work");
         fs::create_dir_all(work.join("src")).unwrap();
         fs::write(work.join("src/types.ts"), TYPES).unwrap();

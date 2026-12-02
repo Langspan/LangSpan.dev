@@ -62,11 +62,7 @@ impl McpAdapter {
         let mut seen = self.head_seq().await.unwrap_or(0);
         loop {
             tokio::time::sleep(UPDATE_EVERY).await;
-            let still = self
-                .subscribed
-                .lock()
-                .is_ok_and(|subscribed| subscribed.contains(&uri));
-            if !still {
+            if !self.subscribed.lock().is_ok_and(|s| s.contains(&uri)) {
                 return;
             }
             // A daemon that does not answer is tried again next time.
@@ -75,8 +71,11 @@ impl McpAdapter {
             };
             if head != seen {
                 seen = head;
-                let update = ResourceUpdatedNotificationParam::new(uri.clone());
-                if peer.notify_resource_updated(update).await.is_err() {
+                if peer
+                    .notify_resource_updated(ResourceUpdatedNotificationParam::new(uri.clone()))
+                    .await
+                    .is_err()
+                {
                     return;
                 }
             }

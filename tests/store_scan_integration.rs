@@ -529,7 +529,7 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
     let uncoordinated = |store: &Store| {
         store
             .state()
-            .uncoordinated
+            .uncoordinated()
             .get("work")
             .cloned()
             .unwrap_or_default()

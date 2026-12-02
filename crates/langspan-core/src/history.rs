@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ClockAnchor, CoreError, Event, InterfaceChange, InterfaceNotice, RecordedEvent, Stamp, State,
-    error, validate_known_workspace, validate_relative_path,
+    validate::ensure, validate_known_workspace, validate_relative_path,
 };
 
 /// The most entries one answer returns.
@@ -299,14 +299,9 @@ impl<'a> Paths<'a> {
                     spans.push(self.trail(step.from, step.seq));
                     (at, until) = (step.from, step.seq);
                 }
-                // Another file left this path before: what came earlier is
-                // its.
-                Some(step) => {
-                    spans.push(Span::new(at, step.seq + 1, until));
-                    break;
-                }
-                None => {
-                    spans.push(Span::new(at, 0, until));
+                // Another file left this path before: what came earlier is its.
+                other => {
+                    spans.push(Span::new(at, other.map_or(0, |s| s.seq + 1), until));
                     break;
                 }
             }
@@ -324,12 +319,8 @@ impl<'a> Paths<'a> {
                     (at, from, after) = (step.to, step.seq, step.seq);
                 }
                 // Another file moved here: this one was gone by then.
-                Some(step) => {
-                    spans.push(Span::new(at, from, step.seq));
-                    break;
-                }
-                None => {
-                    spans.push(Span::new(at, from, u64::MAX));
+                other => {
+                    spans.push(Span::new(at, from, other.map_or(u64::MAX, |s| s.seq)));
                     break;
                 }
             }
@@ -360,94 +351,153 @@ impl<'a> Paths<'a> {
     }
 }
 
-/// The recorded changes of `query.name`, including a rename to it, newest
-/// first, at most
-/// `query.limit` (a whole event's entries are kept together).
-pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreError> {
+/// Notes and messages in `events` that name the file around `at`, excluding
+/// forgotten notes and withdrawn messages.
+fn collect_related(
+    events: &[&RecordedEvent],
+    query: &HistoryQuery<'_>,
+    file: &[Span<'_>],
+    at: Stamp,
+    forgotten: &BTreeSet<&str>,
+    retracted: &BTreeSet<&str>,
+) -> (Vec<HistoryNote>, Vec<HistoryMessage>) {
+    let near = |stamp: Option<Stamp>| {
+        stamp
+            .and_then(|stamp| apart(stamp, at, query.anchors))
+            .is_some_and(|gap| gap <= HISTORY_RELATED_MS)
+    };
+    let (mut notes, mut messages): (Vec<HistoryNote>, Vec<HistoryMessage>) =
+        (Vec::new(), Vec::new());
+    for recorded in events {
+        match &recorded.event {
+            Event::Remembered { note, at: when }
+                if note.workspace_id == query.workspace_id
+                    && notes.len() < HISTORY_RELATED
+                    && !forgotten.contains(note.note_id.as_str())
+                    && !notes.iter().any(|h| h.note_id == note.note_id)
+                    && names_file(&note.paths, &note.text, recorded.seq, file)
+                    && near(*when) =>
+            {
+                notes.push(HistoryNote {
+                    note_id: note.note_id.clone(),
+                    author: note.author.clone(),
+                    text: note.text.clone(),
+                });
+            }
+            Event::MessageSent {
+                message,
+                at_ms,
+                generation,
+            } if message.workspace_id == query.workspace_id
+                && messages.len() < HISTORY_RELATED
+                && !retracted.contains(message.message_id.as_str())
+                && !messages.iter().any(|h| h.message_id == message.message_id)
+                && names_file(&message.paths, &message.text, recorded.seq, file)
+                && near(
+                    at_ms
+                        .zip(*generation)
+                        .map(|(at_ms, generation)| Stamp { at_ms, generation }),
+                ) =>
+            {
+                messages.push(HistoryMessage {
+                    message_id: message.message_id.clone(),
+                    from: message.from.clone(),
+                    text: message.text.clone(),
+                });
+            }
+            _ => {}
+        }
+    }
+    (notes, messages)
+}
+
+fn validate_query(state: &State, query: &HistoryQuery<'_>) -> Result<(), CoreError> {
     validate_known_workspace(state, query.workspace_id)?;
-    if query.name.is_empty()
-        || query.name.len() > HISTORY_NAME_BYTES
-        || query
-            .name
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace())
-    {
-        return Err(error(
-            "invalid_name",
-            "A definition name is 1 to 128 bytes without spaces or control characters",
-        ));
-    }
-    if !(1..=HISTORY_LIMIT).contains(&query.limit) {
-        return Err(error("invalid_limit", "A history returns 1 to 50 entries"));
-    }
+    ensure(
+        !query.name.is_empty()
+            && query.name.len() <= HISTORY_NAME_BYTES
+            && !query
+                .name
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace()),
+        "invalid_name",
+        "A definition name is 1 to 128 bytes without spaces or control characters",
+    )?;
+    ensure(
+        (1..=HISTORY_LIMIT).contains(&query.limit),
+        "invalid_limit",
+        "A history returns 1 to 50 entries",
+    )?;
     if let Some(path) = query.path {
         validate_relative_path(path)?;
     }
+    Ok(())
+}
+
+/// The recorded changes of `query.name`, including a rename to it, newest
+/// first, at most `query.limit` (a whole event's entries are kept together).
+pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreError> {
+    validate_query(state, query)?;
     let mut events: Vec<&RecordedEvent> = query.events.iter().collect();
     events.sort_by_key(|recorded| recorded.seq);
-    // A file moved whole keeps its history: asked about by its new path,
-    // what was recorded under the old one while it was there is included
-    // (roadmap D7), on every page.
-    let paths = Paths {
-        moves: moves(query.events.iter().chain(query.moves), query.workspace_id),
-        notices: events
-            .iter()
-            .filter_map(|recorded| match &recorded.event {
-                Event::InterfaceChanged { notice } if notice.workspace_id == query.workspace_id => {
-                    Some((recorded.seq, notice.path.as_str()))
-                }
-                _ => None,
-            })
-            .collect(),
-    };
-    let asked = query.path.map(|path| paths.asked(path));
-
-    // Every change of the name, oldest first.
-    let mut found: Vec<(u64, &InterfaceNotice, &InterfaceChange)> = Vec::new();
+    let (mut workspace_notices, mut prompts, mut forgotten, mut retracted) =
+        (Vec::new(), Vec::new(), BTreeSet::new(), BTreeSet::new());
     for recorded in &events {
-        let Event::InterfaceChanged { notice } = &recorded.event else {
-            continue;
-        };
-        if notice.workspace_id != query.workspace_id
-            || asked.as_ref().is_some_and(|file| {
-                !file
-                    .iter()
-                    .any(|span| span.path == notice.path && span.holds(recorded.seq))
-            })
-        {
-            continue;
-        }
-        // A rename is recorded under the old name, and the new name's
-        // addition is folded into it: it belongs to both names' histories.
-        let named = |c: &&InterfaceChange| {
-            c.name == query.name
-                || (c.change == "renamed" && c.after_name.as_deref() == Some(query.name))
-        };
-        for change in notice.changes.iter().filter(named) {
-            found.push((recorded.seq, notice, change));
-        }
-    }
-    let forgotten: BTreeSet<&str> = events
-        .iter()
-        .filter_map(|recorded| match &recorded.event {
+        match &recorded.event {
+            Event::InterfaceChanged { notice } if notice.workspace_id == query.workspace_id => {
+                workspace_notices.push((recorded.seq, notice));
+            }
+            Event::SessionPrompted {
+                session_id,
+                summary,
+                ..
+            } => prompts.push((recorded.seq, session_id.as_str(), summary.as_str())),
             Event::Forgotten {
                 workspace_id,
                 note_id,
-            } if workspace_id == query.workspace_id => Some(note_id.as_str()),
-            _ => None,
-        })
-        .collect();
-    // A withdrawn message no longer holds: its text is left out, as the
-    // briefing and recap stop presenting it.
-    let retracted: BTreeSet<&str> = events
-        .iter()
-        .filter_map(|recorded| match &recorded.event {
+            } if workspace_id == query.workspace_id => {
+                forgotten.insert(note_id.as_str());
+            }
+            // A withdrawn message no longer holds: leave its text out.
             Event::MessageRetracted {
                 workspace_id,
                 message_id,
                 ..
-            } if workspace_id == query.workspace_id => Some(message_id.as_str()),
-            _ => None,
+            } if workspace_id == query.workspace_id => {
+                retracted.insert(message_id.as_str());
+            }
+            _ => {}
+        }
+    }
+    // A file moved whole keeps its history under its old paths on every page
+    // (roadmap D7).
+    let paths = Paths {
+        moves: moves(query.events.iter().chain(query.moves), query.workspace_id),
+        notices: workspace_notices
+            .iter()
+            .map(|(seq, notice)| (*seq, notice.path.as_str()))
+            .collect(),
+    };
+    let asked = query.path.map(|path| paths.asked(path));
+
+    // Every change of the name, oldest first. A rename belongs to both names.
+    let found: Vec<(u64, &InterfaceNotice, &InterfaceChange)> = workspace_notices
+        .into_iter()
+        .filter(|(seq, notice)| {
+            asked.as_ref().is_none_or(|file| {
+                file.iter()
+                    .any(|span| span.path == notice.path && span.holds(*seq))
+            })
+        })
+        .flat_map(|(seq, notice)| {
+            notice
+                .changes
+                .iter()
+                .filter(|c| {
+                    c.name == query.name
+                        || (c.change == "renamed" && c.after_name.as_deref() == Some(query.name))
+                })
+                .map(move |change| (seq, notice, change))
         })
         .collect();
     let now = Stamp {
@@ -471,13 +521,8 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
             at_ms: notice.at_ms,
             generation: notice.generation,
         };
-        let near = |stamp: Option<Stamp>| {
-            stamp
-                .and_then(|stamp| apart(stamp, at, query.anchors))
-                .is_some_and(|gap| gap <= HISTORY_RELATED_MS)
-        };
         let reverted = change.after.as_ref().is_some_and(|after| {
-            found[..index].iter().any(|(_, older, earlier)| {
+            found.iter().take(index).any(|(_, older, earlier)| {
                 older.path == notice.path
                     && earlier.kind == change.kind
                     && (earlier.before.as_ref() == Some(after)
@@ -485,65 +530,14 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
             })
         });
         let task = notice.by_session.as_deref().and_then(|session| {
-            events
+            prompts
                 .iter()
                 .rev()
-                .filter(|recorded| recorded.seq < *seq)
-                .find_map(|recorded| match &recorded.event {
-                    Event::SessionPrompted {
-                        session_id,
-                        summary,
-                        ..
-                    } if session_id == session => Some(summary.clone()),
-                    _ => None,
-                })
+                .find(|(at_seq, who, _)| *at_seq < *seq && *who == session)
+                .map(|(_, _, summary)| (*summary).to_owned())
         });
-        // A note or message about the file under the path it had then.
         let file = paths.lifetime(&notice.path, *seq);
-        let mut notes: Vec<HistoryNote> = Vec::new();
-        let mut messages: Vec<HistoryMessage> = Vec::new();
-        for recorded in &events {
-            match &recorded.event {
-                Event::Remembered { note, at: when }
-                    if note.workspace_id == query.workspace_id
-                        && notes.len() < HISTORY_RELATED
-                        && !forgotten.contains(note.note_id.as_str())
-                        && !notes.iter().any(|held| held.note_id == note.note_id)
-                        && names_file(&note.paths, &note.text, recorded.seq, &file)
-                        && near(*when) =>
-                {
-                    notes.push(HistoryNote {
-                        note_id: note.note_id.clone(),
-                        author: note.author.clone(),
-                        text: note.text.clone(),
-                    });
-                }
-                Event::MessageSent {
-                    message,
-                    at_ms,
-                    generation,
-                } if message.workspace_id == query.workspace_id
-                    && messages.len() < HISTORY_RELATED
-                    && !retracted.contains(message.message_id.as_str())
-                    && !messages
-                        .iter()
-                        .any(|held| held.message_id == message.message_id)
-                    && names_file(&message.paths, &message.text, recorded.seq, &file)
-                    && near(
-                        at_ms
-                            .zip(*generation)
-                            .map(|(at_ms, generation)| Stamp { at_ms, generation }),
-                    ) =>
-                {
-                    messages.push(HistoryMessage {
-                        message_id: message.message_id.clone(),
-                        from: message.from.clone(),
-                        text: message.text.clone(),
-                    });
-                }
-                _ => {}
-            }
-        }
+        let (notes, messages) = collect_related(&events, query, &file, at, &forgotten, &retracted);
         entries.push(HistoryEntry {
             seq: *seq,
             notice_id: notice.notice_id.clone(),
@@ -567,11 +561,9 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
         workspace_id: query.workspace_id.to_owned(),
         name: query.name.to_owned(),
         path: query.path.map(str::to_owned),
-        next_seq: if truncated {
-            entries.last().map(|entry| entry.seq)
-        } else {
-            None
-        },
+        next_seq: truncated
+            .then(|| entries.last().map(|entry| entry.seq))
+            .flatten(),
         entries,
         truncated,
         attribution: HISTORY_ATTRIBUTION.into(),

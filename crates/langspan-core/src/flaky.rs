@@ -130,7 +130,7 @@ pub struct TestLearning {
     pub tests: BTreeMap<String, BTreeMap<String, TestHistory>>,
 }
 
-/// A known-flaky test's counts, as a failure of it is labelled.
+/// A known-flaky test's counts, as a failure of it is labeled.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FlakyCount {

@@ -6,14 +6,7 @@
 //! an injected clock and by the adapter's unit tests.
 
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::Command as Process,
-    sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
-};
+use std::{fs, path::PathBuf, process::Command as Process, time::Duration};
 
 use langspan::protocol::Request;
 use langspan_core::{Command, Outcome, ToolResult};
@@ -25,8 +18,6 @@ use rmcp::{ServiceExt, model::ContentBlock};
 mod support;
 use support::git;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 struct World {
     base: PathBuf,
     daemon: Option<support::Owned>,
@@ -34,17 +25,10 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-today-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("today");
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let world = Self { base, daemon: None };
         fs::write(world.work().join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
         git(&world.work(), &["init", "-q", "-b", "main"]);
@@ -65,18 +49,7 @@ impl World {
         drop(self.daemon.take());
     }
     fn cli_full(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.state())
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
+        support::cli(&self.state(), args)
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
         let (code, out, _) = self.cli_full(args);

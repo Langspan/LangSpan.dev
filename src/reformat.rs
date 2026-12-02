@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Tokens one file's comparison may examine. Past it the change is not
 /// split, and nothing in it is credited by this module: the caller's rules
 /// for a change that alters tokens apply to all of it.
-pub(crate) const MAX_WORK: usize = 4_000_000;
+const MAX_WORK: usize = 4_000_000;
 
 /// How a file's text is split into tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,10 +120,6 @@ fn word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
 }
 
-fn indentation(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\x0c')
-}
-
 /// Where a quoted literal opened at `at` ends: after its closing quote, or
 /// unterminated at the end of the line (`multiline` false) or the text. A
 /// backslash escapes the byte after it, a line break included.
@@ -144,8 +140,7 @@ fn quoted_end(text: &[u8], at: usize, multiline: bool) -> usize {
 /// Where a Python string opened at `at` ends; a triple quote closes only at
 /// the same triple quote, and may span lines.
 fn python_string_end(text: &[u8], at: usize) -> usize {
-    let quote = text[at];
-    let triple = [quote; 3];
+    let triple = [text[at]; 3];
     if !text[at..].starts_with(&triple) {
         return quoted_end(text, at, false);
     }
@@ -166,74 +161,63 @@ fn python_string_end(text: &[u8], at: usize) -> usize {
 /// substitutions (and the literals inside them) included. Iterative, so
 /// nesting is bounded by the text, not the stack.
 fn template_end(text: &[u8], at: usize) -> usize {
-    enum Frame {
-        Template,
-        /// Inside `${`, with this many braces open.
-        Code(usize),
-    }
-    let mut stack = vec![Frame::Template];
+    // 0 = inside template literal; n > 0 = inside `${...}` with n open braces.
+    let mut stack = vec![0usize];
     let mut i = at + 1;
     while i < text.len() {
-        let Some(frame) = stack.last_mut() else {
+        let Some(open) = stack.last_mut() else {
             return i;
         };
-        match (frame, text[i]) {
-            (Frame::Template, b'\\') => i += 2,
-            (Frame::Template, b'`') => {
+        match (*open, text[i]) {
+            (0, b'\\') => i += 2,
+            (0, b'`') => {
                 stack.pop();
                 i += 1;
             }
-            (Frame::Template, b'$') if text.get(i + 1) == Some(&b'{') => {
-                stack.push(Frame::Code(1));
+            (0, b'$') if text.get(i + 1) == Some(&b'{') => {
+                stack.push(1);
                 i += 2;
             }
-            (Frame::Code(open), b'{') => {
+            (1.., b'{') => {
                 *open += 1;
                 i += 1;
             }
-            (Frame::Code(open), b'}') => {
+            (1.., b'}') => {
                 *open -= 1;
                 if *open == 0 {
                     stack.pop();
                 }
                 i += 1;
             }
-            (Frame::Code(_), b'`') => {
-                stack.push(Frame::Template);
+            (1.., b'`') => {
+                stack.push(0);
                 i += 1;
             }
-            (Frame::Code(_), b'\'' | b'"') => i = quoted_end(text, i, false),
+            (1.., b'\'' | b'"') => i = quoted_end(text, i, false),
             _ => i += 1,
         }
-        if stack.is_empty() {
-            return i;
-        }
     }
-    text.len()
+    i.min(text.len())
 }
 
 /// A Rust literal starting at `at`, which is not inside a word: a string,
 /// byte or C string, raw or not, or a character or byte literal. `None`
 /// for anything else, a lifetime's `'` included.
 fn rust_literal_end(text: &[u8], at: usize) -> Option<usize> {
-    let mut i = at;
-    if matches!(text[i], b'b' | b'c') {
-        i += 1;
-    }
-    let raw = text.get(i) == Some(&b'r');
-    if raw {
-        i += 1;
-        let hashes = text[i..].iter().take_while(|byte| **byte == b'#').count();
-        i += hashes;
+    let mut i = at + usize::from(matches!(text[at], b'b' | b'c'));
+    if text.get(i) == Some(&b'r') {
+        let hashes = text[i + 1..].iter().take_while(|b| **b == b'#').count();
+        i += 1 + hashes;
         if text.get(i) != Some(&b'"') {
             return None;
         }
-        let mut close = vec![b'"'];
-        close.extend(std::iter::repeat_n(b'#', hashes));
         let end = text[i + 1..]
-            .windows(close.len())
-            .position(|window| window == close.as_slice())
-            .map_or(text.len(), |found| i + 1 + found + close.len());
+            .windows(hashes + 1)
+            .position(|w| {
+                w.split_first()
+                    .is_some_and(|(q, rest)| *q == b'"' && rest.iter().all(|b| *b == b'#'))
+            })
+            .map_or(text.len(), |found| i + 1 + found + hashes + 1);
         return Some(end);
     }
     match text.get(i) {
@@ -258,7 +242,7 @@ fn rust_literal_end(text: &[u8], at: usize) -> Option<usize> {
                 }
                 character.len_utf8()
             };
-            (rest.get(length) == Some(&b'\'')).then_some(i + 1 + length + 1)
+            (rest.get(length) == Some(&b'\'')).then_some(i + 2 + length)
         }
         _ => None,
     }
@@ -299,18 +283,13 @@ fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     let mut push = |line: &mut usize, start: usize, end: usize| {
         if start == end {
             lines[*line].push(&text[start..end]);
+            return;
         }
-        let mut from = start;
-        while from < end {
-            let to = text[from..end]
-                .iter()
-                .position(|byte| *byte == b'\n')
-                .map_or(end, |found| from + found + 1);
-            lines[*line].push(&text[from..to]);
-            if text[to - 1] == b'\n' {
+        for part in text[start..end].split_inclusive(|byte| *byte == b'\n') {
+            lines[*line].push(part);
+            if part.ends_with(b"\n") {
                 *line += 1;
             }
-            from = to;
         }
     };
     let indented = matches!(language, Language::Python | Language::Indented);
@@ -325,7 +304,7 @@ fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
             let end = at
                 + text[at..]
                     .iter()
-                    .take_while(|byte| indentation(**byte))
+                    .take_while(|byte| matches!(**byte, b' ' | b'\t' | b'\x0c'))
                     .count();
             if text
                 .get(end)
@@ -399,14 +378,6 @@ fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     lines
 }
 
-fn closing(token: &[u8]) -> bool {
-    matches!(token, b")" | b"]" | b"}")
-}
-
-fn opening(token: &[u8]) -> bool {
-    matches!(token, b"(" | b"[" | b"{")
-}
-
 /// Rust keywords after which `(` starts a tuple or a parenthesized
 /// expression or pattern, not an argument or parameter list.
 const TUPLE_AFTER: &[&[u8]] = &[
@@ -418,10 +389,10 @@ const TUPLE_AFTER: &[&[u8]] = &[
 /// it is not just after a name (other than a keyword in `TUPLE_AFTER` or a
 /// lifetime), a generic list's `>`, a closing bracket, `!` or `?`.
 fn opens_tuple(flat: &[&[u8]], at: usize) -> bool {
-    let Some(before) = at.checked_sub(1).map(|at| flat[at]) else {
+    let Some(&before) = at.checked_sub(1).and_then(|i| flat.get(i)) else {
         return true;
     };
-    let earlier = at.checked_sub(2).map(|at| flat[at]);
+    let earlier = at.checked_sub(2).and_then(|i| flat.get(i)).copied();
     if before.first().copied().is_some_and(word) {
         return TUPLE_AFTER.contains(&before) || earlier == Some(b"'");
     }
@@ -447,36 +418,35 @@ fn version_tokens(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     let mut dropped = vec![false; flat.len()];
     // Each open bracket's position and the commas directly inside it.
     let mut open: Vec<(usize, usize)> = Vec::new();
-    for (at, token) in flat.iter().enumerate() {
-        if opening(token) {
-            open.push((at, 0));
-        } else if *token == b"," {
-            if let Some((_, commas)) = open.last_mut() {
-                *commas += 1;
+    for (at, &token) in flat.iter().enumerate() {
+        match token {
+            b"(" | b"[" | b"{" => open.push((at, 0)),
+            b"," => {
+                if let Some((_, commas)) = open.last_mut() {
+                    *commas += 1;
+                }
             }
-        } else if closing(token) {
-            let group = open.pop();
-            if at == 0 || flat[at - 1] != b"," {
-                continue;
+            b")" | b"]" | b"}" => {
+                let group = open.pop();
+                if at > 0 && flat[at - 1] == b"," {
+                    let tuple = language == Language::Rust
+                        && token == b")"
+                        && group.is_some_and(|(start, commas)| {
+                            commas == 1 && flat[start] == b"(" && opens_tuple(&flat, start)
+                        });
+                    dropped[at - 1] = !tuple;
+                }
             }
-            let tuple = language == Language::Rust
-                && *token == b")"
-                && group.is_some_and(|(start, commas)| {
-                    commas == 1 && flat[start] == b"(" && opens_tuple(&flat, start)
-                });
-            dropped[at - 1] = !tuple;
+            _ => {}
         }
     }
     let mut at = 0;
     for line in &mut lines {
-        let mut kept = Vec::with_capacity(line.len());
-        for token in line.iter() {
-            if !dropped[at] {
-                kept.push(*token);
-            }
+        line.retain(|_| {
+            let keep = !dropped[at];
             at += 1;
-        }
-        *line = kept;
+            keep
+        });
     }
     lines
 }
@@ -539,18 +509,14 @@ fn group(
             return Ok(Some((i, j)));
         }
         if ours.len() <= theirs.len() {
-            match removed.get(i) {
-                Some(line) => {
-                    spend(left, line.len())?;
-                    ours.extend(line);
-                    i += 1;
-                }
+            let Some(line) = removed.get(i) else {
                 // Only lines without tokens are left on both sides.
-                None if theirs.is_empty() && added[j..].iter().all(Vec::is_empty) => {
-                    return Ok(Some((i, added.len())));
-                }
-                None => return Ok(None),
-            }
+                return Ok((theirs.is_empty() && added[j..].iter().all(Vec::is_empty))
+                    .then_some((i, added.len())));
+            };
+            spend(left, line.len())?;
+            ours.extend(line);
+            i += 1;
         } else {
             let Some(line) = added.get(j) else {
                 return Ok(None);
@@ -657,6 +623,21 @@ pub(crate) fn authors(change: &Change<'_>, author: impl Fn(&str) -> Author) -> O
     authors_within(change, author, MAX_WORK)
 }
 
+fn record_lines<'a>(
+    nets: &mut BTreeMap<Owner, BTreeMap<String, i64>>,
+    owner: Owner,
+    removed: impl IntoIterator<Item = &'a [u8]>,
+    added: impl IntoIterator<Item = &'a [u8]>,
+) {
+    let net = nets.entry(owner).or_default();
+    for line in removed {
+        *net.entry(line_key(line)).or_default() -= 1;
+    }
+    for line in added {
+        *net.entry(line_key(line)).or_default() += 1;
+    }
+}
+
 /// `authors`, examining at most `limit` tokens.
 fn authors_within(
     change: &Change<'_>,
@@ -667,14 +648,10 @@ fn authors_within(
         std::str::from_utf8(change.before).ok()?,
         std::str::from_utf8(change.after).ok()?,
     )?;
-    let old: Vec<&[u8]> = change
-        .before
-        .split_inclusive(|byte| *byte == b'\n')
-        .collect();
-    let new: Vec<&[u8]> = change
-        .after
-        .split_inclusive(|byte| *byte == b'\n')
-        .collect();
+    fn split_lines(b: &[u8]) -> Vec<&[u8]> {
+        b.split_inclusive(|byte| *byte == b'\n').collect()
+    }
+    let (old, new) = (split_lines(change.before), split_lines(change.after));
     let (old_tokens, new_tokens) = (
         version_tokens(change.before, change.language),
         version_tokens(change.after, change.language),
@@ -689,12 +666,6 @@ fn authors_within(
         }
     };
     let mut nets: BTreeMap<Owner, BTreeMap<String, i64>> = BTreeMap::new();
-    let mut credit = |owner: &Owner, lines: &mut dyn Iterator<Item = (&[u8], i64)>| {
-        let net = nets.entry(owner.clone()).or_default();
-        for (line, sign) in lines {
-            *net.entry(line_key(line)).or_default() += sign;
-        }
-    };
     let mut left = limit;
     // Each change as the lines it replaces in `before` and those it gives in
     // `after`. Changes with only blank lines between them are one: the
@@ -733,42 +704,44 @@ fn authors_within(
         .ok()?;
         let parts = split(removed, added, &mut left).ok()?;
         for (rows, cols) in &parts.groups {
-            let lines: Vec<(&[u8], (Owner, bool))> = rows
+            let written: Vec<(Owner, bool)> = rows
                 .clone()
                 .map(|r| {
-                    let line = removed_lines[r];
-                    (line, (resolve(line), !removed[r].is_empty()))
+                    let line = removed_lines.get(r).copied().unwrap_or_default();
+                    (resolve(line), removed.get(r).is_some_and(|t| !t.is_empty()))
                 })
                 .collect();
-            let written: Vec<(Owner, bool)> = lines.iter().map(|(_, w)| w.clone()).collect();
             for (owner, taken) in group_owners(&written) {
-                credit(
-                    &owner,
-                    &mut taken
+                record_lines(
+                    &mut nets,
+                    owner,
+                    taken
                         .iter()
-                        .filter_map(|k| lines.get(*k))
-                        .map(|(line, _)| (*line, -1))
-                        .chain(cols.clone().map(|c| (added_lines[c], 1))),
+                        .filter_map(|k| removed_lines.get(rows.start + k).copied()),
+                    cols.clone().filter_map(|c| added_lines.get(c).copied()),
                 );
             }
         }
         let others_own = !change.overlapped
-            && parts
+            && parts.other_removed.iter().all(|r| {
+                removed_lines
+                    .get(*r)
+                    .is_some_and(|line| resolve(line).as_deref() == Some(change.command))
+            });
+        record_lines(
+            &mut nets,
+            if others_own { command() } else { None },
+            parts
                 .other_removed
                 .iter()
-                .all(|r| resolve(removed_lines[*r]).as_deref() == Some(change.command));
-        let owner = if others_own { command() } else { None };
-        credit(
-            &owner,
-            &mut parts
-                .other_removed
+                .filter_map(|r| removed_lines.get(*r).copied()),
+            parts
+                .other_added
                 .iter()
-                .map(|r| (removed_lines[*r], -1))
-                .chain(parts.other_added.iter().map(|c| (added_lines[*c], 1))),
+                .filter_map(|c| added_lines.get(*c).copied()),
         );
     }
     let uncredited = nets.remove(&None).unwrap_or_default();
-    let unmatched = |key: &str| uncredited.get(key).is_some_and(|count| *count != 0);
     let mut dropped = uncredited.values().any(|count| *count != 0);
     let mut sessions = BTreeMap::new();
     for (owner, net) in nets {
@@ -781,7 +754,7 @@ fn authors_within(
             if count == 0 {
                 continue;
             }
-            if unmatched(&key) {
+            if uncredited.get(&key).is_some_and(|c| *c != 0) {
                 dropped = true;
                 continue;
             }
@@ -915,169 +888,173 @@ mod tests {
         assert!(same("let a = (x,)", "let a = (x)", Language::Script));
     }
 
+    fn check_same(lang: Language, cases: &[(&str, &str, bool)]) {
+        for &(before, after, expected) in cases {
+            assert_eq!(
+                same(before, after, lang),
+                expected,
+                "{lang:?}: {before:?} vs {after:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_files_language_is_its_name_or_extension() {
-        for path in ["src/a.rs", "lib/b.RS"] {
-            assert_eq!(language(path), Language::Rust, "{path}");
-        }
-        for path in ["web/App.TSX", "x/y.mjs", "lib.cts", "a.js", "a.ts"] {
-            assert_eq!(language(path), Language::Script, "{path}");
-        }
-        for path in ["README.md", "docs/a.markdown", "page.mdx"] {
-            assert_eq!(language(path), Language::Prose, "{path}");
-        }
-        for path in ["a.py", "pkg/types.pyi", "tool.PY"] {
-            assert_eq!(language(path), Language::Python, "{path}");
-        }
-        for path in [
-            "config.yaml",
-            ".github/workflows/check.yml",
-            "Makefile",
-            "sub/makefile",
-            "GNUmakefile",
-            "rules.mk",
-            "view.haml",
-            "page.pug",
-            "style.sass",
-            "style.styl",
-            "app.nim",
-            "Program.fs",
-        ] {
-            assert_eq!(language(path), Language::Indented, "{path}");
-        }
-        for path in [
-            "Cargo.toml",
-            ".rs",
-            "dir.rs/notes",
-            "a.txt",
-            ".yml",
-            "Dockerfile",
-        ] {
-            assert_eq!(language(path), Language::Other, "{path}");
-        }
+        let check = |expected, paths: &[&str]| {
+            for &path in paths {
+                assert_eq!(language(path), expected, "{path}");
+            }
+        };
+        check(Language::Rust, &["src/a.rs", "lib/b.RS"]);
+        check(
+            Language::Script,
+            &["web/App.TSX", "x/y.mjs", "lib.cts", "a.js", "a.ts"],
+        );
+        check(
+            Language::Prose,
+            &["README.md", "docs/a.markdown", "page.mdx"],
+        );
+        check(Language::Python, &["a.py", "pkg/types.pyi", "tool.PY"]);
+        check(
+            Language::Indented,
+            &[
+                "config.yaml",
+                ".github/workflows/check.yml",
+                "Makefile",
+                "sub/makefile",
+                "GNUmakefile",
+                "rules.mk",
+                "view.haml",
+                "page.pug",
+                "style.sass",
+                "style.styl",
+                "app.nim",
+                "Program.fs",
+            ],
+        );
+        check(
+            Language::Other,
+            &[
+                "Cargo.toml",
+                ".rs",
+                "dir.rs/notes",
+                "a.txt",
+                ".yml",
+                "Dockerfile",
+            ],
+        );
     }
 
     #[test]
     fn a_rust_or_script_string_is_one_token_whitespace_and_all() {
-        for language in [Language::Rust, Language::Script] {
-            assert!(!same("let s = \"a b\";\n", "let s = \"a  b\";\n", language));
-            assert!(!same("f(\"x\")\n", "f(\" x\")\n", language));
-            // Spacing outside the string is still layout.
-            assert!(same("let s=\"a b\";\n", "let s = \"a b\" ;\n", language));
-            // An escaped quote does not end it.
-            assert!(!same("\"a\\\" b\"\n", "\"a\\\"  b\"\n", language));
+        for lang in [Language::Rust, Language::Script] {
+            check_same(
+                lang,
+                &[
+                    ("let s = \"a b\";\n", "let s = \"a  b\";\n", false),
+                    ("f(\"x\")\n", "f(\" x\")\n", false),
+                    ("let s=\"a b\";\n", "let s = \"a b\" ;\n", true),
+                    ("\"a\\\" b\"\n", "\"a\\\"  b\"\n", false),
+                ],
+            );
         }
-        let rust = Language::Rust;
-        // Raw, byte and character literals, and lifetimes that are not.
-        assert!(!same("r#\"a \"b\"#\n", "r#\"a  \"b\"#\n", rust));
-        assert!(!same("b\"a b\"\n", "b\"a  b\"\n", rust));
-        assert!(!same("x(' ')\n", "x('  ')\n", rust));
-        assert!(!same("x(b' ')\n", "x(b'\\t')\n", rust));
-        assert!(same(
-            "fn f<'a>(x: &'a str) -> &'a str {x}\n",
-            "fn f<'a>(x: &'a str) -> &'a str {\n    x\n}\n",
-            rust
-        ));
-        // A string that spans lines: re-indenting its second line changes it.
-        assert!(!same(
-            "let s = \"one\n  two\";\n",
-            "let s = \"one\n    two\";\n",
-            rust
-        ));
-        assert!(same(
-            "let s = \"one\n  two\";\n",
-            "let s =\n    \"one\n  two\";\n",
-            rust
-        ));
-        // A quote in a comment opens no string.
-        assert!(same(
-            "// say \"hi\na(x,y);\n",
-            "// say \"hi\na(x, y);\n",
-            rust
-        ));
-        assert!(same(
-            "/* it's /* nested */ \" */ a(x,y);\n",
-            "/* it's /* nested */ \" */\na(x, y);\n",
-            rust
-        ));
-        let script = Language::Script;
-        // A template literal, with its substitutions, is one token.
-        assert!(!same("`a ${f(`b c`)} d`\n", "`a ${f(`b  c`)} d`\n", script));
-        assert!(!same("`one\n  two`\n", "`one\n    two`\n", script));
-        // An unterminated quote ends at its line.
-        assert!(same("x = 'a\ny(a,b)\n", "x = 'a\ny(a, b)\n", script));
+        // Raw, byte, char, multiline strings, lifetimes, and quotes in comments.
+        check_same(
+            Language::Rust,
+            &[
+                ("r#\"a \"b\"#\n", "r#\"a  \"b\"#\n", false),
+                ("b\"a b\"\n", "b\"a  b\"\n", false),
+                ("x(' ')\n", "x('  ')\n", false),
+                ("x(b' ')\n", "x(b'\\t')\n", false),
+                (
+                    "fn f<'a>(x: &'a str) -> &'a str {x}\n",
+                    "fn f<'a>(x: &'a str) -> &'a str {\n    x\n}\n",
+                    true,
+                ),
+                (
+                    "let s = \"one\n  two\";\n",
+                    "let s = \"one\n    two\";\n",
+                    false,
+                ),
+                (
+                    "let s = \"one\n  two\";\n",
+                    "let s =\n    \"one\n  two\";\n",
+                    true,
+                ),
+                ("// say \"hi\na(x,y);\n", "// say \"hi\na(x, y);\n", true),
+                (
+                    "/* it's /* nested */ \" */ a(x,y);\n",
+                    "/* it's /* nested */ \" */\na(x, y);\n",
+                    true,
+                ),
+            ],
+        );
+        // Template literals (with substitutions) and unterminated quotes.
+        check_same(
+            Language::Script,
+            &[
+                ("`a ${f(`b c`)} d`\n", "`a ${f(`b  c`)} d`\n", false),
+                ("`one\n  two`\n", "`one\n    two`\n", false),
+                ("x = 'a\ny(a,b)\n", "x = 'a\ny(a, b)\n", true),
+            ],
+        );
     }
 
     #[test]
     fn python_indentation_is_content_but_not_inside_brackets() {
-        let python = Language::Python;
-        // A statement moved into an `if`.
-        assert!(!same(
-            "if x:\n    a()\nb()\n",
-            "if x:\n    a()\n    b()\n",
-            python
-        ));
-        // Two statements joined, and a block re-indented as a whole.
-        assert!(!same("a()\nb()\n", "a() b()\n", python));
-        assert!(!same("if x:\n  a()\n", "if x:\n    a()\n", python));
-        // Spacing within a line, trailing whitespace and blank lines are
-        // layout.
-        assert!(same(
-            "if x :\n    a( 1,2 )  \n\n\nb()\n",
-            "if x:\n    a(1, 2)\nb()\n",
-            python
-        ));
-        // A call re-wrapped inside its brackets keeps its tokens.
-        assert!(same(
-            "def run():\n    result = compute(first, second)\n    return result\n",
-            "def run():\n    result = compute(\n        first, second\n    )\n    return result\n",
-            python
-        ));
-        assert!(same(
-            "x = [1,\n       2]\n",
-            "x = [\n    1,\n    2]\n",
-            python
-        ));
-        // A bracket in a string or a comment opens nothing.
-        assert!(!same(
-            "s = '('\nif x:\n    a()\n",
-            "s = '('\nif x:\n        a()\n",
-            python
-        ));
-        assert!(!same(
-            "a()  # (\nif x:\n    b()\n",
-            "a()  # (\nif x:\nb()\n",
-            python
-        ));
-        // A string is one token, triple-quoted ones across lines.
-        assert!(!same("s = 'a b'\n", "s = 'a  b'\n", python));
-        assert!(!same(
-            "s = \"\"\"one\n  two\"\"\"\n",
-            "s = \"\"\"one\n    two\"\"\"\n",
-            python
-        ));
+        check_same(
+            Language::Python,
+            &[
+                ("if x:\n    a()\nb()\n", "if x:\n    a()\n    b()\n", false),
+                ("a()\nb()\n", "a() b()\n", false),
+                ("if x:\n  a()\n", "if x:\n    a()\n", false),
+                (
+                    "if x :\n    a( 1,2 )  \n\n\nb()\n",
+                    "if x:\n    a(1, 2)\nb()\n",
+                    true,
+                ),
+                (
+                    "def run():\n    result = compute(first, second)\n    return result\n",
+                    "def run():\n    result = compute(\n        first, second\n    )\n    return result\n",
+                    true,
+                ),
+                ("x = [1,\n       2]\n", "x = [\n    1,\n    2]\n", true),
+                (
+                    "s = '('\nif x:\n    a()\n",
+                    "s = '('\nif x:\n        a()\n",
+                    false,
+                ),
+                (
+                    "a()  # (\nif x:\n    b()\n",
+                    "a()  # (\nif x:\nb()\n",
+                    false,
+                ),
+                ("s = 'a b'\n", "s = 'a  b'\n", false),
+                (
+                    "s = \"\"\"one\n  two\"\"\"\n",
+                    "s = \"\"\"one\n    two\"\"\"\n",
+                    false,
+                ),
+            ],
+        );
     }
 
     #[test]
     fn yaml_and_makefile_indentation_is_content() {
-        let indented = Language::Indented;
-        // A list moved under another key.
-        assert!(!same(
-            "defaults:\n  retries: 3\nports:\n  - 80\n",
-            "defaults:\n  retries: 3\n  ports:\n    - 80\n",
-            indented
-        ));
-        // A recipe line's tab.
-        assert!(!same("all:\n\tcc a.c\n", "all:\ncc a.c\n", indented));
-        assert!(!same("a: 1\nb: 2\n", "a: 1 b: 2\n", indented));
-        // Spacing within a line, trailing whitespace and blank lines.
-        assert!(same(
-            "key:   value  \n\n- a\n",
-            "key: value\n- a\n",
-            indented
-        ));
-        // Words that come to touch differ, as they do not in other files.
-        assert!(!same("key: a b\n", "key: ab\n", indented));
+        check_same(
+            Language::Indented,
+            &[
+                (
+                    "defaults:\n  retries: 3\nports:\n  - 80\n",
+                    "defaults:\n  retries: 3\n  ports:\n    - 80\n",
+                    false,
+                ),
+                ("all:\n\tcc a.c\n", "all:\ncc a.c\n", false),
+                ("a: 1\nb: 2\n", "a: 1 b: 2\n", false),
+                ("key:   value  \n\n- a\n", "key: value\n- a\n", true),
+                ("key: a b\n", "key: ab\n", false),
+            ],
+        );
     }
 
     #[test]
@@ -1360,29 +1337,26 @@ mod tests {
         );
     }
 
-    #[test]
-    fn not_utf8_or_past_the_work_bound_is_not_compared() {
-        let change = Change {
-            before: b"\xff\n",
-            after: b"x\n",
+    fn rust_change<'a>(before: &'a [u8], after: &'a [u8]) -> Change<'a> {
+        Change {
+            before,
+            after,
             language: Language::Rust,
             command: ME,
             overlapped: true,
-        };
-        assert!(authors(&change, |_| Author::Committed).is_none());
+        }
+    }
+
+    #[test]
+    fn not_utf8_or_past_the_work_bound_is_not_compared() {
+        assert!(authors(&rust_change(b"\xff\n", b"x\n"), |_| Author::Committed).is_none());
         // A long line split in two: 4,000 tokens to read, 4,000 to gather
         // and 2,000 to compare. Within a bound of that, it is compared;
         // below, nothing.
         let long: String = (0..1000).map(|n| format!("a{n} ")).collect();
         let before = format!("{long}{long}\n");
         let after = format!("{long}\n{long}\n");
-        let change = Change {
-            before: before.as_bytes(),
-            after: after.as_bytes(),
-            language: Language::Rust,
-            command: ME,
-            overlapped: true,
-        };
+        let change = rust_change(before.as_bytes(), after.as_bytes());
         let bob = |_: &str| Author::Session("bob".into());
         assert_eq!(
             authors_within(&change, bob, 10_000).unwrap().sessions["bob"]
@@ -1403,13 +1377,7 @@ mod tests {
         let after: String = (0..8000)
             .map(|n| format!("    fn f{n}(a, b) {{ a + b }}\n"))
             .collect();
-        let change = Change {
-            before: before.as_bytes(),
-            after: after.as_bytes(),
-            language: Language::Rust,
-            command: ME,
-            overlapped: true,
-        };
+        let change = rust_change(before.as_bytes(), after.as_bytes());
         let started = std::time::Instant::now();
         let credited = authors(&change, |_| Author::Session("bob".into())).unwrap();
         eprintln!(

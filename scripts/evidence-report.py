@@ -186,9 +186,12 @@ def render(record, people, source):
     return "\n".join(lines) + "\n"
 
 
+GH = ["gh"]
+
+
 def gh(args):
     try:
-        out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=300)
+        out = subprocess.run([*GH, *args], capture_output=True, text=True, encoding="utf-8", timeout=300)
     except FileNotFoundError as err:
         raise ReadError("gh is not on PATH; install the GitHub CLI and run `gh auth login`") from err
     if out.returncode != 0:
@@ -253,7 +256,7 @@ def main(argv):
             described += f" since {args.since}" if args.since else ""
             described += f" (the newest {args.limit} only)" if truncated else ""
             if args.save:
-                with open(args.save, "w", encoding="utf-8") as out:
+                with open(args.save, "w", encoding="utf-8", newline="\n") as out:
                     json.dump(record, out, indent=1, sort_keys=True)
                     out.write("\n")
         text = render(record, args.person, described)

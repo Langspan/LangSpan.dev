@@ -26,15 +26,15 @@ use std::{
 
 pub const DEFAULT_PORT: u16 = 7311;
 /// Connections served at once; more are closed unanswered.
-pub const MAX_CONNECTIONS: usize = 16;
+const MAX_CONNECTIONS: usize = 16;
 /// The request line and headers together, at most.
-pub const MAX_HEAD_BYTES: usize = 8 * 1024;
+const MAX_HEAD_BYTES: usize = 8 * 1024;
 const MAX_HEADERS: usize = 64;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 /// A whole request must arrive within this, however slowly it trickles.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
 /// The header a script sends the token in.
-pub const TOKEN_HEADER: &str = "x-langspan-token";
+const TOKEN_HEADER: &str = "x-langspan-token";
 /// The file `--open` hands the browser, so the token never appears in a
 /// process's arguments, which other users of the machine can list.
 const OPEN_FILE: &str = "dashboard-open.html";
@@ -51,56 +51,26 @@ const LOCKUP_LIGHT: &str = include_str!("../docs/assets/brand/langspan-lockup-li
 const LOCKUP_DARK: &str = include_str!("../docs/assets/brand/langspan-lockup-dark.svg");
 const MARK_MARKER: &str = "<!--langspan:brand-mark-->";
 const DEMO_MARKER: &str = "/*langspan:demo-scenes*/";
-/// The Live view (issue #491): its model, the renderer it shares with the
-/// homepage hero, and the hero's styles, placed inside the page's one
-/// script and one style block.
-const LIVE_MODEL: &str = include_str!("dashboard-live.js");
-const LIVE_VIEW: &str = include_str!("dashboard-live-view.js");
-const LIVE_CSS: &str = include_str!("dashboard-live-view.css");
-const LIVE_MODEL_MARKER: &str = "/*langspan:live-model*/";
-const LIVE_VIEW_MARKER: &str = "/*langspan:live-view*/";
-const LIVE_CSS_MARKER: &str = "/*langspan:live-view-css*/";
-/// The Value view (issue #658): its model, its renderer and its styles,
-/// placed the same way.
-const VALUE_PARTS: [(&str, &str); 9] = [
-    // The Moments view (issue #756): its model, renderer and styles.
-    (
-        "/*langspan:moments-model*/",
-        include_str!("dashboard-moments.js"),
-    ),
-    (
-        "/*langspan:moments-view*/",
-        include_str!("dashboard-moments-view.js"),
-    ),
-    (
-        "/*langspan:moments-view-css*/",
-        include_str!("dashboard-moments.css"),
-    ),
-    // The Replay view (issue #495): its model and renderer.
-    (
-        "/*langspan:replay-model*/",
-        include_str!("dashboard-replay.js"),
-    ),
-    (
-        "/*langspan:replay-view*/",
-        include_str!("dashboard-replay-view.js"),
-    ),
-    (
-        "/*langspan:replay-view-css*/",
-        include_str!("dashboard-replay.css"),
-    ),
-    (
-        "/*langspan:value-model*/",
-        include_str!("dashboard-value.js"),
-    ),
-    (
-        "/*langspan:value-view*/",
-        include_str!("dashboard-value-view.js"),
-    ),
-    (
-        "/*langspan:value-view-css*/",
-        include_str!("dashboard-value.css"),
-    ),
+macro_rules! part {
+    ($name:literal, $file:literal) => {
+        (concat!("/*langspan:", $name, "*/"), include_str!($file))
+    };
+}
+/// View models, renderers and styles placed inside the page's one script
+/// and one style block (Live #491, Moments #756, Replay #495, Value #658).
+const PAGE_PARTS: [(&str, &str); 12] = [
+    part!("live-model", "dashboard-live.js"),
+    part!("live-view", "dashboard-live-view.js"),
+    part!("live-view-css", "dashboard-live-view.css"),
+    part!("moments-model", "dashboard-moments.js"),
+    part!("moments-view", "dashboard-moments-view.js"),
+    part!("moments-view-css", "dashboard-moments.css"),
+    part!("replay-model", "dashboard-replay.js"),
+    part!("replay-view", "dashboard-replay-view.js"),
+    part!("replay-view-css", "dashboard-replay.css"),
+    part!("value-model", "dashboard-value.js"),
+    part!("value-view", "dashboard-value-view.js"),
+    part!("value-view-css", "dashboard-value.css"),
 ];
 
 pub struct Options {
@@ -140,17 +110,10 @@ fn brand_mark(svg: &str, class: &str) -> Result<String, crate::Error> {
 
 /// The page served at `/`: the live view, or with `demo` the same page and
 /// renderer with the simulated scenes in place of the coordinator.
-pub fn page(demo: bool) -> Result<String, crate::Error> {
-    let markers = [
-        MARK_MARKER,
-        DEMO_MARKER,
-        LIVE_MODEL_MARKER,
-        LIVE_VIEW_MARKER,
-        LIVE_CSS_MARKER,
-    ];
-    if markers
-        .iter()
-        .chain(VALUE_PARTS.iter().map(|(marker, _)| marker))
+fn page(demo: bool) -> Result<String, crate::Error> {
+    if [MARK_MARKER, DEMO_MARKER]
+        .into_iter()
+        .chain(PAGE_PARTS.iter().map(|(marker, _)| *marker))
         .any(|marker| SHELL.matches(marker).count() != 1)
     {
         return Err(
@@ -169,15 +132,12 @@ pub fn page(demo: bool) -> Result<String, crate::Error> {
     } else {
         "const DEMO_SCENES = null;"
     };
-    let page = SHELL
-        .replace(MARK_MARKER, &mark)
-        .replace(DEMO_MARKER, scenes)
-        .replace(LIVE_MODEL_MARKER, LIVE_MODEL)
-        .replace(LIVE_VIEW_MARKER, LIVE_VIEW)
-        .replace(LIVE_CSS_MARKER, LIVE_CSS);
-    Ok(VALUE_PARTS
-        .iter()
-        .fold(page, |page, (marker, part)| page.replace(marker, part)))
+    Ok([(MARK_MARKER, mark.as_str()), (DEMO_MARKER, scenes)]
+        .into_iter()
+        .chain(PAGE_PARTS)
+        .fold(SHELL.to_owned(), |page, (marker, part)| {
+            page.replace(marker, part)
+        }))
 }
 
 pub fn default_listen() -> SocketAddr {
@@ -186,7 +146,7 @@ pub fn default_listen() -> SocketAddr {
 
 /// Refuse a non-loopback address unless the owner allowed it. Returns
 /// whether a warning is due.
-pub fn check_listen(listen: SocketAddr, allow_network: bool) -> Result<bool, crate::Error> {
+fn check_listen(listen: SocketAddr, allow_network: bool) -> Result<bool, crate::Error> {
     if listen.ip().is_loopback() {
         return Ok(false);
     }
@@ -218,6 +178,13 @@ struct Context {
     replay: Option<PathBuf>,
 }
 
+fn warn_log(event: &str, detail: &dyn std::fmt::Display) {
+    eprintln!(
+        "{}",
+        serde_json::json!({"level": "warn", "event": event, "detail": detail.to_string()})
+    );
+}
+
 /// Bind, print the URL, and serve until the process is stopped.
 pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     let warn = check_listen(options.listen, options.allow_network)?;
@@ -237,10 +204,10 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     // An unspecified bind is reached locally through loopback.
     let visible = match bound.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => {
-            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), bound.port())
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), bound.port())
         }
         IpAddr::V6(ip) if ip.is_unspecified() => {
-            SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), bound.port())
+            SocketAddr::new(Ipv6Addr::LOCALHOST.into(), bound.port())
         }
         _ => bound,
     };
@@ -255,10 +222,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     if options.open
         && let Err(error) = open_browser(&state_dir, &url)
     {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"dashboard_open_failed","detail":error.to_string()})
-        );
+        warn_log("dashboard_open_failed", &error);
     }
     let context = Arc::new(Context {
         state_dir: state_dir.clone(),
@@ -282,10 +246,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
         let stream = match stream {
             Ok(stream) => stream,
             Err(error) => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"dashboard_accept_failed","detail":error.to_string()})
-                );
+                warn_log("dashboard_accept_failed", &error);
                 // A persistent failure such as running out of descriptors
                 // must not spin.
                 std::thread::sleep(Duration::from_millis(100));
@@ -306,10 +267,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
                 let _ = connection(stream, &context); // The client went away.
             });
         if let Err(error) = spawned {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"dashboard_thread_failed","detail":error.to_string()})
-            );
+            warn_log("dashboard_thread_failed", &error);
         }
     }
     Ok(())
@@ -331,26 +289,30 @@ pub(crate) struct Reply {
 }
 
 impl Reply {
-    fn text(status: u16, message: &str) -> Self {
+    fn new(status: u16, content_type: &'static str, body: Vec<u8>) -> Self {
         Self {
             status,
-            content_type: "text/plain; charset=utf-8",
-            body: format!("{message}\n").into_bytes(),
+            content_type,
+            body,
             allow: false,
         }
+    }
+
+    fn text(status: u16, message: &str) -> Self {
+        Self::new(
+            status,
+            "text/plain; charset=utf-8",
+            format!("{message}\n").into_bytes(),
+        )
     }
 }
 
 fn connection(mut stream: TcpStream, context: &Context) -> io::Result<()> {
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let arrived = stream.local_addr()?;
-    let reply = match read_head(&mut stream) {
-        Ok(head) => match parse_head(&head) {
-            Ok(request) => route(&request, arrived, context),
-            Err(reply) => reply,
-        },
-        Err(reply) => reply,
-    };
+    let reply = read_head(&mut stream)
+        .and_then(|head| parse_head(&head))
+        .map_or_else(|reply| reply, |request| route(&request, arrived, context));
     write_reply(&mut stream, &reply, &context.csp)?;
     // Closing with unread input would reset the connection and could
     // discard the reply before the client reads it: read what is left, within
@@ -395,7 +357,9 @@ fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, Reply> {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return Err(Reply::text(400, "unreadable request")),
         };
-        head.extend_from_slice(&chunk[..read]);
+        if let Some(got) = chunk.get(..read) {
+            head.extend_from_slice(got);
+        }
         if let Some(end) = head.windows(4).position(|window| window == b"\r\n\r\n") {
             if end + 4 > MAX_HEAD_BYTES {
                 return Err(Reply::text(431, "request header too large"));
@@ -530,37 +494,48 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
         }
         Some(_) => {}
     }
-    if request.path == "/" {
-        return Reply {
-            status: 200,
-            content_type: "text/html; charset=utf-8",
-            body: context.page.as_bytes().to_vec(),
-            allow: false,
-        };
-    }
-    // Benchmark records, not the coordinator's: served with or without --demo.
-    if request.path == "/api/replay" {
-        return match &context.replay {
+    match request.path.as_str() {
+        "/" => Reply::new(
+            200,
+            "text/html; charset=utf-8",
+            context.page.as_bytes().to_vec(),
+        ),
+        // Benchmark records, not the coordinator's: served with or without --demo.
+        "/api/replay" => match &context.replay {
             Some(dir) => json_reply(200, &replay::read(dir)),
             None => Reply::text(
                 404,
                 "no replay: start langspan dashboard with --replay DIR, a benchmark results directory",
             ),
-        };
-    }
-    if context.demo {
-        return Reply::text(
+        },
+        _ if context.demo => Reply::text(
             404,
             "this dashboard serves simulated data only; run langspan dashboard without --demo for the coordinator's view",
-        );
+        ),
+        "/api/events" => events(context, &request.query),
+        "/api/value" => value_reply(context),
+        _ => state(context),
     }
-    if request.path == "/api/events" {
-        return events(context, &request.query);
+}
+
+fn ask_coordinator(state_dir: &Path, command: Command) -> Result<Outcome, crate::Error> {
+    match client::call(state_dir, &Request::new("read", command))?.outcome {
+        Outcome::Error { code, message } => Err(format!("{code}: {message}").into()),
+        outcome => Ok(outcome),
     }
-    if request.path == "/api/value" {
-        return value_reply(context);
-    }
-    state(context)
+}
+
+fn unexpected_outcome(expected: &str) -> String {
+    format!(
+        "the coordinator answered with something other than {expected}; restart the daemon after upgrading LangSpan"
+    )
+}
+
+fn unavailable_reply(error: String) -> Reply {
+    json_reply(
+        503,
+        &serde_json::json!({"available": false, "error": error}),
+    )
 }
 
 /// How long one `/api/value` request may spend reading the log; the next
@@ -581,68 +556,57 @@ fn value_reply(context: &Context) -> Reply {
     };
     let deadline = Instant::now() + LOG_DEADLINE;
     let read = loop {
-        let after = log.next;
-        let request = Request::new("read", Command::Events { after, limit: 1000 });
-        match client::call(&context.state_dir, &request).map(|r| r.outcome) {
+        let cmd = Command::Events {
+            after: log.next,
+            limit: 1000,
+        };
+        match ask_coordinator(&context.state_dir, cmd) {
             Ok(Outcome::Events { events }) if events.is_empty() => break Ok(true),
             Ok(Outcome::Events { events }) => events.iter().for_each(|event| log.add(event)),
-            Ok(Outcome::Error { code, message }) => break Err(format!("{code}: {message}")),
-            Ok(_) => break Err("the coordinator answered with something other than events; restart the daemon after upgrading LangSpan".into()),
+            Ok(_) => break Err(unexpected_outcome("events")),
             Err(error) => break Err(error.to_string()),
         }
         if Instant::now() >= deadline {
             break Ok(false);
         }
     };
-    let log = read.map(|complete| (&mut *log, complete));
-    json_reply(200, &value::answer(log, &sources, now_ms))
+    json_reply(
+        200,
+        &value::answer(read.map(|complete| (&mut *log, complete)), &sources, now_ms),
+    )
 }
 
 /// The coordinator's view through the ordinary socket client.
 fn state(context: &Context) -> Reply {
     let state_dir = context.state_dir.as_path();
-    let request = Request::new("read", Command::Dashboard);
-    let (status, body) = match client::call(state_dir, &request) {
-        Ok(response) => match response.outcome {
-            Outcome::Dashboard { dashboard } => {
-                // The install command for each uncovered host, naming this
-                // coordinator's state directory (roadmap A7).
-                let advice: serde_json::Map<String, serde_json::Value> = dashboard
-                    .uninstalled_hosts
-                    .iter()
-                    .map(|host| {
-                        (
-                            host.clone(),
-                            crate::install::detect::preview_command(host, state_dir).into(),
-                        )
-                    })
-                    .collect();
-                (
-                    200,
-                    serde_json::json!({
-                        "available": true,
-                        "dashboard": dashboard,
-                        "install_advice": advice,
-                        // This local month's refusals (roadmap H5).
-                        "refusals_this_month": month_count(context),
-                    }),
-                )
-            }
-            Outcome::Error { code, message } => (
-                503,
-                serde_json::json!({"available": false, "error": format!("{code}: {message}")}),
-            ),
-            _ => (
-                503,
-                serde_json::json!({"available": false, "error": "the coordinator answered with something other than a dashboard view; restart the daemon after upgrading LangSpan"}),
-            ),
-        },
-        Err(error) => (
-            503,
-            serde_json::json!({"available": false, "error": error.to_string()}),
-        ),
-    };
-    json_reply(status, &body)
+    match ask_coordinator(state_dir, Command::Dashboard) {
+        Ok(Outcome::Dashboard { dashboard }) => {
+            // The install command for each uncovered host, naming this
+            // coordinator's state directory (roadmap A7).
+            let advice: serde_json::Map<String, serde_json::Value> = dashboard
+                .uninstalled_hosts
+                .iter()
+                .map(|host| {
+                    (
+                        host.clone(),
+                        crate::install::detect::preview_command(host, state_dir).into(),
+                    )
+                })
+                .collect();
+            json_reply(
+                200,
+                &serde_json::json!({
+                    "available": true,
+                    "dashboard": dashboard,
+                    "install_advice": advice,
+                    // This local month's refusals (roadmap H5).
+                    "refusals_this_month": month_count(context),
+                }),
+            )
+        }
+        Ok(_) => unavailable_reply(unexpected_outcome("a dashboard view")),
+        Err(error) => unavailable_reply(error.to_string()),
+    }
 }
 
 /// Markup characters are escaped even inside JSON strings, so the body
@@ -653,12 +617,7 @@ fn json_reply(status: u16, body: &serde_json::Value) -> Reply {
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")
         .replace('&', "\\u0026");
-    Reply {
-        status,
-        content_type: "application/json; charset=utf-8",
-        body: json.into_bytes(),
-        allow: false,
-    }
+    Reply::new(status, "application/json; charset=utf-8", json.into_bytes())
 }
 
 /// Rows a page holds unless the query says otherwise.
@@ -747,8 +706,7 @@ fn hide_ignored(state_dir: &Path, rows: &mut [DashboardEvent]) {
     if rows.iter().all(|row| row.paths.is_empty()) {
         return;
     }
-    let request = Request::new("read", Command::Dashboard);
-    let Ok(Outcome::Dashboard { dashboard }) = client::call(state_dir, &request).map(|r| r.outcome)
+    let Ok(Outcome::Dashboard { dashboard }) = ask_coordinator(state_dir, Command::Dashboard)
     else {
         return;
     };
@@ -833,33 +791,23 @@ fn events(context: &Context, query: &str) -> Reply {
         Ok(asked) => asked,
         Err(message) => return Reply::text(400, &message),
     };
-    let request = Request::new("read", Command::Events { after, limit });
-    let (status, body) = match client::call(&context.state_dir, &request) {
-        Ok(response) => match response.outcome {
-            Outcome::Events { events } => {
-                let mut page = feed_page(after, &events);
-                hide_ignored(&context.state_dir, &mut page.events);
-                (
-                    200,
-                    serde_json::json!({"available": true, "version": page.version,
-                        "next": page.next, "events": page.events}),
-                )
-            }
-            Outcome::Error { code, message } => (
-                503,
-                serde_json::json!({"available": false, "error": format!("{code}: {message}")}),
-            ),
-            _ => (
-                503,
-                serde_json::json!({"available": false, "error": "the coordinator answered with something other than events; restart the daemon after upgrading LangSpan"}),
-            ),
-        },
-        Err(error) => (
-            503,
-            serde_json::json!({"available": false, "error": error.to_string()}),
-        ),
-    };
-    json_reply(status, &body)
+    match ask_coordinator(&context.state_dir, Command::Events { after, limit }) {
+        Ok(Outcome::Events { events }) => {
+            let mut page = feed_page(after, &events);
+            hide_ignored(&context.state_dir, &mut page.events);
+            json_reply(
+                200,
+                &serde_json::json!({
+                    "available": true,
+                    "version": page.version,
+                    "next": page.next,
+                    "events": page.events,
+                }),
+            )
+        }
+        Ok(_) => unavailable_reply(unexpected_outcome("events")),
+        Err(error) => unavailable_reply(error.to_string()),
+    }
 }
 
 /// This local month's refusal count, the fields `langspan count --json`
@@ -888,9 +836,11 @@ fn month_count(context: &Context) -> serde_json::Value {
                 .map(count::Month::label)
                 .unwrap_or_default();
             let mut value = serde_json::to_value(&answer).unwrap_or_default();
-            value["line"] = answer.summary(&label).into();
-            value["label"] = label.into();
-            value["note"] = count::DISCLAIMER.into();
+            if let Some(fields) = value.as_object_mut() {
+                fields.insert("line".into(), answer.summary(&label).into());
+                fields.insert("label".into(), label.into());
+                fields.insert("note".into(), count::DISCLAIMER.into());
+            }
             value
         }
         Err(error) => serde_json::json!({"error": error.to_string()}),
@@ -938,20 +888,18 @@ fn write_reply(stream: &mut TcpStream, reply: &Reply, csp: &str) -> io::Result<(
 /// anywhere else.
 fn content_security_policy(page: &str) -> Result<String, crate::Error> {
     let inline = |open: &str, close: &str| -> Result<String, crate::Error> {
-        let start = page
-            .find(open)
-            .ok_or("the dashboard page has no inline block")?
-            + open.len();
-        let end = start
-            + page[start..]
-                .find(close)
-                .ok_or("the dashboard page has an unclosed inline block")?;
-        if page[end..].contains(open) {
+        let (_, rest) = page
+            .split_once(open)
+            .ok_or("the dashboard page has no inline block")?;
+        let (body, after) = rest
+            .split_once(close)
+            .ok_or("the dashboard page has an unclosed inline block")?;
+        if after.contains(open) {
             return Err("the dashboard page must have one script and one style block".into());
         }
         Ok(format!(
             "'sha256-{}'",
-            base64(&crate::sha256::digest(&page.as_bytes()[start..end]))
+            base64(&crate::sha256::digest(body.as_bytes()))
         ))
     };
     Ok(format!(
@@ -964,19 +912,20 @@ fn content_security_policy(page: &str) -> Result<String, crate::Error> {
 
 pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::new();
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16)
-            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
-            | u32::from(*chunk.get(2).unwrap_or(&0));
+        let byte = |i| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let n = (byte(0) << 16) | (byte(1) << 8) | byte(2);
         for index in 0..4 {
-            if index <= chunk.len() {
-                text.push(char::from(
-                    ALPHABET[((n >> (18 - 6 * index)) & 63) as usize],
-                ));
-            } else {
-                text.push('=');
-            }
+            let ch = (index <= chunk.len())
+                .then(|| {
+                    ALPHABET
+                        .get(((n >> (18 - 6 * index)) & 63) as usize)
+                        .copied()
+                })
+                .flatten()
+                .unwrap_or(b'=');
+            text.push(char::from(ch));
         }
     }
     text
@@ -996,8 +945,7 @@ pub(crate) fn random_token() -> Result<String, crate::Error> {
 /// Hand the browser an owner-only file that forwards to the URL, then
 /// remove the file once the browser has had time to read it.
 fn open_browser(state_dir: &Path, url: &str) -> Result<(), crate::Error> {
-    let directory = crate::local::prepare_directory(state_dir)?;
-    let path = directory.join(OPEN_FILE);
+    let path = crate::local::prepare_directory(state_dir)?.join(OPEN_FILE);
     let mut file = crate::local::private_file(&path, true)?;
     file.set_len(0)?;
     file.write_all(
@@ -1068,17 +1016,8 @@ mod tests {
     fn the_policy_hashes_follow_the_served_blocks() {
         let live = page(false).unwrap();
         let demo = page(true).unwrap();
-        let script = |csp: &str| {
-            csp.split("script-src ")
-                .nth(1)
-                .unwrap()
-                .split(';')
-                .next()
-                .unwrap()
-                .to_owned()
-        };
-        let style = |csp: &str| {
-            csp.split("style-src ")
+        let directive = |csp: &str, name: &str| {
+            csp.split(name)
                 .nth(1)
                 .unwrap()
                 .split(';')
@@ -1091,18 +1030,22 @@ mod tests {
             content_security_policy(&demo).unwrap(),
         );
         assert_ne!(
-            script(&live_csp),
-            script(&demo_csp),
+            directive(&live_csp, "script-src "),
+            directive(&demo_csp, "script-src "),
             "the demo script differs"
         );
-        assert_eq!(style(&live_csp), style(&demo_csp), "one style serves both");
+        assert_eq!(
+            directive(&live_csp, "style-src "),
+            directive(&demo_csp, "style-src "),
+            "one style serves both"
+        );
         let start = live.find("<script>").unwrap() + "<script>".len();
         let end = live.find("</script>").unwrap();
         let expected = format!(
             "'sha256-{}'",
             base64(&crate::sha256::digest(&live.as_bytes()[start..end]))
         );
-        assert_eq!(script(&live_csp), expected);
+        assert_eq!(directive(&live_csp, "script-src "), expected);
     }
 
     /// The live page carries the renderer and never the simulated scenes;
@@ -1133,44 +1076,12 @@ mod tests {
         assert!(demo.contains("Simulated data"));
     }
 
-    /// Both pages carry the Live view's model, its shared renderer and its
-    /// styles inside the one script and one style block, so the policy
-    /// still names exactly two hashes; no included file can end its block.
+    /// Every view's model, renderer and styles ride in the one script and one
+    /// style block, so the policy still names two hashes; no included file can
+    /// end its block, and no marker is left in the page.
     #[test]
-    fn the_page_carries_the_live_view_inside_its_two_blocks() {
-        for (file, closing) in [
-            (LIVE_MODEL, "</script"),
-            (LIVE_VIEW, "</script"),
-            (LIVE_CSS, "</style"),
-        ] {
-            for bad in [closing, "<script", "<!--"] {
-                assert!(
-                    !file.to_ascii_lowercase().contains(bad),
-                    "an included file would end its block early: {bad}"
-                );
-            }
-        }
-        for composed in [page(false).unwrap(), page(true).unwrap()] {
-            let script = &composed[composed.find("<script>").unwrap()..];
-            let style =
-                &composed[composed.find("<style>").unwrap()..composed.find("</style>").unwrap()];
-            assert!(script.contains("var LangSpanLive = (function"));
-            assert!(script.contains("var LangSpanLiveView = (function"));
-            assert!(style.contains(".live-canvas{"));
-            for marker in [LIVE_MODEL_MARKER, LIVE_VIEW_MARKER, LIVE_CSS_MARKER] {
-                assert!(!composed.contains(marker), "{marker} left in the page");
-            }
-            assert_eq!(composed.matches("<script>").count(), 1);
-            assert_eq!(composed.matches("<style>").count(), 1);
-            assert!(composed.contains("data-live-view"));
-        }
-    }
-
-    /// The Value view's model, renderer and styles ride in the same two
-    /// blocks: none can end its block, and no marker is left in the page.
-    #[test]
-    fn the_page_carries_the_value_view_inside_its_two_blocks() {
-        for (marker, part) in VALUE_PARTS {
+    fn the_page_carries_every_view_inside_its_two_blocks() {
+        for (marker, part) in PAGE_PARTS {
             for bad in ["</script", "</style", "<script", "<!--"] {
                 assert!(
                     !part.to_ascii_lowercase().contains(bad),
@@ -1182,10 +1093,14 @@ mod tests {
             let script = &composed[composed.find("<script>").unwrap()..];
             let style =
                 &composed[composed.find("<style>").unwrap()..composed.find("</style>").unwrap()];
+            assert!(script.contains("var LangSpanLive = (function"));
+            assert!(script.contains("var LangSpanLiveView = (function"));
+            assert!(style.contains(".live-canvas{"));
+            assert!(composed.contains("data-live-view"));
             assert!(script.contains("var LangSpanValue = (function"));
             assert!(script.contains("function renderValue()"));
             assert!(style.contains("#value-view {"));
-            for (marker, _) in VALUE_PARTS {
+            for (marker, _) in PAGE_PARTS {
                 assert!(!composed.contains(marker), "{marker} left in the page");
             }
             assert_eq!(composed.matches("<script>").count(), 1);
@@ -1350,52 +1265,61 @@ mod tests {
         assert_eq!(rows[0].paths, ["src/a.rs"]);
     }
 
+    fn feed_json(
+        after: u64,
+        events: impl IntoIterator<Item = serde_json::Value>,
+    ) -> serde_json::Value {
+        let recorded: Vec<langspan_core::RecordedEvent> = events
+            .into_iter()
+            .zip(after + 1..)
+            .map(|(event, seq)| langspan_core::RecordedEvent {
+                seq,
+                event: serde_json::from_value(event).unwrap(),
+            })
+            .collect();
+        serde_json::to_value(feed_page(after, &recorded)).unwrap()
+    }
+
     /// The `/api/events` page (issue #500), version 2 (issue #491): one row
     /// per stored event in seq order, each an allowlist projection. Prompt
     /// summaries, message text, task lines, publication payloads and input
     /// digests are never in it; an operation's time is its `observed_at_ms`.
     #[test]
     fn the_event_feed_keeps_ids_times_and_paths_and_drops_every_text() {
-        use langspan_core::{DASHBOARD_PATHS, DASHBOARD_TEXT, RecordedEvent};
+        use langspan_core::{DASHBOARD_PATHS, DASHBOARD_TEXT};
         let long = "d/".repeat(DASHBOARD_TEXT);
         let many: Vec<String> = (0..DASHBOARD_PATHS + 2)
             .map(|n| format!("f{n}.rs"))
             .collect();
         let mut leased = many.clone();
         leased[0] = long.clone();
-        let events = [
-            serde_json::json!({"type": "session_prompted", "session_id": "s1",
-                "summary": "SECRET-PROMPT", "at_ms": 5, "generation": 1}),
-            serde_json::json!({"type": "message_sent", "at_ms": 6, "message": {
-                "message_id": "m1", "workspace_id": "work", "from": "s1",
-                "to": {"kind": "everyone"}, "text": "SECRET-MESSAGE", "paths": ["a.rs"]}}),
-            serde_json::json!({"type": "remote_published", "workspace_id": "work", "sequence": 1,
-                "signature": "SECRET-SIGNATURE", "payload": "SECRET-PAYLOAD", "published_at_ms": 7}),
-            serde_json::json!({"type": "intent_set", "intent": {"session_id": "s1",
-                "workspace_id": "work", "paths": ["b.rs"], "summary": "SECRET-TASK", "generation": 1}}),
-            serde_json::json!({"type": "lease_granted", "lease": {"lease_id": "l1",
-                "session_id": "s1", "workspace_id": "work", "paths": leased,
-                "generation": 1, "expires_at_ms": 9, "status": "active"}}),
-            serde_json::json!({"type": "booted", "generation": 2}),
-            serde_json::json!({"type": "write_refused", "session_id": "s2", "workspace_id": "work",
-                "kind": "stale_base", "paths": ["b.rs"], "peer_session_id": "s1",
-                "input_digest": "SECRET-DIGEST", "at_ms": 10, "generation": 2}),
-            serde_json::json!({"type": "operation_observed", "observation": {
-                "observation_id": "o1", "session_id": "s2", "workspace_id": "work",
-                "operation_id": "op1", "source": "codex", "tool": "Edit", "paths": ["b.rs"],
-                "result": "succeeded", "lease_id": "l2", "lease_relation": "current",
-                "concurrent_holders": [{"lease_id": "l1", "session_id": "s1", "paths": ["c.rs"]}],
-                "observed_at_ms": 11, "generation": 2}}),
-        ];
-        let recorded: Vec<RecordedEvent> = events
-            .into_iter()
-            .zip(41..)
-            .map(|(event, seq)| RecordedEvent {
-                seq,
-                event: serde_json::from_value(event).unwrap(),
-            })
-            .collect();
-        let page = serde_json::to_value(feed_page(40, &recorded)).unwrap();
+        let page = feed_json(
+            40,
+            [
+                serde_json::json!({"type": "session_prompted", "session_id": "s1",
+                    "summary": "SECRET-PROMPT", "at_ms": 5, "generation": 1}),
+                serde_json::json!({"type": "message_sent", "at_ms": 6, "message": {
+                    "message_id": "m1", "workspace_id": "work", "from": "s1",
+                    "to": {"kind": "everyone"}, "text": "SECRET-MESSAGE", "paths": ["a.rs"]}}),
+                serde_json::json!({"type": "remote_published", "workspace_id": "work", "sequence": 1,
+                    "signature": "SECRET-SIGNATURE", "payload": "SECRET-PAYLOAD", "published_at_ms": 7}),
+                serde_json::json!({"type": "intent_set", "intent": {"session_id": "s1",
+                    "workspace_id": "work", "paths": ["b.rs"], "summary": "SECRET-TASK", "generation": 1}}),
+                serde_json::json!({"type": "lease_granted", "lease": {"lease_id": "l1",
+                    "session_id": "s1", "workspace_id": "work", "paths": leased,
+                    "generation": 1, "expires_at_ms": 9, "status": "active"}}),
+                serde_json::json!({"type": "booted", "generation": 2}),
+                serde_json::json!({"type": "write_refused", "session_id": "s2", "workspace_id": "work",
+                    "kind": "stale_base", "paths": ["b.rs"], "peer_session_id": "s1",
+                    "input_digest": "SECRET-DIGEST", "at_ms": 10, "generation": 2}),
+                serde_json::json!({"type": "operation_observed", "observation": {
+                    "observation_id": "o1", "session_id": "s2", "workspace_id": "work",
+                    "operation_id": "op1", "source": "codex", "tool": "Edit", "paths": ["b.rs"],
+                    "result": "succeeded", "lease_id": "l2", "lease_relation": "current",
+                    "concurrent_holders": [{"lease_id": "l1", "session_id": "s1", "paths": ["c.rs"]}],
+                    "observed_at_ms": 11, "generation": 2}}),
+            ],
+        );
         let mut clipped: String = long.chars().take(DASHBOARD_TEXT - 1).collect();
         clipped.push('…');
         let mut shown: Vec<String> = many[..DASHBOARD_PATHS].to_vec();
@@ -1425,7 +1349,7 @@ mod tests {
         assert!(!page.to_string().contains("SECRET"), "{page}");
         // An empty page resumes where it was asked from.
         assert_eq!(
-            serde_json::to_value(feed_page(46, &[])).unwrap(),
+            feed_json(46, []),
             serde_json::json!({"version": 2, "next": 46, "events": []})
         );
     }
@@ -1436,25 +1360,20 @@ mod tests {
     /// The text stays out.
     #[test]
     fn a_message_row_names_its_sender_and_its_id_but_never_its_text() {
-        use langspan_core::RecordedEvent;
-        let events = [
-            serde_json::json!({"type": "message_sent", "at_ms": 6, "message": {
-                "message_id": "m1", "workspace_id": "work", "from": "s1",
-                "to": {"kind": "session", "session_id": "s2"}, "text": "SECRET-MESSAGE",
-                "paths": ["a.rs"]}}),
-            serde_json::json!({"type": "message_acknowledged", "workspace_id": "work",
-                "message_id": "m1", "session_id": "s2", "via": "briefing", "at_ms": 9}),
-            serde_json::json!({"type": "message_sent", "message": {"message_id": "m2",
-                "workspace_id": "work", "from": null, "to": {"kind": "everyone"},
-                "text": "SECRET-OWNER", "paths": []}}),
-        ];
-        let recorded: Vec<RecordedEvent> = (events.into_iter().zip(1..))
-            .map(|(event, seq)| RecordedEvent {
-                seq,
-                event: serde_json::from_value(event).unwrap(),
-            })
-            .collect();
-        let page = serde_json::to_value(feed_page(0, &recorded)).unwrap();
+        let page = feed_json(
+            0,
+            [
+                serde_json::json!({"type": "message_sent", "at_ms": 6, "message": {
+                    "message_id": "m1", "workspace_id": "work", "from": "s1",
+                    "to": {"kind": "session", "session_id": "s2"}, "text": "SECRET-MESSAGE",
+                    "paths": ["a.rs"]}}),
+                serde_json::json!({"type": "message_acknowledged", "workspace_id": "work",
+                    "message_id": "m1", "session_id": "s2", "via": "briefing", "at_ms": 9}),
+                serde_json::json!({"type": "message_sent", "message": {"message_id": "m2",
+                    "workspace_id": "work", "from": null, "to": {"kind": "everyone"},
+                    "text": "SECRET-OWNER", "paths": []}}),
+            ],
+        );
         let rows = &page["events"];
         assert_eq!(
             (&rows[0]["session_id"], &rows[0]["message_id"]),

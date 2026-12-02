@@ -103,7 +103,7 @@ pub(crate) fn evidence(
     // learned from them.
     let writes_before = langspan::client::status_from(state_dir, &[])
         .ok()
-        .map(|(state, _)| state.writes.get(workspace).copied().unwrap_or(0));
+        .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0));
     let (head, before) = snapshot(&root)?;
     let (ran, duration_ms, output) = integrate::run_command_reading(&root, command, limit)?;
     let (_, after) = snapshot(&root)?;
@@ -234,7 +234,7 @@ pub(crate) fn flaky_tests(
             test, forgotten, ..
         } => {
             if forgotten {
-                println!("Forgot what was learned about {test}; its next failure is not labelled.");
+                println!("Forgot what was learned about {test}; its next failure is not labeled.");
             } else {
                 println!("Nothing was learned about {test}; nothing changed.");
             }
@@ -270,7 +270,7 @@ pub(crate) fn auto_check(
         if !state.workspaces.contains_key(workspace) {
             return Err(format!("workspace {workspace:?} is not registered").into());
         }
-        match state.auto_checks.get(workspace) {
+        match state.auto_checks().get(workspace) {
             Some(check) => Outcome::AutoCheck {
                 check: check.clone(),
             },

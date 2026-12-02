@@ -63,9 +63,83 @@ pub fn read_stdin_until(deadline: Instant) -> io::Result<Vec<u8>> {
     }
 }
 #[cfg(not(unix))]
-pub fn read_stdin_until(_: Instant) -> io::Result<Vec<u8>> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "native hooks require Unix transport",
-    ))
+pub fn read_stdin_until(deadline: Instant) -> io::Result<Vec<u8>> {
+    read_bounded_until(io::stdin(), deadline, MAX_EVENT_BYTES)
+}
+
+/// Reads `reader` up to `limit` bytes before `deadline` on a detached thread.
+/// Used for `read_stdin_until` on Windows, where standard stdin pipes are
+/// synchronous (no `FILE_FLAG_OVERLAPPED`), so `recv_timeout` bounds the wait.
+#[cfg(any(not(unix), test))]
+fn read_bounded_until(
+    reader: impl Read + Send + 'static,
+    deadline: Instant,
+    limit: u64,
+) -> io::Result<Vec<u8>> {
+    use std::sync::mpsc::{self, RecvTimeoutError};
+
+    let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "hook stdin deadline elapsed"))?;
+    let (done, arrived) = mpsc::channel();
+    std::thread::Builder::new().spawn(move || {
+        let mut bytes = Vec::new();
+        let result = reader
+            .take(limit + 1)
+            .read_to_end(&mut bytes)
+            .and_then(|_| {
+                if bytes.len() as u64 > limit {
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "host event exceeds 8 MiB",
+                    ))
+                } else {
+                    Ok(bytes)
+                }
+            });
+        let _ = done.send(result);
+    })?;
+    match arrived.recv_timeout(remaining) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "hook stdin deadline elapsed",
+        )),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err(io::Error::other("hook stdin reader stopped unexpectedly"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Cursor, time::Duration};
+
+    struct SlowReader(Duration);
+    impl Read for SlowReader {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            std::thread::sleep(self.0);
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn bounded_thread_reader_enforces_size_and_deadline() {
+        let soon = || Instant::now() + Duration::from_secs(2);
+        assert_eq!(
+            read_bounded_until(Cursor::new(b"hello".to_vec()), soon(), 16).unwrap(),
+            b"hello"
+        );
+        let too_big = read_bounded_until(Cursor::new(vec![b'x'; 17]), soon(), 16).unwrap_err();
+        assert_eq!(too_big.kind(), io::ErrorKind::InvalidData);
+        let timed_out = read_bounded_until(
+            SlowReader(Duration::from_millis(500)),
+            Instant::now() + Duration::from_millis(40),
+            16,
+        )
+        .unwrap_err();
+        assert_eq!(timed_out.kind(), io::ErrorKind::TimedOut);
+    }
 }

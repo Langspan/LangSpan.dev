@@ -9,7 +9,12 @@
 //! code (`reformat.rs`, `shell.rs`). Every module's failing cases are saved
 //! under `proptest-regressions/properties/` and replayed first on later runs.
 
+mod core_bugs;
 #[allow(dead_code)]
 mod generators;
+mod hosts;
+mod install;
 mod interfaces;
+mod protocol;
 mod redact;
+mod shell_edits;

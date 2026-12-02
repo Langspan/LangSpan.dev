@@ -79,25 +79,21 @@ pub fn hooks_reporting(
     now_ms: u64,
     quiet_ms: u64,
 ) -> bool {
-    let deepest = state
-        .workspaces
-        .values()
-        .map(|workspace| std::path::Path::new(&workspace.root))
-        .filter(|root| cwd.starts_with(root))
-        .map(|root| root.components().count())
-        .max();
-    let Some(depth) = deepest else {
-        return false;
-    };
-    let here: Vec<&str> = state
-        .workspaces
-        .values()
-        .filter(|workspace| {
-            let root = std::path::Path::new(&workspace.root);
-            cwd.starts_with(root) && root.components().count() == depth
-        })
-        .map(|workspace| workspace.workspace_id.as_str())
-        .collect();
+    let (mut deepest, mut here) = (None, Vec::new());
+    for workspace in state.workspaces.values() {
+        let root = std::path::Path::new(&workspace.root);
+        if !cwd.starts_with(root) {
+            continue;
+        }
+        let depth = root.components().count();
+        if deepest.is_none_or(|d| depth > d) {
+            deepest = Some(depth);
+            here.clear();
+        }
+        if deepest == Some(depth) {
+            here.push(workspace.workspace_id.as_str());
+        }
+    }
     state.sessions.values().any(|session| {
         session.generation == state.generation
             && here.contains(&session.workspace_id.as_str())
@@ -137,15 +133,16 @@ pub(super) fn hooks_reporting_in_view(
 pub fn compare_tool_names<'a>(served: impl IntoIterator<Item = &'a str>) -> Result<(), String> {
     use std::collections::BTreeSet;
     let mut problems = Vec::new();
-    if let Some(pair) = TOOL_NAMES.windows(2).find(|pair| pair[0] >= pair[1]) {
+    if let Some((a, b)) = TOOL_NAMES.windows(2).find_map(|pair| match pair {
+        [a, b] if a >= b => Some((a, b)),
+        _ => None,
+    }) {
         problems.push(format!(
-            "TOOL_NAMES is not in alphabetical order or repeats a name at {:?} then {:?}",
-            pair[0], pair[1]
+            "TOOL_NAMES is not in alphabetical order or repeats a name at {a:?} then {b:?}"
         ));
     }
     let expected: BTreeSet<&str> = TOOL_NAMES.iter().copied().collect();
-    let mut served_set = BTreeSet::new();
-    let mut repeated = BTreeSet::new();
+    let (mut served_set, mut repeated) = (BTreeSet::new(), BTreeSet::new());
     for name in served {
         if !served_set.insert(name) {
             repeated.insert(name);
@@ -153,20 +150,22 @@ pub fn compare_tool_names<'a>(served: impl IntoIterator<Item = &'a str>) -> Resu
     }
     let missing: Vec<_> = expected.difference(&served_set).collect();
     let unexpected: Vec<_> = served_set.difference(&expected).collect();
-    if !missing.is_empty() {
-        problems.push(format!("listed in TOOL_NAMES but not served: {missing:?}"));
-    }
-    if !unexpected.is_empty() {
-        problems.push(format!(
-            "served but not listed in TOOL_NAMES (src/mcp.rs): {unexpected:?}"
-        ));
+    for (label, list) in [
+        ("listed in TOOL_NAMES but not served", &missing),
+        (
+            "served but not listed in TOOL_NAMES (src/mcp.rs)",
+            &unexpected,
+        ),
+    ] {
+        if !list.is_empty() {
+            problems.push(format!("{label}: {list:?}"));
+        }
     }
     if !repeated.is_empty() {
         problems.push(format!("served more than once: {repeated:?}"));
     }
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(problems.join("; "))
-    }
+    problems
+        .is_empty()
+        .then_some(())
+        .ok_or_else(|| problems.join("; "))
 }

@@ -1,20 +1,9 @@
 //! What changed recently in a repository, told to a session as it starts
 //! (roadmap C3, [ADR 0023](../../../docs/adr/0023-messages-presence-and-session-continuity-after-launch.md)).
 //!
-//! A session that starts after a busy hour hears from the ordinary briefing
-//! only about peers active now. This section adds what the current daemon
-//! run saw within a window: which files other sessions edited and how many
-//! sessions each, interface changes in this checkout, files that were
-//! refused or edited from two sides, and the ended sessions of this checkout
-//! whose edits may still be uncommitted. It is derived on request from core
-//! state, itself derived from the event log; nothing new is stored, nothing
-//! is held or refused because of it, and it carries no prompt text and no
-//! file content.
-//!
-//! The window is measured on the daemon's own clock and only within the
-//! current generation: events from before the daemon's latest boot record
-//! never count, whatever their age, and a restart cannot stretch or shift
-//! the window.
+//! Derived on request from core state within the current daemon generation's
+//! window (restarts never stretch or shift it); nothing new is stored or held,
+//! and no prompt text or file content is carried.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,24 +14,20 @@ use crate::{
     is_zero,
 };
 
-/// The window when the daemon's configuration names none: four hours.
+/// Default window when config names none (4 hours) and its allowed bounds.
 pub const RECENT_WINDOW_MS: u64 = 4 * 60 * 60 * 1000;
-/// The shortest and longest window a configuration may name.
 pub const MIN_RECENT_WINDOW_MS: u64 = 60 * 1000;
 pub const MAX_RECENT_WINDOW_MS: u64 = 24 * 60 * 60 * 1000;
-/// Items per list, at most; the rest are counted in `omitted`.
+/// Per-list caps; excess items are counted in `omitted`.
 pub const RECENT_CHANGED: usize = 8;
 pub const RECENT_INTERFACES: usize = 4;
 pub const RECENT_CONTESTED: usize = 4;
 pub const RECENT_LEFT: usize = 4;
-/// Ended sessions proposed for `left_uncommitted`, at most, before the
-/// caller confirms them against the line journal and keeps `RECENT_LEFT`.
+/// Ended-session candidates proposed before the caller confirms uncommitted lines.
 pub const RECENT_LEFT_CANDIDATES: usize = 8;
 /// Changes listed per interface notice, at most.
 pub const RECENT_NOTICE_CHANGES: usize = 4;
-/// The most bytes the section takes in a JSON reply, every string escaped,
-/// so a briefing carrying it stays within one protocol frame beside the
-/// peers' own budget. Items that do not fit are counted in `omitted`.
+/// Maximum encoded JSON bytes for the section; items that do not fit count in `omitted`.
 pub const RECENT_BYTES: usize = 12 * 1024;
 /// Refusals with their paths kept for this section, newest first.
 pub const MAX_PATH_REFUSALS: usize = 64;
@@ -50,24 +35,17 @@ pub const MAX_PATH_REFUSALS: usize = 64;
 /// What changed recently in the asking session's repository.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentChanges {
-    /// How far back this looked, on the daemon's clock, within the current
-    /// daemon run.
     pub window_ms: u64,
     /// The asking session's checkout, where `left_uncommitted` is confirmed.
     pub root: String,
-    /// Files other sessions of this repository edited, most sessions first,
-    /// then newest.
+    /// Files other sessions edited, most sessions first, then newest.
     pub changed_paths: Vec<ChangedPath>,
-    /// Interface changes in this checkout, newest first, whatever files the
-    /// asking session works on.
+    /// Interface changes in this checkout, newest first.
     pub interface_changes: Vec<RecentInterfaceChange>,
     /// Files with a refused write, or edited by two or more sessions.
     pub contested_paths: Vec<ContestedPath>,
-    /// Ended sessions of this checkout and the files they edited. The core
-    /// proposes candidates; the caller keeps only those whose journaled
-    /// lines are still uncommitted, and drops the rest.
+    /// Ended sessions of this checkout and the files they edited (confirmed by caller).
     pub left_uncommitted: Vec<LeftUncommitted>,
-    /// Items left out by the per-list caps. Counted, never silently dropped.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted: u32,
 }
@@ -84,12 +62,9 @@ impl RecentChanges {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChangedPath {
     pub path: String,
-    /// Distinct sessions that edited it within the window.
     pub sessions: u32,
-    /// Age of the newest of those edits.
     pub age_ms: u64,
-    /// Every counted edit was in another worktree of this repository, so
-    /// the change is on another branch, not in this checkout.
+    /// True when every counted edit was in another worktree of this repository.
     #[serde(default, skip_serializing_if = "is_false")]
     pub elsewhere: bool,
 }
@@ -100,7 +75,6 @@ pub struct RecentInterfaceChange {
     /// The session that last reported editing `path`: a correlation.
     pub by_session: Option<String>,
     pub changes: Vec<InterfaceChange>,
-    /// Files of this checkout that mention a changed name, by name match.
     pub dependents: Vec<String>,
     pub age_ms: u64,
 }
@@ -108,26 +82,19 @@ pub struct RecentInterfaceChange {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ContestedPath {
     pub path: String,
-    /// Writes or commits of it refused within the window.
     pub refusals: u32,
-    /// Distinct sessions whose edits of it landed within the window.
     pub sessions: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LeftUncommitted {
     pub session_id: String,
-    /// Files it edited within the window, newest first: from the core every
-    /// retained edit that fits `RECENT_BYTES`; once the caller confirms
-    /// them, the uncommitted ones, at most `BRIEF_PATHS`.
+    /// Files edited within the window, newest first (capped to `BRIEF_PATHS` by caller).
     pub paths: Vec<String>,
-    /// Age of its newest edit.
     pub age_ms: u64,
 }
 
-/// A refused write with its paths, kept for this section. Derived on
-/// replay from `WriteRefused` events; never sent on its own, and stored
-/// only in a retention snapshot, which a start from it must still have.
+/// A refused write with its paths, derived from `WriteRefused` and kept in retention snapshots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PathRefusal {
@@ -160,8 +127,7 @@ pub(crate) fn remember_refusal(
     state.path_refusals.truncate(MAX_PATH_REFUSALS);
 }
 
-/// The window asked for, or the default; outside the accepted range is an
-/// error, never a silently changed window.
+/// Validate or default the recent window; out-of-range values are rejected.
 pub(crate) fn window(asked: Option<u64>) -> Result<u64, CoreError> {
     let window = asked.unwrap_or(RECENT_WINDOW_MS);
     if !(MIN_RECENT_WINDOW_MS..=MAX_RECENT_WINDOW_MS).contains(&window) {
@@ -173,8 +139,7 @@ pub(crate) fn window(asked: Option<u64>) -> Result<u64, CoreError> {
     Ok(window)
 }
 
-/// Whether `other` is the asking session, a subagent it started, or the
-/// session that started it: their work is not news to it.
+/// Whether `other` is `me`, its subagent, or its parent: not news to `me`.
 fn own(me: &Session, other: &str) -> bool {
     other == me.session_id
         || other
@@ -183,14 +148,20 @@ fn own(me: &Session, other: &str) -> bool {
         || me.parent.as_deref() == Some(other)
 }
 
+fn cap_counted<T>(items: &mut Vec<T>, cap: usize, omitted: &mut usize) {
+    *omitted += items.len().saturating_sub(cap);
+    items.truncate(cap);
+}
+
 /// What changed recently, for `me`, within `window_ms` before `now_ms`.
 pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -> RecentChanges {
     let since = now_ms.saturating_sub(window_ms);
     let fresh = |at_ms: u64| at_ms >= since && at_ms <= now_ms;
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let mut omitted = 0_usize;
     // Path -> (sessions, newest edit, edited in this checkout).
     let mut edits: BTreeMap<&str, (BTreeSet<&str>, u64, bool)> = BTreeMap::new();
-    let mut left = Vec::new();
+    let mut left_uncommitted = Vec::new();
     for session in state.sessions.values() {
         if session.generation != state.generation
             || own(me, &session.session_id)
@@ -201,83 +172,68 @@ pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -
         let Some(activity) = state
             .activity
             .get(&session.session_id)
-            .filter(|activity| activity.generation == state.generation)
+            .filter(|a| a.generation == state.generation)
         else {
             continue;
         };
         let here = session.workspace_id == me.workspace_id;
-        let touched: Vec<_> = activity
-            .touched
-            .iter()
-            .filter(|touch| fresh(touch.at_ms))
-            .collect();
+        let touched: Vec<_> = activity.touched.iter().filter(|t| fresh(t.at_ms)).collect();
         for touch in &touched {
-            let entry = edits
-                .entry(touch.path.as_str())
-                .or_insert_with(|| (BTreeSet::new(), 0, false));
-            entry.0.insert(session.session_id.as_str());
+            let entry = edits.entry(&touch.path).or_default();
+            entry.0.insert(&session.session_id);
             entry.1 = entry.1.max(touch.at_ms);
             entry.2 |= here;
         }
         let exited = state
             .session_liveness
             .get(&session.session_id)
-            .is_some_and(|liveness| liveness.status == LivenessStatus::Exited);
-        if here && (activity.ended || exited) && !touched.is_empty() {
-            left.push(LeftUncommitted {
+            .is_some_and(|l| l.status == LivenessStatus::Exited);
+        if let Some(first) = touched
+            .first()
+            .filter(|_| here && (activity.ended || exited))
+        {
+            left_uncommitted.push(LeftUncommitted {
                 session_id: session.session_id.clone(),
-                // Every retained edit: the caller confirms them against
-                // the journal first and only then keeps `BRIEF_PATHS`, so
-                // newer committed files never hide an older uncommitted one.
-                paths: touched.iter().map(|touch| touch.path.clone()).collect(),
-                age_ms: now_ms.saturating_sub(touched[0].at_ms),
+                paths: touched.iter().map(|t| t.path.clone()).collect(),
+                age_ms: now_ms.saturating_sub(first.at_ms),
             });
         }
     }
     let mut refusals: BTreeMap<&str, u32> = BTreeMap::new();
-    for refusal in &state.path_refusals {
-        if refusal.generation == state.generation
-            && fresh(refusal.at_ms)
-            && crate::related_workspace(state, &me.workspace_id, &refusal.workspace_id)
-        {
-            for path in &refusal.paths {
-                *refusals.entry(path.as_str()).or_default() += 1;
-            }
+    for refusal in state.path_refusals.iter().filter(|r| {
+        r.generation == state.generation
+            && fresh(r.at_ms)
+            && crate::related_workspace(state, &me.workspace_id, &r.workspace_id)
+    }) {
+        for path in &refusal.paths {
+            *refusals.entry(path.as_str()).or_default() += 1;
         }
     }
-    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let mut changed: Vec<(ChangedPath, u64)> = edits
+    let mut changed_paths: Vec<ChangedPath> = edits
         .iter()
-        .map(|(path, (sessions, at_ms, here))| {
-            (
-                ChangedPath {
-                    path: (*path).to_owned(),
-                    sessions: count(sessions.len()),
-                    age_ms: now_ms.saturating_sub(*at_ms),
-                    elsewhere: !here,
-                },
-                *at_ms,
-            )
+        .map(|(&path, (sessions, at_ms, here))| ChangedPath {
+            path: path.to_owned(),
+            sessions: count(sessions.len()),
+            age_ms: now_ms.saturating_sub(*at_ms),
+            elsewhere: !here,
         })
         .collect();
-    changed.sort_by(|(a, a_at), (b, b_at)| {
-        (b.sessions, b_at, &a.path).cmp(&(a.sessions, a_at, &b.path))
-    });
+    // Every `at_ms <= now_ms`, so smaller `age_ms` is strictly newer.
+    changed_paths
+        .sort_by(|a, b| (b.sessions, a.age_ms, &a.path).cmp(&(a.sessions, b.age_ms, &b.path)));
     let mut contested: Vec<(ContestedPath, u64)> = edits
         .keys()
         .chain(refusals.keys())
+        .copied()
         .collect::<BTreeSet<_>>()
         .into_iter()
         .filter_map(|path| {
-            let (sessions, at_ms) = edits
-                .get(path)
-                .map(|(sessions, at_ms, _)| (sessions.len(), *at_ms))
-                .unwrap_or((0, 0));
+            let (sessions, at_ms) = edits.get(path).map_or((0, 0), |(s, at, _)| (s.len(), *at));
             let refused = refusals.get(path).copied().unwrap_or(0);
             (refused > 0 || sessions >= 2).then(|| {
                 (
                     ContestedPath {
-                        path: (*path).to_owned(),
+                        path: path.to_owned(),
                         refusals: refused,
                         sessions: count(sessions),
                     },
@@ -289,69 +245,48 @@ pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -
     contested.sort_by(|(a, a_at), (b, b_at)| {
         (b.refusals, b.sessions, b_at, &a.path).cmp(&(a.refusals, a.sessions, a_at, &b.path))
     });
-    let interfaces: Vec<RecentInterfaceChange> = state
+    let mut interface_changes: Vec<RecentInterfaceChange> = state
         .interface_notices
         .get(&me.workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .filter(|notice| {
-            notice.generation == state.generation
-                && fresh(notice.at_ms)
-                && !notice
-                    .by_session
-                    .as_deref()
-                    .is_some_and(|session| own(me, session))
+        .into_iter()
+        .flatten()
+        .filter(|n| {
+            n.generation == state.generation
+                && fresh(n.at_ms)
+                && !n.by_session.as_deref().is_some_and(|s| own(me, s))
         })
-        .map(|notice| {
-            omitted += notice.changes.len().saturating_sub(RECENT_NOTICE_CHANGES);
+        .map(|n| {
+            omitted += n.changes.len().saturating_sub(RECENT_NOTICE_CHANGES);
             RecentInterfaceChange {
-                path: notice.path.clone(),
-                by_session: notice.by_session.clone(),
-                changes: notice
+                path: n.path.clone(),
+                by_session: n.by_session.clone(),
+                changes: n
                     .changes
                     .iter()
                     .take(RECENT_NOTICE_CHANGES)
                     .cloned()
                     .collect(),
-                dependents: notice
-                    .dependents
-                    .iter()
-                    .take(BRIEF_PATHS)
-                    .cloned()
-                    .collect(),
-                age_ms: now_ms.saturating_sub(notice.at_ms),
+                dependents: n.dependents.iter().take(BRIEF_PATHS).cloned().collect(),
+                age_ms: now_ms.saturating_sub(n.at_ms),
             }
         })
         .collect();
-    left.sort_by(|a, b| (a.age_ms, &a.session_id).cmp(&(b.age_ms, &b.session_id)));
-    let mut keep = |items: usize, cap: usize| {
-        omitted += items.saturating_sub(cap);
-        cap
-    };
-    let changed_cap = keep(changed.len(), RECENT_CHANGED);
-    let contested_cap = keep(contested.len(), RECENT_CONTESTED);
-    let interfaces_cap = keep(interfaces.len(), RECENT_INTERFACES);
-    let left_cap = keep(left.len(), RECENT_LEFT_CANDIDATES);
+    left_uncommitted.sort_by(|a, b| (a.age_ms, &a.session_id).cmp(&(b.age_ms, &b.session_id)));
+    cap_counted(&mut changed_paths, RECENT_CHANGED, &mut omitted);
+    cap_counted(&mut contested, RECENT_CONTESTED, &mut omitted);
+    cap_counted(&mut interface_changes, RECENT_INTERFACES, &mut omitted);
+    cap_counted(&mut left_uncommitted, RECENT_LEFT_CANDIDATES, &mut omitted);
     let mut recent = RecentChanges {
         window_ms,
         root: state
             .workspaces
             .get(&me.workspace_id)
-            .map(|workspace| workspace.root.clone())
+            .map(|w| w.root.clone())
             .unwrap_or_default(),
-        changed_paths: changed
-            .into_iter()
-            .take(changed_cap)
-            .map(|(path, _)| path)
-            .collect(),
-        interface_changes: interfaces.into_iter().take(interfaces_cap).collect(),
-        contested_paths: contested
-            .into_iter()
-            .take(contested_cap)
-            .map(|(path, _)| path)
-            .collect(),
-        left_uncommitted: left.into_iter().take(left_cap).collect(),
+        changed_paths,
+        interface_changes,
+        contested_paths: contested.into_iter().map(|(p, _)| p).collect(),
+        left_uncommitted,
         omitted: 0,
     };
     omitted += within_bytes(&mut recent, RECENT_BYTES);
@@ -359,8 +294,7 @@ pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -
     recent
 }
 
-/// The length of `value` as a JSON string, quotes and escapes included, as
-/// the protocol encodes it.
+/// Encoded JSON string length of `value`, quotes and escapes included.
 pub(crate) fn json_len(value: &str) -> usize {
     2 + value
         .chars()
@@ -372,8 +306,7 @@ pub(crate) fn json_len(value: &str) -> usize {
         .sum::<usize>()
 }
 
-/// Room for a JSON object's field names, punctuation and numbers, beyond
-/// its strings: more than any of these objects uses.
+/// Overhead for a JSON object's field names, punctuation and numbers beyond its strings.
 const OBJECT_ROOM: usize = 160;
 const INTERFACE_CHANGE_ROOM: usize = 320;
 
@@ -384,55 +317,51 @@ fn interface_len(change: &RecentInterfaceChange) -> usize {
         + change
             .changes
             .iter()
-            .map(|change| {
+            .map(|c| {
                 INTERFACE_CHANGE_ROOM
-                    + [&change.name, &change.kind, &change.change]
+                    + [&c.name, &c.kind, &c.change]
                         .into_iter()
-                        .chain(change.before.as_ref())
-                        .chain(change.after.as_ref())
-                        .map(|text| json_len(text))
+                        .chain(c.before.as_ref())
+                        .chain(c.after.as_ref())
+                        .map(|t| json_len(t))
                         .sum::<usize>()
             })
             .sum::<usize>()
         + change
             .dependents
             .iter()
-            .map(|path| json_len(path) + 1)
+            .map(|p| json_len(p) + 1)
             .sum::<usize>()
 }
 
-/// Keep the section within `budget` encoded bytes, in its own order, and
-/// return how many items did not fit. An ended session keeps the files
-/// that fit, newest first, and is counted only when none do.
+/// Trim `recent` to fit `budget` encoded bytes in order, returning how many items were dropped.
 fn within_bytes(recent: &mut RecentChanges, budget: usize) -> usize {
     let mut used = OBJECT_ROOM + json_len(&recent.root);
     let mut omitted = 0;
-    let mut fits = |cost: usize| {
+    {
+        let mut fits = |cost: usize| {
+            if used + cost > budget {
+                omitted += 1;
+                false
+            } else {
+                used += cost;
+                true
+            }
+        };
+        recent
+            .changed_paths
+            .retain(|p| fits(OBJECT_ROOM + json_len(&p.path)));
+        recent.interface_changes.retain(|c| fits(interface_len(c)));
+        recent
+            .contested_paths
+            .retain(|p| fits(OBJECT_ROOM + json_len(&p.path)));
+    }
+    recent.left_uncommitted.retain_mut(|left| {
+        let mut cost = OBJECT_ROOM + json_len(&left.session_id);
         if used + cost > budget {
             omitted += 1;
-            false
-        } else {
-            used += cost;
-            true
-        }
-    };
-    recent
-        .changed_paths
-        .retain(|path| fits(OBJECT_ROOM + json_len(&path.path)));
-    recent
-        .interface_changes
-        .retain(|change| fits(interface_len(change)));
-    recent
-        .contested_paths
-        .retain(|path| fits(OBJECT_ROOM + json_len(&path.path)));
-    let mut omitted_sessions = 0;
-    recent.left_uncommitted.retain_mut(|left| {
-        let session = OBJECT_ROOM + json_len(&left.session_id);
-        if used + session > budget {
-            omitted_sessions += 1;
             return false;
         }
-        let mut cost = session;
         left.paths.retain(|path| {
             let next = json_len(path) + 1;
             if used + cost + next > budget {
@@ -442,13 +371,13 @@ fn within_bytes(recent: &mut RecentChanges, budget: usize) -> usize {
             true
         });
         if left.paths.is_empty() {
-            omitted_sessions += 1;
+            omitted += 1;
             return false;
         }
         used += cost;
         true
     });
-    omitted + omitted_sessions
+    omitted
 }
 
 #[cfg(test)]

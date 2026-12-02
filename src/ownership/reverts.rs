@@ -1,15 +1,7 @@
 //! A commit that removes lines a live peer added recently (issue #737).
 //!
-//! The commit guard and `commit --mine` follow lines not yet committed. Once a
-//! session commits its lines, `commit --mine` forgets their journal entries,
-//! so a later commit by another session that removed them (a stale copy
-//! written back, a patch carrying their reverse) went through unremarked.
-//! Here the hunks a commit would take are read for lines they remove that a
-//! live peer added: in a journaled write still kept, or in a commit it made
-//! with `commit --mine` among `HEAD`'s last moves, whose reflog names it.
-//! `commit --mine` holds such a commit once, naming the peer; made again, it
-//! goes through. A line with little text (a brace, a blank line) does not
-//! count, as so many writes add one.
+//! `commit --mine` holds such a commit once per peer; repeated, it goes
+//! through. Short lines (braces, blanks) are ignored.
 
 use super::attribution::{is_live, is_own, lines_of};
 use super::commit::diff;
@@ -23,9 +15,9 @@ use std::{
     time::Instant,
 };
 
-/// The moves of `HEAD` read for the commits peers made.
+/// Moves of `HEAD` read for commits peers made.
 const MAX_MOVES: usize = 64;
-/// A removed line counts when its text, trimmed, has at least this many bytes.
+/// Minimum trimmed byte length for a removed line to count as a revert.
 const MIN_TEXT: usize = 4;
 
 /// Lines a commit would remove that a live peer added.
@@ -47,7 +39,7 @@ impl Revert {
 
 /// Per path, per line key: the live peers that added that line.
 #[derive(Debug, Default)]
-pub(super) struct PeerLines(BTreeMap<String, BTreeMap<String, BTreeSet<String>>>);
+struct PeerLines(BTreeMap<String, BTreeMap<String, BTreeSet<String>>>);
 
 impl PeerLines {
     fn add(&mut self, path: &str, key: &str, session: &str) {
@@ -59,10 +51,9 @@ impl PeerLines {
             .insert(session.to_owned());
     }
 
-    /// The lines of `paths` that live peers of `me` added: in their journaled
-    /// writes, and in their `commit --mine` commits among `HEAD`'s last
-    /// moves. Lines `me`'s own writes added too are left out.
-    pub(super) fn read(
+    /// Lines of `paths` added by live peers in journal entries or recent `commit --mine`
+    /// commits, excluding lines `me` also added.
+    fn read(
         me: &str,
         root: &Path,
         paths: &[String],
@@ -72,31 +63,36 @@ impl PeerLines {
     ) -> Result<Self, crate::Error> {
         let peer = |session: &str| !is_own(me, session) && is_live(live, session);
         let mut lines = Self::default();
-        let wanted = |path: &str| paths.iter().any(|p| p == path);
-        for entry in entries.iter().filter(|e| wanted(&e.path)) {
-            if peer(&entry.session_id) {
-                for key in entry.lines.iter().flat_map(|l| &l.added) {
-                    lines.add(&entry.path, key, &entry.session_id);
-                }
+        for entry in entries
+            .iter()
+            .filter(|e| paths.iter().any(|p| p == &e.path) && peer(&e.session_id))
+        {
+            for key in entry.lines.iter().flat_map(|l| &l.added) {
+                lines.add(&entry.path, key, &entry.session_id);
             }
         }
         let limit = format!("-n{MAX_MOVES}");
-        let args = [
-            "log",
-            "--walk-reflogs",
-            "--format=%H %gs",
-            &limit,
-            "HEAD",
-            "--",
-        ];
-        let listed = git_bounded(root, &args, None, deadline, 1024 * 1024)?;
+        let listed = git_bounded(
+            root,
+            &[
+                "log",
+                "--walk-reflogs",
+                "--format=%H %gs",
+                &limit,
+                "HEAD",
+                "--",
+            ],
+            None,
+            deadline,
+            1024 * 1024,
+        )?;
         let mut seen = BTreeSet::new();
         let reflog = mine_reflog("");
         let literal: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
         for line in String::from_utf8_lossy(&listed).lines() {
             let Some((commit, session)) = line
                 .split_once(' ')
-                .and_then(|(commit, message)| Some((commit, message.strip_prefix(&reflog)?)))
+                .and_then(|(commit, msg)| Some((commit, msg.strip_prefix(&reflog)?)))
             else {
                 continue;
             };
@@ -124,9 +120,8 @@ impl PeerLines {
     }
 }
 
-/// Of `hunks` of `path`, those that remove a line with enough text that a
-/// peer in `peers` added: one `Revert` per hunk and peer.
-pub(super) fn reverted<'a>(
+/// Hunks of `path` that remove a non-trivial line added by a peer: one `Revert` per hunk and peer.
+fn reverted<'a>(
     path: &str,
     hunks: impl IntoIterator<Item = &'a Hunk>,
     peers: &PeerLines,
@@ -137,11 +132,14 @@ pub(super) fn reverted<'a>(
     let mut found = Vec::new();
     for hunk in hunks {
         // A zero-context hunk's body lists its removed lines first.
-        let texts = body_lines(&hunk.body);
         let mut sessions = BTreeSet::new();
-        for (key, line) in hunk.removed.iter().zip(texts) {
-            let text = line.get(1..).unwrap_or_default();
-            let text = text.split(|byte| *byte == b'\n').next().unwrap_or_default();
+        for (key, line) in hunk.removed.iter().zip(body_lines(&hunk.body)) {
+            let text = line
+                .get(1..)
+                .unwrap_or_default()
+                .split(|byte| *byte == b'\n')
+                .next()
+                .unwrap_or_default();
             if text.trim_ascii().len() >= MIN_TEXT
                 && let Some(added_by) = keys.get(key)
             {
@@ -157,24 +155,8 @@ pub(super) fn reverted<'a>(
     found
 }
 
-/// The lines of live peers that `staged`, the plan of `commit --mine` for
-/// `me`, would remove, when `me` has not been held for them already: then
-/// none. `Err` says why that could not be read.
+/// Live-peer lines that `staged` would remove, if `me` was not already held for them.
 pub(super) fn held(
-    state_dir: &Path,
-    root: &Path,
-    me: &str,
-    staged: &[(FileDiff, Choice)],
-    deadline: Instant,
-) -> Result<Vec<Revert>, crate::Error> {
-    let found = in_plan(state_dir, root, me, staged, deadline)?;
-    if found.is_empty() || told(state_dir, me, &found) {
-        return Ok(Vec::new());
-    }
-    Ok(found)
-}
-
-fn in_plan(
     state_dir: &Path,
     root: &Path,
     me: &str,
@@ -188,7 +170,7 @@ fn in_plan(
     let paths: Vec<String> = staged.iter().map(|(file, _)| file.path.clone()).collect();
     let entries = crate::journal::entries_for(state_dir, root, &paths);
     let peers = PeerLines::read(me, root, &paths, &entries, &live, deadline)?;
-    Ok(staged
+    let found: Vec<Revert> = staged
         .iter()
         .flat_map(|(file, choice)| {
             let hunks: Vec<&Hunk> = match choice {
@@ -197,21 +179,23 @@ fn in_plan(
             };
             reverted(&file.path, hunks, &peers)
         })
-        .collect())
-}
-
-/// Whether `me` was told of `reverts` already; if not, it is now.
-fn told(state_dir: &Path, me: &str, reverts: &[Revert]) -> bool {
-    let fields: Vec<String> = reverts
+        .collect();
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let fields: Vec<String> = found
         .iter()
         .map(|r| format!("{}\0{}\0{}", r.path, r.lines, r.session_id))
         .collect();
-    let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-    crate::journal::told(
+    let refs: Vec<&str> = fields.iter().map(String::as_str).collect();
+    if crate::journal::told(
         state_dir,
         me,
-        &crate::ids::wire_id("commit-revert-held", &fields),
-    )
+        &crate::ids::wire_id("commit-revert-held", &refs),
+    ) {
+        return Ok(Vec::new());
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

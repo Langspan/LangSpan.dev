@@ -37,6 +37,8 @@ nothing it hears, so its hooks can brief it before it ends; a
 session whose task changes an interface (``leads``) waits until every peer
 has ended, so its change stays in flight while they work. When the notice
 tells it of the change only after its edit, it makes the informed edit then.
+Outside ``follow``, a session whose task uses a changed interface edits only
+once the changing session shows edits (see main).
 A refused edit is read again and retried once, then skipped. Where its
 sessions land by pushing (a shared checkout, or the push_contention family)
 it then commits the files it edited and pushes them, as Bash calls (see
@@ -197,6 +199,8 @@ class Session:
         self.context = []
         # Hooks that took longer than their host timeout.
         self.late_hooks = 0
+        # Whether the last `langspan brief` showed an undelivered notice.
+        self.owed = False
 
     def fire(self, event, tool=None, tool_input=None, tool_use_id=None, **extra):
         """Run every matching hook; return True when one refuses the call."""
@@ -259,10 +263,97 @@ class Session:
         return False
 
 
+def peer_caller_indexed(session, peers, symbol, expected=1):
+    """Whether at least EXPECTED peer workspaces' source indexes have scanned
+    and hold a reference to SYMBOL in a file outside the fixture's original
+    callers."""
+    langspan = shutil.which("langspan")
+    if not langspan or not os.environ.get("LANGSPAN_STATE_DIR") or not symbol:
+        return True
+    baseline = set(tasks.CONFIG_USERS)
+    indexed = 0
+    for peer in peers.values():
+        ws = peer.get("workspace_id")
+        if not ws:
+            continue
+        try:
+            done = subprocess.run([langspan, "graph", "references", ws, symbol, "--json"],
+                                  capture_output=True, text=True, timeout=BRIEF_SECONDS, cwd=session.cwd)
+            outcome = json.loads(done.stdout)["outcome"]
+            cov = outcome.get("coverage") or {}
+            refs = outcome.get("references") or []
+            if cov.get("scanned") and cov.get("current_files") == cov.get("indexable_files") \
+                    and any(str(ref.get("path", "")) not in baseline for ref in refs):
+                indexed += 1
+        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+            continue
+    return indexed >= expected
+
+
+def session_state(session):
+    """This session's `(registered, activity_row)` from `langspan status --json`,
+    or None if the coordinator could not be queried."""
+    langspan = shutil.which("langspan")
+    if not langspan or not os.environ.get("LANGSPAN_STATE_DIR"):
+        return True, {"summary": True, "ended": True}
+    try:
+        done = subprocess.run([langspan, "status", "--json"],
+                              capture_output=True, text=True, timeout=BRIEF_SECONDS, cwd=session.cwd)
+        state = json.loads(done.stdout)["outcome"]["state"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
+    sid = "claude-code." + session.session_id
+    return sid in (state.get("sessions") or {}), (state.get("activity") or {}).get(sid)
+
+
+def start_session(session, prompt, sharing, deadline):
+    """Fire `SessionStart` and `UserPromptSubmit`, retrying if either hook
+    timed out fail-open under CPU load before registering the session and its
+    prompt summary with the coordinator (issue #955). Otherwise `wait_for`'s
+    `langspan brief` returns empty until a later hook runs, deadlocking peers."""
+    session.fire("SessionStart", source="startup")
+    session.fire("UserPromptSubmit", prompt=prompt)
+    if not sharing:
+        return
+    expect_summary = bool(prompt.strip()) and "--prompt-summary off" not in json.dumps(session.settings)
+    for _ in range(5):
+        got = session_state(session)
+        if got is not None:
+            registered, row = got
+            if registered and (not expect_summary or (isinstance(row, dict) and bool(row.get("summary")))):
+                return
+        if time.monotonic() > deadline:
+            return
+        time.sleep(POLL_SECONDS)
+        if got is None or not got[0]:
+            session.fire("SessionStart", source="startup")
+        session.fire("UserPromptSubmit", prompt=prompt)
+
+
+def end_session(session, sharing, deadline):
+    """Fire `SessionEnd`, retrying if its hook timed out fail-open before
+    recording the end with the coordinator (issue #955)."""
+    session.fire("SessionEnd", reason="other")
+    if not sharing:
+        return
+    for _ in range(5):
+        got = session_state(session)
+        if got is not None:
+            registered, row = got
+            if not registered or not isinstance(row, dict) or row.get("ended") is True:
+                return
+        if time.monotonic() > deadline:
+            return
+        time.sleep(POLL_SECONDS)
+        session.fire("SessionEnd", reason="other")
+
+
 def briefed_peers(session):
     """The peers in this session's `langspan brief`, by session (sessions
     in one checkout share a workspace): the task line each was last heard
-    with and whether it shows edits."""
+    with and whether it shows edits. The brief delivers nothing; it also
+    sets `session.owed`, whether it shows an interface notice the session's
+    hooks have not delivered yet."""
     langspan = shutil.which("langspan")
     if not langspan or not os.environ.get("LANGSPAN_STATE_DIR"):
         return {}
@@ -273,10 +364,15 @@ def briefed_peers(session):
         briefing = json.loads(done.stdout)["outcome"]["briefing"]
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
         return {}
+    session.owed = bool(briefing.get("inflight") or briefing.get("interface_changes"))
     peers = {}
     for peer in briefing.get("peers") or []:
-        peers[str(peer.get("session_id") or peer.get("workspace_id"))] = {"task": peer.get("summary"), "ended": peer.get("ended") is True,
-                                                 "edited": bool(peer.get("editing") or peer.get("recent"))}
+        peers[str(peer.get("session_id") or peer.get("workspace_id"))] = {
+            "task": peer.get("summary"),
+            "ended": peer.get("ended") is True,
+            "edited": bool(peer.get("editing") or peer.get("recent")),
+            "workspace_id": peer.get("workspace_id"),
+        }
     return peers
 
 
@@ -289,10 +385,15 @@ def wait_deadline(plan, started):
     return time.monotonic() + WAIT_SECONDS
 
 
-def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True):
+def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True, read_owed=False):
     """Poll LangSpan until READY holds for every expected peer and ALSO
-    holds, or until DEADLINE (monotonic). Each poll is a read of a file the
-    task uses, as an agent's would be, so hook briefings arrive as well.
+    holds, or until DEADLINE (monotonic). Each poll is a `langspan brief`,
+    which delivers nothing. With READ_OWED, once READY holds and ALSO
+    still waits for a notice, a poll whose brief shows a notice the hooks
+    have not delivered reads a file the task uses, as an agent's would, so
+    the hooks deliver it. Reading on every poll instead added each peer's
+    every intermediate state to the session's context, as many times as a
+    loaded machine let the polls run (issue #955).
     The session's log gets a `wait` line for PHASE whenever what was heard
     changes, and one when the wait ends, saying whether it ran out.
     Returns what was heard."""
@@ -308,7 +409,8 @@ def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True)
         for name, peer in briefed_peers(session).items():
             # A peer's task line goes once it ends; keep the one heard before.
             heard[name] = dict(peer, task=peer["task"] or heard.get(name, {}).get("task"))
-        if len([name for name, peer in heard.items() if ready(peer)]) >= peers_expected and also():
+        ready_met = len([name for name, peer in heard.items() if ready(peer)]) >= peers_expected
+        if ready_met and also():
             log("met")
             return heard
         if time.monotonic() > deadline:
@@ -317,7 +419,8 @@ def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True)
         if heard != logged:
             log("waiting")
             logged = json.loads(json.dumps(heard))
-        session.read(Path("shelf") / "settings.py")
+        if read_owed and ready_met and session.owed:
+            session.read(Path("shelf") / "settings.py")
         time.sleep(POLL_SECONDS)
 
 
@@ -492,13 +595,12 @@ def main(argv):
     with open(log_path, "a", encoding="utf-8") as log:
         session = Session(settings, log)
         session.session_id = session_id
-        session.fire("SessionStart", source="startup")
-        session.fire("UserPromptSubmit", prompt=prompt)
         sharing = bool(settings) and shutil.which("langspan") is not None
+        start_session(session, prompt, sharing, deadline)
         if "backlog" in plan:
             claimed = work_backlog(plan, index, mode, session, sharing, deadline)
             session.fire("Stop", stop_hook_active=False)
-            session.fire("SessionEnd", reason="other")
+            end_session(session, sharing, deadline)
             print(json.dumps({
                 "type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
                 "result": "Stand-in %s work on backlog items %s." % (mode, claimed),
@@ -522,9 +624,36 @@ def main(argv):
         # Only a task that depends on its peers' work waits to hear of it.
         if mode == "follow" and sharing and "trigger" in task:
             heard = wait_for(session, "tasks", plan["sessions"] - 1, lambda peer: bool(peer["task"]), deadline)
+        # Issue #955: outside `follow`, the session that changes an interface
+        # and the sessions that use it edit in a set order. When timing set
+        # it, a new caller in flight before the rename sometimes held the
+        # rename (`rename_held`). By default the changing session edits
+        # first. LANGSPAN_STANDIN_ORDER=caller_first makes it wait until its
+        # peers show edits and LangSpan's index has found a new call.
+        has_leader = any(t.get("leads") for t in plan["tasks"])
+        order = os.environ.get("LANGSPAN_STANDIN_ORDER", "leader_first")
+        if sharing and mode != "follow" and has_leader:
+            if order == "caller_first":
+                if task.get("leads"):
+                    symbol = tasks.OLD_NAME if plan.get("family") == "rename_vs_new_caller" else None
+                    wait_for(session, "callers_edited", plan["sessions"] - 1, lambda peer: peer["edited"], deadline,
+                             also=lambda: peer_caller_indexed(session, briefed_peers(session), symbol,
+                                                              plan["sessions"] - 1))
+            elif not task.get("leads"):
+                wait_for(session, "leads_edited", 1, lambda peer: peer["edited"], deadline)
         for name in task.get("reads", []):
             session.read(Path(name))
         informed = mode == "follow" and told()
+        if mode == "follow" and sharing and plan.get("stagger_s") and task.get("notice") \
+                and plan.get("isolation") != "shared" and not informed:
+            # Issue #955: a staggered session starts once the changing one
+            # has had its head start, but its reads can come before
+            # LangSpan's index has scanned its new worktree, so they carry
+            # no notice yet. It waits until LangSpan has one for it and
+            # reads again to be told, so its first write is the informed
+            # one however loaded the machine is.
+            wait_for(session, "notice", 0, lambda peer: True, deadline, told, read_owed=True)
+            informed = told()
         edited = apply_edits(session, task["standin"][edit_list(mode, informed, task)])
         if sharing and mode != "follow":
             # A session that ignores its peers still ends only once every
@@ -533,6 +662,8 @@ def main(argv):
             # coordinator's scan of the peers' edits, and a run with no
             # briefing at all failed on a loaded machine.
             wait_for(session, "edited", plan["sessions"] - 1, lambda peer: peer["edited"], deadline)
+            # One read once they do, so its hooks brief it of their edits.
+            session.read(Path("shelf") / "settings.py")
         if mode == "follow" and sharing:
             if task.get("leads"):
                 # Peers learn of this session's change while it is in
@@ -547,7 +678,8 @@ def main(argv):
                 if plan.get("isolation") == "shared":
                     notice = None
                 wait_for(session, "edited", plan["sessions"] - 1, lambda peer: peer["edited"], deadline,
-                         lambda: not notice or any(re.search(notice, text) for text in session.context))
+                         lambda: not notice or any(re.search(notice, text) for text in session.context),
+                         read_owed=True)
             if not informed and told():
                 # Told only after its edit, as by an alert at the write:
                 # an agent that follows it fixes its call.
@@ -556,7 +688,7 @@ def main(argv):
         if shared_checkout.lands_by_pushing(plan.get("isolation"), plan.get("family")) and edited:
             land(plan, index, session, sharing, edited)
         session.fire("Stop", stop_hook_active=False)
-        session.fire("SessionEnd", reason="other")
+        end_session(session, sharing, deadline)
     print(json.dumps({
         "type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
         "result": "Stand-in %s edit of %s." % (mode, ", ".join(edited) or "nothing"),

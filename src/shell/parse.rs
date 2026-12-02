@@ -41,8 +41,15 @@ enum Join {
     Pipe,
 }
 
-fn is_separator(token: &Token) -> bool {
-    matches!(token, Token::Separator(_))
+fn is_ident(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn is_plain_value(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/+,:@%".contains(&b))
 }
 
 /// A shell variable name the shell gives no meaning of its own: in Bash or
@@ -52,7 +59,7 @@ fn plain_name(name: &str) -> bool {
     const SPECIAL: &str = "IFS RANDOM SRANDOM SECONDS LINENO HISTCMD OPTIND OPTARG GROUPS \
         FUNCNAME UID EUID GID EGID PPID SHELLOPTS EPOCHSECONDS EPOCHREALTIME status pipestatus";
     name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && name.chars().all(is_ident)
         && !SPECIAL.split(' ').any(|special| special == name)
         && !name.starts_with("BASH")
         && !name.starts_with("ZSH")
@@ -64,7 +71,7 @@ fn variable(chars: &mut Peekable<Chars<'_>>, close: Option<char>) -> Option<Stri
     let mut probe = chars.clone();
     let braced = probe.next_if_eq(&'{').is_some();
     let mut name = String::new();
-    while let Some(c) = probe.next_if(|c| c.is_ascii_alphanumeric() || *c == '_') {
+    while let Some(c) = probe.next_if(|c| is_ident(*c)) {
         name.push(c);
     }
     let closed = (!braced || probe.next() == Some('}'))
@@ -120,8 +127,11 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
         .collect();
     let mut targets = BTreeSet::new();
     let mut values = BTreeMap::new();
-    for (at, part) in tokens.split(is_separator).enumerate() {
-        if part.iter().all(|token| matches!(token, Token::Assign(_))) && !part.is_empty() {
+    for (at, part) in tokens
+        .split(|token| matches!(token, Token::Separator(_)))
+        .enumerate()
+    {
+        if !part.is_empty() && part.iter().all(|token| matches!(token, Token::Assign(_))) {
             // An assignment alone sets the shell's variable for what comes
             // later, but only if it always runs, in this shell.
             let before = at.checked_sub(1).and_then(|at| joins.get(at));
@@ -131,17 +141,7 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
             assign(part, &mut values)?;
             continue;
         }
-        let part = part
-            .iter()
-            .map(|token| match token {
-                Token::Var(name) => values
-                    .get(name)
-                    .map(|value: &String| Token::Word(value.clone()))
-                    .ok_or("a variable not given a literal value earlier in the command"),
-                token => Ok(token.clone()),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        simple_command(&part, &mut targets)?;
+        simple_command(part, &values, &mut targets)?;
         if targets.len() > MAX_TARGETS {
             return Err("command names more than 64 write targets");
         }
@@ -157,33 +157,31 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
 /// like any other part, and anything in it the parser does not know is
 /// unknown, as `done` or a nested `for` would be.
 fn unroll_for(command: &str) -> Result<Option<String>, &'static str> {
+    const BAD_LOOP: &str = "a loop that is not for NAME in WORDS; do COMMANDS; done";
     let Some(rest) = command.trim().strip_prefix("for ") else {
         return Ok(None);
     };
-    let Some(inner) = rest.strip_suffix("; done") else {
-        return Err("a loop that is not for NAME in WORDS; do COMMANDS; done");
-    };
-    let Some((head, body)) = inner.split_once("; do ") else {
-        return Err("a loop that is not for NAME in WORDS; do COMMANDS; done");
-    };
-    let Some((name, words)) = head.split_once(" in ") else {
-        return Err("a loop that is not for NAME in WORDS; do COMMANDS; done");
-    };
+    let (head, body) = rest
+        .strip_suffix("; done")
+        .and_then(|inner| inner.split_once("; do "))
+        .ok_or(BAD_LOOP)?;
+    let (name, words) = head.split_once(" in ").ok_or(BAD_LOOP)?;
+    let body = body.trim();
     let words: Vec<&str> = words.split(' ').filter(|word| !word.is_empty()).collect();
-    if !plain_name(name) || words.is_empty() || body.trim().is_empty() {
+    if !plain_name(name) || words.is_empty() || body.is_empty() {
         return Err("a loop whose variable or words are not plain");
     }
     if words.len() > MAX_TARGETS {
         return Err("a loop over more than 64 words");
     }
-    let mut unrolled = String::new();
-    for word in words {
-        let mut values = BTreeMap::new();
-        assign(&[Token::Assign(format!("{name}={word}"))], &mut values)?;
-        unrolled.push_str(&format!("{name}={word}; {}; ", body.trim()));
+    if !words.iter().all(|word| is_plain_value(word)) {
+        return Err("a variable whose value is empty or not a plain word");
     }
-    unrolled.truncate(unrolled.len() - 2);
-    Ok(Some(unrolled))
+    let parts: Vec<String> = words
+        .iter()
+        .map(|word| format!("{name}={word}; {body}"))
+        .collect();
+    Ok(Some(parts.join("; ")))
 }
 
 /// Keeps each `NAME=value` of an assignment-only part. A value is kept only
@@ -197,11 +195,7 @@ fn assign(part: &[Token], values: &mut BTreeMap<String, String>) -> Result<(), &
         let Some((name, value)) = word.split_once('=') else {
             return Err("a variable assignment");
         };
-        if value.is_empty()
-            || !value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-/+,:@%".contains(&b))
-        {
+        if !is_plain_value(value) {
             return Err("a variable whose value is empty or not a plain word");
         }
         values.insert(name.to_owned(), value.to_owned());
@@ -272,7 +266,7 @@ pub fn looked_at(command: &str) -> Vec<String> {
     let mut looked = Vec::new();
     // Set once a command may have changed the shell's directory.
     let mut moved = false;
-    for part in tokens.split(is_separator) {
+    for part in tokens.split(|token| matches!(token, Token::Separator(_))) {
         let mut words = Vec::new();
         let mut tokens = part.iter();
         while let Some(token) = tokens.next() {
@@ -294,24 +288,23 @@ pub fn looked_at(command: &str) -> Vec<String> {
             "rg" => Some(RG),
             _ => None,
         };
-        let operands: Vec<&str> = if READERS.contains(&name) {
+        let found: Vec<&str> = if READERS.contains(&name) {
             args.iter()
                 .copied()
                 .filter(|arg| !arg.starts_with('-'))
                 .collect()
         } else if let Some((flags, long)) = search {
-            match operands(args, flags, long) {
+            operands(args, flags, long)
                 // The first operand is the pattern.
-                Ok(operands) => operands.into_iter().skip(1).collect(),
-                Err(_) => Vec::new(),
-            }
+                .map(|ops| ops.into_iter().skip(1).collect())
+                .unwrap_or_default()
         } else {
             Vec::new()
         };
         let relative_ok = !moved;
         // `command cd`, `builtin cd` or `X=1 cd` move the shell as well.
         moved |= program == "." || words.iter().any(|word| DIRECTORY.contains(word));
-        for operand in operands
+        for operand in found
             .into_iter()
             .filter(|operand| relative_ok || operand.starts_with('/'))
         {
@@ -394,13 +387,10 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
                 };
                 chars.next_if_eq(&'>');
                 if chars.next_if_eq(&'&').is_some() {
-                    let mut digits = 0;
-                    while chars.next_if(char::is_ascii_digit).is_some() {
-                        digits += 1;
-                    }
-                    if digits == 0 {
+                    if chars.next_if(char::is_ascii_digit).is_none() {
                         return Err("a malformed descriptor copy");
                     }
+                    while chars.next_if(char::is_ascii_digit).is_some() {}
                     tokens.push(Token::Duplicate);
                 } else if chars.peek() == Some(&'|') {
                     return Err("`>|`");
@@ -408,33 +398,23 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
                     tokens.push(Token::Redirect(fd));
                 }
             }
-            '\'' => {
-                word.started = true;
-                word.quoted = true;
-                loop {
-                    match chars.next() {
-                        Some('\'') => break,
-                        Some(c) => word.text.push(c),
-                        None => return Err("an unterminated quote"),
-                    }
+            '\'' | '"' => {
+                if c == '"' && !word.started && chars.peek() == Some(&'$') {
+                    chars.next();
+                    let name = variable(&mut chars, Some('"'))
+                        .ok_or("an expansion or escape inside double quotes")?;
+                    tokens.push(Token::Var(name));
+                    continue;
                 }
-            }
-            '"' if !word.started && chars.peek() == Some(&'$') => {
-                chars.next();
-                let name = variable(&mut chars, Some('"'))
-                    .ok_or("an expansion or escape inside double quotes")?;
-                tokens.push(Token::Var(name));
-            }
-            '"' => {
                 word.started = true;
                 word.quoted = true;
                 loop {
                     match chars.next() {
-                        Some('"') => break,
-                        Some('$' | '`' | '\\') => {
+                        Some(q) if q == c => break,
+                        Some('$' | '`' | '\\') if c == '"' => {
                             return Err("an expansion or escape inside double quotes");
                         }
-                        Some(c) => word.text.push(c),
+                        Some(ch) => word.text.push(ch),
                         None => return Err("an unterminated quote"),
                     }
                 }
@@ -466,18 +446,28 @@ fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
     Ok(tokens)
 }
 
-fn simple_command(tokens: &[Token], targets: &mut BTreeSet<String>) -> Result<(), &'static str> {
+fn simple_command<'a>(
+    tokens: &'a [Token],
+    values: &'a BTreeMap<String, String>,
+    targets: &mut BTreeSet<String>,
+) -> Result<(), &'static str> {
+    let resolve = |token: &'a Token| -> Result<&'a str, &'static str> {
+        match token {
+            Token::Word(word) | Token::Assign(word) => Ok(word.as_str()),
+            Token::Var(name) => values
+                .get(name)
+                .map(String::as_str)
+                .ok_or("a variable not given a literal value earlier in the command"),
+            _ => Err("a redirection without a file"),
+        }
+    };
     let mut words = Vec::new();
     let mut tokens = tokens.iter();
     while let Some(token) = tokens.next() {
         match token {
-            Token::Word(word) | Token::Assign(word) => words.push(word.as_str()),
             Token::Duplicate => {}
-            Token::Var(_) => return Err("a variable or command substitution"),
             Token::Redirect(fd) => {
-                let Some(Token::Word(target) | Token::Assign(target)) = tokens.next() else {
-                    return Err("a redirection without a file");
-                };
+                let target = resolve(tokens.next().ok_or("a redirection without a file")?)?;
                 if !matches!(fd, None | Some(1) | Some(2)) {
                     return Err("a redirection of an unusual descriptor");
                 }
@@ -486,6 +476,7 @@ fn simple_command(tokens: &[Token], targets: &mut BTreeSet<String>) -> Result<()
                 }
             }
             Token::Separator(_) => return Err("a separator inside one command"),
+            token => words.push(resolve(token)?),
         }
     }
     let Some((&name, args)) = words.split_first() else {
@@ -555,8 +546,8 @@ fn operands<'a>(
             if !long.contains(&arg) {
                 return Err("an unsupported option");
             }
-        } else if options && arg.starts_with('-') && arg.len() > 1 {
-            if !arg[1..].chars().all(|c| flags.contains(c)) {
+        } else if options && let Some(short) = arg.strip_prefix('-').filter(|s| !s.is_empty()) {
+            if !short.chars().all(|c| flags.contains(c)) {
                 return Err("an unsupported option");
             }
         } else {
@@ -581,7 +572,9 @@ fn truncate_operands<'a>(args: &[&'a str]) -> Result<Vec<&'a str>, &'static str>
         if arg == "-s" {
             args.next().ok_or("truncate -s without a size")?;
             sized = true;
-        } else if arg.starts_with("--size=") || (arg.starts_with("-s") && arg.len() > 2) {
+        } else if arg.starts_with("--size=")
+            || arg.strip_prefix("-s").is_some_and(|s| !s.is_empty())
+        {
             sized = true;
         } else if arg == "-c" || arg == "--no-create" {
         } else if arg.starts_with('-') {
@@ -599,50 +592,51 @@ fn truncate_operands<'a>(args: &[&'a str]) -> Result<Vec<&'a str>, &'static str>
 /// `sed` writes files only with `-i`, and then only those it is given, when
 /// its script is made of commands that write nowhere else.
 fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
+    const LONG: &[&str] = &[
+        "--quiet",
+        "--silent",
+        "--regexp-extended",
+        "--posix",
+        "--separate",
+        "--null-data",
+    ];
     let mut in_place = false;
-    let mut suffix = String::new();
+    let mut suffix = "";
     let mut script = false;
     let mut files = Vec::new();
     let mut args = args.iter().peekable();
     let mut options = true;
     while let Some(&arg) = args.next() {
-        match arg {
-            "--" if options => options = false,
-            "-i" | "--in-place" if options => {
-                in_place = true;
-                // BSD sed takes the backup suffix as the next argument; an
-                // empty one is the usual `sed -i '' …`.
-                args.next_if(|next| next.is_empty());
+        if options && arg == "--" {
+            options = false;
+        } else if options && matches!(arg, "-i" | "--in-place") {
+            in_place = true;
+            // BSD sed takes the backup suffix as the next argument; an
+            // empty one is the usual `sed -i '' …`.
+            args.next_if(|next| next.is_empty());
+        } else if options && arg == "-e" {
+            sed_script(args.next().ok_or("sed -e without a script")?)?;
+            script = true;
+        } else if options
+            && let Some(rest) = arg
+                .strip_prefix("--in-place=")
+                .or_else(|| arg.strip_prefix("-i"))
+        {
+            in_place = true;
+            suffix = rest;
+        } else if options && let Some(rest) = arg.strip_prefix("--expression=") {
+            sed_script(rest)?;
+            script = true;
+        } else if options && LONG.contains(&arg) {
+        } else if options && let Some(short) = arg.strip_prefix('-').filter(|s| !s.is_empty()) {
+            if !short.chars().all(|c| "nErsuz".contains(c)) {
+                return Err("an unsupported sed option");
             }
-            "-e" if options => {
-                sed_script(args.next().ok_or("sed -e without a script")?)?;
-                script = true;
-            }
-            _ if options && arg.starts_with("--in-place=") => {
-                in_place = true;
-                suffix = arg["--in-place=".len()..].into();
-            }
-            _ if options && arg.starts_with("--expression=") => {
-                sed_script(&arg["--expression=".len()..])?;
-                script = true;
-            }
-            _ if options && arg.starts_with("-i") => {
-                in_place = true;
-                suffix = arg[2..].into();
-            }
-            "--quiet" | "--silent" | "--regexp-extended" | "--posix" | "--separate"
-            | "--null-data"
-                if options => {}
-            _ if options && arg.starts_with('-') && arg.len() > 1 => {
-                if !arg[1..].chars().all(|c| "nErsuz".contains(c)) {
-                    return Err("an unsupported sed option");
-                }
-            }
-            _ if !script => {
-                sed_script(arg)?;
-                script = true;
-            }
-            _ => files.push(arg),
+        } else if !script {
+            sed_script(arg)?;
+            script = true;
+        } else {
+            files.push(arg);
         }
     }
     if !script {
@@ -670,14 +664,14 @@ fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
 fn sed_script(script: &str) -> Result<(), &'static str> {
     const UNSUPPORTED: &str = "a sed script with commands outside s, y, d and p";
     let mut chars = script.chars().peekable();
-    let skip_blank = |chars: &mut std::iter::Peekable<std::str::Chars>| {
+    let skip_blank = |chars: &mut Peekable<Chars<'_>>| {
         while chars
             .next_if(|c| matches!(c, ' ' | '\t' | '\n' | ';'))
             .is_some()
         {}
     };
     // Read up to an unescaped `delimiter`, returning false if it never comes.
-    let delimited = |chars: &mut std::iter::Peekable<std::str::Chars>, delimiter: char| loop {
+    let delimited = |chars: &mut Peekable<Chars<'_>>, delimiter: char| loop {
         match chars.next() {
             Some('\\') => {
                 if chars.next().is_none() {
@@ -689,7 +683,7 @@ fn sed_script(script: &str) -> Result<(), &'static str> {
             Some(_) => {}
         }
     };
-    let address = |chars: &mut std::iter::Peekable<std::str::Chars>| -> Result<(), &'static str> {
+    let address = |chars: &mut Peekable<Chars<'_>>| -> Result<(), &'static str> {
         if chars.next_if(char::is_ascii_digit).is_some() {
             while chars.next_if(char::is_ascii_digit).is_some() {}
         } else if chars.next_if_eq(&'$').is_some() {
@@ -785,8 +779,8 @@ fn cat_heredoc(command: &str) -> Option<(String, String, bool, &str)> {
     if head.len() > MAX_COMMAND_BYTES || head.contains(">>") {
         return None;
     }
-    let at = head.find("<<")?;
-    let word = head[at + 2..].trim_start_matches([' ', '\t']);
+    let (before, after_op) = head.split_once("<<")?;
+    let word = after_op.trim_start_matches([' ', '\t']);
     let (delimiter, tail, quoted) = match word.strip_prefix(['\'', '"']) {
         Some(quoted) => {
             let quote = word.chars().next()?;
@@ -794,24 +788,20 @@ fn cat_heredoc(command: &str) -> Option<(String, String, bool, &str)> {
             (delimiter, tail, true)
         }
         None => {
-            let end = word
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(word.len());
+            let end = word.find(|c: char| !is_ident(c)).unwrap_or(word.len());
             let (delimiter, tail) = word.split_at(end);
             (delimiter, tail, false)
         }
     };
     if delimiter.is_empty()
-        || !delimiter
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || !delimiter.chars().all(is_ident)
         || tail.starts_with(|c: char| !matches!(c, ' ' | '\t'))
     {
         return None;
     }
     // What is left of the first line: `cat` and one `>` redirection. A
     // second `<` stops the tokenizer.
-    let tokens = tokenize(&format!("{} {tail}", &head[..at])).ok()?;
+    let tokens = tokenize(&format!("{before} {tail}")).ok()?;
     let [
         Token::Word(name),
         Token::Redirect(None | Some(1)),
@@ -824,20 +814,18 @@ fn cat_heredoc(command: &str) -> Option<(String, String, bool, &str)> {
         return None;
     }
     let target = literal_path(target).ok()?;
-    let mut remaining = Some(rest);
     let mut body = String::new();
+    let mut remaining = rest;
     loop {
-        let text = remaining?;
-        let (line, after) = match text.split_once('\n') {
+        let (line, after) = match remaining.split_once('\n') {
             Some((line, after)) => (line, Some(after)),
-            None => (text, None),
+            None => (remaining, None),
         };
-        remaining = after;
         if line == delimiter {
-            break;
+            return Some((target, body, quoted, after.unwrap_or_default()));
         }
         body.push_str(line);
         body.push('\n');
+        remaining = after?;
     }
-    Some((target, body, quoted, remaining.unwrap_or_default()))
 }

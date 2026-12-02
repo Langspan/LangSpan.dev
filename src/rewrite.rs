@@ -18,9 +18,9 @@ use std::{
 };
 
 /// Renames reported for one combination, at most.
-pub const MAX_RENAMES: usize = 16;
+pub(crate) const MAX_RENAMES: usize = 16;
 /// Uses reported for one rename, at most.
-pub const MAX_USES: usize = 32;
+const MAX_USES: usize = 32;
 /// Source files the target changed that are compared, at most.
 const MAX_CHANGED_SOURCES: usize = 64;
 /// Files the target still mentions an old name in that are parsed, at most.
@@ -80,41 +80,41 @@ pub struct Notes {
 }
 
 /// The renames found for one branch, or why they could not all be looked for.
-pub struct Found {
-    pub renames: Vec<IdentifierRename>,
-    pub incomplete: Option<String>,
+#[derive(Default)]
+pub(crate) struct Found {
+    pub(crate) renames: Vec<IdentifierRename>,
+    pub(crate) incomplete: Option<String>,
 }
 
 impl Found {
     fn incomplete(why: String) -> Self {
         Self {
-            renames: Vec::new(),
             incomplete: Some(why),
+            ..Self::default()
         }
     }
 }
 
 /// A private directory, removed when dropped.
-pub struct Scratch(PathBuf);
+pub(crate) struct Scratch(PathBuf);
 
 static SCRATCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl Scratch {
-    pub fn new() -> Result<Self, String> {
+    pub(crate) fn new() -> Result<Self, String> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
         let dir = std::env::temp_dir().join(format!(
-            "langspan-rewrite-{}-{}-{}",
+            "langspan-rewrite-{}-{}-{nanos}",
             std::process::id(),
             SCRATCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
         ));
         crate::local::new_private_directory(&dir)
             .map_err(|e| format!("cannot create a temporary directory: {e}"))?;
         Ok(Self(dir))
     }
-    pub fn file(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    pub(crate) fn file(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
         let path = self.0.join(name);
         fs::write(&path, bytes).map_err(|e| format!("cannot write a temporary file: {e}"))?;
         Ok(path)
@@ -151,16 +151,13 @@ fn blob(
         deadline,
         64,
     )?)?;
-    if size
-        .trim()
-        .parse::<usize>()
-        .map_or(true, |size| size > limit)
-    {
-        return Err(format!("{path:?} is larger than {limit} bytes"));
+    if size.trim().parse::<usize>().is_ok_and(|n| n <= limit) {
+        git::output(root, &["cat-file", "blob", &object], deadline, limit)
+            .map(Some)
+            .map_err(String::from)
+    } else {
+        Err(format!("{path:?} is larger than {limit} bytes"))
     }
-    git::output(root, &["cat-file", "blob", &object], deadline, limit)
-        .map(Some)
-        .map_err(String::from)
 }
 
 /// The structure of `path` at `commit`, with body digests. `Ok(None)` when
@@ -202,7 +199,9 @@ pub(crate) fn word_matches<'a>(text: &'a str, name: &'a str) -> impl Iterator<It
     let word = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(name).filter_map(move |(at, _)| {
         let end = at + name.len();
-        (!text[..at].ends_with(word) && !text[end..].starts_with(word)).then_some(at)
+        let left = !text.get(..at).is_some_and(|s| s.ends_with(word));
+        let right = !text.get(end..).is_some_and(|s| s.starts_with(word));
+        (left && right).then_some(at)
     })
 }
 
@@ -211,11 +210,15 @@ fn replace_words(line: &str, from: &str, to: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut last = 0;
     for at in word_matches(line, from) {
-        out.push_str(&line[last..at]);
+        if let Some(before) = line.get(last..at) {
+            out.push_str(before);
+        }
         out.push_str(to);
         last = at + from.len();
     }
-    out.push_str(&line[last..]);
+    if let Some(tail) = line.get(last..) {
+        out.push_str(tail);
+    }
     out
 }
 
@@ -234,26 +237,21 @@ fn added_lines(
     branch: &str,
     deadline: Instant,
 ) -> Result<Vec<Added>, String> {
-    let bytes = git::output(
-        root,
-        &[
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
-            "--no-renames",
-            "-U0",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            base,
-            branch,
-        ],
-        deadline,
-        MAX_DIFF_BYTES,
-    )
-    .map_err(|_| {
+    let args = [
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--no-renames",
+        "-U0",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        base,
+        branch,
+    ];
+    let bytes = git::output(root, &args, deadline, MAX_DIFF_BYTES).map_err(|_| {
         format!("the branch's changes could not be read (larger than {MAX_DIFF_BYTES} bytes, or Git failed)")
     })?;
     parse_added(&String::from_utf8_lossy(&bytes))
@@ -290,13 +288,12 @@ fn parse_added(diff: &str) -> Result<Vec<Added>, String> {
                 return Err(UNREADABLE.into());
             }
         } else if let Some(rest) = line.strip_prefix("+++ ") {
-            path = if rest == "/dev/null" {
-                None
-            } else {
-                let name = header_path(rest)
-                    .ok_or_else(|| format!("a changed path could not be read: {rest:?}"))?;
-                Some(name)
-            };
+            path = (rest != "/dev/null")
+                .then(|| {
+                    header_path(rest)
+                        .ok_or_else(|| format!("a changed path could not be read: {rest:?}"))
+                })
+                .transpose()?;
         } else if line.starts_with("diff --git ") {
             path = None;
         } else if let Some(header) = line.strip_prefix("@@ -") {
@@ -309,8 +306,6 @@ fn parse_added(diff: &str) -> Result<Vec<Added>, String> {
             };
             (next, old_left, new_left) = (new.0, old.1, new.1);
         }
-        // Anything else outside a hunk ("index", "---", "Binary files",
-        // "\ No newline at end of file") says nothing about added lines.
     }
     Ok(added)
 }
@@ -322,8 +317,11 @@ fn parse_added(diff: &str) -> Result<Vec<Added>, String> {
 /// holds a space. `None` when it is not one of these, or not UTF-8.
 fn header_path(header: &str) -> Option<String> {
     let Some(quoted) = header.strip_prefix('"') else {
-        let name = header.strip_suffix('\t').unwrap_or(header);
-        return name.strip_prefix("b/").map(str::to_owned);
+        return header
+            .strip_suffix('\t')
+            .unwrap_or(header)
+            .strip_prefix("b/")
+            .map(str::to_owned);
     };
     let mut bytes = Vec::with_capacity(quoted.len());
     let mut chars = quoted.as_bytes().iter();
@@ -340,33 +338,28 @@ fn header_path(header: &str) -> Option<String> {
                 b'r' => b'\r',
                 b'"' => b'"',
                 b'\\' => b'\\',
-                first @ b'0'..=b'3' => {
-                    let mut value = first - b'0';
-                    for _ in 0..2 {
-                        let digit = *chars.next()?;
-                        if !(b'0'..=b'7').contains(&digit) {
-                            return None;
-                        }
-                        value = value * 8 + (digit - b'0');
-                    }
-                    value
-                }
+                first @ b'0'..=b'3' => (0..2).try_fold(first - b'0', |acc, _| {
+                    let digit = *chars.next()?;
+                    (b'0'..=b'7')
+                        .contains(&digit)
+                        .then_some(acc * 8 + (digit - b'0'))
+                })?,
                 _ => return None,
             }),
             byte => bytes.push(byte),
         }
     }
     // Nothing follows the closing quote but Git's optional tab.
-    if !matches!(chars.as_slice(), b"" | b"\t") {
-        return None;
-    }
-    let name = String::from_utf8(bytes).ok()?;
-    name.strip_prefix("b/").map(str::to_owned)
+    matches!(chars.as_slice(), b"" | b"\t")
+        .then(|| String::from_utf8(bytes).ok())
+        .flatten()?
+        .strip_prefix("b/")
+        .map(str::to_owned)
 }
 
 /// The renames the target made between `base` and `target` that `branch`'s
 /// added lines (between `base` and `branch`) still mention. See ADR 0007.
-pub fn find(
+pub(crate) fn find(
     root: &Path,
     base: &str,
     target: &str,
@@ -374,23 +367,19 @@ pub fn find(
     branch: &str,
     deadline: Instant,
 ) -> Result<Found, String> {
-    let listing = utf8(git::output(
-        root,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--name-only",
-            "-z",
-            "--no-renames",
-            base,
-            target,
-        ],
-        deadline,
-        1024 * 1024,
-    )?)?;
+    let args = [
+        "diff",
+        "--no-ext-diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        base,
+        target,
+    ];
+    let listing = utf8(git::output(root, &args, deadline, 1024 * 1024)?)?;
     let sources: Vec<(&str, Language)> = listing
         .split('\0')
-        .filter_map(|path| Language::for_path(path).map(|language| (path, language)))
+        .filter_map(|path| Language::for_path(path).map(|lang| (path, lang)))
         .collect();
     if sources.len() > MAX_CHANGED_SOURCES {
         return Ok(Found::incomplete(format!(
@@ -422,8 +411,8 @@ pub fn find(
                 let digest = before
                     .symbols
                     .iter()
-                    .find(|symbol| symbol.name == change.name && symbol.kind == change.kind)
-                    .and_then(|symbol| symbol.block_digest.clone());
+                    .find(|s| s.name == change.name && s.kind == change.kind)
+                    .and_then(|s| s.block_digest.clone());
                 candidates.push((
                     change.name,
                     change.kind,
@@ -436,10 +425,7 @@ pub fn find(
         }
     }
     if candidates.is_empty() {
-        return Ok(Found {
-            renames: Vec::new(),
-            incomplete: None,
-        });
+        return Ok(Found::default());
     }
     let added = match added_lines(root, base, branch, deadline) {
         Ok(added) => added,
@@ -523,9 +509,10 @@ fn uncertain(
     }
     // The branch must leave the old definition as it found it.
     let same = match graph(root, branch, &rename.path, language, deadline) {
-        Ok(Some(graph)) => graph.symbols.iter().any(|symbol| {
-            symbol.name == *from && symbol.kind == kind && symbol.block_digest.as_deref() == digest
-        }),
+        Ok(Some(g)) => g
+            .symbols
+            .iter()
+            .any(|s| s.name == *from && s.kind == kind && s.block_digest.as_deref() == digest),
         Ok(None) => false,
         Err(why) => return Ok(Some(why)),
     };
@@ -543,17 +530,17 @@ fn uncertain(
             continue;
         };
         match graph(root, branch, path, language, deadline) {
-            Ok(Some(graph)) => {
-                if let Some(symbol) = graph.symbols.iter().find(|symbol| {
-                    symbol.name == *from
+            Ok(Some(g)) => {
+                if let Some(s) = g.symbols.iter().find(|s| {
+                    s.name == *from
                         && rename
                             .uses
                             .iter()
-                            .any(|u| u.path == path && u.line == symbol.line)
+                            .any(|u| u.path == path && u.line == s.line)
                 }) {
                     return Ok(Some(format!(
                         "this branch defines its own {from} at {path}:{}",
-                        symbol.line
+                        s.line
                     )));
                 }
             }
@@ -562,15 +549,10 @@ fn uncertain(
         }
     }
     // The target must not still define the old name anywhere.
-    let (status, listing) = git::run_with_env(
-        root,
-        &[
-            "grep", "-l", "-z", "-w", "-F", "-I", "-e", from, target, "--",
-        ],
-        &[],
-        deadline,
-        1024 * 1024,
-    )?;
+    let args = [
+        "grep", "-l", "-z", "-w", "-F", "-I", "-e", from, target, "--",
+    ];
+    let (status, listing) = git::run_with_env(root, &args, &[], deadline, 1024 * 1024)?;
     if !matches!(status.code(), Some(0 | 1)) {
         return Ok(Some(format!("the target could not be searched for {from}")));
     }
@@ -578,8 +560,8 @@ fn uncertain(
     let prefix = format!("{target}:");
     let mentioned: Vec<(&str, Language)> = listing
         .split('\0')
-        .filter_map(|entry| entry.strip_prefix(&prefix))
-        .filter_map(|path| Language::for_path(path).map(|language| (path, language)))
+        .filter_map(|e| e.strip_prefix(&prefix))
+        .filter_map(|path| Language::for_path(path).map(|lang| (path, lang)))
         .collect();
     if mentioned.len() > MAX_MENTIONS {
         return Ok(Some(format!(
@@ -588,7 +570,7 @@ fn uncertain(
     }
     for (path, language) in mentioned {
         match graph(root, target, path, language, deadline) {
-            Ok(Some(graph)) if graph.symbols.iter().any(|symbol| symbol.name == *from) => {
+            Ok(Some(g)) if g.symbols.iter().any(|s| s.name == *from) => {
                 return Ok(Some(format!("the target still defines {from} in {path}")));
             }
             Ok(_) => {}
@@ -599,7 +581,7 @@ fn uncertain(
 }
 
 /// Why `--adapt-renames` cannot rewrite `found`'s uses, if it cannot.
-pub fn refusal(found: &Found) -> Option<String> {
+pub(crate) fn refusal(found: &Found) -> Option<String> {
     const HAND: &str = "nothing was rewritten or pushed; change these uses by hand on the branch, or land without --adapt-renames";
     if let Some(why) = &found.incomplete {
         return Some(format!(
@@ -619,7 +601,7 @@ pub fn refusal(found: &Found) -> Option<String> {
 /// Write one commit on top of `branch` that replaces each listed use of
 /// every rename's `from` with its `to`, as a whole word, on exactly the
 /// listed lines. `Err` when a listed line no longer holds the old name.
-pub fn adapt(
+pub(crate) fn adapt(
     root: &Path,
     branch: &str,
     renames: &[IdentifierRename],
@@ -632,7 +614,7 @@ pub fn adapt(
     git::output_with_env(root, &["read-tree", branch], &env, deadline, 1024)?;
     let mut paths: Vec<&str> = renames
         .iter()
-        .flat_map(|rename| rename.uses.iter().map(|u| u.path.as_str()))
+        .flat_map(|r| r.uses.iter().map(|u| u.path.as_str()))
         .collect();
     paths.sort_unstable();
     paths.dedup();
@@ -664,18 +646,9 @@ pub fn adapt(
             out.push_str(&line);
         }
         let file = scratch.file(&format!("blob-{number}"), out.as_bytes())?;
-        let oid = utf8(git::output(
-            root,
-            &[
-                "hash-object",
-                "-w",
-                "--no-filters",
-                "--",
-                file.to_str().ok_or("temporary path is not UTF-8")?,
-            ],
-            deadline,
-            128,
-        )?)?;
+        let file_str = file.to_str().ok_or("temporary path is not UTF-8")?;
+        let args = ["hash-object", "-w", "--no-filters", "--", file_str];
+        let oid = utf8(git::output(root, &args, deadline, 128)?)?;
         let entry = utf8(git::output(
             root,
             &["ls-tree", "-z", branch, "--", path],
@@ -687,13 +660,10 @@ pub fn adapt(
             .next()
             .filter(|mode| matches!(*mode, "100644" | "100755"))
             .ok_or_else(|| format!("{path:?} is not a regular file on the branch"))?;
+        let info = format!("{mode},{},{path}", oid.trim());
         git::output_with_env(
             root,
-            &[
-                "update-index",
-                "--cacheinfo",
-                &format!("{mode},{},{path}", oid.trim()),
-            ],
+            &["update-index", "--cacheinfo", &info],
             &env,
             deadline,
             1024,
@@ -706,49 +676,55 @@ pub fn adapt(
         deadline,
         128,
     )?)?;
-    let mut message = String::from("Use the target's new names\n\n");
-    for rename in renames {
-        message.push_str(&format!(
-            "{} is now {} ({}): {} use(s) rewritten.\n",
-            rename.from,
-            rename.to,
-            rename.path,
-            rename.uses.len()
-        ));
-    }
-    message.push_str("\nWritten by langspan land --adapt-renames.\n");
+    let body: String = renames
+        .iter()
+        .map(|r| {
+            format!(
+                "{} is now {} ({}): {} use(s) rewritten.\n",
+                r.from,
+                r.to,
+                r.path,
+                r.uses.len()
+            )
+        })
+        .collect();
+    let message = format!(
+        "Use the target's new names\n\n{body}\nWritten by langspan land --adapt-renames.\n"
+    );
     let file = scratch.file("message", message.as_bytes())?;
     integrate::new_commit(root, tree.trim(), branch, &file, &[], deadline)
 }
 
 /// A commit's author and message, for replaying it.
-pub struct Original {
-    pub author: [(&'static str, String); 3],
-    pub message: Vec<u8>,
+pub(crate) struct Original {
+    pub(crate) author: [(&'static str, String); 3],
+    pub(crate) message: Vec<u8>,
 }
 
 /// `commit`'s author and message, or why it is not replayed.
-pub fn original(root: &Path, commit: &str, deadline: Instant) -> Result<Original, String> {
+pub(crate) fn original(root: &Path, commit: &str, deadline: Instant) -> Result<Original, String> {
     let raw = git::output(
         root,
         &["cat-file", "commit", commit],
         deadline,
         MAX_COMMIT_BYTES,
     )?;
-    let split = raw
+    let (head, body) = raw
         .windows(2)
         .position(|pair| pair == b"\n\n")
+        .and_then(|at| Some((raw.get(..at)?, raw.get(at + 2..)?)))
         .ok_or("a commit without a message")?;
-    let headers = String::from_utf8_lossy(&raw[..split]);
     let mut author = None;
-    for header in headers.lines() {
+    for header in String::from_utf8_lossy(head).lines() {
         if let Some(rest) = header.strip_prefix("author ") {
-            let close = rest.rfind('>').ok_or("an unreadable author")?;
-            let open = rest[..close].rfind('<').ok_or("an unreadable author")?;
+            let (before_close, date) = rest.rsplit_once('>').ok_or("an unreadable author")?;
+            let (name, email) = before_close
+                .rsplit_once('<')
+                .ok_or("an unreadable author")?;
             author = Some([
-                ("GIT_AUTHOR_NAME", rest[..open].trim_end().to_owned()),
-                ("GIT_AUTHOR_EMAIL", rest[open + 1..close].to_owned()),
-                ("GIT_AUTHOR_DATE", rest[close + 1..].trim().to_owned()),
+                ("GIT_AUTHOR_NAME", name.trim_end().to_owned()),
+                ("GIT_AUTHOR_EMAIL", email.to_owned()),
+                ("GIT_AUTHOR_DATE", date.trim().to_owned()),
             ]);
         } else if let Some(encoding) = header.strip_prefix("encoding ")
             && !encoding.eq_ignore_ascii_case("utf-8")
@@ -760,7 +736,7 @@ pub fn original(root: &Path, commit: &str, deadline: Instant) -> Result<Original
     }
     Ok(Original {
         author: author.ok_or("a commit without an author")?,
-        message: raw[split + 2..].to_vec(),
+        message: body.to_vec(),
     })
 }
 

@@ -1,19 +1,10 @@
 //! The lines an edit changes, and which of them other sessions wrote
 //! recently according to the line journal, for line ownership ([ADR 0028]).
 //!
-//! Pure: the caller reads the file once and passes its bytes, the same bytes
-//! its admission's base version is taken from. The edit is applied in memory
-//! as the host states it (Claude Code's string replacements and `Write`
-//! content) and the two versions are compared line by line; a Codex hunk is
-//! placed as region admission places it ([ADR 0012]) and read off directly.
-//! Every answer is `None`, meaning "may change any line", unless the edit
-//! applies exactly as stated.
+//! Pure: the caller passes the file bytes its admission base was taken from.
+//! Every answer is `None` ("may change any line") unless the edit applies
+//! exactly as stated. Lines match the journal by content (ADR 0026).
 //!
-//! Lines are matched with the journal's by content (ADR 0026): a line is
-//! another session's when that session's journaled write added a line with
-//! the same bytes.
-//!
-//! [ADR 0012]: ../docs/adr/0012-region-admission.md
 //! [ADR 0028]: ../docs/adr/0028-line-ownership.md
 
 use crate::journal::{Entry, written_lines};
@@ -27,13 +18,11 @@ use std::collections::BTreeMap;
 const MAX_DISTANCE: usize = 256;
 /// Lines compared times distance traced, at most.
 const MAX_WORK: usize = 4_000_000;
-/// Bytes of the compared lines times distance traced, at most: a line
-/// comparison costs its length.
+/// Bytes of compared lines times distance traced, at most.
 const MAX_BYTE_WORK: usize = 64 * 1024 * 1024;
 
-/// One run of changed lines in an edit: `removed` lines from line `start`
-/// (one-based) of the version before it became `added` lines. With
-/// `removed` zero, the lines are inserted before line `start`.
+/// One run of changed lines: `removed` lines from 1-based `start` became
+/// `added` lines (`removed == 0` inserts before `start`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LineChange {
     pub start: u32,
@@ -47,17 +36,17 @@ pub(crate) fn changed_ranges(changes: &[LineChange]) -> Vec<LineRange> {
     joined(
         changes
             .iter()
-            .filter(|change| change.removed > 0)
-            .map(|change| LineRange {
-                start_line: change.start,
-                end_line: change.start + change.removed - 1,
+            .filter(|c| c.removed > 0)
+            .map(|c| LineRange {
+                start_line: c.start,
+                end_line: c.start + c.removed - 1,
             })
             .collect(),
     )
 }
 
-/// Sorted, touching ranges joined, and at most `MAX_WRITTEN_RANGES`: past
-/// that they become one span, which can only cover more.
+/// Sorted, touching ranges joined, capped at `MAX_WRITTEN_RANGES` (past that,
+/// one covering span).
 fn joined(mut ranges: Vec<LineRange>) -> Vec<LineRange> {
     ranges.sort();
     let mut out: Vec<LineRange> = Vec::with_capacity(ranges.len());
@@ -69,30 +58,21 @@ fn joined(mut ranges: Vec<LineRange>) -> Vec<LineRange> {
             _ => out.push(range),
         }
     }
-    if out.len() > MAX_WRITTEN_RANGES {
+    if out.len() > MAX_WRITTEN_RANGES
+        && let (Some(first), Some(last)) = (out.first(), out.last())
+    {
         out = vec![LineRange {
-            start_line: out[0].start_line,
-            end_line: out[out.len() - 1].end_line,
+            start_line: first.start_line,
+            end_line: last.end_line,
         }];
     }
     out
 }
 
-/// A line too common to name a writer by: fewer than three letters or
-/// digits (blank lines, lone braces, `);`).
-fn trivial(line: &[u8]) -> bool {
-    line.iter()
-        .filter(|byte| byte.is_ascii_alphanumeric())
-        .count()
-        < 3
-}
-
-/// The lines of `base` (the file `path` as it is now) that `changed` would
-/// remove or replace (`None`: any line) and that another session's journaled
-/// write added within `LINE_HORIZON_MS` of `now_ms` (wall clock), newest
-/// writer first, read through `journal::written_lines`. A line several
-/// sessions added names each of them. A writer whose journaled write of the
-/// file has unknown lines is named with no lines when the edit changes any.
+/// Lines of `base` that `changed` (`None`: any) removes/replaces and another
+/// session's journaled write added within `LINE_HORIZON_MS` of `now_ms`,
+/// newest writer first. A writer with unknown lines is named empty if any
+/// line changes.
 pub(crate) fn overwritten(
     entries: &[Entry],
     session_id: &str,
@@ -103,25 +83,29 @@ pub(crate) fn overwritten(
 ) -> Vec<WrittenLines> {
     let recent: Vec<Entry> = entries
         .iter()
-        .filter(|entry| {
-            entry.path == path
-                && entry.session_id != session_id
-                && now_ms.saturating_sub(entry.at_ms) <= LINE_HORIZON_MS
+        .filter(|e| {
+            e.path == path
+                && e.session_id != session_id
+                && now_ms.saturating_sub(e.at_ms) <= LINE_HORIZON_MS
         })
         .cloned()
         .collect();
-    let lines: Vec<&[u8]> = base.split_inclusive(|byte| *byte == b'\n').collect();
-    let total = lines.len();
+    let lines: Vec<&[u8]> = base.split_inclusive(|&b| b == b'\n').collect();
     let changes = |line: usize| {
         changed.is_none_or(|ranges| {
             ranges
                 .iter()
-                .any(|range| range.start_line as usize <= line && line <= range.end_line as usize)
+                .any(|r| r.start_line as usize <= line && line <= r.end_line as usize)
         })
     };
     let mut found: BTreeMap<String, (Vec<LineRange>, u64)> = BTreeMap::new();
     for written in written_lines(&recent, path, base) {
-        if !changes(written.line) || trivial(lines[written.line - 1]) {
+        let trivial = written
+            .line
+            .checked_sub(1)
+            .and_then(|i| lines.get(i))
+            .is_none_or(|line| line.iter().filter(|b| b.is_ascii_alphanumeric()).count() < 3);
+        if !changes(written.line) || trivial {
             continue;
         }
         let number = u32::try_from(written.line).unwrap_or(u32::MAX);
@@ -132,18 +116,17 @@ pub(crate) fn overwritten(
         });
         slot.1 = slot.1.max(written.at_ms);
     }
-    let changes_any = (1..=total).any(changes);
-    for entry in recent.iter().filter(|entry| entry.lines.is_none()) {
-        if changes_any {
+    if (1..=lines.len()).any(changes) {
+        for entry in recent.iter().filter(|e| e.lines.is_none()) {
             let slot = found.entry(entry.session_id.clone()).or_default();
             slot.1 = slot.1.max(entry.at_ms);
         }
     }
     let mut out: Vec<WrittenLines> = found
         .into_iter()
-        .map(|(writer, (ranges, at))| WrittenLines {
+        .map(|(session_id, (ranges, at))| WrittenLines {
             path: path.to_owned(),
-            session_id: writer,
+            session_id,
             lines: joined(ranges),
             age_ms: now_ms.saturating_sub(at),
         })
@@ -153,60 +136,64 @@ pub(crate) fn overwritten(
     out
 }
 
-/// The line changes `edit` makes to `before` (`None`: the file does not
-/// exist), in file order, or `None` when they cannot be stated exactly.
+/// Group context/removed/added steps starting at 0-based `base` into
+/// `LineChange` runs.
+fn push_runs(steps: impl IntoIterator<Item = HunkLine>, base: usize, out: &mut Vec<LineChange>) {
+    let mut position = base;
+    let mut open: Option<(usize, u32, u32)> = None;
+    let flush = |run: (usize, u32, u32)| LineChange {
+        start: u32::try_from(run.0 + 1).unwrap_or(u32::MAX),
+        removed: run.1,
+        added: run.2,
+    };
+    for kind in steps {
+        match kind {
+            HunkLine::Context => {
+                out.extend(open.take().map(flush));
+                position += 1;
+            }
+            HunkLine::Removed => {
+                open.get_or_insert((position, 0, 0)).1 += 1;
+                position += 1;
+            }
+            HunkLine::Added => open.get_or_insert((position, 0, 0)).2 += 1,
+        }
+    }
+    out.extend(open.map(flush));
+}
+
+/// The line changes `edit` makes to `before` (`None`: file absent), in file
+/// order, or `None` when they cannot be stated exactly.
 pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChange>> {
     let content = match before {
         Some(bytes) if bytes.len() <= MAX_LOCATED_BYTES => std::str::from_utf8(bytes).ok()?,
-        Some(_) => return None,
         None if matches!(edit, Edit::Write(_)) => "",
-        None => return None,
+        _ => return None,
     };
     let changes = match edit {
-        Edit::Replace(replacements) => {
-            let after = replaced(content, replacements)?;
-            compared(content, &after)?
-        }
+        Edit::Replace(replacements) => compared(content, &replaced(content, replacements)?)?,
         Edit::Write(after) if after.len() <= MAX_LOCATED_BYTES => compared(content, after)?,
         Edit::Write(_) => return None,
         Edit::Hunks(hunks) => {
             let mut changes = Vec::new();
             for (hunk, (at, placed)) in hunks.iter().zip(hunk_places(content, hunks)?) {
-                // Placed only without trailing empty lines: the host then
-                // applies a shorter hunk than the one stated.
                 let stated = hunk
                     .lines
                     .iter()
-                    .filter(|(kind, _)| *kind != HunkLine::Added)
+                    .filter(|(k, _)| *k != HunkLine::Added)
                     .count();
                 if stated != placed {
                     return None;
                 }
-                // `position` counts the hunk's context and removed lines.
-                let mut position = 0usize;
-                let mut open: Option<(usize, u32, u32)> = None;
-                for (kind, _) in &hunk.lines {
-                    match kind {
-                        HunkLine::Context => {
-                            changes.extend(open.take().map(|run| change(at, run)));
-                            position += 1;
-                        }
-                        HunkLine::Removed => {
-                            open.get_or_insert((position, 0, 0)).1 += 1;
-                            position += 1;
-                        }
-                        HunkLine::Added => open.get_or_insert((position, 0, 0)).2 += 1,
-                    }
-                }
-                changes.extend(open.map(|run| change(at, run)));
+                push_runs(hunk.lines.iter().map(|(k, _)| *k), at, &mut changes);
             }
             let total = u32::try_from(file_lines(content).len()).ok()?;
-            // Hunks the host applies in order, inside the file.
-            if changes.windows(2).any(|pair| {
-                pair[1].start <= pair[0].start || pair[1].start < pair[0].start + pair[0].removed
-            }) || changes
-                .iter()
-                .any(|c| c.start + c.removed > total + 1 || c.start == 0)
+            if changes
+                .windows(2)
+                .any(|w| matches!(w, [a, b] if b.start <= a.start || b.start < a.start + a.removed))
+                || changes
+                    .iter()
+                    .any(|c| c.start + c.removed > total + 1 || c.start == 0)
             {
                 return None;
             }
@@ -216,16 +203,8 @@ pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChan
     (changes.len() <= MAX_REGIONS).then_some(changes)
 }
 
-fn change(at: usize, (position, removed, added): (usize, u32, u32)) -> LineChange {
-    LineChange {
-        start: u32::try_from(at + position + 1).unwrap_or(u32::MAX),
-        removed,
-        added,
-    }
-}
-
-/// The content after the replacements, applied in order as the host applies
-/// them: each `old` exactly once, or every occurrence with `replace_all`.
+/// Apply `replacements` in order as the host does: each `old` once, or every
+/// occurrence with `replace_all`, bounded before allocation.
 fn replaced(content: &str, replacements: &[Replacement]) -> Option<String> {
     if replacements.is_empty() || replacements.len() > MAX_REGIONS {
         return None;
@@ -240,39 +219,37 @@ fn replaced(content: &str, replacements: &[Replacement]) -> Option<String> {
         if count == 0 || (count > 1 && !replacement.replace_all) {
             return None;
         }
-        // Bounded before anything is allocated: `replace_all` of a short
-        // string could otherwise grow a 1 MiB file a thousandfold.
         replaced_size(current.len(), count, old.len(), replacement.new.len())?;
         current = current.replace(old, &replacement.new);
     }
     Some(current)
 }
 
-/// The length of a text of `len` bytes after `count` occurrences of `old`
-/// bytes are replaced by `new` bytes, if it is within `MAX_LOCATED_BYTES`.
 fn replaced_size(len: usize, count: usize, old: usize, new: usize) -> Option<usize> {
     len.checked_sub(count.checked_mul(old)?)?
         .checked_add(count.checked_mul(new)?)
         .filter(|size| *size <= MAX_LOCATED_BYTES)
 }
 
-/// The runs of lines that differ between two versions, each line compared
-/// with its terminator. The common head and tail are cut first; past
-/// `MAX_DISTANCE` edits, or the work bound, the middle is one change.
+/// Runs of differing lines between two versions (with terminators). Common
+/// head and tail are stripped first; past `MAX_DISTANCE` or the work bound,
+/// the middle is one change.
 pub(crate) fn compared(before: &str, after: &str) -> Option<Vec<LineChange>> {
     let a: Vec<&str> = before.split_inclusive('\n').collect();
     let b: Vec<&str> = after.split_inclusive('\n').collect();
     let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let tail = a[head..]
+    let (a_rest, b_rest) = (a.get(head..).unwrap_or(&[]), b.get(head..).unwrap_or(&[]));
+    let tail = a_rest
         .iter()
         .rev()
-        .zip(b[head..].iter().rev())
+        .zip(b_rest.iter().rev())
         .take_while(|(x, y)| x == y)
         .count();
-    let (a, b) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
-    let whole = |start: usize| -> Option<Vec<LineChange>> {
+    let a = a_rest.get(..a_rest.len() - tail).unwrap_or(&[]);
+    let b = b_rest.get(..b_rest.len() - tail).unwrap_or(&[]);
+    let whole = || -> Option<Vec<LineChange>> {
         Some(vec![LineChange {
-            start: u32::try_from(start + 1).ok()?,
+            start: u32::try_from(head + 1).ok()?,
             removed: u32::try_from(a.len()).ok()?,
             added: u32::try_from(b.len()).ok()?,
         }])
@@ -281,105 +258,76 @@ pub(crate) fn compared(before: &str, after: &str) -> Option<Vec<LineChange>> {
         return Some(Vec::new());
     }
     if a.is_empty() || b.is_empty() {
-        return whole(head);
+        return whole();
     }
     let bytes: usize = a.iter().chain(b).map(|line| line.len()).sum();
     let distance = MAX_DISTANCE
         .min(MAX_WORK / (a.len() + b.len()))
         .min(MAX_BYTE_WORK / bytes.max(1));
     let Some(script) = shortest_edit(a, b, distance) else {
-        return whole(head);
+        return whole();
     };
-    // Group the script's deletions and insertions between equal lines.
     let mut changes = Vec::new();
-    let mut line = head;
-    let mut open: Option<(usize, u32, u32)> = None;
-    for step in script {
-        match step {
-            Step::Equal => {
-                changes.extend(open.take().map(|run| change(0, run)));
-                line += 1;
-            }
-            Step::Delete => {
-                open.get_or_insert((line, 0, 0)).1 += 1;
-                line += 1;
-            }
-            Step::Insert => open.get_or_insert((line, 0, 0)).2 += 1,
-        }
-    }
-    changes.extend(open.map(|run| change(0, run)));
+    push_runs(script, head, &mut changes);
     Some(changes)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    Equal,
-    Delete,
-    Insert,
-}
-
-/// Myers' greedy shortest edit script from `a` to `b`, or `None` past
-/// `limit` edits. Keeps each round's furthest points to trace the path back.
-fn shortest_edit(a: &[&str], b: &[&str], limit: usize) -> Option<Vec<Step>> {
+/// Myers' greedy shortest edit script from `a` to `b`, or `None` past `limit`.
+fn shortest_edit(a: &[&str], b: &[&str], limit: usize) -> Option<Vec<HunkLine>> {
     let (n, m) = (a.len() as isize, b.len() as isize);
     let offset = limit as isize + 1;
-    let at = |k: isize| (k + offset) as usize;
+    let get = |v: &[isize], k: isize| v.get((k + offset) as usize).copied().unwrap_or(0);
+    let move_down =
+        |v: &[isize], d: isize, k: isize| k == -d || (k != d && get(v, k - 1) < get(v, k + 1));
     let mut furthest = vec![0isize; 2 * limit + 3];
     let mut trace: Vec<Vec<isize>> = Vec::new();
     for d in 0..=limit as isize {
         trace.push(furthest.clone());
         let mut k = -d;
         while k <= d {
-            let mut x = if k == -d || (k != d && furthest[at(k - 1)] < furthest[at(k + 1)]) {
-                furthest[at(k + 1)]
+            let mut x = if move_down(&furthest, d, k) {
+                get(&furthest, k + 1)
             } else {
-                furthest[at(k - 1)] + 1
+                get(&furthest, k - 1) + 1
             };
             let mut y = x - k;
-            while x < n && y < m && a[x as usize] == b[y as usize] {
+            while x < n && y < m && a.get(x as usize) == b.get(y as usize) {
                 x += 1;
                 y += 1;
             }
-            furthest[at(k)] = x;
+            if let Some(slot) = furthest.get_mut((k + offset) as usize) {
+                *slot = x;
+            }
             if x >= n && y >= m {
-                return Some(backtrack(&trace, n, m, at));
+                let (mut x, mut y) = (n, m);
+                let mut steps = Vec::new();
+                for (d, prev) in trace.iter().enumerate().rev() {
+                    let d = d as isize;
+                    let k = x - y;
+                    let prev_k = if move_down(prev, d, k) { k + 1 } else { k - 1 };
+                    let prev_x = get(prev, prev_k);
+                    let prev_y = prev_x - prev_k;
+                    while x > prev_x && y > prev_y {
+                        steps.push(HunkLine::Context);
+                        x -= 1;
+                        y -= 1;
+                    }
+                    if d > 0 {
+                        steps.push(if x == prev_x {
+                            HunkLine::Added
+                        } else {
+                            HunkLine::Removed
+                        });
+                    }
+                    (x, y) = (prev_x, prev_y);
+                }
+                steps.reverse();
+                return Some(steps);
             }
             k += 2;
         }
     }
     None
-}
-
-fn backtrack(trace: &[Vec<isize>], n: isize, m: isize, at: impl Fn(isize) -> usize) -> Vec<Step> {
-    let (mut x, mut y) = (n, m);
-    let mut steps = Vec::new();
-    for (d, furthest) in trace.iter().enumerate().rev() {
-        let d = d as isize;
-        let k = x - y;
-        let previous = if k == -d || (k != d && furthest[at(k - 1)] < furthest[at(k + 1)]) {
-            k + 1
-        } else {
-            k - 1
-        };
-        let previous_x = furthest[at(previous)];
-        let previous_y = previous_x - previous;
-        while x > previous_x && y > previous_y {
-            steps.push(Step::Equal);
-            x -= 1;
-            y -= 1;
-        }
-        if d > 0 {
-            steps.push(if x == previous_x {
-                Step::Insert
-            } else {
-                Step::Delete
-            });
-        }
-        x = previous_x;
-        y = previous_y;
-    }
-    steps.reverse();
-    steps
 }
 
 #[cfg(test)]
@@ -403,6 +351,40 @@ mod tests {
     }
     const FILE: &str = "one\ntwo\nthree\nfour\nfive\n";
     const FILE_THREE: &str = "line 1\nline 2\nline 3\n";
+    const NOW: u64 = 10 * LINE_HORIZON_MS;
+
+    fn entry(session: &str, at_ms: u64, added: Option<&[&str]>) -> Entry {
+        Entry {
+            session_id: session.into(),
+            path: "a.txt".into(),
+            at_ms,
+            after: langspan_core::FileState::Missing,
+            lines: added.map(|added| crate::journal::Lines {
+                added: added
+                    .iter()
+                    .map(|line| crate::journal::line_key(line.as_bytes()))
+                    .collect(),
+                removed: Vec::new(),
+            }),
+            partial: false,
+        }
+    }
+    fn range(start_line: u32, end_line: u32) -> LineRange {
+        LineRange {
+            start_line,
+            end_line,
+        }
+    }
+    fn check(entries: &[Entry], session: &str, changed: Option<&[LineRange]>) -> Vec<WrittenLines> {
+        overwritten(
+            entries,
+            session,
+            "a.txt",
+            FILE_THREE.as_bytes(),
+            changed,
+            NOW,
+        )
+    }
 
     #[test]
     fn an_edit_inside_one_line_changes_that_line() {
@@ -478,8 +460,6 @@ mod tests {
 
     #[test]
     fn a_hunk_placed_only_without_its_trailing_empty_lines_is_not_located() {
-        // The host retries without the empty removed line, which makes the
-        // hunk an insertion; what it changes is then not stated exactly.
         let hunk = Hunk {
             lines: vec![
                 (HunkLine::Context, "x".into()),
@@ -492,7 +472,6 @@ mod tests {
 
     #[test]
     fn a_replacement_that_would_grow_past_the_bound_is_refused_before_it_is_made() {
-        // 1 MiB of `a`, each replaced by 1 KiB: about 1 GiB if made.
         assert_eq!(
             replaced_size(MAX_LOCATED_BYTES, MAX_LOCATED_BYTES, 1, 1024),
             None
@@ -507,80 +486,35 @@ mod tests {
         assert_eq!(changes(Some("a".repeat(4096).as_bytes()), &edit), None);
     }
 
-    fn entry(session: &str, at_ms: u64, added: Option<&[&str]>) -> Entry {
-        Entry {
-            session_id: session.into(),
-            path: "a.txt".into(),
-            at_ms,
-            after: langspan_core::FileState::Missing,
-            lines: added.map(|added| crate::journal::Lines {
-                added: added
-                    .iter()
-                    .map(|line| crate::journal::line_key(line.as_bytes()))
-                    .collect(),
-                removed: Vec::new(),
-            }),
-            partial: false,
-        }
-    }
-    fn range(start_line: u32, end_line: u32) -> LineRange {
-        LineRange {
-            start_line,
-            end_line,
-        }
-    }
-    const NOW: u64 = 10 * LINE_HORIZON_MS;
-
     #[test]
     fn a_changed_line_another_session_added_names_it_and_its_age() {
         let entries = [entry("alice", NOW - 2_000, Some(&["line 3\n"]))];
-        let found = overwritten(
-            &entries,
-            "bob",
-            "a.txt",
-            FILE_THREE.as_bytes(),
-            Some(&[range(2, 3)]),
-            NOW,
-        );
+        let found = check(&entries, "bob", Some(&[range(2, 3)]));
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].session_id, "alice");
         assert_eq!(found[0].lines, [range(3, 3)]);
         assert_eq!(found[0].age_ms, 2_000);
-        // Its own lines, other lines, and lines past the horizon do not count.
-        assert!(
-            overwritten(&entries, "alice", "a.txt", FILE_THREE.as_bytes(), None, NOW).is_empty()
-        );
-        assert!(
-            overwritten(
-                &entries,
-                "bob",
-                "a.txt",
-                FILE_THREE.as_bytes(),
-                Some(&[range(1, 2)]),
-                NOW
-            )
-            .is_empty()
-        );
+        assert!(check(&entries, "alice", None).is_empty());
+        assert!(check(&entries, "bob", Some(&[range(1, 2)])).is_empty());
         let old = [entry(
             "alice",
             NOW - LINE_HORIZON_MS - 1,
             Some(&["line 3\n"]),
         )];
-        assert!(overwritten(&old, "bob", "a.txt", FILE_THREE.as_bytes(), None, NOW).is_empty());
+        assert!(check(&old, "bob", None).is_empty());
     }
 
     #[test]
     fn every_writer_of_a_line_is_named_and_trivial_lines_name_nobody() {
-        // Lines are known by content: both sessions added this text.
         let file = "}\nshared line\n";
         let entries = [
             entry("alice", NOW - 5_000, Some(&["shared line\n", "}\n"])),
             entry("carol", NOW - 1_000, Some(&["shared line\n"])),
         ];
         let found = overwritten(&entries, "bob", "a.txt", file.as_bytes(), None, NOW);
-        let named: Vec<(&str, &[LineRange])> = found
+        let named: Vec<_> = found
             .iter()
-            .map(|entry| (entry.session_id.as_str(), entry.lines.as_slice()))
+            .map(|e| (e.session_id.as_str(), e.lines.as_slice()))
             .collect();
         assert_eq!(
             named,
@@ -592,28 +526,10 @@ mod tests {
     #[test]
     fn a_write_with_unknown_lines_names_its_writer_for_any_changed_line() {
         let entries = [entry("alice", NOW - 1_000, None)];
-        let found = overwritten(
-            &entries,
-            "bob",
-            "a.txt",
-            FILE_THREE.as_bytes(),
-            Some(&[range(1, 1)]),
-            NOW,
-        );
+        let found = check(&entries, "bob", Some(&[range(1, 1)]));
         assert_eq!(found.len(), 1);
         assert!(found[0].lines.is_empty());
-        // An edit that only adds lines changes none.
-        assert!(
-            overwritten(
-                &entries,
-                "bob",
-                "a.txt",
-                FILE_THREE.as_bytes(),
-                Some(&[]),
-                NOW
-            )
-            .is_empty()
-        );
+        assert!(check(&entries, "bob", Some(&[])).is_empty());
     }
 
     #[test]
@@ -624,19 +540,17 @@ mod tests {
             .enumerate()
             .map(|(i, name)| entry(name, NOW - 100_000 + i as u64, None))
             .collect();
-        let found = overwritten(&entries, "bob", "a.txt", FILE_THREE.as_bytes(), None, NOW);
+        let found = check(&entries, "bob", None);
         assert_eq!(found.len(), MAX_WRITTEN);
         assert_eq!(found[0].session_id, names[MAX_WRITTEN], "newest first");
         assert!(
-            !found.iter().any(|entry| entry.session_id == names[0]),
+            !found.iter().any(|e| e.session_id == names[0]),
             "oldest dropped"
         );
     }
 
     #[test]
     fn the_comparison_matches_a_brute_force_line_count_on_many_pairs() {
-        // Applying the changes to `before` must give `after`, and the number
-        // of changed lines must be the minimum a line edit can reach.
         let words = ["a\n", "b\n", "c\n", "d"];
         let mut seed = 7u64;
         let mut next = || {
@@ -652,24 +566,20 @@ mod tests {
                 }
                 text
             };
-            let before = make();
-            let after = make();
+            let (before, after) = (make(), make());
             let found = compared(&before, &after).unwrap();
             let old: Vec<&str> = before.split_inclusive('\n').collect();
             let new: Vec<&str> = after.split_inclusive('\n').collect();
-            let mut rebuilt: Vec<&str> = Vec::new();
-            let mut taken = 0usize;
+            let (mut rebuilt, mut taken) = (Vec::<&str>::new(), 0usize);
             for change in &found {
                 let start = change.start as usize - 1;
                 rebuilt.extend(&old[taken..start]);
                 taken = start + change.removed as usize;
-                // Unchanged lines and earlier additions are already in place.
                 let at = rebuilt.len();
                 rebuilt.extend(&new[at..at + change.added as usize]);
             }
             rebuilt.extend(&old[taken..]);
             assert_eq!(rebuilt, new, "{before:?} -> {after:?}: {found:?}");
-            // Edit distance by dynamic programming.
             let mut table = vec![vec![0usize; new.len() + 1]; old.len() + 1];
             for i in 0..=old.len() {
                 for j in 0..=new.len() {

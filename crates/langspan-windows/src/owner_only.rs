@@ -1,18 +1,15 @@
 //! Owner-only files and directories, the Windows counterpart of modes 0600
 //! and 0700 (ADR 0055).
 //!
-//! A path is created with a security descriptor that the current user owns
-//! and whose DACL is protected (nothing inherited from the parent) and grants
-//! full control to that user and SYSTEM only. A path is owner-only when it
-//! still looks like that: [`is_owner_only`] refuses another owner, a missing
-//! or unprotected DACL, an inherited entry, and a grant to any other account.
-//! Paths are opened without following a final symbolic link or junction.
+//! A path is created with a protected DACL owned by the current user granting
+//! full control to that user and SYSTEM only. [`is_owner_only`] refuses any
+//! other owner, a missing or unprotected DACL, an inherited entry, or a grant
+//! to any other account. Paths are opened without following a final link.
 
 use std::{
     ffi::{OsStr, c_void},
     fs::{File, OpenOptions},
     io,
-    mem::MaybeUninit,
     os::windows::{
         ffi::OsStrExt,
         fs::OpenOptionsExt,
@@ -46,54 +43,43 @@ use crate::{
     token::UserSid,
 };
 
-/// Creates one directory, `path`, that only the current user (and SYSTEM)
-/// can use. Its entries are inherited by what is created inside it, marked
-/// as inherited, so such a child is not itself owner-only by
-/// [`is_owner_only`]. The parent must exist. An existing path is an error of
-/// kind [`io::ErrorKind::AlreadyExists`]; it is not checked or changed.
+/// Creates one directory at `path` that only the current user (and SYSTEM)
+/// can use. Children created inside inherit its entries, marked inherited, so
+/// they are not themselves owner-only by [`is_owner_only`]. The parent must
+/// exist; an existing path fails with [`io::ErrorKind::AlreadyExists`].
 pub fn create_private_directory(path: &Path) -> io::Result<()> {
     let descriptor = owner_only_descriptor(true)?;
     let attributes = security_attributes(&descriptor);
     let path = wide(path.as_os_str());
     // SAFETY: `path` is NUL-terminated UTF-16 and `attributes` points to a
-    // security descriptor that outlives the call.
-    if unsafe { CreateDirectoryW(path.as_ptr(), &attributes) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    // descriptor that outlives the call.
+    check(unsafe { CreateDirectoryW(path.as_ptr(), &attributes) })
 }
 
-/// Opens the file at `path` for reading without following a final symbolic
-/// link or junction, which is opened itself instead. With `create`, the file
-/// is also opened for writing and, if missing, created owner-only as in
-/// [`create_private_directory`]. An existing file is never truncated, and its
-/// permissions are not changed: check them with [`is_owner_only`].
+/// Opens the file at `path` for reading without following a final link or
+/// junction. With `create`, opens for writing too and creates a missing file
+/// owner-only as in [`create_private_directory`]. Existing files are never
+/// truncated and keep their permissions: check them with [`is_owner_only`].
 pub fn open_private_file(path: &Path, create: bool) -> io::Result<File> {
     open_file(path, create.then_some(OPEN_ALWAYS))
 }
 
-/// Creates the file at `path`, owner-only as in [`open_private_file`], and
-/// opens it for reading and writing. An existing path, a link included, is
-/// an error of kind [`io::ErrorKind::AlreadyExists`]: the counterpart of
-/// `create_new` with mode 0600.
+/// Creates a new owner-only file at `path` and opens it for reading and
+/// writing. An existing path (including a link) fails with
+/// [`io::ErrorKind::AlreadyExists`]: the counterpart of `create_new` (0600).
 pub fn create_private_file(path: &Path) -> io::Result<File> {
     open_file(path, Some(CREATE_NEW))
 }
 
-/// Opens `path` without following a final link: for reading only when
-/// `create` is `None`, else also for writing, creating a missing file
-/// owner-only with that disposition.
 fn open_file(path: &Path, create: Option<u32>) -> io::Result<File> {
     let descriptor = create.map(|_| owner_only_descriptor(false)).transpose()?;
     let attributes = descriptor.as_ref().map(security_attributes);
-    let (access, disposition) = match create {
-        Some(disposition) => (GENERIC_READ | GENERIC_WRITE, disposition),
-        None => (GENERIC_READ, OPEN_EXISTING),
-    };
+    let (access, disposition) = create.map_or((GENERIC_READ, OPEN_EXISTING), |disposition| {
+        (GENERIC_READ | GENERIC_WRITE, disposition)
+    });
     let path = wide(path.as_os_str());
-    // SAFETY: `path` is NUL-terminated UTF-16, the security attributes are
-    // null or point to a descriptor that outlives the call, and no template
-    // file is passed.
+    // SAFETY: `path` is NUL-terminated UTF-16, `attributes` is null or points
+    // to a live descriptor, and no template file is passed.
     let handle = unsafe {
         CreateFileW(
             path.as_ptr(),
@@ -108,8 +94,7 @@ fn open_file(path: &Path, create: Option<u32>) -> io::Result<File> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: CreateFileW succeeded, so `handle` is an open handle that
-    // nothing else owns.
+    // SAFETY: CreateFileW succeeded, so `handle` is an open handle we own.
     Ok(File::from(unsafe { OwnedHandle::from_raw_handle(handle) }))
 }
 
@@ -122,28 +107,24 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// Whether `file` is owner-only: owned by the current user, with a DACL that
-/// exists, is protected from inheritance, holds no inherited entry, and
-/// grants access to that user and SYSTEM only. Entries that deny access are
-/// allowed, and so is an empty DACL, which grants nothing. A missing (null)
-/// DACL grants everyone everything, so it is not owner-only.
+/// Whether `file` is owner-only: owned by the current user, with a non-null,
+/// protected DACL that has no inherited entries and grants access to that user
+/// and SYSTEM only. Deny entries and an empty DACL are allowed; a null DACL
+/// grants everyone everything and is refused.
 pub fn is_owner_only(file: &File) -> io::Result<bool> {
     let user = UserSid::current()?;
-    let mut owner = MaybeUninit::<PSID>::uninit();
-    let mut dacl = MaybeUninit::<*mut ACL>::uninit();
-    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: the handle is open for the life of `file`, and every out
-    // pointer is valid for one pointer-sized write. The owner and DACL point
-    // into `descriptor`, which is freed only when `_descriptor` drops at the
-    // end of this function.
+    let (mut owner, mut dacl, mut descriptor): (PSID, *mut ACL, PSECURITY_DESCRIPTOR) =
+        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    // SAFETY: `file` is open and every out pointer is valid; `owner` and `dacl`
+    // point into `descriptor`, freed only when `_descriptor` drops.
     let status = unsafe {
         GetSecurityInfo(
             file.as_raw_handle(),
             SE_FILE_OBJECT,
             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-            owner.as_mut_ptr(),
+            &mut owner,
             ptr::null_mut(),
-            dacl.as_mut_ptr(),
+            &mut dacl,
             ptr::null_mut(),
             &mut descriptor,
         )
@@ -152,71 +133,54 @@ pub fn is_owner_only(file: &File) -> io::Result<bool> {
         return Err(io::Error::from_raw_os_error(status as i32));
     }
     let _descriptor = LocalBox(descriptor);
-    // SAFETY: GetSecurityInfo succeeded, and on success it writes both out
-    // pointers, since both kinds of information were requested.
-    let (owner, dacl) = unsafe { (owner.assume_init(), dacl.assume_init()) };
     if owner.is_null() || descriptor.is_null() {
         return Err(invalid_data(
             "GetSecurityInfo returned no owner or descriptor",
         ));
     }
-    // SAFETY: `owner` is a non-null SID pointer into `descriptor`, which is
-    // alive; IsValidSid only reads it.
+    // SAFETY: `owner` is a non-null SID pointer into live `descriptor`.
     if unsafe { IsValidSid(owner) } == 0 {
         return Err(invalid_data("the owner is not a valid SID"));
     }
-    // SAFETY: IsValidSid accepted `owner`, so GetLengthSid reads only its
-    // header and returns the SID's length, all of it inside `descriptor`.
-    let owner_length = unsafe { GetLengthSid(owner) } as usize;
-    // SAFETY: `owner` is valid for `owner_length` bytes, as GetLengthSid just
-    // reported, and they are not written while `descriptor` lives.
-    let owner = unsafe { std::slice::from_raw_parts(owner.cast::<u8>(), owner_length) };
+    // SAFETY: IsValidSid accepted `owner`, so GetLengthSid returns its byte length.
+    let owner_len = unsafe { GetLengthSid(owner) } as usize;
+    // SAFETY: `owner` is readable for `owner_len` bytes while `_descriptor` lives.
+    let owner = unsafe { std::slice::from_raw_parts(owner.cast::<u8>(), owner_len) };
     if owner != user.bytes() || dacl.is_null() {
         return Ok(false);
     }
-    let mut control = 0u16;
-    let mut revision = 0u32;
-    // SAFETY: `descriptor` is the valid security descriptor GetSecurityInfo
-    // returned, and both out pointers are valid.
-    if unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let (mut control, mut revision) = (0u16, 0u32);
+    // SAFETY: `descriptor` is valid and both out pointers are writable.
+    check(unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) })?;
     if control & SE_DACL_PROTECTED == 0 {
         return Ok(false);
     }
-    // SAFETY: `dacl` is non-null and points to the DACL inside `descriptor`;
-    // IsValidAcl only reads it.
+    // SAFETY: `dacl` is non-null and points into live `descriptor`.
     if unsafe { IsValidAcl(dacl) } == 0 {
         return Err(invalid_data("the DACL is not a valid ACL"));
     }
-    let mut size = ACL_SIZE_INFORMATION {
-        AceCount: 0,
-        AclBytesInUse: 0,
-        AclBytesFree: 0,
-    };
-    // SAFETY: `dacl` is a valid ACL, and `size` is a writable
-    // ACL_SIZE_INFORMATION whose exact size is passed.
-    if unsafe {
+    let mut size = ACL_SIZE_INFORMATION::default();
+    // SAFETY: `dacl` is valid and `size` matches `AclSizeInformation`.
+    check(unsafe {
         GetAclInformation(
             dacl,
             ptr::from_mut(&mut size).cast(),
             size_of::<ACL_SIZE_INFORMATION>() as u32,
             AclSizeInformation,
         )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: GetAclInformation reports `AclBytesInUse` as the bytes of the
-    // ACL, header included, that are in use; they are contiguous from
-    // `dacl`, initialized, and not written while `descriptor` lives.
+    })?;
+    // SAFETY: `AclBytesInUse` contiguous bytes from `dacl` are initialized while `_descriptor` lives.
     let acl = unsafe { std::slice::from_raw_parts(dacl.cast::<u8>(), size.AclBytesInUse as usize) };
     entries_are_owner_only(acl, size.AceCount, user.bytes())
 }
 
-/// A security descriptor that grants full control to the current user and
-/// SYSTEM only, owned by the current user and protected from inheritance. A
-/// directory's entries are also inherited by what is created inside it.
+/// Converts a Win32 `BOOL` return value (nonzero = success) into `io::Result`.
+pub(crate) fn check(ok: i32) -> io::Result<()> {
+    (ok != 0).then_some(()).ok_or_else(io::Error::last_os_error)
+}
+
+/// A security descriptor granting full control to the current user and SYSTEM
+/// only, owned by the current user and protected from inheritance.
 pub(crate) fn owner_only_descriptor(directory: bool) -> io::Result<LocalBox> {
     let user = sid_string(UserSid::current()?.bytes())
         .ok_or_else(|| invalid_data("the user's SID is too short"))?;
@@ -225,19 +189,15 @@ pub(crate) fn owner_only_descriptor(directory: bool) -> io::Result<LocalBox> {
         "O:{user}D:P(A;{inherit};FA;;;{user})(A;{inherit};FA;;;SY)"
     )));
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `sddl` is NUL-terminated UTF-16 and the out pointer is valid;
-    // the descriptor is freed with LocalFree when the LocalBox drops.
-    if unsafe {
+    // SAFETY: `sddl` is NUL-terminated UTF-16; `LocalBox` frees `descriptor` with LocalFree.
+    check(unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl.as_ptr(),
             SDDL_REVISION_1,
             &mut descriptor,
             ptr::null_mut(),
         )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
+    })?;
     Ok(LocalBox(descriptor))
 }
 
@@ -253,31 +213,28 @@ pub(crate) fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }
 
-/// Memory that a Win32 call allocated for the caller to free with LocalFree.
+/// Memory allocated by Win32 that must be freed with `LocalFree`.
 pub(crate) struct LocalBox(pub(crate) *mut c_void);
 
 impl Drop for LocalBox {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: the pointer came from a call documented to allocate
-            // with LocalAlloc, and it is freed once, here.
+            // SAFETY: allocated with LocalAlloc by Win32; freed once here.
             unsafe { LocalFree(self.0) };
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{fs, io::Write, path::PathBuf};
 
-    /// A new, empty directory under the system temporary directory, removed
-    /// when dropped. Its ACL is inherited from there, so it is not
-    /// owner-only.
-    struct Scratch(PathBuf);
+    /// Temporary directory removed on drop; its inherited ACL is not owner-only.
+    pub(crate) struct Scratch(pub(crate) PathBuf);
 
     impl Scratch {
-        fn new(name: &str) -> Self {
+        pub(crate) fn new(name: &str) -> Self {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -297,28 +254,28 @@ mod tests {
         }
     }
 
-    /// Real directories with real ACLs: the property is the operating
-    /// system's, so no in-process substitute would show it.
     #[test]
     fn a_private_directory_is_owner_only_and_an_ordinary_one_is_not() {
         let scratch = Scratch::new("directory");
+        let is_private = |p: &Path| is_owner_only(&open_no_follow(p).unwrap()).unwrap();
         let private = scratch.0.join("private");
         create_private_directory(&private).unwrap();
-        assert!(is_owner_only(&open_no_follow(&private).unwrap()).unwrap());
-        // What std creates inside inherits the entries, marked inherited.
+        assert!(is_private(&private));
+        // Children created by std inherit the entries, marked inherited.
         let inner = private.join("inner");
         fs::create_dir(&inner).unwrap();
-        assert!(!is_owner_only(&open_no_follow(&inner).unwrap()).unwrap());
+        assert!(!is_private(&inner));
 
         let ordinary = scratch.0.join("ordinary");
         fs::create_dir(&ordinary).unwrap();
-        assert!(!is_owner_only(&open_no_follow(&ordinary).unwrap()).unwrap());
+        assert!(!is_private(&ordinary));
 
-        let again = create_private_directory(&private).unwrap_err();
-        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            create_private_directory(&private).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
     }
 
-    /// Real files with real ACLs, as above.
     #[test]
     fn a_private_file_is_owner_only_and_an_ordinary_one_is_not() {
         let scratch = Scratch::new("file");
@@ -328,7 +285,7 @@ mod tests {
             file.write_all(b"{}").unwrap();
             assert!(is_owner_only(&file).unwrap());
         }
-        // Opened again, with or without create: not truncated, still private.
+        // Reopening with or without create keeps contents and ACL.
         for create in [false, true] {
             let reopened = open_private_file(&private, create).unwrap();
             assert!(is_owner_only(&reopened).unwrap());
@@ -337,17 +294,19 @@ mod tests {
 
         let ordinary = scratch.0.join("ordinary.json");
         fs::write(&ordinary, b"{}").unwrap();
-        let file = open_private_file(&ordinary, false).unwrap();
-        assert!(!is_owner_only(&file).unwrap());
-        // With create, an existing ordinary file keeps its ACL.
-        let file = open_private_file(&ordinary, true).unwrap();
-        assert!(!is_owner_only(&file).unwrap());
+        for create in [false, true] {
+            let file = open_private_file(&ordinary, create).unwrap();
+            assert!(!is_owner_only(&file).unwrap());
+        }
 
-        let missing = open_private_file(&scratch.0.join("missing"), false).unwrap_err();
-        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            open_private_file(&scratch.0.join("missing"), false)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
     }
 
-    /// Real files with real ACLs, as above.
     #[test]
     fn a_created_file_is_new_and_owner_only() {
         let scratch = Scratch::new("create");
@@ -356,8 +315,10 @@ mod tests {
         file.write_all(b"x").unwrap();
         assert!(is_owner_only(&file).unwrap());
         drop(file);
-        let again = create_private_file(&path).unwrap_err();
-        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            create_private_file(&path).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
         assert_eq!(fs::metadata(&path).unwrap().len(), 1, "not truncated");
     }
 }

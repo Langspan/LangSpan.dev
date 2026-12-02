@@ -16,8 +16,9 @@
 //!   counterpart of a process group.
 //! - `sample_process`: the process probe, which knows a process by its ID and
 //!   creation time; `terminate_process` ends one of the user's processes.
-//! - `pipe_name`, `PipeListener`, `connect_pipe` and `PipeStream`: the
-//!   coordinator's owner-only named pipe, the counterpart of `daemon.sock`.
+//! - `pipe_name`, `PipeListener`, `connect_pipe`, `connect_pipe_async` and
+//!   `PipeStream`: the coordinator's owner-only named pipe, the counterpart of
+//!   `daemon.sock`.
 //! - `fill_random`: the system's random bytes, the counterpart of
 //!   `/dev/urandom`.
 //! - `local_zone`: the system's time zone as a POSIX `TZ` rule, the
@@ -68,7 +69,7 @@ pub use owner_only::{
 #[cfg(windows)]
 pub use pipe::{PipeListener, pipe_name};
 #[cfg(windows)]
-pub use pipe_client::{PipeStream, connect_pipe};
+pub use pipe_client::{PipeStream, connect_pipe, connect_pipe_async};
 #[cfg(windows)]
 pub use probe::{ProcessSample, sample_process, terminate_process};
 #[cfg(windows)]

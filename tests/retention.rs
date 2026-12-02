@@ -420,7 +420,7 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     let full = wall.open(&untouched);
     assert_same_state(compacted.state(), full.state());
     assert_eq!(compacted.state().generation, before.generation + 2);
-    assert_eq!(compacted.state().notes, before.notes);
+    assert_eq!(compacted.state().notes(), before.notes());
     assert_eq!(compacted.state().messages, before.messages);
 
     // And they stay equal as more history arrives and is compacted again.
@@ -871,8 +871,7 @@ mod daemon {
         fn with_history(days: u64, per_day: u64) -> Self {
             let directory = Directory::new();
             let state = directory.file("state");
-            fs::create_dir(&state).unwrap();
-            fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+            support::private_dir(&state);
             let path = state.join("state.sqlite3");
             let wall = Wall::at(langspan::store::wall_now_ms() - days * DAY_MS);
             let mut store = wall.open(&path);

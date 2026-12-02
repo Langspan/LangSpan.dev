@@ -9,78 +9,69 @@
 
 use serde_json::{Map, Value, json};
 
-use super::windows::{self, HOUR_MS, Span};
-
-const DAY_MS: u64 = 24 * HOUR_MS;
+use super::windows::{self, DAY_MS, Span};
 
 /// The seven days before `now_ms`, oldest first; the last ends at now.
-pub(super) fn days(now_ms: u64) -> Vec<Span> {
+fn days(now_ms: u64) -> [Span; 7] {
     let [day, _] = windows::days(now_ms);
-    (0..7)
-        .rev()
-        .map(|back: u64| Span {
+    std::array::from_fn(|i| {
+        let back = 6 - i as u64;
+        Span {
             from: day.from.saturating_sub(back * DAY_MS),
             to: if back == 0 {
                 now_ms
             } else {
                 day.from.saturating_sub((back - 1) * DAY_MS)
             },
-        })
-        .collect()
+        }
+    })
 }
 
 /// The figures of each of the seven days, with its start, and of the week,
 /// with each key's band.
-pub(super) fn section(now_ms: u64, mut figures: impl FnMut(Span) -> Value) -> Map<String, Value> {
+pub(super) fn section(now_ms: u64, mut figures: impl FnMut(Span) -> Value) -> Value {
     let days = days(now_ms);
-    let from = days.first().map_or(now_ms, |day| day.from);
-    let rows: Vec<Value> = (days.iter())
-        .map(|day| {
-            let mut row = json!({"t": windows::minute(day.from)});
-            super::merge(&mut row, figures(*day));
-            row
-        })
+    let [first, ..] = days;
+    let rows: Vec<Value> = days
+        .into_iter()
+        .map(|day| super::with(json!({"t": windows::minute(day.from)}), figures(day)))
         .collect();
-    let week = figures(Span { from, to: now_ms });
-    let mut out = Map::new();
-    out.insert("days".into(), rows.into());
-    out.insert("bands".into(), bands(&week));
-    out.insert("last_7d".into(), week);
-    out
+    let week = figures(Span {
+        from: first.from,
+        to: now_ms,
+    });
+    json!({"days": rows, "bands": bands(&week), "last_7d": week})
 }
 
 /// The band of each key the week's figures hold: `deploys` (releases in
 /// the 7 days), `lead_h` (median hours), `cfr` (percent) and `recover_min`
 /// (median minutes). A key without a value has no band.
-pub(super) fn bands(week: &Value) -> Value {
-    let level = |value: Option<f64>, limits: [f64; 3], under: bool| {
-        let within = |limit: f64| value.is_some_and(|v| if under { v < limit } else { v <= limit });
-        let found = ["Elite", "High", "Medium"]
-            .into_iter()
-            .zip(limits)
-            .find(|(_, l)| within(*l));
-        value.map(|_| found.map_or("Low", |(name, _)| name))
-    };
+fn bands(week: &Value) -> Value {
     let mut out = Map::new();
-    if let Some(deploys) = week.get("deploys").and_then(Value::as_f64) {
-        // A release a day is elite, one a week high; none in 7 days is low.
-        let band = if deploys >= 7.0 {
+    if let Some(d) = week.get("deploys").and_then(Value::as_f64) {
+        let band = if d >= 7.0 {
             "Elite"
-        } else if deploys >= 1.0 {
+        } else if d >= 1.0 {
             "High"
         } else {
             "Low"
         };
         out.insert("deploys".into(), band.into());
     }
-    let keys = [
+    for (key, limits, under) in [
         ("lead_h", [24.0, 168.0, 720.0], true),
         ("cfr", [5.0, 10.0, 15.0], false),
         ("recover_min", [60.0, 1440.0, 10_080.0], true),
-    ];
-    for (key, limits, under) in keys {
+    ] {
         if let Some(found) = week.get(key) {
-            out.insert(key.into(), json!(level(found.as_f64(), limits, under)));
+            let band = found.as_f64().map(|v| {
+                ["Elite", "High", "Medium"]
+                    .into_iter()
+                    .zip(limits)
+                    .find_map(|(name, l)| (if under { v < l } else { v <= l }).then_some(name))
+                    .unwrap_or("Low")
+            });
+            out.insert(key.into(), json!(band));
         }
     }
     Value::Object(out)

@@ -293,7 +293,7 @@ fn the_recap_names_the_transfer_and_replay_gives_the_same_state() {
         assert!(json.contains("\"type\":\"session_adopted\""), "{json}");
         apply(&mut replayed, &serde_json::from_str(&json).unwrap()).unwrap();
     }
-    assert_eq!(replayed.adoptions, state.adoptions);
+    assert_eq!(replayed.adoptions(), state.adoptions());
 }
 
 fn left_work(state: &mut State, session: &str, left: &[&str]) -> Vec<LeftWork> {
@@ -372,7 +372,7 @@ fn a_briefing_request_naming_too_many_sessions_is_refused() {
 fn removing_the_workspace_drops_its_adoptions() {
     let mut state = ready();
     adopt(&mut state, "bob", "alice");
-    assert!(state.adoptions.contains_key("alice"));
+    assert!(state.adoptions().contains_key("alice"));
     apply(
         &mut state,
         &Event::WorkspaceRemoved {
@@ -380,7 +380,7 @@ fn removing_the_workspace_drops_its_adoptions() {
         },
     )
     .unwrap();
-    assert!(state.adoptions.is_empty());
+    assert!(state.adoptions().is_empty());
 }
 
 fn adopt_same_task(state: &mut State, session: &str, from: &str) -> Outcome {
@@ -415,7 +415,10 @@ fn a_same_task_adoption_is_refused_for_another_task_and_for_a_live_session() {
         refused(adopt_same_task(&mut state, "bob", "carol")),
         "session_live"
     );
-    assert!(state.adoptions.is_empty(), "no refusal records an adoption");
+    assert!(
+        state.adoptions().is_empty(),
+        "no refusal records an adoption"
+    );
     retask(&mut state, "bob", "Fix the upload handler", 3);
     match adopt_same_task(&mut state, "bob", "alice") {
         Outcome::Adopted {

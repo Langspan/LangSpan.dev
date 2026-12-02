@@ -7,7 +7,6 @@ import importlib.util
 import io
 import json
 import os
-import stat
 import sys
 import tempfile
 import unittest
@@ -125,21 +124,26 @@ class Command(unittest.TestCase):
     def path(self, name):
         return os.path.join(self.dir.name, name)
 
+    def use_stub_gh(self, name, body):
+        """Point `report.GH` at a real Python child script for this test."""
+        stub = self.path(name)
+        with open(stub, "w", encoding="utf-8", newline="\n") as file:
+            file.write(body)
+        old = report.GH
+        report.GH = [sys.executable, "-I", "-B", stub]
+        self.addCleanup(setattr, report, "GH", old)
+
     def stub_gh(self):
-        """A `gh` first on PATH that logs its arguments and answers from the fixtures."""
-        stub = self.path("gh")
-        with open(stub, "w", encoding="utf-8") as file:
-            file.write(
-                f"#!{sys.executable}\n"
-                "import sys\n"
-                f"open({self.path('calls')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
-                f"name = {{'pr': 'gh-pr-list.json', 'issue': 'gh-issue-list.json'}}[sys.argv[1]]\n"
-                f"sys.stdout.write(open({FIXTURES!r} + '/' + name).read())\n"
-            )
-        os.chmod(stub, stat.S_IRWXU)
-        old = os.environ.get("PATH", "")
-        os.environ["PATH"] = self.dir.name + os.pathsep + old
-        self.addCleanup(os.environ.__setitem__, "PATH", old)
+        """A child-process `gh` stand-in that logs its arguments and answers from the fixtures."""
+        self.use_stub_gh(
+            "gh_stub.py",
+            "import os, sys\n"
+            f"with open({self.path('calls')!r}, 'a', encoding='utf-8') as f:\n"
+            "    f.write(' '.join(sys.argv[1:]) + '\\n')\n"
+            "name = {'pr': 'gh-pr-list.json', 'issue': 'gh-issue-list.json'}[sys.argv[1]]\n"
+            f"with open(os.path.join({FIXTURES!r}, name), 'rb') as f:\n"
+            "    sys.stdout.buffer.write(f.read())\n",
+        )
 
     def test_a_saved_read_reproduces_the_same_report_without_github(self):
         self.stub_gh()
@@ -191,12 +195,10 @@ class Command(unittest.TestCase):
         self.assertIn("gh is not on PATH", err)
 
     def test_a_failing_gh_says_so(self):
-        with open(self.path("gh"), "w", encoding="utf-8") as file:
-            file.write(f"#!{sys.executable}\nimport sys\nsys.stderr.write('HTTP 404\\n')\nsys.exit(1)\n")
-        os.chmod(self.path("gh"), stat.S_IRWXU)
-        old = os.environ.get("PATH", "")
-        os.environ["PATH"] = self.dir.name + os.pathsep + old
-        self.addCleanup(os.environ.__setitem__, "PATH", old)
+        self.use_stub_gh(
+            "gh_fail.py",
+            "import sys\nsys.stderr.write('HTTP 404\\n')\nsys.exit(1)\n",
+        )
         status, _, err = run(["--repo", "o/missing", "--person", "alice"])
         self.assertEqual(status, 2)
         self.assertIn("gh pr list failed: HTTP 404", err)

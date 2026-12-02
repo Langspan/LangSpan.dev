@@ -182,7 +182,7 @@ fn a_turn_whose_holder_vanished_expires_at_its_deadline() {
     for event in events {
         apply(&mut state, &event).unwrap();
     }
-    assert!(state.turns.is_empty());
+    assert!(state.turns().is_empty());
     assert!(matches!(
         take(&mut state, "t2", "main", None, 1010),
         Outcome::Turn { .. }
@@ -236,7 +236,7 @@ fn a_restart_ends_every_turn() {
     let mut state = ready();
     take(&mut state, "t1", "main", None, 10);
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
-    assert!(state.turns.is_empty(), "no turn survives the daemon");
+    assert!(state.turns().is_empty(), "no turn survives the daemon");
     assert!(matches!(
         take(&mut state, "t2", "main", None, 20),
         Outcome::Turn { .. }
@@ -325,7 +325,7 @@ fn invalid_turn_requests_are_rejected_without_events() {
     // An event that would give one target two holders is refused on replay.
     let mut state = ready();
     take(&mut state, "t1", "main", None, 10);
-    let mut turn = state.turns.values().next().unwrap().clone();
+    let mut turn = state.turns().values().next().unwrap().clone();
     turn.turn_id = "t2".into();
     assert!(apply(&mut state, &Event::TurnTaken { turn }).is_err());
 }
@@ -579,9 +579,9 @@ fn a_waiting_landing_can_be_cancelled_and_a_restart_empties_the_line() {
             ticket: "w1".into(),
             left: false
         },
-        "cancelling again changes nothing"
+        "canceling again changes nothing"
     );
-    // The holder is not stopped by cancelling it.
+    // The holder is not stopped by canceling it.
     assert!(matches!(
         leave(&mut state, "holder", LeftQueue::Cancelled),
         Outcome::TurnQueueLeft { left: false, .. }

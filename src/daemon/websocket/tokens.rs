@@ -1,8 +1,5 @@
-//! The WebSocket's client tokens (issue #653): one per client, issued by
-//! the owner and kept as SHA-256 digests in `websocket-clients.json`,
-//! owner-only in the state directory, so the file holds no token anyone
-//! can use. The coordinator reads it again at each handshake: a revoked
-//! token stops working at once, without a restart.
+//! WebSocket client tokens (issue #653): stored as SHA-256 digests in
+//! owner-only `websocket-clients.json` and re-read on each handshake.
 
 use crate::dashboard::{random_token, same};
 use crate::ids::sha256;
@@ -15,7 +12,6 @@ const FILE: &str = "websocket-clients.json";
 const MAX_FILE_BYTES: u64 = 16 * 1024;
 const MAX_CLIENTS: usize = 32;
 
-/// Each client's name and its token's digest.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Clients {
@@ -27,9 +23,6 @@ fn digest(token: &str) -> String {
 }
 
 impl Clients {
-    /// The clients in `state_dir`; none when the file does not exist. A
-    /// file that is not owner-only or does not read is an error, and a
-    /// handshake that meets one is refused.
     pub(crate) fn read(state_dir: &Path) -> Result<Self, crate::Error> {
         match local::read_private(&state_dir.join(FILE), MAX_FILE_BYTES)? {
             Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
@@ -39,8 +32,7 @@ impl Clients {
         }
     }
 
-    /// Whether `token` is one the owner issued. Every digest is compared in
-    /// constant time, so the time taken says nothing about which is close.
+    /// Constant-time check across all stored digests.
     pub(crate) fn admits(&self, token: &str) -> bool {
         let offered = digest(token);
         self.clients
@@ -67,7 +59,7 @@ fn check_name(name: &str) -> Result<(), crate::Error> {
         || name.len() > 64
         || !name
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
     {
         return Err(format!(
             "a client name has 1 to 64 ASCII letters, digits, dots, underscores or hyphens, not {name:?}"
@@ -77,9 +69,7 @@ fn check_name(name: &str) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Issues a new token for the client `name`, replacing any it had, and
-/// returns it. Only its digest is kept: the owner hands the token to the
-/// client once.
+/// Issues a new token for `name`, replacing any prior one; only its digest is stored.
 pub fn issue_token(state_dir: &Path, name: &str) -> Result<String, crate::Error> {
     check_name(name)?;
     let mut clients = Clients::read(state_dir)?;
@@ -95,7 +85,7 @@ pub fn issue_token(state_dir: &Path, name: &str) -> Result<String, crate::Error>
     Ok(token)
 }
 
-/// Revokes the client `name`'s token: whether it had one.
+/// Revokes `name`'s token, returning whether one existed.
 pub fn revoke_token(state_dir: &Path, name: &str) -> Result<bool, crate::Error> {
     check_name(name)?;
     let mut clients = Clients::read(state_dir)?;

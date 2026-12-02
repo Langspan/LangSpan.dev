@@ -2805,6 +2805,43 @@ class DryRun(Temporary):
         # Ten sessions: ten coordinators sharing through one remote.
         self.check_arm("langspan", (2, 5, 10), modes=("ignore",))
 
+    def test_dry_run_rename_caller_first_holds_once(self):
+        """Issue #955: when new callers write and are indexed before the
+        renamer edits `shelf/config.py`, LangSpan holds the rename once with
+        `rename_held`, and the renamer's retry is admitted (`admitted_later`)."""
+        output = self.root / "langspan-rename_vs_new_caller-5-ignore-caller-first"
+        env = dict(os.environ, LANGSPAN_STANDIN_ORDER="caller_first")
+        argv = [sys.executable, "-B", str(HERE / "driver.py"), "--arm", "langspan",
+                "--family", "rename_vs_new_caller", "--sessions", "5", "--seed", "11",
+                "--standin-mode", "ignore", "--time-limit", str(self.TIME_LIMIT),
+                "--langspan", str(langspan_binary()), "--run", "--output", str(output)]
+        done = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=self.TIME_LIMIT + 120)
+        timed_out = [line for log in output.rglob("standin-s*.jsonl")
+                     for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                     if '"outcome": "timed_out"' in line]
+        self.assertEqual(timed_out, [], "a stand-in's wait ran out")
+        record = json.loads((output / "record.json").read_text())
+        driver.validate(record, driver.load_schema())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        refusals = record["refusals"]
+        self.assertEqual(refusals["status"], "reported")
+        renamer = next(t for t in record["tasks"] if t["role"] == "rename")
+        renamer_log = output / renamer["hook_log"] if renamer.get("hook_log") else None
+        pre_hooks = [line for line in (renamer_log.read_text(encoding="utf-8", errors="replace").splitlines()
+                                       if renamer_log and renamer_log.is_file() else [])
+                     if '"PreToolUse"' in line]
+        self.assertEqual(refusals["count"], 1,
+                         "%s\nrenamer PreToolUse hooks:\n%s" % (self.refusal_report(output, record),
+                                                               "\n".join(pre_hooks)))
+        item = refusals["items"][0]
+        self.assertEqual(item["kind"], "rename_held", item)
+        self.assertEqual(item["paths"], ["shelf/config.py"], item)
+        self.assertEqual(item["followed_by"], "admitted_later", item)
+        self.assertEqual(renamer["refusals"], 1, renamer)
+        self.assertEqual([t["refusals"] for t in record["tasks"] if t["role"] != "rename"], [0, 0, 0, 0])
+        self.assertEqual(self.informed(record), [False] * 5)
+        self.check_uninformed(record, "rename_vs_new_caller", 5)
+
     def test_dry_run_arm_langspan_follow(self):
         self.check_arm("langspan", (2, 5, 10), modes=("follow",))
 

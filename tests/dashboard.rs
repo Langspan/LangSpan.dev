@@ -14,11 +14,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "11111111-0000-4000-8000-00000000000b";
 const CAROL: &str = "22222222-0000-4000-8000-00000000000c";
@@ -38,15 +36,8 @@ struct Http {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-dash-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("dash");
+        support::private_dir(&base);
         let root = base.join("work");
         fs::create_dir_all(&root).unwrap();
         for file in ["a.txt", "b.txt"] {
@@ -512,8 +503,7 @@ fn the_dashboard_install_advice_names_this_coordinator_state_directory() {
     // holds it as not installed.
     let home = f.base.join("home");
     fs::create_dir_all(home.join(".cursor")).unwrap();
-    fs::create_dir(f.state_dir()).unwrap();
-    fs::set_permissions(f.state_dir(), fs::Permissions::from_mode(0o700)).unwrap();
+    support::private_dir(&f.state_dir());
     let config = f.state_dir().join("config.json");
     fs::write(&config, r#"{"host_check_ms": 200}"#).unwrap();
     fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();

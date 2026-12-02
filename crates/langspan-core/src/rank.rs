@@ -13,9 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::sessions::finished;
+use crate::shared::related_workspace;
 use crate::{
-    BRIEF_HORIZON_MS, CONTEXT_NAMES, CoreError, LivenessStatus, State, SymbolRef, error,
-    validate_id, work_paths,
+    BRIEF_HORIZON_MS, CONTEXT_NAMES, CoreError, State, SymbolRef, error, validate_id, work_paths,
 };
 
 /// Definitions, and mentioning files, read in path or count order before
@@ -77,28 +78,27 @@ impl RankInputs {
     fn qualified(&self, path: &str) -> bool {
         self.qualifiers.iter().any(|qualifier| {
             if qualifier.contains('/') {
-                // A whole-component run of the path: its end, or a
-                // directory on it.
-                let path = format!("/{path}");
-                return path.ends_with(&format!("/{qualifier}"))
-                    || path.contains(&format!("/{qualifier}/"));
+                format!("/{path}/").contains(&format!("/{qualifier}/"))
+            } else {
+                let file = path.rsplit('/').next().unwrap_or(path);
+                let stem = file.split('.').next().unwrap_or(file);
+                stem == qualifier || path.split('/').any(|part| part == qualifier)
             }
-            let parts: Vec<&str> = path.split('/').collect();
-            let (file, directories) = parts.split_last().unwrap_or((&"", &[]));
-            let stem = file.split('.').next().unwrap_or(file);
-            directories.contains(&qualifier.as_str()) || *file == qualifier || stem == qualifier
         })
     }
 
-    fn file_reasons(&self, path: &str) -> Vec<RankReason> {
+    fn reasons(&self, path: &str, exported: bool) -> Vec<RankReason> {
         let mut reasons = Vec::new();
-        if let Some(edited) = self.own.get(path) {
-            reasons.push(RankReason::OwnFile { edited: *edited });
+        if let Some(&edited) = self.own.get(path) {
+            reasons.push(RankReason::OwnFile { edited });
         }
         if let Some(session_id) = self.peers.get(path) {
             reasons.push(RankReason::PeerEditing {
                 session_id: session_id.clone(),
             });
+        }
+        if exported {
+            reasons.push(RankReason::Exported);
         }
         if self.qualified(path) {
             reasons.push(RankReason::QualifiedInPrompt);
@@ -110,12 +110,12 @@ impl RankInputs {
 /// The rank of a list of reasons: lower first. Each rule outranks every
 /// rule after it.
 fn class(reasons: &[RankReason]) -> [bool; 4] {
-    let has = |wanted: fn(&RankReason) -> bool| !reasons.iter().any(wanted);
+    let absent = |wanted: fn(&RankReason) -> bool| !reasons.iter().any(wanted);
     [
-        has(|r| matches!(r, RankReason::OwnFile { .. })),
-        has(|r| matches!(r, RankReason::PeerEditing { .. })),
-        has(|r| matches!(r, RankReason::Exported)),
-        has(|r| matches!(r, RankReason::QualifiedInPrompt)),
+        absent(|r| matches!(r, RankReason::OwnFile { .. })),
+        absent(|r| matches!(r, RankReason::PeerEditing { .. })),
+        absent(|r| matches!(r, RankReason::Exported)),
+        absent(|r| matches!(r, RankReason::QualifiedInPrompt)),
     ]
 }
 
@@ -136,7 +136,7 @@ pub fn validate_rank(session_id: Option<&str>, qualifiers: &[String]) -> Result<
     let distinct: BTreeSet<&String> = qualifiers.iter().collect();
     if qualifiers.len() > CONTEXT_NAMES
         || distinct.len() != qualifiers.len()
-        || !qualifiers.iter().all(|qualifier| is_qualifier(qualifier))
+        || !qualifiers.iter().all(|q| is_qualifier(q))
     {
         return Err(invalid());
     }
@@ -176,41 +176,32 @@ pub fn rank_inputs(
     if let Some(me) = me.filter(|me| me.workspace_id == workspace_id) {
         let (editing, _, _) = work_paths(state, &me.session_id, now_ms);
         let activity = state.activity.get(&me.session_id);
-        for path in activity.iter().flat_map(|activity| &activity.known) {
-            inputs.own.insert(path.path.clone(), false);
-        }
-        let touched = activity.iter().flat_map(|activity| &activity.touched);
-        for path in editing.iter().chain(touched.map(|touch| &touch.path)) {
-            inputs.own.insert(path.clone(), true);
-        }
+        inputs.own.extend(
+            activity
+                .into_iter()
+                .flat_map(|a| &a.known)
+                .map(|known| (known.path.clone(), false)),
+        );
+        inputs.own.extend(
+            editing
+                .into_iter()
+                .chain(
+                    activity
+                        .into_iter()
+                        .flat_map(|a| &a.touched)
+                        .map(|t| t.path.clone()),
+                )
+                .map(|path| (path, true)),
+        );
     }
-    let repository = |id: &str| {
-        state
-            .workspace_git
-            .get(id)
-            .map(|git| git.repository_id.as_str())
-    };
-    let mine = repository(workspace_id);
     // The latest time each peer worked on each path; a lease is now.
     let mut latest: BTreeMap<String, (u64, String)> = BTreeMap::new();
     for peer in state.sessions.values() {
-        let related = peer.workspace_id == workspace_id
-            || (mine.is_some() && repository(&peer.workspace_id) == mine);
-        let parent = me.and_then(|me| me.parent.as_deref()) == Some(peer.session_id.as_str());
-        let exited = state
-            .session_liveness
-            .get(&peer.session_id)
-            .is_some_and(|liveness| liveness.status == LivenessStatus::Exited);
-        let ended = state
-            .activity
-            .get(&peer.session_id)
-            .is_some_and(|activity| activity.ended);
         if Some(peer.session_id.as_str()) == session_id
             || peer.generation != state.generation
-            || !related
-            || parent
-            || exited
-            || ended
+            || !related_workspace(state, workspace_id, &peer.workspace_id)
+            || me.and_then(|me| me.parent.as_deref()) == Some(peer.session_id.as_str())
+            || finished(state, &peer.session_id)
         {
             continue;
         }
@@ -218,8 +209,8 @@ pub fn rank_inputs(
         let worked = editing.into_iter().map(|path| (path, now_ms)).chain(
             recent
                 .into_iter()
-                .filter(|recent| recent.age_ms <= BRIEF_HORIZON_MS)
-                .map(|recent| (recent.path, now_ms.saturating_sub(recent.age_ms))),
+                .filter(|r| r.age_ms <= BRIEF_HORIZON_MS)
+                .map(|r| (r.path, now_ms.saturating_sub(r.age_ms))),
         );
         for (path, at_ms) in worked {
             let entry = latest
@@ -232,7 +223,7 @@ pub fn rank_inputs(
     }
     inputs.peers = latest
         .into_iter()
-        .map(|(path, (_, session_id))| (path, session_id))
+        .map(|(path, (_, id))| (path, id))
         .collect();
     inputs
 }
@@ -241,20 +232,12 @@ pub fn rank_inputs(
 /// and line.
 pub fn rank_definitions(inputs: &RankInputs, definitions: &mut [SymbolRef]) {
     for symbol in definitions.iter_mut() {
-        let mut reasons = inputs.file_reasons(&symbol.path);
-        if symbol.exported {
-            let at = reasons
-                .iter()
-                .position(|reason| matches!(reason, RankReason::QualifiedInPrompt))
-                .unwrap_or(reasons.len());
-            reasons.insert(at, RankReason::Exported);
-        }
-        symbol.rank_reasons = Some(reasons);
+        symbol.rank_reasons = Some(inputs.reasons(&symbol.path, symbol.exported));
     }
     definitions.sort_by(|a, b| {
-        let reasons = |symbol: &SymbolRef| class(symbol.rank_reasons.as_deref().unwrap_or(&[]));
-        reasons(a)
-            .cmp(&reasons(b))
+        let key = |s: &SymbolRef| class(s.rank_reasons.as_deref().unwrap_or(&[]));
+        key(a)
+            .cmp(&key(b))
             .then_with(|| a.path.cmp(&b.path))
             .then_with(|| a.line.cmp(&b.line))
     });
@@ -268,7 +251,7 @@ pub fn rank_dependents(inputs: &RankInputs, files: &[(String, u32)]) -> Vec<Depe
         .map(|(path, mentions)| Dependent {
             path: path.clone(),
             mentions: *mentions,
-            rank_reasons: inputs.file_reasons(path),
+            rank_reasons: inputs.reasons(path, false),
         })
         .collect();
     ranked.sort_by(|a, b| {

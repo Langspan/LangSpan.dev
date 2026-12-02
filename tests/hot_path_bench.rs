@@ -20,7 +20,12 @@ const PATHS: [&str; 7] = [
 #[test]
 fn every_timed_path_reaches_the_coordinator() {
     // A Unix socket path is limited to about 100 bytes, so the base is short.
-    let base = std::path::PathBuf::from(format!("/tmp/hb{}", std::process::id()));
+    // On Windows the named pipe's name does not depend on path length.
+    #[cfg(unix)]
+    let root = std::path::PathBuf::from("/tmp");
+    #[cfg(not(unix))]
+    let root = std::env::temp_dir();
+    let base = root.join(format!("hb{}", std::process::id()));
     assert!(
         std::fs::create_dir_all(&base).is_ok(),
         "create {}",
@@ -71,6 +76,10 @@ fn every_timed_path_reaches_the_coordinator() {
 /// The notice latency benchmark (issue #896): a real coordinator on its
 /// Unix socket, because the time to cross it is what is measured. The script
 /// fails unless every sample's write comes back held by the change.
+// Unix only: `notice_latency.py` connects directly to `daemon.sock` over
+// `socket.AF_UNIX` and reads `os.getloadavg()`; Windows serves a named pipe
+// without `daemon.sock` (issue #962).
+#[cfg(unix)]
 #[test]
 fn every_notice_latency_sample_ends_in_the_hold() {
     let base = std::path::PathBuf::from(format!("/tmp/nl{}", std::process::id()));

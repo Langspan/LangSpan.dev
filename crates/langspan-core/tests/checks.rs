@@ -251,12 +251,12 @@ fn a_landing_is_recorded_only_against_a_passing_check_of_exactly_that_tree() {
             "{outcome:?}"
         );
     }
-    assert!(state.landings.is_empty());
+    assert!(state.landings().is_empty());
     assert!(matches!(
         land(&mut state, "l4", 'a', "pass-a"),
         Outcome::Landed { .. }
     ));
-    assert_eq!(state.landings["work"][0].check_id, "pass-a");
+    assert_eq!(state.landings()["work"][0].check_id, "pass-a");
 }
 
 #[test]

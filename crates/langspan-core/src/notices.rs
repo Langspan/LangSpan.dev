@@ -1380,14 +1380,12 @@ pub(crate) fn decide_observe_interface(
         changes: changes.clone(),
         dependents: dependents.clone(),
         elsewhere: Vec::new(),
-        by_session: last_peer_edit(
+        by_session: crate::shared::interface_change_author(
             state,
-            &SessionId::default(),
             &WorkspaceId::from(workspace_id.as_str()),
             path,
-            0,
-        )
-        .map(|(session, _)| session.to_owned()),
+            now_ms,
+        ),
         at_ms: now_ms,
         generation: state.generation,
     };

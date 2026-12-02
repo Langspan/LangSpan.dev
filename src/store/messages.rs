@@ -11,7 +11,7 @@ impl Store {
     /// which JSON escaping can at most double, so one record always fits a
     /// frame; the answer stops before 48 KiB and says whether it did.
     pub(super) fn sent(&self, workspace_id: &str, limit: u32) -> StoreResult<Outcome> {
-        if !self.state.remote_links.contains_key(workspace_id) {
+        if !self.state.remote_links().contains_key(workspace_id) {
             return Ok(Outcome::Error {
                 code: "remote_not_enabled".into(),
                 message: "this workspace has never published; nothing has left the machine for it"

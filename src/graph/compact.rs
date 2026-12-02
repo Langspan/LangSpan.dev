@@ -1,90 +1,62 @@
 //! Keeping the index file as small as the checkouts it serves need.
 //!
-//! The index is derived and rebuildable, so it holds rows only for the
-//! workspaces that are registered now. A workspace that was removed leaves
-//! its rows behind until `retain` forgets them, and SQLite never returns
-//! freed pages to the disk by itself: `retain` also compacts the file.
+//! The index is derived and rebuildable, so `retain` drops rows for removed
+//! workspaces and compacts the file when freed pages reach a fifth of it.
 
-use super::{Failure, Index};
+use super::{Failure, Index, write::WORKSPACE_TABLES};
 use rusqlite::params_from_iter;
-
-/// Every table keyed by workspace.
-const TABLES: [&str; 12] = [
-    "files",
-    "unread",
-    "scan_summary",
-    "symbols",
-    "refs",
-    "imports",
-    "baselines",
-    "calls",
-    "roots",
-    "inflight_files",
-    "inflight",
-    "retries",
-];
 
 /// Compact when at least this share of the file's pages (a fifth) is free.
 const FREE_SHARE: i64 = 5;
 
-/// What one `retain` did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Retained {
-    /// Workspaces whose rows were forgotten.
-    pub(crate) forgotten: u32,
-    /// Whether the file was compacted.
-    pub(crate) compacted: bool,
-}
-
 impl Index {
     /// Forget every workspace not in `live`, then compact the file when much
-    /// of it is free. Without `live` entries nothing is forgotten, so a
-    /// caller that could not list the registered workspaces cannot empty the
-    /// index.
-    pub(crate) fn retain(&mut self, live: &[String]) -> Result<Retained, Failure> {
-        let mut retained = Retained::default();
+    /// of it is free. Without `live` entries nothing is forgotten, so a caller
+    /// that could not list registered workspaces cannot empty the index.
+    /// Returns how many workspaces were forgotten.
+    pub(crate) fn retain(&mut self, live: &[String]) -> Result<u32, Failure> {
+        let mut forgotten = 0u32;
         if !live.is_empty() {
-            let transaction = self.connection.transaction()?;
+            let tx = self.connection.transaction()?;
             let marks = vec!["?"; live.len()].join(",");
             let gone: Vec<String> = {
-                let mut statement = transaction.prepare(&format!(
+                let mut stmt = tx.prepare(&format!(
                     "SELECT workspace_id FROM roots WHERE workspace_id NOT IN ({marks})
                      UNION SELECT workspace_id FROM files WHERE workspace_id NOT IN ({marks})
                      UNION SELECT workspace_id FROM passes WHERE workspace_id NOT IN ({marks})"
                 ))?;
-                let arguments = live.iter().chain(live).chain(live);
-                statement
-                    .query_map(params_from_iter(arguments), |row| row.get(0))?
-                    .collect::<Result<_, _>>()?
+                stmt.query_map(params_from_iter(live.iter().chain(live).chain(live)), |r| {
+                    r.get(0)
+                })?
+                .collect::<Result<_, _>>()?
             };
             for workspace in &gone {
-                for table in TABLES.iter().chain(&["passes"]) {
-                    transaction.execute(
+                for table in WORKSPACE_TABLES.iter().chain(&["roots"]) {
+                    tx.execute(
                         &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
                         [workspace],
                     )?;
                 }
             }
-            transaction.commit()?;
-            retained.forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
+            tx.commit()?;
+            forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
         }
         let pages: i64 = self
             .connection
-            .pragma_query_value(None, "page_count", |row| row.get(0))?;
+            .pragma_query_value(None, "page_count", |r| r.get(0))?;
         let free: i64 = self
             .connection
-            .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+            .pragma_query_value(None, "freelist_count", |r| r.get(0))?;
         if free > 0 && free * FREE_SHARE >= pages {
             self.connection.execute_batch("VACUUM")?;
-            retained.compacted = true;
         }
-        // Return the log's pages too: it can outgrow the file it protects.
+        // Return the WAL's pages too: it can outgrow the database file.
         let _: (i64, i64, i64) =
             self.connection
-                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })?;
-        Ok(retained)
+        Ok(forgotten)
     }
 }
 
@@ -92,14 +64,18 @@ impl Index {
 mod tests {
     use super::*;
     use crate::graph::ScanView;
-    use std::{collections::BTreeMap, fs, time::Duration, time::Instant};
+    use std::{
+        collections::BTreeMap,
+        fs,
+        time::{Duration, Instant},
+    };
 
     /// The bytes the index at `path` takes on disk: the file and its log.
     fn size_on_disk(path: &std::path::Path) -> u64 {
         let of = |suffix: &str| {
             let mut name = path.as_os_str().to_owned();
             name.push(suffix);
-            std::fs::metadata(name).map_or(0, |meta| meta.len())
+            fs::metadata(name).map_or(0, |meta| meta.len())
         };
         of("") + of("-wal")
     }
@@ -140,11 +116,12 @@ mod tests {
             size_on_disk(&path)
         };
         for round in 0..40 {
-            let id = format!("gone-{round}");
-            index_one(&mut index, &id);
-            let live = ["keep".to_owned()];
-            let retained = index.retain(&live).unwrap();
-            assert_eq!(retained.forgotten, 1, "round {round}");
+            index_one(&mut index, &format!("gone-{round}"));
+            assert_eq!(
+                index.retain(&["keep".to_owned()]).unwrap(),
+                1,
+                "round {round}"
+            );
         }
         let after = size_on_disk(&path);
         assert!(
@@ -161,7 +138,7 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 1);
         // No live workspaces listed: nothing is forgotten.
-        assert_eq!(index.retain(&[]).unwrap().forgotten, 0);
+        assert_eq!(index.retain(&[]).unwrap(), 0);
         let _ = fs::remove_dir_all(&dir);
     }
 }

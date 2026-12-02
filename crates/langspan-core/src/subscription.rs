@@ -38,27 +38,25 @@ pub struct Subscription {
 impl Subscription {
     /// Refuses IDs, keys and a depth that a request could not carry.
     pub fn validate(&self, depth: u8) -> Result<(), CoreError> {
+        let invalid = |msg: &str| error("invalid_subscription", msg);
         validate_id(&self.workspace_id, "workspace ID")?;
         validate_id(&self.session_id, "session ID")?;
         if self.keys.is_empty() || self.keys.len() > MAX_KEYS {
-            return Err(error(
-                "invalid_subscription",
-                &format!("a subscription names 1 to {MAX_KEYS} keys"),
-            ));
+            return Err(invalid(&format!(
+                "a subscription names 1 to {MAX_KEYS} keys"
+            )));
         }
         if depth > MAX_SUBSCRIPTION_DEPTH {
-            return Err(error(
-                "invalid_subscription",
-                &format!("dependents goes at most {MAX_SUBSCRIPTION_DEPTH} edges deep"),
-            ));
+            return Err(invalid(&format!(
+                "dependents goes at most {MAX_SUBSCRIPTION_DEPTH} edges deep"
+            )));
         }
         for pattern in &self.keys {
             validate_relative_path(pattern.key.path())?;
             if let UnitKey::Symbol { symbol, .. } = &pattern.key
                 && !valid_symbol_key(symbol)
             {
-                return Err(error(
-                    "invalid_subscription",
+                return Err(invalid(
                     "a symbol key has 1 to 8 names of 1 to 128 bytes without control characters",
                 ));
             }
@@ -105,9 +103,9 @@ impl Subscription {
 fn touched(event: &Event) -> Option<(&str, Option<&str>, Vec<UnitKey>)> {
     match event {
         Event::LeaseGranted { lease } => {
-            let mut keys = Vec::new();
+            let mut keys = lease.renamed_to.clone();
             for path in &lease.paths {
-                let symbols: Option<Vec<UnitKey>> = lease
+                let symbols: Option<Vec<_>> = lease
                     .regions
                     .iter()
                     .find(|of| of.path == *path)
@@ -129,7 +127,6 @@ fn touched(event: &Event) -> Option<(&str, Option<&str>, Vec<UnitKey>)> {
                     _ => keys.push(UnitKey::File { path: path.clone() }),
                 }
             }
-            keys.extend(lease.renamed_to.iter().cloned());
             Some((&lease.workspace_id, Some(&lease.session_id), keys))
         }
         // With `refused` it records what a refusal told the session, which

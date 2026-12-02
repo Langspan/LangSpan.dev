@@ -1,7 +1,7 @@
 /* The Live view (issue #491), the homepage hero's rules
    (Langspan/langspan.github.io#41, assets/product-first.css) carried over,
    each scoped under .live so the dashboard's own styles and these never
-   meet. The hero's colours are page tokens (--lv-*) with a light and a dark
+   meet. The hero's colors are page tokens (--lv-*) with a light and a dark
    value, the dark following the page's data-theme instead of the system
    setting; .live names them with the hero's own token names. Its type is
    the page's --sans and --mono. Coral marks LangSpan's holds only. Card

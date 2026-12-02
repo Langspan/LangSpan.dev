@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 /// `state` as the stored snapshot holds it, without the named derived fields.
 fn without(state: &State, derived: &[&str]) -> Value {
     let mut record = serde_json::to_value(SnapshotRecord::of(state)).unwrap();
-    let fields = record.as_object_mut().unwrap();
     for field in derived {
-        fields.remove(*field);
+        record.as_object_mut().unwrap().remove(*field);
+        record["state"].as_object_mut().unwrap().remove(*field);
     }
     record
 }
@@ -160,8 +160,7 @@ fn every_changed_identity_field_is_an_input_mismatch_without_changing_authority(
         authority.activity = before.activity.clone();
         // Counted writes mark automatic-check reruns, and who wrote when
         // marks a check's comparison with its baseline; they grant nothing.
-        authority.writes = before.writes.clone();
-        let derived = ["first_writes", "write_runs"];
+        let derived = ["writes", "first_writes", "write_runs"];
         assert_eq!(
             without(&authority, &derived),
             without(&before, &derived),

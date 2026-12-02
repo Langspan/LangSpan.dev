@@ -1,7 +1,7 @@
 //! Tests that flip on unchanged code (issue #70, ADR 0030): two results of
 //! one check on one tree, with no recorded write between, that disagree
 //! about a test are one flip; enough flips make the test known to flip, and
-//! a failure of it is labelled so, without ever counting as a pass.
+//! a failure of it is labeled so, without ever counting as a pass.
 use langspan_core::{
     CheckReport, CheckResult, Command, FLAKY_DECAY_RUNS, Outcome, State, TestFailure, TestResults,
     ToolIdentity, ToolResult, apply, decide,
@@ -41,7 +41,7 @@ fn record(
     rerun: Option<TestResults>,
     now: u64,
 ) -> Outcome {
-    let writes = state.writes.get("work").copied().unwrap_or(0);
+    let writes = state.writes().get("work").copied().unwrap_or(0);
     record_marked(state, id, tree, tests, rerun, Some(writes), now)
 }
 
@@ -150,7 +150,7 @@ fn history(state: &State, test: &str) -> Option<(usize, usize)> {
 
 /// The failures the newest notice for alice carries.
 fn notice_failures(state: &State) -> Vec<TestFailure> {
-    state.check_notices["alice"][0].failures.clone()
+    state.check_notices()["alice"][0].failures.clone()
 }
 
 fn flaky(state: &mut State, name: Option<&str>) -> Vec<langspan_core::FlakyTest> {
@@ -229,7 +229,7 @@ fn a_failure_then_a_pass_after_a_write_is_no_flip() {
 #[test]
 fn a_rerun_after_a_write_recorded_since_its_first_run_is_not_compared() {
     let mut state = ready();
-    let mark = state.writes.get("work").copied().unwrap_or(0);
+    let mark = state.writes().get("work").copied().unwrap_or(0);
     // Written and put back while the rerun ran: the tree is the same, the
     // writes were recorded, and both results arrive together afterwards.
     write(&mut state, "w1");
@@ -284,7 +284,7 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
     let second = || Some("2".repeat(64));
     let failed = || failing(&["net::times_out"], &[]);
     let writes = Some(0);
-    // Both are summarised `cargo test`: their identities differ.
+    // Both are summarized `cargo test`: their identities differ.
     record_as(
         &mut state,
         "c1",
@@ -475,7 +475,7 @@ fn after_two_flips_a_failure_is_labelled_with_its_counts_and_is_still_a_failure(
     assert_eq!(history(&state, "net::times_out"), Some((2, 2)));
     let failures = notice_failures(&state);
     assert_eq!(failures.len(), 2, "{failures:?}");
-    let label = failures[0].flaky.as_ref().expect("labelled");
+    let label = failures[0].flaky.as_ref().expect("labeled");
     assert_eq!(
         (failures[0].test.as_str(), label.flips, label.runs),
         ("net::times_out", 2, 2)
@@ -606,7 +606,7 @@ fn forgetting_a_test_drops_its_last_result_so_no_flip_is_counted_against_it() {
         "{outcome:?}"
     );
     // Fail, forget, pass, fail on one unchanged tree: only the pass and the
-    // failure after the forget are compared, one flip, so it is unlabelled.
+    // failure after the forget are compared, one flip, so it is unlabeled.
     record(&mut state, "c3", &tree('b'), passing(), None, 400);
     assert_eq!(history(&state, "net::times_out"), None);
     record(&mut state, "c4", &tree('b'), failed(), None, 500);
@@ -830,12 +830,14 @@ fn the_wire_forms_of_flaky_test_commands_outcomes_and_events_are_fixed() {
         ]})
     );
     assert_eq!(
-        serde_json::to_value(&state.check_notices["alice"][0].failures).unwrap(),
+        serde_json::to_value(&state.check_notices()["alice"][0].failures).unwrap(),
         json!([{"test": "net::times_out", "flaky": {"flips": 2, "runs": 2}, "class": "already_failing"}])
     );
     // It failed in c1, from before alice's first write (issue #69).
     assert_eq!(
-        state.check_notices["alice"][0].baseline_check_id.as_deref(),
+        state.check_notices()["alice"][0]
+            .baseline_check_id
+            .as_deref(),
         Some("c1")
     );
 }

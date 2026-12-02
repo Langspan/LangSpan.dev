@@ -7,34 +7,29 @@ use crate::text::{SUMMARY_LIMIT, clean};
 /// The marker of a prompt's own task line, compared without regard to case.
 const TASK_MARKER: &str = "task:";
 
-/// The owner's prompt in one line: its task line, the first of its leading
-/// `MAX_PROMPT_LINES` non-empty lines that starts with `Task:`, without the
-/// marker; otherwise its first non-empty line. Likely secrets redacted,
-/// whitespace collapsed, control and invisible characters dropped, capped at
-/// `SUMMARY_LIMIT` bytes. Redaction comes before the cap, so a cut never
-/// leaves part of a secret behind. Other lines never leave the session,
-/// except the one `prompt_line` picks when a live peer's prompt began the
-/// same way. A slash command yields nothing.
+/// Only this much of a prompt is searched for identifiers and qualifiers.
+pub(crate) const PROMPT_SCAN_BYTES: usize = 16 * 1024;
+
+/// Returns the owner's prompt in one line: its `Task:` line if present among the
+/// leading `MAX_PROMPT_LINES` non-empty lines, otherwise its first non-empty line.
+/// Redacts secrets before capping at `SUMMARY_LIMIT` bytes; returns `None` for slash commands.
 pub fn prompt_summary(prompt: &str) -> Option<String> {
     PromptLines::new(prompt).summary()
 }
 
-/// Digests of the summaries of `prompt`'s leading non-empty lines, at most
-/// `MAX_PROMPT_LINES`: what the coordinator compares with live peers'
-/// prompts, never their words. Nothing for a slash command.
+/// Returns digests of the summaries of `prompt`'s leading non-empty lines, at most
+/// `MAX_PROMPT_LINES`, or empty for a slash command.
 pub fn prompt_line_digests(prompt: &str) -> Vec<String> {
     PromptLines::new(prompt).digests()
 }
 
-/// The summary of `prompt`'s non-empty line at `index`, counting from zero.
+/// Returns the summary of `prompt`'s non-empty line at `index`, counting from zero.
 pub fn prompt_line(prompt: &str, index: usize) -> Option<String> {
     PromptLines::new(prompt).0.into_iter().nth(index)
 }
 
-/// The summaries of a prompt's leading non-empty lines, each redacted,
-/// collapsed and capped: at most `MAX_PROMPT_LINES` of them, and lines after
-/// the first only within `PROMPT_SCAN_BYTES` of the prompt. None for a
-/// prompt that starts with a slash command.
+/// Redacted, whitespace-collapsed, capped summaries of a prompt's leading non-empty lines.
+/// Empty when the prompt starts with a slash command.
 pub(crate) struct PromptLines(pub(crate) Vec<String>);
 
 impl PromptLines {
@@ -68,11 +63,11 @@ impl PromptLines {
         Self(if command { Vec::new() } else { lines })
     }
 
-    /// The text of the first line marked `Task:`, without the marker.
+    /// Returns the text of the first line marked `Task:`, without the marker.
     pub(crate) fn task_line(&self) -> Option<String> {
         self.0.iter().find_map(|line| {
-            let head = line.get(..TASK_MARKER.len())?;
-            let task = line[TASK_MARKER.len()..].trim_start();
+            let (head, tail) = line.split_at_checked(TASK_MARKER.len())?;
+            let task = tail.trim_start();
             (head.eq_ignore_ascii_case(TASK_MARKER) && !task.is_empty()).then(|| task.to_owned())
         })
     }
@@ -84,182 +79,67 @@ impl PromptLines {
     pub(crate) fn digests(&self) -> Vec<String> {
         self.0
             .iter()
-            .map(|line| sha256::hex(&sha256::digest(line.as_bytes()))[..32].to_owned())
+            .map(|line| {
+                let mut hex = sha256::hex(&sha256::digest(line.as_bytes()));
+                hex.truncate(32);
+                hex
+            })
             .collect()
     }
 }
 
-/// Only this much of a prompt is searched for identifiers.
-pub(crate) const PROMPT_SCAN_BYTES: usize = 16 * 1024;
+fn scan_prefix(prompt: &str) -> &str {
+    let end = prompt.floor_char_boundary(PROMPT_SCAN_BYTES);
+    prompt.get(..end).unwrap_or(prompt)
+}
 
-/// Words that match the identifier grammar but are almost always prose or
-/// keywords. Compared in lower case.
-const STOP_WORDS: &[&str] = &[
-    "about",
-    "add",
-    "after",
-    "again",
-    "all",
-    "also",
-    "and",
-    "any",
-    "are",
-    "been",
-    "before",
-    "both",
-    "bug",
-    "but",
-    "call",
-    "can",
-    "change",
-    "check",
-    "class",
-    "code",
-    "const",
-    "continue",
-    "could",
-    "create",
-    "def",
-    "delete",
-    "did",
-    "does",
-    "done",
-    "each",
-    "else",
-    "error",
-    "false",
-    "file",
-    "files",
-    "first",
-    "fix",
-    "for",
-    "from",
-    "func",
-    "function",
-    "had",
-    "has",
-    "have",
-    "here",
-    "how",
-    "impl",
-    "implement",
-    "into",
-    "its",
-    "just",
-    "last",
-    "let",
-    "like",
-    "line",
-    "look",
-    "make",
-    "may",
-    "method",
-    "more",
-    "move",
-    "must",
-    "mut",
-    "need",
-    "new",
-    "next",
-    "none",
-    "not",
-    "now",
-    "null",
-    "only",
-    "other",
-    "our",
-    "out",
-    "please",
-    "pub",
-    "refactor",
-    "remove",
-    "rename",
-    "return",
-    "run",
-    "same",
-    "see",
-    "self",
-    "should",
-    "some",
-    "struct",
-    "test",
-    "tests",
-    "than",
-    "that",
-    "the",
-    "their",
-    "them",
-    "then",
-    "there",
-    "these",
-    "they",
-    "this",
-    "those",
-    "true",
-    "type",
-    "update",
-    "use",
-    "using",
-    "very",
-    "want",
-    "was",
-    "way",
-    "were",
-    "what",
-    "when",
-    "where",
-    "which",
-    "while",
-    "who",
-    "why",
-    "will",
-    "with",
-    "work",
-    "would",
-    "write",
-    "yes",
-    "you",
-    "your",
-];
+/// Words that match the identifier grammar but are almost always prose or keywords.
+const STOP_WORDS: &str = "\
+    about add after again all also and any are been before both bug but call can change check \
+    class code const continue could create def delete did does done each else error false file \
+    files first fix for from func function had has have here how impl implement into its just \
+    last let like line look make may method more move must mut need new next none not now null \
+    only other our out please pub refactor remove rename return run same see self should some \
+    struct test tests than that the their them then there these they this those true type update \
+    use using very want was way were what when where which while who why will with work would \
+    write yes you your";
 
-/// Candidate identifiers in a prompt, for a source-index lookup: ASCII words
-/// in the index's name grammar, common words skipped, distinct, at most
-/// `CONTEXT_NAMES`. Code-shaped words (with an underscore, a digit, an inner
-/// capital, a call, a qualified path or backticks) come first, then the
-/// rest, each in prompt order. A word touching a non-ASCII letter is not a
-/// candidate. Only the first `PROMPT_SCAN_BYTES` are read.
+/// Returns candidate identifiers in a prompt for a source-index lookup: ASCII words
+/// in the index's name grammar, common words skipped, distinct, at most `CONTEXT_NAMES`.
+/// Code-shaped words come first, then plain words, each in prompt order.
 pub fn prompt_identifiers(prompt: &str) -> Vec<String> {
-    let mut end = prompt.len().min(PROMPT_SCAN_BYTES);
-    while !prompt.is_char_boundary(end) {
-        end -= 1;
-    }
-    let text = &prompt[..end];
     let word_char = |c: char| c.is_alphanumeric() || c == '_';
-    let mut code = Vec::new();
-    let mut plain = Vec::new();
-    let mut rest = text;
+    let (mut code, mut plain) = (Vec::new(), Vec::new());
+    let mut rest = scan_prefix(prompt);
     while code.len() < langspan_core::CONTEXT_NAMES {
         let Some(start) = rest.find(word_char) else {
             break;
         };
-        let before = rest[..start].chars().next_back();
-        let tail = &rest[start..];
+        let Some((prefix, tail)) = rest.split_at_checked(start) else {
+            break;
+        };
         let len = tail.find(|c| !word_char(c)).unwrap_or(tail.len());
-        let word = &tail[..len];
-        let after = &tail[len..];
+        let Some((word, after)) = tail.split_at_checked(len) else {
+            break;
+        };
         rest = after;
         if !langspan_core::is_graph_name(word)
-            || STOP_WORDS.contains(&word.to_ascii_lowercase().as_str())
+            || STOP_WORDS
+                .split_ascii_whitespace()
+                .any(|stop| stop.eq_ignore_ascii_case(word))
         {
             continue;
         }
         let shaped = word.bytes().any(|b| b == b'_' || b.is_ascii_digit())
             || word.chars().skip(1).any(|c| c.is_ascii_uppercase());
-        let next_is_word = |skip: usize| after[skip..].starts_with(word_char);
-        let joined = matches!(before, Some('`' | '.' | ':'))
+        let joined = matches!(prefix.chars().next_back(), Some('`' | '.' | ':'))
             || after.starts_with(['`', '('])
-            || (after.starts_with('.') && next_is_word(1))
-            || (after.starts_with("::") && next_is_word(2));
+            || after
+                .strip_prefix('.')
+                .is_some_and(|s| s.starts_with(word_char))
+            || after
+                .strip_prefix("::")
+                .is_some_and(|s| s.starts_with(word_char));
         if code.iter().chain(&plain).any(|seen| seen == word) {
             continue;
         }
@@ -279,23 +159,14 @@ const SOURCE_EXTENSIONS: &[&str] = &[
     "rs", "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "java",
 ];
 
-/// Paths and qualifiers the prompt names, which rank a name's definitions
-/// (roadmap C2): a relative path (`src/store/upload.rs`), a source file
-/// name (`upload.rs`), and the leading parts of a qualified name (`store`
-/// in `store::upload` or `store.upload`). From the same bytes as
-/// `prompt_identifiers`, distinct, at most `CONTEXT_NAMES`, each passing
-/// `is_qualifier`. Used for one query only, never recorded.
+/// Returns paths and qualifiers the prompt names to rank definitions (roadmap C2):
+/// relative paths, source file names, and leading parts of qualified names.
 pub fn prompt_qualifiers(prompt: &str) -> Vec<String> {
-    let mut end = prompt.len().min(PROMPT_SCAN_BYTES);
-    while !prompt.is_char_boundary(end) {
-        end -= 1;
-    }
     let part = |c: char| c.is_ascii_alphanumeric() || "_./:-".contains(c);
     let mut found: Vec<String> = Vec::new();
     let mut add = |qualifier: &str| {
-        let plain = qualifier.bytes().all(|b| b.is_ascii_digit());
         if found.len() < langspan_core::CONTEXT_NAMES
-            && !plain
+            && !qualifier.bytes().all(|b| b.is_ascii_digit())
             && !["self", "this", "super"].contains(&qualifier)
             && langspan_core::is_qualifier(qualifier)
             && !found.iter().any(|seen| seen == qualifier)
@@ -303,15 +174,14 @@ pub fn prompt_qualifiers(prompt: &str) -> Vec<String> {
             found.push(qualifier.to_owned());
         }
     };
-    for token in prompt[..end].split(|c: char| !part(c)) {
+    for token in scan_prefix(prompt).split(|c: char| !part(c)) {
         let token = token.trim_end_matches(|c: char| ".:-".contains(c));
         let token = token.strip_prefix("./").unwrap_or(token);
         let token = token.trim_start_matches([':', '-']);
         if token.contains('/') {
             add(token);
-        } else if token.contains("::") {
-            let parts: Vec<&str> = token.split("::").collect();
-            parts[..parts.len() - 1].iter().for_each(|part| add(part));
+        } else if let Some((head, _)) = token.rsplit_once("::") {
+            head.split("::").for_each(&mut add);
         } else if let Some((head, extension)) = token.rsplit_once('.') {
             if SOURCE_EXTENSIONS.contains(&extension) {
                 add(token);
@@ -323,14 +193,12 @@ pub fn prompt_qualifiers(prompt: &str) -> Vec<String> {
     found
 }
 
-/// A name defined or mentioned in more files than this is too common to say
-/// what a prompt's task is (issue #945): a shared prompt template's words
-/// would otherwise give every session started from it the same targets.
+/// A name defined or mentioned in more files than this is too common to identify
+/// a prompt's task (issue #945).
 const TARGET_FILES: usize = 3;
 
-/// The distinct files the code briefing found definitions in, in the order
-/// found, at most `MAX_PROMPT_TARGETS`: a prompt's targets. Paths only, and
-/// only from names that point at at most `TARGET_FILES` files.
+/// Returns the distinct files where specific code-briefing names are defined,
+/// in order found, at most `MAX_PROMPT_TARGETS`.
 pub fn prompt_target_paths(matches: &[langspan_core::NameContext]) -> Vec<String> {
     let few_files = |context: &&langspan_core::NameContext| {
         let mut files: Vec<&String> = context.mentioned_in.iter().collect();

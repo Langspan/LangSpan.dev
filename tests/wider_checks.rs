@@ -17,11 +17,9 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
 const BOB: &str = "00000000-0000-4000-8000-0000000000b2";
 const WAIT: Duration = Duration::from_secs(40);
@@ -87,15 +85,8 @@ impl Fixture {
     /// registered and `bob` working on the file that calls `parse_upload`,
     /// and the index current at that content.
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-wider-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let base = support::scratch_path("wider");
+        support::private_dir(&base);
         let work = base.join("work");
         for (path, text) in FILES {
             let full = work.join(path);
@@ -106,8 +97,7 @@ impl Fixture {
         git(&work, &["add", "-A"]);
         git(&work, &["commit", "--quiet", "-m", "first"]);
         let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&state);
         let config = state.join("config.json");
         // Turning a check on is an owner grant; the owner allows it.
         let config_json = json!({"auto_check_debounce_ms": 100, "owner_grants": true});

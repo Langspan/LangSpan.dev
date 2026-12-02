@@ -1,0 +1,21 @@
+{
+  "integrated_tests": "passed",
+  "fixture_tests": "passed",
+  "semantic_conflicts": [],
+  "tasks": [
+    {
+      "session": 1,
+      "task_id": "changer-expired",
+      "merged": true,
+      "completed": true,
+      "accepted": true
+    },
+    {
+      "session": 2,
+      "task_id": "dependent-left",
+      "merged": true,
+      "completed": true,
+      "accepted": true
+    }
+  ]
+}

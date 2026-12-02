@@ -608,7 +608,7 @@ pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_user_hook(vendor, hook).is_some()
 }
 
-/// Every hook entry in a settings value that `ours` recognises: inside a
+/// Every hook entry in a settings value that `ours` recognizes: inside a
 /// group's `hooks` (Claude Code, Codex) or listed directly (Cursor), in the
 /// `hooks` table or in Antigravity's `langspan` hook definition.
 pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Value> {

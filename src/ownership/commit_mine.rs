@@ -533,7 +533,14 @@ pub(super) fn stage(
         }
     }
     if !whole.is_empty() {
-        let mut args = vec!["update-index", "--add", "--remove", "--"];
+        let mut args = vec![
+            "-c",
+            "core.safecrlf=false",
+            "update-index",
+            "--add",
+            "--remove",
+            "--",
+        ];
         args.extend(whole);
         git_in(root, &args, index, deadline)?;
     }
@@ -903,7 +910,9 @@ fn named_paths(
             path = parent.join(file);
         }
         match path.strip_prefix(top).ok().and_then(Path::to_str) {
-            Some(inside) if !inside.is_empty() => out.insert(inside.to_owned()),
+            Some(inside) if !inside.is_empty() => {
+                out.insert(inside.replace(std::path::MAIN_SEPARATOR, "/"))
+            }
             _ => {
                 return Err(format!(
                     "{name} is not a file in this checkout ({}); name files inside it",

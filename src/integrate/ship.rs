@@ -60,28 +60,27 @@ pub(crate) fn default_branch(
     remote: &str,
     deadline: Instant,
 ) -> Result<String, crate::Error> {
-    let (status, bytes) = git::run_network_output(
-        root,
-        &["ls-remote", "--symref", remote, "HEAD"],
-        deadline,
-        64 * 1024,
-    )?;
-    let listing = String::from_utf8_lossy(&bytes);
-    let named = listing.lines().find_map(|line| {
-        line.strip_prefix("ref: refs/heads/")?
-            .strip_suffix("\tHEAD")
-            .map(str::to_owned)
-    });
-    match named {
-        Some(name) if status.success() => Ok(name),
-        _ => Err(format!(
-            "could not learn {remote}'s default branch (`git ls-remote --symref {remote} HEAD`); nothing was shipped"
-        )
-        .into()),
-    }
+    let args = ["ls-remote", "--symref", remote, "HEAD"];
+    let (status, bytes) = git::run_network_output(root, &args, deadline, 64 * 1024)?;
+    status
+        .success()
+        .then(|| {
+            String::from_utf8_lossy(&bytes).lines().find_map(|line| {
+                line.strip_prefix("ref: refs/heads/")?
+                    .strip_suffix("\tHEAD")
+                    .map(str::to_owned)
+            })
+        })
+        .flatten()
+        .ok_or_else(|| {
+            format!(
+                "could not learn {remote}'s default branch (`git ls-remote --symref {remote} HEAD`); nothing was shipped"
+            )
+            .into()
+        })
 }
 
-/// The remote and default branch, once `branch` is known not to be it.
+/// The default branch, once `branch` is known not to be it.
 fn target(
     root: &Path,
     remote: &str,
@@ -104,12 +103,29 @@ fn push(
     root: &Path,
     remote: &str,
     branch: &str,
-    commit: &str,
+    commit: String,
+    onto: String,
+    (new_branch, commits): (bool, usize),
     deadline: Instant,
-) -> Result<Option<String>, crate::Error> {
+) -> Result<Shipped, crate::Error> {
     let refspec = format!("{commit}:refs/heads/{branch}");
     let (status, said) = git::network(root, &["push", "--quiet", remote, &refspec], deadline)?;
-    Ok((!status.success()).then_some(said))
+    let branch = branch.into();
+    Ok(if status.success() {
+        Shipped::Pushed {
+            branch,
+            commit,
+            onto,
+            new_branch,
+            commits,
+        }
+    } else {
+        Shipped::Refused {
+            branch,
+            commit,
+            said,
+        }
+    })
 }
 
 /// Cherry-pick `commits`, oldest first, onto the remote's `branch`, or onto
@@ -131,8 +147,9 @@ pub fn ship(
     let main = target(root, remote, branch, deadline)?;
     let picks = super::pick::picks(root, commits, deadline)?;
     let exists = super::remote_branch_tip(root, remote, branch, deadline)?.is_some();
-    let onto = format!("{remote}/{}", if exists { branch } else { &main });
-    let base = remote_tip(root, remote, if exists { branch } else { &main }, deadline)?;
+    let base_branch = if exists { branch } else { &main };
+    let onto = format!("{remote}/{base_branch}");
+    let base = remote_tip(root, remote, base_branch, deadline)?;
     let (tip, count) = match super::pick::pick_onto(root, &base, &picks, deadline)? {
         Picked::Tip { tip, count } => (tip, count),
         Picked::Conflict { commit, paths, .. } => {
@@ -150,20 +167,7 @@ pub fn ship(
             onto,
         });
     }
-    Ok(match push(root, remote, branch, &tip, deadline)? {
-        Some(said) => Shipped::Refused {
-            branch: branch.into(),
-            commit: tip,
-            said,
-        },
-        None => Shipped::Pushed {
-            branch: branch.into(),
-            commit: tip,
-            onto,
-            new_branch: !exists,
-            commits: count,
-        },
-    })
+    push(root, remote, branch, tip, onto, (!exists, count), deadline)
 }
 
 /// Merge the remote's default branch into its `branch` and push the merge.
@@ -196,36 +200,19 @@ pub fn sync(root: &Path, remote: &str, branch: &str) -> Result<Shipped, crate::E
             });
         }
     };
-    let message = format!("Merge {remote}/{main} into {branch}");
-    let made = git::output(
-        root,
-        &[
-            "commit-tree",
-            &tree,
-            "-p",
-            &head,
-            "-p",
-            &theirs,
-            "-m",
-            &message,
-        ],
-        deadline,
-        128,
-    )
-    .map_err(|e| format!("{e}; a merge commit needs your Git user.name and user.email"))?;
+    let message = format!("Merge {onto} into {branch}");
+    let args = [
+        "commit-tree",
+        &tree,
+        "-p",
+        &head,
+        "-p",
+        &theirs,
+        "-m",
+        &message,
+    ];
+    let made = git::output(root, &args, deadline, 128)
+        .map_err(|e| format!("{e}; a merge commit needs your Git user.name and user.email"))?;
     let commit = oid(String::from_utf8_lossy(&made).trim().to_owned())?;
-    Ok(match push(root, remote, branch, &commit, deadline)? {
-        Some(said) => Shipped::Refused {
-            branch: branch.into(),
-            commit,
-            said,
-        },
-        None => Shipped::Pushed {
-            branch: branch.into(),
-            commit,
-            onto,
-            new_branch: false,
-            commits: 1,
-        },
-    })
+    push(root, remote, branch, commit, onto, (false, 1), deadline)
 }

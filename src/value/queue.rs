@@ -35,27 +35,22 @@ pub(crate) struct Queue {
 /// The most ran landings listed one by one, newest first.
 const LISTED: usize = 50;
 
-fn figures(ran: &[&RanLanding]) -> Value {
-    let waits: Vec<u64> = (ran.iter())
+fn figures(ran: &[RanLanding], span: Span) -> Value {
+    let in_span: Vec<&RanLanding> = ran.iter().filter(|r| span.holds(r.ran_ms)).collect();
+    let waits: Vec<u64> = (in_span.iter())
         .map(|r| r.ran_ms.saturating_sub(r.queued_ms))
         .collect();
+    let max = waits.iter().max().copied();
     json!({
-        "ran": ran.len(),
-        "landed": ran.iter().filter(|r| r.result == "landed").count(),
-        "wait_median_ms": windows::median(waits.clone()),
-        "wait_max_ms": waits.iter().max(),
+        "ran": in_span.len(),
+        "landed": in_span.iter().filter(|r| r.result == "landed").count(),
+        "wait_median_ms": windows::median(waits),
+        "wait_max_ms": max,
     })
-}
-
-fn within(queue: &Queue, span: Span) -> Vec<&RanLanding> {
-    (queue.ran.iter())
-        .filter(|r| span.holds(r.ran_ms))
-        .collect()
 }
 
 /// The section at `now_ms`.
 pub(super) fn section(queue: &Queue, now_ms: u64) -> Value {
-    let source = format!("the landing queue in {}", queue.directory.display());
     let [day, before] = windows::days(now_ms);
     let since = windows::first(now_ms);
     let waited = |queued_ms: u64| now_ms.saturating_sub(queued_ms);
@@ -68,19 +63,19 @@ pub(super) fn section(queue: &Queue, now_ms: u64) -> Value {
         .filter(|r| r.ran_ms >= since && r.ran_ms <= now_ms)
         .collect();
     ran.sort_by_key(|r| std::cmp::Reverse(r.ran_ms));
-    let listed: Vec<Value> = (ran.iter().take(LISTED))
+    let listed: Vec<Value> = (ran.into_iter().take(LISTED))
         .map(|r| {
             json!({"commits": r.commits, "queued_ms": r.queued_ms, "ran_ms": r.ran_ms,
                 "waited_ms": r.ran_ms.saturating_sub(r.queued_ms), "result": r.result})
         })
         .collect();
     json!({
-        "source": source,
+        "source": format!("the landing queue in {}", queue.directory.display()),
         "state": "ok",
         "waiting": waiting,
         "longest_waiting_ms": queue.waiting.iter().map(|&(_, at)| waited(at)).max(),
-        "last_24h": figures(&within(queue, day)),
-        "previous_24h": figures(&within(queue, before)),
+        "last_24h": figures(&queue.ran, day),
+        "previous_24h": figures(&queue.ran, before),
         "ran": listed,
     })
 }

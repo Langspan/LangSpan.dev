@@ -213,7 +213,7 @@ pub(crate) fn findings(
                         );
                     }
                 }
-                if let Some(link) = state.remote_links.get(id) {
+                if let Some(link) = state.remote_links().get(id) {
                     let heard = state
                         .remote_peers()
                         .values()

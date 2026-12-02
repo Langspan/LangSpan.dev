@@ -239,6 +239,13 @@ impl Units {
         *self == Self::default()
     }
 
+    fn workspace_records(&self, workspace: &str) -> &[KeyRecord] {
+        self.records
+            .get(workspace)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     /// The workspace's records and its sessions' bases describe a checkout
     /// it no longer has. The clock stays, so no version is assigned twice.
     pub(crate) fn forget_workspace(&mut self, workspace_id: &str, sessions: &[String]) {
@@ -317,7 +324,9 @@ fn validate_count(count: usize) -> Result<(), CoreError> {
 }
 
 /// Each key once, a rename's new name included.
-fn validate_unique<'a>(keys: impl Iterator<Item = &'a UnitKey>) -> Result<(), CoreError> {
+fn validate_unique<'a>(
+    keys: impl Iterator<Item = &'a UnitKey>,
+) -> Result<BTreeSet<&'a UnitKey>, CoreError> {
     let mut seen = BTreeSet::new();
     for key in keys {
         if !seen.insert(key) {
@@ -326,14 +335,14 @@ fn validate_unique<'a>(keys: impl Iterator<Item = &'a UnitKey>) -> Result<(), Co
             ));
         }
     }
-    Ok(())
+    Ok(seen)
 }
 
 fn record<'a>(records: &'a [KeyRecord], key: &UnitKey) -> Option<&'a KeyRecord> {
-    let index = records
+    records
         .binary_search_by(|record| record.key.cmp(key))
-        .ok()?;
-    records.get(index)
+        .ok()
+        .and_then(|index| records.get(index))
 }
 
 /// The last change recorded after `base_version` to `key`, or to a key
@@ -387,6 +396,18 @@ pub(crate) struct KeyCheck {
     pub(crate) renamed_to: Vec<UnitKey>,
     /// Changes the conflict table let the write commute over.
     pub(crate) rebased: Vec<Rebased>,
+}
+
+impl KeyCheck {
+    fn push_stale(&mut self, stale: StaleKey, recorded_kind: Option<ChangeKind>) {
+        self.told.push(RecordedKey {
+            key: stale.key.clone(),
+            hash: stale.hash.clone(),
+            version: stale.version,
+            kind: recorded_kind,
+        });
+        self.stale.push(stale);
+    }
 }
 
 fn relation(written: &UnitKey, changed: &UnitKey) -> Relation {
@@ -500,12 +521,9 @@ fn decide_stale<'a>(
     records: &'a [KeyRecord],
     (base_version, base_hash): (u64, &str),
 ) -> Result<Vec<Rebased>, Vec<&'a KeyRecord>> {
-    let (mut key, mut version, mut over) = (write.key.clone(), base_version, Vec::new());
+    let (mut key, mut version, mut over, mut followed) =
+        (write.key.clone(), base_version, Vec::new(), 0usize);
     loop {
-        let followed = over
-            .iter()
-            .filter(|over: &&Rebased| over.rekeyed.is_some())
-            .count();
         match compose(table, (&key, write.kind), records, version, followed > 0) {
             Composed::Commute(rebased) => {
                 over.extend(rebased);
@@ -526,6 +544,7 @@ fn decide_stale<'a>(
                     session_id: rename.author.clone(),
                     rekeyed: Some(to.clone()),
                 });
+                followed += 1;
                 (key, version) = (to, rename.version + 1);
             }
         }
@@ -562,12 +581,7 @@ pub(crate) fn check_writes(
         )?);
     }
     validate_unique(writes.iter().map(|write| &write.key).chain(&destinations))?;
-    let records = state
-        .units
-        .records
-        .get(workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let records = state.units.workspace_records(workspace_id);
     let bases = state.units.bases.get(session_id).map(Vec::as_slice);
     let (mut first, mut told) = (state.units.clock, state.units.clock);
     for write in writes {
@@ -587,21 +601,18 @@ pub(crate) fn check_writes(
             }
             Some(record) if record.hash != write.observed_hash => {
                 told += 1;
-                check.stale.push(StaleKey {
-                    key: write.key.clone(),
-                    version: told,
-                    hash: write.observed_hash.clone(),
-                    outside_report: true,
-                    changed_by: None,
-                    change: None,
-                    intent: None,
-                });
-                check.told.push(RecordedKey {
-                    key: write.key.clone(),
-                    hash: write.observed_hash.clone(),
-                    version: told,
-                    kind: Some(ChangeKind::Replace),
-                });
+                check.push_stale(
+                    StaleKey {
+                        key: write.key.clone(),
+                        version: told,
+                        hash: write.observed_hash.clone(),
+                        outside_report: true,
+                        changed_by: None,
+                        change: None,
+                        intent: None,
+                    },
+                    Some(ChangeKind::Replace),
+                );
             }
             Some(record) => {
                 let enclosing_changed = records.iter().any(|other| {
@@ -630,29 +641,25 @@ pub(crate) fn check_writes(
                             .as_ref()
                             .and_then(|session| state.intents.get(session))
                             .map(|intent| intent.summary.clone());
-                        check.stale.push(StaleKey {
-                            key: write.key.clone(),
-                            version: record.version,
-                            hash: record.hash.clone(),
-                            outside_report: false,
-                            changed_by: peer,
-                            change: change.and_then(|change| change.kind),
-                            intent,
-                        });
-                        check.told.push(RecordedKey {
-                            key: write.key.clone(),
-                            hash: record.hash.clone(),
-                            version: record.version,
-                            kind: None,
-                        });
+                        check.push_stale(
+                            StaleKey {
+                                key: write.key.clone(),
+                                version: record.version,
+                                hash: record.hash.clone(),
+                                outside_report: false,
+                                changed_by: peer,
+                                change: change.and_then(|change| change.kind),
+                                intent,
+                            },
+                            None,
+                        );
                     }
                 }
             }
         }
     }
     // A rename is decided against its new name too: one the coordinator
-    // knows to exist, or that changed after the base, is stale. A refusal
-    // that named the new name is the base for it.
+    // knows to exist, or that changed after the base, is stale.
     for (write, destination) in writes
         .iter()
         .filter(|write| write.renamed_to.is_some())
@@ -662,21 +669,18 @@ pub(crate) fn check_writes(
         if let Some(found) = record(records, destination)
             && (found.hash != MISSING || last_change(records, destination, base_version).is_some())
         {
-            check.stale.push(StaleKey {
-                key: destination.clone(),
-                version: found.version,
-                hash: found.hash.clone(),
-                outside_report: false,
-                changed_by: changed_by(records, destination, base_version),
-                change: None,
-                intent: None,
-            });
-            check.told.push(RecordedKey {
-                key: destination.clone(),
-                hash: found.hash.clone(),
-                version: found.version,
-                kind: None,
-            });
+            check.push_stale(
+                StaleKey {
+                    key: destination.clone(),
+                    version: found.version,
+                    hash: found.hash.clone(),
+                    outside_report: false,
+                    changed_by: changed_by(records, destination, base_version),
+                    change: None,
+                    intent: None,
+                },
+                None,
+            );
         }
     }
     check.renamed_to = destinations;
@@ -715,22 +719,12 @@ pub(crate) fn decide_report_keys(
             }
         }
     }
-    validate_unique(
+    let reported = validate_unique(
         keys.iter()
             .map(|report| &report.key)
             .chain(destinations.iter().flatten()),
     )?;
-    let reported: BTreeSet<&UnitKey> = keys
-        .iter()
-        .map(|report| &report.key)
-        .chain(destinations.iter().flatten())
-        .collect();
-    let records = state
-        .units
-        .records
-        .get(&session.workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let records = state.units.workspace_records(&session.workspace_id);
     let mut clock = state.units.clock;
     let mut entries: Vec<RecordedKey> = Vec::new();
     let mut changed = |key: &UnitKey, hash: &str, kind| {
@@ -884,9 +878,7 @@ pub(crate) fn apply_keys_recorded(
     // Bounded once the whole event applies, so no entry's key is dropped
     // before a later entry of the same event names it.
     while records.len() > MAX_RECORDED_KEYS {
-        let Some(oldest) =
-            (0..records.len()).min_by_key(|&index| records.get(index).map(|record| record.version))
-        else {
+        let Some((oldest, _)) = records.iter().enumerate().min_by_key(|(_, r)| r.version) else {
             break;
         };
         records.remove(oldest);

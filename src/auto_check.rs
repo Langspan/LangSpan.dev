@@ -103,7 +103,7 @@ impl Runs {
         !self.lock().is_empty()
     }
     /// Cancels every running check and waits up to `limit` for them to
-    /// end. A cancelled command's process group is killed within about a
+    /// end. A canceled command's process group is killed within about a
     /// tenth of a second. Returns whether they all ended in time; a run
     /// that did not, such as one held in a working-tree snapshot, has the
     /// process group of the command it has going killed here.
@@ -693,7 +693,7 @@ fn still_enabled(
         )),
     };
     crate::client::status_with(ask, &["auto_checks", "workspaces"]).is_ok_and(|(state, _)| {
-        state.auto_checks.get(&check.workspace_id) == Some(check)
+        state.auto_checks().get(&check.workspace_id) == Some(check)
             && state
                 .workspaces
                 .get(&check.workspace_id)
@@ -1220,7 +1220,12 @@ mod tests {
                 verified_overlaps: Vec::new(),
             },
         );
-        state.auto_checks.insert("w".into(), check.clone());
+        langspan_core::StatusRecord::AutoCheck {
+            key: "w".into(),
+            check: check.clone(),
+        }
+        .apply(&mut state)
+        .unwrap();
         let record = |_: Option<&Registration>, id: String, command: Command| {
             if let Command::StatusRecords { after: None, .. } = command {
                 // Every record on one page: the store's paging is tested

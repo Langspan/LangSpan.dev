@@ -416,7 +416,7 @@ fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() 
     let deadline = Instant::now() + Duration::from_secs(30);
     while f
         .state()
-        .uncoordinated
+        .uncoordinated()
         .get("work")
         .is_none_or(Vec::is_empty)
     {
@@ -943,7 +943,7 @@ fn codex_in_a_worktree_with_its_own_install_takes_that_installs_presence_window(
     let bob = f.run("codex", &root, &[], &codex_patch(BOB, "bob-1", &tree));
     assert_eq!(bob.coverage, "admitted", "{}", bob.stdout);
     let state = f.state();
-    let presence = &state.presence[&format!("codex.{BOB}")];
+    let presence = &state.presence()[&format!("codex.{BOB}")];
     assert!(presence.shown);
     assert_eq!(presence.window_ms, 60_000);
 }
@@ -1893,7 +1893,7 @@ fn presence_off_keeps_a_sessions_reads_searches_and_shell_paths_from_peers() {
     let state = f.state();
     let carol = format!("claude-code.{CAROL}");
     assert!(state.activity[&carol].looking.is_empty());
-    assert!(!state.presence[&carol].shown);
+    assert!(!state.presence()[&carol].shown);
     // Its own read is still a version for its stale checks.
     assert!(
         state.activity[&carol]
@@ -1946,7 +1946,8 @@ fn a_shell_command_that_reads_files_is_presence_on_every_host() {
     }
 }
 
-/// Wait until the index holds an exported `name` in `path`.
+/// Wait until every source file is indexed at its current content and the
+/// index holds an exported `name` in `path`.
 fn indexed(f: &Fixture, name: &str, path: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -1967,9 +1968,14 @@ fn indexed(f: &Fixture, name: &str, path: &str) {
             ),
         );
         if let Ok(Response {
-            outcome: Outcome::Graph { symbols, .. },
+            outcome: Outcome::Graph {
+                symbols, coverage, ..
+            },
             ..
         }) = &answer
+            && coverage.scanned
+            && coverage.indexable_files > 0
+            && coverage.current_files == coverage.indexable_files
             && symbols.iter().any(|symbol| symbol.path == path)
         {
             return;

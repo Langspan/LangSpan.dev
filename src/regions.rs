@@ -13,9 +13,9 @@ use langspan_core::{MAX_KEY_DEPTH, MAX_REGIONS, PathRegions, Region};
 use langspan_graph::{Language, Symbol};
 
 /// Larger files are held whole: the parser's own bound.
-pub const MAX_LOCATED_BYTES: usize = langspan_graph::MAX_SOURCE_BYTES;
+pub(crate) const MAX_LOCATED_BYTES: usize = langspan_graph::MAX_SOURCE_BYTES;
 /// Lines added on each side of a range in a file whose language is not parsed.
-pub const LINE_MARGIN: u32 = 3;
+const LINE_MARGIN: u32 = 3;
 /// Lines of a hunk or replacement times definitions examined, at most.
 const MAX_WORK: usize = 4_000_000;
 
@@ -53,7 +53,7 @@ pub struct Hunk {
 
 /// The regions of `path` that `edit` touches in `bytes`, or `None` for the
 /// whole file.
-pub fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegions> {
+pub(crate) fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegions> {
     if bytes.len() > MAX_LOCATED_BYTES {
         return None;
     }
@@ -66,8 +66,8 @@ pub fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegions> {
     if ranges.is_empty() {
         return None;
     }
-    let lines: Vec<&str> = file_lines(content);
-    let regions = match Language::for_path(path) {
+    let lines = file_lines(content);
+    let mut regions = match Language::for_path(path) {
         Some(language) => {
             let graph = langspan_graph::extract(language, bytes).ok()?;
             // A file that did not parse cleanly may misplace definitions.
@@ -78,18 +78,17 @@ pub fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegions> {
         }
         None => {
             let last = u32::try_from(lines.len().max(1)).ok()?;
-            let mut regions: Vec<Region> = ranges
+            ranges
                 .iter()
                 .map(|&(start, end)| Region::Lines {
                     start_line: start.saturating_sub(LINE_MARGIN).max(1),
                     end_line: end.saturating_add(LINE_MARGIN).min(last).max(start),
                 })
-                .collect();
-            regions.sort();
-            regions.dedup();
-            regions
+                .collect()
         }
     };
+    regions.sort();
+    regions.dedup();
     if regions.is_empty() || regions.len() > MAX_REGIONS {
         return None;
     }
@@ -111,14 +110,13 @@ pub(crate) fn file_lines(content: &str) -> Vec<&str> {
 }
 
 fn line_of(content: &str, offset: usize) -> Option<u32> {
-    u32::try_from(
-        content.as_bytes()[..offset]
-            .iter()
-            .filter(|b| **b == b'\n')
-            .count()
-            + 1,
-    )
-    .ok()
+    let newlines = content
+        .as_bytes()
+        .get(..offset)?
+        .iter()
+        .filter(|b| **b == b'\n')
+        .count();
+    u32::try_from(newlines + 1).ok()
 }
 
 /// One-based inclusive line ranges, in the original content, of the text the
@@ -130,15 +128,11 @@ fn replacement_ranges(content: &str, replacements: &[Replacement]) -> Option<Vec
     if replacements.is_empty() || replacements.len() > MAX_REGIONS {
         return None;
     }
-    // Spans of text written by earlier replacements, in current offsets, and
-    // the change in length each made.
-    struct Written {
-        start: usize,
-        end: usize,
-        delta: isize,
-    }
+    let shift_pos =
+        |pos: usize, delta: isize| usize::try_from(isize::try_from(pos).ok()? + delta).ok();
+    // Spans of text written by earlier replacements: (start, end, length delta).
     let mut current = content.to_owned();
-    let mut written: Vec<Written> = Vec::new();
+    let mut written: Vec<(usize, usize, isize)> = Vec::new();
     let mut ranges = Vec::new();
     for replacement in replacements {
         let old = replacement.old.as_str();
@@ -151,33 +145,27 @@ fn replacement_ranges(content: &str, replacements: &[Replacement]) -> Option<Vec
             return None;
         }
         let end = start + old.len();
-        if written
-            .iter()
-            .any(|span| start <= span.end && end >= span.start)
-        {
+        if written.iter().any(|&(s, e, _)| start <= e && end >= s) {
             return None;
         }
         let shift: isize = written
             .iter()
-            .filter(|span| span.end <= start)
-            .map(|span| span.delta)
+            .filter(|&&(_, e, _)| e <= start)
+            .map(|&(_, _, delta)| delta)
             .sum();
-        let original = usize::try_from(isize::try_from(start).ok()? - shift).ok()?;
-        let first = line_of(content, original)?;
-        let last = line_of(content, original + old.len() - 1)?;
-        ranges.push((first, last));
+        let original = shift_pos(start, -shift)?;
+        ranges.push((
+            line_of(content, original)?,
+            line_of(content, original + old.len() - 1)?,
+        ));
         let delta =
             isize::try_from(replacement.new.len()).ok()? - isize::try_from(old.len()).ok()?;
-        for span in written.iter_mut().filter(|span| span.start >= end) {
-            span.start = usize::try_from(isize::try_from(span.start).ok()? + delta).ok()?;
-            span.end = usize::try_from(isize::try_from(span.end).ok()? + delta).ok()?;
+        for (s, e, _) in written.iter_mut().filter(|(s, _, _)| *s >= end) {
+            *s = shift_pos(*s, delta)?;
+            *e = shift_pos(*e, delta)?;
         }
         current.replace_range(start..end, &replacement.new);
-        written.push(Written {
-            start,
-            end: start + replacement.new.len(),
-            delta,
-        });
+        written.push((start, start + replacement.new.len(), delta));
     }
     Some(ranges)
 }
@@ -201,31 +189,34 @@ pub(crate) fn loose(line: &str) -> String {
 fn hunk_ranges(content: &str, hunks: &[Hunk]) -> Option<Vec<(u32, u32)>> {
     let mut ranges = Vec::new();
     for (hunk, (at, old_len)) in hunks.iter().zip(hunk_places(content, hunks)?) {
-        // Positions, within the matched lines, that the hunk changes.
-        let mut position = 0usize;
-        let mut changed: Vec<usize> = Vec::new();
+        let (mut position, mut bounds) = (0usize, None::<(usize, usize)>);
+        let mut mark = |p: usize| {
+            bounds = Some(match bounds {
+                Some((low, high)) => (low.min(p), high.max(p)),
+                None => (p, p),
+            });
+        };
         for (kind, _) in &hunk.lines {
             match kind {
                 HunkLine::Context => position += 1,
                 HunkLine::Removed => {
-                    changed.push(position);
+                    mark(position);
                     position += 1;
                 }
                 HunkLine::Added => {
                     if position > 0 {
-                        changed.push(position - 1);
+                        mark(position - 1);
                     }
-                    changed.push(position);
+                    mark(position);
                 }
             }
         }
+        let (low, high) = bounds?;
         let limit = old_len - 1;
-        let (Some(&low), Some(&high)) = (changed.iter().min(), changed.iter().max()) else {
-            return None;
-        };
-        let first = u32::try_from(at + low.min(limit) + 1).ok()?;
-        let last = u32::try_from(at + high.min(limit) + 1).ok()?;
-        ranges.push((first, last));
+        ranges.push((
+            u32::try_from(at + low.min(limit) + 1).ok()?,
+            u32::try_from(at + high.min(limit) + 1).ok()?,
+        ));
     }
     Some(ranges)
 }
@@ -251,14 +242,15 @@ pub(crate) fn hunk_places(content: &str, hunks: &[Hunk]) -> Option<Vec<(usize, u
         while old.last().is_some_and(String::is_empty) {
             old.pop();
         }
-        if old.is_empty() || old.len() > file.len() {
+        if old.is_empty() || old.len() > file.len() || file.len().checked_mul(old.len())? > MAX_WORK
+        {
             return None;
         }
-        if file.len().checked_mul(old.len())? > MAX_WORK {
-            return None;
-        }
-        let mut matches =
-            (0..=file.len() - old.len()).filter(|&at| file[at..at + old.len()] == old[..]);
+        let mut matches = file
+            .windows(old.len())
+            .enumerate()
+            .filter(|(_, window)| *window == old.as_slice())
+            .map(|(at, _)| at);
         let at = matches.next()?;
         if matches.next().is_some() {
             return None;
@@ -266,10 +258,6 @@ pub(crate) fn hunk_places(content: &str, hunks: &[Hunk]) -> Option<Vec<(usize, u
         places.push((at, old.len()));
     }
     Some(places)
-}
-
-fn is_blank(line: &str) -> bool {
-    line.trim().is_empty()
 }
 
 /// Lines directly above a definition that belong to it: attributes,
@@ -280,7 +268,7 @@ fn leading(line: &str) -> bool {
     let line = line.trim();
     ["#", "@", "//", "/*", "*"]
         .iter()
-        .any(|prefix| line.starts_with(prefix))
+        .any(|p| line.starts_with(p))
         || (line.starts_with('[') && line.ends_with(']'))
 }
 
@@ -288,15 +276,6 @@ struct Definition<'a> {
     symbol: &'a Symbol,
     /// First line including attributes, decorators and leading comments.
     start: u32,
-}
-
-impl Definition<'_> {
-    fn contains(&self, line: u32) -> bool {
-        self.start <= line && line <= self.symbol.end_line
-    }
-    fn span(&self) -> u32 {
-        self.symbol.end_line - self.start
-    }
 }
 
 /// The definitions the ranges fall in, keyed by name below the enclosing
@@ -316,7 +295,7 @@ fn symbol_regions(
         .map(|symbol| {
             let mut start = symbol.line;
             while start > 1
-                && text(start - 1).is_some_and(|line| !is_blank(line) && leading(line))
+                && text(start - 1).is_some_and(|line| !line.trim().is_empty() && leading(line))
                 // A line of another definition, other than one enclosing this.
                 && !symbols.iter().any(|other| {
                     other.line < start
@@ -336,7 +315,7 @@ fn symbol_regions(
     if touched.checked_mul(definitions.len().max(1))? > MAX_WORK {
         return None;
     }
-    let mut chosen: Vec<usize> = Vec::new();
+    let mut chosen = std::collections::BTreeSet::new();
     for &(first, last) in ranges {
         let mut keyed = false;
         for line in first..=last {
@@ -344,22 +323,25 @@ fn symbol_regions(
             let innermost = definitions
                 .iter()
                 .enumerate()
-                .filter(|(_, definition)| definition.contains(line))
+                .filter(|(_, d)| d.start <= line && line <= d.symbol.end_line)
                 .min_by(|(_, a), (_, b)| {
-                    (a.span(), std::cmp::Reverse(a.start), &a.symbol.name).cmp(&(
-                        b.span(),
-                        std::cmp::Reverse(b.start),
-                        &b.symbol.name,
-                    ))
+                    (
+                        a.symbol.end_line - a.start,
+                        std::cmp::Reverse(a.start),
+                        &a.symbol.name,
+                    )
+                        .cmp(&(
+                            b.symbol.end_line - b.start,
+                            std::cmp::Reverse(b.start),
+                            &b.symbol.name,
+                        ))
                 });
             match innermost {
                 Some((index, _)) => {
                     keyed = true;
-                    if !chosen.contains(&index) {
-                        chosen.push(index);
-                    }
+                    chosen.insert(index);
                 }
-                None if text(line).is_none_or(is_blank) => {}
+                None if text(line).is_none_or(|l| l.trim().is_empty()) => {}
                 None => return None,
             }
         }
@@ -367,21 +349,18 @@ fn symbol_regions(
             return None;
         }
     }
-    let mut regions: Vec<Region> = chosen
-        .into_iter()
-        .map(|index| {
-            let definition = &definitions[index];
-            Region::Symbol {
+    Some(
+        chosen
+            .into_iter()
+            .filter_map(|index| definitions.get(index))
+            .map(|definition| Region::Symbol {
                 key: key(&definitions, definition),
                 digest: symbol_digest(lines, definition),
                 start_line: definition.start,
                 end_line: definition.symbol.end_line,
-            }
-        })
-        .collect();
-    regions.sort();
-    regions.dedup();
-    Some(regions)
+            })
+            .collect(),
+    )
 }
 
 /// The definition's name below the names of the definitions enclosing it,
@@ -389,20 +368,17 @@ fn symbol_regions(
 /// only conflict more.
 fn key(definitions: &[Definition], definition: &Definition) -> Vec<String> {
     let inner = definition.symbol;
-    let mut enclosing: Vec<&Definition> = definitions
+    let mut enclosing: Vec<&Symbol> = definitions
         .iter()
+        .map(|d| d.symbol)
         .filter(|outer| {
-            let outer = outer.symbol;
             outer.line <= inner.line
                 && inner.end_line <= outer.end_line
                 && outer.end_line - outer.line > inner.end_line - inner.line
         })
         .collect();
-    enclosing.sort_by_key(|outer| std::cmp::Reverse(outer.symbol.end_line - outer.symbol.line));
-    let mut key: Vec<String> = enclosing
-        .iter()
-        .map(|outer| outer.symbol.name.clone())
-        .collect();
+    enclosing.sort_by_key(|outer| std::cmp::Reverse(outer.end_line - outer.line));
+    let mut key: Vec<String> = enclosing.into_iter().map(|o| o.name.clone()).collect();
     key.push(inner.name.clone());
     key.truncate(MAX_KEY_DEPTH);
     key
@@ -504,75 +480,64 @@ def helper():
         locate("src/lib.rs", RUST.as_bytes(), edit).map(|located| keys(&located))
     }
 
+    fn assert_cases(path: &str, src: &str, cases: &[(&str, &str, Option<&[&str]>)]) {
+        for &(old, new, want) in cases {
+            let got = locate(path, src.as_bytes(), &replace(old, new)).map(|l| keys(&l));
+            let want = want.map(|k| k.iter().map(|s| (*s).to_owned()).collect());
+            assert_eq!(got, want, "{path}: {old:?} -> {new:?}");
+        }
+    }
+
     #[test]
     fn a_claude_edit_is_the_definition_holding_its_unique_old_string() {
-        assert_eq!(
-            rust(&replace("    one\n", "    one + 1\n")).unwrap(),
-            ["alpha"]
-        );
-        // A different line of the same function is the same symbol.
-        assert_eq!(
-            rust(&replace("let one = 1;", "let one = 2;")).unwrap(),
-            ["alpha"]
-        );
-        // Its attributes and doc comment belong to it.
-        assert_eq!(
-            rust(&replace("#[inline]", "#[inline(always)]")).unwrap(),
-            ["alpha"]
-        );
-        assert_eq!(rust(&replace("    2\n", "    20\n")).unwrap(), ["beta"]);
-        // Across two functions: both, and the blank line between is no symbol.
-        assert_eq!(
-            rust(&replace("    one\n}\n\nfn beta", "    one\n}\n\nfn gamma")).unwrap(),
-            ["alpha", "beta"]
+        assert_cases(
+            "src/lib.rs",
+            RUST,
+            &[
+                ("    one\n", "    one + 1\n", Some(&["alpha"])),
+                // A different line of the same function is the same symbol.
+                ("let one = 1;", "let one = 2;", Some(&["alpha"])),
+                // Its attributes and doc comment belong to it.
+                ("#[inline]", "#[inline(always)]", Some(&["alpha"])),
+                ("    2\n", "    20\n", Some(&["beta"])),
+                // Across two functions: both, and the blank line between is no symbol.
+                (
+                    "    one\n}\n\nfn beta",
+                    "    one\n}\n\nfn gamma",
+                    Some(&["alpha", "beta"]),
+                ),
+            ],
         );
     }
 
     #[test]
     fn methods_and_nested_functions_are_keyed_below_their_enclosing_definitions() {
         // Methods of one impl are siblings (an impl block is not a symbol).
-        assert_eq!(
-            rust(&replace("        3\n", "        30\n")).unwrap(),
-            ["open"]
+        assert_cases(
+            "src/lib.rs",
+            RUST,
+            &[
+                ("        3\n", "        30\n", Some(&["open"])),
+                ("        4\n", "        40\n", Some(&["close"])),
+                ("        5\n", "        50\n", Some(&["outer::inner"])),
+                ("    inner()\n", "    inner() + 1\n", Some(&["outer"])),
+            ],
         );
-        assert_eq!(
-            rust(&replace("        4\n", "        40\n")).unwrap(),
-            ["close"]
+        assert_cases(
+            "app.py",
+            PYTHON,
+            &[
+                ("return 1", "return 10", Some(&["Store::open"])),
+                ("return 2", "return 20", Some(&["Store::close"])),
+                // A decorator belongs to the method it decorates.
+                ("@staticmethod", "@classmethod", Some(&["Store::close"])),
+                // A class attribute is the class itself, which encloses every method.
+                ("limit = 3", "limit = 4", Some(&["Store"])),
+                ("return os.sep", "return os.pathsep", Some(&["helper"])),
+                // An import is outside every definition: the whole file.
+                ("import os", "import sys", None),
+            ],
         );
-        assert_eq!(
-            rust(&replace("        5\n", "        50\n")).unwrap(),
-            ["outer::inner"]
-        );
-        assert_eq!(
-            rust(&replace("    inner()\n", "    inner() + 1\n")).unwrap(),
-            ["outer"]
-        );
-        let python =
-            |edit: &Edit| locate("app.py", PYTHON.as_bytes(), edit).map(|located| keys(&located));
-        assert_eq!(
-            python(&replace("return 1", "return 10")).unwrap(),
-            ["Store::open"]
-        );
-        assert_eq!(
-            python(&replace("return 2", "return 20")).unwrap(),
-            ["Store::close"]
-        );
-        // A decorator belongs to the method it decorates.
-        assert_eq!(
-            python(&replace("@staticmethod", "@classmethod")).unwrap(),
-            ["Store::close"]
-        );
-        // A class attribute is the class itself, which encloses every method.
-        assert_eq!(
-            python(&replace("limit = 3", "limit = 4")).unwrap(),
-            ["Store"]
-        );
-        assert_eq!(
-            python(&replace("return os.sep", "return os.pathsep")).unwrap(),
-            ["helper"]
-        );
-        // An import is outside every definition: the whole file.
-        assert_eq!(python(&replace("import os", "import sys")), None);
     }
 
     #[test]
@@ -591,27 +556,25 @@ public class Orders {
     }
 }
 ";
-        let java = |edit: &Edit| {
-            locate("src/main/java/shop/Orders.java", JAVA.as_bytes(), edit)
-                .map(|located| keys(&located))
-        };
-        assert_eq!(
-            java(&replace("return null;", "return new Order();")).unwrap(),
-            ["Orders::place"]
+        assert_cases(
+            "src/main/java/shop/Orders.java",
+            JAVA,
+            &[
+                (
+                    "return null;",
+                    "return new Order();",
+                    Some(&["Orders::place"]),
+                ),
+                ("@Override", "@Deprecated", Some(&["Orders::place"])),
+                (
+                    "Places one order.",
+                    "Places an order.",
+                    Some(&["Orders::place"]),
+                ),
+                ("return 0;", "return 1;", Some(&["Orders::count"])),
+                ("package shop;", "package store;", None),
+            ],
         );
-        assert_eq!(
-            java(&replace("@Override", "@Deprecated")).unwrap(),
-            ["Orders::place"]
-        );
-        assert_eq!(
-            java(&replace("Places one order.", "Places an order.")).unwrap(),
-            ["Orders::place"]
-        );
-        assert_eq!(
-            java(&replace("return 0;", "return 1;")).unwrap(),
-            ["Orders::count"]
-        );
-        assert_eq!(java(&replace("package shop;", "package store;")), None);
     }
 
     #[test]
@@ -633,28 +596,24 @@ public class Orders
     }
 }
 ";
-        let csharp = |edit: &Edit| {
-            locate("src/Shop/Orders.cs", CSHARP.as_bytes(), edit).map(|located| keys(&located))
-        };
-        assert_eq!(
-            csharp(&replace("return null;", "return new Order();")).unwrap(),
-            ["Orders::Place"]
-        );
-        assert_eq!(
-            csharp(&replace("[Obsolete]", "[Obsolete(\"no\")]")).unwrap(),
-            ["Orders::Place"]
-        );
-        assert_eq!(
-            csharp(&replace("Places one order.", "Places an order.")).unwrap(),
-            ["Orders::Place"]
-        );
-        assert_eq!(
-            csharp(&replace("return 0;", "return 1;")).unwrap(),
-            ["Orders::Count"]
-        );
-        assert_eq!(
-            csharp(&replace("namespace Shop;", "namespace Store;")),
-            None
+        assert_cases(
+            "src/Shop/Orders.cs",
+            CSHARP,
+            &[
+                (
+                    "return null;",
+                    "return new Order();",
+                    Some(&["Orders::Place"]),
+                ),
+                ("[Obsolete]", "[Obsolete(\"no\")]", Some(&["Orders::Place"])),
+                (
+                    "Places one order.",
+                    "Places an order.",
+                    Some(&["Orders::Place"]),
+                ),
+                ("return 0;", "return 1;", Some(&["Orders::Count"])),
+                ("namespace Shop;", "namespace Store;", None),
+            ],
         );
     }
 
@@ -676,15 +635,17 @@ static int count(void)
     return 0;
 }
 ";
-        let c = |edit: &Edit| locate("src/orders.c", C.as_bytes(), edit).map(|l| keys(&l));
-        assert_eq!(
-            c(&replace("return LIMIT;", "return 4;")).unwrap(),
-            ["place"]
+        assert_cases(
+            "src/orders.c",
+            C,
+            &[
+                ("return LIMIT;", "return 4;", Some(&["place"])),
+                ("one order", "an order", Some(&["place"])),
+                ("LIMIT 3", "LIMIT 4", Some(&["LIMIT"])),
+                ("return 0;", "return 1;", Some(&["count"])),
+                ("orders.h", "shop.h", None),
+            ],
         );
-        assert_eq!(c(&replace("one order", "an order")).unwrap(), ["place"]);
-        assert_eq!(c(&replace("LIMIT 3", "LIMIT 4")).unwrap(), ["LIMIT"]);
-        assert_eq!(c(&replace("return 0;", "return 1;")).unwrap(), ["count"]);
-        assert_eq!(c(&replace("orders.h", "shop.h")), None);
     }
 
     #[test]
@@ -852,39 +813,22 @@ static int count(void)
     #[test]
     fn an_unparsed_language_gets_line_ranges_with_a_margin_and_the_file_digest() {
         let text = (1..=20).map(|n| format!("line {n}\n")).collect::<String>();
-        let located = locate("notes.txt", text.as_bytes(), &replace("line 10\n", "ten\n")).unwrap();
-        assert_eq!(
-            located.digest,
-            sha256::hex(&sha256::digest(text.as_bytes()))
-        );
-        assert_eq!(
-            located.regions,
-            [Region::Lines {
-                start_line: 7,
-                end_line: 13
-            }]
-        );
-        let edge = locate("notes.txt", text.as_bytes(), &replace("line 1\n", "one\n")).unwrap();
-        assert_eq!(
-            edge.regions,
-            [Region::Lines {
-                start_line: 1,
-                end_line: 4
-            }]
-        );
-        let end = locate(
-            "notes.txt",
-            text.as_bytes(),
-            &replace("line 20\n", "twenty\n"),
-        )
-        .unwrap();
-        assert_eq!(
-            end.regions,
-            [Region::Lines {
-                start_line: 17,
-                end_line: 20
-            }]
-        );
+        let want_digest = sha256::hex(&sha256::digest(text.as_bytes()));
+        for (old, new, start_line, end_line) in [
+            ("line 10\n", "ten\n", 7, 13),
+            ("line 1\n", "one\n", 1, 4),
+            ("line 20\n", "twenty\n", 17, 20),
+        ] {
+            let located = locate("notes.txt", text.as_bytes(), &replace(old, new)).unwrap();
+            assert_eq!(located.digest, want_digest);
+            assert_eq!(
+                located.regions,
+                [Region::Lines {
+                    start_line,
+                    end_line
+                }]
+            );
+        }
     }
 
     #[test]

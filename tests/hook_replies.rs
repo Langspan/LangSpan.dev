@@ -18,14 +18,12 @@ use serde_json::Value;
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 /// The peer session of the fixed state; no recorded event uses this ID.
 const PEER: &str = "00000000-0000-4000-8000-0000000000ee";
 /// The placeholder roots the recorded events name (each folder's README).
@@ -51,16 +49,9 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let base = fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ls-replies-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let base = support::scratch_path("replies");
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        support::private_dir(&base);
         // Owned before anything can panic, so `Drop` removes it.
         let mut fixture = Self { daemon: None, base };
         let root = fixture.root();

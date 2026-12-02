@@ -22,7 +22,7 @@ mod wip;
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::tokens;
 pub(crate) use log::Log;
@@ -65,33 +65,35 @@ pub(crate) struct Sources {
     pub(crate) github: gh::Cache,
 }
 
-/// One section: its source, then each window's figures and both days'.
+/// One section: its source, each window's figures, both days', and any
+/// extra section fields.
 fn section(
     source: String,
     now_ms: u64,
     mut figures: impl FnMut(Span) -> Value,
-) -> Map<String, Value> {
-    let windows = windows::windows(now_ms).into_iter().map(|(from, span)| {
-        let mut row =
-            json!({"t": windows::minute(from), "partial": span.to < from + windows::WINDOW_MS});
-        merge(&mut row, figures(span));
-        row
-    });
-    let windows: Vec<Value> = windows.collect();
+    extra: Value,
+) -> Value {
+    let windows: Vec<Value> = (windows::windows(now_ms).into_iter())
+        .map(|(from, span)| {
+            with(
+                json!({"t": windows::minute(from), "partial": span.to < from + windows::WINDOW_MS}),
+                figures(span),
+            )
+        })
+        .collect();
     let [day, before] = windows::days(now_ms);
-    let mut out = Map::new();
-    out.insert("source".into(), source.into());
-    out.insert("state".into(), "ok".into());
-    out.insert("windows".into(), windows.into());
-    out.insert("last_24h".into(), figures(day));
-    out.insert("previous_24h".into(), figures(before));
-    out
+    with(
+        json!({"source": source, "state": "ok", "windows": windows,
+            "last_24h": figures(day), "previous_24h": figures(before)}),
+        extra,
+    )
 }
 
-fn merge(into: &mut Value, from: Value) {
-    if let (Some(into), Value::Object(from)) = (into.as_object_mut(), from) {
+fn with(mut base: Value, extra: Value) -> Value {
+    if let (Some(into), Value::Object(from)) = (base.as_object_mut(), extra) {
         into.extend(from);
     }
+    base
 }
 
 fn failed(source: &str, error: impl std::fmt::Display) -> Value {
@@ -124,9 +126,9 @@ pub(crate) struct Read {
     /// The branch changes land on, when not the one releases are tagged on.
     landed_on: Option<String>,
     git: Result<history::History, String>,
-    /// The work-mix policy and the branch it was read from.
-    policy: (Result<Option<policy::Policy>, String>, String),
-    /// The backlog ranking, read from the policy's branch.
+    /// The branch the policy and backlog ranking were read from.
+    policy_on: String,
+    policy: Result<Option<policy::Policy>, String>,
     ranking: Result<Option<Vec<ranking::Item>>, String>,
     transcripts: Result<tokens::Transcripts, String>,
     github: gh::State,
@@ -160,27 +162,25 @@ pub(crate) fn read(sources: &Sources, now_ms: u64, queue: Queue) -> Read {
     let policy_on = landed_on.as_deref().unwrap_or(onto_name).to_owned();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let known = onto.is_ok() && landed.is_ok();
-    let unknown = || "the branch it is read from is not known".to_owned();
-    let policy = match known {
-        true => policy::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string()),
-        false => Err(unknown()),
-    };
+    let on = known
+        .then_some(policy_on.as_str())
+        .ok_or_else(|| "the branch it is read from is not known".to_owned());
+    let policy = on
+        .clone()
+        .and_then(|b| policy::read(&sources.root, b, deadline).map_err(|e| e.to_string()));
     keep_areas(sources, &github, &policy);
-    let ranking = match known {
-        true => ranking::read(&sources.root, &policy_on, deadline).map_err(|e| e.to_string()),
-        false => Err(unknown()),
-    };
-    let git = onto.and_then(|onto| {
-        let landed = landed?;
-        history::History::read(&sources.root, &onto, landed.as_deref(), since)
-    });
+    let ranking =
+        on.and_then(|b| ranking::read(&sources.root, b, deadline).map_err(|e| e.to_string()));
+    let git = onto
+        .and_then(|onto| history::History::read(&sources.root, &onto, landed?.as_deref(), since));
     let transcripts = (sources.claude_dir.clone())
         .and_then(|dir| tokens::transcripts(&dir, since).map_err(|error| error.to_string()));
     Read {
         git_source,
         landed_on,
         git: git.map_err(|error| error.to_string()),
-        policy: (policy, policy_on),
+        policy_on,
+        policy,
         ranking,
         transcripts,
         github,
@@ -224,19 +224,20 @@ fn github(read: &Read, now_ms: u64) -> Value {
         } => {
             let source =
                 format!("{SOURCE}: main's CI runs, issues and pull requests of {repository}");
-            let mut out = section(source, now_ms, |span| github.figures(span));
             let [day, _] = windows::days(now_ms);
-            out.extend(github.backlog(windows::first(now_ms), now_ms, day));
-            let dora = dora::section(now_ms, |span| github.figures(span));
-            out.insert("dora".into(), dora.into());
-            let ranked = ranking::section(&read.ranking, &read.policy.1, |n| github.open_type(n));
-            out.insert("ranking".into(), ranked);
-            out.insert("state".into(), "on".into());
-            out.insert("repository".into(), repository.as_str().into());
-            out.insert("dropped".into(), github.dropped.into());
-            out.insert("truncated".into(), (*truncated).into());
-            out.insert("command".into(), command.into());
-            return Value::Object(out);
+            let extra = with(
+                github.backlog(windows::first(now_ms), now_ms, day),
+                json!({
+                    "dora": dora::section(now_ms, |span| github.figures(span)),
+                    "ranking": ranking::section(&read.ranking, &read.policy_on, |n| github.open_type(n)),
+                    "state": "on",
+                    "repository": repository,
+                    "dropped": github.dropped,
+                    "truncated": truncated,
+                    "command": command,
+                }),
+            );
+            return section(source, now_ms, |span| github.figures(span), extra);
         }
         gh::State::Error(error) => {
             return json!({"source": SOURCE, "state": "error", "error": error, "command": command});
@@ -269,13 +270,13 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
         Ok((log, complete)) => {
             log.settle();
             working = Some(log.working(now_ms));
-            let source = "the coordinator's event log".to_owned();
-            let mut out = section(source, now_ms, |span| log.figures(span));
-            out.insert("events".into(), log.events.into());
-            out.insert("complete".into(), complete.into());
-            out.insert("undated".into(), log.undated.into());
-            out.insert("refusal_kinds".into(), json!(log.kinds));
-            Value::Object(out)
+            section(
+                "the coordinator's event log".into(),
+                now_ms,
+                |s| log.figures(s),
+                json!({"events": log.events, "complete": complete,
+                    "undated": log.undated, "refusal_kinds": log.kinds}),
+            )
         }
         Err(error) => failed("the coordinator's event log", error),
     };
@@ -285,8 +286,7 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
                 gh::State::On { github, .. } => Some(github),
                 _ => None,
             };
-            let policy = read.policy.0.as_ref().ok().copied().flatten();
-            let per_area = policy.and_then(|policy| policy.per_area);
+            let per_area = (read.policy.as_ref().ok().copied().flatten()).and_then(|p| p.per_area);
             let detail = format!(
                 "The areas and types of the issues sessions work on come from GitHub's labels. To read them through your own gh sign-in, run {}",
                 read.command
@@ -296,37 +296,36 @@ pub(crate) fn answer(log: Result<(&mut Log, bool), String>, read: &Read, now_ms:
         None => coordination.clone(),
     };
     let delivery = match &read.git {
-        Ok(history) => {
-            let mut out = section(read.git_source.clone(), now_ms, |span| {
-                history.figures(span)
-            });
-            out.insert("releases".into(), history.releases(since));
-            out.insert("waiting".into(), history.waiting());
-            out.insert("promotions".into(), history.promotions(since));
-            let mut dora = dora::section(now_ms, |span| history.figures(span));
-            dora.insert("batch".into(), json!(history.batch(since)));
-            out.insert("dora".into(), dora.into());
-            out.insert("mix".into(), history.mix(now_ms));
-            let (found, on) = &read.policy;
-            out.insert("policy".into(), policy::section(found, on));
-            out.insert("landed_on".into(), json!(read.landed_on));
-            Value::Object(out)
-        }
+        Ok(history) => section(
+            read.git_source.clone(),
+            now_ms,
+            |s| history.figures(s),
+            json!({
+                "releases": history.releases(since),
+                "waiting": history.waiting(),
+                "promotions": history.promotions(since),
+                "dora": with(
+                    dora::section(now_ms, |s| history.figures(s)),
+                    json!({"batch": history.batch(since)}),
+                ),
+                "mix": history.mix(now_ms),
+                "policy": policy::section(&read.policy, &read.policy_on),
+                "landed_on": read.landed_on,
+            }),
+        ),
         Err(error) => failed(&read.git_source, error),
     };
     let tokens = match &read.transcripts {
-        Ok(found) => {
-            let source = format!(
+        Ok(found) => section(
+            format!(
                 "Claude Code transcripts under {}, counted as langspan tokens counts them",
                 found.projects.display()
-            );
-            let merged = read.git.as_ref().ok();
-            let mut out = section(source, now_ms, |span| usage(&found.tally, merged, span));
-            out.insert("files".into(), found.files.into());
-            out.insert("messages".into(), found.tally.messages.len().into());
-            out.insert("unread_lines".into(), found.tally.unread_lines.into());
-            Value::Object(out)
-        }
+            ),
+            now_ms,
+            |s| usage(&found.tally, read.git.as_ref().ok(), s),
+            json!({"files": found.files, "messages": found.tally.messages.len(),
+                "unread_lines": found.tally.unread_lines}),
+        ),
         Err(error) => failed("Claude Code transcripts", error),
     };
     let confounders: Vec<&str> = CONFOUNDERS
@@ -376,7 +375,7 @@ fn usage(tally: &tokens::Tally, merged: Option<&history::History>, span: Span) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use langspan_core::RecordedEvent;
+    use log::tests::{anchor, lease, log as log_of, notice, read as step_read, refused};
 
     const H: u64 = 3_600_000;
     /// 2026-11-25T20:30Z: the newest window, from 20:00, is partial.
@@ -385,25 +384,13 @@ mod tests {
 
     fn log() -> Log {
         let start = NOW - 4 * H;
-        let refused = |session: &str, path: &str, at_ms: u64| {
-            json!({"type": "write_refused", "session_id": session, "workspace_id": "w",
-                "kind": "stale_base", "paths": [path], "at_ms": at_ms, "generation": 1})
-        };
-        let notice = |id: &str, at_ms: u64, dependents: &[&str]| {
-            json!({"type": "interface_changed", "notice": {"notice_id": id,
-                "workspace_id": "w", "path": "a.rs", "changes": [], "dependents": dependents,
-                "by_session": null, "at_ms": at_ms, "generation": 1}})
-        };
-        let events = [
+        log_of(&[
             refused("s0", "a.rs", 1),
-            json!({"type": "clock_anchored", "anchor": {"generation": 1, "clock_ms": 0, "wall_ms": start}}),
-            json!({"type": "source_observed", "session_id": "s1", "files": [], "origin": "read",
-                "at_ms": 5 * 60_000, "generation": 1}),
+            anchor(1, 0, start),
+            step_read("s1", 5 * 60_000),
             refused("s1", "a.rs", 10 * 60_000),
             refused("s2", "b.rs", 20 * 60_000),
-            json!({"type": "lease_granted", "lease": {"lease_id": "l", "session_id": "s1",
-                "workspace_id": "w", "paths": ["a.rs"], "generation": 1, "expires_at_ms": 0,
-                "status": "active"}}),
+            lease("s1", "a.rs"),
             notice("n1", 30 * 60_000, &["b.rs"]),
             notice("n2", 31 * 60_000, &[]),
             json!({"type": "briefing_delivered", "session_id": "s1", "signature": "x",
@@ -411,13 +398,7 @@ mod tests {
             json!({"type": "message_sent", "message": {"message_id": "m", "workspace_id": "w",
                 "from": "s1", "to": {"kind": "everyone"}, "text": "SECRET", "paths": []},
                 "at_ms": 50 * 60_000, "generation": 1}),
-        ];
-        let mut log = Log::default();
-        for (seq, event) in (1..).zip(events) {
-            let event = serde_json::from_value(event).unwrap();
-            log.add(&RecordedEvent { seq, event });
-        }
-        log
+        ])
     }
 
     fn read() -> Read {
@@ -441,13 +422,11 @@ mod tests {
             landed_on: None,
             git: history::History::parse(&history, "c\nb\na\n", &refs, None)
                 .map_err(|e| e.to_string()),
-            policy: (
-                Ok(Some(policy::Policy {
-                    mix: [70, 20, 10],
-                    per_area: Some(1),
-                })),
-                "main".into(),
-            ),
+            policy_on: "main".into(),
+            policy: Ok(Some(policy::Policy {
+                mix: [70, 20, 10],
+                per_area: Some(1),
+            })),
             // Two open issues and one GitHub did not list.
             ranking: ranking::parse(
                 br#"{"version": 1, "ranked": [{"issue": 15, "value": 5, "time": 3, "risk": 1, "size": 2},
@@ -580,11 +559,11 @@ mod tests {
             github: Default::default(),
         };
         let mut page = read();
-        page.policy.0 = Err("broken".into());
-        keep_areas(&sources, &page.github, &page.policy.0);
+        page.policy = Err("broken".into());
+        keep_areas(&sources, &page.github, &page.policy);
         assert_eq!(crate::issue_areas::read(&dir), None);
         let page = read();
-        keep_areas(&sources, &page.github, &page.policy.0);
+        keep_areas(&sources, &page.github, &page.policy);
         let kept = crate::issue_areas::read(&dir).unwrap();
         assert_eq!(kept.per_area, Some(1));
         let gh::State::On { github, .. } = &page.github else {

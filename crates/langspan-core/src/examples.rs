@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CheckRecord, CheckResult, Command, CoreError, Decision, Event, Outcome, SessionId, State,
-    WorkspaceId, error, validate_known_workspace,
+    CheckRecord, CheckResult, Command, CoreError, Decision, Event, Outcome, SessionActivity,
+    SessionId, State, WorkspaceId, error, validate::ensure, validate_known_workspace,
 };
 
 /// Examples kept per workspace; the one offered least recently goes first.
@@ -111,33 +111,39 @@ pub struct ExampleFound {
     pub found: FoundDefinitions,
 }
 
+fn workspace_activities<'a>(
+    state: &'a State,
+    workspace_id: &'a WorkspaceId,
+) -> impl Iterator<Item = &'a SessionActivity> {
+    state.activity.values().filter(move |activity| {
+        activity.generation == state.generation
+            && state
+                .sessions
+                .get(activity.session_id.as_str())
+                .is_some_and(|session| session.workspace_id == workspace_id.as_str())
+    })
+}
+
 /// The sessions of `workspace_id` that a passing check may leave an example
 /// of: in this generation, with a task line and a write outside test files,
 /// the latest writers first, at most `EXAMPLE_SESSIONS`.
 pub fn example_sessions(state: &State, workspace_id: &WorkspaceId) -> Vec<ExampleSession> {
-    let mut found: Vec<(u64, ExampleSession)> = state
-        .activity
-        .values()
+    let mut found: Vec<(u64, ExampleSession)> = workspace_activities(state, workspace_id)
         .filter(|activity| {
-            activity.generation == state.generation
-                && activity
-                    .summary
-                    .as_deref()
-                    .is_some_and(|line| !line.trim().is_empty())
+            activity
+                .summary
+                .as_deref()
+                .is_some_and(|line| !line.trim().is_empty())
                 && activity.touched.iter().any(|t| !is_test_path(&t.path))
-                && state
-                    .sessions
-                    .get(activity.session_id.as_str())
-                    .is_some_and(|session| session.workspace_id == workspace_id.as_str())
         })
         .map(|activity| {
-            let last = activity.touched.iter().map(|t| t.at_ms).max();
+            let last = activity.touched.iter().map(|t| t.at_ms).max().unwrap_or(0);
             let session = ExampleSession {
                 session_id: activity.session_id.clone(),
                 files: activity.touched.iter().map(|t| t.path.clone()).collect(),
                 wrote: activity.wrote_symbols.clone(),
             };
-            (last.unwrap_or(0), session)
+            (last, session)
         })
         .collect();
     found.sort_by(|(one, _), (other, _)| other.cmp(one));
@@ -146,6 +152,21 @@ pub fn example_sessions(state: &State, workspace_id: &WorkspaceId) -> Vec<Exampl
         .take(EXAMPLE_SESSIONS)
         .map(|(_, session)| session)
         .collect()
+}
+
+/// The longest example ID a command may name.
+const EXAMPLE_ID_BYTES: usize = 128;
+
+fn validate_example_id(example_id: &str) -> Result<(), CoreError> {
+    ensure(
+        !example_id.is_empty()
+            && example_id.len() <= EXAMPLE_ID_BYTES
+            && !example_id
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace()),
+        "invalid_example_id",
+        "An example ID is 1 to 128 bytes without spaces, as `langspan example list` shows it",
+    )
 }
 
 /// The worked-example commands the core decides: `RecordCheckPrepared`,
@@ -157,120 +178,88 @@ pub(crate) fn decide(
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let (check, examples, wall_ms) = match command {
+    match command {
         Command::RecordCheckPrepared {
             check,
             examples,
             wall_ms,
-        } => (check, examples, wall_ms),
+        } => {
+            ensure(
+                matches!(check.as_ref(), Command::RecordCheck { .. }),
+                "invalid_command",
+                "A prepared check holds a check record",
+            )?;
+            let mut decision = crate::decide_checked(state, check, request_id, now_ms)?;
+            if let Outcome::CheckRecorded { check } = &decision.outcome {
+                decision
+                    .events
+                    .extend(examples_at_check(state, check, examples, *wall_ms));
+            }
+            Ok(decision)
+        }
         Command::RetireExample {
             workspace_id,
             example_id,
-        } => return decide_retire(state, &workspace_id.as_str().into(), example_id),
+        } => {
+            validate_known_workspace(state, workspace_id)?;
+            validate_example_id(example_id)?;
+            let kept = state
+                .examples(&WorkspaceId::from(workspace_id.as_str()))
+                .iter()
+                .any(|held| held.example_id == *example_id);
+            let event = kept.then(|| Event::ExampleRetired {
+                workspace_id: workspace_id.clone(),
+                example_id: example_id.clone(),
+            });
+            Ok(Decision {
+                events: event.into_iter().collect(),
+                outcome: Outcome::ExampleRetired {
+                    workspace_id: workspace_id.clone(),
+                    example_id: example_id.clone(),
+                    retired: kept,
+                },
+            })
+        }
+        // Recorded once per session and example: one gone, or offered to the
+        // session before, records nothing.
         Command::ShowExample {
             session_id,
             example_id,
-        } => return decide_show(state, &session_id.as_str().into(), example_id, now_ms),
-        _ => return Err(error("invalid_command", "Not a worked-example command")),
-    };
-    if !matches!(check.as_ref(), Command::RecordCheck { .. }) {
-        return Err(error(
-            "invalid_command",
-            "A prepared check holds a check record",
-        ));
+        } => {
+            validate_example_id(example_id)?;
+            let session = state.sessions.get(session_id.as_str()).ok_or_else(|| {
+                error(
+                    "unknown_session",
+                    "Register the session before it is offered an example",
+                )
+            })?;
+            let workspace_id = WorkspaceId::from(session.workspace_id.as_str());
+            let offered =
+                state.examples_offered(&workspace_id, &SessionId::from(session_id.as_str()));
+            let event = state
+                .examples(&workspace_id)
+                .iter()
+                .find(|held| held.example_id == *example_id && !offered.contains(example_id))
+                .map(|example| Event::ExampleShown {
+                    workspace_id: session.workspace_id.clone(),
+                    example_id: example_id.clone(),
+                    session_id: session_id.clone(),
+                    wall_ms: state
+                        .clock_anchor()
+                        .filter(|anchor| anchor.generation == state.generation)
+                        .map_or(example.offered_wall_ms, |anchor| anchor.wall(now_ms)),
+                });
+            Ok(Decision {
+                outcome: Outcome::ExampleShown {
+                    session_id: session_id.clone(),
+                    example_id: example_id.clone(),
+                    shown: event.is_some(),
+                },
+                events: event.into_iter().collect(),
+            })
+        }
+        _ => Err(error("invalid_command", "Not a worked-example command")),
     }
-    let mut decision = crate::decide_checked(state, check, request_id, now_ms)?;
-    if let Outcome::CheckRecorded { check } = &decision.outcome {
-        let found = examples_at_check(state, check, examples, *wall_ms);
-        decision.events.extend(found);
-    }
-    Ok(decision)
-}
-
-/// The longest example ID a command may name.
-const EXAMPLE_ID_BYTES: usize = 128;
-
-fn validate_example_id(example_id: &str) -> Result<(), CoreError> {
-    if example_id.is_empty()
-        || example_id.len() > EXAMPLE_ID_BYTES
-        || example_id
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace())
-    {
-        return Err(error(
-            "invalid_example_id",
-            "An example ID is 1 to 128 bytes without spaces, as `langspan example list` shows it",
-        ));
-    }
-    Ok(())
-}
-
-fn decide_retire(
-    state: &State,
-    workspace_id: &WorkspaceId,
-    example_id: &str,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id.as_str())?;
-    validate_example_id(example_id)?;
-    let kept = state
-        .examples(workspace_id)
-        .iter()
-        .any(|held| held.example_id == example_id);
-    let events = kept.then(|| Event::ExampleRetired {
-        workspace_id: workspace_id.to_string(),
-        example_id: example_id.into(),
-    });
-    Ok(Decision {
-        events: events.into_iter().collect(),
-        outcome: Outcome::ExampleRetired {
-            workspace_id: workspace_id.to_string(),
-            example_id: example_id.into(),
-            retired: kept,
-        },
-    })
-}
-
-/// Recorded once per session and example: one gone, or offered to the
-/// session before, records nothing. Its time is the wall time of the
-/// daemon's clock, or the example's last offer when no anchor is kept.
-fn decide_show(
-    state: &State,
-    session_id: &SessionId,
-    example_id: &str,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    validate_example_id(example_id)?;
-    let session = state.sessions.get(session_id.as_str()).ok_or_else(|| {
-        error(
-            "unknown_session",
-            "Register the session before it is offered an example",
-        )
-    })?;
-    let workspace_id = WorkspaceId::from(session.workspace_id.as_str());
-    let example = state
-        .examples(&workspace_id)
-        .iter()
-        .find(|held| held.example_id == example_id);
-    let offered = state.examples_offered(&workspace_id, session_id);
-    let event = example
-        .filter(|_| !offered.contains(example_id))
-        .map(|example| Event::ExampleShown {
-            workspace_id: session.workspace_id.clone(),
-            example_id: example_id.into(),
-            session_id: session_id.to_string(),
-            wall_ms: state
-                .clock_anchor()
-                .filter(|anchor| anchor.generation == state.generation)
-                .map_or(example.offered_wall_ms, |anchor| anchor.wall(now_ms)),
-        });
-    Ok(Decision {
-        outcome: Outcome::ExampleShown {
-            session_id: session_id.to_string(),
-            example_id: example_id.into(),
-            shown: event.is_some(),
-        },
-        events: event.into_iter().collect(),
-    })
 }
 
 /// One kept example as `langspan example list` and `langspan_examples`
@@ -310,17 +299,10 @@ pub fn listed_examples(
         .map(|session| state.examples_offered(workspace_id, session))
         .unwrap_or_default();
     // Files a live peer edited recently, in this generation.
-    let editing: BTreeSet<&str> = state
-        .activity
-        .values()
+    let editing: BTreeSet<&str> = workspace_activities(state, workspace_id)
         .filter(|activity| {
-            activity.generation == state.generation
-                && session_id.is_none_or(|asking| activity.session_id != asking.as_str())
+            session_id.is_none_or(|asking| activity.session_id != asking.as_str())
                 && crate::notices::live_session(state, &activity.session_id)
-                && state
-                    .sessions
-                    .get(activity.session_id.as_str())
-                    .is_some_and(|session| session.workspace_id == workspace_id.as_str())
         })
         .flat_map(|activity| &activity.touched)
         .filter(|touched| now_ms.saturating_sub(touched.at_ms) <= crate::BRIEF_HORIZON_MS)
@@ -357,20 +339,20 @@ fn examples_at_check(
     let earlier = state
         .checks
         .get(&check.workspace_id)
-        .map_or(&[][..], Vec::as_slice);
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     found
         .iter()
         .filter_map(|entry| {
             let activity = state.activity.get(&entry.session_id)?;
             let session = state.sessions.get(entry.session_id.as_str())?;
             let last_write_ms = activity.touched.iter().map(|t| t.at_ms).max()?;
-            let passed_after = |older: &&CheckRecord| {
+            if earlier.iter().any(|older| {
                 older.generation == activity.generation
                     && matches!(older.result, CheckResult::Passed {})
                     && older.inputs.is_empty()
                     && older.recorded_ms.saturating_sub(older.duration_ms) >= last_write_ms
-            };
-            if earlier.iter().any(|older| passed_after(&older)) {
+            }) {
                 return None;
             }
             let files: Vec<String> = activity.touched.iter().map(|t| t.path.clone()).collect();
@@ -382,8 +364,14 @@ fn examples_at_check(
                 last_write_ms,
                 files: &files,
             };
-            let id = entry.example_id.clone();
-            record_example(&task, check, entry.found.clone(), id, wall_ms).ok()
+            record_example(
+                &task,
+                check,
+                entry.found.clone(),
+                entry.example_id.clone(),
+                wall_ms,
+            )
+            .ok()
         })
         .map(|example| Event::ExampleRecorded { example })
         .collect()
@@ -477,15 +465,14 @@ pub fn keep_example(kept: &mut Vec<Example>, example: Example) {
     kept.retain(|held| held.session_id != example.session_id);
     kept.push(example);
     while kept.len() > MAX_EXAMPLES {
-        let oldest = kept
+        let Some((at, _)) = kept
             .iter()
             .enumerate()
             .min_by_key(|(_, held)| held.offered_wall_ms)
-            .map(|(at, _)| at);
-        match oldest {
-            Some(at) => kept.remove(at),
-            None => break,
+        else {
+            break;
         };
+        kept.remove(at);
     }
 }
 
@@ -496,105 +483,82 @@ pub(crate) const OFFERED_SESSIONS: usize = 64;
 /// Apply one of the worked-example events; any other event changes nothing.
 pub(crate) fn apply_example_event(state: &mut State, event: &Event) -> Result<(), CoreError> {
     match event {
-        Event::ExampleRecorded { example } => apply_example_recorded(state, example)?,
+        Event::ExampleRecorded { example } => {
+            validate_known_workspace(state, &example.workspace_id)?;
+            ensure(
+                !example.example_id.is_empty()
+                    && example.files.len() <= EXAMPLE_FILES
+                    && !example.added.is_empty()
+                    && example.added.len() <= EXAMPLE_DEFINITIONS
+                    && example.used.len() <= EXAMPLE_DEFINITIONS,
+                "invalid_event",
+                "A worked example has an ID, at most 8 files, 1 to 8 added definitions and at most 8 used",
+            )?;
+            let workspace = &example.workspace_id;
+            let kept = state.examples.entry(workspace.clone()).or_default();
+            ensure(
+                !kept.iter().any(|held| {
+                    held.example_id == example.example_id && held.session_id != example.session_id
+                }),
+                "invalid_event",
+                "A worked example's ID names another session's example",
+            )?;
+            keep_example(kept, example.clone());
+            let ids: BTreeSet<&str> = kept.iter().map(|held| held.example_id.as_str()).collect();
+            if let Some(offers) = state.example_offers.get_mut(workspace) {
+                offers.retain(|id, _| ids.contains(id.as_str()));
+                // A session's new example starts unoffered.
+                offers.remove(&example.example_id);
+            }
+        }
         Event::ExampleShown {
             workspace_id,
             example_id,
             session_id,
             wall_ms,
-        } => apply_example_shown(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            example_id,
-            &SessionId::from(session_id.as_str()),
-            *wall_ms,
-        ),
+        } => {
+            // One retired or dropped since is left alone.
+            let Some(example) = state
+                .examples
+                .get_mut(workspace_id)
+                .and_then(|kept| kept.iter_mut().find(|held| held.example_id == *example_id))
+            else {
+                return Ok(());
+            };
+            example.offered_wall_ms = example.offered_wall_ms.max(*wall_ms);
+            let sessions = state
+                .example_offers
+                .entry(workspace_id.clone())
+                .or_default()
+                .entry(example_id.clone())
+                .or_default();
+            if !sessions.contains(session_id) {
+                sessions.push(session_id.clone());
+            }
+            if sessions.len() > OFFERED_SESSIONS {
+                sessions.remove(0);
+            }
+        }
         Event::ExampleRetired {
             workspace_id,
             example_id,
-        } => apply_example_retired(state, &WorkspaceId::from(workspace_id.as_str()), example_id),
+        } => {
+            if let Some(kept) = state.examples.get_mut(workspace_id) {
+                kept.retain(|held| held.example_id != *example_id);
+                if kept.is_empty() {
+                    state.examples.remove(workspace_id);
+                }
+            }
+            if let Some(offers) = state.example_offers.get_mut(workspace_id) {
+                offers.remove(example_id);
+                if offers.is_empty() {
+                    state.example_offers.remove(workspace_id);
+                }
+            }
+        }
         _ => {}
     }
     Ok(())
-}
-
-fn apply_example_recorded(state: &mut State, example: &Example) -> Result<(), CoreError> {
-    validate_known_workspace(state, &example.workspace_id)?;
-    if example.example_id.is_empty()
-        || example.files.len() > EXAMPLE_FILES
-        || example.added.is_empty()
-        || example.added.len() > EXAMPLE_DEFINITIONS
-        || example.used.len() > EXAMPLE_DEFINITIONS
-    {
-        return Err(error(
-            "invalid_event",
-            "A worked example has an ID, at most 8 files, 1 to 8 added definitions and at most 8 used",
-        ));
-    }
-    let workspace = &example.workspace_id;
-    let kept = state.examples.entry(workspace.clone()).or_default();
-    if kept
-        .iter()
-        .any(|held| held.example_id == example.example_id && held.session_id != example.session_id)
-    {
-        return Err(error(
-            "invalid_event",
-            "A worked example's ID names another session's example",
-        ));
-    }
-    keep_example(kept, example.clone());
-    let ids: BTreeSet<&str> = kept.iter().map(|held| held.example_id.as_str()).collect();
-    if let Some(offers) = state.example_offers.get_mut(workspace) {
-        offers.retain(|id, _| ids.contains(id.as_str()));
-        // A session's new example starts unoffered.
-        offers.remove(&example.example_id);
-    }
-    Ok(())
-}
-
-fn apply_example_shown(
-    state: &mut State,
-    workspace_id: &WorkspaceId,
-    example_id: &str,
-    session_id: &SessionId,
-    wall_ms: u64,
-) {
-    // One retired or dropped since is left alone.
-    let Some(example) = state
-        .examples
-        .get_mut(workspace_id.as_str())
-        .and_then(|kept| kept.iter_mut().find(|held| held.example_id == example_id))
-    else {
-        return;
-    };
-    example.offered_wall_ms = example.offered_wall_ms.max(wall_ms);
-    let sessions = state
-        .example_offers
-        .entry(workspace_id.to_string())
-        .or_default()
-        .entry(example_id.into())
-        .or_default();
-    if !sessions.iter().any(|held| held == session_id.as_str()) {
-        sessions.push(session_id.to_string());
-    }
-    if sessions.len() > OFFERED_SESSIONS {
-        sessions.remove(0);
-    }
-}
-
-fn apply_example_retired(state: &mut State, workspace_id: &WorkspaceId, example_id: &str) {
-    if let Some(kept) = state.examples.get_mut(workspace_id.as_str()) {
-        kept.retain(|held| held.example_id != example_id);
-        if kept.is_empty() {
-            state.examples.remove(workspace_id.as_str());
-        }
-    }
-    if let Some(offers) = state.example_offers.get_mut(workspace_id.as_str()) {
-        offers.remove(example_id);
-        if offers.is_empty() {
-            state.example_offers.remove(workspace_id.as_str());
-        }
-    }
 }
 
 impl State {
@@ -683,12 +647,9 @@ fn directory(path: &str) -> &str {
 /// (`_test.go`, `test_x.py`, `x_test.py`, `x.test.ts`, `x.spec.js`,
 /// `XTest.java`, `XTests.cs`).
 pub fn is_test_path(path: &str) -> bool {
-    let mut parts: Vec<&str> = path.split('/').collect();
-    let name = parts.pop().unwrap_or_default();
-    if parts
-        .iter()
-        .any(|part| matches!(*part, "tests" | "test" | "__tests__" | "spec"))
-    {
+    let mut parts = path.rsplit('/');
+    let name = parts.next().unwrap_or_default();
+    if parts.any(|part| matches!(part, "tests" | "test" | "__tests__" | "spec")) {
         return true;
     }
     let stem = name.split_once('.').map_or(name, |(stem, _)| stem);

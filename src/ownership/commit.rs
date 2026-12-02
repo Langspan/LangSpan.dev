@@ -77,9 +77,14 @@ pub(super) const COMMIT_TIMEOUT: Duration = Duration::from_secs(600);
 // Reading what a command would take
 // ---------------------------------------------------------------------------
 
-const DIFF: [&str; 12] = [
+// `core.safecrlf=false` keeps Git's advisory LF/CRLF notice off stderr when
+// `core.autocrlf` is set (Git for Windows' default), so `git_bounded` does not
+// reject a read-only diff for printing a warning.
+const DIFF: [&str; 14] = [
     "-c",
     "core.quotePath=false",
+    "-c",
+    "core.safecrlf=false",
     "diff",
     "--no-color",
     "--no-ext-diff",
@@ -1139,5 +1144,79 @@ mod tests {
         assert!(detail.contains("no decision (coordinator"), "{detail}");
         assert_eq!(journal::entry_reads(), 11);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// With `core.autocrlf=true` (Git for Windows' default), Git's `diff` and
+    /// `update-index` warn on stderr about LF files; neither warning may abort
+    /// the commit guard or staging of a whole file (issue #867).
+    #[test]
+    fn autocrlf_warnings_do_not_block_the_commit_guard_or_staging() {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let repo = Repo::new("one\ntwo\n");
+        repo.git(&["config", "core.autocrlf", "true"]);
+        let state = std::env::temp_dir().join(format!("ls-autocrlf-state-{}", private_name()));
+        fs::create_dir_all(&state).unwrap();
+        let paths = vec!["f.txt".to_owned()];
+        journal::before_edit(&state, "op-1", &repo.0, &paths);
+        fs::write(repo.0.join("f.txt"), "one, mine\ntwo\n").unwrap();
+        journal::record(
+            &state,
+            &repo.0,
+            "claude-code.me",
+            &paths,
+            journal::Origin::Edit {
+                operation_id: "op-1",
+            },
+        )
+        .unwrap();
+
+        let config = Config {
+            state_dir: state.clone(),
+            workspace_id: "work".into(),
+            root: repo.0.clone(),
+            ttl_ms: 30_000,
+            budget: Duration::from_millis(1500),
+            share_prompt: false,
+            code_briefing: false,
+            presence: false,
+            presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
+            outline_reads: false,
+            usage: false,
+            vendor: crate::vendor::Vendor::ClaudeCode,
+            user_level: false,
+        };
+        let call = ShellCall {
+            command: "git commit -m x -- f.txt".into(),
+            cwd: Some(repo.0.to_string_lossy().into_owned()),
+        };
+        let detail = match guard_hook(&config, "claude-code.me", &call, deadline) {
+            Guarded::Passed(detail) => detail,
+            _ => panic!("not passed"),
+        };
+        let _ = fs::remove_dir_all(&state);
+        assert!(
+            detail.contains("no other session's uncommitted lines are journaled"),
+            "{detail}"
+        );
+
+        // Staging an untracked LF file runs `git update-index --add`.
+        fs::write(repo.0.join("new.txt"), "hello\n").unwrap();
+        let mut files = untracked(&repo.0, &repo.0, &["new.txt".into()], deadline).unwrap();
+        let new_file = files.remove(0);
+        let git_dir = repo.0.join(".git");
+        let index = git_dir.join("autocrlf.index");
+        git_in(&repo.0, &["read-tree", "HEAD"], Some(&index), deadline).unwrap();
+        stage(
+            &repo.0,
+            &git_dir,
+            &[(new_file, Choice::Whole)],
+            Some(&index),
+            deadline,
+        )
+        .unwrap();
+        assert_eq!(
+            index_blob(&repo.0, "new.txt", Some(&index), deadline).unwrap(),
+            b"hello\n"
+        );
     }
 }

@@ -1,5 +1,4 @@
-//! Random bytes from the system's preferred generator, the counterpart of
-//! reading `/dev/urandom`.
+//! Random bytes from the system's preferred generator (`/dev/urandom` counterpart).
 
 use std::{io, ptr};
 use windows_sys::Win32::Security::Cryptography::{
@@ -10,8 +9,7 @@ use windows_sys::Win32::Security::Cryptography::{
 pub fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
     let length = u32::try_from(bytes.len())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many random bytes asked"))?;
-    // SAFETY: `bytes` is valid for writes of `length` bytes, and a null
-    // algorithm handle is what BCRYPT_USE_SYSTEM_PREFERRED_RNG requires.
+    // SAFETY: `bytes` is writable for `length` bytes; null handle is required by the flag.
     let status = unsafe {
         BCryptGenRandom(
             ptr::null_mut(),
@@ -32,8 +30,6 @@ pub fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    /// Two draws of 32 bytes differ: a generator that wrote nothing, or the
-    /// same bytes each time, fails.
     #[test]
     fn two_draws_differ() {
         let (mut first, mut second) = ([0u8; 32], [0u8; 32]);

@@ -501,7 +501,9 @@ pub(crate) fn request(
         },
     ) = (&request.command, &mut response.outcome)
     {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        // A terminal `brief --recent` is not bound by a hook's 1.5 s budget,
+        // so give Git status and diff checks enough headroom on a busy disk.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         if let Some(found) = recent.as_mut()
             && let Err(reason) =
                 langspan::recent::confirm_left(&state_dir, session_id, found, deadline)
