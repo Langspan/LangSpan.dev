@@ -1931,7 +1931,7 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = text
         .lines()
-        .find(|line| line.starts_with("hosts: cursor"))
+        .find(|line| line.starts_with("hosts: detected cursor"))
         .unwrap_or_else(|| panic!("{text}"));
     let advice = line.split('`').nth(1).unwrap_or_else(|| panic!("{line}"));
 
@@ -1941,7 +1941,7 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     let path = format!(
         "{}:{}",
         bin.display(),
-        std::env::var("PATH").unwrap_or_default()
+        support::path_without_agents().to_string_lossy()
     );
     for command in [advice.to_owned(), format!("{advice} --apply")] {
         let mut shell = Process::new("/bin/sh");

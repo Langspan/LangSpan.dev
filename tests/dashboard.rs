@@ -530,6 +530,7 @@ fn the_dashboard_install_advice_names_this_coordinator_state_directory() {
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(f.state_dir())
+            .env("PATH", support::path_without_agents())
             .env("HOME", &home)
             .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
             .env("CODEX_HOME", home.join(".codex"))

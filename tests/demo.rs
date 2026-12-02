@@ -165,8 +165,13 @@ fn the_quickstart_quotes_the_demo_output_as_it_is() {
         .map(str::to_owned)
         .collect();
     assert_eq!(quoted, run, "update the quickstart's demo output");
-    // Before the two-session walkthrough, as issue #290 asks.
-    assert!(start < quickstart.find("## 4. Try it with two agents").unwrap());
+    // An optional example, after the agents are connected.
+    assert!(
+        start
+            > quickstart
+                .find("## Optional example without an agent")
+                .unwrap()
+    );
 }
 
 #[test]

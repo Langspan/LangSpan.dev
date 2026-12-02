@@ -38,13 +38,15 @@ pub fn asks_for_credentials() -> (String, std::sync::mpsc::Receiver<bool>) {
 /// `GEMINI_CLI_HOME`) and no state-directory default from the environment.
 /// Cursor's location follows `HOME`. A test that runs `doctor` or a
 /// user-level command through this sees only what it put in `home`, never
-/// the machine's own install (issue #108). `home` need not exist.
+/// the machine's own install (issue #108), nor its agents: `PATH` is
+/// [`path_without_agents`]. `home` need not exist.
 #[allow(dead_code)] // Not every test that includes this module runs `doctor`.
 pub fn in_home<'a>(
     command: &'a mut std::process::Command,
     home: &std::path::Path,
 ) -> &'a mut std::process::Command {
     command
+        .env("PATH", path_without_agents())
         .env("HOME", home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
@@ -52,6 +54,22 @@ pub fn in_home<'a>(
         .env_remove("LANGSPAN_STATE_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
+}
+
+/// This process's `PATH` without the directories that hold an agent
+/// executable, which detection would report as an installed host.
+#[allow(dead_code)]
+pub fn path_without_agents() -> std::ffi::OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let kept = std::env::split_paths(&path).filter(|dir| {
+        !["claude", "codex", "cursor-agent", "agy"]
+            .iter()
+            .any(|agent| {
+                dir.join(format!("{agent}{}", std::env::consts::EXE_SUFFIX))
+                    .exists()
+            })
+    });
+    std::env::join_paths(kept.collect::<Vec<_>>()).unwrap()
 }
 
 /// A child process a test started, such as a coordinator, killed and reaped
