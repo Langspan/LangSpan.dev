@@ -1996,13 +1996,17 @@ proptest! {
 }
 
 /// Verifies S11 on `Store::record_scan` -> `Store::commit_with_snapshot`: a
-/// valid Git scan batch whose derived `Event::UncoordinatedChanged` exceeds the
-/// `event_fits_page` budget is refused cleanly before mutating SQLite or
-/// in-memory state, writing zero events and leaving the previous `git_snapshots`
-/// row intact so `events` and `chained_events` cursors keep advancing cleanly.
+/// valid Git scan delta whose single derived `Event::UncoordinatedChanged`
+/// would exceed `event_fits_page` splits into page-fitting events committed
+/// atomically with `git_snapshots` (preserving every observed disk and
+/// uncoordinated fact), keeps both event-page cursors and `verify` clean,
+/// replays identically, and rescans cleanly without stalling or re-emitting
+/// already-recorded changes; oversized `ScanCoverage` sample paths are likewise
+/// bounded while preserving exact counts.
 #[test]
-fn s11_scan_batch_commit_with_snapshot_refuses_oversized_event_atomically() {
+fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     use langspan::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
+    use langspan_core::{ScanCoverage, ScanSummary};
 
     let scratch = Scratch::new("s11-scan");
     let path = scratch.db("state.sqlite");
@@ -2024,16 +2028,11 @@ fn s11_scan_batch_commit_with_snapshot_refuses_oversized_event_atomically() {
     ));
 
     // Eight 512-byte valid relative paths with `\x01` JSON-escape to 6 bytes
-    // per byte (~3,057 bytes each), making `Event::UncoordinatedChanged` exceed
-    // the 24,448-byte `event_fits_page` limit while passing `validate_scan` and
-    // `decide`.
-    let make_snapshot = |digest_ch: char, dirty: bool| Snapshot {
-        root: "/inv-workspace".into(),
-        common_dir: "/inv-workspace/.git".into(),
-        head: Some("1".repeat(40)),
-        head_tree: Some("2".repeat(40)),
-        branch: Some("main".into()),
-        files: (0..8)
+    // per byte (~3,057 bytes each), making a single `Event::UncoordinatedChanged`
+    // exceed the 24,448-byte `event_fits_page` budget while passing
+    // `validate_scan` and `decide`.
+    let make_files = |digest_ch: char, dirty: bool| -> BTreeMap<String, FileVersion> {
+        (0..8)
             .map(|i| {
                 let file_path = format!("f{i}-{}", "\x01".repeat(509));
                 assert_eq!(file_path.len(), 512);
@@ -2047,18 +2046,27 @@ fn s11_scan_batch_commit_with_snapshot_refuses_oversized_event_atomically() {
                     },
                 )
             })
-            .collect(),
+            .collect()
+    };
+    let make_snapshot = |files: BTreeMap<String, FileVersion>, coverage: ScanCoverage| Snapshot {
+        root: "/inv-workspace".into(),
+        common_dir: "/inv-workspace/.git".into(),
+        head: Some("1".repeat(40)),
+        head_tree: Some("2".repeat(40)),
+        branch: Some("main".into()),
+        files,
         branches: vec![BranchRecord {
             name: "main".into(),
             commit: "1".repeat(40),
             tree: "2".repeat(40),
         }],
+        coverage,
         ..Snapshot::default()
     };
 
     // Baseline scan has no prior snapshot, so it emits no `UncoordinatedChanged`
     // and commits cleanly.
-    let baseline = make_snapshot('a', false);
+    let baseline = make_snapshot(make_files('a', false), ScanCoverage::default());
     assert!(
         store
             .record_scan("w1", &baseline, 1)
@@ -2066,59 +2074,271 @@ fn s11_scan_batch_commit_with_snapshot_refuses_oversized_event_atomically() {
             >= 2
     );
 
-    let read_git_snapshot = |db: &Path| -> (String, String) {
-        let conn = Connection::open(db).expect("open sqlite");
-        conn.query_row(
-            "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .expect("git_snapshots row")
-    };
-
-    let events_before = event_count(&path);
-    let max_seq_before = StoreHarness::max_seq(&path);
-    let state_before = store.state().clone();
-    let snapshot_before = read_git_snapshot(&path);
-
-    // Second scan changes all 8 files so `record_scan` derives an oversized
-    // `Event::UncoordinatedChanged` event and passes it to `commit_with_snapshot`.
-    let changed = make_snapshot('b', true);
-    let err = store
-        .record_scan("w1", &changed, 2)
-        .expect_err("oversized scan batch must be refused by commit_with_snapshot");
-    let detail = err.to_string();
-    assert!(
-        detail.contains(ErrorCode::EventTooLarge.as_str())
-            || detail.contains("event-page transport budget"),
-        "expected event_too_large detail, got: {detail}"
-    );
-
-    // Zero events written, previous snapshot preserved, in-memory state unchanged.
-    assert_eq!(event_count(&path), events_before);
-    assert_eq!(StoreHarness::max_seq(&path), max_seq_before);
-    assert_eq!(read_git_snapshot(&path), snapshot_before);
-    assert_eq!(store.state(), &state_before);
-
-    // Hash chain stays valid and both event-page cursors still drain cleanly.
-    let verdict = verify(&path).expect("verify");
-    assert!(verdict.ok, "chain broken after refused scan: {verdict:?}");
-    let _ = s11_drain_event_pages(&mut store, 0);
-
-    // Recording the scan failure outcome (as the coordinator does) still works.
-    let observe_failure = Command::ObserveScan {
+    // Direct client `Command::ObserveUncoordinated` with the same 8 oversized
+    // files is still refused by `Store::execute` with `event_too_large`.
+    let direct_uncoord = Command::ObserveUncoordinated {
         workspace_id: "w1".into(),
-        failure: Some(detail),
-        coverage: None,
+        files: make_files('b', true)
+            .into_iter()
+            .map(|(file_path, version)| ObservedFile {
+                path: file_path,
+                state: FileState::Present {
+                    digest: version.digest.expect("digest"),
+                    kind: FileKind::Regular,
+                },
+            })
+            .collect(),
+        scanned_from_ms: None,
     };
-    let recorded = store
-        .execute("scan-fail-1", &observe_failure, &observe_failure, 3)
-        .expect("record scan failure");
+    let direct_events_before = event_count(&path);
+    let direct_state_before = store.state().clone();
+    let direct_exec = store
+        .execute("direct-big-uncoord", &direct_uncoord, &direct_uncoord, 1)
+        .expect("direct refusal");
     assert!(matches!(
-        recorded.outcome,
-        Outcome::ScanObserved { failed: true, .. }
+        &direct_exec.outcome,
+        Outcome::Error { code, .. } if code == ErrorCode::EventTooLarge.as_str()
     ));
+    assert_eq!(event_count(&path), direct_events_before);
+    assert_eq!(receipt_count(&path, "direct-big-uncoord"), 0);
+    assert_eq!(store.state(), &direct_state_before);
+
+    let read_git_snapshot = |db: &Path| -> (Snapshot, ScanSummary) {
+        let conn = Connection::open(db).expect("open sqlite");
+        let (snap_json, sum_json): (String, String) = conn
+            .query_row(
+                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("git_snapshots row");
+        (
+            serde_json::from_str(&snap_json).expect("decode snapshot"),
+            serde_json::from_str(&sum_json).expect("decode summary"),
+        )
+    };
+
+    // Second scan changes all 8 files AND carries oversized coverage sample
+    // paths (8 too-large + 8 submodule 512-byte `\x01` paths). `record_scan`
+    // must split `UncoordinatedChanged` into page-fitting events, bound
+    // `summary.coverage`, and commit all facts + snapshot atomically.
+    let huge_coverage = ScanCoverage {
+        omitted: 2,
+        too_large: 8,
+        too_large_paths: (0..8)
+            .map(|i| format!("l{i}-{}", "\x01".repeat(509)))
+            .collect(),
+        submodules: 8,
+        submodule_paths: (0..8)
+            .map(|i| format!("s{i}-{}", "\x01".repeat(509)))
+            .collect(),
+        skip_worktree: 1,
+    };
+    let raw_coverage_len = serde_json::to_string(&Event::ScanCoverageObserved {
+        workspace_id: "w1".into(),
+        coverage: Some(huge_coverage.clone()),
+    })
+    .expect("json")
+    .len();
+    assert!(!event_fits_page(raw_coverage_len));
+
+    let changed_files = make_files('b', true);
+    let expected_paths: BTreeSet<String> = changed_files.keys().cloned().collect();
+    let changed = make_snapshot(changed_files, huge_coverage);
+    let seq_before_delta = StoreHarness::max_seq(&path);
+
+    let observed = store
+        .record_scan("w1", &changed, 2)
+        .expect("oversized scan delta must split and commit atomically");
+    assert_eq!(observed, 8, "all 8 disk changes must be observed");
+
+    // Snapshot updated atomically to `changed` with bounded coverage preserving counts.
+    let (saved_snapshot, saved_summary) = read_git_snapshot(&path);
+    assert_eq!(saved_snapshot.files, changed.files);
+    assert_eq!(saved_summary.observed_at_ms, 2);
+    let bounded_coverage = saved_summary
+        .coverage
+        .expect("summary retains bounded coverage");
+    assert_eq!(bounded_coverage.omitted, 2);
+    assert_eq!(bounded_coverage.too_large, 8);
+    assert_eq!(bounded_coverage.submodules, 8);
+    assert_eq!(bounded_coverage.skip_worktree, 1);
+    assert!(event_fits_page(
+        serde_json::to_string(&Event::ScanCoverageObserved {
+            workspace_id: "w1".into(),
+            coverage: Some(bounded_coverage.clone()),
+        })
+        .expect("json")
+        .len()
+    ));
+
+    // Inspect committed delta events: every event fits `event_fits_page`, all 8
+    // `DiskObserved` facts exist, and `UncoordinatedChanged` split across >= 2
+    // events preserving every `(path, FileState)` and `codex.s1` attribution.
+    let mut disk_paths = BTreeSet::new();
+    let mut uncoord_events = 0usize;
+    let mut uncoord_files = BTreeMap::new();
+    {
+        let conn = Connection::open(&path).expect("open sqlite");
+        let mut stmt = conn
+            .prepare("SELECT event_json FROM events WHERE seq > ?1 ORDER BY seq")
+            .expect("prepare");
+        let rows = stmt
+            .query_map([seq_before_delta as i64], |row| row.get::<_, String>(0))
+            .expect("query");
+        for row in rows {
+            let json = row.expect("event_json");
+            assert!(
+                event_fits_page(json.len()),
+                "committed scan event exceeded page budget: {} bytes",
+                json.len()
+            );
+            let event: Event = serde_json::from_str(&json).expect("decode event");
+            match event {
+                Event::DiskObserved { observation } => {
+                    assert_eq!(
+                        observation.before,
+                        Some(FileState::Present {
+                            digest: "a".repeat(64),
+                            kind: FileKind::Regular,
+                        })
+                    );
+                    assert_eq!(
+                        observation.after,
+                        FileState::Present {
+                            digest: "b".repeat(64),
+                            kind: FileKind::Regular,
+                        }
+                    );
+                    disk_paths.insert(observation.path);
+                }
+                Event::UncoordinatedChanged { change } => {
+                    uncoord_events += 1;
+                    assert_eq!(change.sessions, vec!["codex.s1".to_string()]);
+                    for file in change.files {
+                        uncoord_files.insert(file.path, file.state);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(disk_paths, expected_paths);
+    assert!(
+        uncoord_events >= 2,
+        "expected oversized UncoordinatedChanged to split, got {uncoord_events}"
+    );
+    assert_eq!(
+        uncoord_files.keys().cloned().collect::<BTreeSet<_>>(),
+        expected_paths
+    );
+    assert!(uncoord_files.values().all(|state| {
+        *state
+            == FileState::Present {
+                digest: "b".repeat(64),
+                kind: FileKind::Regular,
+            }
+    }));
+
+    // In-memory state preserves all 8 files across the split notices, and peer
+    // briefings deliver every one of them across consecutive turns.
+    let state_uncoord = store
+        .state()
+        .uncoordinated()
+        .get("w1")
+        .expect("workspace uncoordinated changes");
+    assert_eq!(state_uncoord.len(), uncoord_events);
+    let mut delivered_paths = BTreeSet::new();
+    for turn in 0..uncoord_events {
+        let brief = Command::Brief {
+            session_id: "alice".into(),
+            max_peers: 8,
+            deliver: true,
+            mid_turn: false,
+            recent: false,
+            recent_window_ms: None,
+            mcp: false,
+            left: Vec::new(),
+            changes_only: false,
+            confirm: false,
+            remote_messages: false,
+        };
+        let exec = store
+            .execute(&format!("brief-{turn}"), &brief, &brief, 2)
+            .expect("brief");
+        let Outcome::Briefing { briefing } = exec.outcome else {
+            panic!("expected Briefing, got {:?}", exec.outcome);
+        };
+        assert_eq!(briefing.uncoordinated.len(), 1);
+        delivered_paths.extend(briefing.uncoordinated[0].paths.iter().cloned());
+    }
+    assert_eq!(delivered_paths, expected_paths);
+
+    // Recording the bounded scan coverage via `ObserveScan` (as the coordinator
+    // does) succeeds cleanly and rescans idempotently with zero new events.
+    let observe_cov = Command::ObserveScan {
+        workspace_id: "w1".into(),
+        failure: None,
+        coverage: Some(bounded_coverage.clone()),
+    };
+    let cov_exec = store
+        .execute("scan-cov-1", &observe_cov, &observe_cov, 2)
+        .expect("record bounded coverage");
+    assert!(matches!(
+        cov_exec.outcome,
+        Outcome::ScanObserved { failed: false, .. }
+    ));
+
+    // Rescan of the unchanged tree succeeds cleanly with 0 observed facts,
+    // writes 0 duplicate events, and advances `summary.observed_at_ms`.
+    let events_before_rescan = event_count(&path);
+    let rescan_observed = store
+        .record_scan("w1", &changed, 3)
+        .expect("rescan of unchanged state must succeed cleanly");
+    assert_eq!(rescan_observed, 0);
+    assert_eq!(
+        event_count(&path),
+        events_before_rescan,
+        "rescan must not re-emit already-recorded changes"
+    );
+    let (_, rescan_summary) = read_git_snapshot(&path);
+    assert_eq!(rescan_summary.observed_at_ms, 3);
+    let cov_rescan = store
+        .execute("scan-cov-2", &observe_cov, &observe_cov, 3)
+        .expect("rescan coverage");
+    assert!(matches!(
+        cov_rescan.outcome,
+        Outcome::ScanObserved { failed: false, .. }
+    ));
+    assert_eq!(event_count(&path), events_before_rescan);
+
+    // Subsequent real delta after rescan records only the newly changed file.
+    let mut next_files = changed.files.clone();
+    let target_path = expected_paths.iter().next().expect("first path").clone();
+    next_files.get_mut(&target_path).expect("target").digest = Some("c".repeat(64));
+    let next_snapshot = make_snapshot(next_files, bounded_coverage);
+    let followup_observed = store
+        .record_scan("w1", &next_snapshot, 4)
+        .expect("follow-up delta scan must succeed");
+    assert_eq!(followup_observed, 1);
+
+    // Hash chain verifies, both event-page cursors drain cleanly, and reopening
+    // the store replays all split uncoordinated facts intact.
+    let verdict = verify(&path).expect("verify");
+    assert!(verdict.ok, "chain broken after split scan: {verdict:?}");
     let _ = s11_drain_event_pages(&mut store, 0);
+    drop(store);
+
+    let reopened = Store::open(&path).expect("reopen after split scan");
+    let replayed_paths: BTreeSet<String> = reopened
+        .state()
+        .uncoordinated()
+        .get("w1")
+        .expect("replayed uncoordinated")
+        .iter()
+        .flat_map(|change| change.files.iter().map(|file| file.path.clone()))
+        .collect();
+    assert_eq!(replayed_paths, expected_paths);
 }
 
 /// Verifies legacy oversized rows (written by a pre-fix build) recovery path:

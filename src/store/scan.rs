@@ -1,12 +1,12 @@
 //! Persisting a complete Git scan and the facts derived from it.
 
-use super::{IDENTITY_CHANGED, Store, StoreResult};
+use super::{EventTooLargeError, IDENTITY_CHANGED, Store, StoreResult, paging};
 use crate::observer::{
     FileKind, FileVersion, Limits, Snapshot, diff, holds_commit, repository_id, same_root,
 };
 use langspan_core::{
-    Command, FileState, MAX_UNCOORDINATED_OBSERVED, ObservedFile, Outcome, ScanCoverage,
-    ScanSummary, decide, validate_observed_file,
+    Command, Event, FileState, MAX_UNCOORDINATED_OBSERVED, ObservedFile, Outcome, ScanCoverage,
+    ScanSummary, UncoordinatedChange, decide, validate_observed_file,
 };
 use rusqlite::OptionalExtension;
 use std::{
@@ -130,7 +130,7 @@ impl Store {
             if let Outcome::Error { code, message } = decision.outcome {
                 return Err(format!("invalid Git observation: {code}: {message}").into());
             }
-            events.extend(decision.events);
+            extend_bounded_scan_events(&mut events, decision.events)?;
             if index + 1 == facts {
                 observed = events.len();
             }
@@ -144,7 +144,7 @@ impl Store {
             head_oid: snapshot.head.clone(),
             branch_ref: to_branch,
             coverage: (snapshot.coverage != ScanCoverage::default())
-                .then(|| snapshot.coverage.clone()),
+                .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
         };
         self.commit_with_snapshot(
             &events,
@@ -300,4 +300,320 @@ fn observed_branches(snapshot: &Snapshot) -> Branches {
         );
     }
     branches
+}
+
+/// Appends scan-derived events to `events`, splitting any oversized
+/// `Event::UncoordinatedChanged` into page-fitting chunks so a valid scan delta
+/// never stalls snapshot persistence (S11).
+fn extend_bounded_scan_events(events: &mut Vec<Event>, derived: Vec<Event>) -> StoreResult<()> {
+    for event in derived {
+        match event {
+            Event::UncoordinatedChanged { change } => {
+                events.extend(split_uncoordinated_change(change)?);
+            }
+            other => events.push(other),
+        }
+    }
+    Ok(())
+}
+
+/// Splits `change` into the fewest `Event::UncoordinatedChanged` events that
+/// each fit `paging::event_fits_page`, preserving all observed file facts in
+/// sorted order.
+fn split_uncoordinated_change(change: UncoordinatedChange) -> StoreResult<Vec<Event>> {
+    let single = Event::UncoordinatedChanged {
+        change: change.clone(),
+    };
+    if paging::event_fits_page(serde_json::to_string(&single)?.len()) {
+        return Ok(vec![single]);
+    }
+    let UncoordinatedChange {
+        change_id: base_id,
+        workspace_id,
+        sessions,
+        files,
+        at_ms,
+        generation,
+        delivered,
+    } = change;
+    let make_event = |part: usize, chunk_files: Vec<ObservedFile>| Event::UncoordinatedChanged {
+        change: UncoordinatedChange {
+            change_id: format!("{base_id}-p{part}"),
+            workspace_id: workspace_id.clone(),
+            sessions: sessions.clone(),
+            files: chunk_files,
+            at_ms,
+            generation,
+            delivered: delivered.clone(),
+        },
+    };
+    let mut parts = Vec::new();
+    let mut chunk = Vec::new();
+    for file in files {
+        let part = parts.len() + 1;
+        let mut candidate_files = chunk.clone();
+        candidate_files.push(file.clone());
+        let candidate = make_event(part, candidate_files);
+        if paging::event_fits_page(serde_json::to_string(&candidate)?.len()) {
+            chunk.push(file);
+            continue;
+        }
+        if !chunk.is_empty() {
+            parts.push(make_event(part, std::mem::take(&mut chunk)));
+        }
+        let next_part = parts.len() + 1;
+        let solo = make_event(next_part, vec![file.clone()]);
+        if !paging::event_fits_page(serde_json::to_string(&solo)?.len()) {
+            return Err(Box::new(EventTooLargeError));
+        }
+        chunk.push(file);
+    }
+    if !chunk.is_empty() {
+        let part = parts.len() + 1;
+        parts.push(make_event(part, chunk));
+    }
+    Ok(parts)
+}
+
+/// Bounds `coverage`'s sample path lists so `Event::ScanCoverageObserved` fits
+/// `paging::event_fits_page`, preserving all counts (`omitted`, `too_large`,
+/// `submodules`, `skip_worktree`) and as many sample paths as fit.
+pub(crate) fn bound_scan_coverage(workspace_id: &str, mut coverage: ScanCoverage) -> ScanCoverage {
+    loop {
+        let event = Event::ScanCoverageObserved {
+            workspace_id: workspace_id.into(),
+            coverage: Some(coverage.clone()),
+        };
+        if serde_json::to_string(&event).is_ok_and(|json| paging::event_fits_page(json.len())) {
+            return coverage;
+        }
+        if coverage.too_large_paths.is_empty() && coverage.submodule_paths.is_empty() {
+            return coverage;
+        }
+        if coverage.too_large_paths.len() > coverage.submodule_paths.len() {
+            coverage.too_large_paths.pop();
+        } else {
+            coverage.submodule_paths.pop();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion};
+    use langspan_core::{ErrorCode, FileKind as CoreFileKind};
+
+    fn test_store(name: &str) -> (std::path::PathBuf, Store) {
+        let dir =
+            std::env::temp_dir().join(format!("langspan-scan-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let db = dir.join("state.sqlite");
+        let mut store = Store::open(&db).expect("open store");
+        let reg = Command::WorkspaceRegister {
+            workspace_id: "w1".into(),
+            root: "/scan-test-ws".into(),
+        };
+        store.execute("reg-w1", &reg, &reg, 0).expect("register w1");
+        let reg_codex = Command::SessionRegister {
+            session_id: "codex.s1".into(),
+            workspace_id: "w1".into(),
+            parent: None,
+            headless: false,
+        };
+        store
+            .execute("reg-codex", &reg_codex, &reg_codex, 0)
+            .expect("register codex");
+        (dir, store)
+    }
+
+    #[test]
+    fn commit_with_snapshot_refuses_oversized_event_atomically() {
+        let (dir, mut store) = test_store("commit-snapshot-refusal");
+        let baseline = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            head: Some("1".repeat(40)),
+            head_tree: Some("2".repeat(40)),
+            branch: Some("main".into()),
+            branches: vec![BranchRecord {
+                name: "main".into(),
+                commit: "1".repeat(40),
+                tree: "2".repeat(40),
+            }],
+            ..Snapshot::default()
+        };
+        store.record_scan("w1", &baseline, 1).expect("baseline");
+
+        let events_before: i64 = store
+            .connection
+            .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
+            .expect("count events");
+        let snapshot_before: (String, String) = store
+            .connection
+            .query_row(
+                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read snapshot");
+        let state_before = store.state().clone();
+
+        let oversized_event = Event::UncoordinatedChanged {
+            change: UncoordinatedChange {
+                change_id: "oversized-1".into(),
+                workspace_id: "w1".into(),
+                sessions: vec!["codex.s1".into()],
+                files: (0..8)
+                    .map(|i| ObservedFile {
+                        path: format!("f{i}-{}", "\x01".repeat(509)),
+                        state: FileState::Present {
+                            digest: "b".repeat(64),
+                            kind: CoreFileKind::Regular,
+                        },
+                    })
+                    .collect(),
+                at_ms: 2,
+                generation: store.state().generation(),
+                delivered: Vec::new(),
+            },
+        };
+        let raw_len = serde_json::to_string(&oversized_event)
+            .expect("serialize")
+            .len();
+        assert!(!paging::event_fits_page(raw_len));
+
+        let err = store
+            .commit_with_snapshot(
+                &[oversized_event],
+                None,
+                Some(("w1", r#"{"replaced":true}"#, r#"{"replaced":true}"#)),
+            )
+            .expect_err("commit_with_snapshot must refuse oversized events");
+        assert!(err.to_string().contains(ErrorCode::EventTooLarge.as_str()));
+
+        let events_after: i64 = store
+            .connection
+            .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
+            .expect("count events");
+        let snapshot_after: (String, String) = store
+            .connection
+            .query_row(
+                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read snapshot");
+        assert_eq!(events_after, events_before);
+        assert_eq!(snapshot_after, snapshot_before);
+        assert_eq!(store.state(), &state_before);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bound_scan_coverage_preserves_counts_and_fits_event_page() {
+        let (dir, mut store) = test_store("bound-coverage");
+        let huge_coverage = ScanCoverage {
+            omitted: 3,
+            too_large: 8,
+            too_large_paths: (0..8)
+                .map(|i| format!("l{i}-{}", "\x01".repeat(509)))
+                .collect(),
+            submodules: 8,
+            submodule_paths: (0..8)
+                .map(|i| format!("s{i}-{}", "\x01".repeat(509)))
+                .collect(),
+            skip_worktree: 2,
+        };
+        let raw_event = Event::ScanCoverageObserved {
+            workspace_id: "w1".into(),
+            coverage: Some(huge_coverage.clone()),
+        };
+        assert!(!paging::event_fits_page(
+            serde_json::to_string(&raw_event).expect("json").len()
+        ));
+
+        let bounded = bound_scan_coverage("w1", huge_coverage);
+        assert_eq!(bounded.omitted, 3);
+        assert_eq!(bounded.too_large, 8);
+        assert_eq!(bounded.submodules, 8);
+        assert_eq!(bounded.skip_worktree, 2);
+        assert!(!bounded.too_large_paths.is_empty());
+        assert!(!bounded.submodule_paths.is_empty());
+        let bounded_event = Event::ScanCoverageObserved {
+            workspace_id: "w1".into(),
+            coverage: Some(bounded.clone()),
+        };
+        assert!(paging::event_fits_page(
+            serde_json::to_string(&bounded_event).expect("json").len()
+        ));
+
+        let cmd = Command::ObserveScan {
+            workspace_id: "w1".into(),
+            failure: None,
+            coverage: Some(bounded.clone()),
+        };
+        let first = store.execute("obs-cov-1", &cmd, &cmd, 10).expect("first");
+        assert!(matches!(
+            first.outcome,
+            Outcome::ScanObserved { failed: false, .. }
+        ));
+        assert_eq!(store.state().scan_coverage().get("w1"), Some(&bounded));
+
+        // Rescan with identical bounded coverage emits no duplicate event.
+        let events_before: i64 = store
+            .connection
+            .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
+            .expect("count");
+        let second = store.execute("obs-cov-2", &cmd, &cmd, 20).expect("second");
+        assert!(matches!(
+            second.outcome,
+            Outcome::ScanObserved { failed: false, .. }
+        ));
+        let events_after: i64 = store
+            .connection
+            .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(events_after, events_before);
+
+        // Also verify `record_scan` bounds `summary.coverage` cleanly.
+        let snapshot = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            head: Some("1".repeat(40)),
+            head_tree: Some("2".repeat(40)),
+            branch: Some("main".into()),
+            files: BTreeMap::from([(
+                "a.rs".into(),
+                FileVersion {
+                    digest: Some("a".repeat(64)),
+                    kind: ObsFileKind::Regular,
+                    dirty: false,
+                    conflicted: false,
+                },
+            )]),
+            branches: vec![BranchRecord {
+                name: "main".into(),
+                commit: "1".repeat(40),
+                tree: "2".repeat(40),
+            }],
+            coverage: bounded.clone(),
+            ..Snapshot::default()
+        };
+        store.record_scan("w1", &snapshot, 30).expect("record_scan");
+        let summary_json: String = store
+            .connection
+            .query_row(
+                "SELECT summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("summary_json");
+        let summary: ScanSummary = serde_json::from_str(&summary_json).expect("summary");
+        assert_eq!(summary.coverage, Some(bounded));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

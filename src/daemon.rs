@@ -723,7 +723,10 @@ mod unix {
                                     scan: crate::graph::ScanView::of(&snapshot),
                                     live: indexed_workspaces(store.state()),
                                 });
-                                Ok(snapshot.coverage)
+                                Ok(crate::store::bound_scan_coverage(
+                                    &workspace_id,
+                                    snapshot.coverage,
+                                ))
                             })
                         } else { Err("workspace changed before the observation could be recorded".into()) };
                         // The outcome of every attempt is state, not only a log

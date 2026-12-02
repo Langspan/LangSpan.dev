@@ -61,6 +61,7 @@ pub(crate) use event_reader::{Committed, EventReader};
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub use report_reader::ReportReader;
+pub(crate) use scan::bound_scan_coverage;
 use sql::{
     COUNT_INDEXES, FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, INTENT_EVENT_INDEX,
     MOVES_INDEX, RETRACTED_INDEX,
