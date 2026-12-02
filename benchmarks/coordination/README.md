@@ -849,8 +849,12 @@ In `langspan` and `langspan_shared` (issue #924) a session also has:
 - **No peer Git reads** in `langspan`, whose sessions are worktrees of one
   repository: the profile denies the other sessions' branches, reflogs and
   worktree folders, and the stash they share, as `PEER_GIT_RULES` refuse
-  them to Claude Code. The session writes `shared/.git` and its own
-  worktree folder there.
+  them to Claude Code. Each session can write Git objects, its own worktree
+  metadata, its branch and its reflog. Git also needs to read the shared
+  packed-ref table to commit. The driver requires Git's files ref backend
+  and checks the table before starting agents. It may contain only the
+  fixture's base commit under `main` or `origin/main`. Sessions cannot
+  update the table, pack refs or reconfigure the shared repository.
 - A `langspan_shared` session's push to `origin main` is routed to
   `langspan land` by LangSpan's hook, as for Claude Code.
 

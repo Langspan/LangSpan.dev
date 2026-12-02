@@ -160,6 +160,24 @@ class CodexAgent(unittest.TestCase):
             self.assertEqual(driver.session_main(plan_path, 2), 0)
         self.assertEqual(guard.call_args.args[0][1:], [*command[1:-1], plan["prompts"][1]])
 
+    def test_shared_ref_storage_is_checked_before_agents_start(self):
+        work = self.root
+        _, base, checkouts = driver.prepare_fixture(work, 2, "langspan", "push_contention")
+        shared = work / "shared"
+        driver.check_codex_ref_store(shared, base)
+        driver.git("update-ref", "refs/stash", base, cwd=checkouts[1])
+        driver.git("pack-refs", "--all", cwd=shared)
+        with self.assertRaisesRegex(ValueError, "public base refs"):
+            driver.check_codex_ref_store(shared, base)
+        packed = shared / ".git" / "packed-refs"
+        packed.unlink()
+        packed.symlink_to(work / "missing")
+        with self.assertRaisesRegex(ValueError, "regular packed-refs"):
+            driver.check_codex_ref_store(shared, base)
+        with mock.patch.object(driver, "git", return_value=mock.Mock(stdout="reftable")):
+            with self.assertRaisesRegex(ValueError, "files ref backend"):
+                driver.check_codex_ref_store(shared, base)
+
     def test_the_record_maps_each_codex_thread_to_its_session(self):
         threads = [[{"type": "thread.started", "thread_id": "t-%d" % index}] for index in (1, 2)]
         hosts = driver.host_sessions(codex_agent.stream_json(events) for events in threads)
@@ -253,6 +271,9 @@ class CodexAgent(unittest.TestCase):
         self.assertTrue(self.runs(argv, *COMMIT))
         self.assertTrue(self.runs(argv, str(langspan_binary()), "status", "--state-dir", plan["state_dir"]))
         self.assertTrue(self.runs(argv, "git", "log", "-1", "main"))
+        for name in ("packed-refs", "packed-refs.lock", "packed-refs.new", "config"):
+            self.assertFalse(self.runs(argv, "touch", str(git_dir / name)), name)
+        self.assertFalse(self.runs(argv, "git", "pack-refs", "--all"))
         # Its own temporary folder, where `langspan land` checks out.
         self.assertTrue(self.runs(argv, "touch", str(driver.session_temp(plan["work"], 1) / "probe")))
         (driver.session_temp(plan["work"], 2) / "note").write_text("peer's\n")

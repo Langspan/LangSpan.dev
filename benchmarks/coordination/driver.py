@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -516,21 +517,43 @@ def session_temp(work, index):
     return Path(work) / ("tmp-s%d" % index)
 
 
+def check_codex_ref_store(shared, base):
+    """Git consults packed-refs even for ordinary commits. Share it read-only
+    only when it contains the fixture's public base refs. Check before any
+    agent starts, while the driver still owns the fresh fixture."""
+    if git("rev-parse", "--show-ref-format", cwd=shared).stdout.strip() != "files":
+        raise ValueError("Codex worktrees require Git's files ref backend")
+    packed = shared / ".git" / "packed-refs"
+    try:
+        mode = packed.lstat().st_mode
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(mode):
+        raise ValueError("Codex worktrees require a regular packed-refs file")
+    with packed.open("rb") as source:
+        data = source.read(4097)
+    public = {(base + " " + ref).encode() for ref in ("refs/heads/main", "refs/remotes/origin/main")}
+    if len(data) > 4096 or any(line not in public and
+                               not re.fullmatch(rb"# pack-refs with:(?: (?:peeled|fully-peeled|sorted))* *", line)
+                               for line in data.splitlines()):
+        raise ValueError("Codex worktrees require packed-refs to contain only the fixture's public base refs")
+
+
 def worktree_git_paths(work, sessions, index):
-    """What a Codex session in a worktree of WORK/shared must write there and
-    must not read, as two lists. Git commits through `shared/.git` and the
-    worktree's own folder, which Codex keeps read-only unless named, and
-    `shared` itself stays readable, as Git needs it. The other sessions'
-    branches, their reflogs and worktree folders, and the stash every
-    worktree shares are denied, as PEER_GIT_RULES refuse them to Claude
-    Code."""
+    """Git can write objects and this session's worktree, branch and reflog.
+    Shared ref storage stays read-only. Peer worktrees, refs and reflogs,
+    the stash and temporary packed-ref files are unreadable."""
     git_dir = Path(work) / "shared" / ".git"
-    denied = [git_dir / "refs" / "stash", git_dir / "logs" / "refs" / "stash"]
+    denied = [git_dir / "packed-refs.lock", git_dir / "packed-refs.new",
+              git_dir / "refs" / "stash", git_dir / "refs" / "stash.lock", git_dir / "logs" / "refs" / "stash"]
     for other in range(1, sessions + 1):
         if other != index:
-            denied += [git_dir / "worktrees" / ("s%d" % other), git_dir / "refs" / "heads" / branch(other),
+            peer = git_dir / "refs" / "heads" / branch(other)
+            denied += [git_dir / "worktrees" / ("s%d" % other), peer, peer.with_suffix(".lock"),
                        git_dir / "logs" / "refs" / "heads" / branch(other)]
-    return [git_dir, git_dir / "worktrees" / ("s%d" % index)], denied
+    own = git_dir / "refs" / "heads" / branch(index)
+    return [git_dir / "objects", own, own.with_suffix(".lock"), git_dir / "logs" / "refs" / "heads" / branch(index),
+            git_dir / "worktrees" / ("s%d" % index)], denied
 
 
 def repair_argv(executable, prompt, plan):
@@ -2912,6 +2935,7 @@ def run(args):
                       else output / "hooks-shared.jsonl" if main_hooks else None)
         state = next(iter(states.values()), None)
         if langspan and main_hooks:
+            check_codex_ref_store(work / "shared", base)
             install_main_hooks(langspan, state, work, checkouts, shared_log, variant=plan["variant"])
         elif langspan and shared_log:
             # One checkout, one workspace: every session's hooks are the same.
