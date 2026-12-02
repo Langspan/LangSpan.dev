@@ -98,7 +98,8 @@ whose author email belongs to no GitHub account fails the check, unless a
 maintainer opened the pull request; amend it with an email linked to your
 account. GitHub bot accounts are exempt, and so are maintainers: whoever
 opens a pull request as the repository's owner or a member of the Langspan
-organization, and the logins in the repository variable `CLA_EXEMPT`. If
+organization, repository admins who open a pull request from the same
+repository, and the logins in the repository variable `CLA_EXEMPT`. If
 your employer may own what you write, you need its permission first
 (section 4 of the agreement).
 

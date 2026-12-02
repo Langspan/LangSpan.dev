@@ -103,6 +103,17 @@ impl Remote {
         comments: &[Value],
         exempt: &str,
     ) -> (bool, Value, String) {
+        self.run_with_permission(pull, commits, comments, exempt, &Value::Null)
+    }
+
+    fn run_with_permission(
+        &self,
+        pull: &Value,
+        commits: &[Value],
+        comments: &[Value],
+        exempt: &str,
+        permission: &Value,
+    ) -> (bool, Value, String) {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let run = self.0.join(format!("run-{n}"));
         fs::create_dir_all(&run).unwrap();
@@ -110,6 +121,7 @@ impl Remote {
         let lines = |items: &[Value]| items.iter().map(|v| format!("{v}\n")).collect::<String>();
         fs::write(run.join("commits.jsonl"), lines(commits)).unwrap();
         fs::write(run.join("comments.jsonl"), lines(comments)).unwrap();
+        fs::write(run.join("permission.json"), permission.to_string()).unwrap();
         let out = Command::new("python3")
             .args(["-I", "-B"])
             .arg(root().join("scripts/cla.py"))
@@ -122,6 +134,8 @@ impl Remote {
             .arg("--cla")
             .arg(self.0.join("CLA.md"))
             .args(["--exempt", exempt])
+            .arg("--opener-permission")
+            .arg(run.join("permission.json"))
             .arg("--work")
             .arg(run.join("signatures"))
             .arg("--remote")
@@ -341,6 +355,33 @@ fn an_unsigned_opener_or_an_author_email_without_an_account_fails() {
     let opened = pull(user("the-owner", 1), "OWNER", no_account.len());
     let (_, status, _) = remote.run(&opened, &no_account, &[], "");
     assert_eq!(state(&status), "success", "{status}");
+}
+
+#[test]
+fn an_admin_opener_covers_unknown_authors_on_an_internal_promotion() {
+    let remote = Remote::new();
+    let mut pr = pull(user("lead", 70), "CONTRIBUTOR", 1);
+    pr["base"] = json!({"repo":{"id":31}});
+    pr["head"] = pr["base"].clone();
+    let unknown = [commit(&"a".repeat(40), Value::Null)];
+    let admin = json!({"permission":"admin","user":{"id":70}});
+    let check = |pr: &Value, permission: &Value, commits: &[Value], expected| {
+        let (ok, status, err) = remote.run_with_permission(pr, commits, &[], "", permission);
+        assert!(ok, "{err}");
+        assert_eq!(state(&status), expected, "{status}");
+    };
+    check(&pr, &admin, &unknown, "success");
+    let unsigned = [commit(&"b".repeat(40), user("contributor", 71))];
+    check(&pr, &admin, &unsigned, "failure");
+    check(&pr, &Value::Null, &unknown, "failure");
+    for permission in [
+        json!({"permission":"admin","user":{"id":71}}),
+        json!({"permission":"write","user":{"id":70}}),
+    ] {
+        check(&pr, &permission, &unknown, "failure");
+    }
+    pr["head"]["repo"]["id"] = json!(32);
+    check(&pr, &admin, &unknown, "failure");
 }
 
 #[test]

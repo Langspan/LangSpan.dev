@@ -13,7 +13,8 @@ account id, with the login, the comment's URL, the time and the CLA version
 (the `Version N` line of CLA.md). The status passes when the pull request's
 author and every commit's author have signed this version or are exempt:
 GitHub bot accounts, the maintainers (an author who opened the pull request
-as the repository's owner or an organization member) and the logins in
+as the repository's owner or an organization member, or a repository admin
+who opened a pull request from the same repository) and the logins in
 --exempt (the repository variable CLA_EXEMPT, for a maintainer's commits in
 someone else's pull request). A commit whose author email belongs to no
 GitHub account fails it, since nobody could sign for it, unless a maintainer
@@ -24,6 +25,9 @@ the pull request's author, whom GitHub authenticated, must be covered too.
 
 Usage: cla.py --pull FILE --commits FILE --comments FILE --cla CLA.md
               --work DIR --remote URL [--exempt LOGINS] [--branch NAME]
+              [--opener-permission FILE]
+--opener-permission holds GitHub's authenticated collaborator permission
+response for the opener, or JSON null when that response is unavailable.
 --commits and --comments hold one JSON object per line: the commits of
 `gh api --paginate repos/R/compare/BASE...HEAD --jq '.commits[]'` (the pull
 request's own commits endpoint stops at 250) and the comments of `gh api
@@ -192,11 +196,26 @@ def store(work, remote, branch, comments, participants, version, number):
     raise Failure(f"could not push to {branch} after {PUSH_TRIES} tries")
 
 
-def decide(pull, commits, signed, exempt):
+def opener_is_admin(pull, opener_id, permission):
+    """Use the repository role only for pull requests from the same repository."""
+    if not isinstance(permission, dict) or permission.get("permission") != "admin":
+        return False
+    user = permission.get("user")
+    if not isinstance(user, dict) or type(user.get("id")) is not int or user["id"] != opener_id:
+        return False
+    base_repo = ((pull.get("base") or {}).get("repo") or {}).get("id")
+    head_repo = ((pull.get("head") or {}).get("repo") or {}).get("id")
+    return type(base_repo) is int and base_repo == head_repo
+
+
+def decide(pull, commits, signed, exempt, permission):
     """The unsigned logins and the commits that have no GitHub account."""
     unsigned, no_account = [], []
     opener = account(pull.get("user"))
-    maintainer = opener is not None and pull.get("author_association") in MAINTAINER
+    maintainer = opener is not None and (
+        pull.get("author_association") in MAINTAINER
+        or opener_is_admin(pull, opener[0], permission)
+    )
     if maintainer:
         signed = signed | {opener[0]}
     people = [opener]
@@ -234,9 +253,11 @@ def main(argv):
     for name in ["--pull", "--commits", "--comments", "--cla", "--work", "--remote"]:
         p.add_argument(name, required=True)
     p.add_argument("--exempt", default="")
+    p.add_argument("--opener-permission")
     p.add_argument("--branch", default="cla-signatures")
     a = p.parse_args(argv)
     pull = json.loads(read_text(a.pull))
+    permission = json.loads(read_text(a.opener_permission)) if a.opener_permission else None
     commits = json_lines(a.commits)
     comments = json_lines(a.comments)
     number = pull.get("number")
@@ -250,7 +271,7 @@ def main(argv):
     participants = {who[0] for who in [account(pull.get("user"))]
                     + [account(c.get("author")) for c in commits] if who}
     signed = store(a.work, a.remote, a.branch, comments, participants, version, number)
-    state, description = describe(*decide(pull, commits, signed, exempt))
+    state, description = describe(*decide(pull, commits, signed, exempt, permission))
     print(json.dumps({"state": state, "context": CONTEXT, "description": description,
                       "target_url": TARGET_URL}))
     return 0
