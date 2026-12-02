@@ -37,9 +37,9 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-The [semantic example](https://langspan.dev/#why) reproduces a clean Git merge with a failing
-combined check, without a model or LangSpan. Its proposed briefing-assisted
-recovery is an illustration, not an observed outcome.
+The [technical guide](https://langspan.dev/technical.html) includes a clean
+Git merge that fails a combined check. Its briefing-assisted recovery is an
+illustration, not an observed customer outcome.
 
 ## Semantic awareness within coordination
 
@@ -53,12 +53,12 @@ their next prompt. Supported Claude Code and Codex writes can receive
 advisory context about a changed function's argument count with the tool
 result, without an edit refusal on that basis.
 
-The [product illustration](https://langspan.dev/#semantic-awareness) uses a
-signature change, not an inferred rename. The
-[released-binary fixture](https://github.com/Langspan/langspan.github.io/blob/main/review/source-awareness-proof.mjs)
-exercises the actual advisory response with constructed hook events, real
-Git and the local coordinator. No model runs. It does not prove that an
-agent changes its approach or automatically repairs the caller.
+Earlier product illustrations use a signature change, not an inferred rename.
+The [released-binary fixture](https://github.com/Langspan/langspan.github.io/blob/main/review/source-awareness-proof.mjs)
+uses constructed hook events, real Git and the local coordinator, without a
+live model. Separate [observed interface-notice trials](evidence/k1-told-first-calls/README.md)
+record notices reaching affected sessions before their next relevant writes.
+Neither evidence type proves reduced customer delivery time.
 
 Use the four-part architecture to explain the responsibilities: existing
 agent execution, semantic awareness, coordination, and verification and
@@ -94,10 +94,11 @@ symbol publication is not a released capability. See
   see [B28: coordination policy](https://github.com/Langspan/LangSpan.dev/issues/171).
 - Native Claude Code and Codex observations, real two-machine briefing delivery,
   scripted coordinator tests, and authored illustrations are different kinds
-  of evidence. The Cursor adapter has no retained live-host verification.
-  Antigravity, the Google host, is verified on a real Antigravity CLI 1.5.14
-  run; its linked worktrees, subagents and mixed-host runs are not. Gemini CLI
-  support was removed. The 5+5 topology is illustrative, not a scale test.
+  of evidence. Cursor CLI has a retained real-host run, but the Cursor editor
+  has not been verified. Antigravity CLI and Hermes also have host-specific
+  evidence with documented limits. Read [current host availability](reference-overview.md#current-availability)
+  before naming supported hosts. Gemini CLI support was removed. The 5+5
+  topology is illustrative, not a scale test.
 - The goal is more **accepted, releasable software per unit of engineering investment**,
   with less avoidable repair and fewer delivery delays. This is a hypothesis,
   not a measured increase in customer value or ROI. Track time to accepted change,
