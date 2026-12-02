@@ -418,6 +418,11 @@ fn codex_dispatch_on_linked_shared_checkout_preserves_queue_parked_limits_and_co
         &["init", "-q", "--bare", "-b", "trunk", "remote.git"],
     );
     support::git(&primary, &["init", "-q", "-b", "main"]);
+    support::git(&primary, &["config", "--local", "user.name", "Owner"]);
+    support::git(
+        &primary,
+        &["config", "--local", "user.email", "owner@example.invalid"],
+    );
     fs::create_dir_all(primary.join(".langspan")).unwrap();
     let land = json!({"version": 1, "onto": "trunk", "remote": "origin", "gate": ["true"]});
     fs::write(primary.join(".langspan/land.json"), land.to_string()).unwrap();
