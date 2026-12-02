@@ -13,6 +13,7 @@ mod refusals;
 mod remote_worker;
 mod report_worker;
 mod repository;
+mod request_id;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
@@ -564,7 +565,9 @@ mod unix {
             let index = open_index(&graph_path);
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
-                .spawn(move || index_worker(index_receiver, transfer_receiver, sender, index))?;
+                .spawn(move || {
+                    index_worker(index_receiver, transfer_receiver, sender, index, generation)
+                })?;
         }
         let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
         let write_counts = auto_check::WriteCounts::default();
@@ -732,7 +735,11 @@ mod unix {
                                 failure: recorded.as_ref().err().cloned(),
                                 coverage: recorded.as_ref().ok().cloned(),
                             };
-                            let id = format!("scan-outcome-{}-{now}", store.state().generation());
+                            let id = super::internal_request_id(
+                                "scan-outcome",
+                                store.state().generation(),
+                                now,
+                            );
                             let failure = match store.execute(&id, &command, &command, now) {
                                 Ok(Execution {
                                     outcome: Outcome::Error { code, message },
@@ -850,7 +857,7 @@ mod unix {
             let every = Duration::from_millis(config.host_check_ms);
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
-                .spawn(move || host_worker(sender, directory, every))?;
+                .spawn(move || host_worker(sender, directory, generation, every))?;
         }
         let websocket = config.websocket.clone();
         let context = Context::new(sender, config, directory, hub, (slots, held), activity);
@@ -1176,7 +1183,7 @@ mod unix {
             .map(|prior| prior.process.clone())
             .collect();
         let statuses = crate::process::probe_all(&processes);
-        for (index, (prior, status)) in observations.into_iter().zip(statuses).enumerate() {
+        for (prior, status) in observations.into_iter().zip(statuses) {
             *after = Some(prior.session_id.clone());
             let same = prior.generation == store.state().generation() && prior.status == status;
             // Dead incarnations remain dead. Other unchanged samples are
@@ -1192,7 +1199,7 @@ mod unix {
                 process: prior.process,
                 status,
             };
-            let id = format!("liveness-{}-{now}-{index}", store.state().generation());
+            let id = super::internal_request_id("liveness", store.state().generation(), now);
             let failure = match store.execute(&id, &command, &command, now) {
                 Ok(Execution {
                     outcome: Outcome::Error { code, message },
@@ -1271,16 +1278,11 @@ mod unix {
     /// most once per `SESSION_SEEN_INTERVAL_MS`, so a burst writes one event.
     /// A failure is logged; the request's own answer stands (roadmap J12).
     fn record_seen(store: &mut Store, session_id: String) {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let now = now_ms();
         if !langspan_core::session_seen_due(store.state(), &session_id, now) {
             return;
         }
-        let id = format!(
-            "seen-{}-{now}-{}",
-            store.state().generation(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        );
+        let id = super::internal_request_id("seen", store.state().generation(), now);
         let command = Command::SessionSeen { session_id };
         let failure = match store.execute(&id, &command, &command, now) {
             Ok(Execution {
@@ -1612,6 +1614,7 @@ mod unix {
     mod retire_tests;
 }
 
+pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 pub use unix::run;
 
 /// Whether the owner's `config.json` in `state_dir` turns dispatch on

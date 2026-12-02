@@ -92,7 +92,7 @@ impl Wakes {
             return;
         };
         let start = Start {
-            wake_id: format!("wake-{}-{}", state.generation(), now_ms()),
+            wake_id: super::internal_request_id("wake", state.generation(), now_ms()),
             root: PathBuf::from(&root.root),
             due,
         };
@@ -123,8 +123,8 @@ pub(super) fn record_interrupted(store: &mut crate::store::Store) {
             })
         })
         .collect();
-    for (index, command) in commands.into_iter().enumerate() {
-        let id = format!("wake-interrupted-{generation}-{index}");
+    for command in commands {
+        let id = super::internal_request_id("wake-interrupted", generation, now_ms());
         if let Err(error) = store.execute(&id, &command, &command, now_ms()) {
             eprintln!(
                 "{}",
@@ -152,7 +152,11 @@ fn report(jobs: &mpsc::SyncSender<Job>, start: &Start, step: WakeStep) -> Option
         wake_id: start.wake_id.clone(),
         step,
     };
-    let answer = ask(jobs, format!("{}-{}", start.wake_id, now_ms()), command);
+    let answer = ask(
+        jobs,
+        super::wake_step_request_id(&start.wake_id, now_ms()),
+        command,
+    );
     if let Some(Outcome::Error { code, message }) = &answer {
         eprintln!(
             "{}",

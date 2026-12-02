@@ -38,6 +38,7 @@ error_codes! {
     CoordinationUnavailable = "coordination_unavailable",
     DifferentRepository = "different_repository",
     DifferentTask = "different_task",
+    EventTooLarge = "event_too_large",
     IndexExportFailed = "index_export_failed",
     IndexImportRefused = "index_import_refused",
     IndexUnavailable = "index_unavailable",

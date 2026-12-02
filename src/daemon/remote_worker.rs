@@ -36,7 +36,12 @@ pub(super) fn panic_in_thread_for_test() {}
 /// `every` after (roadmap A7). Reads directory entries and LangSpan's
 /// own entries in host files, never writes them; what it finds reaches
 /// the state owner as one request naming the uncovered hosts.
-pub(super) fn host_worker(sender: mpsc::SyncSender<Job>, directory: PathBuf, every: Duration) {
+pub(super) fn host_worker(
+    sender: mpsc::SyncSender<Job>,
+    directory: PathBuf,
+    generation: u64,
+    every: Duration,
+) {
     panic_in_thread_for_test();
     let home = match crate::install::detect::UserHome::new(None) {
         Ok(home) => home,
@@ -48,7 +53,6 @@ pub(super) fn host_worker(sender: mpsc::SyncSender<Job>, directory: PathBuf, eve
             return;
         }
     };
-    let mut checks: u64 = 0;
     let mut last_failure: Option<String> = None;
     loop {
         let known = match ask(&sender, "read".into(), Command::Status) {
@@ -75,10 +79,9 @@ pub(super) fn host_worker(sender: mpsc::SyncSender<Job>, directory: PathBuf, eve
                 // it has, and the reason is logged.
                 let observation =
                     crate::install::detect::observe(&reports, &roots, &directory, &held);
-                checks += 1;
                 let answer = match ask(
                     &sender,
-                    format!("hosts-{}-{checks}", now_ms()),
+                    super::internal_request_id("hosts", generation, now_ms()),
                     Command::ObserveHosts {
                         not_installed: observation.not_installed,
                     },
@@ -187,13 +190,9 @@ fn remote_pass(
     } = linked;
     // Ordering and replay are decided by the core from each sender's
     // sequence, so every attempt is its own request.
-    static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let generation = generation.to_string();
     let id = |kind: &str, subject: &str| {
-        let attempt = ATTEMPT
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            .to_string();
-        crate::ids::wire_id(kind, &[&link.workspace_id, subject, &generation, &attempt])
+        super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
     let received = crate::remote::fetch(root, link, deadline).map_err(network("fetch"))?;
@@ -356,7 +355,7 @@ fn remote_withdraw(
     else {
         ask(
             sender,
-            crate::ids::wire_id(
+            super::coordinator_wire_id(
                 "remote-withdrawn",
                 &[
                     &link.workspace_id,
@@ -384,7 +383,7 @@ fn remote_withdraw(
                 // it and enabling again never reuses the number.
                 if let Some(Outcome::Error { code, message }) = ask(
                     sender,
-                    crate::ids::wire_id(
+                    super::coordinator_wire_id(
                         "remote-published",
                         &[
                             &link.workspace_id,
