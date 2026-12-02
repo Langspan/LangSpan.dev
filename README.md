@@ -8,7 +8,7 @@
 
 ## Your agents write code faster. Get working software to customers sooner.
 
-AI coding agents can finish their tasks without producing one working feature. LangSpan helps close that gap. It coordinates agents and subagents as they work, catches conflicting edits, keeps each session's changes attributable, and tests the combined code before it lands.
+AI coding agents can finish their tasks without producing one working feature. LangSpan helps close that gap. It coordinates agents and subagents in one checkout, catches conflicting edits, keeps each session's changes attributable, and tests the combined code before it lands.
 
 Keep Claude Code, Codex, Cursor, Antigravity, Git, and your existing CI. LangSpan sits between agent-generated changes and your delivery pipeline; it does **not** replace code review or deploy to production. [See how it works](https://langspan.dev/#how-it-works).
 
@@ -41,13 +41,13 @@ Without Homebrew or npm, use the install script. It checks the download against 
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
-
 The install script opens setup in an interactive terminal. To open the guide again, run this from the checkout you want your agents to use.
 
 ```shell
 langspan
 ```
+
+To read the script first, or to install an archive from [GitHub releases](https://github.com/Langspan/LangSpan.dev/releases/latest) by hand and verify its checksum, see the [install guide](docs/install.md).
 
 Press Enter when the guide suggests agents, or use **Choose agents myself** to pick them individually. Review and approve the files and coordinator setup, then open a fresh agent session in your checkout. In Codex, review the hooks with `/hooks`.
 
