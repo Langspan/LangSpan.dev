@@ -452,3 +452,15 @@ Codex has no between-step delivery (issue #214). Its hooks run at a session's
 start, a prompt, a tool call and a reply's end, so an interface notice reaches
 a Codex session at its next hook call. The Claude Code watcher is described in
 [ADR 0002](0002-claude-code-adapter.md).
+
+
+## Codex mid-turn context on a completed patch
+
+Codex CLI 0.172.0 delivered `PostToolUse` additional context on a successful
+`apply_patch`. A native receiver named both files a peer had edited. In a
+separate turn an owner message changed the receiver's next patch and was
+acknowledged once. Enable the existing mid-turn briefing for successful
+Codex patches. Keep Bash delivery at the next eligible event until the
+hook can distinguish successful commands from failures. The two observed
+Bash post hooks returned identical text for exit 0 and exit 2.
+[Run and retained records](../evidence/codex-mid-turn/README.md).

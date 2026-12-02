@@ -156,8 +156,8 @@ fn parse_event(
             input_fingerprint: hook::input_fingerprint("apply_patch", &input),
             edits,
             phase,
-            // Not sent to Codex until mid-turn context on completed calls is observed on the host.
-            mid_turn_context: false,
+            // The shared hook delivers news only after a successful patch.
+            mid_turn_context: true,
             // Subagent events are refused above; a parent here is only a derived session's plain ID.
             parent,
             // Codex reads through shell commands, which no hook reports.
@@ -208,6 +208,7 @@ fn parse_shell(
         command,
         Some(cwd),
         is_pre,
+        // Codex 0.172.0 sends identical Bash output for exit 0 and exit 2.
         false,
         &config.root,
         false,
