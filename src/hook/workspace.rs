@@ -270,7 +270,7 @@ pub(crate) fn sessions_of_host(
     let plain = format!("{source}.{base}");
     let prefix = format!("{plain}.w");
     state
-        .sessions
+        .sessions()
         .keys()
         .map(|id| id.as_str())
         .filter(|id| *id == plain || (id.starts_with(&prefix) && derived_from(id).is_some()))

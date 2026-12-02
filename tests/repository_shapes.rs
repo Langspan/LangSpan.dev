@@ -330,7 +330,7 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
         state.scan_failures()
     );
     w.wait("the coverage in state", || {
-        w.state().scan_coverage.get("work").cloned()
+        w.state().scan_coverage().get("work").cloned()
     });
     // The counts of one scan. The daemon's scan stops at the file-count
     // bound, or, on a slow or loaded machine, at its time bound: clean

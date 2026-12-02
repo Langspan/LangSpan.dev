@@ -226,7 +226,7 @@ fn a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once() {
     );
     // A completed admission is only counted by `status`; `--all` lists it.
     assert_eq!(
-        client::full_state(&f.state_dir()).unwrap().leases[&leases[0].lease_id].status,
+        client::full_state(&f.state_dir()).unwrap().leases()[&leases[0].lease_id].status,
         LeaseStatus::Completed
     );
 }
@@ -356,7 +356,7 @@ fn a_late_codex_post_cannot_complete_another_current_operation() {
     );
     match f.call(Command::Status).outcome {
         Outcome::Status { state, .. } => {
-            assert!(state.leases.values().any(|lease| lease.session_id
+            assert!(state.leases().values().any(|lease| lease.session_id
                 == format!("claude-code.{CLAUDE_SESSION}")
                 && lease.status == LeaseStatus::Active))
         }
@@ -431,10 +431,10 @@ fn check_inherited_worktree(nested: bool) {
     );
     match f.call(Command::Status).outcome {
         Outcome::Status { state, .. } => {
-            assert_eq!(state.workspaces.len(), 2);
+            assert_eq!(state.workspaces().len(), 2);
             assert_eq!(
                 state
-                    .leases
+                    .leases()
                     .values()
                     .filter(|lease| lease.status == LeaseStatus::Active)
                     .count(),
@@ -442,7 +442,7 @@ fn check_inherited_worktree(nested: bool) {
             );
             assert!(
                 state
-                    .workspaces
+                    .workspaces()
                     .values()
                     .any(|workspace| workspace.root == worktree.to_string_lossy())
             );
@@ -526,7 +526,7 @@ fn a_changed_post_scope_or_input_is_observed_without_completing_its_lease() {
         let ids = langspan::hook::identities_for("codex", CODEX_SESSION, id);
         match f.call(Command::Status).outcome {
             Outcome::Status { state, .. } => {
-                assert_eq!(state.leases[&ids.admit].status, LeaseStatus::Active)
+                assert_eq!(state.leases()[&ids.admit].status, LeaseStatus::Active)
             }
             other => panic!("{other:?}"),
         }

@@ -80,7 +80,7 @@ impl Store {
         workspace_id: &str,
         message_id: &str,
     ) -> StoreResult<Outcome> {
-        if !self.state.workspaces.contains_key(workspace_id) {
+        if !self.state.workspaces().contains_key(workspace_id) {
             return Ok(Outcome::Error {
                 code: "unknown_workspace".into(),
                 message: format!(

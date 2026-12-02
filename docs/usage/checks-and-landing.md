@@ -207,7 +207,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
 | `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
-| `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then runs `promote --merge`, and its output and `--json` (`promotion`) say how that went. A promotion that fails leaves the landing in place and prints `Not promoted:` with the reason. |
+| `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then starts `promote --follow` in the background, and its output and `--json` (`promotion`) give the follower's log. Nobody runs `promote` by hand: landed work reaches the default branch through its required checks. A follower that can't start leaves the landing in place and prints `Not promoted:` with the reason. |
 | Any other key | Refused. |
 
 ```json
@@ -328,7 +328,7 @@ LANDED 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk: 1 commit(s), th
 ## Promote the integration branch with one pull request
 
 ```sh
-langspan promote [--merge | --dry-run] [--root DIR] [--json]
+langspan promote [--merge | --dry-run | --follow] [--root DIR] [--json]
 ```
 
 `promote` keeps one pull request open from the integration branch
@@ -371,6 +371,7 @@ defers this merge until a later run. Local edits stay in the checkout.
 | --- | --- | --- |
 | `--merge` | Asks GitHub to merge the pull request, as a squash pinned to the integration branch's commit it just fetched, but only when GitHub's head for the pull request is that commit and every check the default branch's rules require has passed on it (every check, when the rules can't be read through `gh api`; a check nothing requires, such as a CLA bot's, never holds a promotion). While a required check still runs, it asks GitHub to auto-merge at that commit once they pass. | 0 when merged or auto-merge was asked; 7 while a check runs and the rules can't be read, or GitHub hasn't caught up; 1 when a check failed; nothing is merged then. |
 | `--dry-run` | Prints the title and body and changes nothing. | |
+| `--follow` | Runs `--merge` until nothing waits. While GitHub checks or auto-merges the pull request, it waits a minute and runs again. Once it merges, the next run merges the default branch back (under the gate when that makes a new tree) and opens one pull request for what landed meanwhile. It stops when nothing waits, a check failed or a pull request needs review, and after four hours. One follower runs per checkout: a second one tells the first to run once more and exits, so a start that arrives twice still opens one pull request. `--json` gives each run as `runs`. | The last run's exit. |
 
 The default branch's own rules, such as reviews or a merge queue, still apply.
 `land.json` can change two things:

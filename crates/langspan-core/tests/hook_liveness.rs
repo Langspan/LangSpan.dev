@@ -137,7 +137,7 @@ fn a_burst_of_hook_runs_records_at_most_one_sighting_per_interval() {
         recorded += seen(&mut state, "alice", MINUTE + run * 100).len();
     }
     assert_eq!(recorded, 1);
-    assert_eq!(state.activity["alice"].last_hook_ms, MINUTE);
+    assert_eq!(state.activity()["alice"].last_hook_ms, MINUTE);
     assert!(seen(&mut state, "alice", MINUTE + SESSION_SEEN_INTERVAL_MS - 1).is_empty());
     let later = seen(&mut state, "alice", MINUTE + SESSION_SEEN_INTERVAL_MS);
     assert_eq!(
@@ -168,9 +168,9 @@ fn a_sighting_never_extends_an_admission() {
     let Outcome::Admitted { lease } = outcome else {
         panic!("{outcome:?}")
     };
-    let leases = state.leases.clone();
+    let leases = state.leases().clone();
     assert_eq!(seen(&mut state, "alice", MINUTE + 900).len(), 1);
-    assert_eq!(state.leases, leases, "a sighting touches no admission");
+    assert_eq!(*state.leases(), leases, "a sighting touches no admission");
     let expired = langspan_core::expiry_events(&state, MINUTE + 1000);
     assert!(
         expired.iter().any(|event| matches!(
@@ -210,8 +210,8 @@ fn a_sighting_starts_over_in_a_new_generation_and_needs_a_current_session() {
     );
     // The earlier generation's time is not compared with this one's.
     assert_eq!(seen(&mut state, "alice", 2).len(), 1);
-    assert_eq!(state.activity["alice"].last_hook_ms, 2);
-    assert_eq!(state.activity["alice"].generation, 2);
+    assert_eq!(state.activity()["alice"].last_hook_ms, 2);
+    assert_eq!(state.activity()["alice"].generation, 2);
 }
 
 #[test]

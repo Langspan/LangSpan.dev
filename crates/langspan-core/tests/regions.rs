@@ -302,7 +302,7 @@ fn an_earlier_lease_without_regions_replays_and_conflicts_as_the_whole_file() {
     let old = r#"{"type":"lease_granted","lease":{"lease_id":"old","session_id":"alice","workspace_id":"work","paths":["src/lib.rs"],"generation":1,"expires_at_ms":1000,"status":"active"}}"#;
     let event: Event = serde_json::from_str(old).unwrap();
     apply(&mut state, &event).unwrap();
-    assert!(state.leases["old"].regions.is_empty());
+    assert!(state.leases()["old"].regions.is_empty());
     let outcome = run(
         &mut state,
         "b1",
@@ -312,7 +312,7 @@ fn an_earlier_lease_without_regions_replays_and_conflicts_as_the_whole_file() {
     assert_eq!(holders(&outcome)[0].lease_id, "old");
     // A lease without regions still serializes without the field.
     assert!(
-        !serde_json::to_string(&state.leases["old"])
+        !serde_json::to_string(&state.leases()["old"])
             .unwrap()
             .contains("regions")
     );

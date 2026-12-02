@@ -308,7 +308,7 @@ fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_vi
     }))
     .unwrap();
     apply(&mut state, &older).unwrap();
-    assert!(state.activity["alice"].told.is_empty());
+    assert!(state.activity()["alice"].told.is_empty());
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
     assert_eq!(next.unchanged, 0);
@@ -438,7 +438,7 @@ fn a_delivery_remembers_at_most_max_told_keys() {
         paths: Vec::new(),
     };
     apply(&mut state, &delivered(MAX_TOLD)).unwrap();
-    assert_eq!(state.activity["alice"].told.len(), MAX_TOLD);
+    assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
     let refused = apply(&mut state, &delivered(MAX_TOLD + 1)).unwrap_err();
     assert_eq!(refused.code, "invalid_event");
     // A briefing never asks to remember more: its keys are cut to the bound.
@@ -457,7 +457,7 @@ fn a_delivery_remembers_at_most_max_told_keys() {
         );
     }
     prompt(&mut state, "alice", 2_000);
-    assert!(state.activity["alice"].told.len() <= MAX_TOLD);
+    assert!(state.activity()["alice"].told.len() <= MAX_TOLD);
 }
 
 #[test]
@@ -490,7 +490,7 @@ fn context_records_count_turns_bytes_and_the_largest_turn() {
             turn_bytes: 80,
         }
     );
-    assert_eq!(state.activity["alice"].context, context);
+    assert_eq!(state.activity()["alice"].context, context);
     assert_eq!(context.bytes_per_turn(), 390);
     assert_eq!(ContextUse::estimated_tokens(390), 98);
     // Nothing added outside a turn's start is not a record; nor is more
@@ -649,7 +649,7 @@ fn forgetting_is_bounded_idempotent_and_for_a_current_session() {
         Outcome::ToldForgotten { forgotten: 0, .. }
     ));
     ok(run(&mut state, "f1", forget(keys.clone(), "alice"), 2_000));
-    assert!(state.activity["alice"].told.is_empty());
+    assert!(state.activity()["alice"].told.is_empty());
     let retry = decide(&state, &forget(keys, "alice"), "f2", 2_000);
     assert!(retry.events.is_empty(), "a retry forgets nothing");
     let too_many = forget((0..=MAX_TOLD as u64).collect(), "alice");
@@ -741,7 +741,10 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
     let shown = hook_brief(&mut state, "alice", 2_000, true);
-    assert!(state.activity["alice"].told.is_empty(), "nothing told yet");
+    assert!(
+        state.activity()["alice"].told.is_empty(),
+        "nothing told yet"
+    );
     let confirm_keys = |keys: Vec<u64>, session: &str| Command::ConfirmTold {
         session_id: session.into(),
         keys,
@@ -759,7 +762,7 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
         confirm_keys(keys.clone(), "alice"),
         2_000,
     ));
-    assert_eq!(state.activity["alice"].told, keys);
+    assert_eq!(state.activity()["alice"].told, keys);
     let retry = decide(&state, &confirm_keys(keys.clone(), "alice"), "c2", 2_000);
     assert!(retry.events.is_empty(), "a retry records nothing");
     assert!(matches!(
@@ -782,7 +785,7 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     // The told keys stay within the bound.
     let many: Vec<u64> = (0..MAX_TOLD as u64).collect();
     ok(run(&mut state, "c6", confirm_keys(many, "alice"), 3_000));
-    assert_eq!(state.activity["alice"].told.len(), MAX_TOLD);
+    assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
 
     // Without `confirm`, delivery tells at once.
     edited(&mut state, "carol", "src/b.rs", 4_000);

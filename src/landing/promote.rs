@@ -1183,8 +1183,24 @@ pub fn promote(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A promotion of nothing in particular that ended with `result`.
+    pub(crate) fn promotion(result: Promoted) -> Promotion {
+        Promotion {
+            onto: "trunk".into(),
+            into: "main".into(),
+            head: "0".repeat(40),
+            since: None,
+            changes: 0,
+            fixes: Vec::new(),
+            batch: Batch::new(0, None, 20, 0),
+            result,
+            line: None,
+            merged_back: None,
+        }
+    }
 
     fn checks(json: &str) -> Vec<Check> {
         serde_json::from_str(json).unwrap()

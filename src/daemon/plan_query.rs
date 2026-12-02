@@ -13,7 +13,7 @@ const MENTIONS_PER_QUERY: u32 = crate::graph::MAX_RESULTS;
 
 fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
     let leases = state
-        .leases
+        .leases()
         .values()
         .filter(|l| {
             l.workspace_id == workspace_id
@@ -22,7 +22,7 @@ fn live_claims(state: &State, workspace_id: &str, now: u64) -> Vec<LiveClaim> {
         })
         .map(|l| (&l.session_id, &l.paths));
     let intents = state
-        .intents
+        .intents()
         .values()
         .filter(|i| i.workspace_id == workspace_id)
         .map(|i| (&i.session_id, &i.paths));

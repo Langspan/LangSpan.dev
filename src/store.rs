@@ -117,9 +117,9 @@ pub(crate) fn lease_valid(state: &State, outcome: &Outcome, now_ms: u64) -> Opti
         _ => None,
     };
     lease_id.map(|id| {
-        state.leases.get(id).is_some_and(|lease| {
+        state.leases().get(id).is_some_and(|lease| {
             lease.status == LeaseStatus::Active
-                && lease.generation == state.generation
+                && lease.generation == state.generation()
                 && lease.expires_at_ms > now_ms
         })
     })
@@ -315,7 +315,7 @@ impl Store {
         let added = chain::migrate(&connection)?;
         let head = chain::start(&connection, added)?;
         let generation = state
-            .generation
+            .generation()
             .checked_add(1)
             .ok_or("authority generation exhausted; refusing to reuse a generation")?;
         let mut store = Self {
@@ -610,7 +610,7 @@ impl Store {
             lease_valid: lease_valid(&self.state, &outcome, now_ms),
             outcome,
             replayed,
-            generation: self.state.generation,
+            generation: self.state.generation(),
         }
     }
 
@@ -981,7 +981,7 @@ mod tests {
         let from_ms = wall_now_ms();
         // Enough events after the registration that it is not among the
         // newest `today_events` read.
-        let generation = store.state.generation;
+        let generation = store.state.generation();
         let filler: Vec<Event> = (0..store.today_events)
             .map(|_| Event::SessionSeen {
                 session_id: "claude-code.filler".into(),
@@ -1143,7 +1143,7 @@ mod tests {
         }
         let from_ms = wall_now_ms();
         // Enough events after the intent that it is not among those read.
-        let generation = store.state.generation;
+        let generation = store.state.generation();
         let filler: Vec<Event> = (0..TODAY_EVENTS)
             .map(|_| Event::SessionSeen {
                 session_id: "claude-code.filler".into(),
@@ -1233,7 +1233,7 @@ mod tests {
                 },
             );
         }
-        let generation = store.state.generation;
+        let generation = store.state.generation();
         // The window holds the prompt and at most the newest 3 of these;
         // the 5 or more older are past the budget of 4, so the fold stops
         // short of Alice's registration.
@@ -1397,7 +1397,7 @@ mod tests {
         store.execute("w", &register, &register, 0).unwrap();
         let at = Stamp {
             at_ms: 1_000,
-            generation: store.state.generation,
+            generation: store.state.generation(),
         };
         let text = "the retry loop deadlocks under load";
         let kept = "retries are capped at three";
@@ -1526,7 +1526,7 @@ mod tests {
             root: directory.to_string_lossy().into_owned(),
         };
         store.execute("w", &register, &register, 0).unwrap();
-        let generation = store.state.generation;
+        let generation = store.state.generation();
         let notice = |id: &str, path: &str, change: InterfaceChange| Event::InterfaceChanged {
             notice: InterfaceNotice {
                 notice_id: id.into(),
@@ -1618,7 +1618,7 @@ mod tests {
             store.execute("w", &register, &register, 0).unwrap();
             let at = Stamp {
                 at_ms: 1_000,
-                generation: store.state.generation,
+                generation: store.state.generation(),
             };
             let withdrawn = "save now takes the retry count";
             let kept = "callers of save pass three";

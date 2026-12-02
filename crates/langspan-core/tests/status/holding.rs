@@ -8,50 +8,60 @@ fn check_holders(holders: usize, signatures: usize, old_worktrees: usize, budget
     for index in 0..holders {
         let id = format!("agent-{index}");
         session(&mut state, &id, Some(NOW));
-        state
-            .leases
-            .insert(id.clone(), lease(&id, &id, LeaseStatus::Active));
+        langspan_core::StatusRecord::Lease {
+            key: id.clone(),
+            lease: lease(&id, &id, LeaseStatus::Active),
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     let (essential, counts) = status_view(&state, NOW);
     // Allow room to name both omitted fields. Each holder, admission and active
     // workspace must still fit without any discretionary history.
     let budget = budget.unwrap_or_else(|| size(&essential, &counts) + 64);
     assert!(size(&essential, &counts) + 64 <= budget);
-    for activity in state.activity.values_mut() {
+    for (key, mut activity) in state.activity().clone() {
         activity.inflight_told = (0..signatures).map(|n| format!("{n:064x}")).collect();
+        langspan_core::StatusRecord::Activity { key, activity }
+            .apply(&mut state)
+            .unwrap();
     }
     for index in 0..old_worktrees {
         let id = format!("old-{index}");
-        state.workspaces.insert(
-            id.as_str().into(),
-            Workspace {
+        langspan_core::StatusRecord::Workspace {
+            key: id.as_str().into(),
+            workspace: Workspace {
                 workspace_id: id.as_str().into(),
                 root: format!("/repos/worktrees/{id}"),
                 verified_overlaps: Vec::new(),
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     let (mut view, mut summary) = status_view(&state, NOW);
     shrink_status(&mut view, &mut summary, |v, s| size(v, s) <= budget);
     assert!(size(&view, &summary) <= budget, "frame exceeds {budget}");
     assert_eq!(
-        view.leases, essential.leases,
+        view.leases(),
+        essential.leases(),
         "an active admission disappeared"
     );
     assert_eq!(
-        view.sessions, essential.sessions,
+        view.sessions(),
+        essential.sessions(),
         "a current holder disappeared"
     );
     assert_eq!(summary.omitted_open, 0);
-    assert_eq!(view.workspaces.get("w"), essential.workspaces.get("w"));
+    assert_eq!(view.workspaces().get("w"), essential.workspaces().get("w"));
     restore_status(
         &mut view,
         &mut summary,
         &state,
         &["workspaces", "activity.inflight_told"],
     );
-    assert_eq!(view.workspaces, state.workspaces);
-    assert_eq!(view.activity, state.activity);
+    assert_eq!(view.workspaces(), state.workspaces());
+    assert_eq!(view.activity(), state.activity());
 }
 
 #[test]

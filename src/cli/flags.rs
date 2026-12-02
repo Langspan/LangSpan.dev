@@ -230,7 +230,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["promote"],
-        switches: &["--merge", "--dry-run"],
+        switches: &["--merge", "--dry-run", "--follow"],
         values: &["--root"],
         ..Flags::NONE
     },
@@ -305,7 +305,14 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words == ["dashboard"],
         switches: &["--open", "--allow-network", "--demo"],
-        values: &["--listen", "--root", "--onto", "--replay"],
+        values: &[
+            "--listen",
+            "--allow-host",
+            "--token-file",
+            "--root",
+            "--onto",
+            "--replay",
+        ],
         ..Flags::NONE
     },
     Flags {
@@ -585,9 +592,13 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                // `decide` repeats these; a line holds no line break, so a
+                if arg == "--allow-host" && value.contains('\n') {
+                    return Err("--allow-host must not contain a line break".into());
+                }
+                // `decide` repeats `--keep`/`--avoid` and `dashboard` repeats
+                // `--allow-host`; none of their values holds a line break, so a
                 // line break joins the values unambiguously.
-                if matches!(arg.as_str(), "--keep" | "--avoid")
+                if matches!(arg.as_str(), "--keep" | "--avoid" | "--allow-host")
                     && let Some(earlier) = options.get_mut(&arg)
                 {
                     earlier.push('\n');

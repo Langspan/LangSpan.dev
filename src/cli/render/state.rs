@@ -18,22 +18,22 @@ pub(super) fn print_status(
     summary: &Option<StatusSummary>,
     state_dir: &std::path::Path,
 ) -> Result<(), crate::Error> {
-    println!("LangSpan generation {}", state.generation);
-    for workspace in state.workspaces.values() {
+    println!("LangSpan generation {}", state.generation());
+    for workspace in state.workspaces().values() {
         println!("Workspace {}: {:?}", workspace.workspace_id, workspace.root);
     }
-    for session in state.sessions.values() {
+    for session in state.sessions().values() {
         println!(
             "Session {} in {}: {}",
             session.session_id,
             session.workspace_id,
-            if session.generation == state.generation {
+            if session.generation == state.generation() {
                 "registered in this generation"
             } else {
                 "stale; reattach with a new request ID"
             }
         );
-        match state.session_liveness.get(&session.session_id) {
+        match state.session_liveness().get(&session.session_id) {
             Some(liveness) => println!(
                 "  Process {}: {:?} (observation generation {}, {} ms).",
                 liveness.process.pid, liveness.status, liveness.generation, liveness.observed_at_ms
@@ -50,9 +50,9 @@ pub(super) fn print_status(
             None => println!("  Last hook run: none recorded in this generation."),
         }
         if let Some(activity) = state
-            .activity
+            .activity()
             .get(&session.session_id)
-            .filter(|activity| activity.generation == state.generation)
+            .filter(|activity| activity.generation == state.generation())
             .filter(|activity| !activity.context.is_empty())
         {
             println!("  {}", context_line(&activity.context));
@@ -64,11 +64,11 @@ pub(super) fn print_status(
             adoption.session_id, adoption.from
         );
     }
-    for intent in state.intents.values() {
+    for intent in state.intents().values() {
         println!(
             "Intent {} [{}]: {} {:?}",
             intent.session_id,
-            if intent.generation == state.generation {
+            if intent.generation == state.generation() {
                 "current"
             } else {
                 "stale"
@@ -77,14 +77,14 @@ pub(super) fn print_status(
             intent.paths
         );
     }
-    for lease in state.leases.values() {
+    for lease in state.leases().values() {
         println!(
             "Admission {}: {} {:?} {:?}",
             lease.lease_id, lease.session_id, lease.status, lease.paths
         );
     }
     let active = state
-        .leases
+        .leases()
         .values()
         .filter(|l| l.status == LeaseStatus::Active)
         .count();

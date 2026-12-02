@@ -297,12 +297,12 @@ fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
     assert!(!closed.exists(), "{}", text(&refused));
 }
 
-/// With `"promote": true`, the landing's holder runs `promote --merge` once
-/// it is pushed. Here the remote is not on GitHub, so the promotion fails:
-/// the landing still stands and says so, and a refused landing promotes
-/// nothing.
+/// With `"promote": true`, a pushed landing starts `promote --follow` in the
+/// background and names its log. Here the remote is not on GitHub, so the
+/// follower's run fails: the landing still stands, and a refused landing
+/// starts nothing.
 #[test]
-fn with_promote_a_landing_promotes_once_pushed_and_a_failed_promotion_leaves_it_landed() {
+fn with_promote_a_landing_starts_a_follower_once_pushed_and_a_failed_promotion_leaves_it_landed() {
     let w = World::new();
     let work = w.work();
     let config = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"], "promote": true}"#;
@@ -316,16 +316,27 @@ fn with_promote_a_landing_promotes_once_pushed_and_a_failed_promotion_leaves_it_
     let said: serde_json::Value = serde_json::from_slice(&landed.stdout).unwrap();
     assert_eq!(said["landing"]["result"], "landed", "{said}");
     assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
-    let error = said["promotion"]["not_promoted"]["error"]
+    let log = said["promotion"]["following"]["log"]
         .as_str()
-        .unwrap_or_else(|| panic!("no promotion was tried: {said}"));
-    assert!(!error.is_empty(), "{said}");
+        .unwrap_or_else(|| panic!("no follower was started: {said}"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let ran = loop {
+        let ran = fs::read_to_string(log).unwrap_or_default();
+        if ran.contains(r#""level":"error""#) || std::time::Instant::now() > deadline {
+            break ran;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert!(ran.contains("nothing was shipped"), "{ran}");
+    assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
     let next = w.commit("Alice", "next.txt", "next\n");
     let printed = w.land_cli(&["land", &next], &[]);
     let said = text(&printed);
     assert_eq!(printed.status.code(), Some(0), "{said}");
-    assert!(said.contains("Not promoted: "), "{said}");
-    assert!(said.contains("The landing stands"), "{said}");
+    assert!(
+        said.contains("Promotion follows in the background"),
+        "{said}"
+    );
     let broken = w.commit("Alice", "fail.txt", "broken\n");
     let refused = w.land_cli(&["land", &broken, "--json"], &[]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));

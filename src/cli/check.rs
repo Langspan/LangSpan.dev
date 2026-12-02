@@ -267,7 +267,7 @@ pub(crate) fn auto_check(
         )?
     } else if command.is_empty() && options.is_empty() {
         let (state, _) = langspan::client::status_from(state_dir, &["auto_checks"])?;
-        if !state.workspaces.contains_key(workspace) {
+        if !state.workspaces().contains_key(workspace) {
             return Err(format!("workspace {workspace:?} is not registered").into());
         }
         match state.auto_checks().get(workspace) {

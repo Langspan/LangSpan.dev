@@ -483,7 +483,7 @@ fn the_installed_user_level_hook_coordinates_any_repository_by_its_cwd() {
     let id = user_workspace_id(&repo);
     langspan_core::validate_request_id(&id).unwrap();
     assert_eq!(id, user_workspace_id(&repo), "derived deterministically");
-    assert_eq!(state.workspaces[&id].root, repo.to_string_lossy());
+    assert_eq!(state.workspaces()[&id].root, repo.to_string_lossy());
 
     // A working directory outside any repository: no decision, no output.
     let outside = home.base.join("plain");
@@ -566,7 +566,7 @@ fn a_repository_with_a_project_install_is_left_to_that_install() {
         panic!("status expected");
     };
     assert!(
-        !state.workspaces.contains_key(&user_workspace_id(&repo)),
+        !state.workspaces().contains_key(&user_workspace_id(&repo)),
         "the user-level hook registered nothing"
     );
 }
@@ -623,11 +623,11 @@ fn a_user_level_hook_adopts_the_id_a_project_install_already_registered() {
         panic!("status expected");
     };
     assert!(
-        !state.workspaces.contains_key(&user_workspace_id(&repo)),
+        !state.workspaces().contains_key(&user_workspace_id(&repo)),
         "no second ID"
     );
     let session = state
-        .sessions
+        .sessions()
         .values()
         .find(|session| session.session_id.starts_with("codex."))
         .expect("the Codex session is registered");
@@ -2192,7 +2192,7 @@ fn a_session_reaching_a_second_repository_is_briefed_there_once_as_its_own_sessi
             panic!("status expected");
         };
         let found: Vec<_> = state
-            .sessions
+            .sessions()
             .keys()
             .filter(|id| id.as_str().starts_with(&format!("{plain}.w")))
             .collect();
@@ -2205,10 +2205,10 @@ fn a_session_reaching_a_second_repository_is_briefed_there_once_as_its_own_sessi
     };
     let plain = format!("claude-code.{SESSION}");
     assert_eq!(
-        state.sessions[plain.as_str()].workspace_id,
+        state.sessions()[plain.as_str()].workspace_id,
         user_workspace_id(&a)
     );
-    let second = &state.sessions[derived.as_str()];
+    let second = &state.sessions()[derived.as_str()];
     assert_eq!(second.workspace_id, user_workspace_id(&b));
     assert_eq!(second.parent.as_deref(), Some(plain.as_str()));
 
@@ -2230,7 +2230,7 @@ fn a_session_reaching_a_second_repository_is_briefed_there_once_as_its_own_sessi
     for id in [plain.as_str(), derived.as_str()] {
         assert!(
             state
-                .activity
+                .activity()
                 .get(id)
                 .is_some_and(|activity| activity.ended),
             "{id} still live"
@@ -2309,11 +2309,11 @@ fn a_cursor_session_reaching_a_second_repository_is_its_own_session_there() {
     };
     let plain = format!("cursor.{CURSOR}");
     let second: Vec<_> = state
-        .sessions
+        .sessions()
         .iter()
         .filter(|(id, _)| id.as_str().starts_with(&format!("{plain}.w")))
         .collect();
-    assert_eq!(second.len(), 1, "{:?}", state.sessions.keys());
+    assert_eq!(second.len(), 1, "{:?}", state.sessions().keys());
     assert_eq!(second[0].1.workspace_id, user_workspace_id(&b));
     assert_eq!(second[0].1.parent.as_deref(), Some(plain.as_str()));
 }
@@ -2358,11 +2358,11 @@ fn a_codex_patch_into_a_second_repository_is_its_own_session_there() {
     };
     let plain = format!("codex.{CODEX}");
     let second: Vec<_> = state
-        .sessions
+        .sessions()
         .iter()
         .filter(|(id, _)| id.as_str().starts_with(&format!("{plain}.w")))
         .collect();
-    assert_eq!(second.len(), 1, "{:?}", state.sessions.keys());
+    assert_eq!(second.len(), 1, "{:?}", state.sessions().keys());
     assert_eq!(second[0].1.workspace_id, user_workspace_id(&b));
     assert_eq!(second[0].1.parent.as_deref(), Some(plain.as_str()));
 }

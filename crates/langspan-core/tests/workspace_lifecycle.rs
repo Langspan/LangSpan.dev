@@ -231,7 +231,7 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_checks_and_landings() {
         },
         6,
     );
-    assert!(!state.activity["alice"].known.is_empty());
+    assert!(!state.activity()["alice"].known.is_empty());
     let Outcome::WorkspaceMoved {
         workspace,
         from_root,
@@ -251,10 +251,10 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_checks_and_landings() {
         ),
         (1, 1, 1, 1)
     );
-    assert_eq!(state.workspaces["work"].root, "/work/app");
+    assert_eq!(state.workspaces()["work"].root, "/work/app");
     assert!(state.auto_checks().contains_key("work"));
     // Versions read under the old root say nothing about the new one.
-    assert!(state.activity["alice"].known.is_empty());
+    assert!(state.activity()["alice"].known.is_empty());
 
     let Outcome::Recap { recap } = run(
         &mut state,
@@ -546,10 +546,10 @@ fn a_removed_workspace_forgets_what_its_tests_taught() {
         matches!(recorded, Outcome::CheckRecorded { .. }),
         "{recorded:?}"
     );
-    assert!(state.test_learning.contains_key("work"));
+    assert!(state.test_learning().contains_key("work"));
     run(&mut state, "rm", remove(true), 10);
     // An ID registered again is a new workspace: its tests start unlearned.
-    assert!(!state.test_learning.contains_key("work"));
+    assert!(!state.test_learning().contains_key("work"));
 }
 
 #[test]
@@ -563,23 +563,23 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
         }]
     );
     run(&mut state, "rm", remove(true), 10);
-    assert!(!state.workspaces.contains_key("work"));
-    assert!(state.sessions.keys().all(|id| id == "carol"));
+    assert!(!state.workspaces().contains_key("work"));
+    assert!(state.sessions().keys().all(|id| id == "carol"));
     for map_has_work in [
         state.notes().contains_key("work"),
-        state.messages.contains_key("work"),
-        state.checks.contains_key("work"),
+        state.messages().contains_key("work"),
+        state.checks().contains_key("work"),
         state.landings().contains_key("work"),
         state.auto_checks().contains_key("work"),
-        state.activity.contains_key("alice"),
+        state.activity().contains_key("alice"),
     ] {
         assert!(!map_has_work);
     }
     let Outcome::Status { state: view, .. } = run(&mut state, "read", Command::Status, 11) else {
         panic!("status")
     };
-    assert!(!view.workspaces.contains_key("work"));
-    assert!(view.sessions.values().all(|s| s.workspace_id != "work"));
+    assert!(!view.workspaces().contains_key("work"));
+    assert!(view.sessions().values().all(|s| s.workspace_id != "work"));
     let briefed = run(
         &mut state,
         "brief",

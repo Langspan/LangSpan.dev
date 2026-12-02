@@ -32,12 +32,12 @@ fn the_registries_are_keyed_by_their_id_and_read_by_a_str() {
         "leases": {},
     }))
     .unwrap();
-    let key: &WorkspaceId = state.workspaces.keys().next().unwrap();
+    let key: &WorkspaceId = state.workspaces().keys().next().unwrap();
     assert_eq!(key.as_str(), "w1");
-    assert!(state.workspaces.contains_key("w1"));
+    assert!(state.workspaces().contains_key("w1"));
     let owned = String::from("w1");
-    assert!(state.workspaces.contains_key(&owned));
-    let _: Option<&SessionId> = state.sessions.keys().next();
+    assert!(state.workspaces().contains_key(&owned));
+    let _: Option<&SessionId> = state.sessions().keys().next();
     // A map keyed by ID writes the same object a `String` key did.
     let again = serde_json::to_value(&state).unwrap();
     assert_eq!(again["workspaces"]["w1"]["root"], json!("/w1"));

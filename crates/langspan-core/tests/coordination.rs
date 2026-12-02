@@ -117,10 +117,10 @@ fn registration_emits_replayable_event_without_mutating_input() {
             workspace: expected.clone()
         }
     );
-    assert!(state.workspaces.is_empty());
+    assert!(state.workspaces().is_empty());
     let mut replay = state;
     apply(&mut replay, &decision.events[0]).expect("valid registration");
-    assert_eq!(replay.workspaces.get("work"), Some(&expected));
+    assert_eq!(replay.workspaces().get("work"), Some(&expected));
 }
 
 #[test]
@@ -169,12 +169,12 @@ fn intentions_are_visible_but_do_not_reserve_files() {
         "intent-a",
         0,
     );
-    assert!(state.leases.is_empty());
+    assert!(state.leases().is_empty());
     assert!(matches!(
         run(&mut state, admit("bob", &["src/été.rs"], 50), "lease-b", 10).outcome,
         Outcome::Admitted { .. }
     ));
-    assert_eq!(state.intents["alice"].summary, "Update parsing");
+    assert_eq!(state.intents()["alice"].summary, "Update parsing");
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn expiration_is_explicit_and_deadline_is_exclusive() {
             lease_id: "lease-a".into()
         }]
     );
-    assert_eq!(state.leases["lease-a"].status, LeaseStatus::Active);
+    assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Active);
     assert_eq!(
         error_code(&decide(
             &state,
@@ -226,7 +226,7 @@ fn expiration_is_explicit_and_deadline_is_exclusive() {
         Outcome::Admitted { .. }
     ));
     apply(&mut state, &events[0]).expect("expiration event");
-    assert_eq!(state.leases["lease-a"].status, LeaseStatus::Expired);
+    assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Expired);
     assert!(expiry_events(&state, 110).is_empty());
 }
 
@@ -249,7 +249,7 @@ fn complete_requires_holder_and_active_unexpired_generation() {
             lease_id: "lease-a".into()
         }
     );
-    assert_eq!(state.leases["lease-a"].status, LeaseStatus::Completed);
+    assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Completed);
     assert_eq!(
         error_code(&decide(
             &state,
@@ -280,9 +280,9 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
     );
     run(&mut state, admit("alice", &["a.rs"], 100), "lease-a", 0);
     apply(&mut state, &Event::Booted { generation: 2 }).expect("restart");
-    assert_eq!(state.leases["lease-a"].status, LeaseStatus::Invalidated);
-    assert_eq!(state.sessions["alice"].generation, 1);
-    assert_eq!(state.intents["alice"].generation, 1);
+    assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Invalidated);
+    assert_eq!(state.sessions()["alice"].generation, 1);
+    assert_eq!(state.intents()["alice"].generation, 1);
     assert_eq!(
         error_code(&decide(
             &state,
@@ -293,8 +293,8 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
         "stale_session"
     );
     session(&mut state, "alice", "work");
-    assert_eq!(state.sessions["alice"].generation, 2);
-    assert_eq!(state.intents["alice"].generation, 1);
+    assert_eq!(state.sessions()["alice"].generation, 2);
+    assert_eq!(state.intents()["alice"].generation, 1);
     assert_eq!(
         error_code(&decide(
             &state,
@@ -314,7 +314,7 @@ fn restart_invalidates_authority_and_retains_stale_intentions() {
         "intent-new",
         0,
     );
-    assert_eq!(state.intents["alice"].generation, 2);
+    assert_eq!(state.intents()["alice"].generation, 2);
     assert!(matches!(
         run(&mut state, admit("alice", &["a.rs"], 10), "lease-new", 0).outcome,
         Outcome::Admitted { .. }
@@ -331,8 +331,8 @@ fn completed_and_expired_history_survives_restart() {
         apply(&mut state, &event).expect("expire");
     }
     apply(&mut state, &Event::Booted { generation: 2 }).expect("boot");
-    assert_eq!(state.leases["done"].status, LeaseStatus::Completed);
-    assert_eq!(state.leases["old"].status, LeaseStatus::Expired);
+    assert_eq!(state.leases()["done"].status, LeaseStatus::Completed);
+    assert_eq!(state.leases()["old"].status, LeaseStatus::Expired);
 }
 
 #[test]
@@ -536,8 +536,8 @@ fn ended_intent_does_not_complete_lease_and_lease_ids_cannot_be_reused() {
         "end",
         0,
     );
-    assert!(state.intents.is_empty());
-    assert_eq!(state.leases["lease"].status, LeaseStatus::Active);
+    assert!(state.intents().is_empty());
+    assert_eq!(state.leases()["lease"].status, LeaseStatus::Active);
     run(&mut state, complete("alice", "lease"), "finish", 1);
     assert_eq!(
         error_code(&decide(&state, &admit("alice", &["b.rs"], 10), "lease", 1)),
@@ -739,7 +739,7 @@ fn bounded_action_sequences_preserve_exclusive_current_authority() {
             }
             let id = format!("{path}-{action}");
             if action == 5 {
-                let generation = next.generation + 1;
+                let generation = next.generation() + 1;
                 apply(&mut next, &Event::Booted { generation }).expect("advance generation");
             } else {
                 let command = match action {
@@ -749,7 +749,7 @@ fn bounded_action_sequences_preserve_exclusive_current_authority() {
                     3 => admit("bob", &["b.rs"], 2),
                     4 => complete(
                         "alice",
-                        next.leases
+                        next.leases()
                             .keys()
                             .next()
                             .map(String::as_str)
@@ -776,11 +776,11 @@ fn bounded_action_sequences_preserve_exclusive_current_authority() {
                 run(&mut next, command, &id, now);
             }
             let valid: Vec<_> = next
-                .leases
+                .leases()
                 .values()
                 .filter(|lease| {
                     lease.status == LeaseStatus::Active
-                        && lease.generation == next.generation
+                        && lease.generation == next.generation()
                         && lease.expires_at_ms > now
                 })
                 .collect();

@@ -10,15 +10,15 @@ use langspan_core::{
 /// observation may update the advisory record of what a session last
 /// touched; it may change nothing else.
 fn authority(state: &State) -> serde_json::Value {
-    let mut state = state.clone();
-    state.activity.clear();
     // Counted writes mark automatic-check reruns, and who wrote when marks
     // a check's comparison with its baseline; they grant nothing.
-    let mut record = serde_json::to_value(SnapshotRecord::of(&state)).unwrap();
+    let mut record = serde_json::to_value(SnapshotRecord::of(state)).unwrap();
     let top = record.as_object_mut().unwrap();
     top.remove("first_writes");
     top.remove("write_runs");
-    top["state"].as_object_mut().unwrap().remove("writes");
+    let fields = top["state"].as_object_mut().unwrap();
+    fields.remove("writes");
+    fields.remove("activity");
     record
 }
 
@@ -175,7 +175,7 @@ fn late_observation_after_expiry_is_flagged_and_never_revives_the_lease() {
         "the holder admitted in the meantime is named"
     );
     assert_eq!(authority(&state), authority(&before));
-    assert_eq!(state.leases["lease-a"].status, LeaseStatus::Expired);
+    assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Expired);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn observation_after_restart_is_accepted_from_a_stale_session_as_invalidated() {
     assert_eq!(observation.lease_relation, LeaseRelation::Invalidated);
     assert_eq!(observation.generation, 2);
     assert_eq!(authority(&state), authority(&before));
-    assert_eq!(state.leases["lease-a"].status, LeaseStatus::Invalidated);
+    assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Invalidated);
 }
 
 #[test]

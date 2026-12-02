@@ -1,0 +1,254 @@
+//! Carrying landed work to the default branch without another command. With
+//! `"promote": true`, a landing starts one follower in the background. The
+//! follower runs `promote --merge`, and while GitHub checks or merges that
+//! pull request it waits and runs it again. Each run first merges the default
+//! branch back into the integration branch, under the gate when the merge
+//! makes a new tree, then opens one pull request for whatever landed in the
+//! meantime. The follower stops when nothing waits, a check failed, or a
+//! pull request needs review.
+//!
+//! One follower runs for each checkout. A second one marks that more work
+//! landed and exits. The holder reads that mark after it releases the lock
+//! and runs again, so work that lands just as the holder stops still gets
+//! promoted, and two starts still open only one pull request.
+
+use super::promote::{self, Promoted, Promotion};
+use crate::fs::local;
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const DIR: &str = "promote-follow";
+/// How long a follower waits between runs while a pull request is checked.
+const POLL: Duration = Duration::from_secs(60);
+/// The longest one follower keeps going, and the most runs it makes.
+const LIMIT: Duration = Duration::from_secs(4 * 3600);
+const RUNS: usize = 240;
+
+/// What one `promote --merge` run leaves for the follower to do.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// Run again at once: the pull request merged, so more may be waiting.
+    Now,
+    /// Wait, then run again: GitHub is still checking or merging it.
+    Later,
+    /// Nothing more to do: nothing waits, a check failed, or it needs review.
+    Stop,
+}
+
+pub(crate) fn step(result: &Promoted) -> Step {
+    match result {
+        Promoted::MergeRequested { .. } => Step::Now,
+        Promoted::Opened { .. }
+        | Promoted::AutoMergeRequested { .. }
+        | Promoted::ChecksPending { .. }
+        | Promoted::HeadNotCurrent { .. } => Step::Later,
+        Promoted::NothingToPromote
+        | Promoted::DryRun { .. }
+        | Promoted::Updated { .. }
+        | Promoted::ChecksFailed { .. }
+        | Promoted::PreviousPromotionUnknown { .. } => Step::Stop,
+    }
+}
+
+/// How a follower ended.
+#[derive(Debug, serde::Serialize)]
+pub struct Followed {
+    /// Each run's result, in order.
+    pub runs: Vec<Promotion>,
+    /// True when another follower held the lock: it was told, and runs again.
+    pub handed_over: bool,
+}
+
+/// The directory of the follower for the checkout at `root`.
+fn directory(state_dir: &Path, root: &Path) -> PathBuf {
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let key: String = root
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    state_dir.join(DIR).join(key)
+}
+
+/// Follow promotions for the checkout at `root` until nothing waits.
+pub fn follow(state_dir: &Path, root: &Path) -> Result<Followed, crate::Error> {
+    follow_with(
+        &directory(state_dir, root),
+        || promote::promote(state_dir, root, true, false),
+        std::thread::sleep,
+    )
+}
+
+/// The follower, with how it runs one promotion and how it waits given.
+pub(crate) fn follow_with(
+    dir: &Path,
+    mut run: impl FnMut() -> Result<Promotion, crate::Error>,
+    mut sleep: impl FnMut(Duration),
+) -> Result<Followed, crate::Error> {
+    local::private_directory(dir)?;
+    let mark = dir.join("again");
+    local::private_file(&mark, true)?;
+    let lock = local::private_file(&dir.join("lock"), true)?;
+    if lock.try_lock().is_err() {
+        return Ok(Followed {
+            runs: Vec::new(),
+            handed_over: true,
+        });
+    }
+    let started = Instant::now();
+    let mut runs = Vec::new();
+    loop {
+        let _ = std::fs::remove_file(&mark);
+        while runs.len() < RUNS && started.elapsed() < LIMIT {
+            let promotion = run()?;
+            let next = step(&promotion.result);
+            runs.push(promotion);
+            match next {
+                Step::Now => {}
+                Step::Later => sleep(POLL),
+                Step::Stop => break,
+            }
+        }
+        lock.unlock()?;
+        let out_of_time = runs.len() >= RUNS || started.elapsed() >= LIMIT;
+        if out_of_time || !mark.exists() || lock.try_lock().is_err() {
+            return Ok(Followed {
+                runs,
+                handed_over: false,
+            });
+        }
+    }
+}
+
+/// Start a follower for the checkout at `root` in the background, its output
+/// in the returned log. It outlives the landing that started it.
+pub fn start(state_dir: &Path, root: &Path) -> Result<PathBuf, crate::Error> {
+    let dir = directory(state_dir, root);
+    local::private_directory(&dir)?;
+    let log = dir.join("follow.log");
+    let out = local::private_file(&log, true)?;
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    command
+        .arg("--state-dir")
+        .arg(state_dir)
+        .args(["promote", "--follow", "--json", "--root"])
+        .arg(root)
+        .stdin(std::process::Stdio::null())
+        .stdout(out.try_clone()?)
+        .stderr(out);
+    crate::process::group::spawn_detached(&mut command)?;
+    Ok(log)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ls-follow-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A promotion run whose result is `result`.
+    fn ran(result: Promoted) -> Result<Promotion, crate::Error> {
+        Ok(promote::tests::promotion(result))
+    }
+
+    fn url() -> String {
+        "https://github.com/acme/shop/pull/7".into()
+    }
+
+    #[test]
+    fn work_that_lands_while_a_promotion_is_checked_reaches_the_default_branch_next() {
+        // A is in CI when B lands. A merges; the next run opens B's pull
+        // request, which then merges too; nothing else waits.
+        let dir = dir("b-follows-a");
+        let results = RefCell::new(vec![
+            Promoted::AutoMergeRequested {
+                url: url(),
+                checks: vec!["check".into()],
+            },
+            Promoted::ChecksPending {
+                url: url(),
+                checks: vec!["check".into()],
+            },
+            Promoted::MergeRequested {
+                url: url(),
+                checks: 1,
+            },
+            Promoted::AutoMergeRequested {
+                url: "https://github.com/acme/shop/pull/8".into(),
+                checks: vec!["check".into()],
+            },
+            Promoted::MergeRequested {
+                url: "https://github.com/acme/shop/pull/8".into(),
+                checks: 1,
+            },
+            Promoted::NothingToPromote,
+        ]);
+        let waits = RefCell::new(0);
+        let followed = follow_with(
+            &dir,
+            || ran(results.borrow_mut().remove(0)),
+            |_| *waits.borrow_mut() += 1,
+        )
+        .unwrap();
+        assert_eq!(followed.runs.len(), 6);
+        assert!(results.borrow().is_empty());
+        assert_eq!(*waits.borrow(), 3, "it waits only while GitHub checks");
+        assert!(!followed.handed_over);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_check_stops_the_follower_and_nothing_more_is_merged() {
+        let dir = dir("failed");
+        let results = RefCell::new(vec![
+            Promoted::ChecksFailed {
+                url: url(),
+                checks: vec!["check".into()],
+            },
+            Promoted::MergeRequested {
+                url: url(),
+                checks: 1,
+            },
+        ]);
+        let followed = follow_with(&dir, || ran(results.borrow_mut().remove(0)), |_| {}).unwrap();
+        assert_eq!(followed.runs.len(), 1);
+        assert_eq!(results.borrow().len(), 1, "nothing ran after the failure");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_start_while_one_follows_hands_over_and_the_holder_runs_once_more() {
+        // Two starts at once: the second finds the lock held, leaves its
+        // mark and returns. The holder sees the mark once it is done and
+        // runs again, so one follower opens every pull request.
+        let dir = dir("handover");
+        let runs = RefCell::new(0);
+        let second = RefCell::new(None);
+        let followed = follow_with(
+            &dir,
+            || {
+                *runs.borrow_mut() += 1;
+                if *runs.borrow() == 1 {
+                    *second.borrow_mut() = Some(follow_with(&dir, || unreachable!(), |_| {}));
+                }
+                ran(Promoted::NothingToPromote)
+            },
+            |_| {},
+        )
+        .unwrap();
+        let second = second.into_inner().unwrap().unwrap();
+        assert!(second.handed_over && second.runs.is_empty());
+        assert_eq!(*runs.borrow(), 2, "the holder ran again for the mark");
+        assert!(!followed.handed_over);
+        // Nothing left marked: the next start runs at once.
+        assert!(!dir.join("again").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151513" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LangSpan">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
+<link rel="apple-touch-icon" sizes="512x512" href="/apple-touch-icon.png">
 <title>LangSpan Live</title>
 <style>
 /* Design tokens and patterns copied from the LangSpan marketing site's
@@ -110,6 +120,9 @@ input.control { min-width: 0; width: 190px; }
   background: var(--bad-tint); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .banner.is-demo { border-color: var(--coral); background: var(--accent-tint); }
 .banner strong { font-weight: 650; }
+.token-prompt { margin: 0 0 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.token-prompt-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.token-prompt-row input.control { flex: 1 1 240px; width: auto; }
 
 /* KPI strip: the site's bordered scope grid. */
 .kpis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--rule);
@@ -358,6 +371,15 @@ details.counts { margin-top: 18px; }
     </div>
   </div>
   <div id="banner" class="banner" hidden></div>
+  <section class="panel token-prompt" id="token-prompt" aria-labelledby="token-prompt-heading" hidden>
+    <h2 id="token-prompt-heading">Connect this device</h2>
+    <p class="muted">Paste the access token from the URL <code>langspan dashboard</code> printed. It is saved in this browser’s storage for this origin only.</p>
+    <div class="token-prompt-row">
+      <label for="token-input">Access token</label>
+      <input id="token-input" class="control mono" type="password" autocomplete="off" spellcheck="false">
+      <button class="button" type="button" id="token-save">Connect</button>
+    </div>
+  </section>
   <div class="views" id="views" role="group" aria-label="View" hidden>
     <button class="button" type="button" id="view-live" aria-pressed="true" aria-controls="live-view">Live</button>
     <button class="button" type="button" id="view-value" aria-pressed="false" aria-controls="value-view">Value</button>
@@ -520,7 +542,18 @@ details.counts { margin-top: 18px; }
 /*langspan:moments-model*/
 /*langspan:demo-scenes*/
 const LIVE = DEMO_SCENES === null;
-const token = LIVE ? (new URLSearchParams(window.location.search).get('t') || '') : '';
+const TOKEN_STORAGE_KEY = 'langspan.dashboard.token';
+function readStoredToken() {
+  try { return window.localStorage.getItem(TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
+}
+function storeToken(value) {
+  try {
+    if (value) window.localStorage.setItem(TOKEN_STORAGE_KEY, value);
+    else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch { /* private browsing or disabled storage */ }
+}
+const urlToken = LIVE ? (new URLSearchParams(window.location.search).get('t') || '') : '';
+let token = LIVE ? (urlToken || readStoredToken()) : '';
 const byId = (id) => document.getElementById(id);
 const MAX_COLUMNS = 40;
 const ACTIVE = ['editing', 'active', 'published'];
@@ -1385,14 +1418,23 @@ renderDefinitions();
 
 // ---- Live: poll this origin's /api/state ------------------------------------
 async function refresh() {
+  if (!token) {
+    failure = 'auth';
+    setStatus('stale', 'Not authorized');
+    banner('This page’s access token is missing or no longer valid. Restart langspan dashboard and open the link it prints.');
+    byId('token-prompt').hidden = false;
+    return;
+  }
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 8000);
   try {
     const response = await fetch('/api/state', { headers: { 'X-LangSpan-Token': token }, cache: 'no-store', signal: controller.signal });
     if (response.status === 401 || response.status === 403) {
+      storeToken('');
       failure = 'auth';
       setStatus('stale', 'Not authorized');
       banner('This page’s access token is missing or no longer valid. Restart langspan dashboard and open the link it prints.');
+      byId('token-prompt').hidden = false;
       return;
     }
     const body = await response.json();
@@ -1400,6 +1442,8 @@ async function refresh() {
       unavailable(str(body && body.error) || 'HTTP ' + response.status);
       return;
     }
+    storeToken(token);
+    byId('token-prompt').hidden = true;
     view = body.dashboard;
     advice = body.install_advice && typeof body.install_advice === 'object' ? body.install_advice : {};
     monthCount = body.refusals_this_month;
@@ -1421,6 +1465,20 @@ function unavailable(reason) {
   const since = lastSuccess ? ' Showing what was known ' + ago(Date.now() - lastSuccess) + '.' : ' No coordinator data has been received yet.';
   banner('Coordinator unavailable: ' + reason + '.' + since);
 }
+function submitToken() {
+  const input = byId('token-input');
+  const entered = input.value.trim();
+  if (!entered) return;
+  token = entered;
+  input.value = '';
+  byId('token-prompt').hidden = true;
+  refresh().then(refreshLive);
+  if (LIVE && token) startReplay();
+}
+byId('token-save').addEventListener('click', submitToken);
+byId('token-input').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') submitToken();
+});
 function tick() { refresh().then(refreshLive).finally(() => window.setTimeout(tick, 2000)); }
 
 // ---- Live view: /api/events through the shared renderer (issue #491) ------
@@ -1521,7 +1579,7 @@ startValue();
 // ---- Demo: the same renderer over fictional, labeled scenes -------------------
 function startDemo() {
 /*langspan:replay-view*/
-if (LIVE) startReplay();
+if (LIVE && token) startReplay();
   const scenes = DEMO_SCENES;
   let index = 0;
   let timer = null;

@@ -103,7 +103,7 @@ impl Fixture {
     /// schedule; a worktree briefing needs that fact for both sides.
     fn wait_for_repositories(&self, count: usize) {
         let deadline = Instant::now() + Duration::from_secs(20);
-        while self.state().workspace_git.len() < count {
+        while self.state().workspace_git().len() < count {
             assert!(Instant::now() < deadline, "repositories were not observed");
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -339,7 +339,7 @@ fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_wo
         ("no_briefing", Some(own.as_str()))
     );
     assert!(context.starts_with(&format!("{own}\n\n")), "{context}");
-    assert!(f.state().activity[&format!("claude-code.{BOB}")].ended);
+    assert!(f.state().activity()[&format!("claude-code.{BOB}")].ended);
     // Had a session left edits behind, they would still be reported, as an
     // ended session's.
     f.codex_edit(CAROL, "call-c", &f.root(), "b.txt", true);
@@ -597,7 +597,11 @@ fn a_linked_worktree_is_briefed_as_logical_overlap_and_another_repository_is_not
     f.wait_for_repositories(3);
 
     let state = f.state();
-    assert_eq!(state.workspaces.len(), 3, "a worktree is its own workspace");
+    assert_eq!(
+        state.workspaces().len(),
+        3,
+        "a worktree is its own workspace"
+    );
     let briefing = f.lifecycle("codex", "SessionStart", ALICE, &f.root());
     let context = briefing.context.unwrap();
     assert!(context.contains("in worktree"), "{context}");
@@ -609,7 +613,10 @@ fn a_linked_worktree_is_briefed_as_logical_overlap_and_another_repository_is_not
     assert!(!context.contains("unrelated work"), "{context}");
     // The same file name in the worktree was never an admission conflict.
     assert!(
-        state.leases.values().all(|lease| lease.paths == ["a.txt"]),
+        state
+            .leases()
+            .values()
+            .all(|lease| lease.paths == ["a.txt"]),
         "both edits were admitted in their own workspaces"
     );
     // Dave's repository hears nothing about the other two.
@@ -852,7 +859,13 @@ fn the_main_checkouts_hook_leaves_a_worktree_with_its_own_install_to_that_instal
         );
     }
     // Only the worktree's own install registered a workspace.
-    let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
+    let workspaces: Vec<String> = f
+        .state()
+        .workspaces()
+        .keys()
+        .cloned()
+        .map(String::from)
+        .collect();
     assert_eq!(workspaces, ["tree"]);
 
     // Without an install of its own, the main checkout's hook still covers
@@ -905,7 +918,13 @@ fn codex_in_a_worktree_with_its_own_install_is_coordinated_by_the_main_checkouts
     assert_eq!(bob.coverage, "admitted", "{}", bob.stdout);
     // The session is registered under the worktree's own install, not under
     // a workspace derived from the main checkout's.
-    let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
+    let workspaces: Vec<String> = f
+        .state()
+        .workspaces()
+        .keys()
+        .cloned()
+        .map(String::from)
+        .collect();
     assert_eq!(workspaces, ["tree"]);
 
     // A conflicting edit from another Codex session in the worktree is refused.
@@ -978,7 +997,13 @@ fn an_unconfirmed_host_decides_in_a_worktree_with_its_own_install_rather_than_st
     retry["tool_use_id"] = json!("tool_0002");
     let held = f.run(vendor, &tree, &[], &retry);
     assert_eq!(held.coverage, "admitted", "{}", held.stdout);
-    let workspaces: Vec<String> = f.state().workspaces.into_keys().map(String::from).collect();
+    let workspaces: Vec<String> = f
+        .state()
+        .workspaces()
+        .keys()
+        .cloned()
+        .map(String::from)
+        .collect();
     assert_eq!(workspaces, ["tree"]);
     // Another session in the worktree is held off the file.
     install_hooks(&f, "claude-code", &tree);
@@ -1892,11 +1917,11 @@ fn presence_off_keeps_a_sessions_reads_searches_and_shell_paths_from_peers() {
     }
     let state = f.state();
     let carol = format!("claude-code.{CAROL}");
-    assert!(state.activity[&carol].looking.is_empty());
+    assert!(state.activity()[&carol].looking.is_empty());
     assert!(!state.presence()[&carol].shown);
     // Its own read is still a version for its stale checks.
     assert!(
-        state.activity[&carol]
+        state.activity()[&carol]
             .known
             .iter()
             .any(|k| k.path == "src/auth.rs")

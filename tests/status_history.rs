@@ -89,7 +89,7 @@ impl Fixture {
                     },
                 );
             }
-            store.state().generation
+            store.state().generation()
         };
         let mut connection = Connection::open(&path).unwrap();
         let transaction = connection.transaction().unwrap();
@@ -293,18 +293,18 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     let summary = summary
         .as_ref()
         .expect("a bounded status carries its summary");
-    let mut open: Vec<_> = state.leases.keys().cloned().collect();
+    let mut open: Vec<_> = state.leases().keys().cloned().collect();
     open.sort();
     assert_eq!(open, ["open-session-03", "open-session-41"]);
     assert!(
         state
-            .leases
+            .leases()
             .values()
             .all(|lease| lease.status == LeaseStatus::Active)
     );
-    assert!(state.workspaces.contains_key("w"));
-    assert!(state.sessions.contains_key("session-03"));
-    assert!(state.sessions.contains_key("session-41"));
+    assert!(state.workspaces().contains_key("w"));
+    assert!(state.sessions().contains_key("session-03"));
+    assert!(state.sessions().contains_key("session-41"));
     let counted: u64 = summary.closed_admissions.values().sum::<u64>() + summary.other_closed;
     assert_eq!(counted, (SESSIONS * PER_SESSION) as u64);
     assert_eq!(summary.closed_admissions.get("session-03"), Some(&200));
@@ -352,17 +352,17 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
         }
     }
     assert!(pages > 1, "10,000 admissions cannot fit one page");
-    assert_eq!(whole.leases.len(), SESSIONS * PER_SESSION + 2);
+    assert_eq!(whole.leases().len(), SESSIONS * PER_SESSION + 2);
     assert_eq!(
         whole
-            .leases
+            .leases()
             .values()
             .filter(|lease| lease.status == LeaseStatus::Completed)
             .count(),
         SESSIONS * PER_SESSION
     );
-    assert_eq!(whole.sessions.len(), SESSIONS);
-    assert!(whole.workspaces.contains_key("w"));
+    assert_eq!(whole.sessions().len(), SESSIONS);
+    assert!(whole.workspaces().contains_key("w"));
 
     // And through `status --all --json`, following the cursor.
     let mut leases = 0;
@@ -462,7 +462,7 @@ impl Fixture {
                 let outcome = store.execute(id, &command, &command, 1).unwrap().outcome;
                 assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
             }
-            store.state().generation
+            store.state().generation()
         };
         let mut connection = Connection::open(&path).unwrap();
         let transaction = connection.transaction().unwrap();
@@ -558,7 +558,7 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
     // And the pages put back exactly what the coordinator holds.
     let whole = client::full_state(&f.state_dir()).unwrap();
     assert_eq!(whole.auto_checks()["w"].argv, largest_auto_check());
-    let known = &whole.activity["big"].known;
+    let known = &whole.activity()["big"].known;
     assert_eq!(known.len(), 128);
     assert!(known.iter().all(|version| version.path.len() > 490));
 
@@ -609,7 +609,7 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     .unwrap();
     assert!(pages > 3, "the check was read in one page");
     assert_eq!(whole.auto_checks()["w"].argv, changed);
-    assert_eq!(whole.activity["big"].known.len(), 128);
+    assert_eq!(whole.activity()["big"].known.len(), 128);
 }
 
 /// A reader may ask for smaller pages (the MCP adapter does, since its reply
@@ -759,13 +759,13 @@ fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let (state, _) = client::status_from(&f.state_dir(), &["workspace_git"]).unwrap();
-        if state.workspace_git.contains_key("w") {
+        if state.workspace_git().contains_key("w") {
             break;
         }
         assert!(
             Instant::now() < deadline,
             "no scan completed: {:?}",
-            state.workspace_git
+            state.workspace_git()
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -851,9 +851,9 @@ fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
     let Outcome::Status { state, summary } = &response.outcome else {
         panic!("status failed: {:?}", response.outcome);
     };
-    assert_eq!(state.sessions.len(), 16);
-    assert_eq!(state.leases.len(), 16);
-    assert!(state.workspaces.contains_key("w"));
+    assert_eq!(state.sessions().len(), 16);
+    assert_eq!(state.leases().len(), 16);
+    assert!(state.workspaces().contains_key("w"));
     assert!(
         summary
             .as_ref()
@@ -874,7 +874,7 @@ fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
     assert!(text.contains("langspan workspace list"), "{text}");
     // A caller that needs every root reads them all back.
     let (whole, _) = client::status_from(&f.state_dir(), &["workspaces"]).unwrap();
-    assert_eq!(whole.workspaces.len(), 401);
+    assert_eq!(whole.workspaces().len(), 401);
 }
 
 #[test]

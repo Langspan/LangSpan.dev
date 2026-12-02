@@ -22,14 +22,14 @@ pub(super) struct InUse {
 impl InUse {
     pub(super) fn new(state: &langspan_core::State) -> Self {
         let bound: BTreeMap<String, PathBuf> = state
-            .workspaces
+            .workspaces()
             .values()
             .map(|workspace| (workspace.workspace_id.clone(), (&workspace.root).into()))
             .collect();
         InUse {
             roots: bound.values().cloned().collect(),
             hosts: state
-                .sessions
+                .sessions()
                 .keys()
                 .filter_map(|id| id.as_str().split_once('.').map(|(host, _)| host.to_owned()))
                 .collect(),

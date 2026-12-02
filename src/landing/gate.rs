@@ -331,12 +331,18 @@ pub struct GatedLanding {
     pub promotion: Option<AfterLand>,
 }
 
-/// `promote --merge` after a landing. A failure leaves the landing pushed.
+/// Promotion after a landing. A failure leaves the landing pushed.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AfterLand {
-    Promoted(Box<super::promote::Promotion>),
-    NotPromoted { error: String },
+    /// A follower carries it to the default branch in the background
+    /// (`follow`); its output is in `log`.
+    Following {
+        log: PathBuf,
+    },
+    NotPromoted {
+        error: String,
+    },
 }
 
 /// The top of the checkout at `root` and the ID of the workspace `state`
@@ -349,7 +355,7 @@ pub(super) fn registered(
     let top = crate::git::output(root, &["rev-parse", "--show-toplevel"], deadline, 4096)?;
     let root = std::fs::canonicalize(String::from_utf8_lossy(&top).trim())?;
     let workspace_id = state
-        .workspaces
+        .workspaces()
         .values()
         .find(|workspace| std::fs::canonicalize(&workspace.root).ok().as_ref() == Some(&root))
         .map(|workspace| workspace.workspace_id.clone())
@@ -657,14 +663,13 @@ fn land_in_batch(
     let landed = settled
         .iter()
         .any(|(_, landed)| matches!(landed, Landed::Landed { .. }));
-    let promotion = (config.promote && landed).then(|| {
-        match super::promote::promote(state_dir, root, true, false) {
-            Ok(promotion) => AfterLand::Promoted(Box::new(promotion)),
+    let promotion =
+        (config.promote && landed).then(|| match super::follow::start(state_dir, root) {
+            Ok(log) => AfterLand::Following { log },
             Err(error) => AfterLand::NotPromoted {
                 error: error.to_string(),
             },
-        }
-    });
+        });
     Ok((landing, closed, not_closed, promotion))
 }
 

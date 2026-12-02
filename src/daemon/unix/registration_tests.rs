@@ -178,7 +178,7 @@ fn a_worktree_joins_its_repository_as_it_registers() {
             },
         );
     }
-    let git_of = |store: &Store, id: &str| store.state().workspace_git.get(id).cloned();
+    let git_of = |store: &Store, id: &str| store.state().workspace_git().get(id).cloned();
     let main_git = git_of(&store, "main").expect("main's repository is recorded");
     let tree_git = git_of(&store, "tree").expect("tree's repository is recorded");
     // The ID the scan records, from the shared common directory.

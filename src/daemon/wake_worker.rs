@@ -88,11 +88,11 @@ impl Wakes {
         let Some(due) = due_wake(state, now_ms(), self.second.as_millis() as u64) else {
             return;
         };
-        let Some(root) = state.workspaces.get(&due.workspace_id) else {
+        let Some(root) = state.workspaces().get(&due.workspace_id) else {
             return;
         };
         let start = Start {
-            wake_id: format!("wake-{}-{}", state.generation, now_ms()),
+            wake_id: format!("wake-{}-{}", state.generation(), now_ms()),
             root: PathBuf::from(&root.root),
             due,
         };
@@ -105,7 +105,7 @@ impl Wakes {
 
 /// Marks wakes left open by an earlier coordinator run as interrupted.
 pub(super) fn record_interrupted(store: &mut crate::store::Store) {
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     let commands: Vec<_> = store
         .state()
         .wakes()

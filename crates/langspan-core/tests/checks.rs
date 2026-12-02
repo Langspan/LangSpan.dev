@@ -168,7 +168,7 @@ fn an_observed_file_change_makes_a_working_tree_check_stale_and_keeps_its_histor
         views(&mut state, Some('a'))[1],
         ("c1".into(), Applicability::Current)
     );
-    assert_eq!(state.checks["work"].len(), 2);
+    assert_eq!(state.checks()["work"].len(), 2);
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn failed_and_inconclusive_results_never_make_a_tree_ready_and_a_rerun_replaces_
     record(&mut state, "c3", 'a', CheckResult::Passed {}, vec![]);
     assert!(ready_for(&mut state, 'a').0);
     assert_eq!(
-        state.checks["work"].len(),
+        state.checks()["work"].len(),
         1,
         "one record per name and tree"
     );
@@ -429,7 +429,7 @@ fn the_newest_promotion_verdict_outlives_every_other_check() {
         check(&mut state, &format!("c{n}"), "test", 100 + n, passed());
     }
     let ids = |state: &State| -> Vec<String> {
-        state.checks["work"]
+        state.checks()["work"]
             .iter()
             .map(|record| record.check_id.clone())
             .collect()

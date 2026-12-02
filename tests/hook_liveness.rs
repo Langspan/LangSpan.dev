@@ -237,15 +237,19 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
         panic!("{}", String::from_utf8_lossy(&attached.stderr));
     }
     assert!(lists(&f.bobs_briefing(), &alice));
-    let leases_before = f.status().0.leases;
+    let leases_before = f.status().0.leases().clone();
     host.kill().unwrap();
     host.wait().unwrap();
     // The daemon probes about once a second.
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let (state, _) = f.status();
-        if state.session_liveness[&alice].status == LivenessStatus::Exited {
-            assert_eq!(state.leases, leases_before, "liveness changes no admission");
+        if state.session_liveness()[&alice].status == LivenessStatus::Exited {
+            assert_eq!(
+                *state.leases(),
+                leases_before,
+                "liveness changes no admission"
+            );
             break;
         }
         assert!(Instant::now() < deadline, "the exit was not observed");
@@ -288,7 +292,7 @@ fn a_probe_of_another_users_process_is_recorded_as_unknown() {
     );
     let (state, _) = f.status();
     assert_eq!(
-        state.session_liveness[&alice].status,
+        state.session_liveness()[&alice].status,
         LivenessStatus::Unknown
     );
     // Unknown is not exited: the session is still in a peer's briefing.

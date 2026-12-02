@@ -197,7 +197,7 @@ impl Store {
         wall_ms: u64,
     ) -> Option<Outcome> {
         if let Some(workspace_id) = workspace_id
-            && !self.state.workspaces.contains_key(workspace_id)
+            && !self.state.workspaces().contains_key(workspace_id)
         {
             return Some(Outcome::Error {
                 code: "unknown_workspace".into(),
@@ -317,12 +317,12 @@ impl Store {
             let (snapshot, _) = retention::snapshot(connection)?;
             (
                 snapshot
-                    .intents
+                    .intents()
                     .iter()
                     .map(|(session, intent)| (session.clone(), intent.workspace_id.clone()))
                     .collect(),
                 snapshot
-                    .sessions
+                    .sessions()
                     .iter()
                     .map(|(id, session)| (id.to_string(), session.workspace_id.clone()))
                     .collect(),
@@ -622,7 +622,7 @@ impl Store {
         after: u64,
         limit: u32,
     ) -> StoreResult<Outcome> {
-        if !self.state.workspaces.contains_key(workspace_id) {
+        if !self.state.workspaces().contains_key(workspace_id) {
             return Ok(Outcome::Error {
                 code: "unknown_workspace".into(),
                 message: "register this workspace before reading its changes".into(),

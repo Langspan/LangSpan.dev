@@ -1688,39 +1688,45 @@ mod tests {
         let mut state = State::default();
         state.set_generation(2);
         for (id, root) in [("outer", "/r"), ("inner", "/r/nested"), ("other", "/o")] {
-            state.workspaces.insert(
-                id.into(),
-                Workspace {
+            langspan_core::StatusRecord::Workspace {
+                key: id.into(),
+                workspace: Workspace {
                     workspace_id: id.into(),
                     root: root.into(),
                     verified_overlaps: Vec::new(),
                 },
-            );
+            }
+            .apply(&mut state)
+            .unwrap();
         }
         for (session, workspace, generation, last_ms) in [
             ("claude-code.a", "outer", 2, 1_000),
             ("codex.b", "inner", 2, 1_000),
             ("claude-code.old", "other", 1, 1_000),
         ] {
-            state.sessions.insert(
-                session.into(),
-                langspan_core::Session {
+            langspan_core::StatusRecord::Session {
+                key: session.into(),
+                session: langspan_core::Session {
                     session_id: session.into(),
                     workspace_id: workspace.into(),
                     generation,
                     parent: None,
                     headless: false,
                 },
-            );
-            state.activity.insert(
-                session.into(),
-                SessionActivity {
+            }
+            .apply(&mut state)
+            .unwrap();
+            langspan_core::StatusRecord::Activity {
+                key: session.into(),
+                activity: SessionActivity {
                     session_id: session.into(),
                     generation,
                     last_ms,
                     ..SessionActivity::default()
                 },
-            );
+            }
+            .apply(&mut state)
+            .unwrap();
         }
         state
     }
@@ -1731,9 +1737,13 @@ mod tests {
     fn a_view_that_left_workspaces_out_lists_every_tool() {
         use super::tool_list::hooks_reporting_in_view as reporting;
         use std::path::Path;
-        let mut state = hooked_state();
-        state.sessions.remove("codex.b");
-        state.activity.remove("codex.b");
+        // The state without session `codex.b`: its JSON form, less that
+        // session's entries.
+        let mut json = serde_json::to_value(hooked_state()).unwrap();
+        for field in ["sessions", "activity"] {
+            json[field].as_object_mut().unwrap().remove("codex.b");
+        }
+        let state: langspan_core::State = serde_json::from_value(json).unwrap();
         let nested = Path::new("/r/nested");
         let at = (2_000, super::HOOK_QUIET_MS);
         let (whole, whole_summary) = langspan_core::status_view(&state, 2_000);
@@ -1755,9 +1765,9 @@ mod tests {
         let (mut view, mut summary) = (whole.clone(), whole_summary.clone());
         // As if only leaving the nested workspace out made it fit.
         langspan_core::shrink_status(&mut view, &mut summary, |view, _| {
-            !view.workspaces.contains_key("inner")
+            !view.workspaces().contains_key("inner")
         });
-        assert!(view.sessions.contains_key("claude-code.a"));
+        assert!(view.sessions().contains_key("claude-code.a"));
         // The view alone would find the outer workspace's hooks reporting.
         assert!(super::hooks_reporting(
             &view,
@@ -1907,7 +1917,7 @@ mod tests {
             },
             at,
         );
-        assert_eq!(state.activity["claude-code.reader"].last_hook_ms, at);
+        assert_eq!(state.activity()["claude-code.reader"].last_hook_ms, at);
         assert!(reporting(
             &state,
             "claude-code",
@@ -1916,11 +1926,14 @@ mod tests {
             quiet
         ));
         // A prompt long ago, then only hook runs: still reporting.
-        state
-            .activity
-            .get_mut("claude-code.reader")
-            .unwrap()
-            .last_ms = 1;
+        let mut activity = state.activity()["claude-code.reader"].clone();
+        activity.last_ms = 1;
+        langspan_core::StatusRecord::Activity {
+            key: "claude-code.reader".into(),
+            activity,
+        }
+        .apply(&mut state)
+        .unwrap();
         assert!(reporting(
             &state,
             "claude-code",

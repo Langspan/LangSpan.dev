@@ -283,7 +283,7 @@ impl Fixture {
                 other => panic!("{other:?}"),
             };
             if state
-                .session_liveness
+                .session_liveness()
                 .get(&id(session))
                 .is_some_and(|liveness| liveness.status == langspan_core::LivenessStatus::Exited)
             {

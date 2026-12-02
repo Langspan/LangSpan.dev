@@ -22,7 +22,7 @@ const BUDGET: Duration = Duration::from_millis(500);
 pub(super) fn first_registration(state: &State, command: &Command) -> Option<String> {
     match command {
         Command::WorkspaceRegister { workspace_id, .. }
-            if !state.workspaces.contains_key(workspace_id) =>
+            if !state.workspaces().contains_key(workspace_id) =>
         {
             Some(workspace_id.clone())
         }
@@ -41,10 +41,10 @@ pub(super) fn observe_repository(store: &mut Store, registered: Option<String>, 
         return;
     };
     let state = store.state();
-    let Some(root) = state.workspaces.get(workspace_id).map(|w| w.root.clone()) else {
+    let Some(root) = state.workspaces().get(workspace_id).map(|w| w.root.clone()) else {
         return;
     };
-    if state.workspace_git.contains_key(workspace_id) {
+    if state.workspace_git().contains_key(workspace_id) {
         return;
     }
     let deadline = Instant::now() + BUDGET;
@@ -80,8 +80,8 @@ pub(super) fn observe_repository(store: &mut Store, registered: Option<String>, 
     };
     let id = format!(
         "register-git-{}-{now_ms}-{}",
-        state.generation,
-        state.workspaces.len()
+        state.generation(),
+        state.workspaces().len()
     );
     let failure = match store.execute(&id, &command, &command, now_ms) {
         Ok(Execution {

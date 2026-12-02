@@ -156,13 +156,11 @@ fn every_changed_identity_field_is_an_input_mismatch_without_changing_authority(
         );
         assert_eq!(relation(&outcome), "\"input_mismatch\"", "{field}");
         // The advisory record of touched paths may move; authority may not.
-        let mut authority = state.clone();
-        authority.activity = before.activity.clone();
         // Counted writes mark automatic-check reruns, and who wrote when
         // marks a check's comparison with its baseline; they grant nothing.
-        let derived = ["writes", "first_writes", "write_runs"];
+        let derived = ["activity", "writes", "first_writes", "write_runs"];
         assert_eq!(
-            without(&authority, &derived),
+            without(&state, &derived),
             without(&before, &derived),
             "a mismatch is evidence, never authority"
         );

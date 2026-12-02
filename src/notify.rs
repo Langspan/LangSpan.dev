@@ -366,7 +366,7 @@ pub fn session(session_id: &str) -> String {
 /// The workspace as a notice names it: its directory's name.
 fn workspace(state: &State, workspace_id: &str) -> String {
     let name = state
-        .workspaces
+        .workspaces()
         .get(workspace_id)
         .and_then(|workspace| Path::new(&workspace.root).file_name())
         .map(|name| name.to_string_lossy().into_owned())
@@ -473,7 +473,7 @@ pub fn notice_for(state: &State, event: &Event) -> Option<Notice> {
                 return None;
             };
             let workspace_id = state
-                .checks
+                .checks()
                 .iter()
                 .find(|(_, records)| {
                     records
@@ -484,7 +484,7 @@ pub fn notice_for(state: &State, event: &Event) -> Option<Notice> {
                 .or_else(|| {
                     session_ids
                         .first()
-                        .and_then(|id| state.sessions.get(id))
+                        .and_then(|id| state.sessions().get(id))
                         .map(|session| session.workspace_id.clone())
                 })?;
             let after = session_ids
@@ -506,7 +506,7 @@ pub fn notice_for(state: &State, event: &Event) -> Option<Notice> {
 
 /// The handoffs no session has taken up, by message ID.
 pub fn waiting_handoffs(state: &State) -> impl Iterator<Item = &Message> {
-    state.messages.values().flatten().filter(|message| {
+    state.messages().values().flatten().filter(|message| {
         matches!(message.to, Recipient::NextSession {}) && message.acknowledged.is_empty()
     })
 }
@@ -629,9 +629,9 @@ mod tests {
     #[test]
     fn a_record_reported_to_two_groups_of_sessions_raises_one_notice() {
         let mut state = State::default();
-        state.checks.insert(
-            "work".into(),
-            vec![langspan_core::CheckRecord {
+        langspan_core::StatusRecord::Check {
+            key: "work".into(),
+            check: langspan_core::CheckRecord {
                 check_id: "c1".into(),
                 workspace_id: "work".into(),
                 name: "tests".into(),
@@ -645,8 +645,10 @@ mod tests {
                 generation: 1,
                 changed_since: false,
                 symbol_findings: None,
-            }],
-        );
+            },
+        }
+        .apply(&mut state)
+        .unwrap();
         let report = |session: &str, check_id: &str| Event::CheckReported {
             session_ids: vec![session.into()],
             notice: langspan_core::CheckNotice {

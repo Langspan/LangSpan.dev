@@ -26,40 +26,46 @@ fn lease(id: &str, session: &str, status: LeaseStatus) -> Lease {
 }
 
 fn session(state: &mut State, id: &str, last_ms: Option<u64>) {
-    state.sessions.insert(
-        id.into(),
-        Session {
+    langspan_core::StatusRecord::Session {
+        key: id.into(),
+        session: Session {
             session_id: id.into(),
             workspace_id: "w".into(),
             generation: 2,
             parent: None,
             headless: false,
         },
-    );
+    }
+    .apply(state)
+    .unwrap();
     if let Some(last_ms) = last_ms {
-        state.activity.insert(
-            id.into(),
-            SessionActivity {
+        langspan_core::StatusRecord::Activity {
+            key: id.into(),
+            activity: SessionActivity {
                 session_id: id.into(),
                 generation: 2,
                 last_ms,
                 ..SessionActivity::default()
             },
-        );
+        }
+        .apply(state)
+        .unwrap();
     }
 }
 
 fn base() -> State {
     let mut state = State::default();
     state.set_generation(2);
-    state.workspaces.insert(
-        "w".into(),
-        Workspace {
+    langspan_core::StatusRecord::Workspace {
+        key: "w".into(),
+        workspace: Workspace {
             workspace_id: "w".into(),
             root: "/w".into(),
             verified_overlaps: Vec::new(),
         },
-    );
+    }
+    .apply(&mut state)
+    .unwrap();
     state
 }
 
@@ -74,10 +80,12 @@ fn the_view_lists_open_admissions_counts_closed_ones_and_hides_idle_sessions() {
     session(&mut state, "idle", Some(NOW - STATUS_RECENT_MS - 1));
     session(&mut state, "idle-holder", Some(NOW - STATUS_RECENT_MS - 1));
     session(&mut state, "just-registered", None);
-    state.leases.insert(
-        "open".into(),
-        lease("open", "idle-holder", LeaseStatus::Active),
-    );
+    langspan_core::StatusRecord::Lease {
+        key: "open".into(),
+        lease: lease("open", "idle-holder", LeaseStatus::Active),
+    }
+    .apply(&mut state)
+    .unwrap();
     for (index, status) in [
         LeaseStatus::Completed,
         LeaseStatus::Expired,
@@ -87,25 +95,32 @@ fn the_view_lists_open_admissions_counts_closed_ones_and_hides_idle_sessions() {
     .enumerate()
     {
         let id = format!("closed-{index}");
-        state.leases.insert(id.clone(), lease(&id, "idle", status));
+        langspan_core::StatusRecord::Lease {
+            key: id.clone(),
+            lease: lease(&id, "idle", status),
+        }
+        .apply(&mut state)
+        .unwrap();
     }
-    state.leases.insert(
-        "done".into(),
-        lease("done", "recent", LeaseStatus::Completed),
-    );
+    langspan_core::StatusRecord::Lease {
+        key: "done".into(),
+        lease: lease("done", "recent", LeaseStatus::Completed),
+    }
+    .apply(&mut state)
+    .unwrap();
 
     let (view, summary) = status_view(&state, NOW);
-    assert_eq!(view.leases.keys().collect::<Vec<_>>(), ["open"]);
+    assert_eq!(view.leases().keys().collect::<Vec<_>>(), ["open"]);
     assert_eq!(summary.closed_admissions["idle"], 3);
     assert_eq!(summary.closed_admissions["recent"], 1);
     assert_eq!(
-        view.sessions.keys().collect::<Vec<_>>(),
+        view.sessions().keys().collect::<Vec<_>>(),
         ["idle-holder", "just-registered", "recent"]
     );
-    assert!(!view.activity.contains_key("idle"));
+    assert!(!view.activity().contains_key("idle"));
     assert_eq!(summary.omitted_sessions, 1);
     assert!(summary.omitted.is_empty());
-    assert!(view.workspaces.contains_key("w"));
+    assert!(view.workspaces().contains_key("w"));
 }
 
 #[test]
@@ -114,7 +129,7 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
     for index in 0..400 {
         let id = format!("session-{index:03}");
         session(&mut state, &id, Some(NOW - index));
-        let activity = state.activity.get_mut(&id).unwrap();
+        let mut activity = state.activity()[&id].clone();
         activity.known = (0..20)
             .map(|file| KnownVersion {
                 path: format!("src/{id}/file-{file}.rs"),
@@ -126,17 +141,25 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
             path: format!("src/{id}/main.rs"),
             at_ms: NOW,
         }];
+        StatusRecord::Activity {
+            key: id.clone(),
+            activity,
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     for index in 0..40 {
         let id = format!("open-{index:02}");
-        state.leases.insert(
-            id.clone(),
-            lease(
+        langspan_core::StatusRecord::Lease {
+            key: id.clone(),
+            lease: lease(
                 &id,
                 &format!("session-{:03}", 399 - index),
                 LeaseStatus::Active,
             ),
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     for index in 0..64 {
         StatusRecord::Note {
@@ -166,7 +189,7 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
     });
     assert!(size(&view, &summary) <= 48 * 1024);
     assert_eq!(
-        view.leases.len(),
+        view.leases().len(),
         40,
         "open admissions are never shed first"
     );
@@ -174,15 +197,15 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
     assert!(summary.omitted.iter().any(|part| part == "activity.known"));
     assert!(summary.omitted.iter().any(|part| part == "notes"));
     assert!(summary.omitted_sessions > 0);
-    for lease in view.leases.values() {
+    for lease in view.leases().values() {
         assert!(
-            view.sessions.contains_key(&lease.session_id),
+            view.sessions().contains_key(&lease.session_id),
             "a session holding an open admission stays"
         );
     }
     // The least recently active go first.
-    assert!(!view.sessions.contains_key("session-359"));
-    assert!(view.workspaces.contains_key("w"));
+    assert!(!view.sessions().contains_key("session-359"));
+    assert!(view.workspaces().contains_key("w"));
 }
 
 /// Sixteen sessions in one checkout, each holding an admission and told a
@@ -192,24 +215,36 @@ fn shared_checkout() -> State {
     for index in 0..16u64 {
         let id = format!("session-{index:02}");
         session(&mut state, &id, Some(NOW - index));
-        state.activity.get_mut(&id).unwrap().inflight_told = (0..1024)
+        let mut activity = state.activity()[&id].clone();
+        activity.inflight_told = (0..1024)
             .map(|signature| format!("{signature:064x}"))
             .collect();
+        StatusRecord::Activity {
+            key: id.clone(),
+            activity,
+        }
+        .apply(&mut state)
+        .unwrap();
         let lease_id = format!("open-{index:02}");
-        state
-            .leases
-            .insert(lease_id.clone(), lease(&lease_id, &id, LeaseStatus::Active));
+        langspan_core::StatusRecord::Lease {
+            key: lease_id.clone(),
+            lease: lease(&lease_id, &id, LeaseStatus::Active),
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     for index in 0..300 {
         let id = format!("old-worktree-{index:03}");
-        state.workspaces.insert(
-            id.as_str().into(),
-            Workspace {
+        langspan_core::StatusRecord::Workspace {
+            key: id.as_str().into(),
+            workspace: Workspace {
                 workspace_id: id.as_str().into(),
                 root: format!("/Users/someone/worktrees/{id}"),
                 verified_overlaps: Vec::new(),
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
         langspan_core::apply(
             &mut state,
             &langspan_core::Event::DiskObserved {
@@ -229,7 +264,12 @@ fn shared_checkout() -> State {
             },
         )
         .unwrap();
-        state.scan_coverage.insert(id, Default::default());
+        langspan_core::StatusRecord::ScanCoverage {
+            key: id,
+            coverage: Default::default(),
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     state
 }
@@ -246,18 +286,22 @@ fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
         size(state, summary) <= 48 * 1024
     });
     assert!(size(&view, &summary) <= 48 * 1024);
-    assert_eq!(view.sessions.len(), 16, "every session holding work stays");
-    assert_eq!(view.leases.len(), 16);
+    assert_eq!(
+        view.sessions().len(),
+        16,
+        "every session holding work stays"
+    );
+    assert_eq!(view.leases().len(), 16);
     assert_eq!(summary.omitted_open, 0);
-    assert_eq!(view.workspaces.keys().collect::<Vec<_>>(), ["w"]);
-    assert!(view.writes().is_empty() && view.scan_coverage.is_empty());
+    assert_eq!(view.workspaces().keys().collect::<Vec<_>>(), ["w"]);
+    assert!(view.writes().is_empty() && view.scan_coverage().is_empty());
     for part in ["activity.inflight_told", "workspaces"] {
         assert!(summary.omitted.iter().any(|name| name == part), "{part}");
     }
 
     // A caller that needs every workspace reads them back.
     langspan_core::restore_status(&mut view, &mut summary, &state, &["workspaces"]);
-    assert_eq!(view.workspaces.len(), 301);
+    assert_eq!(view.workspaces().len(), 301);
     assert_eq!(view.writes().len(), 300);
     assert!(!summary.omitted.iter().any(|name| name == "workspaces"));
 }
@@ -269,9 +313,9 @@ fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
     // sixteen cannot fit one frame.
     for index in 0..16u64 {
         let id = format!("session-{index:02}");
-        state.intents.insert(
-            id.clone(),
-            langspan_core::Intent {
+        langspan_core::StatusRecord::Intent {
+            key: id.clone(),
+            intent: langspan_core::Intent {
                 session_id: id.clone(),
                 workspace_id: "w".into(),
                 paths: (0..64)
@@ -283,7 +327,9 @@ fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
                 reads: Vec::new(),
                 parts: Vec::new(),
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     let (mut view, mut summary) = status_view(&state, NOW);
     shrink_status(&mut view, &mut summary, |state, summary| {
@@ -291,13 +337,13 @@ fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
     });
     assert!(size(&view, &summary) <= 48 * 1024);
     assert!(summary.omitted_open > 0);
-    assert!(!view.sessions.is_empty());
-    assert_eq!(summary.omitted_sessions, 16 - view.sessions.len() as u64);
+    assert!(!view.sessions().is_empty());
+    assert_eq!(summary.omitted_sessions, 16 - view.sessions().len() as u64);
     // The most recently active stay: session-00 was seen last.
-    assert!(view.sessions.contains_key("session-00"));
-    assert!(!view.sessions.contains_key("session-15"));
-    for id in view.intents.keys() {
-        assert!(view.sessions.contains_key(id.as_str()), "{id}");
+    assert!(view.sessions().contains_key("session-00"));
+    assert!(!view.sessions().contains_key("session-15"));
+    for id in view.intents().keys() {
+        assert!(view.sessions().contains_key(id.as_str()), "{id}");
     }
 }
 
@@ -307,10 +353,12 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
     for index in 0..5 {
         let id = format!("s{index}");
         session(&mut state, &id, Some(NOW));
-        state.leases.insert(
-            format!("l{index}"),
-            lease(&format!("l{index}"), &id, LeaseStatus::Completed),
-        );
+        langspan_core::StatusRecord::Lease {
+            key: format!("l{index}"),
+            lease: lease(&format!("l{index}"), &id, LeaseStatus::Completed),
+        }
+        .apply(&mut state)
+        .unwrap();
     }
     for workspace in ["a", "b:c", "w"] {
         for index in 0..3 {
@@ -346,7 +394,12 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
         .into_iter()
         .collect(),
     );
-    state.test_learning.insert("w".into(), learning);
+    langspan_core::StatusRecord::TestLearning {
+        key: "w".into(),
+        learning,
+    }
+    .apply(&mut state)
+    .unwrap();
     let all: Vec<(String, StatusRecord)> = status_records(&state, None)
         .unwrap()
         .1
@@ -366,7 +419,7 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
         assert_eq!(rest, expected, "resuming after record {split}");
     }
     let mut rebuilt = State::default();
-    rebuilt.set_generation(state.generation);
+    rebuilt.set_generation(state.generation());
     for (_, record) in all {
         record.apply(&mut rebuilt).unwrap();
     }
@@ -423,7 +476,7 @@ fn paged_records_carry_adoptions_so_the_whole_state_rebuilds_them() {
     .apply(&mut state)
     .unwrap();
     let mut rebuilt = State::default();
-    rebuilt.set_generation(state.generation);
+    rebuilt.set_generation(state.generation());
     for (_, record) in status_records(&state, None).unwrap().1 {
         record.apply(&mut rebuilt).unwrap();
     }
@@ -456,10 +509,13 @@ fn a_session_that_adopted_many_ended_sessions_still_gets_a_bounded_status() {
     });
     assert!(size(&view, &summary) <= 48 * 1024);
     assert!(summary.omitted.iter().any(|part| part == "adoptions"));
-    assert!(view.sessions.contains_key("adopter"));
+    assert!(view.sessions().contains_key("adopter"));
 
     // Restored, it holds only the adoptions of sessions still in the view.
-    view.sessions.remove("adopter");
+    // The view without session `adopter`: its JSON form, less that session.
+    let mut json = serde_json::to_value(&view).unwrap();
+    json["sessions"].as_object_mut().unwrap().remove("adopter");
+    let mut view: State = serde_json::from_value(json).unwrap();
     session(&mut view, "other", Some(NOW));
     StatusRecord::Adoption {
         key: "ended-other".into(),

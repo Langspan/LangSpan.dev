@@ -82,7 +82,7 @@ pub(super) fn since_ms(connection: &Connection) -> StoreResult<Option<u64>> {
 /// with how a person would name it. A snapshot never cuts inside one.
 fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
     let mut open = BTreeMap::new();
-    for lease in state.leases.values() {
+    for lease in state.leases().values() {
         if lease.status == LeaseStatus::Active {
             open.insert(
                 ("lease", lease.lease_id.clone()),
@@ -105,7 +105,7 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
             format!("the landing {} waiting for {}", waiter.ticket, waiter.onto),
         );
     }
-    for message in state.messages.values().flatten() {
+    for message in state.messages().values().flatten() {
         open.insert(
             ("message", message.message_id.clone()),
             format!("the pending message {}", message.message_id),

@@ -205,8 +205,8 @@ proptest! {
                     210,
                 );
             }
-            let task_a = h.state.activity.get("s-a").and_then(|a| a.summary.as_deref());
-            let task_b = h.state.activity.get("s-b").and_then(|a| a.summary.as_deref());
+            let task_a = h.state.activity().get("s-a").and_then(|a| a.summary.as_deref());
+            let task_b = h.state.activity().get("s-b").and_then(|a| a.summary.as_deref());
             prop_assert_ne!(task_a, task_b, "differing live prompts got same task line");
         }
     }
@@ -598,7 +598,7 @@ proptest! {
         // Before confirmation, none of the newly shown keys are recorded as told.
         let told_before: BTreeSet<u64> = h
             .state
-            .activity
+            .activity()
             .get("me")
             .map(|a| a.told.iter().copied().collect())
             .unwrap_or_default();
@@ -630,7 +630,7 @@ proptest! {
         );
         let told_after_subset: BTreeSet<u64> = h
             .state
-            .activity
+            .activity()
             .get("me")
             .map(|a| a.told.iter().copied().collect())
             .unwrap_or_default();

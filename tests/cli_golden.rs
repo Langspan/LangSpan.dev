@@ -152,6 +152,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["demo", "--state-dir", "elsewhere"],
     &["demo", "--limit", "5"],
     &["dashboard", "--listen", "nowhere"],
+    &["dashboard", "--allow-host", "https://bad.invalid"],
     &["dashboard", "--json"],
     &["mcp", "--tools", "some"],
     &["mcp", "--tools", "hooked"],

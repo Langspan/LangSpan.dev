@@ -256,7 +256,7 @@ fn a_store_written_before_automatic_checks_still_opens() {
                   "activity":{"alice":{"session_id":"alice","generation":3,"last_ms":1}}}"#;
     let state: State = serde_json::from_str(old).unwrap();
     assert!(state.auto_checks().is_empty() && state.check_notices().is_empty());
-    assert!(!state.activity["alice"].wrote_since_boundary);
+    assert!(!state.activity()["alice"].wrote_since_boundary);
 }
 
 #[test]
@@ -297,8 +297,8 @@ fn a_reported_result_is_a_check_record_and_is_delivered_once_to_each_session() {
         "{outcome:?}"
     );
     // Ordinary evidence about that exact tree.
-    assert_eq!(state.checks["work"][0].check_id, "auto-1");
-    assert_eq!(state.checks["work"][0].tree_oid, "a".repeat(40));
+    assert_eq!(state.checks()["work"][0].check_id, "auto-1");
+    assert_eq!(state.checks()["work"][0].tree_oid, "a".repeat(40));
     // A look from outside delivers nothing.
     let look = run(
         &mut state,
@@ -344,7 +344,7 @@ fn a_report_names_only_sessions_of_the_checked_workspace_and_a_bounded_tail() {
         );
     }
     assert!(
-        state.checks.is_empty(),
+        state.checks().is_empty(),
         "the record and its report are one decision"
     );
 }
@@ -393,9 +393,9 @@ fn several_waiting_results_are_delivered_one_per_briefing_newest_first() {
 #[test]
 fn a_boundary_neither_revives_an_ended_session_nor_creates_its_activity() {
     let mut state = ready();
-    assert!(!state.activity.contains_key("bob"));
+    assert!(!state.activity().contains_key("bob"));
     batch(&mut state, "bob", "b0");
-    assert!(!state.activity.contains_key("bob"));
+    assert!(!state.activity().contains_key("bob"));
     write(&mut state, "alice", "w1", "a.rs", ToolResult::Succeeded);
     run(
         &mut state,
@@ -407,7 +407,7 @@ fn a_boundary_neither_revives_an_ended_session_nor_creates_its_activity() {
         8,
     );
     stop(&mut state, "alice", "s1");
-    assert!(state.activity["alice"].ended);
+    assert!(state.activity()["alice"].ended);
 }
 
 #[test]

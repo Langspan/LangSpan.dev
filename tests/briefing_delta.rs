@@ -95,7 +95,7 @@ impl Fixture {
     /// first briefing, so that a scan finishing mid-test is not news.
     fn wait_for_repository(&self) {
         let deadline = Instant::now() + Duration::from_secs(20);
-        while self.state().workspace_git.is_empty() {
+        while self.state().workspace_git().is_empty() {
             assert!(Instant::now() < deadline, "the repository was not observed");
             std::thread::sleep(Duration::from_millis(50));
         }

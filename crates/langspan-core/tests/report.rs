@@ -774,7 +774,7 @@ fn a_session_registered_again_elsewhere_keeps_its_earlier_events_in_its_old_work
         },
         START + 3 * MINUTE,
     );
-    assert_eq!(log.state.sessions[alice].workspace_id, "elsewhere");
+    assert_eq!(log.state.sessions()[alice].workspace_id, "elsewhere");
     log.prompt(alice, START + 4 * MINUTE);
     log.source(alice, "src/main.rs", present('b'), SourceOrigin::Read);
 

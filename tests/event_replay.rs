@@ -405,8 +405,8 @@ fn a_named_session_is_not_told_of_work_from_before_a_restart() {
     run.execute(&path, &mut store, "b", session("codex.bob"));
     drop(store);
     let (at, state) = state_at(&path, None).unwrap();
-    assert!(state.sessions.contains_key("claude-code.alice"));
-    assert!(!state.intents.is_empty());
+    assert!(state.sessions().contains_key("claude-code.alice"));
+    assert!(!state.intents().is_empty());
     let told = Told::of(&state, at, Some("codex.bob")).unwrap();
     assert_eq!(
         told.text(),
@@ -433,7 +433,7 @@ fn what_a_session_was_told_is_its_peers_admissions_intents_notes_and_messages() 
     let (&at, _) = run
         .0
         .iter()
-        .find(|(_, state)| state.messages.values().any(|held| !held.is_empty()))
+        .find(|(_, state)| state.messages().values().any(|held| !held.is_empty()))
         .unwrap();
     let (at, state) = state_at(&directory.store(), Some(at)).unwrap();
     let told = Told::of(&state, at, Some("codex.bob")).unwrap();

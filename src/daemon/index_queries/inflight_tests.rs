@@ -40,33 +40,39 @@ fn a_worktree_without_a_first_scan_makes_the_briefing_partial() {
     let mut index = crate::graph::Index::open(&directory.join("graph.sqlite3")).unwrap();
     let mut state = State::default();
     for (id, root) in [("main", &main), ("tree", &tree)] {
-        state.workspaces.insert(
-            id.into(),
-            langspan_core::Workspace {
+        langspan_core::StatusRecord::Workspace {
+            key: id.into(),
+            workspace: langspan_core::Workspace {
                 workspace_id: id.into(),
                 root: root.to_str().unwrap().into(),
                 verified_overlaps: Vec::new(),
             },
-        );
-        state.workspace_git.insert(
-            id.into(),
-            langspan_core::WorkspaceGit {
+        }
+        .apply(&mut state)
+        .unwrap();
+        langspan_core::StatusRecord::WorkspaceGit {
+            key: id.into(),
+            git: langspan_core::WorkspaceGit {
                 workspace_id: id.into(),
                 repository_id: "repository".into(),
                 branch_ref: None,
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
     }
-    state.sessions.insert(
-        "alice".into(),
-        langspan_core::Session {
+    langspan_core::StatusRecord::Session {
+        key: "alice".into(),
+        session: langspan_core::Session {
             session_id: "alice".into(),
             workspace_id: "main".into(),
             generation: 0,
             parent: None,
             headless: false,
         },
-    );
+    }
+    .apply(&mut state)
+    .unwrap();
     let concerned = ["src/a.rs".to_owned()].into();
     let partial = |index: &crate::graph::Index, state: &State| {
         let (found, partial) = brief_inflight(index, state, "alice", "main", &concerned).unwrap();
@@ -80,7 +86,14 @@ fn a_worktree_without_a_first_scan_makes_the_briefing_partial() {
     assert!(!partial(&index, &state), "both scanned");
     // A checkout with no other worktree misses nothing in flight,
     // scanned or not.
-    state.workspace_git.remove("tree");
+    // The state without the worktree's Git record: its JSON form, less that
+    // entry.
+    let mut json = serde_json::to_value(&state).unwrap();
+    json["workspace_git"]
+        .as_object_mut()
+        .unwrap()
+        .remove("tree");
+    let state: State = serde_json::from_value(json).unwrap();
     let solo = crate::graph::Index::open(&directory.join("solo.sqlite3")).unwrap();
     assert!(!partial(&solo, &state));
     drop((index, solo));
@@ -187,33 +200,39 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
 
     let mut state = State::default();
     for (id, root) in [("main", &main), ("tree", &tree)] {
-        state.workspaces.insert(
-            id.into(),
-            langspan_core::Workspace {
+        langspan_core::StatusRecord::Workspace {
+            key: id.into(),
+            workspace: langspan_core::Workspace {
                 workspace_id: id.into(),
                 root: root.to_str().unwrap().into(),
                 verified_overlaps: Vec::new(),
             },
-        );
-        state.workspace_git.insert(
-            id.into(),
-            langspan_core::WorkspaceGit {
+        }
+        .apply(&mut state)
+        .unwrap();
+        langspan_core::StatusRecord::WorkspaceGit {
+            key: id.into(),
+            git: langspan_core::WorkspaceGit {
                 workspace_id: id.into(),
                 repository_id: "repository".into(),
                 branch_ref: None,
             },
-        );
+        }
+        .apply(&mut state)
+        .unwrap();
     }
-    state.sessions.insert(
-        "alice".into(),
-        langspan_core::Session {
+    langspan_core::StatusRecord::Session {
+        key: "alice".into(),
+        session: langspan_core::Session {
             session_id: "alice".into(),
             workspace_id: "main".into(),
             generation: 0,
             parent: None,
             headless: false,
         },
-    );
+    }
+    .apply(&mut state)
+    .unwrap();
 
     let concerned = ["src/a.rs".to_owned()].into();
     let (found, partial) = brief_inflight(&index, &state, "alice", "main", &concerned).unwrap();

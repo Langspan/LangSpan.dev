@@ -19,7 +19,7 @@ pub(in crate::daemon) fn checked_calls(
     request_id: String,
     command: &Command,
 ) -> Response {
-    let generation = store.state().generation;
+    let generation = store.state().generation();
     let Command::CheckCalls {
         session_id,
         calls,
@@ -196,34 +196,40 @@ mod tests {
     fn state(roots: &[(&str, &Path)]) -> State {
         let mut state = State::default();
         for (id, root) in roots {
-            state.workspaces.insert(
-                (*id).into(),
-                langspan_core::Workspace {
+            langspan_core::StatusRecord::Workspace {
+                key: (*id).into(),
+                workspace: langspan_core::Workspace {
                     workspace_id: (*id).into(),
                     root: root.to_str().unwrap().into(),
                     verified_overlaps: Vec::new(),
                 },
-            );
-            state.workspace_git.insert(
-                (*id).into(),
-                langspan_core::WorkspaceGit {
+            }
+            .apply(&mut state)
+            .unwrap();
+            langspan_core::StatusRecord::WorkspaceGit {
+                key: (*id).into(),
+                git: langspan_core::WorkspaceGit {
                     workspace_id: (*id).into(),
                     repository_id: "repository".into(),
                     branch_ref: None,
                 },
-            );
+            }
+            .apply(&mut state)
+            .unwrap();
         }
         for (session, workspace) in [("alice", "main"), ("bob", "tree")] {
-            state.sessions.insert(
-                session.into(),
-                langspan_core::Session {
+            langspan_core::StatusRecord::Session {
+                key: session.into(),
+                session: langspan_core::Session {
                     session_id: session.into(),
                     workspace_id: workspace.into(),
                     generation: 0,
                     parent: None,
                     headless: false,
                 },
-            );
+            }
+            .apply(&mut state)
+            .unwrap();
         }
         state
     }
@@ -304,10 +310,24 @@ mod tests {
                 .is_empty()
         );
         // An ended session is not named; its worktree's callers still are.
-        state.activity.entry("bob".into()).or_default().ended = true;
+        let mut activity = state.activity().get("bob").cloned().unwrap_or_default();
+        activity.ended = true;
+        langspan_core::StatusRecord::Activity {
+            key: "bob".into(),
+            activity,
+        }
+        .apply(&mut state)
+        .unwrap();
         assert_eq!(found(&index, &state)[0].sessions, Vec::<String>::new());
         // A worktree of another repository is not read.
-        state.workspace_git.get_mut("tree").unwrap().repository_id = "other".into();
+        let mut git = state.workspace_git()["tree"].clone();
+        git.repository_id = "other".into();
+        langspan_core::StatusRecord::WorkspaceGit {
+            key: "tree".into(),
+            git,
+        }
+        .apply(&mut state)
+        .unwrap();
         assert!(found(&index, &state).is_empty());
     }
 

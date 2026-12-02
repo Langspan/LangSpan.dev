@@ -94,7 +94,7 @@ pub(super) fn red(
 ) -> Result<Option<String>, crate::Error> {
     let mut newest = None;
     for record in state
-        .checks
+        .checks()
         .values()
         .filter_map(|records| records.iter().find(|r| r.name == PROMOTION_CHECK))
     {

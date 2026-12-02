@@ -66,7 +66,7 @@ impl Relay {
         };
         let pending = Pending {
             process: state
-                .session_liveness
+                .session_liveness()
                 .get(&recipient)
                 .map(|l| l.process.clone()),
             recipient,

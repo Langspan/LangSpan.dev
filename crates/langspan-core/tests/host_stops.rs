@@ -150,7 +150,7 @@ fn a_stop_releases_only_the_sessions_own_open_tool_admissions() {
             },
         ]
     );
-    let status = |id: &str| state.leases[id].status.clone();
+    let status = |id: &str| state.leases()[id].status.clone();
     assert_eq!(status("alice-open"), LeaseStatus::Completed);
     assert_eq!(status("alice-manual"), LeaseStatus::Active);
     assert_eq!(status("bob-open"), LeaseStatus::Active);
@@ -291,7 +291,7 @@ fn a_tool_batch_is_recorded_with_the_operations_it_contained() {
 
 fn limited(state: &State, session: &str) -> Option<langspan_core::Limited> {
     state
-        .activity
+        .activity()
         .get(session)
         .and_then(|activity| activity.limited.clone())
 }
@@ -332,7 +332,10 @@ fn a_stop_on_a_rate_limit_marks_the_session_limited_and_keeps_its_intent() {
     let mark = limited(&state, "alice").expect("limited");
     assert_eq!(mark.kind, langspan_core::LimitKind::RateLimit);
     assert_eq!(mark.at_ms, 50);
-    assert!(state.intents.contains_key("alice"), "the intent stays set");
+    assert!(
+        state.intents().contains_key("alice"),
+        "the intent stays set"
+    );
     assert_eq!(limited(&state, "bob"), None);
 }
 

@@ -7,29 +7,35 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn check(rows: &[(u8, &str)]) {
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    state.workspaces.insert(
-        "w".into(),
-        Workspace {
+    langspan_core::StatusRecord::Workspace {
+        key: "w".into(),
+        workspace: Workspace {
             workspace_id: "w".into(),
             root: "/project".into(),
             verified_overlaps: vec![],
         },
-    );
+    }
+    .apply(&mut state)
+    .unwrap();
     let mut open = BTreeSet::new();
     let mut closed = BTreeMap::<String, usize>::new();
     for (index, &(owner, disposition)) in rows.iter().enumerate() {
         let id = format!("lease-{index}");
         let session = format!("session-{owner}");
-        state
-            .sessions
-            .entry(session.clone().into())
-            .or_insert_with(|| Session {
-                session_id: session.clone(),
-                workspace_id: "w".into(),
-                generation: 1,
-                parent: None,
-                headless: false,
-            });
+        if !state.sessions().contains_key(session.as_str()) {
+            langspan_core::StatusRecord::Session {
+                key: session.clone(),
+                session: Session {
+                    session_id: session.clone(),
+                    workspace_id: "w".into(),
+                    generation: 1,
+                    parent: None,
+                    headless: false,
+                },
+            }
+            .apply(&mut state)
+            .unwrap();
+        }
         // Read the stable wire fields so older records exercise their defaults.
         let lease = serde_json::from_value(json!({
             "generation": 1, "lease_id": id, "session_id": session, "workspace_id": "w",
@@ -37,7 +43,12 @@ pub(super) fn check(rows: &[(u8, &str)]) {
             "paths": [format!("src/{index}.rs")], "status": disposition,
         }))
         .unwrap();
-        state.leases.insert(id.clone(), lease);
+        langspan_core::StatusRecord::Lease {
+            key: id.clone(),
+            lease,
+        }
+        .apply(&mut state)
+        .unwrap();
         if disposition == "active" {
             open.insert(id);
         } else {

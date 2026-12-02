@@ -54,7 +54,7 @@ fn read_file(state_dir: &Path, root: &Path, call: &str) -> String {
 fn scanned(state_dir: &Path, workspace_id: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !langspan::client::status_from(state_dir, &["workspace_git"])
-        .is_ok_and(|(state, _)| state.workspace_git.contains_key(workspace_id))
+        .is_ok_and(|(state, _)| state.workspace_git().contains_key(workspace_id))
     {
         assert!(
             std::time::Instant::now() < deadline,
@@ -183,7 +183,7 @@ fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
     assert!(view.refused_roots.is_empty(), "{:?}", view.refused_roots);
     let (state, _) = langspan::client::status_from(&state_dir, &["workspaces"]).unwrap();
     assert_eq!(
-        Path::new(&state.workspaces["shared"].root),
+        Path::new(&state.workspaces()["shared"].root),
         new.as_path(),
         "the ID is bound to the new worktree"
     );

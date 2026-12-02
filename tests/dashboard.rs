@@ -188,11 +188,25 @@ fn send(port: u16, request: &[u8]) -> Http {
     }
 }
 
-/// `body` without the SVG namespace URI, which names the element type for
-/// `createElementNS` and is never fetched, so that a check for external
-/// loads sees only real ones.
-fn without_svg_namespace(body: &str) -> String {
-    body.replace("'http://www.w3.org/2000/svg'", "''")
+/// `body` without the SVG namespace URI (which names the element type for
+/// `createElementNS` and is never fetched) and without the fixed same-origin
+/// home-screen asset links, so that a check for external loads sees only
+/// unexpected ones.
+fn without_known_static_refs(body: &str) -> String {
+    let mut cleaned = body.replace("'http://www.w3.org/2000/svg'", "''");
+    for allowed in [
+        "href=\"/manifest.webmanifest\"",
+        "href=\"/icon.svg\"",
+        "href=\"/icon-512.png\"",
+        "href=\"/apple-touch-icon.png\"",
+    ] {
+        assert!(
+            cleaned.contains(allowed),
+            "missing static asset link {allowed}"
+        );
+        cleaned = cleaned.replace(allowed, "");
+    }
+    cleaned
 }
 
 fn get(port: u16, target: &str, extra: &str) -> Http {
@@ -288,10 +302,14 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     assert!(!policy.contains("unsafe"), "{policy}");
     assert!(page.headers.contains("x-frame-options: deny"));
     assert!(page.headers.contains("referrer-policy: no-referrer"));
-    let html = &without_svg_namespace(&page.body);
+    let html = &without_known_static_refs(&page.body);
     assert!(
         !html.contains("langspan-demo-scenes-v1"),
         "the live page never loads the demo scenes"
+    );
+    assert!(
+        !page.body.contains(&token),
+        "the served HTML never embeds the access token"
     );
     for external in [
         "http:", "https:", "//cdn", "src=", "href=", "url(", "@import",
@@ -453,7 +471,7 @@ fn the_demo_is_labeled_simulated_and_serves_no_coordinator_state() {
     assert!(!page.body.contains("real task line"));
     for external in ["http:", "https:", "src=", "href=", "url(", "innerHTML"] {
         assert!(
-            !without_svg_namespace(&page.body).contains(external),
+            !without_known_static_refs(&page.body).contains(external),
             "the demo page holds {external}"
         );
     }
@@ -670,7 +688,9 @@ fn the_served_page_draws_the_live_view_from_a_real_hold() {
         .find_map(|line| line.strip_prefix("content-security-policy: "))
         .unwrap();
     assert_eq!(csp.matches("'sha256-").count(), 2, "{csp}");
-    assert!(csp.contains("img-src 'none'"), "{csp}");
+    assert!(csp.contains("img-src 'self'"), "{csp}");
+    assert!(csp.contains("manifest-src 'self'"), "{csp}");
+    assert!(!csp.contains("data:"), "{csp}");
 
     let header = format!("X-LangSpan-Token: {token}\r\n");
     let reply = get(port, "/api/events?after=0&limit=1000", &header);
@@ -759,4 +779,291 @@ fn the_served_page_offers_moments_from_a_real_hold() {
     assert!(held["seq"].as_u64().is_some(), "{held}");
     assert_eq!(held["refusal"], "conflict", "{held}");
     assert!(held["peer_session_id"].is_string(), "{held}");
+}
+
+/// Send raw bytes and return status, lowercased headers and raw body bytes
+/// (for binary PNG icon checks).
+fn send_bytes(port: u16, request: &[u8]) -> (u16, String, Vec<u8>) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream.write_all(request).unwrap();
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).unwrap();
+    let split = bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("HTTP response header terminator");
+    let headers = String::from_utf8(bytes[..split].to_vec()).unwrap();
+    let status = headers[9..12].parse().unwrap();
+    (
+        status,
+        headers.to_ascii_lowercase(),
+        bytes[split + 4..].to_vec(),
+    )
+}
+
+fn start_dashboard_with(f: &mut Fixture, extra: &[&str]) -> (u16, String) {
+    let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
+        .arg(f.state_dir())
+        .args(extra)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    f.dashboard = Some(child);
+    let url = line.trim();
+    let rest = url.strip_prefix("http://127.0.0.1:").expect(url);
+    let (port, query) = rest.split_once('/').unwrap();
+    let token = query.strip_prefix("?t=").unwrap();
+    assert_eq!(token.len(), 64, "a 256-bit token in hex: {url}");
+    (port.parse().unwrap(), token.into())
+}
+
+#[test]
+fn allow_host_accepts_named_proxy_host_and_rejects_other_hosts() {
+    let mut f = Fixture::new();
+    f.start_daemon();
+    let (port, token) = start_dashboard_with(
+        &mut f,
+        &[
+            "--allow-host",
+            "Mac.Tailnet.Invalid",
+            "--allow-host",
+            "proxy.internal.invalid:8443",
+        ],
+    );
+    let ask = |host: &str, path: &str| {
+        send(
+            port,
+            format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nX-LangSpan-Token: {token}\r\n\r\n")
+                .as_bytes(),
+        )
+    };
+    // Loopback continues to work alongside the named proxy hosts.
+    assert_eq!(ask(&format!("127.0.0.1:{port}"), "/api/state").status, 200);
+    assert_eq!(ask("mac.tailnet.invalid", "/api/state").status, 200);
+    assert_eq!(ask("MAC.TAILNET.INVALID", "/").status, 200);
+    assert_eq!(ask("proxy.internal.invalid:8443", "/api/state").status, 200);
+
+    // Wrong port, spoofed host and malformed host are all refused.
+    for rejected in [
+        "mac.tailnet.invalid:8443",
+        "proxy.internal.invalid",
+        "proxy.internal.invalid:7311",
+        "evil.invalid",
+        "mac.tailnet.invalid/path",
+    ] {
+        assert_eq!(
+            ask(rejected, "/api/state").status,
+            421,
+            "Host {rejected} should be refused"
+        );
+    }
+
+    // Invalid --allow-host CLI values fail before listening.
+    for bad in ["https://mac.tailnet.invalid", "*.tailnet.invalid", ""] {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args([
+                "dashboard",
+                "--listen",
+                "127.0.0.1:0",
+                "--allow-host",
+                bad,
+                "--state-dir",
+            ])
+            .arg(f.state_dir())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "accepted {bad:?}");
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--allow-host"));
+    }
+}
+
+#[test]
+fn token_file_reuses_owner_only_token_across_restarts_and_refuses_unsafe_files() {
+    use std::os::unix::fs::symlink;
+
+    let mut f = Fixture::new();
+    f.start_daemon();
+    let token_path = f.base.join("tokens/dashboard.token");
+    let token_arg = token_path.to_str().unwrap();
+
+    // First run creates an owner-only 0600 token file and prints its token.
+    let (port1, token1) = start_dashboard_with(&mut f, &["--token-file", token_arg]);
+    let mode = fs::symlink_metadata(&token_path)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600, "token file must be 0600");
+    assert_eq!(fs::read_to_string(&token_path).unwrap().trim(), token1);
+
+    // With --token-file, GET / without a token serves the static shell (zero
+    // data, zero token) so a phone home-screen shortcut can reuse saved
+    // same-origin storage or prompt once, while /api/state still enforces the
+    // token strictly and a wrong ?t= is still 403.
+    let shell = get(port1, "/", "");
+    assert_eq!(shell.status, 200);
+    assert!(shell.body.contains("id=\"token-prompt\""));
+    assert!(!shell.body.contains(&token1));
+    assert_eq!(get(port1, "/?t=wrong", "").status, 403);
+    assert_eq!(get(port1, "/api/state", "").status, 401);
+    assert_eq!(
+        get(
+            port1,
+            "/api/state",
+            &format!("X-LangSpan-Token: {}\r\n", "0".repeat(64))
+        )
+        .status,
+        403
+    );
+    assert_eq!(
+        get(
+            port1,
+            "/api/state",
+            &format!("X-LangSpan-Token: {token1}\r\n")
+        )
+        .status,
+        200
+    );
+
+    // Stop and restart with the same --token-file: exact same token reused.
+    if let Some(mut child) = f.dashboard.take() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    let (port2, token2) = start_dashboard_with(&mut f, &["--token-file", token_arg]);
+    assert_eq!(
+        token2, token1,
+        "restarted dashboard must reuse the token file"
+    );
+    assert_eq!(
+        get(
+            port2,
+            "/api/state",
+            &format!("X-LangSpan-Token: {token1}\r\n")
+        )
+        .status,
+        200
+    );
+
+    let run_bad_token_file = |path: &std::path::Path| {
+        Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["dashboard", "--listen", "127.0.0.1:0", "--token-file"])
+            .arg(path)
+            .args(["--state-dir"])
+            .arg(f.state_dir())
+            .output()
+            .unwrap()
+    };
+
+    // Group/world-readable token file (0644) is refused.
+    let wide = f.base.join("wide.token");
+    fs::write(&wide, format!("{token1}\n")).unwrap();
+    fs::set_permissions(&wide, fs::Permissions::from_mode(0o644)).unwrap();
+    let out = run_bad_token_file(&wide);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+
+    // Symlinked token file is refused.
+    let link = f.base.join("link.token");
+    symlink(&token_path, &link).unwrap();
+    let out = run_bad_token_file(&link);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("symbolic link"));
+
+    // Empty and malformed 0600 token files are refused.
+    for bad in ["", "   \n", "not-a-valid-hex-token\n"] {
+        let bad_path = f.base.join("bad.token");
+        let _ = fs::remove_file(&bad_path);
+        fs::write(&bad_path, bad).unwrap();
+        fs::set_permissions(&bad_path, fs::Permissions::from_mode(0o600)).unwrap();
+        let out = run_bad_token_file(&bad_path);
+        assert_eq!(out.status.code(), Some(1), "accepted {bad:?}");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn manifest_and_home_screen_icons_are_served_without_leaking_tokens() {
+    let mut f = Fixture::new();
+    let (port, token) = start_dashboard_with(&mut f, &["--allow-host", "mac.tailnet.invalid"]);
+
+    // Manifest is reachable without a token on both loopback and allowed host,
+    // and contains no token strings.
+    for host in [format!("127.0.0.1:{port}"), "mac.tailnet.invalid".into()] {
+        let req = format!("GET /manifest.webmanifest HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        let reply = send(port, req.as_bytes());
+        assert_eq!(reply.status, 200, "{host}: {}", reply.body);
+        assert!(
+            reply
+                .headers
+                .contains("content-type: application/manifest+json")
+        );
+        assert!(!reply.headers.contains("access-control-"), "no CORS");
+        assert!(!reply.body.contains(&token), "token leaked into manifest");
+        assert!(
+            !reply.body.contains("?t="),
+            "query token leaked into manifest"
+        );
+        let manifest: Value = serde_json::from_str(&reply.body).unwrap();
+        assert_eq!(manifest["name"], "LangSpan Live");
+        assert_eq!(manifest["short_name"], "LangSpan");
+        assert_eq!(manifest["start_url"], "/");
+        assert_eq!(manifest["display"], "standalone");
+        let icons = manifest["icons"].as_array().unwrap();
+        assert!(icons.iter().any(|i| i["src"] == "/icon-512.png"));
+        assert!(icons.iter().any(|i| i["src"] == "/icon.svg"));
+        for icon in icons {
+            let src = icon["src"].as_str().unwrap();
+            assert!(!src.contains(&token) && !src.contains('?'), "{src}");
+        }
+    }
+
+    // SVG and PNG home-screen icons return valid content types and bytes with no token.
+    let (status, headers, svg) = send_bytes(
+        port,
+        format!("GET /icon.svg HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
+    );
+    assert_eq!(status, 200);
+    assert!(headers.contains("content-type: image/svg+xml"));
+    let svg_text = String::from_utf8(svg).unwrap();
+    assert!(svg_text.starts_with("<svg ") && !svg_text.contains(&token));
+
+    for png_path in ["/icon-512.png", "/apple-touch-icon.png"] {
+        let (status, headers, png) = send_bytes(
+            port,
+            format!("GET {png_path} HTTP/1.1\r\nHost: mac.tailnet.invalid\r\n\r\n").as_bytes(),
+        );
+        assert_eq!(status, 200, "{png_path}");
+        assert!(
+            headers.contains("content-type: image/png"),
+            "{png_path}: {headers}"
+        );
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{png_path} not PNG");
+        assert!(!png.windows(token.len()).any(|w| w == token.as_bytes()));
+    }
+
+    // Static assets still enforce the Host header and GET-only rules.
+    let bad_host = send(
+        port,
+        b"GET /manifest.webmanifest HTTP/1.1\r\nHost: evil.invalid\r\n\r\n",
+    );
+    assert_eq!(bad_host.status, 421);
+    let post = send(
+        port,
+        format!("POST /icon.svg HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
+    );
+    assert_eq!(post.status, 405);
 }
