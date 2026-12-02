@@ -483,6 +483,7 @@ Options: commit only this session's own changes with `{command}` (or the MCP too
         truncate(theirs.trim_end(), crate::hosts::port::REASON_LIMIT)
     );
     Reply {
+        message_output: Vec::new(),
         stdout: json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

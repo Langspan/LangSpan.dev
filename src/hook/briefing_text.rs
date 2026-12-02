@@ -1016,7 +1016,7 @@ fn messages_name_their_sender_and_kind_and_come_first() {
     let mut full = briefing(vec![peer("p", "src/a.rs")]);
     let mut handoff = message(
         Some("claude-code.alice"),
-        Recipient::NextSession {},
+        Recipient::NextSession { reserved_for: None },
         "login half done",
     );
     handoff.paths = vec!["src/login.rs".into()];

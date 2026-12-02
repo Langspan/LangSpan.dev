@@ -109,8 +109,11 @@ stateDiagram-v2
 recipient is listed as `pending`, `delivered` (with how: `briefing`,
 `mid_turn`, `mcp_brief` or `ack`) or `ended`.*
 
-Delivered means the text was put in front of the model. It doesn't show the
-model read or acted on it. Every briefing labels peers' text as coordination
+A receipt-aware hook confirms that the operating system accepted its complete
+stdout reply. For older hooks and MCP briefings, the coordinator records
+preparing a reply. An explicit acknowledgement records the caller's request.
+A push records the transport's acceptance of the notification. Each method
+leaves open whether the host displayed the message or the model read it. Every briefing labels peers' text as coordination
 data, not instructions, and caps each message at 700 bytes. A terminal
 `langspan brief` or `recap` is a peek and delivers nothing.
 

@@ -45,3 +45,5 @@
 48: events.jsonl line 102: invalid_event: A move names the workspace's current root and a different new one
 49: events.jsonl line 116: invalid_event: A worked example has an ID, at most 8 files, 1 to 8 added definitions and at most 8 used
 50: events.jsonl line 116: workspace_not_found: Workspace is not registered; register it first
+51: events.jsonl line 142: invalid_event: This session cannot take the pending handoff
+52: events.jsonl line 142: invalid_event: This session cannot take the pending handoff

@@ -217,12 +217,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 )
             },
         };
-        print!("{}", reply.stdout);
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"info","event":"langspan_hook","coverage":reply.coverage,"detail":reply.detail})
-        );
-        Ok(0)
+        Ok(write_reply(&reply, &config.state_dir, deadline))
     })();
     match result {
         Ok(code) => ExitCode::from(code),
@@ -246,6 +241,67 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn write_reply(
+    reply: &langspan::hook::Reply,
+    state_dir: &std::path::Path,
+    deadline: std::time::Instant,
+) -> u8 {
+    if let Err(error) = write_output(reply.stdout.as_bytes()) {
+        eprintln!(
+            "{}",
+            serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")})
+        );
+        return 1;
+    }
+    for (command, _lock) in &reply.message_output {
+        let langspan_core::Command::ConfirmMessageOutput {
+            session_id,
+            brief_id,
+            message_ids,
+        } = command
+        else {
+            continue;
+        };
+        let mut ids = vec![session_id.as_str(), brief_id.as_str()];
+        ids.extend(message_ids.iter().map(String::as_str));
+        let request = langspan::protocol::Request::new(
+            langspan::hook::wire_id("confirm-message-output", &ids),
+            command.clone(),
+        );
+        match langspan::client::call_until(state_dir, &request, deadline) {
+            Ok(answer)
+                if matches!(
+                    answer.outcome,
+                    langspan_core::Outcome::MessageOutputConfirmed { .. }
+                ) => {}
+            _ => eprintln!(
+                "{}",
+                serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id})
+            ),
+        }
+    }
+    eprintln!(
+        "{}",
+        serde_json::json!({"level":"info","event":"langspan_hook","coverage":reply.coverage,"detail":reply.detail})
+    );
+    0
+}
+
+/// Stdout treats an invalid descriptor as a successful write. A hook that
+/// counts a reply as delivered needs the operating system's write result.
+fn write_output(bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let stdout = std::io::stdout();
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    let output = std::os::fd::AsFd::as_fd(&stdout).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let output = std::os::windows::io::AsHandle::as_handle(&stdout).try_clone_to_owned()?;
+    std::fs::File::from(output).write_all(bytes)
 }
 
 /// Opt-in, for capturing what a real host sends so it can become a

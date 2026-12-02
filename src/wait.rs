@@ -102,6 +102,7 @@ pub(crate) fn kept_refusal(
         _ => return None,
     };
     Some(crate::hosts::port::Reply {
+        message_output: Vec::new(),
         stdout: value.get("stdout")?.as_str()?.to_owned(),
         coverage,
         detail: value.get("detail")?.as_str()?.to_owned(),

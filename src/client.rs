@@ -621,6 +621,7 @@ mod ipc {
                     mcp: false,
                     changes_only: true,
                     confirm: false,
+                    confirm_messages: false,
                     remote_messages: false,
                 },
             )
@@ -913,6 +914,7 @@ mod ipc {
                     mcp: false,
                     changes_only: true,
                     confirm: false,
+                    confirm_messages: false,
                     remote_messages: false,
                 },
             );

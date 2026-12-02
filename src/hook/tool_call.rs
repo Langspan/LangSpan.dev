@@ -276,17 +276,8 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             reply.coverage,
             "timeout" | "unavailable" | "unknown" | "unsupported"
         )
-        && let Some(context) = session.news(&ids)
     {
-        let context = with_entry_heading(config, &ids.session_id, context);
-        reply.stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": context,
-            }
-        })
-        .to_string();
-        reply.detail = format!("{}; briefing delivered mid-turn", reply.detail);
+        place_news(&session, &ids, &mut reply);
     }
     // Whatever this reply places in the model's context is counted: a
     // mid-turn briefing, an alert at a write, a formatter's notice (review
@@ -441,4 +432,19 @@ pub fn input_fingerprint(tool: &str, input: &Value) -> String {
     let bytes = serde_json::to_vec(&json!(["langspan-tool-input-v1", tool, canonical(input)]))
         .unwrap_or_default();
     sha256::hex(&sha256::digest(&bytes))
+}
+
+fn place_news(session: &Session<'_>, ids: &Identities, reply: &mut Reply) {
+    if let Some((context, message_output)) = session.news(ids) {
+        let context = with_entry_heading(session.config, &ids.session_id, context);
+        reply.message_output = message_output;
+        reply.stdout = json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": context,
+            }
+        })
+        .to_string();
+        reply.detail = format!("{}; briefing delivered mid-turn", reply.detail);
+    }
 }

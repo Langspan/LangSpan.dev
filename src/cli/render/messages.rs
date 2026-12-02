@@ -15,7 +15,7 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
     println!(
         "{} {}. {}",
         match message.to {
-            langspan_core::Recipient::NextSession {} => "Handed off as",
+            langspan_core::Recipient::NextSession { .. } => "Handed off as",
             _ => "Sent as",
         },
         message.message_id,
@@ -27,7 +27,7 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
                 "Every other session of {} is told once, at its next prompt or start.",
                 message.workspace_id
             ),
-            langspan_core::Recipient::NextSession {} => format!(
+            langspan_core::Recipient::NextSession { .. } => format!(
                 "The next other session to start or be prompted in {} is told.",
                 message.workspace_id
             ),
@@ -80,7 +80,7 @@ pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::E
         match &message.to {
             langspan_core::Recipient::Session { session_id } => format!("session {session_id}"),
             langspan_core::Recipient::Everyone {} => "every session".into(),
-            langspan_core::Recipient::NextSession {} => "the next session (handoff)".into(),
+            langspan_core::Recipient::NextSession { .. } => "the next session (handoff)".into(),
             langspan_core::Recipient::Paths {
                 symbol: Some(name), ..
             } => format!("sessions working on {name}"),
@@ -114,7 +114,7 @@ pub(super) fn print_message_status(status: &langspan_core::MessageStatus) {
     let to = match &status.to {
         Recipient::Session { session_id } => session_id.clone(),
         Recipient::Everyone {} => "every session".into(),
-        Recipient::NextSession {} => "the next session (handoff)".into(),
+        Recipient::NextSession { .. } => "the next session (handoff)".into(),
         Recipient::Paths {
             symbol: Some(name), ..
         } => format!("sessions working on {name}"),
@@ -131,7 +131,7 @@ pub(super) fn print_message_status(status: &langspan_core::MessageStatus) {
         status.message_id,
         status.from.as_deref().unwrap_or("the owner"),
     );
-    if status.recipients.is_empty() && matches!(status.to, Recipient::NextSession {}) {
+    if status.recipients.is_empty() && matches!(status.to, Recipient::NextSession { .. }) {
         println!("- no session has taken it yet");
     }
     let width = status
@@ -171,4 +171,25 @@ pub(super) fn print_message_status(status: &langspan_core::MessageStatus) {
         println!("Part of this message's record is no longer kept; this is what remains.");
     }
     println!("{}", status.delivered_means);
+}
+
+pub(super) fn print_acknowledgement(outcome: &Outcome) {
+    match outcome {
+        Outcome::MessageOutputConfirmed {
+            session_id,
+            confirmed,
+        } => println!("Session {session_id} confirmed output for {confirmed} message(s)."),
+        Outcome::MessageAcknowledged {
+            message_id,
+            acknowledged,
+        } => println!(
+            "{}",
+            if *acknowledged {
+                format!("Acknowledged {message_id}; it is not delivered to this session again.")
+            } else {
+                format!("Message {message_id} was not waiting for this session.")
+            }
+        ),
+        _ => {}
+    }
 }

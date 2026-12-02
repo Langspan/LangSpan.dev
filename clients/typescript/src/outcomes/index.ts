@@ -88,6 +88,7 @@ import type {
   ForgottenOutcome,
   MessageSentOutcome,
   MessageAcknowledgedOutcome,
+  MessageOutputConfirmedOutcome,
   MessageShownOutcome,
   MessageStatusOutcome,
   MessageRetractedOutcome,
@@ -194,6 +195,7 @@ export const OUTCOME_TYPES = [
   "keys_reported",
   "landed",
   "message_acknowledged",
+  "message_output_confirmed",
   "message_retracted",
   "message_sent",
   "message_shown",
@@ -337,6 +339,7 @@ export type Outcome =
   | ForgottenOutcome
   | MessageSentOutcome
   | MessageAcknowledgedOutcome
+  | MessageOutputConfirmedOutcome
   | MessageShownOutcome
   | MessageStatusOutcome
   | MessageRetractedOutcome

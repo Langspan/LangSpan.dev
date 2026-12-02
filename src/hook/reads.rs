@@ -176,6 +176,7 @@ pub fn outline_read(
         }) if !entries.is_empty() => {
             let reason = outline_text(key, lines, &entries, definitions);
             Reply {
+                message_output: Vec::new(),
                 stdout: json!({
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",

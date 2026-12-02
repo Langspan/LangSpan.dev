@@ -267,6 +267,7 @@ fn hold(renamed: &[Renamed], callers: &[PeerCallers]) -> Reply {
     })
     .to_string();
     Reply {
+        message_output: Vec::new(),
         stdout,
         coverage: "held_rename",
         detail: format!(

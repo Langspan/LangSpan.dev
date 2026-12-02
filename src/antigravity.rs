@@ -329,6 +329,11 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
         .to_string()
     };
     Reply {
+        message_output: replies
+            .into_iter()
+            .filter(|reply| context(reply).is_some())
+            .flat_map(|reply| reply.message_output)
+            .collect(),
         stdout,
         coverage,
         detail,
@@ -520,6 +525,7 @@ fn answer(event: &str, reply: Reply) -> Reply {
         },
         None => Reply {
             stdout: fallback(Some(event)).into(),
+            message_output: Vec::new(),
             detail: format!(
                 "{}; a reply Antigravity has no field for on {event} was dropped",
                 reply.detail
@@ -885,6 +891,7 @@ mod tests {
         }
 
         let context = Reply {
+            message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"hookEventName": "PreInvocation",
                 "additionalContext": "peer work"}})
             .to_string(),
@@ -915,6 +922,7 @@ mod tests {
             let reply = answer(
                 "PreToolUse",
                 Reply {
+                    message_output: Vec::new(),
                     stdout: stdout.into(),
                     coverage: "admitted",
                     detail: String::new(),
@@ -948,6 +956,7 @@ mod tests {
     #[test]
     fn briefings_from_several_workspaces_are_joined_whole() {
         let briefed = |context: &str| Reply {
+            message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"additionalContext": context}}).to_string(),
             coverage: "briefed",
             detail: "one".into(),

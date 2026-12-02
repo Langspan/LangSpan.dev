@@ -97,6 +97,7 @@ pub(super) fn deny_stale_with(
     })
     .to_string();
     Reply {
+        message_output: Vec::new(),
         stdout,
         coverage: "denied_stale",
         detail: "file changed since this session read it".into(),
@@ -119,6 +120,7 @@ pub(crate) fn deny_unread(unread: &[langspan_core::WrittenLines]) -> Reply {
     })
     .to_string();
     Reply {
+        message_output: Vec::new(),
         stdout,
         coverage: "denied_unread",
         detail: "would change lines another session wrote, unread".into(),
@@ -143,6 +145,7 @@ pub(crate) fn deny_interface(changes: &[langspan_core::InterfaceImpact]) -> Repl
     })
     .to_string();
     Reply {
+        message_output: Vec::new(),
         stdout,
         coverage: "denied_interface",
         detail: format!(
@@ -249,6 +252,7 @@ fn deny_held(
     })
     .to_string();
     Reply {
+        message_output: Vec::new(),
         stdout,
         coverage: "denied",
         detail: "conflict with a current holder".into(),

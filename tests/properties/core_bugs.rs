@@ -122,6 +122,7 @@ fn brief_cmd(session_id: &str, deliver: bool, changes_only: bool, confirm: bool)
         left: Vec::new(),
         changes_only,
         confirm,
+        confirm_messages: false,
         remote_messages: false,
     }
 }
@@ -539,6 +540,8 @@ proptest! {
             left: Vec::new(),
             changes_only,
             confirm: false,
+            confirm_messages: false,
+            defer_messages: false,
             remote_messages: false,
             inflight: inflight.clone(),
             inflight_partial,

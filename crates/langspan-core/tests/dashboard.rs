@@ -338,7 +338,10 @@ fn evidence_and_risks_are_carried_with_their_applicability() {
     assert_eq!(d.checks[0].applies, Applicability::Unknown);
     assert_eq!(d.checks[0].age_ms, Some(900));
     assert_eq!(d.notes[0].text, "Release freeze until Friday");
-    assert_eq!(d.messages[0].to, Recipient::NextSession {});
+    assert_eq!(
+        d.messages[0].to,
+        Recipient::NextSession { reserved_for: None }
+    );
     assert_eq!(d.messages[0].from.as_deref(), Some(alice));
     assert_eq!(d.interface_changes[0].path, "src/api.rs");
     assert_eq!(d.interface_changes[0].dependents, ["src/main.rs"]);

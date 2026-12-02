@@ -904,43 +904,9 @@ fn decide_checked(
         Command::RecordWait { .. }
         | Command::RecordRefusal { .. }
         | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
-        Command::Brief {
-            session_id,
-            max_peers,
-            deliver,
-            mid_turn,
-            left,
-            recent,
-            recent_window_ms,
-            mcp,
-            changes_only,
-            ..
+        Command::Brief { .. } | Command::BriefPrepared { .. } => {
+            briefing::decide_brief(state, command, now_ms)
         }
-        | Command::BriefPrepared {
-            session_id,
-            max_peers,
-            deliver,
-            mid_turn,
-            left,
-            recent,
-            recent_window_ms,
-            mcp,
-            changes_only,
-            ..
-        } => briefing::decide_brief(
-            state,
-            command,
-            session_id,
-            max_peers,
-            deliver,
-            mid_turn,
-            left,
-            recent,
-            recent_window_ms,
-            mcp,
-            changes_only,
-            now_ms,
-        ),
         Command::Trails {
             workspace_id,
             limit,
@@ -990,6 +956,7 @@ fn decide_checked(
         | Command::RemoteSent { .. }
         | Command::Compact { .. }
         | Command::Version
+        | Command::ConfirmMessageOutput { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }
@@ -1047,12 +1014,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::MessageSent { message, at_ms, .. } => {
             messages::apply_message_sent(state, message, *at_ms)?
         }
-        Event::MessageAcknowledged {
-            workspace_id,
-            message_id,
-            session_id,
-            ..
-        } => messages::apply_message_acknowledged(state, workspace_id, message_id, session_id)?,
+        Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
+            messages::apply_message_output(state, event)?
+        }
         Event::MessageRetracted {
             workspace_id,
             message_id,

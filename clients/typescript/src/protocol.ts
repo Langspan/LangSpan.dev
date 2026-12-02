@@ -48,6 +48,7 @@ export const CAPABILITIES = [
   "notice_recipients",
   "opaque_events",
   "outline_reads",
+  "output_receipts",
   "place_told",
   "push_messages",
   "recap_since",

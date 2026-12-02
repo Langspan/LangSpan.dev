@@ -420,7 +420,7 @@ fn a_bound_wake_leaves_its_answer_for_the_next_session_and_wakes_nothing_more() 
     assert_eq!(handoff.from.as_deref(), Some("woken"));
     assert!(matches!(
         handoff.to,
-        langspan_core::Recipient::NextSession {}
+        langspan_core::Recipient::NextSession { reserved_for: None }
     ));
     assert!(handoff.text.len() <= 400, "{}", handoff.text.len());
     assert!(

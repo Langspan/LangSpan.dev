@@ -48,3 +48,5 @@
 {"line": 102, "set": {"/from_root": "/repos/elsewhere"}}
 {"line": 116, "set": {"/example/added": []}}
 {"line": 116, "set": {"/example/workspace_id": "nowhere"}}
+{"line":142,"set":{"/session_id":"woken"}}
+{"line":142,"set":{"/workspace_id":"quiet"}}

@@ -118,6 +118,7 @@ pub(crate) fn request(
                 changes_only: false,
                 confirm: false,
                 // Shown as they would be told; a look delivers none.
+                confirm_messages: false,
                 remote_messages: true,
             },
             ["wake", "enable", workspace] => Command::WakeEnable {

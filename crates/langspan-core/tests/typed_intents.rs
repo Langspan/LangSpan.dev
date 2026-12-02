@@ -101,6 +101,8 @@ fn briefed(
             left: Vec::new(),
             changes_only: false,
             confirm: false,
+            confirm_messages: false,
+            defer_messages: false,
             remote_messages: false,
             inflight: Vec::new(),
             inflight_partial: false,

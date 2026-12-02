@@ -626,6 +626,7 @@ impl BriefArgs {
             mcp: true,
             changes_only: false,
             confirm: false,
+            confirm_messages: false,
             remote_messages: true,
         }
     }

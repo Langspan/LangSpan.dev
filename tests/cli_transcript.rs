@@ -216,6 +216,7 @@ cases! {
     ContextRecorded => "record context",
     ToldForgotten => "forget told",
     ToldConfirmed => "confirm told",
+    MessageOutputConfirmed => "confirm hook output",
     Intent => "intent set",
     IntentEnded => "intent end",
     Reserved => "reserve",
@@ -676,6 +677,10 @@ fn transcript_of_the_coordination_commands() {
     t.case("messages show", &["messages", "show", "w", &message]);
     t.case("messages status", &["messages", "status", "w", &message]);
     t.case("brief", &["brief", "s2", "--request-id", "r-b1"]);
+    t.request("offer message for hook output", "r-b-out",
+        json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
+    t.request("confirm hook output", "r-b-confirm",
+        json!({"op":"confirm_message_output","session_id":"s2","brief_id":"r-b-out","message_ids":[message]}));
     t.case("ack", &["ack", "s2", &message, "--request-id", "r-m2"]);
     t.case(
         "handoff",

@@ -425,6 +425,7 @@ fn lifecycle(
             // Told only once this hook confirms it placed it (issue #531).
             confirm: deliver,
             // This hook renders teammates' messages from other machines.
+            confirm_messages: deliver,
             remote_messages: true,
         },
     ) {
@@ -438,23 +439,6 @@ fn lifecycle(
         )),
         Err(failure) => Err(failure_reply(failure)),
     };
-    // The work ended sessions left uncommitted is confirmed against the line
-    // journal within a quarter of the budget; past it, the recent section
-    // is left out and the rest of the briefing is sent. A new or resumed
-    // context has lost any earlier briefing; a prompt in a continuing
-    // context gets one only when the situation changed.
-    let confirmed = |mut briefing: langspan_core::Briefing, note: &mut String| {
-        if let Some(recent) = briefing.recent.as_mut() {
-            let share = (Instant::now() + config.budget / 4).min(deadline);
-            if let Err(reason) =
-                crate::recent::confirm_left(&config.state_dir, &ids.session_id, recent, share)
-            {
-                briefing.recent = None;
-                note.push_str(&format!("; recent changes left out: {reason}"));
-            }
-        }
-        (has_content(&briefing) && (starting || briefing.changed)).then_some(briefing)
-    };
     // Delivering a briefing acknowledges its messages and check results, so
     // with less than the whole limit left (a reply joining several
     // workspaces) it is first looked at without delivery, and delivered
@@ -466,25 +450,35 @@ fn lifecycle(
     } else {
         match brief("brief-preview", false) {
             // The preview only sizes the reply; a note about it is not kept.
-            Ok(preview) => Some(confirmed(preview, &mut String::new())),
+            Ok(preview) => {
+                Some(session.confirm_recent(preview, &ids.session_id, starting, &mut String::new()))
+            }
             Err(reply) => return reply,
         }
     };
     // What the core recorded as told: what the text did not place is
     // forgotten below (review comment 4711375989).
     let mut delivered = None;
+    let mut output = None;
     let briefing = match preview {
         Some(None) => None,
         Some(Some(preview)) if !fits_whole(&preview, code_part(), room, own) => {
             targets_note.push_str("; peer briefing deferred: no room left in this reply");
             None
         }
-        _ => match brief("brief", true) {
-            Ok(briefing) => {
-                delivered = Some(briefing.clone());
-                confirmed(briefing, &mut targets_note)
+        _ => match session.message_output(&ids, "brief") {
+            Ok(guard) => match brief("brief", true) {
+                Ok(briefing) => {
+                    output = (!briefing.messages.is_empty()).then_some(guard);
+                    delivered = Some(briefing.clone());
+                    session.confirm_recent(briefing, &ids.session_id, starting, &mut targets_note)
+                }
+                Err(reply) => return reply,
+            },
+            Err(error) => {
+                targets_note.push_str(&format!("; peer briefing deferred: {error}"));
+                None
             }
-            Err(reply) => return reply,
         },
     };
     let deliver = briefing.is_some();
@@ -541,6 +535,7 @@ fn lifecycle(
     let matched = code.map_or(0, |(matches, _)| matches.len());
     Reply {
         stdout,
+        message_output: output.map_or_else(Vec::new, |guard| guard.placed(placed.as_ref())),
         coverage: if deliver || told_since {
             "briefed"
         } else {
@@ -972,11 +967,12 @@ impl Session<'_> {
         self.record_context(
             wire_id("context-batch", &[self.source, &ids.session_id, &key]),
             &ids.session_id,
-            news.as_ref().map_or(0, String::len),
+            news.as_ref().map_or(0, |(text, _)| text.len()),
             false,
         );
         match news {
-            Some(context) => Reply {
+            Some((context, message_output)) => Reply {
+                message_output,
                 stdout: json!({
                     "hookSpecificOutput": {
                         "hookEventName": "PostToolBatch",
@@ -1022,15 +1018,36 @@ fn report_shown(
 }
 
 impl Session<'_> {
+    /// Confirm the journal section within its share of the hook deadline.
+    fn confirm_recent(
+        &self,
+        mut briefing: langspan_core::Briefing,
+        session_id: &str,
+        starting: bool,
+        note: &mut String,
+    ) -> Option<langspan_core::Briefing> {
+        if let Some(recent) = briefing.recent.as_mut() {
+            let share = (Instant::now() + self.config.budget / 4).min(self.deadline);
+            if let Err(reason) =
+                crate::recent::confirm_left(&self.config.state_dir, session_id, recent, share)
+            {
+                briefing.recent = None;
+                note.push_str(&format!("; recent changes left out: {reason}"));
+            }
+        }
+        (has_content(&briefing) && (starting || briefing.changed)).then_some(briefing)
+    }
+
     /// The briefing, if it differs from the last one delivered to this
     /// session. Any failure is no news.
-    pub(super) fn news(&self, ids: &Identities) -> Option<String> {
+    pub(super) fn news(&self, ids: &Identities) -> Option<(String, Vec<OutputConfirmation>)> {
         if Instant::now() >= self.deadline {
             return None;
         }
+        let guard = self.message_output(ids, "brief-mid-turn").ok()?;
         let response = self
             .call(
-                wire_id("brief-mid-turn", &[self.source, &ids.operation_id]),
+                guard.brief_id.clone(),
                 Command::Brief {
                     session_id: ids.session_id.clone(),
                     max_peers: BRIEF_PEERS,
@@ -1042,6 +1059,7 @@ impl Session<'_> {
                     mcp: false,
                     changes_only: true,
                     confirm: true,
+                    confirm_messages: true,
                     remote_messages: true,
                 },
             )
@@ -1083,7 +1101,7 @@ impl Session<'_> {
         }
         // Its caller counts the reply that carries it, with anything else
         // the reply adds.
-        text
+        text.map(|text| (text, guard.placed(placed.as_ref())))
     }
 
     /// Have the core record as told what `placed`, this hook's text, shows

@@ -128,7 +128,12 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
         && match &message.to {
             Recipient::Session { session_id: to } => to == session_id,
             Recipient::Everyone {} => true,
-            Recipient::NextSession {} => handoffs,
+            Recipient::NextSession { reserved_for } => {
+                handoffs
+                    && reserved_for
+                        .as_deref()
+                        .is_none_or(|owner| owner == session_id)
+            }
             // Whether the session is concerned is `reaches`'s question.
             Recipient::Paths { .. } => true,
         }

@@ -444,7 +444,7 @@ fn answered(state: &State, workspace: &WorkspaceId, event: &Event, now_ms: u64) 
             message_id: format!("{}-done", ended.wake_id),
             workspace_id: workspace.as_str().to_owned(),
             from: Some(session),
-            to: Recipient::NextSession {},
+            to: Recipient::NextSession { reserved_for: None },
             text,
             paths: Vec::new(),
             acknowledged: Vec::new(),
@@ -669,6 +669,8 @@ pub(crate) fn woken_message<'a>(state: &'a State, session: &str) -> Option<&'a M
             .messages
             .get(workspace_id)?
             .iter()
-            .find(|message| message.message_id == run.message_id && !message.retracted)
+            .find(|message| message.message_id == run.message_id && !message.retracted
+                && !message.acknowledged.iter().any(|reader| reader == session)
+                && !matches!(&message.to, crate::Recipient::NextSession { reserved_for: Some(reader) } if reader != session))
     })
 }

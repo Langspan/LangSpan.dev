@@ -88,6 +88,12 @@ export interface MessageAcknowledgedOutcome {
   acknowledged: boolean;
 }
 
+export interface MessageOutputConfirmedOutcome {
+  type: "message_output_confirmed";
+  session_id: string;
+  confirmed: number;
+}
+
 export interface MessageShownOutcome {
   type: "message_shown";
   message: ShownMessage;

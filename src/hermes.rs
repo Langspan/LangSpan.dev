@@ -346,6 +346,7 @@ fn translate(reply: Reply, turn: bool) -> Reply {
         },
         None => Reply {
             stdout: String::new(),
+            message_output: Vec::new(),
             detail: format!(
                 "{}; a reply the Hermes agent has no field for was dropped",
                 reply.detail
@@ -414,6 +415,7 @@ mod tests {
 
     fn reply(stdout: Value) -> Reply {
         Reply {
+            message_output: Vec::new(),
             stdout: stdout.to_string(),
             coverage: "observed",
             detail: String::new(),

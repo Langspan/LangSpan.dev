@@ -3,9 +3,7 @@
 //! call checks.
 
 use super::Registration;
-use super::unix::{
-    OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, RECENT_WINDOW_MS, error, now_ms, relayed,
-};
+use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
 use crate::{
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
@@ -855,82 +853,8 @@ fn brief_inflight(
     ))
 }
 
-/// `Brief` with what the index finds in flight in other worktrees for
-/// the session's own files. An index that cannot be read leaves it out.
-pub(super) fn prepare_brief(
-    state: &State,
-    graph: Option<&crate::graph::Index>,
-    command: &Command,
-) -> Command {
-    let Command::Brief {
-        session_id,
-        max_peers,
-        deliver,
-        mid_turn,
-        left,
-        recent,
-        recent_window_ms,
-        mcp,
-        changes_only,
-        confirm,
-        remote_messages,
-    } = command
-    else {
-        return command.clone();
-    };
-    // The window is the daemon's configuration, whatever a client
-    // sent (roadmap C3).
-    let recent_window_ms = if *recent {
-        RECENT_WINDOW_MS.get().copied()
-    } else {
-        *recent_window_ms
-    };
-    let (inflight, inflight_partial) = graph
-            .zip(langspan_core::briefing_concern(state, session_id, now_ms()))
-            .filter(|(_, (_, concerned))| !concerned.is_empty())
-            .and_then(|(graph, (workspace_id, concerned))| {
-                brief_inflight(graph, state, session_id, &workspace_id, &concerned)
-                .inspect_err(|error| {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"inflight_unavailable","detail":error.to_string()})
-                    );
-                })
-                .ok()
-            })
-            .unwrap_or_default();
-    let mentioned = graph
-            .zip(langspan_core::briefing_concern(state, session_id, now_ms()))
-            .filter(|(_, (_, concerned))| !concerned.is_empty())
-            .and_then(|(graph, (workspace_id, concerned))| {
-                mentioned_anchors(graph, state, &workspace_id, &concerned)
-                    .inspect_err(|error| {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"warn","event":"note_mentions_unavailable","detail":error.to_string()})
-                        );
-                    })
-                    .ok()
-            })
-            .unwrap_or_default();
-    Command::BriefPrepared {
-        session_id: session_id.clone(),
-        max_peers: *max_peers,
-        deliver: *deliver,
-        mid_turn: *mid_turn,
-        recent: *recent,
-        recent_window_ms,
-        mcp: *mcp,
-        left: left.clone(),
-        changes_only: *changes_only,
-        confirm: *confirm,
-        remote_messages: *remote_messages,
-        inflight,
-        inflight_partial,
-        mentioned,
-        typed: super::typed_mentions::typed_mentions(state, graph, session_id, now_ms()),
-    }
-}
+mod brief;
+pub(super) use brief::prepare_brief;
 
 /// The names of the workspace's anchored notes that one of `concerned`
 /// mentions, as the index finds them (roadmap E1). A name match, as

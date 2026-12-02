@@ -66,6 +66,8 @@ export interface BriefCommand {
   left?: string[];
   changes_only?: boolean;
   confirm?: boolean;
+  /** Keep offered messages pending until their output is confirmed. Capability `output_receipts`. */
+  confirm_messages?: boolean;
   /** The client shows teammates' messages from other machines; capability `remote_messages`. */
   remote_messages?: boolean;
 }

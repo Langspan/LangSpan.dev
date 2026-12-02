@@ -959,7 +959,7 @@ fn v3_briefing_with_messages_matches_the_committed_golden_vector() {
     assert_eq!(briefing.messages.len(), 2);
     assert_eq!(
         briefing.messages[1].to,
-        langspan_core::Recipient::NextSession {}
+        langspan_core::Recipient::NextSession { reserved_for: None }
     );
     assert_eq!(encode(&response).unwrap(), wire);
     let unknown = String::from_utf8_lossy(wire).replace(
@@ -2947,6 +2947,7 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
         matches!(
             sent,
             Command::Brief {
+                confirm_messages: false,
                 remote_messages: false,
                 confirm: true,
                 ..
@@ -4964,4 +4965,39 @@ fn notice_recipients_reach_only_a_client_with_the_notice_recipients_capability()
         let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
         assert!(!text.contains("notice_recipients"), "{version}: {text}");
     }
+}
+
+#[test]
+fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
+    let named: Vec<_> = Capabilities::ALL
+        .names()
+        .into_iter()
+        .filter(|n| n != "output_receipts")
+        .collect();
+    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    let confirm: Command = serde_json::from_value(serde_json::json!({"op":"confirm_message_output","session_id":"alice","brief_id":"brief","message_ids":["m"]})).unwrap();
+    assert!(!langspan::protocol::fits_with(earlier, &confirm));
+    let mut brief: Command = serde_json::from_value(serde_json::json!({"op":"brief","session_id":"alice","max_peers":4,"deliver":true,"confirm_messages":true})).unwrap();
+    langspan::protocol::for_capabilities(earlier, &mut brief);
+    assert!(matches!(
+        brief,
+        Command::Brief {
+            confirm_messages: false,
+            deliver: true,
+            ..
+        }
+    ));
+    let answer: Response = serde_json::from_value(serde_json::json!({
+        "version":PROTOCOL_VERSION, "request_id":"old-reader", "replayed":false, "generation":1, "lease_valid":null,
+        "outcome":{"type":"message_sent","message":{"message_id":"m","workspace_id":"w","text":"resume work",
+        "paths":[],"to":{"kind":"next_session","reserved_for":"alice"}}}
+    })).unwrap();
+    let old: serde_json::Value =
+        serde_json::from_slice(&encode_with(earlier, Some(&named), &answer).unwrap()).unwrap();
+    assert_eq!(
+        old["outcome"]["message"]["to"],
+        serde_json::json!({"kind":"next_session"})
+    );
+    let current: serde_json::Value = serde_json::from_slice(&encode(&answer).unwrap()).unwrap();
+    assert_eq!(current["outcome"]["message"]["to"]["reserved_for"], "alice");
 }

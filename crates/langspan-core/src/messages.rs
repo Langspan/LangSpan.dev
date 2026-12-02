@@ -3,6 +3,8 @@
 //! `apply` in `lib.rs` call the `decide_*` and `apply_*` functions here.
 
 use crate::*;
+mod output;
+pub(crate) use output::{apply_message_output, briefing_message_events};
 
 /// When an event that has no time of its own was decided: the daemon's
 /// clock and the generation it belongs to.
@@ -48,7 +50,11 @@ pub enum Recipient {
     Everyone {},
     /// A handoff: the first other session of the workspace that starts or
     /// is prompted after it was sent.
-    NextSession {},
+    NextSession {
+        /// The chosen session while this handoff waits for its hook's output confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reserved_for: Option<String>,
+    },
     /// Every other session concerned with one of `paths` (held, declared,
     /// edited or read), decided at each briefing for `BRIEF_HORIZON_MS`
     /// after it was sent (roadmap E4). `at_ms` and `generation` are the
@@ -162,7 +168,7 @@ pub enum MessageState {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RecipientState {
-    /// Placed in the session's context. Not a sign the model acted on it.
+    /// LangSpan recorded an acknowledgement for this recipient.
     Delivered,
     /// Not yet placed in the session's context.
     Pending,
@@ -188,7 +194,7 @@ pub const STATUS_RECIPIENTS: usize = 64;
 
 /// What `delivered` means, carried in every status reply.
 pub const DELIVERED_MEANS: &str =
-    "Delivered means placed in the session's context, not that it acted on it.";
+    "Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown.";
 
 /// Who was given a sent message: what `messages status` answers its sender
 /// (roadmap E12). Read-only: asking records nothing.
@@ -344,7 +350,7 @@ pub fn message_status(
     } else {
         match message.to {
             // These leave the held list only when taken, withdrawn or dropped.
-            Recipient::Session { .. } | Recipient::NextSession {} => {
+            Recipient::Session { .. } | Recipient::NextSession { .. } => {
                 if delivered.is_empty() {
                     MessageState::Dropped
                 } else {
@@ -396,7 +402,7 @@ pub fn message_status(
                 }
             }
         }
-        Recipient::Everyone {} | Recipient::NextSession {} | Recipient::Paths { .. } => {}
+        Recipient::Everyone {} | Recipient::NextSession { .. } | Recipient::Paths { .. } => {}
     }
     waiting.sort_by(|left, right| left.session_id.cmp(&right.session_id));
     let mut recipients = delivered;
@@ -663,7 +669,7 @@ pub(crate) fn retract(
             })
             .map(|session| session.session_id.clone())
             .collect(),
-        Some((_, Recipient::NextSession {} | Recipient::Paths { .. })) | None => Vec::new(),
+        Some((_, Recipient::NextSession { .. } | Recipient::Paths { .. })) | None => Vec::new(),
     };
     Ok(Decision {
         events: vec![Event::MessageRetracted {
@@ -745,7 +751,7 @@ pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Ite
 /// however many scripted runs start first. A subagent never takes one: it
 /// works for its parent, which takes it if it is owed.
 pub(crate) fn takes_handoff(state: &State, me: &Session, message: &Message) -> bool {
-    if !matches!(message.to, Recipient::NextSession {}) {
+    if !matches!(message.to, Recipient::NextSession { .. }) {
         return true;
     }
     if me.parent.is_some() {
@@ -1090,7 +1096,10 @@ pub(crate) fn decide_handoff(
         request_id,
         now_ms,
         &session.workspace_id,
-        (Some(session_id.clone()), Recipient::NextSession {}),
+        (
+            Some(session_id.clone()),
+            Recipient::NextSession { reserved_for: None },
+        ),
         text,
         paths,
         false,
@@ -1364,6 +1373,17 @@ pub(crate) fn apply_message_sent(
             "A message is sent unacknowledged and not withdrawn",
         ));
     }
+    if matches!(
+        message.to,
+        Recipient::NextSession {
+            reserved_for: Some(_)
+        }
+    ) {
+        return Err(error(
+            "invalid_event",
+            "A new handoff has no reserved recipient",
+        ));
+    }
     if message.remote {
         let at_ms = at_ms.ok_or_else(|| {
             error(
@@ -1411,72 +1431,6 @@ pub(crate) fn apply_message_sent(
     dropped.truncate(MAX_MESSAGES);
     if dropped.is_empty() {
         state.dropped_messages.remove(&message.workspace_id);
-    }
-    Ok(())
-}
-
-pub(crate) fn apply_message_acknowledged(
-    state: &mut State,
-    workspace_id: &String,
-    message_id: &String,
-    session_id: &String,
-) -> Result<(), CoreError> {
-    known_session(state, session_id)?;
-    // Sessions of this generation that a message for everyone is
-    // still owed to; once none is left it is done.
-    let current: Vec<String> = state
-        .sessions
-        .values()
-        .filter(|session| {
-            &session.workspace_id == workspace_id && session.generation == state.generation
-        })
-        .map(|session| session.session_id.clone())
-        .collect();
-    if let Some(messages) = state.messages.get_mut(workspace_id) {
-        // A message the cap already dropped has nothing left to mark.
-        if let Some(index) = messages
-            .iter()
-            .position(|message| &message.message_id == message_id)
-        {
-            let message = &mut messages[index];
-            // The history keeps every reader, for a withdrawal.
-            if owed_to(message, session_id, true)
-                && let Some(record) =
-                    state
-                        .message_history
-                        .get_mut(workspace_id)
-                        .and_then(|history| {
-                            history
-                                .iter_mut()
-                                .find(|record| &record.message_id == message_id)
-                        })
-                && !record.acknowledged.contains(session_id)
-            {
-                record.acknowledged.push(session_id.clone());
-            }
-            let done = match message.to {
-                Recipient::Everyone {} => {
-                    if !message.acknowledged.contains(session_id) {
-                        message.acknowledged.push(session_id.clone());
-                    }
-                    current
-                        .iter()
-                        .all(|session| !owed_to(message, session, false))
-                }
-                // A session that becomes concerned later is still owed it:
-                // it stays held until the cap drops it.
-                Recipient::Paths { .. } => {
-                    if !message.acknowledged.contains(session_id) {
-                        message.acknowledged.push(session_id.clone());
-                    }
-                    false
-                }
-                Recipient::Session { .. } | Recipient::NextSession {} => true,
-            };
-            if done {
-                messages.remove(index);
-            }
-        }
     }
     Ok(())
 }

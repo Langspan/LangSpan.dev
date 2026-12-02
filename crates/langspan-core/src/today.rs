@@ -518,7 +518,7 @@ fn open(state: &State, workspace_id: Option<&str>, now_ms: u64) -> TodayOpen {
                 from: message.from.clone(),
                 waiting_for,
             };
-            if matches!(message.to, Recipient::NextSession {}) {
+            if matches!(message.to, Recipient::NextSession { .. }) {
                 handoffs.push(open(Vec::new()));
                 continue;
             }

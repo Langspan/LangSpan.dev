@@ -414,7 +414,7 @@ fn a_handoff_goes_to_exactly_the_first_other_session_that_starts_or_prompts() {
     let Outcome::MessageSent { message, .. } = handed else {
         panic!("{handed:?}");
     };
-    assert_eq!(message.to, Recipient::NextSession {});
+    assert_eq!(message.to, Recipient::NextSession { reserved_for: None });
     assert_eq!(message.from.as_deref(), Some("alice"));
     assert!(
         delivered(&mut state, &mut log, "alice", "b-a").is_empty(),

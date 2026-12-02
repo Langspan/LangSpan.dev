@@ -1160,7 +1160,7 @@ impl McpAdapter {
     }
 
     #[tool(
-        description = "Which sessions were given a message this session sent, by its ID or \"last\" for this session's newest (pass `session_id`). Returns `state` (`pending`, `done`, `retracted`, `dropped`) and up to 64 `recipients`, each `delivered`, `pending` or `ended` (the session ended before it was given it), with `age_ms` and `via` (`briefing`, `mid_turn`, `mcp_brief`, `ack`) once delivered; `partial` when part of the record is no longer kept. Delivered means the text was placed in the session's context, not that the model read or acted on it. A pending handoff lists no recipient. A read: nothing is recorded or delivered. Local only.",
+        description = "Which sessions were given a message this session sent, by its ID or \"last\" for this session's newest (pass `session_id`). Returns `state` (`pending`, `done`, `retracted`, `dropped`) and up to 64 `recipients`, each `delivered`, `pending` or `ended` (the session ended before it was given it), with `age_ms` and `via` (`briefing`, `mid_turn`, `mcp_brief`, `ack`) once delivered; `partial` when part of the record is no longer kept. Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown. A pending handoff lists no recipient. A read: nothing is recorded or delivered. Local only.",
         annotations(read_only_hint = true)
     )]
     async fn langspan_message_status(

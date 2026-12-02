@@ -85,6 +85,11 @@ pub enum Outcome {
         session_id: String,
         confirmed: u32,
     },
+    /// Local messages acknowledged after a successful hook output write.
+    MessageOutputConfirmed {
+        session_id: String,
+        confirmed: u32,
+    },
     // -----------------------------------------------------------------------
     // Intents and admissions
     // -----------------------------------------------------------------------

@@ -160,3 +160,5 @@
 {"id":"wake-2-failed","at_ms":60200,"command":{"op":"observe_wake","workspace_id":"quiet","wake_id":"wake-2","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"}}}
 {"id":"wake-off","at_ms":60300,"command":{"op":"wake_disable","workspace_id":"quiet"}}
 {"event":{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}}
+{"id":"handoff-output","at_ms":60301,"command":{"op":"handoff","session_id":"woken","text":"Review the hook output","paths":[]}}
+{"event":{"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}}

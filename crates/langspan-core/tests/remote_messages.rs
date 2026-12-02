@@ -830,6 +830,8 @@ fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
         mcp: false,
         changes_only: false,
         confirm: false,
+        confirm_messages: false,
+        defer_messages: false,
         remote_messages: true,
         left: Vec::new(),
         inflight: vec![langspan_core::InflightSymbol {

@@ -120,6 +120,7 @@ fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
 
 fn held_rewrite(reason: String, detail: String) -> Reply {
     Reply {
+        message_output: Vec::new(),
         stdout: json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

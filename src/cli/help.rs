@@ -460,8 +460,8 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
   messages status WORKSPACE MESSAGE|last [--from SESSION]
                                  Which sessions were given a message, and how; `last`
                                  is the newest one SESSION (or the owner) sent.
-                                 Delivered means placed in a session's context, not
-                                 that it acted on it. Read-only
+                                 Delivered means LangSpan recorded an acknowledgement.
+                                 Whether the model read it is unknown. Read-only
   messages retract WORKSPACE MESSAGE|last [--from SESSION]
                                  Withdraw a message or handoff: copies not yet
                                  delivered are removed, and each session that received
