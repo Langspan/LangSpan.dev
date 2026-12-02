@@ -2920,6 +2920,38 @@ fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
     );
 }
 
+/// Each noise path already has one entry written by the journal. Copy those
+/// files in place to populate the read benchmark without syncing thousands
+/// of simulated writes before the first timed hook.
+fn fill_noise_entries(state: &Path, paths: &[String], count: usize) {
+    let workspace = fs::read_dir(state.join("journal"))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("lsh1-journal-by-path-")
+        })
+        .unwrap();
+    for directory in fs::read_dir(workspace.path()).unwrap() {
+        let directory = directory.unwrap().path();
+        let seed = fs::read_dir(&directory)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let entry: langspan::journal::Entry =
+            serde_json::from_slice(&fs::read(&seed).unwrap()).unwrap();
+        if let Some(index) = paths.iter().position(|path| *path == entry.path) {
+            for n in (index + paths.len()..count).step_by(paths.len()) {
+                fs::copy(&seed, directory.join(format!("noise-{n}"))).unwrap();
+            }
+        }
+    }
+}
+
 /// Acceptance: with 4,000 journal entries over 50 files, the guard for a
 /// commit of 2 files stays within the default hook budget (1,500 ms), and
 /// makes the whole decision each time (held once, then told so once). Each
@@ -2940,21 +2972,22 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
     f.edit(BOB, "bob-1", "src/f01.rs", "line 5\n", "line 5, by Bob\n");
     // Bob's other writes: 3,998 entries over the other 48 files.
     let bob = format!("claude-code.{BOB}");
-    for n in 0..3998 {
-        let path = vec![files[2 + n % 48].clone()];
+    for (n, file) in files[2..].iter().enumerate() {
+        let path = std::slice::from_ref(file);
         let operation = format!("bob-noise-{n}");
-        langspan::journal::before_edit(&f.state(), &operation, &f.work(), &path);
+        langspan::journal::before_edit(&f.state(), &operation, &f.work(), path);
         langspan::journal::record(
             &f.state(),
             &f.work(),
             &bob,
-            &path,
+            path,
             langspan::journal::Origin::Edit {
                 operation_id: &operation,
             },
         )
         .unwrap();
     }
+    fill_noise_entries(&f.state(), &files[2..], 3998);
     assert_eq!(
         langspan::journal::entries(&f.state(), &f.work()).len(),
         4000
