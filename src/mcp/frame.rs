@@ -459,6 +459,10 @@ fn doctor_result(
 }
 
 #[cfg(test)]
+#[path = "../../tests/properties/mcp_frame.rs"]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
