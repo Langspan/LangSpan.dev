@@ -30,7 +30,6 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
             request: Request::new("report", Command::Status),
             reply,
             of: Some(of.clone()),
-            batch: None,
         }
     };
     let refused = |store: &Store, of: &Registration| {

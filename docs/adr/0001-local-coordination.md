@@ -18,26 +18,11 @@ identities, and observable recovery. The owner has authorized implementation.
   the daemon, CLI and stdio MCP entry points. A separately measured hook binary
   remains a later packaging choice.
 - Use one local SQLite file, WAL and `synchronous=FULL`. The daemon holds an
-  exclusive lifetime file lock and owns all writes. On a single-request
-  connection, persist an event sequence and the original command/outcome receipt
-  in the same transaction before publishing a mutation or acknowledging it.
-  `FULL` is chosen for the receipt acknowledgment contract; no latency figure
-  from the research is claimed for these durable commits.
-- A hook connection may run its sequence of requests inside one connection-scoped
-  batch (`begin_batch` ... `commit_batch`, issue #963). The single writer opens
-  one SQLite `BEGIN IMMEDIATE` transaction lazily on the first request that
-  writes rows and commits it once (`synchronous=FULL`) when `commit_batch`
-  arrives; a batch whose requests change nothing performs zero SQLite commits.
-  Every mutating request in the batch still writes its own events and receipt
-  inside that transaction, guarded by a per-step savepoint.
-- Single-writer read visibility for batched connections: only subsequent
-  requests on the same batched connection see its uncommitted state. All other
-  connections (single-request clients, other batches, `EventReader`
-  subscriptions, `ReportReader`, and background workers) see only committed
-  state. The single writer holds queued jobs until the open batch commits or
-  rolls back, and read-only SQLite connections read committed WAL snapshots.
-  Deferred side effects (automatic checks, urgent scans, notices, subscription
-  wakeups) publish only after commit.
+  exclusive lifetime file lock and owns all writes. Persist an event sequence
+  and the original command/outcome receipt in the same transaction before
+  publishing a mutation or acknowledging it. `FULL` is chosen for the receipt
+  acknowledgement contract; no latency figure from the research is claimed for
+  these durable commits.
 - Require a caller-supplied request ID for mutations. Persist conflicts and core
   rejections too. Identical retries return the original outcome. Reusing an ID
   for different command content is an error. Current lease validity is separate
@@ -80,18 +65,6 @@ in this slice.
 
 No installed security control is changed to fail open. A later vendor adapter
 must document its host's failure and permission behavior before claiming coverage.
-
-**What a crash can lose on a batched connection (issue #963):** because a
-batched connection answers individual requests before `commit_batch` runs the
-single `synchronous=FULL` commit, a coordinator crash or an abrupt client
-disconnect between requests loses every reply already sent on that open batch
-together with its receipts and state changes. SQLite rolls back the uncommitted
-transaction on recovery (and the coordinator rolls it back immediately on
-disconnect or timeout), so no half-applied hook persists on disk or in memory.
-Retrying any of those request IDs after a restart runs them fresh rather than
-replaying a stored receipt. Once `commit_batch` returns `batch_committed`
-(before a hook exits), every event and receipt from that connection is durable
-together and retries after a restart return the stored replies.
 
 ## Consequences and limits
 

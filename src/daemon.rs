@@ -2,7 +2,6 @@
 
 pub use crate::registration::Registration;
 
-mod batch;
 mod connection;
 mod endpoint;
 mod example_lookup;
@@ -193,28 +192,12 @@ mod unix {
         /// A worker's report about one registration of a workspace: refused,
         /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
-        /// A batched connection's channel to the state owner (issue #963).
-        batch: Option<super::batch::BatchSession>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
         pub(super) fn new(request: Request, reply: oneshot::Sender<Response>) -> Self {
-            Self {
-                request,
-                reply,
-                of: None,
-                batch: None,
-            }
-        }
-        /// A batched connection whose requests share one SQLite transaction.
-        pub(super) fn batch(session: super::batch::BatchSession) -> Self {
-            let (reply, _) = oneshot::channel();
-            Self {
-                request: Request::new("batch", Command::Status),
-                reply,
-                of: None,
-                batch: Some(session),
-            }
+            let of = None;
+            Self { request, reply, of }
         }
     }
 
@@ -669,53 +652,42 @@ mod unix {
                 loop {
                     match receiver.recv_timeout(store.maintenance_wait(Duration::from_millis(100))) {
                         Ok(job) => {
-                            let mut exec = |store: &mut Store,
-                                            job: Job,
-                                            deferred: Option<&mut (Vec<auto_check::Message>, Vec<String>)>| {
-                                panic_for_test(&job.request.request_id);
-                                if graph_reader.is_none() {
-                                    graph_reader = crate::graph::Index::open_reader(&graph_path).ok();
-                                }
-                                if let Some(refused) = stale_report(store.state(), &job) {
-                                    let _ = job.reply.send(refused);
-                                } else if is_transfer(&job.request.command) {
-                                    forward_transfer(store.state(), &transfer_sender, job);
-                                } else if is_report(&job.request.command) {
-                                    forward_report(store, &report_sender, job);
-                                } else {
-                                    let touched = touched_workspace(store.state(), &job.request.command);
-                                    let check_before = auto_check_of(store.state(), &job.request.command);
-                                    let boundary = boundary_session(&job.request.command);
-                                    let registration = super::refusals::registration(&job.request.command);
-                                    let mut response = handle(store, graph_reader.as_ref(), &owner_directory, job.request);
-                                    super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
-                                    let msgs = [
-                                        auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
-                                        interface_message(store.state(), graph_reader.as_ref(), &response),
-                                    ];
-                                    if let Some((checks, touched_list)) = deferred {
-                                        checks.extend(msgs.into_iter().flatten());
-                                        touched_list.extend(touched);
-                                        let _ = job.reply.send(response);
-                                    } else {
-                                        super::batch::publish_effects(&check_sender, &mut urgent, msgs.into_iter().flatten(), touched);
-                                        owner_hub.1.answer(store.state(), response, job.reply); // Retry recovers a committed but dropped reply.
-                                    }
-                                }
-                            };
-                            if let Some(session) = job.batch {
-                                let committed = super::batch::run_batch(
-                                    session,
-                                    &mut store,
-                                    &owner_directory,
-                                    |store, request, reply, deferred| exec(store, Job::new(request, reply), Some(deferred)),
-                                );
-                                drop(exec);
-                                if let Some((checks, touched)) = committed {
-                                    super::batch::publish_effects(&check_sender, &mut urgent, checks, touched);
-                                }
+                            panic_for_test(&job.request.request_id);
+                            if graph_reader.is_none() {
+                                graph_reader = crate::graph::Index::open_reader(&graph_path).ok();
+                            }
+                            if let Some(refused) = stale_report(store.state(), &job) {
+                                let _ = job.reply.send(refused);
+                            } else if is_transfer(&job.request.command) {
+                                forward_transfer(store.state(), &transfer_sender, job);
+                            } else if is_report(&job.request.command) {
+                                forward_report(&store, &report_sender, job);
                             } else {
-                                exec(&mut store, job, None);
+                            let touched = touched_workspace(store.state(), &job.request.command);
+                            let check_before = auto_check_of(store.state(), &job.request.command);
+                            let boundary = boundary_session(&job.request.command);
+                            let registration = super::refusals::registration(&job.request.command);
+                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request);
+                            super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
+                            let messages = [
+                                auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
+                                interface_message(store.state(), graph_reader.as_ref(), &response),
+                            ];
+                            for message in messages.into_iter().flatten() {
+                                // Never waits: a full queue loses this one
+                                // trigger, and the session's next one counts.
+                                if let Err(error) = check_sender.try_send(message) {
+                                    eprintln!("{}", serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
+                                }
+                            }
+                            // A workspace where a session just acted is scanned ahead of the rest.
+                            if let Some(id) = touched
+                                && !urgent.contains(&id)
+                                && urgent.len() < 64
+                            {
+                                urgent.push_back(id);
+                            }
+                            owner_hub.1.answer(store.state(), response, job.reply); // Retry recovers a committed but dropped reply.
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -914,7 +886,6 @@ mod unix {
                 request: Request::new(request_id, command),
                 reply,
                 of,
-                batch: None,
             })
             .ok()?;
         receive

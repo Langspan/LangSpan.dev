@@ -101,7 +101,7 @@ pub(super) async fn accept_socket(
 }
 
 /// Why a request frame could not be read.
-pub(super) enum ReadFailure {
+enum ReadFailure {
     Frame(io::Error),
     Timeout,
 }
@@ -172,14 +172,6 @@ async fn serve_socket(
         super::subscriptions::relay::listen(reader, writer, held, relay).await;
         return;
     }
-    // A batched hook connection running requests in one SQLite transaction (#963).
-    if let Ok(bytes) = &read
-        && super::batch::is_begin(bytes)
-    {
-        super::batch::serve_batch(reader, writer, context).await;
-        drop(permit);
-        return;
-    }
     let bytes = answer(read, context).await;
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
 }
@@ -204,7 +196,7 @@ fn is_subscribe(bytes: &[u8]) -> bool {
 }
 
 /// Why a request that does not parse as a typed request is refused.
-pub(super) fn invalid_request() -> String {
+fn invalid_request() -> String {
     format!(
         "expected a typed request of protocol version {} to {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines",
         protocol::OLDEST_PROTOCOL_VERSION
@@ -215,7 +207,7 @@ pub(super) fn invalid_request() -> String {
 /// `config.json` doesn't allow owner grants now (issue #335, ADR 0039).
 /// The file is read again for each one, so the owner turns the setting
 /// on and off without a restart; a file that can't be read refuses.
-pub(super) fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
+fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
     let effect = langspan_core::owner_grant_effect(command)?;
     let path = directory.join("config.json");
     let path = path.display();
@@ -243,7 +235,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     // (ADR 0037).
     let mut asked = PROTOCOL_VERSION;
     let mut named: Option<Vec<String>> = None;
-    let reply = match read {
+    let mut reply = match read {
         Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
                 asked = request.version;
@@ -315,22 +307,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             "JSON request was not received before the I/O deadline",
         ),
     };
-    encode_reply(reply, asked, named.as_deref(), directory).await
-}
-
-/// Encodes `reply` in `asked`'s protocol version and `named` capabilities,
-/// attaching chain links when requested and guarding the 64 KiB frame limit.
-pub(super) async fn encode_reply(
-    mut reply: crate::protocol::Response,
-    mut asked: u16,
-    named: Option<&[String]>,
-    directory: &Path,
-) -> Vec<u8> {
     if !protocol::answers(asked) {
         asked = PROTOCOL_VERSION;
     }
     reply.version = asked;
-    let granted = protocol::Capabilities::negotiate(asked, named);
+    let granted = protocol::Capabilities::negotiate(asked, named.as_deref());
     let links = match chain_links(directory, granted, &reply.outcome).await {
         Ok(links) => links,
         Err(why) => {
@@ -347,7 +328,7 @@ pub(super) async fn encode_reply(
             BTreeMap::new()
         }
     };
-    let bytes = protocol::encode_chained(granted, named, &reply, &links).or_else(|_| {
+    let bytes = protocol::encode_chained(granted, named.as_deref(), &reply, &links).or_else(|_| {
         let mut too_large = error(
             reply.request_id,
             reply.generation,
