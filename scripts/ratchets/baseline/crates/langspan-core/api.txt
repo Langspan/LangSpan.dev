@@ -583,6 +583,7 @@ due_wake
 example_sessions
 expiry_events
 host_kind
+in_flight_delivered
 inflight_cost
 inflight_notice
 inflight_told
