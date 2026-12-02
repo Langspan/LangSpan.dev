@@ -3,10 +3,16 @@
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
 };
+
+#[cfg(any(unix, windows))]
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(unix)]
 fn is_owner_only(metadata: &fs::Metadata) -> bool {
@@ -144,30 +150,166 @@ pub(crate) fn replace_private(
 }
 
 /// Replaces `path` whole with `bytes`, owner-only, through a new file beside
-/// it and a rename, so a reader never sees half of it. The new file's name is
-/// `.NAME.tmp-PID`: a listing that matches an extension or skips dot files
-/// never sees it. `sync` puts the bytes on disk before the rename.
+/// it and a rename, so a reader never sees half of it.
+///
+/// The temporary file is named `.NAME.tmp-PID-SEQ`, so listings that match an
+/// extension or skip dot files ignore it and concurrent replacements in the
+/// same process do not share a temporary path. Symbolic-link or non-directory
+/// parents and symbolic-link or non-regular targets are refused. When `sync`
+/// is true, this calls `File::sync_all` on the temporary file before the
+/// rename and best-effort `File::sync_all` on the parent directory after the
+/// rename on Unix (ignoring only `EINVAL` and `EROFS` from filesystems that
+/// reject directory `fsync`; no-op on Windows). This relies on OS `sync_all`
+/// semantics and does not guarantee hardware write-cache flushing or
+/// parent-directory durability on Windows or Unix filesystems that reject
+/// directory `fsync`.
 #[cfg(any(unix, windows))]
 pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
+    replace_file_inner(path, bytes, sync, None)
+}
+
+/// Replaces `path` whole with `bytes`, owner-only, setting the temporary
+/// file's modification time to `modified` before calling `File::sync_all`,
+/// renaming it into place, and running best-effort parent-directory sync as
+/// in `replace_file`.
+#[cfg(any(unix, windows))]
+pub(crate) fn replace_file_with_modified(
+    path: &Path,
+    bytes: &[u8],
+    modified: SystemTime,
+) -> io::Result<()> {
+    replace_file_inner(path, bytes, true, Some(modified))
+}
+
+#[cfg(any(unix, windows))]
+fn replace_file_inner(
+    path: &Path,
+    bytes: &[u8],
+    sync: bool,
+    modified: Option<SystemTime>,
+) -> io::Result<()> {
     use std::io::Write;
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    let temporary = path.with_file_name(format!(
-        ".{}.tmp-{}",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let _ = fs::remove_file(&temporary);
-    // Closed before the rename, which Windows needs to replace a file.
-    let written = new_private_file(&temporary)
-        .and_then(|mut file| {
-            file.write_all(bytes)?;
-            if sync { file.sync_all() } else { Ok(()) }
-        })
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let parent_meta = fs::symlink_metadata(parent)?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to write through a symbolic link or non-directory parent",
+        ));
     }
-    written
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to replace a symbolic link",
+            ));
+        }
+        Ok(meta) if !meta.is_file() => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to replace a non-regular file",
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let (temporary, mut file) = create_temp_file(path, name)?;
+    // Closed before the rename, which Windows needs to replace a file.
+    let written = (|| -> io::Result<()> {
+        file.write_all(bytes)?;
+        if let Some(time) = modified {
+            file.set_modified(time)?;
+        }
+        if sync {
+            file.sync_all()?;
+        }
+        Ok(())
+    })();
+    drop(file);
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    rename_or_cleanup(&temporary, path)?;
+    if sync {
+        sync_parent_dir(parent)?;
+    }
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+fn rename_or_cleanup(temporary: &Path, target: &Path) -> io::Result<()> {
+    if let Err(error) = fs::rename(temporary, target) {
+        let _ = fs::remove_file(temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+fn create_temp_file(path: &Path, name: &OsStr) -> io::Result<(PathBuf, File)> {
+    let pid = std::process::id();
+    let name = name.to_string_lossy();
+    for _ in 0..64 {
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temporary = path.with_file_name(format!(".{name}.tmp-{pid}-{seq}"));
+        match new_private_file(&temporary) {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate a unique temporary file",
+    ))
+}
+
+/// Returns whether `error` indicates a Unix filesystem that rejects `fsync` on
+/// a directory descriptor (`InvalidInput` / `EINVAL` or `ReadOnlyFilesystem` /
+/// `EROFS`). Other I/O errors propagate to the caller.
+#[cfg(unix)]
+fn is_unsupported_dir_sync_error(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::InvalidInput | io::ErrorKind::ReadOnlyFilesystem
+    )
+}
+
+#[cfg(unix)]
+fn classify_dir_sync_result(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Ok(()) => Ok(()),
+        // POSIX fsync(2) returns EINVAL or EROFS when the filesystem does not
+        // support syncing a directory descriptor.
+        Err(error) if is_unsupported_dir_sync_error(&error) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Calls `File::sync_all` on `parent` without following a symbolic link.
+///
+/// Ignores only `EINVAL` and `EROFS` from filesystems that reject directory
+/// `fsync`; propagates all other open or sync errors.
+#[cfg(unix)]
+fn sync_parent_dir(parent: &Path) -> io::Result<()> {
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).bits() as i32)
+        .open(parent)?;
+    classify_dir_sync_result(dir.sync_all())
+}
+
+/// No-op on Windows, where `File::sync_all` does not sync a directory handle;
+/// parent-directory durability is not provided on Windows.
+#[cfg(windows)]
+fn sync_parent_dir(_parent: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 #[cfg(any(unix, windows))]
@@ -492,5 +634,324 @@ mod owner_only {
             error.to_string().contains("answers only its owner"),
             "{error}"
         );
+    }
+
+    fn tmp_entries(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp-"))
+            .collect()
+    }
+
+    #[test]
+    fn concurrent_replacements_never_collide_and_readers_never_see_partial_writes() {
+        use std::sync::{
+            Arc, Barrier,
+            atomic::{AtomicBool, AtomicUsize},
+        };
+
+        let scratch = Scratch::new("concurrent");
+        let state = scratch.0.join("state");
+        private_directory(&state).unwrap();
+        let target = state.join("state.json");
+
+        let make_payload = |writer: usize, seq: usize| -> Vec<u8> {
+            let tag = format!("w{writer:02}-s{seq:04}");
+            let body = tag.repeat(400);
+            format!("{{\"tag\":\"{tag}\",\"body\":\"{body}\"}}\n").into_bytes()
+        };
+        let is_complete = |bytes: &[u8]| -> bool {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                return false;
+            };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+                return false;
+            };
+            let Some(tag) = value.get("tag").and_then(serde_json::Value::as_str) else {
+                return false;
+            };
+            let Some(body) = value.get("body").and_then(serde_json::Value::as_str) else {
+                return false;
+            };
+            !tag.is_empty() && body == tag.repeat(400)
+        };
+
+        replace_file(&target, &make_payload(0, 0), true).unwrap();
+
+        let writers = 4;
+        let readers = 2;
+        let iterations = 30;
+        let barrier = Arc::new(Barrier::new(writers + readers));
+        let done = Arc::new(AtomicBool::new(false));
+        let reads = Arc::new(AtomicUsize::new(0));
+
+        std::thread::scope(|scope| {
+            let mut writer_handles = Vec::new();
+            for writer in 0..writers {
+                let target = target.clone();
+                let barrier = Arc::clone(&barrier);
+                writer_handles.push(scope.spawn(move || {
+                    barrier.wait();
+                    for seq in 1..=iterations {
+                        let payload = make_payload(writer + 1, seq);
+                        replace_file(&target, &payload, true)
+                            .expect("concurrent replace_file must never collide");
+                    }
+                }));
+            }
+
+            let mut reader_handles = Vec::new();
+            for _ in 0..readers {
+                let target = target.clone();
+                let barrier = Arc::clone(&barrier);
+                let done = Arc::clone(&done);
+                let reads = Arc::clone(&reads);
+                reader_handles.push(scope.spawn(move || {
+                    barrier.wait();
+                    while !done.load(Ordering::Acquire) {
+                        let bytes = read_private(&target, 64 * 1024)
+                            .expect("read_private must succeed during replacement")
+                            .expect("target file must remain present during replacement");
+                        assert!(
+                            is_complete(&bytes),
+                            "reader observed partial or corrupt content ({} bytes)",
+                            bytes.len()
+                        );
+                        reads.fetch_add(1, Ordering::Relaxed);
+                    }
+                }));
+            }
+
+            for handle in writer_handles {
+                handle.join().unwrap();
+            }
+            done.store(true, Ordering::Release);
+            for handle in reader_handles {
+                handle.join().unwrap();
+            }
+        });
+
+        assert!(
+            reads.load(Ordering::Relaxed) > 0,
+            "readers checked the file"
+        );
+        let final_bytes = read_private(&target, 64 * 1024).unwrap().unwrap();
+        assert!(is_complete(&final_bytes));
+        #[cfg(unix)]
+        assert_eq!(
+            fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(
+            tmp_entries(&state).is_empty(),
+            "leftover temp files: {:?}",
+            tmp_entries(&state)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_file_refuses_symlinks_non_regular_targets_and_cleans_up_on_failure() {
+        use std::os::unix::fs::symlink;
+
+        let scratch = Scratch::new("symlinks");
+        let state = scratch.0.join("state");
+        private_directory(&state).unwrap();
+
+        // Symlink target: refused without following or modifying the target.
+        let outside = scratch.0.join("outside.txt");
+        fs::write(&outside, b"untouched").unwrap();
+        let link_target = state.join("link.json");
+        symlink(&outside, &link_target).unwrap();
+        assert!(replace_file(&link_target, b"overwritten", true).is_err());
+        assert!(replace_private(&state, "link.json", b"overwritten").is_err());
+        assert_eq!(fs::read(&outside).unwrap(), b"untouched");
+        assert!(
+            fs::symlink_metadata(&link_target)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(tmp_entries(&state).is_empty());
+
+        // Symlink parent: refused without writing into the linked directory.
+        let real_dir = scratch.0.join("real_dir");
+        private_directory(&real_dir).unwrap();
+        let link_dir = scratch.0.join("link_dir");
+        symlink(&real_dir, &link_dir).unwrap();
+        assert!(replace_file(&link_dir.join("entry.json"), b"data", true).is_err());
+        assert!(replace_private(&link_dir, "entry.json", b"data").is_err());
+        assert_eq!(fs::read_dir(&real_dir).unwrap().count(), 0);
+
+        // Existing directory at target path: refused, with no temp file left.
+        let subdir = state.join("subdir");
+        private_directory(&subdir).unwrap();
+        assert!(replace_file(&subdir, b"data", true).is_err());
+        assert!(subdir.is_dir());
+        assert!(tmp_entries(&state).is_empty());
+
+        // Missing parent directory: returns error and leaves nothing behind.
+        assert!(replace_file(&scratch.0.join("missing/file.json"), b"data", true).is_err());
+
+        // Successful replace keeps owner-only 0600 mode and leaves no temp files.
+        let target = state.join("config.json");
+        replace_file(&target, b"{\"v\":1}", true).unwrap();
+        replace_file(&target, b"{\"v\":2}", true).unwrap();
+        assert_eq!(
+            fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(tmp_entries(&state).is_empty());
+    }
+
+    #[test]
+    fn replace_file_with_modified_preserves_mtime_and_skips_existing_temp_name() {
+        let scratch = Scratch::new("mtime");
+        let state = scratch.0.join("state");
+        private_directory(&state).unwrap();
+        let target = state.join("entry.json");
+
+        // Pre-populate the next sequence slot to prove create_temp_file skips
+        // an existing file without deleting it.
+        let next_seq = TEMP_SEQ.load(Ordering::Relaxed);
+        let pre_existing = state.join(format!(".entry.json.tmp-{}-{next_seq}", std::process::id()));
+        assert!(
+            pre_existing
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(|ext| ext.starts_with("tmp-")),
+            "temp filename must retain the tmp- extension prefix for spool cleanup"
+        );
+        fs::write(&pre_existing, b"occupied").unwrap();
+
+        let past = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        replace_file_with_modified(&target, b"{\"kept\":true}", past).unwrap();
+
+        assert_eq!(
+            read_private(&target, 64).unwrap().as_deref(),
+            Some(&b"{\"kept\":true}"[..])
+        );
+        assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), past);
+        #[cfg(unix)]
+        assert_eq!(
+            fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::read(&pre_existing).unwrap(),
+            b"occupied",
+            "pre-existing temp file must not be unlinked"
+        );
+        fs::remove_file(&pre_existing).unwrap();
+        assert!(tmp_entries(&state).is_empty());
+    }
+
+    #[test]
+    fn rename_failure_unlinks_temp_file_and_leaves_existing_directory_untouched() {
+        use std::io::Write;
+
+        let scratch = Scratch::new("rename-fail");
+        let state = scratch.0.join("state");
+        private_directory(&state).unwrap();
+        let target_dir = state.join("existing-dir");
+        private_directory(&target_dir).unwrap();
+        let sentinel = target_dir.join("keep");
+        fs::write(&sentinel, b"stay").unwrap();
+
+        let (temporary, mut file) =
+            create_temp_file(&target_dir, OsStr::new("existing-dir")).unwrap();
+        file.write_all(b"pending").unwrap();
+        drop(file);
+        assert!(temporary.exists());
+        assert_eq!(tmp_entries(&state).len(), 1);
+
+        let error = rename_or_cleanup(&temporary, &target_dir).unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::NotFound);
+        assert!(
+            !temporary.exists(),
+            "temporary file must be unlinked when rename fails"
+        );
+        assert!(tmp_entries(&state).is_empty());
+        assert!(target_dir.is_dir());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"stay");
+
+        assert!(replace_file(&target_dir, b"pending", true).is_err());
+        assert!(tmp_entries(&state).is_empty());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"stay");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_parent_dir_classifies_errors_and_refuses_invalid_parents() {
+        use std::os::unix::fs::symlink;
+
+        // Tolerated unsupported-directory-fsync errors (EINVAL / EROFS).
+        for error in [
+            io::Error::from(io::ErrorKind::InvalidInput),
+            io::Error::from(io::ErrorKind::ReadOnlyFilesystem),
+            io::Error::from_raw_os_error(rustix::io::Errno::INVAL.raw_os_error()),
+            io::Error::from_raw_os_error(rustix::io::Errno::ROFS.raw_os_error()),
+        ] {
+            assert!(
+                is_unsupported_dir_sync_error(&error),
+                "expected unsupported dir-sync error to be tolerated: {error:?}"
+            );
+            assert!(
+                classify_dir_sync_result(Err(error)).is_ok(),
+                "unsupported dir-sync error must be ignored"
+            );
+        }
+        assert!(classify_dir_sync_result(Ok(())).is_ok());
+
+        // Real I/O errors must propagate without being swallowed.
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::NotFound,
+            io::ErrorKind::Interrupted,
+            io::ErrorKind::Unsupported,
+            io::ErrorKind::Other,
+        ] {
+            let error = io::Error::from(kind);
+            assert!(
+                !is_unsupported_dir_sync_error(&error),
+                "real I/O error must not be treated as unsupported dir sync: {kind:?}"
+            );
+            let propagated = classify_dir_sync_result(Err(error)).unwrap_err();
+            assert_eq!(propagated.kind(), kind);
+        }
+        let eio = io::Error::from_raw_os_error(rustix::io::Errno::IO.raw_os_error());
+        assert!(!is_unsupported_dir_sync_error(&eio));
+        assert_eq!(
+            classify_dir_sync_result(Err(eio))
+                .unwrap_err()
+                .raw_os_error(),
+            Some(rustix::io::Errno::IO.raw_os_error())
+        );
+
+        // Real filesystem checks: directory succeeds; symlink, file, and missing fail.
+        let scratch = Scratch::new("sync-dir");
+        let real_dir = scratch.0.join("real");
+        private_directory(&real_dir).unwrap();
+        sync_parent_dir(&real_dir).unwrap();
+
+        let link_dir = scratch.0.join("link");
+        symlink(&real_dir, &link_dir).unwrap();
+        assert!(
+            sync_parent_dir(&link_dir).is_err(),
+            "sync_parent_dir must refuse a symbolic-link parent"
+        );
+
+        let regular = real_dir.join("file.txt");
+        fs::write(&regular, b"x").unwrap();
+        assert!(
+            sync_parent_dir(&regular).is_err(),
+            "sync_parent_dir must refuse a non-directory path"
+        );
+
+        let missing = scratch.0.join("missing");
+        let missing_err = sync_parent_dir(&missing).unwrap_err();
+        assert_eq!(missing_err.kind(), io::ErrorKind::NotFound);
     }
 }
