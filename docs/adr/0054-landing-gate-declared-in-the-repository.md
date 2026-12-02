@@ -261,3 +261,13 @@ require a person to resolve them. A red line holds this write while the
 command can still read checks and record a new verdict. If a previous
 snapshot conflicts with the default branch, a new integration head that
 contains the default branch can replace it.
+
+The merge is gated (1 December 2026). Four of the six promotions whose head
+was such a merge failed their checks that day, and neither of the two whose head
+was a landing did, because the merge was the one commit on the integration branch
+that no gate had run on: a release's version bump and fixtures met new code
+there first. When the merge's tree differs from the integration branch's,
+the gate in `land.json` now runs on exactly that merge before it is pushed;
+when it fails, nothing is pushed and `promote` reports `gate_failed` with the
+gate's log. A merge that keeps the integration branch's tree, as merging back
+a snapshot promotion does, already passed that gate and is pushed without it.

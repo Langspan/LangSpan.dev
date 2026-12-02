@@ -946,11 +946,11 @@ branch with the owner's Git credentials.
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | The push turn's holder is the label `promote`; like every turn it is cooperative. |
-| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
+| Tampering | Both sides are fetched under the turn. The merge commit's parents are the integration branch's head and the default branch's; its tree is Git's merge with the integration branch's side taken for each content conflict and each change against a deletion. Any other conflict pushes nothing and is reported. A merge whose tree differs from the integration branch's is pushed only after the gate in `land.json` on the integration branch passed on exactly that merge, in a temporary checkout. The push is a fast-forward, never forced, and a refused one is retried on the next run. Nothing is pushed to the default branch. |
 | Repudiation | The merge commit names both parents; Git and the remote record the push. |
-| Information disclosure | The merge carries only commits both branches already hold on the remote. |
-| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. |
+| Information disclosure | The merge carries only commits both branches already hold on the remote. The gate's output goes to the same owner-only log as a landing's. |
+| Denial of service | It waits at most 120 s for the turn, then leaves the merge to the next run. While the gate runs it holds the turn, renewed as a landing's is, for at most the gate's `timeout_s`. |
+| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, as `land` does. The gate runs with the owner's privileges, as it does for `land`. |
 
 ## Automatic checks after a session's writes
 

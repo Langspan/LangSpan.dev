@@ -629,6 +629,9 @@ pub(crate) fn promote(
             "Not merged back: {into} at {main} conflicts with {onto} in {}, which neither side's content settles; nothing was pushed. Merge {into} into {onto} by hand, then promote again.",
             paths.join(", ")
         ),
+        Some(MergedBack::GateFailed { commit, main, log }) => println!(
+            "Not merged back: the gate failed on {commit}, the merge of {into} at {main} into {onto}; nothing was pushed, so {onto} stays as it was. Its output is in {log}. Fix {onto} for {into}'s changes, then promote again."
+        ),
         Some(MergedBack::NotNow { reason }) => {
             println!(
                 "{into} was not merged into {onto} this time: {reason}. The next promote tries again."

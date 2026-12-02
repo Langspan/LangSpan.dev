@@ -54,6 +54,9 @@ impl World {
     /// changes `shared.txt`; then `main` changes both and adds a changelog,
     /// as a release does. `work` is registered with a coordinator.
     fn new(snapshot: bool) -> Self {
+        Self::gated(snapshot, json!(["true"]))
+    }
+    fn gated(snapshot: bool, gate: Value) -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let base = fs::canonicalize(std::env::temp_dir())
@@ -77,7 +80,7 @@ impl World {
         git(&work, &["remote", "add", "origin", URL]);
         git(&work, &["config", &format!("url.{hub}.insteadOf"), URL]);
         fs::create_dir(work.join(".langspan")).unwrap();
-        let config = json!({"version": 1, "onto": "trunk", "gate": ["true"], "snapshot": snapshot});
+        let config = json!({"version": 1, "onto": "trunk", "gate": gate, "snapshot": snapshot});
         fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
         fs::write(work.join("gone.txt"), "old\n").unwrap();
         fs::write(work.join("shared.txt"), "one\n").unwrap();
@@ -194,6 +197,61 @@ fn promote_merges_the_default_branch_back_with_the_integration_branchs_side_winn
     assert_eq!(said["merged_back"]["main"], squash.as_str());
     // Fails unless trunk has main's squash.
     w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+}
+
+/// The merge's tree is new (main's release meets trunk's changes), so the
+/// gate runs on it; when it fails, trunk is left as it was.
+#[test]
+fn a_merge_back_the_gate_fails_on_is_not_pushed() {
+    let w = World::gated(
+        false,
+        json!(["sh", "-c", "echo red; test ! -e CHANGELOG.md"]),
+    );
+    let (trunk, main) = (
+        w.hub(&["rev-parse", "trunk"]),
+        w.hub(&["rev-parse", "main"]),
+    );
+    let (code, said) = w.promote(&[]);
+    assert_eq!(code, 0, "{said}");
+    let merged = &said["merged_back"];
+    assert_eq!(merged["result"], "gate_failed", "{said}");
+    assert_eq!(merged["main"], main.as_str());
+    assert_eq!(w.hub(&["rev-parse", "trunk"]), trunk, "nothing was pushed");
+    let log = fs::read_to_string(merged["log"].as_str().unwrap()).unwrap();
+    assert!(log.contains("red"), "{log}");
+}
+
+/// A merge that leaves trunk's tree as it is, as merging back a snapshot
+/// promotion does, is pushed without running the gate again.
+#[test]
+fn a_merge_back_that_keeps_trunks_tree_skips_the_gate() {
+    let w = World::gated(true, json!(["false"]));
+    let (trunk, main) = (
+        w.hub(&["rev-parse", "trunk"]),
+        w.hub(&["rev-parse", "main"]),
+    );
+    let snapshot = w.hub(&[
+        "-c",
+        "user.name=gh",
+        "-c",
+        "user.email=gh@example.invalid",
+        "commit-tree",
+        &format!("{trunk}^{{tree}}"),
+        "-p",
+        &main,
+        "-m",
+        "snapshot",
+    ]);
+    w.hub(&["update-ref", "refs/heads/main", &snapshot, &main]);
+    // Trunk already has main's release changes on its side: the merge's tree
+    // is trunk's.
+    let (code, said) = w.promote(&[]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(said["merged_back"]["result"], "merged", "{said}");
+    assert_eq!(
+        w.hub(&["rev-parse", "trunk^{tree}"]),
+        w.hub(&["rev-parse", &format!("{trunk}^{{tree}}")])
+    );
 }
 
 #[test]
