@@ -360,6 +360,8 @@ def make_plan(arm, family, sessions, seed, agent="standin", standin_mode=None, t
         raise ValueError("--agent must be one of " + ", ".join(AGENTS))
     if agent == "codex" and arm in LANGSPAN_ARMS:
         raise ValueError("--agent codex does not run the LangSpan arms yet (issue #924)")
+    if agent == "codex" and arm == interface_arms.BROADCAST:
+        raise ValueError("--agent codex does not run --arm broadcast yet: Codex lacks mid-turn notice delivery")
     if standin_mode is not None and standin_mode not in STANDIN_MODES:
         raise ValueError("--standin-mode must be one of " + ", ".join(STANDIN_MODES))
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
@@ -951,15 +953,8 @@ def session_main(plan_path, index):
     # Under --stagger, a session whose task does not change the interface
     # starts after the others have had that long to change it.
     time.sleep(start_delay(plan, index))
-    broadcast_info = None
     leader_idx = families.leader(plan["tasks"]) if plan["arm"] == interface_arms.BROADCAST else None
-    if plan["arm"] == interface_arms.BROADCAST and index != leader_idx and plan["agent"] == "codex":
-        # Codex does not run Claude Code project hooks; if a broadcast line is
-        # already available (e.g. under --stagger), deliver it once in the prompt.
-        candidate = interface_arms.publish_broadcast(plan)
-        if candidate.get("line") and interface_arms.mark_delivered(plan, index):
-            broadcast_info = candidate
-    elif plan["arm"] == interface_arms.SEQUENTIAL:
+    if plan["arm"] == interface_arms.SEQUENTIAL:
         order = plan["handoff_order"]
         pos = order.index(index)
         if pos > 0:
@@ -974,7 +969,7 @@ def session_main(plan_path, index):
                 plan["standin_mode"]]
     else:
         skill = skill_text(checkout_of(plan["arm"], plan["work"], index)) if plan["arm"] in LANGSPAN_ARMS else None
-        prompt = interface_arms.session_prompt(plan, index, broadcast_info)
+        prompt = interface_arms.session_prompt(plan, index)
         argv = session_argv(plan, index, prompt, skill)
         argv[0] = shutil.which(argv[0], path=env["PATH"]) or argv[0]
     code = guard_session(argv, env, session_tools(plan["arm"]), sys.stdout.buffer,

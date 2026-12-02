@@ -637,15 +637,11 @@ def single_agent_prompt(family, assigned):
     )
 
 
-def session_prompt(plan, index, broadcast_info=None):
-    """Return the exact prompt for session INDEX, appending BROADCAST_INFO only when explicitly passed."""
-    if plan["arm"] == SINGLE_AGENT:
+def session_prompt(plan, index):
+    """Return the exact prompt for session INDEX."""
+    if plan.get("arm") == SINGLE_AGENT:
         return plan["prompts"][0]
-    prompt = plan["prompts"][index - 1]
-    if plan["arm"] == BROADCAST and index != families.leader(plan["tasks"]):
-        if isinstance(broadcast_info, dict) and broadcast_info.get("line"):
-            prompt += format_broadcast_section(broadcast_info["line"])
-    return prompt
+    return plan["prompts"][index - 1]
 
 
 # --- Per-attempt rows --------------------------------------------------------

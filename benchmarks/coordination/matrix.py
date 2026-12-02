@@ -482,7 +482,7 @@ def main(argv=None):
         for trial in planned:
             # A trial the driver cannot plan stops the matrix before any trial runs.
             driver.make_plan(trial["arm"], trial["family"], trial["sessions"], trial["seed"],
-                             variant=trial.get("variant"))
+                             agent=args.agent, variant=trial.get("variant"))
         if args.plan_only:
             print(json.dumps({"mode": "plan_only", "executed_commands": 0, "agent": args.agent,
                               "trials": len(planned), "sessions": sum(t["sessions"] for t in planned),

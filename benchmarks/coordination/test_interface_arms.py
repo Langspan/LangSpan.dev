@@ -262,6 +262,81 @@ class ArmParityAndPlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 driver.make_plan(arm, "private_decision", 2, 1, stagger=10)
 
+    def test_codex_rejects_broadcast_arm_before_running(self):
+        with self.assertRaisesRegex(ValueError, "mid-turn"):
+            driver.make_plan("broadcast", "private_decision", 2, 1, agent="codex")
+        out = self.root / "codex-broadcast-out"
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", str(HERE / "driver.py"), "--arm", "broadcast",
+             "--agent", "codex", "--family", "private_decision", "--sessions", "2", "--seed", "1",
+             "--run", "--output", str(out)],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("broadcast", done.stderr)
+        self.assertIn("mid-turn", done.stderr)
+        self.assertFalse(out.exists())
+
+        mat = subprocess.run(
+            [sys.executable, "-I", "-B", str(HERE / "matrix.py"), "run",
+             "--agent", "codex", "--arms", "broadcast", "--families", "private_decision",
+             "--sessions", "2", "--seeds", "1", "--output", str(self.root / "mat"), "--plan-only"],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(mat.returncode, 2)
+        self.assertIn("broadcast", mat.stderr)
+
+        # Sequential and single_agent do not need mid-turn hook delivery and still plan for Codex.
+        for arm in (interface_arms.SEQUENTIAL, interface_arms.SINGLE_AGENT):
+            plan = driver.make_plan(arm, "private_decision", 2, 1, agent="codex")
+            self.assertEqual((plan["arm"], plan["agent"]), (arm, "codex"))
+
+    def test_repair_decision_follows_same_one_repair_rule_across_every_arm(self):
+        for arm in ("worktrees", "langspan", "broadcast", "sequential", "single_agent"):
+            with self.subTest(arm=arm):
+                base = {
+                    "arm": arm, "status": "succeeded", "family": "discovered_change",
+                    "integrated_tests": "failed", "interface_change": "made",
+                    "tool_check": {"status": "passed", "failed_sessions": []},
+                }
+                self.assertEqual(driver.repair_decision(base), ("needed", None))
+                self.assertEqual(driver.repair_decision(dict(base, integrated_tests="passed")), ("not_needed", None))
+                # Crashed or timed-out runs before changing the interface still get one repair round.
+                self.assertEqual(
+                    driver.repair_decision(dict(base, status="failed", interface_change="change_not_made")),
+                    ("needed", None),
+                )
+                self.assertEqual(
+                    driver.repair_decision(dict(base, status="timed_out", interface_change="change_not_made")),
+                    ("needed", None),
+                )
+                # Adopted K1 #218/#221 rule: completed change_not_made skips repair across every arm.
+                status, reason = driver.repair_decision(dict(base, interface_change="change_not_made"))
+                self.assertEqual(status, "not_run")
+                self.assertIn("change_not_made", reason)
+
+    def test_minimal_plan_without_arm_starts_standin_and_runs_session_start_hook(self):
+        minimal = {"sessions": 1, "prompts": ["p"],
+                   "tasks": [{"task": "t", "details": "d", "standin": {"ignore": [], "follow": []}}]}
+        self.assertEqual(interface_arms.session_prompt(minimal, 1), "p")
+        work = self.root / "minimal-standin"
+        (work / ".claude").mkdir(parents=True)
+        (work / "plan.json").write_text(json.dumps(minimal), encoding="utf-8")
+        marker = work / "hook-started"
+        cmd = "%s -c %r" % (
+            sys.executable,
+            "from pathlib import Path; Path(%r).write_text('ok', encoding='utf-8')" % str(marker),
+        )
+        settings = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": cmd}]}]}}
+        (work / ".claude" / "settings.local.json").write_text(json.dumps(settings), encoding="utf-8")
+        env = dict(os.environ, LANGSPAN_BENCH_RUN_DIR=str(work))
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", str(HERE / "standin_agent.py"), "plan.json", "1", "ignore"],
+            cwd=work, env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(marker.is_file(), "SessionStart hook did not run for minimal plan without arm")
+
     def test_broadcast_has_identical_concurrent_schedule_to_worktrees_and_langspan(self):
         repo = self.root / "repo"
         repo.mkdir()
@@ -518,8 +593,8 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                     self.assertIsNone(record["broadcast"]["line"])
                     self.assertEqual(record["broadcast"]["delivered_to"], [])
 
-                # Preregistered failure rule (#933/#966): attempt row is kept with explicit outcome,
-                # never silently dropped.
+                # Adopted K1 #218/#221 rule skips repair on completed change_not_made,
+                # while #966 keeps the attempt row with its explicit outcome and never drops it.
                 rows = self.load_attempts(out)
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows, record["attempts"])

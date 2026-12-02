@@ -203,7 +203,8 @@ single repair attempt, differing only in what each condition names:
   signature`, at most 240 UTF-8 bytes, labeled as data, eliding long paths
   first to preserve both signatures), and delivers only that line once to each
   dependent session in its own isolated clone. Records the notice in
-  `broadcast.json` and `record["broadcast"]`.
+  `broadcast.json` and `record["broadcast"]`. Rejected for `--agent codex`
+  until mid-turn notice delivery is implemented for Codex.
 - `sequential`: hands off each session's committed repository state to the
   next session in order (leader first when the family has one), so later
   sessions start from the earlier session's tree. Records the execution order
@@ -219,17 +220,21 @@ verdict, tokens, turns and elapsed time, including `refused`, `failed`,
 `timed_out`, `tool_check_failed` and `change_not_made` attempts. For
 `change_not_made`, the two layers stay explicit and distinct:
 
-- `attempts.jsonl`, `record["attempts"]` and `cost_report.py` follow the
-  preregistered failure rule from #933: they keep `change_not_made` as a failed
-  attempt (`integrated_tests: "failed"`, `tasks_accepted: 0`,
-  `outcome: "change_not_made"`) with its full cost charged to the arm.
-- `driver.py summarize` and `matrix.py report` still list the trial in the
-  Trials table and count it in the `Excluded` (`change_not_made`) column apart
-  from `compared` (and skip the repair round) only when the initial run
-  completed (`status: "succeeded"`) without changing the interface. A trial
-  that crashed or timed out before changing the interface is never excluded as
-  `change_not_made`; it stays a failed or timed-out trial and keeps its single
-  repair round.
+- `attempts.jsonl`, `record["attempts"]` and `cost_report.py` retain every
+  attempt row per [#966](https://github.com/Langspan/LangSpan.dev/issues/966),
+  keeping `change_not_made` as a failed attempt (`integrated_tests: "failed"`,
+  `tasks_accepted: 0`, `outcome: "change_not_made"`) with its full cost charged
+  to the arm (no attempt is dropped).
+- Under the adopted K1 rules from
+  [#218](https://github.com/Langspan/LangSpan.dev/issues/218) and
+  [#221](https://github.com/Langspan/LangSpan.dev/issues/221), `driver.py
+  summarize` and `matrix.py report` still list the trial in the Trials table
+  and count it in the `Excluded` (`change_not_made`) column apart from
+  `compared` (and skip the repair round) only when the initial run completed
+  (`status: "succeeded"`) without changing the interface. Every arm follows
+  this same rule; a trial that crashed or timed out before changing the
+  interface is never excluded as `change_not_made` and keeps its single repair
+  round after failed combined tests.
 
 ### The same limits in every arm
 
@@ -794,9 +799,11 @@ model turn.
 
 ### Codex (operator-started)
 
-`--agent codex` runs Codex in the arms without LangSpan (`worktrees`,
-`awareness_only`, `shared`); the LangSpan arms wait on
-[#924](https://github.com/Langspan/LangSpan.dev/issues/924). Set
+`--agent codex` runs Codex in the arms without LangSpan or mid-turn hook
+delivery (`worktrees`, `awareness_only`, `shared`, `sequential`,
+`single_agent`); the LangSpan arms wait on
+[#924](https://github.com/Langspan/LangSpan.dev/issues/924), and `broadcast` is
+rejected for `--agent codex` because Codex lacks mid-turn notice delivery. Set
 `LANGSPAN_BENCH_CODEX_HOME` to a signed-in Codex folder (optionally
 `LANGSPAN_BENCH_CODEX` to the executable and `LANGSPAN_BENCH_MODEL` to a
 model). Each session is `codex exec --json --ephemeral --ignore-user-config
