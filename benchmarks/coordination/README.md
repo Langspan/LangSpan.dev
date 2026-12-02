@@ -225,16 +225,12 @@ verdict, tokens, turns and elapsed time, including `refused`, `failed`,
   keeping `change_not_made` as a failed attempt (`integrated_tests: "failed"`,
   `tasks_accepted: 0`, `outcome: "change_not_made"`) with its full cost charged
   to the arm (no attempt is dropped).
-- Under the adopted K1 rules from
-  [#218](https://github.com/Langspan/LangSpan.dev/issues/218) and
-  [#221](https://github.com/Langspan/LangSpan.dev/issues/221), `driver.py
-  summarize` and `matrix.py report` still list the trial in the Trials table
-  and count it in the `Excluded` (`change_not_made`) column apart from
-  `compared` (and skip the repair round) only when the initial run completed
-  (`status: "succeeded"`) without changing the interface. Every arm follows
-  this same rule; a trial that crashed or timed out before changing the
-  interface is never excluded as `change_not_made` and keeps its single repair
-  round after failed combined tests.
+- `driver.py summarize` and `matrix.py report` list a completed trial that
+  missed the interface change under `change_not_made`, outside the arm
+  comparison ([#218](https://github.com/Langspan/LangSpan.dev/issues/218)).
+  The failed combined tests still trigger one budgeted repair. Its result
+  and cost appear in the second attempt row
+  ([#221](https://github.com/Langspan/LangSpan.dev/issues/221)).
 
 ### The same limits in every arm
 
@@ -708,10 +704,10 @@ the oracle tells the arms apart:
   `discovered_change` at N = 5 in every arm;
 - in `discovered_change` at N = 5, in every arm, `workaround` and `hedge` fail
   the changer's task, and the record reports `change_not_made` with no
-  dependent judged and no repair round; `follow` and `ignore` report the
+  dependent judged on the initial attempt; `follow` and `ignore` report the
   change as `made`;
 - every trial whose combined result fails, and only such a trial, gets a
-  repair round, except a `change_not_made` one: a broken call is repaired
+  repair round: a broken call is repaired
   (`repair.succeeded` is `true`), while a tree with Git's conflict markers,
   or with the hedge's kept defaults, stays broken (`false`).
 

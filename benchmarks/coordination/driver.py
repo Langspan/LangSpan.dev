@@ -1483,8 +1483,6 @@ def repair_decision(record):
         return "not_run", "the combined check did not run"
     if record["tool_check"]["status"] == "failed":
         return "not_run", "the tool check failed, so the trial does not count"
-    if record["status"] == "succeeded" and record["interface_change"] == "change_not_made":
-        return "not_run", "change_not_made: the trial is counted apart from the arm comparison"
     if record["family"] == families.BACKLOG:
         return "not_run", "a backlog run is scored by its landings, with no repair round"
     return "needed", None

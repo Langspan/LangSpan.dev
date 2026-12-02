@@ -310,10 +310,10 @@ class ArmParityAndPlanTests(unittest.TestCase):
                     driver.repair_decision(dict(base, status="timed_out", interface_change="change_not_made")),
                     ("needed", None),
                 )
-                # Adopted K1 #218/#221 rule: completed change_not_made skips repair across every arm.
-                status, reason = driver.repair_decision(dict(base, interface_change="change_not_made"))
-                self.assertEqual(status, "not_run")
-                self.assertIn("change_not_made", reason)
+                self.assertEqual(driver.repair_decision(dict(base, interface_change="change_not_made")),
+                                 ("needed", None))
+                refused = dict(base, interface_change="change_not_made", tool_check={"status": "failed"})
+                self.assertEqual(driver.repair_decision(refused)[0], "not_run")
 
     def test_minimal_plan_without_arm_starts_standin_and_runs_session_start_hook(self):
         minimal = {"sessions": 1, "prompts": ["p"],
@@ -586,17 +586,14 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                 self.assertEqual(record["interface_change"], "change_not_made")
                 self.assertEqual(record["integrated_tests"], "failed")
                 self.assertEqual(record["tasks_accepted"], 0)
-                self.assertEqual(record["repair"]["status"], "not_run")
-                self.assertIn("change_not_made", record["repair"]["reason"])
+                self.assertEqual(record["repair"]["status"], "ran")
                 if arm == "broadcast":
                     self.assertEqual(record["broadcast"]["status"], "none")
                     self.assertIsNone(record["broadcast"]["line"])
                     self.assertEqual(record["broadcast"]["delivered_to"], [])
 
-                # Adopted K1 #218/#221 rule skips repair on completed change_not_made,
-                # while #966 keeps the attempt row with its explicit outcome and never drops it.
                 rows = self.load_attempts(out)
-                self.assertEqual(len(rows), 1)
+                self.assertEqual([row["kind"] for row in rows], ["initial", "repair"])
                 self.assertEqual(rows, record["attempts"])
                 self.assertEqual(rows[0]["attempt"], 1)
                 self.assertEqual(rows[0]["kind"], "initial")
@@ -607,10 +604,10 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                 self.assertEqual(rows[0]["excluded_as"], "change_not_made")
                 self.assertIn("change_not_made", rows[0]["reason"])
 
-                # Cost report keeps the failed trial with 0 accepted tasks.
+                # Cost report keeps the first failure and the repair result.
                 trial_row, _ = cost_report.extract_trial(out.name, record)
                 self.assertEqual(trial_row["first_pass_verdict"], "failed")
-                self.assertEqual(trial_row["final_accepted"], 0)
+                self.assertEqual(trial_row["final_accepted"], record["repair"]["tasks_accepted"])
 
                 # K1 summary explicitly counts change_not_made apart from compared trials.
                 summary = driver.summarize([record])[0]
