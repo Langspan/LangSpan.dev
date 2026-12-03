@@ -174,7 +174,7 @@ pub(super) fn intro(animate: bool) -> io::Result<()> {
     } else {
         "LangSpan"
     };
-    let tagline = dim("The shipping layer for AI coding agents");
+    let tagline = dim(TAGLINE);
     let rows = mark_rows(color);
     let middle = rows.len() / 2 - 1;
     let animate = animate && color && motion();
@@ -197,10 +197,18 @@ pub(super) fn intro(animate: bool) -> io::Result<()> {
     // A glint along the ribbons on every run, where colours blend and
     // motion is on; under a second, then the guide goes on.
     let truecolor = matches!(env::var("COLORTERM").as_deref(), Ok("truecolor" | "24bit"));
-    if color && truecolor && motion() {
+    if color && truecolor && motion() && crossterm::terminal::size().is_ok_and(glint_fits) {
         shimmer(&mut out, rows.len(), 1)?;
     }
     Ok(())
+}
+
+const TAGLINE: &str = "The shipping layer for AI coding agents";
+
+fn glint_fits((columns, rows): (u16, u16)) -> bool {
+    // Cursor movement counts physical rows. A wrapped tagline shifts the redraw.
+    let longest_line = 2 + usize::from(crate::cli::mark::WIDTH) + 3 + TAGLINE.len();
+    usize::from(columns) >= longest_line && rows >= 30
 }
 
 /// Whether motion is on: off in CI and with `LANGSPAN_NO_ANIMATION`.
@@ -266,6 +274,12 @@ pub(super) fn literal(value: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redraw_requires_room_for_the_tagline() {
+        assert!(!glint_fits((40, 30)));
+        assert!(glint_fits((80, 30)));
+    }
 
     #[test]
     fn the_glint_brightens_the_ribbons_and_leaves_text_ink_alone() {
