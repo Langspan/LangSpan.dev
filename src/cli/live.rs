@@ -2,6 +2,7 @@
 mod chart;
 mod draw;
 mod lanes;
+mod logo;
 mod palette;
 mod term;
 mod theme;

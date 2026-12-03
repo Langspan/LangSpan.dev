@@ -2,7 +2,9 @@
 //! current section, the footer of keys, and what opens over them.
 
 use super::theme::{Tones, overlay, panel};
-use super::{Hit, LANES, Mode, SECTIONS, TABS, Tone, VALUE, View, group, lanes, palette, value};
+use super::{
+    Hit, LANES, Mode, SECTIONS, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
+};
 use crate::dashboard::terminal::ago;
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -446,7 +448,22 @@ impl View {
                 Span::styled(format!("{count:>3}"), if current { style } else { t.muted }),
             ]));
         }
+        let used = u16::try_from(lines.len()).unwrap_or(u16::MAX);
         frame.render_widget(Paragraph::new(lines), area);
+        // The mark at the foot of the rail, where a tall window has room;
+        // before the first answer the body shows it instead.
+        if self.data.is_some()
+            && area.height >= used + logo::HEIGHT + 2
+            && area.width >= logo::WIDTH + 3
+        {
+            let at = Rect::new(
+                area.x + 3,
+                area.y + area.height - logo::HEIGHT - 1,
+                logo::WIDTH,
+                logo::HEIGHT,
+            );
+            frame.render_widget(Paragraph::new(logo::lines(t)), at);
+        }
     }
 
     fn draw_tabs(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
@@ -781,6 +798,66 @@ impl View {
         }
     }
 
+    /// An empty list: why, and what would appear; before the first answer,
+    /// the mark above it.
+    fn draw_empty(
+        &self,
+        frame: &mut Frame<'_>,
+        body: Rect,
+        block: ratatui::widgets::Block<'_>,
+        t: &Tones,
+    ) {
+        let mut lines = vec![Line::raw("")];
+        let section = self.section;
+        if let (None, Some(error)) = (&self.data, &self.error) {
+            lines.push(Line::styled(" ✗ The coordinator is not reachable.", t.bad));
+            lines.push(Line::styled(format!("   {error}"), t.muted));
+            lines.push(Line::raw(""));
+            lines.push(Line::raw("   Start it:     langspan daemon"));
+            lines.push(Line::raw("   Find out why: langspan doctor"));
+        } else if self.data.is_none() {
+            lines.push(Line::styled(" ◌ Waiting for coordinator data", t.muted));
+        } else if self.filter.is_empty() {
+            let empty = if section == 0 {
+                "All quiet"
+            } else {
+                EMPTY.get(section).copied().unwrap_or("")
+            };
+            lines.push(Line::from(vec![
+                Span::styled(" ✓ ", t.good),
+                Span::raw(empty),
+            ]));
+            lines.push(Line::styled(
+                format!("   {}", TEACH.get(section).copied().unwrap_or("")),
+                t.muted,
+            ));
+        } else {
+            lines.push(Line::raw(" No matches · Esc clears the filter"));
+        }
+        // Before the first answer, the mark above why there is none yet.
+        let inner = block.inner(body);
+        let room = usize::from(inner.height).saturating_sub(lines.len());
+        let text = if self.data.is_none() && room > usize::from(logo::HEIGHT) + 1 {
+            let pad = " ".repeat(usize::from(inner.width.saturating_sub(logo::WIDTH) / 2));
+            let mut mark: Vec<Line> = vec![Line::raw("")];
+            mark.extend(logo::lines(t).into_iter().map(|line| {
+                let mut spans = vec![Span::raw(pad.clone())];
+                spans.extend(line.spans);
+                Line::from(spans)
+            }));
+            mark.extend(lines);
+            mark
+        } else {
+            lines
+        };
+        frame.render_widget(
+            Paragraph::new(text)
+                .block(block)
+                .wrap(ratatui::widgets::Wrap { trim: false }),
+            body,
+        );
+    }
+
     fn draw_list(&mut self, frame: &mut Frame<'_>, body: Rect, t: &Tones) {
         let mut state = std::mem::take(&mut self.list);
         let rows = self.rows();
@@ -793,39 +870,7 @@ impl View {
         let block = panel(&title, t);
         let inside = block.inner(body);
         if rows.is_empty() {
-            let mut lines = vec![Line::raw("")];
-            let section = self.section;
-            if let (None, Some(error)) = (&self.data, &self.error) {
-                lines.push(Line::styled(" ✗ The coordinator is not reachable.", t.bad));
-                lines.push(Line::styled(format!("   {error}"), t.muted));
-                lines.push(Line::raw(""));
-                lines.push(Line::raw("   Start it:     langspan daemon"));
-                lines.push(Line::raw("   Find out why: langspan doctor"));
-            } else if self.data.is_none() {
-                lines.push(Line::styled(" ◌ Waiting for coordinator data", t.muted));
-            } else if self.filter.is_empty() {
-                let empty = if section == 0 {
-                    "All quiet"
-                } else {
-                    EMPTY.get(section).copied().unwrap_or("")
-                };
-                lines.push(Line::from(vec![
-                    Span::styled(" ✓ ", t.good),
-                    Span::raw(empty),
-                ]));
-                lines.push(Line::styled(
-                    format!("   {}", TEACH.get(section).copied().unwrap_or("")),
-                    t.muted,
-                ));
-            } else {
-                lines.push(Line::raw(" No matches · Esc clears the filter"));
-            }
-            frame.render_widget(
-                Paragraph::new(lines)
-                    .block(block)
-                    .wrap(ratatui::widgets::Wrap { trim: false }),
-                body,
-            );
+            self.draw_empty(frame, body, block, t);
             self.list = state;
             return;
         }
