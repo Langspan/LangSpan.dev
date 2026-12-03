@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import signal
 import tempfile
+import time
+from unittest.mock import patch
 import unittest
 
 import driver
@@ -28,6 +30,20 @@ class HolderWaitStandin(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_delayed_second_write_still_meets_the_holder(self):
+        run_hook = holder_wait.Hook.run
+
+        def delay_second_write(hook, event):
+            if event.get("tool_use_id") == "write-2-0" and event["hook_event_name"] == "PreToolUse":
+                time.sleep(3)
+            return run_hook(hook, event)
+
+        with patch.object(holder_wait.Hook, "run", delay_second_write):
+            holder_wait.main(["--arm", "langspan_wait", "--out", str(self.out), "--langspan", langspan()])
+        record = json.loads((self.out / "runs.jsonl").read_text())
+        self.assertEqual(record["measures"]["waits_by_result"], {"refused_stale": 1}, record)
+        self.assertTrue(record["oracle"]["accepted"], record)
 
     def test_each_arm_keeps_one_record_per_run_with_its_policy_and_measures(self):
         for arm in holder_wait.ARMS:
