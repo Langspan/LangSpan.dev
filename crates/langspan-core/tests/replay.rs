@@ -345,6 +345,7 @@ fn covering_line(event: &Event) -> usize {
         Event::CollisionResolved { .. } => 140,
         Event::NoteAnchorChanged { .. } => 56,
         Event::MessageSent { .. } => 49,
+        Event::HandoffOffered { .. } => 142,
         Event::MessageAcknowledged { .. } => 50,
         Event::MessageRetracted { .. } => 53,
         Event::RetractionDelivered { .. } => 54,

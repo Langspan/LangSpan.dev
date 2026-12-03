@@ -191,9 +191,14 @@ impl McpServer {
     }
 }
 
+/// An absolute path to a file named `langspan`, or on Windows `langspan.exe`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
-    path.is_absolute() && path.file_name().and_then(|n| n.to_str()) == Some("langspan")
+    let name = path.file_name().and_then(|n| n.to_str());
+    path.is_absolute()
+        && name.is_some_and(|n| {
+            n.strip_suffix(std::env::consts::EXE_SUFFIX).unwrap_or(n) == "langspan"
+        })
 }
 
 /// The server a Claude Code entry runs, if it is exactly what LangSpan writes:
@@ -668,9 +673,16 @@ pub fn plan_status_line(
 mod tests {
     use super::*;
 
+    /// `/opt/bin/langspan` as this platform installs it: on Windows with the
+    /// current drive and `.exe`.
+    fn executable() -> PathBuf {
+        let name = format!("/opt/bin/langspan{}", std::env::consts::EXE_SUFFIX);
+        std::path::absolute(name).unwrap()
+    }
+
     fn server(state: &str) -> McpServer {
         McpServer {
-            executable: "/opt/bin/langspan".into(),
+            executable: executable(),
             state_dir: state.into(),
             hooked_host: None,
             accept_push: false,
@@ -754,7 +766,7 @@ mod tests {
                 "hooked"
             ]),
         ] {
-            let entry = json!({"command": "/opt/bin/langspan", "args": edited});
+            let entry = json!({"command": executable(), "args": edited});
             assert_eq!(parse_claude_entry(&entry), None, "{entry}");
         }
 
@@ -787,7 +799,7 @@ mod tests {
         assert_eq!(names, ["other", "langspan"]);
         assert_eq!(
             installed["mcpServers"]["langspan"],
-            json!({"type":"stdio","command":"/opt/bin/langspan","args":["mcp","--state-dir","/s"]})
+            json!({"type":"stdio","command":executable(),"args":["mcp","--state-dir","/s"]})
         );
         assert_eq!(
             plan_claude(installed.clone(), Some(&server("/s"))).unwrap(),
@@ -804,8 +816,8 @@ mod tests {
     fn a_foreign_claude_langspan_entry_is_refused_and_kept() {
         for foreign in [
             json!({"command":"/usr/bin/other","args":["mcp","--state-dir","/s"]}),
-            json!({"command":"/opt/bin/langspan","args":["mcp"]}),
-            json!({"command":"/opt/bin/langspan","args":["mcp","--state-dir","/s"],"env":{"K":"v"}}),
+            json!({"command":executable(),"args":["mcp"]}),
+            json!({"command":executable(),"args":["mcp","--state-dir","/s"],"env":{"K":"v"}}),
             json!({"type":"http","url":"https://example.invalid"}),
             json!({"command":"langspan","args":["mcp","--state-dir","/s"]}),
         ] {
@@ -817,7 +829,7 @@ mod tests {
         assert!(plan_claude(json!([]), None).is_err());
         assert!(plan_claude(json!({"mcpServers": []}), Some(&server("/s"))).is_err());
         let renamed = McpServer {
-            executable: "/opt/bin/langspan-0.2".into(),
+            executable: executable().with_file_name("langspan-0.2"),
             state_dir: "/s".into(),
             hooked_host: None,
             accept_push: false,
@@ -830,7 +842,8 @@ mod tests {
         let original = "model = \"o3\"\n\n[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs\"]\n\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n";
         let installed = plan_codex(Some(original), Some(&server("/s"))).unwrap();
         assert!(installed.starts_with(original));
-        assert!(installed.contains("[mcp_servers.langspan]\ncommand = \"/opt/bin/langspan\"\nargs = [\"mcp\", \"--state-dir\", \"/s\"]\n"));
+        let command = toml_string(&executable().to_string_lossy());
+        assert!(installed.contains(&format!("[mcp_servers.langspan]\ncommand = {command}\nargs = [\"mcp\", \"--state-dir\", \"/s\"]\n")));
         assert_eq!(
             plan_codex(Some(&installed), Some(&server("/s"))).unwrap(),
             installed

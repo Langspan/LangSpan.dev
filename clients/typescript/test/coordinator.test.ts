@@ -78,6 +78,27 @@ test("a retry under the same request ID replays the recorded outcome", async () 
   assert.deepEqual(again.outcome, first.outcome);
 });
 
+test("a brief keeps a message pending until the client confirms its output", async () => {
+  const client = connect(stateDir);
+  const workspace_id = "ts-app";
+  const session_id = "ts.receipt";
+  await client.request({ op: "workspace_register", workspace_id, root });
+  await client.request({ op: "session_register", session_id, workspace_id });
+  const message = await client.send({ op: "send_message", workspace_id, from: null, to: session_id, text: "deliver me", paths: [] });
+  const message_id = message.request_id;
+  const offer = await client.send({ op: "brief", session_id, deliver: true, max_peers: 4, confirm_messages: true });
+  assert.ok(offer.outcome.type === "briefing");
+  const offered = offer.outcome.briefing.messages;
+  assert.ok(Array.isArray(offered) && offered.some((m) => m.message_id === message_id));
+  const status = () => client.request({ op: "message_status", workspace_id, message_id });
+  const before = await status();
+  assert.ok(before.type === "message_status" && before.status.state === "pending");
+  const confirmed = await client.request({ op: "confirm_message_output", session_id, brief_id: offer.request_id, message_ids: [message_id] });
+  assert.deepEqual(confirmed, { type: "message_output_confirmed", session_id, confirmed: 1 });
+  const after = await status();
+  assert.ok(after.type === "message_status" && after.status.state === "done");
+});
+
 test("every command of the golden vectors is answered through the client", async () => {
   const client = connect(stateDir);
   const names = (await readdir(fixtures)).filter((name) => name.endsWith("-command-v10.json"));

@@ -471,6 +471,16 @@
       ],
       "work": [
         {
+          "from": "woken",
+          "message_id": "handoff-output",
+          "paths": [],
+          "text": "Review the hook output",
+          "to": {
+            "kind": "next_session"
+          },
+          "workspace_id": "work"
+        },
+        {
           "acknowledged": [
             "bob"
           ],
@@ -551,7 +561,19 @@
           "workspace_id": "quiet"
         }
       ],
-      "work": []
+      "work": [
+        {
+          "from": "woken",
+          "message_id": "handoff-output",
+          "paths": [],
+          "text": "Review the hook output",
+          "to": {
+            "kind": "next_session",
+            "reserved_for": "bob"
+          },
+          "workspace_id": "work"
+        }
+      ]
     },
     "notes": {
       "work": [

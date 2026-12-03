@@ -2,10 +2,136 @@
 //! message, and who was given it.
 
 use super::{Store, StoreResult, retention};
-use langspan_core::{Event, Outcome, SentPublication};
+use langspan_core::{
+    Command, Decision, Delivery, Event, Message, Outcome, Recipient, SentPublication,
+};
 use rusqlite::{OptionalExtension, params};
 
 impl Store {
+    /// Does the original offer still name a pending message for this reader?
+    /// A withdrawal or another confirmation can supersede a saved receipt.
+    pub(super) fn pending_output(&self, session: &str, offered: &Message) -> bool {
+        self.state.messages().get(&offered.workspace_id).into_iter().flatten().any(|held| {
+            held.message_id == offered.message_id && !held.retracted
+                && !held.acknowledged.iter().any(|reader| reader == session)
+                && !matches!(&held.to, Recipient::NextSession { reserved_for } if reserved_for.as_deref() != Some(session))
+        })
+    }
+
+    pub(super) fn inflight_output_told(&self, session: &str, key: &str) -> bool {
+        self.state
+            .activity()
+            .get(session)
+            .is_some_and(|activity| activity.inflight_told.iter().any(|held| held == key))
+    }
+
+    /// The saved brief binds a confirmation to its original session, message
+    /// set and delivery method, including a wake's message from another workspace.
+    pub(super) fn message_output_decision(
+        &self,
+        command: &Command,
+        now_ms: u64,
+    ) -> StoreResult<Decision> {
+        let Command::ConfirmMessageOutput {
+            session_id,
+            brief_id,
+            message_ids,
+            inflight_keys,
+        } = command
+        else {
+            return Err("expected a message output confirmation".into());
+        };
+        let receipt: Option<(String, String)> = self
+            .connection
+            .query_row(
+                "SELECT command_json, outcome_json FROM receipts WHERE request_id = ?1",
+                [brief_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let reason =
+            "The output confirmation needs items offered in this session's saved hook briefing";
+        let missing = || Decision {
+            events: Vec::new(),
+            outcome: Outcome::Error {
+                code: "invalid_request".into(),
+                message: reason.into(),
+            },
+        };
+        let Some((original, answer)) = receipt else {
+            return Ok(missing());
+        };
+        let Command::Brief {
+            session_id: owner,
+            confirm_messages: true,
+            deliver: true,
+            mid_turn,
+            ..
+        } = serde_json::from_str(&original)?
+        else {
+            return Ok(missing());
+        };
+        if &owner != session_id {
+            return Ok(missing());
+        }
+        let Outcome::Briefing { briefing } = serde_json::from_str(&answer)? else {
+            return Ok(missing());
+        };
+        if (message_ids.is_empty() && inflight_keys.is_empty())
+            || inflight_keys.len() > langspan_core::INFLIGHT_LINES
+            || !inflight_keys.iter().all(|key| {
+                briefing
+                    .inflight
+                    .iter()
+                    .any(|notice| notice.output_key.as_ref() == Some(key))
+            })
+            || message_ids.len() > langspan_core::BRIEF_MESSAGES
+            || !message_ids
+                .iter()
+                .all(|id| briefing.messages.iter().any(|m| m.message_id == *id))
+        {
+            return Ok(missing());
+        }
+        let mut events: Vec<_> = briefing
+            .messages
+            .iter()
+            .filter(|m| message_ids.contains(&m.message_id))
+            .filter(|m| self.pending_output(session_id, m))
+            .map(|m| Event::MessageAcknowledged {
+                workspace_id: m.workspace_id.clone(),
+                message_id: m.message_id.clone(),
+                session_id: session_id.clone(),
+                via: Some(if mid_turn {
+                    Delivery::MidTurn
+                } else {
+                    Delivery::Briefing
+                }),
+                at_ms: Some(now_ms),
+                generation: Some(self.state.generation()),
+            })
+            .collect();
+        let confirmed = events.len();
+        let keys = briefing
+            .inflight
+            .iter()
+            .filter_map(|notice| notice.output_key.as_ref())
+            .filter(|key| {
+                inflight_keys.contains(key) && !self.inflight_output_told(session_id, key)
+            })
+            .cloned()
+            .collect();
+        events.extend(langspan_core::in_flight_delivered(
+            &self.state,
+            &session_id.as_str().into(),
+            keys,
+        ));
+        let outcome = Outcome::MessageOutputConfirmed {
+            session_id: session_id.clone(),
+            confirmed: confirmed as u32,
+        };
+        Ok(Decision { events, outcome })
+    }
+
     /// The outbound audit: what left for a workspace, newest first, read
     /// from the `remote_published` events. Each payload is at most 16 KiB,
     /// which JSON escaping can at most double, so one record always fits a

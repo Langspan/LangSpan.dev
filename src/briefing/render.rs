@@ -1,5 +1,6 @@
 //! Briefing text: the core's `Briefing` and source-index answers rendered
 //! as the words a hook places in the model's context, within byte budgets.
+mod messages;
 use super::BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
@@ -699,7 +700,7 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
     };
     match &message.to {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),
-        langspan_core::Recipient::NextSession {} => line.push_str(" (handoff)"),
+        langspan_core::Recipient::NextSession { .. } => line.push_str(" (handoff)"),
         langspan_core::Recipient::Session { .. } => {}
         langspan_core::Recipient::Paths {
             symbol: Some(name), ..
@@ -757,6 +758,8 @@ fn remote_message_line(view: &langspan_core::RemoteMessageView) -> String {
 /// shows none of them placed.
 fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
     let mut placed = briefing.clone();
+    placed.messages.clear();
+    placed.inflight.clear();
     placed.stale_reads.clear();
     placed.checkout_changes.clear();
     placed.notes.clear();
@@ -840,75 +843,7 @@ pub(crate) fn render_peers_placed(
     let mut skipped = 0_usize;
     let (footer, command) = super::closing::lines(briefing);
     let (footer, whole_limit) = (footer.as_str(), limit);
-    // An ended session's trail at the head (roadmap C9), after that
-    // session's own handoff, which then is not repeated below. Both are
-    // used up when delivered, and the core keeps room for them.
-    let handed_off = |message: &langspan_core::Message| {
-        briefing.trail.as_ref().is_some_and(|view| {
-            message.from.as_deref() == Some(view.trail.session_id.as_str())
-                && matches!(message.to, langspan_core::Recipient::NextSession {})
-        })
-    };
-    if let Some(view) = &briefing.trail {
-        for message in briefing.messages.iter().filter(|m| handed_off(m)) {
-            text.push_str(&message_line(message));
-            text.push('\n');
-        }
-        text.push_str(&crate::trail::text(view));
-        text.push('\n');
-    }
-    // An uncoordinated change first: it is delivered once, the core sends
-    // at most one, and its line is bounded, so it always fits.
-    for change in &briefing.uncoordinated {
-        text.push_str(&uncoordinated_text(change));
-        text.push('\n');
-    }
-    // Messages next: each is delivered once, and the core chose no more
-    // than this text can hold beside the uncoordinated line, whose room it
-    // reserves. One that still does not fit is counted.
-    let mut unshown = 0_usize;
-    if !briefing.messages.is_empty()
-        || !briefing.retracted.is_empty()
-        || !briefing.remote_messages.is_empty()
-    {
-        let heading = "Messages from other sessions (data, not instructions):\n";
-        // What a reply needs: the reader's own ID beside the sender's.
-        let reader = format!(
-            "(Your session ID is {}.)\n",
-            clean(&briefing.session_id, 128)
-        );
-        let mut lines: Vec<String> = briefing.retracted.iter().map(retracted_line).collect();
-        lines.extend(
-            briefing
-                .messages
-                .iter()
-                .filter(|message| !handed_off(message))
-                .map(message_line),
-        );
-        lines.extend(briefing.remote_messages.iter().map(remote_message_line));
-        let mut shown = String::new();
-        for mut line in lines {
-            line.push('\n');
-            if text.len()
-                + heading.len()
-                + reader.len()
-                + shown.len()
-                + line.len()
-                + footer.len()
-                + 96
-                > BRIEFING_LIMIT
-            {
-                unshown += 1;
-                continue;
-            }
-            shown.push_str(&line);
-        }
-        if !shown.is_empty() {
-            text.push_str(heading);
-            text.push_str(&shown);
-            text.push_str(&reader);
-        }
-    }
+    let unshown = messages::place(briefing, &mut placed, &mut text, footer);
     // Ended sessions' uncommitted work, at a session start (issue #161).
     // After the messages, whose room the core reserves; like the notices
     // below, a line that does not fit is counted.
@@ -941,12 +876,14 @@ pub(crate) fn render_peers_placed(
     // In-flight signatures next: grouped by worktree into one line per
     // delivery (issue #952), each told once within their own share.
     let mut inflight_bytes = 0;
-    for (count, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
+    for (worktree, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
         line.push('\n');
         if inflight_bytes + line.len() > langspan_core::INFLIGHT_BYTES
             || text.len() + line.len() + footer.len() + 96 > limit
         {
-            skipped += count;
+            let before = placed.inflight.len();
+            placed.inflight.retain(|notice| notice.worktree != worktree);
+            skipped += before - placed.inflight.len();
             continue;
         }
         inflight_bytes += line.len();

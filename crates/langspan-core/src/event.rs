@@ -604,6 +604,12 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u64>,
     },
+    /// Only this session can retry or finish the handoff after a lost hook reply.
+    HandoffOffered {
+        workspace_id: String,
+        message_id: String,
+        session_id: String,
+    },
     /// The session was given the message. `via` is the path that placed it
     /// in the session's context, and `at_ms` and `generation` when; all
     /// three are absent in records written before roadmap E12.

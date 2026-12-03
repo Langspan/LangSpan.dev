@@ -507,6 +507,7 @@ pub(crate) fn woken(call: &ShellCall) -> Option<Reply> {
 
 fn deny(reason: String, detail: String) -> Reply {
     Reply {
+        message_output: Vec::new(),
         stdout: json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

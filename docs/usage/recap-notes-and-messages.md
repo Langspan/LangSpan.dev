@@ -398,7 +398,7 @@ $ langspan messages status demo m-9
 m-9 from codex.bob to every session, sent 4m ago
 - claude-code.alice  delivered 3m ago (briefing)
 - codex.carol        pending
-Delivered means placed in the session's context, not that it acted on it.
+Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown.
 ```
 
 `langspan messages status WORKSPACE MESSAGE|last [--from SESSION] [--json]`
@@ -426,8 +426,11 @@ done; a handoff lists the session that took it, and none before. Ages are
 part of the record is no longer kept, for example after retention removed the
 message's sent event.
 
-Delivered means the text was placed in the session's context; it does not show
-that the model read or acted on it.
+A receipt-aware hook confirms that the operating system accepted its complete
+stdout reply. For older hooks and MCP briefings, the coordinator records
+preparing a reply. An explicit acknowledgement records the caller's request.
+A push records the transport's acceptance of the notification. Each method
+leaves open whether the host displayed the message or the model read it.
 
 ### Withdraw a message
 

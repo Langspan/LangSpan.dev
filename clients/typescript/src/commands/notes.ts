@@ -87,6 +87,15 @@ export interface AckMessageCommand {
   pushed?: boolean;
 }
 
+/** Confirm the messages written to the host from a delivering brief. Capability `output_receipts`. */
+export interface ConfirmMessageOutputCommand {
+  op: "confirm_message_output";
+  session_id: string;
+  brief_id: string;
+  message_ids: string[];
+  inflight_keys?: string[];
+}
+
 /** Read-only: one message as it was sent. */
 export interface ShowMessageCommand {
   op: "show_message";

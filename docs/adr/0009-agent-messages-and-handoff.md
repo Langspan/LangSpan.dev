@@ -29,14 +29,34 @@ retried send is the same message.
 characters, about at most 8 files normalized like any other path. At most 64
 messages per workspace are held; when a 65th arrives the oldest is dropped.
 
-**Acknowledged on delivery, in the same decision.** A briefing carries up to
-four messages owed to the asking session, newest first. When the briefing is
-delivered (`deliver: true`: hooks and `langspan_brief`), `decide` for that
-`Brief` also emits one `MessageAcknowledged` per message it carried, so each
-message reaches each recipient once, and the receipt of that one request is the
-record of what was shown. A look from a terminal (`deliver: false`)
-acknowledges nothing. `AckMessage` (`langspan ack`) does the same for one
-message by hand. A message to one session, and a handoff, leave state when
+**Hook output and acknowledgement** (issue #1005). A briefing carries up to
+four messages owed to the session, newest first. With `output_receipts`, the
+hook requests `confirm_messages`. The coordinator saves the offer. The hook
+writes the reply to stdout, then sends `confirm_message_output` with its
+session, the original briefing request ID and the IDs it placed. The
+coordinator checks those IDs against the saved offer and records the
+acknowledgements in one transaction. A lost briefing reply, partial write or
+failed write leaves the messages pending for a later prompt.
+
+The first eligible session offered a handoff keeps it across daemon restarts.
+Other sessions leave it pending, including when the chosen session never
+returns. Concurrent hooks of one session use an owner-only file lock from
+selection through output confirmation. A second hook defers its briefing while
+the first holds that lock. On a daemon with output receipts, a concurrent
+older client can still receive peer context while the active hook has the
+session's local messages. The operating system releases the lock on process exit.
+Replaying a numbered prompt filters its original offer to the messages still
+pending for that reader.
+
+A confirmed hook write establishes that the operating system accepted the
+reply bytes. Reading them, acting on them and persisting a host conversation
+are outside that boundary. If the hook writes the reply and dies before the
+coordinator records the confirmation, the same session can receive it again.
+
+`langspan_brief`, older hooks and daemons without `output_receipts` acknowledge
+when the coordinator prepares a delivering reply. A terminal preview
+(`deliver: false`) leaves every message pending. `AckMessage` (`langspan ack`) explicitly
+acknowledges one message. A message to one session, and a handoff, leave state when
 acknowledged. A message for everyone records each session that acknowledged
 it, and leaves state once no session of the workspace registered in the current
 daemon generation is still owed it; a session that registers while it is still
@@ -172,8 +192,9 @@ partial, delivered_means}`:
   generation except its sender, while it is not yet done; once done, only the
   sessions given it, since a later session was never owed it. A handoff lists
   the session that took it, and none while it waits.
-- `delivered_means` says that delivered means placed in the session's
-  context, not that the model read or acted on it. No "seen" state is claimed.
+- `delivered_means` describes a recorded acknowledgement. A receipt-aware
+  hook confirms a complete write to stdout. Historical acknowledgements
+  keep their original meaning. The event alone cannot establish a model read.
 
 Ages come from the records themselves. `MessageSent` gained optional `at_ms`
 and `generation`, and `MessageAcknowledged` optional `via`, `at_ms` and
@@ -215,9 +236,8 @@ golden vectors in `fixtures/`.
   text in another's context. It is labeled as data, quoted, one line, capped
   and rendered under the same header as peer text. A host model can still be
   persuaded by it.
-- **Delivered is not read.** Acknowledgement means the text was placed in the
-  host's context, not that the model acted on it. `messages status` reports
-  delivery only and says so in every answer.
+- **Delivery evidence.** Each status reports an acknowledgement. The method
+  establishes what LangSpan observed, as described above.
 - **`codex exec` is not recognized as headless,** and a future Claude Code
   that stops setting `CLAUDE_CODE_SESSION_ATTENDED` is not either: both then
   behave as before this rule. A headless session started by hand

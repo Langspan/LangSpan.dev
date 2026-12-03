@@ -4662,6 +4662,153 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
     );
 }
 
+/// A failed host write must leave a peer's signature for the next prompt (#1015).
+#[test]
+fn inflight_rename_is_delivered_only_after_the_hook_writes_its_reply() {
+    let (w, _) = parse_config_renamed_in_another_worktree();
+    w.wait_for_inflight("load_config in flight", "app", |outcome| {
+        outcome["inflight"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|notice| notice["name"] == "load_config")
+    });
+    for session in ["lost", "control"] {
+        let id = format!("claude-code.{session}");
+        assert_eq!(
+            w.cli(&["session", "start", &id, "app", "--request-id", session])
+                .0,
+            0
+        );
+        assert_eq!(
+            w.cli(&[
+                "intent",
+                "set",
+                &id,
+                "src/config.rs",
+                "--request-id",
+                &format!("intent-{session}")
+            ])
+            .0,
+            0
+        );
+    }
+    let count = || {
+        let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
+        let rows: Value = serde_json::from_str(&text).unwrap();
+        rows["outcome"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["event"]["type"] == "inflight_delivered"
+                    && row["event"]["session_id"] == "claude-code.lost"
+            })
+            .count()
+    };
+    assert_eq!(count(), 0);
+    let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["hook", "claude-code", "--state-dir"])
+        .arg(w.base.join("state"))
+        .args(["--workspace", "app", "--root"])
+        .arg(w.work())
+        .args(["--budget-ms", "4000"])
+        .stdin(Stdio::piped())
+        .stdout(fs::File::open("/dev/null").unwrap())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let event = json!({"session_id":"lost","cwd":w.work(),"hook_event_name":"UserPromptSubmit","prompt":"continue"});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let failed = child.wait_with_output().unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    let after_failure = count();
+    let retry = w.prompt("lost").unwrap_or_default();
+    let after_retry = count();
+    let repeat = w.prompt("lost");
+    let control = w.prompt("control").unwrap_or_default();
+    assert_eq!(
+        (
+            after_failure,
+            after_retry,
+            inflight_lines(&retry).len(),
+            not_told_inflight(repeat),
+            inflight_lines(&control).len()
+        ),
+        (0, 1, 1, true, 1)
+    );
+    assert!(retry.contains("load_config"));
+}
+
+#[test]
+fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
+    let (w, _) = parse_config_renamed_in_another_worktree();
+    w.wait_for_inflight("load_config in flight", "app", |outcome| {
+        outcome["inflight"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|notice| notice["name"] == "load_config")
+    });
+    let session = "claude-code.bob";
+    assert_eq!(
+        w.cli(&[
+            "intent",
+            "set",
+            session,
+            "src/config.rs",
+            "--request-id",
+            "concern"
+        ])
+        .0,
+        0
+    );
+    let wire = |id: &str, command: Value| {
+        w.raw(&json!({
+            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,
+            "capabilities":langspan::protocol::Capabilities::ALL.names(),"command":command
+        }))
+    };
+    let brief = json!({"op":"brief","session_id":session,"max_peers":4,
+        "deliver":true,"confirm_messages":true,"confirm_inflight":true});
+    let apply = |owner: &str, key: &str| {
+        json!({"op":"confirm_message_output",
+        "session_id":owner,"brief_id":"signature-offer","message_ids":[],"inflight_keys":[key]})
+    };
+    let offer = wire("signature-offer", brief.clone());
+    let key = offer["outcome"]["briefing"]["inflight"][0]["output_key"]
+        .as_str()
+        .unwrap();
+    for (reader, value) in [(session, "not-offered"), ("claude-code.alice", key)] {
+        let rejected = wire(&format!("invalid-{reader}"), apply(reader, value));
+        assert_eq!(rejected["outcome"]["code"], "invalid_request", "{rejected}");
+    }
+    let replay = wire("signature-offer", brief.clone());
+    assert_eq!(
+        replay["outcome"]["briefing"]["inflight"],
+        offer["outcome"]["briefing"]["inflight"]
+    );
+    let receipt = wire("confirmed-signature", apply(session, key));
+    assert_eq!(
+        receipt["outcome"]["type"], "message_output_confirmed",
+        "{receipt}"
+    );
+    assert_eq!(
+        wire("confirmed-signature", apply(session, key))["replayed"],
+        true
+    );
+    let replay = wire("signature-offer", brief);
+    assert!(
+        replay["outcome"]["briefing"].get("inflight").is_none(),
+        "{replay}"
+    );
+}
+
 /// Issue #194, the K1 rerun's gap: a new caller starts in a file of its own
 /// that mentions nothing yet, so before it writes, the only file of its
 /// session that concerns the rename is the one defining the name, which it

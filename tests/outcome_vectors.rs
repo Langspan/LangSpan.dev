@@ -95,6 +95,7 @@ vectors! {
     Decisions => "decisions-outcome-v10.json",
     MessageSent => "message-sent-outcome-v10.json",
     MessageAcknowledged => "message-acknowledged-outcome-v10.json",
+    MessageOutputConfirmed => "message-output-confirmed-outcome-v10.json",
     MessageShown => "message-shown-outcome-v10.json",
     MessageStatus => "message-status-outcome-v10.json",
     MessageRetracted => "message-retracted-outcome-v10.json",

@@ -123,6 +123,7 @@ pub use history::{
     HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
+pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub(crate) use keys::Units;
 pub use keys::{
@@ -168,6 +169,7 @@ pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
 pub use sessions::*;
+pub use shared::in_flight_delivered;
 pub(crate) use shared::*;
 pub use since::{
     AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
@@ -904,43 +906,9 @@ fn decide_checked(
         Command::RecordWait { .. }
         | Command::RecordRefusal { .. }
         | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
-        Command::Brief {
-            session_id,
-            max_peers,
-            deliver,
-            mid_turn,
-            left,
-            recent,
-            recent_window_ms,
-            mcp,
-            changes_only,
-            ..
+        Command::Brief { .. } | Command::BriefPrepared { .. } => {
+            briefing::decide_brief(state, command, now_ms)
         }
-        | Command::BriefPrepared {
-            session_id,
-            max_peers,
-            deliver,
-            mid_turn,
-            left,
-            recent,
-            recent_window_ms,
-            mcp,
-            changes_only,
-            ..
-        } => briefing::decide_brief(
-            state,
-            command,
-            session_id,
-            max_peers,
-            deliver,
-            mid_turn,
-            left,
-            recent,
-            recent_window_ms,
-            mcp,
-            changes_only,
-            now_ms,
-        ),
         Command::Trails {
             workspace_id,
             limit,
@@ -990,6 +958,7 @@ fn decide_checked(
         | Command::RemoteSent { .. }
         | Command::Compact { .. }
         | Command::Version
+        | Command::ConfirmMessageOutput { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }
@@ -1047,12 +1016,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::MessageSent { message, at_ms, .. } => {
             messages::apply_message_sent(state, message, *at_ms)?
         }
-        Event::MessageAcknowledged {
-            workspace_id,
-            message_id,
-            session_id,
-            ..
-        } => messages::apply_message_acknowledged(state, workspace_id, message_id, session_id)?,
+        Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
+            messages::apply_message_output(state, event)?
+        }
         Event::MessageRetracted {
             workspace_id,
             message_id,

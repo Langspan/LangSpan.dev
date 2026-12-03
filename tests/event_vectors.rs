@@ -107,6 +107,7 @@ vectors! {
     CollisionResolved => "collision-resolved-event-v10.json",
     NoteAnchorChanged => "note-anchor-changed-event-v10.json",
     MessageSent => "message-sent-event-v10.json",
+    HandoffOffered => "handoff-offered-event-v10.json",
     MessageAcknowledged => "message-acknowledged-event-v10.json",
     MessageRetracted => "message-retracted-event-v10.json",
     RetractionDelivered => "retraction-delivered-event-v10.json",

@@ -19,6 +19,8 @@ mod git_trouble;
 mod held_once;
 mod lifecycle;
 mod main_moved;
+mod message_output;
+use crate::hosts::port::OutputConfirmation;
 mod observe;
 mod prompt;
 mod push_route;

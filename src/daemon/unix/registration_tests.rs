@@ -216,6 +216,8 @@ fn a_worktree_joins_its_repository_as_it_registers() {
         mcp: false,
         changes_only: false,
         confirm: false,
+        confirm_messages: false,
+        confirm_inflight: false,
         remote_messages: false,
     };
     let Outcome::Briefing { briefing } = call(&mut store, brief) else {

@@ -354,6 +354,7 @@ fn translate(reply: Reply) -> Reply {
         },
         None => Reply {
             stdout: String::new(),
+            message_output: Vec::new(),
             detail: format!(
                 "{}; a reply Cursor has no field for was dropped",
                 reply.detail
@@ -467,6 +468,7 @@ mod tests {
         assert_eq!(value.as_object().unwrap().len(), 3);
 
         let context = Reply {
+            message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"hookEventName": "PostToolUse",
                 "additionalContext": "peer work"}})
             .to_string(),
@@ -484,6 +486,7 @@ mod tests {
             "not json",
         ] {
             let reply = translate(Reply {
+                message_output: Vec::new(),
                 stdout: stdout.into(),
                 coverage: "admitted",
                 detail: String::new(),

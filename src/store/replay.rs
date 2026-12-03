@@ -13,6 +13,7 @@ impl Store {
     ) -> StoreResult<Option<Execution>> {
         self.refresh(now_ms)?;
         match original.route() {
+            Route::Store if matches!(original, Command::ConfirmMessageOutput { .. }) => {}
             Route::Read | Route::Store | Route::Internal => return Ok(None),
             Route::Decide | Route::Index => {}
         }
@@ -61,6 +62,25 @@ impl Store {
         let Ok(mut outcome) = serde_json::from_str(&outcome_json) else {
             return unreadable();
         };
+        if let (
+            Command::Brief {
+                session_id,
+                confirm_messages: true,
+                ..
+            },
+            Outcome::Briefing { briefing },
+        ) = (original, &mut outcome)
+        {
+            briefing
+                .messages
+                .retain(|m| self.pending_output(session_id, m));
+            briefing.inflight.retain(|notice| {
+                notice
+                    .output_key
+                    .as_ref()
+                    .is_none_or(|key| !self.inflight_output_told(session_id, key))
+            });
+        }
         if let Outcome::CheckRecorded { check } = &mut outcome {
             crate::text::redact::redact_check(check);
         }

@@ -177,6 +177,7 @@ fn hold(held: &[(&RecordedDecision, Reversal)], now_ms: u64) -> Reply {
     })
     .to_string();
     Reply {
+        message_output: Vec::new(),
         stdout,
         coverage: "denied_decision",
         detail: format!(

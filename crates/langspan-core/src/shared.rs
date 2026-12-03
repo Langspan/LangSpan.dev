@@ -68,11 +68,7 @@ pub(crate) fn inflight_key(item: &InflightSymbol) -> String {
 /// show by its new name and signature. Such a line tells what the notice
 /// tells, so the hold does not tell it again (issue #917). Notices told
 /// before are left out; at most `BRIEF_INTERFACE_NOTICES`.
-pub(crate) fn in_flight_delivered(
-    state: &State,
-    session_id: &SessionId,
-    keys: Vec<String>,
-) -> Vec<Event> {
+pub fn in_flight_delivered(state: &State, session_id: &SessionId, keys: Vec<String>) -> Vec<Event> {
     if keys.is_empty() {
         return Vec::new();
     }
@@ -128,7 +124,12 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
         && match &message.to {
             Recipient::Session { session_id: to } => to == session_id,
             Recipient::Everyone {} => true,
-            Recipient::NextSession {} => handoffs,
+            Recipient::NextSession { reserved_for } => {
+                handoffs
+                    && reserved_for
+                        .as_deref()
+                        .is_none_or(|owner| owner == session_id)
+            }
             // Whether the session is concerned is `reaches`'s question.
             Recipient::Paths { .. } => true,
         }

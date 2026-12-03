@@ -535,17 +535,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         ),
         // Messages
         Outcome::MessageSent { .. } => print_message_sent(&response.outcome),
-        Outcome::MessageAcknowledged {
-            message_id,
-            acknowledged,
-        } => println!(
-            "{}",
-            if *acknowledged {
-                format!("Acknowledged {message_id}; it is not delivered to this session again.")
-            } else {
-                format!("Message {message_id} was not waiting for this session.")
-            }
-        ),
+        Outcome::MessageAcknowledged { .. } | Outcome::MessageOutputConfirmed { .. } => {
+            messages::print_acknowledgement(&response.outcome)
+        }
         Outcome::MessageShown { message } => print_message_shown(message)?,
         Outcome::MessageStatus { status } => print_message_status(status),
         Outcome::MessageRetracted {

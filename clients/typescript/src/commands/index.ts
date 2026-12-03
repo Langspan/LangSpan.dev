@@ -74,6 +74,7 @@ import type {
   DecisionsCommand,
   SendMessageCommand,
   AckMessageCommand,
+  ConfirmMessageOutputCommand,
   ShowMessageCommand,
   MessageStatusCommand,
   HandoffCommand,
@@ -177,6 +178,7 @@ export const OPS = [
   "collisions",
   "compact",
   "complete",
+  "confirm_message_output",
   "confirm_told",
   "count",
   "dashboard",
@@ -351,6 +353,7 @@ export type Command =
   | DecisionsCommand
   | SendMessageCommand
   | AckMessageCommand
+  | ConfirmMessageOutputCommand
   | ShowMessageCommand
   | MessageStatusCommand
   | HandoffCommand

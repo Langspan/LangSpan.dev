@@ -1,0 +1,123 @@
+[
+  {
+    "build": "published",
+    "version": "langspan 0.37.0",
+    "observed": {
+      "closed_exit": 0,
+      "before": "pending",
+      "after": "done",
+      "retry": {
+        "alpha": false,
+        "beta": false,
+        "state": "done",
+        "acks": [
+          "codex.alpha"
+        ]
+      },
+      "control": {
+        "alpha": false,
+        "beta": true,
+        "state": "done",
+        "acks": [
+          "codex.beta"
+        ]
+      }
+    }
+  },
+  {
+    "build": "candidate",
+    "version": "langspan 0.38.0",
+    "observed": {
+      "closed_exit": 1,
+      "before": "pending",
+      "after": "pending",
+      "retry": {
+        "alpha": true,
+        "beta": false,
+        "state": "done",
+        "acks": [
+          "codex.alpha"
+        ]
+      },
+      "control": {
+        "alpha": false,
+        "beta": true,
+        "state": "done",
+        "acks": [
+          "codex.beta"
+        ]
+      }
+    },
+    "after-failed-events": [
+      {
+        "seq": 23,
+        "event": {
+          "type": "handoff_offered",
+          "workspace_id": "trial",
+          "message_id": "lost",
+          "session_id": "codex.alpha"
+        }
+      }
+    ],
+    "events": [
+      {
+        "seq": 23,
+        "event": {
+          "type": "handoff_offered",
+          "workspace_id": "trial",
+          "message_id": "lost",
+          "session_id": "codex.alpha"
+        }
+      },
+      {
+        "seq": 37,
+        "event": {
+          "type": "message_acknowledged",
+          "workspace_id": "trial",
+          "message_id": "lost",
+          "session_id": "codex.alpha",
+          "via": "briefing",
+          "at_ms": 2590706903,
+          "generation": 1
+        }
+      },
+      {
+        "seq": 43,
+        "event": {
+          "type": "handoff_offered",
+          "workspace_id": "trial",
+          "message_id": "control",
+          "session_id": "codex.beta"
+        }
+      },
+      {
+        "seq": 45,
+        "event": {
+          "type": "message_acknowledged",
+          "workspace_id": "trial",
+          "message_id": "control",
+          "session_id": "codex.beta",
+          "via": "briefing",
+          "at_ms": 2590706996,
+          "generation": 1
+        }
+      }
+    ],
+    "write_error": {
+      "level": "error",
+      "event": "langspan_hook",
+      "coverage": "output_failed",
+      "detail": "could not write the complete hook reply: Bad file descriptor (os error 9)"
+    },
+    "hook_message_lines": {
+      "alpha.retry": [
+        "- From session sender (handoff): \"unread handoff marker\""
+      ],
+      "beta.retry": [],
+      "alpha.control": [],
+      "beta.control": [
+        "- From session sender (handoff): \"writable control marker\""
+      ]
+    }
+  }
+]

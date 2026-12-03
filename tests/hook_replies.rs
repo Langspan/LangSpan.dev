@@ -172,6 +172,7 @@ impl Fixture {
         &self,
         host: &str,
         args: &[&str],
+        stdout: Stdio,
         feed: impl FnOnce(std::process::ChildStdin),
     ) -> String {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
@@ -187,7 +188,7 @@ impl Fixture {
             .args(["--workspace", "work", "--root"])
             .arg(self.root())
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(stdout)
             .stderr(Stdio::piped());
         let mut child = support::Owned::spawn(&mut command);
         feed(child.child().stdin.take().unwrap());
@@ -214,7 +215,7 @@ impl Fixture {
             self.hermes_session_works_in_root(&body);
         }
         let args: Vec<&str> = event.map(|e| vec!["--event", e]).unwrap_or_default();
-        self.hook(host, &args, |mut stdin| {
+        self.hook(host, &args, Stdio::piped(), |mut stdin| {
             stdin.write_all(body.as_bytes()).unwrap();
         })
     }
@@ -484,13 +485,27 @@ fn briefing_text_for_a_fixed_input() {
 
 const PRE_EDIT: &str = include_str!("../fixtures/claude-code-2.1.331/pre-edit.json");
 
+#[test]
+fn a_hook_reports_a_reply_that_cannot_be_written() {
+    let fixture = Fixture::new();
+    let start = include_str!("../fixtures/codex-0.171.0/session-start.json");
+    let body = start.replace("/work/demo", fixture.root().to_str().unwrap());
+    let read_only = fs::File::open("/dev/null").unwrap();
+    let reply = fixture.hook("codex", &[], read_only.into(), |mut stdin| {
+        stdin.write_all(body.as_bytes()).unwrap();
+    });
+    assert!(reply.starts_with("exit: Some(1)\n"), "{reply}");
+    let log: Value = serde_json::from_str(reply.lines().last().unwrap()).unwrap();
+    assert_eq!(log["coverage"], "output_failed");
+}
+
 /// `read_stdin_until`: an event written in pieces, with pauses, is read
 /// whole, and gets the reply the same event gets sent at once.
 #[test]
 fn an_event_sent_in_pieces_is_read_whole() {
     let fixture = Fixture::new();
     let body = PRE_EDIT.replace("/work/demo", fixture.root().to_str().unwrap());
-    let in_pieces = fixture.hook("claude-code", &[], |mut stdin| {
+    let in_pieces = fixture.hook("claude-code", &[], Stdio::piped(), |mut stdin| {
         for piece in body.as_bytes().chunks(body.len() / 3 + 1) {
             stdin.write_all(piece).unwrap();
             stdin.flush().unwrap();
@@ -511,9 +526,12 @@ fn stdin_left_open_is_answered_when_the_budget_runs_out() {
     let fixture = Fixture::new();
     let started = Instant::now();
     let mut held = None;
-    let reply = fixture.hook("claude-code", &["--budget-ms", "300"], |stdin| {
-        held = Some(stdin)
-    });
+    let reply = fixture.hook(
+        "claude-code",
+        &["--budget-ms", "300"],
+        Stdio::piped(),
+        |stdin| held = Some(stdin),
+    );
     // Far from the 300 ms budget, and far below a hook that never returns.
     assert!(started.elapsed() < Duration::from_secs(20), "{reply}");
     drop(held);
@@ -525,7 +543,7 @@ fn stdin_left_open_is_answered_when_the_budget_runs_out() {
 #[test]
 fn an_event_over_eight_mib_is_refused() {
     let fixture = Fixture::new();
-    let reply = fixture.hook("claude-code", &[], |mut stdin| {
+    let reply = fixture.hook("claude-code", &[], Stdio::piped(), |mut stdin| {
         let chunk = vec![b' '; 1024 * 1024];
         // The hook stops reading at the limit and closes the pipe, so a
         // write past it may fail; the reply is what is checked.

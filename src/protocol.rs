@@ -56,6 +56,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("confirmed_briefings", None),
     ("delta_briefings", None),
     ("git_trouble", None),
+    ("inflight_output", None),
     ("inflight_partial", Some(PROTOCOL_VERSION_8)),
     ("intent_contracts", None),
     ("intent_frames", None),
@@ -69,6 +70,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("notice_recipients", None),
     ("opaque_events", None),
     ("outline_reads", Some(PROTOCOL_VERSION_10)),
+    ("output_receipts", None),
     ("place_told", None),
     ("push_messages", None),
     ("recap_since", None),
@@ -393,6 +395,20 @@ pub fn encode_record_with(
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("inflight_output") {
+        strip(
+            value,
+            |fields| fields.contains_key("worktree") && fields.contains_key("signature"),
+            &["output_key"],
+        );
+    }
+    if !granted.has("output_receipts") {
+        strip(
+            value,
+            |fields| fields.get("kind").and_then(Value::as_str) == Some("next_session"),
+            &["reserved_for"],
+        );
+    }
     if !granted.has("anchored_notes") {
         without_anchored_notes(value);
     }
@@ -537,6 +553,7 @@ fn event_needs(event: &Event) -> Needs {
         } => Needs::Capability("rename_held"),
         // Made by a client's reader, never sent: no daemon holds one.
         E::Opaque { .. } => Needs::Capability("opaque_events"),
+        E::HandoffOffered { .. } => Needs::Capability("output_receipts"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),
         E::KeysRecorded { .. } => Needs::Capability("versioned_keys"),
@@ -779,6 +796,10 @@ fn without_briefing_outcomes(outcome: &mut Outcome) {
 pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
     match command {
         Command::ConfirmTold { .. } => granted.has("confirmed_briefings"),
+        Command::ConfirmMessageOutput { inflight_keys, .. } => {
+            granted.has("output_receipts")
+                && (inflight_keys.is_empty() || granted.has("inflight_output"))
+        }
         Command::Examples { .. } | Command::RetireExample { .. } | Command::ShowExample { .. } => {
             granted.has("worked_examples")
         }
@@ -830,6 +851,20 @@ pub fn fits(version: u16, command: &Command) -> bool {
 /// (issue #213). A hook's briefing is asked of a daemon without
 /// `confirmed_briefings` as before: told when decided (issue #531).
 pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
+    if let Command::Brief {
+        confirm_inflight, ..
+    } = command
+        && !granted.has("inflight_output")
+    {
+        *confirm_inflight = false;
+    }
+    if let Command::Brief {
+        confirm_messages, ..
+    } = command
+        && !granted.has("output_receipts")
+    {
+        *confirm_messages = false;
+    }
     if let Command::Brief { confirm, .. } = command
         && !granted.has("confirmed_briefings")
     {

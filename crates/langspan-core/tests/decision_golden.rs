@@ -184,6 +184,9 @@ impl From<AdapterInput> for Command {
                 left,
                 changes_only,
                 confirm,
+                confirm_messages: false,
+                confirm_inflight: false,
+                defer_messages: false,
                 remote_messages: false,
                 inflight,
                 inflight_partial,
@@ -417,7 +420,7 @@ cases! {
         CollisionResolve,
     ],
     "messages" => [
-        SendMessage, AckMessage, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
+        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Recap, Forget,
         Decide, Decisions,
     ],

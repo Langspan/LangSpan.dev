@@ -405,6 +405,7 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::ReportKeys { session_id, .. }
         | Command::ObservePresence { session_id, .. }
         | Command::SetPresence { session_id, .. }
+        | Command::ConfirmMessageOutput { session_id, .. }
         | Command::AckMessage { session_id, .. }
         | Command::Handoff { session_id, .. }
         | Command::RecordRefusal { session_id, .. }
@@ -756,18 +757,16 @@ fn adopt_reason(
     from: &str,
 ) -> Option<AdoptReason> {
     let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
-    let held = state.messages.get(workspace_id).into_iter().flatten();
-    let history = state
-        .message_history
-        .get(workspace_id)
+    let mut messages = [&state.messages, &state.message_history]
         .into_iter()
+        .filter_map(|records| records.get(workspace_id))
         .flatten();
-    let handoff = held.chain(history).find(|message| {
+    let handoff = messages.find(|message| {
         message.from.as_deref() == Some(from)
             && !message.retracted
             && match &message.to {
                 Recipient::Session { session_id: to } => to == session_id,
-                Recipient::NextSession {} => {
+                Recipient::NextSession { .. } => {
                     message.acknowledged.iter().any(|taker| taker == session_id)
                 }
                 Recipient::Everyone {} | Recipient::Paths { .. } => false,

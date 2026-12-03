@@ -9,6 +9,7 @@
 #![allow(clippy::ptr_arg)]
 
 mod contracts;
+mod delivery;
 mod same_task;
 mod typed;
 
@@ -22,9 +23,9 @@ use crate::briefing_stats::{MAX_BRIEFED_PATHS, briefed_paths};
 use crate::inflight_budget::select_inflight;
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
-    CheckoutNotice, Command, CoreError, Decision, Delivery, Event, INFLIGHT_CANDIDATES,
-    INFLIGHT_MENTIONS, InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus,
-    MAX_TOLD, MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS,
+    CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
+    InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
+    MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS,
     PresencePath, REMOTE_HORIZON_MS, RecentChanges, Recipient, RemoteMessageView, RemotePeerWork,
     Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
     TRAIL_BYTES, Trail, TrailView, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, activity_mut,
@@ -697,7 +698,7 @@ fn brief(
                 .iter()
                 .filter(|message| {
                     message.from.as_deref() == Some(trail.session_id.as_str())
-                        && matches!(message.to, Recipient::NextSession {})
+                        && matches!(message.to, Recipient::NextSession { .. })
                         && owed_to(message, session_id, takes_handoff(state, me, message))
                 })
                 .all(|handoff| {
@@ -1360,21 +1361,38 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.intent.is_none()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn decide_brief(
     state: &State,
     command: &Command,
-    session_id: &String,
-    max_peers: &u32,
-    deliver: &bool,
-    mid_turn: &bool,
-    left: &Vec<String>,
-    recent: &bool,
-    recent_window_ms: &Option<u64>,
-    mcp: &bool,
-    changes_only: &bool,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
+    let (Command::Brief {
+        session_id,
+        max_peers,
+        deliver,
+        mid_turn,
+        left,
+        recent,
+        recent_window_ms,
+        mcp,
+        changes_only,
+        ..
+    }
+    | Command::BriefPrepared {
+        session_id,
+        max_peers,
+        deliver,
+        mid_turn,
+        left,
+        recent,
+        recent_window_ms,
+        mcp,
+        changes_only,
+        ..
+    }) = command
+    else {
+        return Err(error("invalid_request", "Expected a briefing command"));
+    };
     if !(1..=MAX_BRIEF_PEERS).contains(max_peers) {
         return Err(error(
             "invalid_limit",
@@ -1416,6 +1434,15 @@ pub(crate) fn decide_brief(
         now_ms,
         (inflight, mentioned, typed),
     )?;
+    if matches!(
+        command,
+        Command::BriefPrepared {
+            defer_messages: true,
+            ..
+        }
+    ) {
+        briefing.messages.clear();
+    }
     briefing.left_work = left_work(state, session_id, left)?;
     // Not part of the signature (see `Briefing::inflight_partial`).
     briefing.inflight_partial = inflight_partial;
@@ -1514,9 +1541,7 @@ pub(crate) fn decide_brief(
         }
         _ => told_next,
     };
-    let told_before: Vec<u64> = activity
-        .map(|activity| activity.told.clone())
-        .unwrap_or_default();
+    let told_before: &[u64] = activity.map_or(&[], |activity| activity.told.as_slice());
     let mut events = Vec::new();
     if *deliver {
         let records = if *changes_only {
@@ -1537,46 +1562,22 @@ pub(crate) fn decide_brief(
                 paths: briefed_paths(&briefing, shown),
             });
         }
-        events.extend(
-            briefing
-                .messages
-                .iter()
-                .map(|message| Event::MessageAcknowledged {
-                    workspace_id: message.workspace_id.clone(),
-                    message_id: message.message_id.clone(),
-                    session_id: session_id.clone(),
-                    via: Some(if *mid_turn {
-                        Delivery::MidTurn
-                    } else if *mcp {
-                        Delivery::McpBrief
-                    } else {
-                        Delivery::Briefing
-                    }),
-                    at_ms: Some(now_ms),
-                    generation: Some(state.generation),
-                }),
-        );
-        events.extend(crate::remote::delivered(&briefing));
-        events.extend(
-            briefing
-                .retracted
-                .iter()
-                .map(|retracted| Event::RetractionDelivered {
-                    session_id: session_id.clone(),
-                    message_id: retracted.message_id.clone(),
-                }),
-        );
-        events.extend(briefing.trail.iter().map(|view| Event::TrailTaken {
-            workspace_id: view.trail.workspace_id.clone(),
-            from: view.trail.session_id.clone(),
-            session_id: session_id.clone(),
-        }));
-        events.extend(briefing.checks.iter().map(|notice| Event::CheckDelivered {
-            session_id: session_id.clone(),
-            check_id: notice.check_id.clone(),
-        }));
+        delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);
         let session = SessionId::from(session_id.as_str());
-        events.extend(in_flight_delivered(state, &session, inflight_keys));
+        if matches!(
+            command,
+            Command::BriefPrepared {
+                confirm_inflight: true,
+                confirm_messages: true,
+                ..
+            }
+        ) {
+            for (notice, key) in briefing.inflight.iter_mut().zip(inflight_keys) {
+                notice.output_key = Some(key);
+            }
+        } else {
+            events.extend(in_flight_delivered(state, &session, inflight_keys));
+        }
         // The MCP tool returns every notice, so asking there tells
         // them all. A hook renders within a byte cap that can leave
         // some out, so it reports the ones it showed itself

@@ -638,6 +638,14 @@ impl Store {
                 workspace_id,
                 message_id,
             } => self.show_message(workspace_id, message_id)?,
+            Command::ConfirmMessageOutput { .. } => {
+                let decision = self.message_output_decision(command, now_ms)?;
+                self.commit(
+                    &decision.events,
+                    Some((request_id, command, &decision.outcome)),
+                )?;
+                decision.outcome
+            }
             Command::MessageStatus {
                 workspace_id,
                 from,

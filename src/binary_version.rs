@@ -206,7 +206,9 @@ mod tests {
     }
 
     /// `of_file(path)` on another thread, failing the test instead of hanging
-    /// it when the call blocks.
+    /// it when the call blocks. Only the Unix tests below use it and the
+    /// next two helpers.
+    #[cfg(unix)]
     fn of_file_within_a_bound(path: &Path) -> io::Result<Option<String>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let owned = path.to_path_buf();
@@ -218,6 +220,7 @@ mod tests {
             .unwrap_or_else(|_| panic!("of_file({}) blocked", path.display()))
     }
 
+    #[cfg(unix)]
     fn temporary_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-bv-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -225,6 +228,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn fifo(dir: &Path) -> std::path::PathBuf {
         let path = dir.join("langspan");
         assert!(
@@ -237,6 +241,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)] // Unix only: a FIFO.
     #[test]
     fn a_fifo_with_no_writer_is_refused_without_waiting() {
         let dir = temporary_dir("fifo");
@@ -247,6 +252,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)] // Unix only: a FIFO.
     #[test]
     fn a_fifo_with_an_idle_writer_is_refused_without_waiting() {
         let dir = temporary_dir("idle");

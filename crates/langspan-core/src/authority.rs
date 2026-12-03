@@ -89,6 +89,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Decide { .. }
         | Command::Decisions { .. }
         | Command::SendMessage { .. }
+        | Command::ConfirmMessageOutput { .. }
         | Command::AckMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }

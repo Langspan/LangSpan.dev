@@ -770,8 +770,9 @@ LangSpan arm. No flag or tool approves a permission prompt, and the driver
 refuses to build a command line with a flag that bypasses permissions or adds
 a directory. `stream-json` keeps every message and tool call, in order, as the
 session's transcript. `plan.json` keeps the driver's own command line and
-each session's exact command (`agent_commands`), with the prompt and the
-skill text left out.
+each session's command (`agent_commands`) with a prompt placeholder.
+For Codex, the driver records the installed hook hashes and skill before
+starting any session. Each session uses that recorded command.
 
 Before the first full run, run one trial per arm at N = 2 and check that its
 record's `tool_check` is `passed`. A host version that adds a tool the
@@ -795,16 +796,14 @@ model turn.
 
 ### Codex (operator-started)
 
-`--agent codex` runs Codex in the arms without LangSpan or mid-turn hook
-delivery (`worktrees`, `awareness_only`, `shared`, `sequential`,
-`single_agent`); the LangSpan arms wait on
-[#924](https://github.com/Langspan/LangSpan.dev/issues/924), and `broadcast` is
-rejected for `--agent codex` because Codex lacks mid-turn notice delivery. Set
+`--agent codex` supports the two local LangSpan arms and the arms without
+mid-turn hook delivery. The driver refuses `langspan_remote` and `broadcast` with Codex. Set
 `LANGSPAN_BENCH_CODEX_HOME` to a signed-in Codex folder (optionally
 `LANGSPAN_BENCH_CODEX` to the executable and `LANGSPAN_BENCH_MODEL` to a
 model). Each session is `codex exec --json --ephemeral --ignore-user-config
---ignore-rules --disable hooks --disable memories` with approvals `never`, web
-search off and a permission profile, built by `codex_agent.argv`:
+--ignore-rules --disable memories`, in the arms without LangSpan also
+`--disable hooks`, with approvals `never`, web search off and a permission
+profile, built by `codex_agent.argv`:
 
 - Nothing in the folder but the sign-in loads: not its `config.toml`, rules
   or hooks. A folder with LangSpan's user-level hooks serves, as for Claude
@@ -824,7 +823,40 @@ search off and a permission profile, built by `codex_agent.argv`:
   command is a Bash call, so pushes are counted, and each turn's usage gives
   the tokens (Codex's cached input is the cache reads). Codex reports no
   turn count, duration, cost or refused call, so `turns`, `duration_ms`,
-  `cost_usd` and `permission_denials` are `null`.
+  `cost_usd` and `permission_denials` are `null`. Each thread ID maps
+  LangSpan's `codex.` session to its benchmark session.
+
+In `langspan` and `langspan_shared` (issue #924) a session also has:
+
+- **LangSpan's hooks and no others.** Codex loads the sign-in folder's
+  `hooks.json` even with `--ignore-user-config`, but its trust record is in
+  the `config.toml` left out, so those hooks never run. The command line
+  trusts the checkout's project and exactly the hooks the driver wrote, by
+  the hash Codex gives each (`codex_agent.trust`); a hook changed after that
+  does not run. `--dangerously-bypass-hook-trust` is not used: it runs the
+  folder's hooks and not the project's. For a linked worktree Codex runs
+  only its main checkout's hooks, so in `langspan` they are installed once
+  in `shared`, logged to `hooks-shared.jsonl` and split per session, and
+  each worktree's own install tells LangSpan's hook the session's
+  workspace.
+- **LangSpan's skill** as its developer instructions, as Claude Code gets it
+  appended to its system prompt.
+- **The coordinator's socket**, so its `langspan` commands work. Codex's
+  managed network proxy (`--enable network_proxy`, experimental in 0.172)
+  allows that socket and no domain; without the proxy, a network section in
+  the profile opens the whole network. The proxy keeps its certificate files
+  under the sign-in folder's `proxy/`.
+- **No peer Git reads** in `langspan`, whose sessions are worktrees of one
+  repository: the profile denies the other sessions' branches, reflogs and
+  worktree folders, and the stash they share, as `PEER_GIT_RULES` refuse
+  them to Claude Code. Each session can write Git objects, its own worktree
+  metadata, its branch and its reflog. Git also needs to read the shared
+  packed-ref table to commit. The driver requires Git's files ref backend
+  and checks the table before starting agents. It may contain only the
+  fixture's base commit under `main` or `origin/main`. Sessions cannot
+  update the table, pack refs or reconfigure the shared repository.
+- A `langspan_shared` session's push to `origin main` is routed to
+  `langspan land` by LangSpan's hook, as for Claude Code.
 
 **Cost.** One trial starts N sessions, each bounded by `--time-limit` seconds
 (default 1,200, at most 3,600), and a trial whose combined result fails one

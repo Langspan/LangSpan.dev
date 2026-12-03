@@ -432,6 +432,15 @@ mod tests {
         }
     }
 
+    /// `/NAME`, on Windows with the current drive: a path without one is
+    /// not absolute there.
+    fn absolute(name: &str) -> String {
+        std::path::absolute(format!("/{name}"))
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    }
+
     /// The reply `forward_transfer` gives a job carrying `command` at
     /// `version`, or None when it handed the job on without one.
     fn answer(
@@ -460,7 +469,7 @@ mod tests {
         let (transfers, _indexer) = mpsc::sync_channel(0);
         let (code, message) = refusal(answer(
             &transfers,
-            export("work", "/out.idx"),
+            export("work", &absolute("out.idx")),
             PROTOCOL_VERSION,
         ));
         assert_eq!(code, "index_unavailable");
@@ -473,7 +482,7 @@ mod tests {
         drop(indexer);
         let (code, message) = refusal(answer(
             &transfers,
-            export("work", "/out.idx"),
+            export("work", &absolute("out.idx")),
             PROTOCOL_VERSION,
         ));
         assert_eq!(code, "index_unavailable");
@@ -485,7 +494,7 @@ mod tests {
         let (transfers, indexer) = mpsc::sync_channel(1);
         let import = Command::GraphImport {
             workspace_id: "work".into(),
-            path: "/in.idx".into(),
+            path: absolute("in.idx"),
             apply: false,
         };
         let asked = std::thread::spawn(move || answer(&transfers, import, PROTOCOL_VERSION));
@@ -499,21 +508,18 @@ mod tests {
 
     #[test]
     fn an_unchecked_transfer_is_refused_with_its_reason() {
-        let long = format!("/{}", "a".repeat(4096));
+        let out = absolute("out.idx");
+        let long = absolute("") + &"a".repeat(4096);
         let cases = [
-            (export("work", "/out.idx"), 0, "unsupported_version"),
+            (export("work", &out), 0, "unsupported_version"),
             (export("work", "out.idx"), PROTOCOL_VERSION, "invalid_path"),
             (export("work", &long), PROTOCOL_VERSION, "invalid_path"),
             (
-                export("work", "/out\0.idx"),
+                export("work", &format!("{out}\0")),
                 PROTOCOL_VERSION,
                 "invalid_path",
             ),
-            (
-                export("other", "/out.idx"),
-                PROTOCOL_VERSION,
-                "unknown_workspace",
-            ),
+            (export("other", &out), PROTOCOL_VERSION, "unknown_workspace"),
         ];
         for (command, version, expected) in cases {
             let (transfers, _indexer) = mpsc::sync_channel(1);

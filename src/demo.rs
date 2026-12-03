@@ -387,6 +387,7 @@ mod tests {
     #[test]
     fn only_a_deny_answer_has_a_reason() {
         let reply = |decision: &str| port::Reply {
+            message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {
                 "permissionDecision": decision,
                 "permissionDecisionReason": "held",

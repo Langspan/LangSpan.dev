@@ -367,6 +367,7 @@ mod tests {
     /// process group at its output bound and at its deadline, and that
     /// without `answer` the output is never read. The program is the system
     /// shell, run by the runner, not a stand-in for `gh`.
+    #[cfg(unix)] // Unix only: Windows has no `/bin/sh`.
     #[test]
     fn the_runner_stops_at_its_output_bound_and_its_deadline() {
         let sh = Path::new("/bin/sh");

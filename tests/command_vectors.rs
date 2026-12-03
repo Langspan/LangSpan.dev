@@ -86,6 +86,7 @@ vectors! {
         Decisions => "decisions-command-v10.json",
         SendMessage => "send-message-command-v10.json",
         AckMessage => "ack-message-command-v10.json",
+        ConfirmMessageOutput => "confirm-message-output-command-v10.json",
         ShowMessage => "show-message-command-v10.json",
         MessageStatus => "message-status-command-v10.json",
         Handoff => "handoff-command-v10.json",
@@ -220,6 +221,8 @@ fn the_fields_of_messages_to_other_machines_round_trip_byte_for_byte() {
             matches!(
                 c,
                 Command::Brief {
+                    confirm_messages: false,
+                    confirm_inflight: false,
                     remote_messages: true,
                     ..
                 }
@@ -272,8 +275,19 @@ fn recorded_route(op: &str) -> Route {
         op if op.starts_with("graph_") => Route::Index,
         "git_trouble" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,
-        "events" | "today" | "report" | "count" | "history" | "status_records" | "changes"
-        | "remote_sent" | "compact" | "show_message" | "message_status" | "usage" => Route::Store,
+        "events"
+        | "today"
+        | "report"
+        | "count"
+        | "history"
+        | "status_records"
+        | "changes"
+        | "remote_sent"
+        | "compact"
+        | "show_message"
+        | "message_status"
+        | "usage"
+        | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"
         | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "recap"
         | "trails" | "policy" | "holders" | "recall" | "decisions" => Route::Read,

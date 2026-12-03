@@ -329,6 +329,11 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
         .to_string()
     };
     Reply {
+        message_output: replies
+            .into_iter()
+            .filter(|reply| context(reply).is_some())
+            .flat_map(|reply| reply.message_output)
+            .collect(),
         stdout,
         coverage,
         detail,
@@ -520,6 +525,7 @@ fn answer(event: &str, reply: Reply) -> Reply {
         },
         None => Reply {
             stdout: fallback(Some(event)).into(),
+            message_output: Vec::new(),
             detail: format!(
                 "{}; a reply Antigravity has no field for on {event} was dropped",
                 reply.detail
@@ -539,13 +545,29 @@ mod tests {
     };
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    const FIXTURE_ROOT: &str = "/work/demo";
+    fn absolute(name: &str) -> String {
+        std::path::absolute(name)
+            .unwrap()
+            .into_os_string()
+            .into_string()
+            .unwrap()
+    }
 
-    fn fixture(name: &str) -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures/antigravity-constructed")
-            .join(name);
-        fs::read_to_string(path).unwrap()
+    // Relocate the recorded paths after decoding JSON. Backslashes and quotes
+    // in a native directory name are data in the event.
+    fn relocate(value: &mut Value, from: &Path, to: &Path) {
+        match value {
+            Value::String(text) => {
+                if let Ok(tail) = Path::new(text.as_str()).strip_prefix(from) {
+                    let mut path = to.to_owned();
+                    path.extend(tail.components());
+                    *text = path.into_os_string().into_string().unwrap();
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|v| relocate(v, from, to)),
+            Value::Object(fields) => fields.values_mut().for_each(|v| relocate(v, from, to)),
+            _ => {}
+        }
     }
 
     struct Scratch(PathBuf);
@@ -582,8 +604,17 @@ mod tests {
         }
 
         fn event(&self, name: &str) -> Value {
-            serde_json::from_str(&fixture(name).replace(FIXTURE_ROOT, self.0.to_str().unwrap()))
-                .unwrap()
+            self.fixture("antigravity-constructed", "/work/demo", name)
+        }
+
+        fn fixture(&self, directory: &str, recorded_root: &str, name: &str) -> Value {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures")
+                .join(directory)
+                .join(name);
+            let mut event = serde_json::from_slice(&fs::read(path).unwrap()).expect(name);
+            relocate(&mut event, Path::new(recorded_root), &self.0);
+            event
         }
 
         fn parse(&self, event: &Value, pre: bool) -> Result<Operation, Reply> {
@@ -609,6 +640,7 @@ mod tests {
 
     #[test]
     fn constructed_events_parse_into_the_fields_the_adapter_reads() {
+        let s = Scratch::new();
         for name in [
             "pre-write-to-file.json",
             "pre-replace.json",
@@ -618,13 +650,13 @@ mod tests {
             "pre-run-command.json",
             "post-run-command.json",
         ] {
-            let event: HostEvent = serde_json::from_str(&fixture(name)).expect(name);
+            let event: HostEvent = serde_json::from_value(s.event(name)).expect(name);
             assert!(
                 valid_host_id(event.conversation_id.as_deref().unwrap()),
                 "{name}"
             );
             assert!(event.step_idx.is_some(), "{name}");
-            assert_eq!(event.directory(None), Some(FIXTURE_ROOT), "{name}");
+            assert_eq!(event.directory(None), s.0.to_str(), "{name}");
             let tool = event.tool_call.as_ref().unwrap().name.as_deref().unwrap();
             assert!(
                 EDIT_TOOLS.contains(&tool) || tool == SHELL_TOOL || READ_TOOLS.contains(&tool),
@@ -632,11 +664,11 @@ mod tests {
             );
         }
         for name in ["session-start.json", "pre-invocation.json"] {
-            let event: HostEvent = serde_json::from_str(&fixture(name)).expect(name);
+            let event: HostEvent = serde_json::from_value(s.event(name)).expect(name);
             assert!(event.conversation_id.is_some(), "{name}");
-            assert_eq!(event.directory(None), Some(FIXTURE_ROOT), "{name}");
+            assert_eq!(event.directory(None), s.0.to_str(), "{name}");
         }
-        let invocation: HostEvent = serde_json::from_str(&fixture("pre-invocation.json")).unwrap();
+        let invocation: HostEvent = serde_json::from_value(s.event("pre-invocation.json")).unwrap();
         assert_eq!(invocation.invocation_num, Some(0));
         assert!(invocation.last_user_input.is_some());
     }
@@ -721,7 +753,7 @@ mod tests {
         let mut other_tool = s.event("pre-replace.json");
         other_tool["toolCall"]["name"] = json!("grep_search");
         let mut outside = s.event("pre-replace.json");
-        outside["toolCall"]["args"]["TargetFile"] = json!("/elsewhere/a.txt");
+        outside["toolCall"]["args"]["TargetFile"] = json!(s.0.with_extension("outside"));
         let mut no_session = s.event("pre-replace.json");
         no_session["conversationId"] = json!("not a valid id");
         let mut no_step = s.event("pre-replace.json");
@@ -787,13 +819,7 @@ mod tests {
         let s = Scratch::new();
         fs::write(s.0.join("main.py"), "    print(add(2, 3))\n").unwrap();
         fs::write(s.0.join("calc.py"), "x\n").unwrap();
-        let captured = |name: &str| -> Value {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("fixtures/antigravity-1.5.14")
-                .join(name);
-            let text = fs::read_to_string(path).unwrap();
-            serde_json::from_str(&text.replace("/work/repo", s.0.to_str().unwrap())).unwrap()
-        };
+        let captured = |name: &str| s.fixture("antigravity-1.5.14", "/work/repo", name);
         let post = captured("post-edit-file.json");
         let mut pre = post.clone();
         pre.as_object_mut().unwrap().remove("error");
@@ -825,14 +851,15 @@ mod tests {
 
     #[test]
     fn the_events_cwd_is_its_folder_when_it_lists_none() {
+        let repo = absolute("repo");
         let only_cwd: HostEvent =
-            serde_json::from_value(json!({"cwd": "/work/repo", "workspacePaths": []})).unwrap();
-        assert_eq!(only_cwd.directory(None), Some("/work/repo"));
+            serde_json::from_value(json!({"cwd": repo, "workspacePaths": []})).unwrap();
+        assert_eq!(only_cwd.directory(None), Some(repo.as_str()));
         let both: HostEvent = serde_json::from_value(json!({
-            "cwd": "/work/other", "workspacePaths": ["/work/repo"],
+            "cwd": absolute("other"), "workspacePaths": [repo],
         }))
         .unwrap();
-        assert_eq!(both.folders().collect::<Vec<_>>(), ["/work/repo"]);
+        assert_eq!(both.folders().collect::<Vec<_>>(), [repo.as_str()]);
         let relative: HostEvent = serde_json::from_value(json!({"cwd": "repo"})).unwrap();
         assert_eq!(relative.directory(None), None);
     }
@@ -864,6 +891,7 @@ mod tests {
         }
 
         let context = Reply {
+            message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"hookEventName": "PreInvocation",
                 "additionalContext": "peer work"}})
             .to_string(),
@@ -894,6 +922,7 @@ mod tests {
             let reply = answer(
                 "PreToolUse",
                 Reply {
+                    message_output: Vec::new(),
                     stdout: stdout.into(),
                     coverage: "admitted",
                     detail: String::new(),
@@ -927,6 +956,7 @@ mod tests {
     #[test]
     fn briefings_from_several_workspaces_are_joined_whole() {
         let briefed = |context: &str| Reply {
+            message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"additionalContext": context}}).to_string(),
             coverage: "briefed",
             detail: "one".into(),
@@ -963,29 +993,36 @@ mod tests {
     fn the_folder_holding_the_target_is_the_events_directory() {
         let event: HostEvent = serde_json::from_value(json!({
             "conversationId": "c",
-            "workspacePaths": ["relative", "/work/one", "/work/two"],
+            "workspacePaths": ["relative", absolute("one"), absolute("two")],
         }))
         .unwrap();
-        assert_eq!(event.directory(None), Some("/work/one"));
-        assert_eq!(event.directory(Some("/work/two/a.txt")), Some("/work/two"));
-        assert_eq!(event.directory(Some("/elsewhere/a.txt")), Some("/work/one"));
+        assert_eq!(event.directory(None), Some(absolute("one").as_str()));
+        assert_eq!(
+            event.directory(Some(&absolute("two/a.txt"))),
+            Some(absolute("two").as_str())
+        );
+        assert_eq!(
+            event.directory(Some(&absolute("elsewhere/a.txt"))),
+            Some(absolute("one").as_str())
+        );
         // The most specific folder holding the target, whatever the order,
         // compared by whole path components.
         let nested: HostEvent = serde_json::from_value(json!({
-            "workspacePaths": ["/work/repo", "/work/repo/.worktrees/topic", "/work/repo2"],
+            "workspacePaths": [absolute("repo"), absolute("repo/.worktrees/topic"), absolute("repo2")],
         }))
         .unwrap();
         for (target, folder) in [
-            (
-                "/work/repo/.worktrees/topic/a.txt",
-                "/work/repo/.worktrees/topic",
-            ),
-            ("/work/repo/.worktrees/topic", "/work/repo/.worktrees/topic"),
-            ("/work/repo/.worktrees/topical/a.txt", "/work/repo"),
-            ("/work/repo/a.txt", "/work/repo"),
-            ("/work/repo2/a.txt", "/work/repo2"),
+            ("repo/.worktrees/topic/a.txt", "repo/.worktrees/topic"),
+            ("repo/.worktrees/topic", "repo/.worktrees/topic"),
+            ("repo/.worktrees/topical/a.txt", "repo"),
+            ("repo/a.txt", "repo"),
+            ("repo2/a.txt", "repo2"),
         ] {
-            assert_eq!(nested.directory(Some(target)), Some(folder), "{target}");
+            assert_eq!(
+                nested.directory(Some(&absolute(target))),
+                Some(absolute(folder).as_str()),
+                "{target}"
+            );
         }
         let none: HostEvent = serde_json::from_value(json!({"workspacePaths": []})).unwrap();
         assert_eq!(none.directory(None), None);

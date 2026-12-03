@@ -1,0 +1,1 @@
+hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005)

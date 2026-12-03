@@ -1072,7 +1072,10 @@ async fn stdio_message_status_reports_pending_then_delivered_through_the_brief_t
     };
     let pending = ask().await;
     let text = format!("{:?}", pending.content);
-    assert!(text.contains("not that it acted on it"), "{text}");
+    assert!(
+        text.contains("Whether the model read it is unknown"),
+        "{text}"
+    );
     let Outcome::MessageStatus { status } = response(pending).outcome else {
         panic!("not a status");
     };

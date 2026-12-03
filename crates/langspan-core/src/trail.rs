@@ -369,7 +369,7 @@ pub(crate) fn build(
         .filter(|message| {
             message.from.as_deref() == Some(session.session_id.as_str())
                 && !message.retracted
-                && !matches!(message.to, Recipient::NextSession {})
+                && !matches!(message.to, Recipient::NextSession { .. })
         })
         .take(TRAIL_WAITING)
         .map(|message| message.message_id.clone())

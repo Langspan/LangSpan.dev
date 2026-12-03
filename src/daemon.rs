@@ -1524,7 +1524,7 @@ mod unix {
                 }
             }
         } else if let Command::Brief { .. } = &command {
-            prepare_brief(store.state(), graph, &command)
+            prepare_brief(state_dir, store.state(), graph, &command)
         } else if let Command::RecordCheck { .. } = &command {
             super::example_lookup::prepare_record_check(store.state(), graph, &request_id, &command)
         } else if super::symbol_message::wants_index(&command) {

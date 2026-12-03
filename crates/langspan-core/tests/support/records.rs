@@ -569,6 +569,8 @@ pub struct Brief {
     pub left: Vec<String>,
     pub changes_only: bool,
     pub confirm: bool,
+    pub confirm_messages: bool,
+    pub confirm_inflight: bool,
     pub remote_messages: bool,
 }
 
@@ -587,6 +589,8 @@ impl Brief {
             left,
             changes_only,
             confirm,
+            confirm_messages,
+            confirm_inflight,
             remote_messages,
         } = self;
         Command::Brief {
@@ -600,6 +604,8 @@ impl Brief {
             left,
             changes_only,
             confirm,
+            confirm_messages,
+            confirm_inflight,
             remote_messages,
         }
     }
@@ -656,6 +662,9 @@ impl BriefPrepared {
             left,
             changes_only,
             confirm,
+            confirm_messages: false,
+            confirm_inflight: false,
+            defer_messages: false,
             remote_messages,
             inflight,
             inflight_partial,

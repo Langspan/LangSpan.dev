@@ -1,0 +1,2 @@
+{"family": "private_decision", "sessions": 2, "seed": 1, "arm": "langspan", "arm_order": 1, "agent": "codex", "outcome": "ran", "exit_code": 0, "started_at": "2026-11-30T20:19:32Z", "elapsed_s": 101.243, "trial": "private_decision-n2-s1-langspan"}
+{"family": "private_decision", "sessions": 2, "seed": 1, "arm": "langspan_shared", "arm_order": 2, "agent": "codex", "outcome": "ran", "exit_code": 0, "started_at": "2026-11-30T20:21:13Z", "elapsed_s": 88.183, "trial": "private_decision-n2-s1-langspan_shared"}

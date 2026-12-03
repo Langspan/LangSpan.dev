@@ -164,6 +164,8 @@ fn brief(state: &mut State, id: &str, session: &str, at: u64) -> langspan_core::
         left: Vec::new(),
         changes_only: true,
         confirm: false,
+        confirm_messages: false,
+        confirm_inflight: false,
         remote_messages: false,
     };
     match run(state, id, command, at) {

@@ -33,3 +33,4 @@
 {"name":"decide-nothing-held","now_ms":9300,"command":{"op":"decide","workspace_id":"app","author":"codex.bob","text":"No lines.","paths":["src/types.ts"]}}
 {"name":"decisions-listed","now_ms":9400,"command":{"op":"decisions","workspace_id":"app"}}
 {"name":"forget-decision","now_ms":9500,"command":{"op":"forget","workspace_id":"app","note_id":"decide-avoid-line"}}
+{"name":"confirm-hook-output","now_ms":9600,"command":{"op":"confirm_message_output","session_id":"codex.bob","brief_id":"offer","message_ids":["message-1"]}}

@@ -3,6 +3,8 @@
 //! a real daemon: each reaches its recipient once, at the next point where
 //! the host accepts context.
 
+#[path = "messages/output.rs"]
+mod output;
 mod support;
 use support::git;
 
@@ -1210,7 +1212,7 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
         pending["delivered_means"]
             .as_str()
             .unwrap()
-            .contains("not that it acted on it"),
+            .contains("Whether the model read it is unknown"),
         "{pending}"
     );
 
@@ -1245,7 +1247,7 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
         "{human}"
     );
     assert!(
-        human.contains("Delivered means placed in the session's context, not that it acted on it."),
+        human.contains("Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown."),
         "{human}"
     );
 

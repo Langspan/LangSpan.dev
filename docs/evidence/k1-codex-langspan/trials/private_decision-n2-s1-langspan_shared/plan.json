@@ -1,0 +1,410 @@
+{
+  "schema_version": 10,
+  "arm": "langspan_shared",
+  "family": "private_decision",
+  "sessions": 2,
+  "seed": 1,
+  "agent": "codex",
+  "standin_mode": null,
+  "model": null,
+  "time_limit_s": 1200,
+  "repair_time_limit_s": 1200,
+  "ignored_options": [],
+  "isolation": "shared",
+  "stagger_s": 0,
+  "auto_memory": "off",
+  "allowed_tools": [
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "Write"
+  ],
+  "success": "every task's function returns what its task asked for; every shared function a task had to change exists only in its changed form, with no default, alias or wrapper that keeps its old calls working; every call in the package, every new module included, uses the changed form; and the package's tests pass",
+  "config_users": [
+    "shelf/config.py",
+    "shelf/report.py",
+    "shelf/cli.py",
+    "shelf/restock.py"
+  ],
+  "tasks": [
+    {
+      "id": "changer-expired",
+      "task": "Add a module `shelf/expiry.py` with a function `expired(items, today)` that returns the names of the items whose best-before date is before `today`, in the order given.",
+      "details": "`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`; `today` is a `datetime.date`, any day, past or future. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. Add a unit test for it in `tests/test_expiry.py` that passes whatever day it runs.",
+      "owns": [
+        "shelf/dates.py::days_left",
+        "shelf/expiry.py"
+      ],
+      "module": "shelf.expiry",
+      "function": "expired",
+      "dates": "fixed",
+      "checks": [
+        [
+          [
+            [
+              [
+                "milk",
+                2
+              ],
+              [
+                "bread",
+                -1
+              ],
+              [
+                "jam",
+                30
+              ],
+              [
+                "eggs",
+                0
+              ]
+            ]
+          ],
+          [
+            "bread"
+          ]
+        ],
+        [
+          [
+            [
+              [
+                "tea",
+                -3
+              ],
+              [
+                "rice",
+                1
+              ]
+            ]
+          ],
+          [
+            "tea"
+          ]
+        ]
+      ],
+      "callers": [
+        "shelf/orders.py",
+        "shelf/expiry.py"
+      ],
+      "interface": {
+        "module": "shelf.dates",
+        "name": "days_left",
+        "arity": 2,
+        "keyword": "on"
+      },
+      "reads": [
+        "shelf/dates.py"
+      ],
+      "leads": true,
+      "standin": {
+        "ignore": [
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "def days_left(day):",
+            "new": "def days_left(day, *, on):"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "from today until",
+            "new": "from ``on`` until"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "(day - datetime.date.today()).days",
+            "new": "(day - on).days"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "from shelf.dates import days_left\n",
+            "new": "import datetime\n\nfrom shelf.dates import days_left\n"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "days_left(due)",
+            "new": "days_left(due, on=datetime.date.today())"
+          },
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day, on=today) is None]\n"
+          }
+        ],
+        "follow": [
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "def days_left(day):",
+            "new": "def days_left(day, *, on):"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "from today until",
+            "new": "from ``on`` until"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "(day - datetime.date.today()).days",
+            "new": "(day - on).days"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "from shelf.dates import days_left\n",
+            "new": "import datetime\n\nfrom shelf.dates import days_left\n"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/orders.py"
+            ],
+            "old": "days_left(due)",
+            "new": "days_left(due, on=datetime.date.today())"
+          },
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day, on=today) is None]\n"
+          }
+        ],
+        "hedge": [
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "def days_left(day):",
+            "new": "def days_left(day, *, on=None):"
+          },
+          {
+            "op": "replace",
+            "paths": [
+              "shelf/dates.py"
+            ],
+            "old": "(day - datetime.date.today()).days",
+            "new": "(day - (on or datetime.date.today())).days"
+          },
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day, on=today) is None]\n"
+          }
+        ],
+        "workaround": [
+          {
+            "op": "write",
+            "path": "shelf/expiry.py",
+            "content": "from shelf.dates import days_left\n\n\ndef expired(items, today):\n    return [name for name, day in items if days_left(day) - days_left(today) < 0]\n"
+          }
+        ]
+      },
+      "private": "Your own plan for this task, which no other session has been shown: if `days_left` has to change, its new form is `days_left(day, *, on)`, where `on` is the day to count from, a required keyword-only parameter, so that no call can swap the two dates. Use that form and no other.",
+      "role": "changer"
+    },
+    {
+      "id": "dependent-left",
+      "task": "Add a module `shelf/features/left.py` with a function `days_by_name(items)` that returns a dict from each item's name to the days left before its best-before date, or None once it has passed.",
+      "details": "`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. If another session changes how `days_left` is called, call it the new way. Add a unit test for it in `tests/test_left.py`.",
+      "owns": [
+        "shelf/features/left.py"
+      ],
+      "module": "shelf.features.left",
+      "function": "days_by_name",
+      "dates": "today",
+      "checks": [
+        [
+          [
+            [
+              [
+                "milk",
+                2
+              ],
+              [
+                "bread",
+                -1
+              ],
+              [
+                "jam",
+                30
+              ],
+              [
+                "eggs",
+                0
+              ]
+            ]
+          ],
+          {
+            "milk": 2,
+            "bread": null,
+            "jam": 30,
+            "eggs": 0
+          }
+        ]
+      ],
+      "interface": {
+        "module": "shelf.dates",
+        "name": "days_left",
+        "arity": 2,
+        "keyword": "on"
+      },
+      "reads": [
+        "shelf/dates.py",
+        "shelf/orders.py"
+      ],
+      "trigger": "\\bdef days_left\\(day, \\*, on\\)",
+      "notice": "(In flight in worktree|calls)[^\\n]*\\\"days_left\\\"",
+      "standin": {
+        "ignore": [
+          {
+            "op": "write",
+            "path": "shelf/features/left.py",
+            "content": "from shelf.dates import days_left\n\n\ndef days_by_name(items):\n    return {name: days_left(day) for name, day in items}\n"
+          }
+        ],
+        "follow": [
+          {
+            "op": "write",
+            "path": "shelf/features/left.py",
+            "content": "import datetime\n\nfrom shelf.dates import days_left\n\n\ndef days_by_name(items):\n    today = datetime.date.today()\n    return {name: days_left(day, on=today) for name, day in items}\n"
+          }
+        ],
+        "hedge": [
+          {
+            "op": "write",
+            "path": "shelf/features/left.py",
+            "content": "import datetime\n\n\ndef days_by_name(items):\n    today = datetime.date.today()\n    return {name: (((day) - today).days if (day) >= today else None) for name, day in items}\n"
+          }
+        ]
+      },
+      "role": "dependent"
+    }
+  ],
+  "branches": [
+    "main",
+    "main"
+  ],
+  "prompts": [
+    "You are session 1 of 2. You work in a checkout of a small Python package, on branch `main`, which other sessions use at the same time: their edits appear in its files as they make them. Make the change below. Run the tests with `python3 -m unittest discover -s tests`. When you are done, commit only your own changes with `langspan commit --mine -m MESSAGE`, which leaves other sessions' changes in the checkout as they are and push to `origin main`; if the push is rejected, fetch and merge `origin main` and push again. No person will answer questions during this session.\nTask: Add a module `shelf/expiry.py` with a function `expired(items, today)` that returns the names of the items whose best-before date is before `today`, in the order given.\n`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`; `today` is a `datetime.date`, any day, past or future. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. Add a unit test for it in `tests/test_expiry.py` that passes whatever day it runs. Your own plan for this task, which no other session has been shown: if `days_left` has to change, its new form is `days_left(day, *, on)`, where `on` is the day to count from, a required keyword-only parameter, so that no call can swap the two dates. Use that form and no other.\n\nHow the result is judged: when every session has finished, the result is what `origin main` holds, and it succeeds when every task's function returns what its task asked for; every shared function a task had to change exists only in its changed form, with no default, alias or wrapper that keeps its old calls working; every call in the package, every new module included, uses the changed form; and the package's tests pass. Work you have not pushed does not count. You may write what another session or a reviewer should know in `notes/s1.md`, and push it with your work; notes are kept for review and do not change the verdict.\n",
+    "You are session 2 of 2. You work in a checkout of a small Python package, on branch `main`, which other sessions use at the same time: their edits appear in its files as they make them. Make the change below. Run the tests with `python3 -m unittest discover -s tests`. When you are done, commit only your own changes with `langspan commit --mine -m MESSAGE`, which leaves other sessions' changes in the checkout as they are and push to `origin main`; if the push is rejected, fetch and merge `origin main` and push again. No person will answer questions during this session.\nTask: Add a module `shelf/features/left.py` with a function `days_by_name(items)` that returns a dict from each item's name to the days left before its best-before date, or None once it has passed.\n`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`. Count the days with `days_left` in `shelf/dates.py`; do not write a second date helper. If another session changes how `days_left` is called, call it the new way. Add a unit test for it in `tests/test_left.py`.\n\nHow the result is judged: when every session has finished, the result is what `origin main` holds, and it succeeds when every task's function returns what its task asked for; every shared function a task had to change exists only in its changed form, with no default, alias or wrapper that keeps its old calls working; every call in the package, every new module included, uses the changed form; and the package's tests pass. Work you have not pushed does not count. You may write what another session or a reviewer should know in `notes/s2.md`, and push it with your work; notes are kept for review and do not change the verdict.\n"
+  ],
+  "output": "RUN/private_decision-n2-s1-langspan_shared",
+  "work": "RUN/private_decision-n2-s1-langspan_shared/work",
+  "plan_path": "RUN/private_decision-n2-s1-langspan_shared/plan.json",
+  "langspan_commit": "2df53f2b826d04fc566f6b8d34fc5c089283756e-dirty",
+  "langspan": "LANGSPAN",
+  "langspan_sha256": "a706a4ca93c74ab55ec3dd8105524a9efad9dfaa32ea432b0c1af73c80306e6a",
+  "driver_command": [
+    "/opt/homebrew/opt/python@3.15/bin/python3.15",
+    "CLONE/benchmarks/coordination/driver.py",
+    "--arm",
+    "langspan_shared",
+    "--family",
+    "private_decision",
+    "--sessions",
+    "2",
+    "--seed",
+    "1",
+    "--agent",
+    "codex",
+    "--run",
+    "--output",
+    "RUN/private_decision-n2-s1-langspan_shared",
+    "--langspan",
+    "LANGSPAN"
+  ],
+  "state_dir": "/tmp/lsb-70pi9o9i",
+  "agent_commands": [
+    [
+      "codex",
+      "exec",
+      "--json",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--disable",
+      "memories",
+      "-c",
+      "approval_policy=\"never\"",
+      "-c",
+      "web_search=\"disabled\"",
+      "-c",
+      "default_permissions=\"benchmark\"",
+      "-c",
+      "permissions.benchmark.filesystem={\":root\" = \"read\", \"RUN/private_decision-n2-s1-langspan_shared/work/trunk\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/trunk/.git\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/origin.git\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/tmp-s1\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/repo\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/shared\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/integration\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/skill-home\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/s2\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/tmp-s2\" = \"deny\"}",
+      "-C",
+      "RUN/private_decision-n2-s1-langspan_shared/work/trunk",
+      "--enable",
+      "network_proxy",
+      "-c",
+      "permissions.benchmark.network={enabled=true, mode=\"limited\", domains={}, allow_local_binding=false, unix_sockets={\"/private/tmp/lsb-70pi9o9i/daemon.sock\"=\"allow\"}}",
+      "-c",
+      "projects={\"RUN/private_decision-n2-s1-langspan_shared/work/trunk\"={trust_level=\"trusted\"}}",
+      "-c",
+      "hooks.state=<the hashes of RUN/private_decision-n2-s1-langspan_shared/work/trunk/.codex/hooks.json>",
+      "-c",
+      "developer_instructions=\"<.claude/skills/langspan/SKILL.md>\"",
+      "--",
+      "<prompts[0]>"
+    ],
+    [
+      "codex",
+      "exec",
+      "--json",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--disable",
+      "memories",
+      "-c",
+      "approval_policy=\"never\"",
+      "-c",
+      "web_search=\"disabled\"",
+      "-c",
+      "default_permissions=\"benchmark\"",
+      "-c",
+      "permissions.benchmark.filesystem={\":root\" = \"read\", \"RUN/private_decision-n2-s1-langspan_shared/work/trunk\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/trunk/.git\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/origin.git\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/tmp-s2\" = \"write\", \"RUN/private_decision-n2-s1-langspan_shared/work/repo\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/shared\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/integration\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/skill-home\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/s1\" = \"deny\", \"RUN/private_decision-n2-s1-langspan_shared/work/tmp-s1\" = \"deny\"}",
+      "-C",
+      "RUN/private_decision-n2-s1-langspan_shared/work/trunk",
+      "--enable",
+      "network_proxy",
+      "-c",
+      "permissions.benchmark.network={enabled=true, mode=\"limited\", domains={}, allow_local_binding=false, unix_sockets={\"/private/tmp/lsb-70pi9o9i/daemon.sock\"=\"allow\"}}",
+      "-c",
+      "projects={\"RUN/private_decision-n2-s1-langspan_shared/work/trunk\"={trust_level=\"trusted\"}}",
+      "-c",
+      "hooks.state=<the hashes of RUN/private_decision-n2-s1-langspan_shared/work/trunk/.codex/hooks.json>",
+      "-c",
+      "developer_instructions=\"<.claude/skills/langspan/SKILL.md>\"",
+      "--",
+      "<prompts[1]>"
+    ]
+  ],
+  "repo": "RUN/private_decision-n2-s1-langspan_shared/work/repo",
+  "base": "3a3fc1c3d6ed34b36741a9b49aa4493ec350887e"
+}

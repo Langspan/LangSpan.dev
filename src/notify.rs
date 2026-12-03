@@ -507,7 +507,7 @@ pub fn notice_for(state: &State, event: &Event) -> Option<Notice> {
 /// The handoffs no session has taken up, by message ID.
 pub fn waiting_handoffs(state: &State) -> impl Iterator<Item = &Message> {
     state.messages().values().flatten().filter(|message| {
-        matches!(message.to, Recipient::NextSession {}) && message.acknowledged.is_empty()
+        matches!(message.to, Recipient::NextSession { .. }) && message.acknowledged.is_empty()
     })
 }
 

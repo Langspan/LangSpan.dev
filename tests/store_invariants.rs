@@ -2261,6 +2261,8 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             left: Vec::new(),
             changes_only: false,
             confirm: false,
+            confirm_messages: false,
+            confirm_inflight: false,
             remote_messages: false,
         };
         let exec = store

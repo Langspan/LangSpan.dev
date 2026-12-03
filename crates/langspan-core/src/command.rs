@@ -578,6 +578,14 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         pushed: bool,
     },
+    /// The hook wrote the complete reply containing this delivered brief.
+    ConfirmMessageOutput {
+        session_id: String,
+        brief_id: String,
+        message_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inflight_keys: Vec<String>,
+    },
     /// Read-only: one message as it was sent, from its `message_sent`
     /// event, so also after every recipient has acknowledged it.
     ShowMessage {
@@ -1182,6 +1190,12 @@ pub enum Command {
         /// untold. Capability `confirmed_briefings`.
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
+        /// The hook confirms the messages in this brief after writing its complete reply.
+        #[serde(default, skip_serializing_if = "is_false")]
+        confirm_messages: bool,
+        /// Confirm the in-flight signatures that reached hook stdout (issue #1015).
+        #[serde(default, skip_serializing_if = "is_false")]
+        confirm_inflight: bool,
         /// The client shows teammates' messages from other machines, so
         /// the briefing may carry them (ADR 0041). Capability
         /// `remote_messages`.
@@ -1219,6 +1233,12 @@ pub enum Command {
         changes_only: bool,
         #[serde(default)]
         confirm: bool,
+        #[serde(default)]
+        defer_messages: bool,
+        #[serde(default)]
+        confirm_messages: bool,
+        #[serde(default)]
+        confirm_inflight: bool,
         #[serde(default)]
         remote_messages: bool,
         inflight: Vec<InflightSymbol>,

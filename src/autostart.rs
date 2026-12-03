@@ -467,6 +467,15 @@ mod tests {
         .collect()
     }
 
+    /// A host directory as the coordinator is given it: on Windows a path
+    /// without a drive is not absolute, so it gains the current one.
+    fn resolved(dir: &str) -> String {
+        std::path::absolute(dir)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    }
+
     fn value<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a str> {
         env.iter()
             .find(|(key, _)| key == name)
@@ -503,9 +512,13 @@ mod tests {
     fn the_coordinator_keeps_host_configuration_directories_and_drops_keys() {
         let env = child_environment(caller(), None);
         assert_eq!(value(&env, "HOME"), Some("/home/u"));
-        assert_eq!(value(&env, "CLAUDE_CONFIG_DIR"), Some("/cfg/claude"));
-        assert_eq!(value(&env, "CODEX_HOME"), Some("/cfg/codex"));
-        assert_eq!(value(&env, "GEMINI_CLI_HOME"), Some("/cfg/gemini"));
+        for (name, dir) in [
+            ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
+            ("CODEX_HOME", "/cfg/codex"),
+            ("GEMINI_CLI_HOME", "/cfg/gemini"),
+        ] {
+            assert_eq!(value(&env, name), Some(resolved(dir).as_str()), "{name}");
+        }
         assert_eq!(value(&env, "XDG_STATE_HOME"), Some("/home/u/state"));
         assert_eq!(value(&env, "ANTHROPIC_API_KEY"), None);
         assert_eq!(value(&env, "OPENAI_API_KEY"), None);
@@ -523,7 +536,10 @@ mod tests {
         let expected = std::path::absolute("./config/codex").unwrap();
         assert!(expected.is_absolute());
         assert_eq!(value(&env, "CODEX_HOME"), expected.to_str());
-        assert_eq!(value(&env, "CLAUDE_CONFIG_DIR"), Some("/cfg/claude"));
+        assert_eq!(
+            value(&env, "CLAUDE_CONFIG_DIR"),
+            Some(resolved("/cfg/claude").as_str())
+        );
         // An empty override means none, as `UserHome` reads it.
         assert_eq!(value(&env, "GEMINI_CLI_HOME"), Some(""));
     }

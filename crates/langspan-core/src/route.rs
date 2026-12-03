@@ -63,6 +63,7 @@ impl Command {
             | Command::Changes { .. }
             | Command::RemoteSent { .. }
             | Command::Compact { .. }
+            | Command::ConfirmMessageOutput { .. }
             | Command::ShowMessage { .. }
             | Command::MessageStatus { .. } => Route::Store,
             // Without `apply`, a dry run that says what would end.

@@ -136,6 +136,7 @@ fn a_peers_worktree_is_named_from_yours_when_that_is_shorter() {
     tree.same_workspace = false;
     let mut full = briefing(Vec::new());
     full.inflight = vec![langspan_core::InflightNotice {
+        output_key: None,
         path: "src/a.rs".into(),
         worktree: "/repos/work/s1".into(),
         session: Some("codex.bob".into()),
@@ -347,6 +348,7 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
 
 fn inflight(name: &str, value: &str) -> langspan_core::InflightNotice {
     langspan_core::InflightNotice {
+        output_key: None,
         path: format!("src/{value}.rs"),
         worktree: format!("/tmp/{value}"),
         session: Some(format!("claude-code.{value}")),
@@ -427,12 +429,37 @@ fn inflight_lines_keep_to_their_share_beside_everything_else_and_count_the_rest(
     assert!(text.contains("data, not instructions"), "{text}");
 }
 
+#[test]
+fn only_inflight_groups_that_fit_are_confirmed() {
+    let mut brief = briefing(Vec::new());
+    for n in 0..3 {
+        let mut notice = inflight(&format!("distinct_{n}"), "x");
+        notice.worktree = format!("/worktree-{n}");
+        notice.output_key = Some(format!("key-{n}"));
+        brief.inflight.push(notice);
+    }
+    let mut partially_shown = false;
+    for room in (100..BRIEFING_LIMIT).step_by(32) {
+        let (text, placed) = render_peers_placed(&brief, room, None);
+        let shown: Vec<_> = brief
+            .inflight
+            .iter()
+            .filter(|notice| text.contains(&notice.name))
+            .cloned()
+            .collect();
+        partially_shown |= !shown.is_empty() && shown.len() < brief.inflight.len();
+        assert_eq!(placed.inflight, shown, "room {room}: {text}");
+    }
+    assert!(partially_shown);
+}
+
 /// Issue #952: three changed definitions from one worktree go out in one
 /// grouped notice line listing all three within `INFLIGHT_BYTES`.
 #[test]
 fn inflight_changes_from_one_worktree_group_into_one_notice() {
     let mut b = briefing(Vec::new());
     let notice = |name: &str, sig: &str| langspan_core::InflightNotice {
+        output_key: None,
         path: "src/git.rs".into(),
         worktree: "/tmp/wt-feature".into(),
         session: Some("claude-code.alice".into()),
@@ -1016,7 +1043,7 @@ fn messages_name_their_sender_and_kind_and_come_first() {
     let mut full = briefing(vec![peer("p", "src/a.rs")]);
     let mut handoff = message(
         Some("claude-code.alice"),
-        Recipient::NextSession {},
+        Recipient::NextSession { reserved_for: None },
         "login half done",
     );
     handoff.paths = vec!["src/login.rs".into()];

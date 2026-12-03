@@ -72,12 +72,33 @@ impl Config {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Reply {
     pub stdout: String,
     pub coverage: &'static str,
     pub detail: String,
+    /// Message-bearing briefings to confirm once the host's output write succeeds.
+    pub message_output: Vec<OutputConfirmation>,
 }
+
+/// Confirmation to send and the lock that keeps a second hook from offering
+/// the same messages while this reply is in flight.
+pub(crate) type OutputConfirmation = (langspan_core::Command, std::sync::Arc<std::fs::File>);
+
+impl PartialEq for Reply {
+    fn eq(&self, other: &Self) -> bool {
+        self.stdout == other.stdout
+            && self.coverage == other.coverage
+            && self.detail == other.detail
+            && self
+                .message_output
+                .iter()
+                .map(|(command, _)| command)
+                .eq(other.message_output.iter().map(|(command, _)| command))
+    }
+}
+
+impl Eq for Reply {}
 
 impl Reply {
     pub fn none(coverage: &'static str, detail: impl Into<String>) -> Self {
@@ -85,6 +106,7 @@ impl Reply {
             stdout: String::new(),
             coverage,
             detail: detail.into(),
+            message_output: Vec::new(),
         }
     }
 

@@ -138,3 +138,5 @@
 {"type":"wake_failed","workspace_id":"quiet","ended":{"wake_id":"wake-2","message_id":"m-quiet-2","host":"claude-code","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"},"at":{"at_ms":60200,"generation":2}}}
 {"type":"wake_disabled","workspace_id":"quiet"}
 {"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}
+{"type":"message_sent","message":{"message_id":"handoff-output","workspace_id":"work","from":"woken","to":{"kind":"next_session"},"text":"Review the hook output","paths":[]},"at_ms":60301,"generation":2}
+{"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}
