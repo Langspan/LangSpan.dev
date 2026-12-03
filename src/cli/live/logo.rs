@@ -1,80 +1,42 @@
-//! The LangSpan mark as pixel art: `docs/assets/brand/langspan-icon-light.svg`
-//! sampled to 16 × 16 and drawn with half blocks, two pixels to a cell.
+//! The LangSpan mark in Live, drawn from the shared pixel mark.
 
 use super::theme::Tones;
+use crate::cli::mark::{self, Ink};
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
 };
 
-/// `k` ink, `c` coral, `s` slate, `.` empty: the icon's three colours.
-const PIXELS: [&str; 16] = [
-    ".......kkk......",
-    ".....kkkkccccs..",
-    "...kkkkccccsss..",
-    ".kkkkccccssss...",
-    "kkkccccssss.....",
-    "kkcccssss.kkk...",
-    "kkccsss.ccc.kkk.",
-    "kkccc....cccckkk",
-    "kkkcccc....ccckk",
-    ".kkk.ccc.ssscckk",
-    "...kkk.ssssccckk",
-    ".....sssscccckkk",
-    "...sssscccckkkk.",
-    "..ssscccckkkk...",
-    "..scccc.kkk.....",
-    "......kkk.......",
-];
+pub(super) use mark::{HEIGHT, WIDTH};
 
-/// Columns and rows the mark takes.
-pub(super) const WIDTH: u16 = 16;
-pub(super) const HEIGHT: u16 = 8;
-
-/// The mark's lines. Ink is the terminal's own text colour, so the mark
-/// suits a light or dark theme; without colour it is one silhouette.
+/// The mark's lines, with coral and slate in Live's tones.
 pub(super) fn lines(t: &Tones) -> Vec<Line<'static>> {
-    let colour = |pixel: u8| -> Option<Option<Color>> {
-        match pixel {
-            b'.' => None,
-            b'c' if t.colors => Some(t.accent.fg),
-            b's' if t.colors => Some(t.muted.fg),
-            // Ink: no colour of its own, so the terminal's foreground.
-            _ => Some(None),
+    let colour = |ink: Option<Ink>| -> Option<Color> {
+        match ink? {
+            Ink::Text => None,
+            Ink::Coral => t.accent.fg,
+            Ink::Slate => t.muted.fg,
         }
     };
-    let empty: &[u8] = &[];
-    PIXELS
-        .chunks(2)
-        .map(|pair| {
-            let top = pair.first().map_or(empty, |row| row.as_bytes());
-            let bottom = pair.get(1).map_or(empty, |row| row.as_bytes());
-            let spans = top
-                .iter()
-                .zip(bottom)
-                .map(|(a, b)| match (colour(*a), colour(*b)) {
-                    (None, None) => Span::raw(" "),
-                    (Some(a), None) => Span::styled("▀", paint(a, None)),
-                    (None, Some(b)) => Span::styled("▄", paint(b, None)),
-                    (Some(a), Some(b)) if a == b => Span::styled("█", paint(a, None)),
-                    // Ink can only be a foreground, so it takes the half it is in.
-                    (Some(None), Some(b)) => Span::styled("▀", paint(None, b)),
-                    (Some(a), Some(b)) => Span::styled("▄", paint(b, a)),
-                });
-            Line::from(spans.collect::<Vec<_>>())
+    mark::cells(t.colors)
+        .into_iter()
+        .map(|row| {
+            let spans: Vec<Span> = row
+                .into_iter()
+                .map(|(glyph, fg, bg)| {
+                    let mut style = Style::new();
+                    if let Some(fg) = colour(fg) {
+                        style = style.fg(fg);
+                    }
+                    if let Some(bg) = colour(bg) {
+                        style = style.bg(bg);
+                    }
+                    Span::styled(glyph.to_string(), style)
+                })
+                .collect();
+            Line::from(spans)
         })
         .collect()
-}
-
-fn paint(fg: Option<Color>, bg: Option<Color>) -> Style {
-    let mut style = Style::new();
-    if let Some(fg) = fg {
-        style = style.fg(fg);
-    }
-    if let Some(bg) = bg {
-        style = style.bg(bg);
-    }
-    style
 }
 
 #[cfg(test)]
@@ -83,17 +45,15 @@ mod tests {
     use crate::cli::live::theme::Depth;
 
     #[test]
-    fn the_mark_is_sixteen_pixels_square_in_eight_rows_of_half_blocks() {
-        assert!(PIXELS.iter().all(|row| row.len() == usize::from(WIDTH)));
+    fn live_paints_the_mark_in_its_tones() {
         let plain = lines(&Tones::default());
         assert_eq!(plain.len(), usize::from(HEIGHT));
         assert!(plain.iter().all(|l| l.width() == usize::from(WIDTH)));
-        // Without colour every pixel is ink: only blocks, never a background.
         assert!(
             plain
                 .iter()
                 .flat_map(|l| &l.spans)
-                .all(|s| s.style.bg.is_none())
+                .all(|s| s.style == Style::new())
         );
         let coloured = lines(&Tones::new(Depth::True, false));
         let coral = Some(Color::Rgb(216, 120, 89));
@@ -102,15 +62,6 @@ mod tests {
                 .iter()
                 .flat_map(|l| &l.spans)
                 .any(|s| s.style.fg == coral)
-        );
-        // Ink is never a background, so the mark follows the terminal's theme.
-        assert!(
-            coloured
-                .iter()
-                .flat_map(|l| &l.spans)
-                .all(|s| s.style.bg.is_none()
-                    || s.style.bg == coral
-                    || s.style.bg == Some(Color::Rgb(161, 161, 170)))
         );
     }
 }

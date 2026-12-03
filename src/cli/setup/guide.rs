@@ -193,7 +193,7 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let claude_plugin = claude.as_ref().is_ok_and(|settings| settings.plugin);
-    brand::intro()?;
+    brand::intro(true)?;
     println!("Connected agents can see who is working on the same files.");
     let mut verified = 0;
     for (host, status) in &reports {

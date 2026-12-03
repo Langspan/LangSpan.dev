@@ -21,11 +21,12 @@ fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let plugin = claude.as_ref().is_ok_and(|config| config.plugin);
-    // The full mark is for the first run on this computer; after that, one line.
-    if state.exists() {
+    // The mark opens every run with room for it, drawn a row at a time only
+    // the first time on this computer; a short terminal gets one line.
+    if !brand::room_for_mark() {
         brand::mark_line("Connect your coding agents to this checkout.");
     } else {
-        brand::intro()?;
+        brand::intro(!state.exists())?;
         println!("Connect your coding agents to see who is working in this checkout.");
     }
     if let Some(result) = resume(&home, &state, root, &reports)? {

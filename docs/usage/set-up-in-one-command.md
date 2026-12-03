@@ -17,8 +17,11 @@ overlapping edits there, and each agent commits only its own lines with
 
 Run `langspan` without arguments to open the keyboard-driven guide described
 below. In a terminal smaller than 58 × 14, or when input or output is not a
-terminal, the guide asks typed questions instead. The logo unfolds on the
-first run in a color UTF-8 terminal; later runs show a one-line mark. Set `LANGSPAN_NO_ANIMATION=1` for a still logo. At **Review
+terminal, the guide asks typed questions instead. In a UTF-8 terminal at
+least 30 rows tall the guide opens with the LangSpan mark, drawn in
+half-block pixels; it unfolds row by row on the first run on a computer, and
+`LANGSPAN_NO_ANIMATION=1` keeps it still. A shorter terminal shows a one-line
+mark. At **Review
 changes**, enter `f` to see individual file paths, then approve or decline.
 
 ### Use the keyboard-driven guide
