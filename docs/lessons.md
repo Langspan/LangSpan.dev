@@ -39,3 +39,5 @@ Patterns from the owner's corrections, recorded so they don't repeat.
 
 - **A wait must not hold the actor.** The hook that is waiting for a lease is the one parked in front of the release. Pause that batch so other clients commit, and decide the admission again when the hook continues.
 - **Disposal aborts.** Session and batch cleanup that commit, including while unwinding, make a partial phase durable. Commit only after the phase completes; a drop discards the batch.
+- **Leave the content check as it is.** A pull request may end with a session link. It may not end with an agent-page link, and a file in the tree may not either. Don't add an exception so a footer will pass.
+- **Write a boolean as its value.** A `matches!(0, 0)` stand-in is not a flag. A commit hook is not a reason to hide it.
